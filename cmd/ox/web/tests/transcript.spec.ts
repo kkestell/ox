@@ -1,3 +1,4 @@
+import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
 test.use({
@@ -114,6 +115,81 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.toString()))
     .toMatch(/First block\s+Second block is still arriving\./);
+  const working = transcript.getByRole("progressbar", { name: "Working" });
+  await oxd.notify("session/update", {
+    session_id: "Aa1",
+    type: "state",
+    state: "running",
+    turn_started_at: new Date(Date.now() - 65_000).toISOString(),
+  });
+  await expect(working).toHaveText(/^1m \d+s$/);
+  await page.reload();
+  await expect(working).toHaveText(/^1m \d+s$/);
+  await expect(working).not.toHaveText((await working.textContent())!);
+});
+
+test.describe("file links", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [
+            { id: "Aa1", label: "Review rate changes", state: "idle", ago: 5 },
+            { id: "Bb2", label: "Review notes", state: "idle", worktree: true, ago: 3 },
+            { id: "Cc3", label: "Check notes", state: "idle", ago: 4 },
+          ],
+        },
+      ],
+      directories: { Aa1: fileDirectory },
+      histories: {
+        Aa1: [
+          { type: "prompt", text: "Where can I review the rate change?" },
+          {
+            type: "text",
+            text: "The [notes](docs/README.md) describe the new [rate](/Users/sam/Developer/atlas/src/rate%20%231.ts#L1). The [site](https://example.org) has the published schedule. No change is needed to [hosts](/etc/hosts).",
+          },
+          { type: "done" },
+          {
+            type: "message",
+            from: "Bb2",
+            from_label: "Review notes",
+            text: "My checkout has a separate copy: [mine](docs/README.md).",
+          },
+          {
+            type: "message",
+            from: "Cc3",
+            from_label: "Check notes",
+            text: "I checked our [shared notes](docs/README.md).",
+          },
+        ],
+      },
+    },
+  });
+  test("opens files from the transcript without leaving the session directory", async ({ page }, info) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const link = (name: string) => transcript.getByRole("link", { name, exact: true });
+    await expect(link("notes")).toHaveAttribute("href", "#Aa1/files/docs/README.md");
+    await expect(link("rate")).toHaveAttribute("href", "#Aa1/files/src/rate%20%231.ts");
+    await expect(link("site")).toHaveJSProperty("href", "https://example.org/");
+    await expect(link("shared notes")).toHaveAttribute("href", "#Aa1/files/docs/README.md");
+    for (const name of ["hosts", "mine"]) {
+      await expect(transcript.getByText(name, { exact: false })).toBeVisible();
+      await expect(link(name)).toHaveCount(0);
+    }
+    const originalLength = await page.evaluate(() => history.length);
+    const preview = page.getByRole("region", { name: "File preview" });
+    await link("notes").click();
+    await expect(preview.getByText("Linked notes")).toBeVisible();
+    if (info.project.name === "desktop")
+      await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/#Aa1$/);
+    await link("rate").click();
+    await expect(preview).toContainText("const firstRate = 1;");
+  });
 });
 
 const paragraphs = (label: string, count = 50) =>
@@ -488,6 +564,8 @@ test.describe("tools", () => {
     await expect(read.getByRole("button")).toHaveCount(0);
     const shell = transcript.getByRole("article", { name: "Bash: Inspect command" });
     const toggle = shell.getByRole("button");
+    const working = transcript.getByRole("progressbar", { name: "Working" });
+    await expect(working).not.toBeAttached();
     await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
     await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
@@ -517,8 +595,10 @@ test.describe("tools", () => {
     await page.screenshot({ path: info.outputPath("tools-waiting.png") });
     const notify = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
     await notify({ type: "approval_answered", request_id: "req-Aa1" });
+    await notify({ type: "state", state: "running", turn_started_at: new Date(Date.now() - 65_000).toISOString() });
     await expect(page.getByRole("form", { name: "Permission request" })).toHaveCount(0);
     await expect(shell.getByRole("img", { name: "running" })).toBeVisible();
+    await expect(working).not.toBeAttached();
     await page.screenshot({ path: info.outputPath("tools-running.png") });
     await shell.getByText("Inspect command").click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -526,6 +606,8 @@ test.describe("tools", () => {
     await expect(shell.getByRole("region", { name: "Command output" })).toHaveCount(0);
     await notify({ type: "tool_result", tool_use_id: "toolu_wait", result: { text: output, is_error: true } });
     await expect(shell.getByRole("img", { name: "failed" })).toBeVisible();
+    await expect(working).toBeVisible();
+    await expect(working).toHaveText(/^1m \d+s$/);
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(shell).toHaveCount(1);
     const region = shell.getByRole("region", { name: "Command output" });
@@ -534,8 +616,12 @@ test.describe("tools", () => {
     await notify({ type: "tool_use", tool_use_id: "later", tool_name: "Edit", input: { path: "notes.md" } });
     const edit = transcript.getByRole("article", { name: "Edit: notes.md" });
     await expect(edit.getByRole("img", { name: "running" })).toBeVisible();
+    await expect(working).not.toBeAttached();
     await notify({ type: "result", result: { text: "Interrupted", is_error: true, interrupted: true } });
     await expect(edit.getByRole("img", { name: "stopped" })).toBeVisible();
+    await expect(working).toBeVisible();
+    await notify({ type: "state", state: "idle" });
+    await expect(working).not.toBeAttached();
     await expect(transcript.getByRole("img", { name: "Error" })).toBeVisible();
     await expect(transcript.getByText("Interrupted", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("tools-open.png") });

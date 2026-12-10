@@ -128,6 +128,19 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
+.working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.working svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
 .queued {
   opacity: var(--opacity-muted);
 }
@@ -343,4 +356,8 @@
 
 .transcript a {
   color: var(--color-accent);
+}
+
+.transcript a:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
 }

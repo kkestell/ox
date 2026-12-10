@@ -1,0 +1,169 @@
+---
+covers: >-
+  How to have agents delegate to child sessions and start top-level sessions,
+  how to run sessions in Git worktrees, and the skills bundled in skills/.
+does_not_belong:
+  - >-
+    The concepts of sessions, context, and working copies, which
+    docs/introduction.md explains.
+  - >-
+    Starting sessions and drafts, slash commands, and session menus in general,
+    which docs/usage.md covers.
+  - >-
+    Each Ox MCP tool's arguments, results, and refusals, which
+    docs/dev/protocol.md covers.
+  - >-
+    Configuration fields, which docs/configuration.md covers, and what
+    archiving or deleting leaves on disk, which docs/storage.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
+---
+
+# Work with child sessions and worktrees
+
+Ask a session's agent to hand bounded tasks to child sessions, run independent
+changes in Git worktrees, and mix harnesses and models on one problem. For how
+sessions, context, and working copies relate, see
+[Sessions, context, and working copies](introduction.md).
+
+## Delegate to child sessions
+
+Every session's agent has Ox's tools, in an MCP server named `ox`. Ask for child
+sessions in plain words:
+
+> Split this change across child sessions: one to survey the existing
+> middleware, one to implement the Redis token bucket. Once both report, start a
+> fresh reviewer on GPT-6.2 Sol to check the diff.
+
+Each child appears beneath its parent in the sidebar, under the title the agent
+gave it. In the parent's transcript, each **CreateSession** row is a child the
+agent started, and each **From:** row is a child's report.
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/teamwork-desktop-dark.png"
+  >
+  <img
+    src="images/teamwork-desktop-light.png"
+    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing CreateSession rows and From rows with the children's reports"
+  >
+</picture>
+
+- **Families:** a parent with children shows a chevron after its title. Click it
+  (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
+  family. Families start collapsed. A child waiting for your approval or answer
+  shows beneath its parent even then, and in **Active**, so does a running or
+  unread child.
+- **Reports:** when a child's turn ends, Ox sends its final reply to the parent,
+  up to its first 2,000 characters. Reports wait until the parent's own turn
+  ends, then arrive together as one input, starting a parked parent.
+- **Messages:** the parent can send its children further instructions. A model
+  receives messages and reports marked as coming from another session, never
+  from you, and they cannot grant your approval.
+- **Talking to a child:** select a child to read its transcript, answer its
+  approvals, or send it a prompt. Its reply to your prompt also reaches the
+  parent as a report.
+- **Settings:** a child takes its parent's harness, model, and effort unless the
+  agent asks for others, and always its parent's permission mode. It runs in its
+  parent's directory unless the agent names another.
+- **Depth:** children nest at most [`max_child_depth`](configuration.md#fields)
+  levels below their top-level session, two by default.
+- **Cleanup:** the parent's agent can archive and unarchive its own children.
+  Archiving a session archives its whole family.
+
+A child's tool list and each tool's rules are in
+[the protocol reference](dev/protocol.md#tools).
+
+### Review with another model
+
+Any configured harness and model can review the work, from a fresh context in
+the same directory:
+
+> Start a fresh child session on Pi with GPT-6.2 Sol to review the uncommitted
+> changes here. Have it report findings without editing files.
+
+The reviewer reads the code itself, not the parent's reasoning about it.
+
+## Start a separate top-level session
+
+A top-level session's agent can start another top-level session for unrelated
+work, in the same or another workspace, in a new worktree unless told otherwise.
+In **Manual** and **Auto**, Ox asks you before it starts one; in **YOLO** it
+starts without asking. The new session is independent: it sends no reports back,
+and the session that started it cannot message or archive it.
+
+## Run a session in a worktree
+
+In a workspace that is a Git repository with at least one commit, the
+new-session draft shows a **Worktree** menu above the message box. It starts on
+**New Worktree**.
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/teamwork-worktree-desktop-dark.png"
+  >
+  <img
+    src="images/teamwork-worktree-desktop-light.png"
+    alt="A new-session draft in the atlas workspace with the Worktree menu open, offering New Worktree, checked, and Work Locally"
+  >
+</picture>
+
+- **New Worktree** makes a Git worktree for the session in
+  [Ox's worktree folder](storage.md#ox-files), on a new branch `ox/<session ID>`
+  from the workspace's current commit. Uncommitted edits in the workspace stay
+  behind.
+- **Work Locally** runs the session in the workspace folder itself, sharing its
+  files and branch with every other session there.
+
+A family started in a worktree works inside that worktree. When the work is
+done, have the agent commit it and merge or push its branch, then archive the
+session from its menu. Archiving removes the worktree folder and keeps the
+branch. When the worktree holds uncommitted changes, unpushed submodule commits,
+or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
+worktree with that work. **Delete…** on such a session fails with **Can’t Delete
+Session**; commit the work, or archive the session first. Unarchiving the
+session makes the worktree again from its branch.
+[Session cleanup](storage.md#session-cleanup) lists what each action leaves.
+
+### Copy ignored files into worktrees
+
+A new worktree holds only committed files. To give it ignored local files, such
+as `.env`:
+
+1. Create `.worktreeinclude` at the repository's root.
+2. List the files in `.gitignore` patterns:
+
+   ```gitignore
+   .env
+   config.local.json
+   ```
+
+Each new worktree, and each worktree made again from its branch, gets a copy of
+every untracked file that matches `.worktreeinclude` and that Git ignores. The
+copies are independent of the originals.
+
+## Use the bundled skills
+
+`skills/` holds skills that run Ox's own development process through child
+sessions. Install them, replacing any installed copies, from the Ox checkout:
+
+```sh
+make install-skills
+```
+
+They are copied to the [skills folder](storage.md#ox-files). Claude Code and Pi
+sessions run them; type **/** in the message box and choose one.
+
+| Skill               | Does                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/ox-task`          | Carries one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each in its own child session in the shared checkout, and commits the task. |
+| `/ox-plan`          | Explores a change and writes a plan in `.agents/plans/`.                                                                                       |
+| `/ox-work`          | Implements a plan, writes a work log in `.agents/work/`, and stages the changes.                                                               |
+| `/ox-review`        | Reviews a change, fixes every finding, writes a review in `.agents/reviews/`, and stages the fixes.                                            |
+| `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `.agents/audits/defects/`.                                |
+| `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `.agents/audits/docs/`.                                        |
+
+Each runs only when you invoke it, or when a skill you invoked runs it.

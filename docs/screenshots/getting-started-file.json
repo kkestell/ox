@@ -1,0 +1,22 @@
+{
+  "base": "first-session.json",
+  "desktop_actions": [
+    [
+      "click",
+      "button",
+      "Files"
+    ],
+    [
+      "click-text",
+      "src"
+    ],
+    [
+      "click-text",
+      "main.ts"
+    ],
+    [
+      "wait-text",
+      "buildSite"
+    ]
+  ]
+}

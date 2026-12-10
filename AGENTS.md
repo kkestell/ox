@@ -120,8 +120,8 @@ Optimize for learning and code that is cheap to change.
 
 Code describes the implementation, and Git records history. Comments explain
 only non-obvious reasons. Each fact lives in one document, and others link to
-it. `README.md` owns what Ox is and the development commands, and `AGENTS.md`
-the instructions for every agent. Each document in `docs/` opens with
+it. `README.md` owns what Ox is, `CONTRIBUTING.md` the development commands,
+and `AGENTS.md` the instructions for every agent. Each document in `docs/` opens with
 frontmatter: `covers` states what the document is about, and `does_not_belong`
 lists what stays out of it, naming where each kind of content goes when it has a
 home. Read a document's frontmatter before adding to it, and add nothing it

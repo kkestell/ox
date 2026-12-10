@@ -110,19 +110,19 @@
   },
   "skills": [
     {
-      "name": "ox-build",
-      "description": "Run the web client rewrite one milestone at a time.",
-      "argument_hint": "[milestone file to start from, if not the first unsigned one]"
+      "name": "ox-audit-defects",
+      "description": "Audit Ox for structures that let classes of defects happen.",
+      "argument_hint": "[scope: whole repository, an area, or since a revision or earlier audit]"
     },
     {
-      "name": "ox-milestone",
-      "description": "Carry one milestone of the web client rewrite through its tasks.",
-      "argument_hint": "[milestone file] [-- fix: changes the user asked for]"
+      "name": "ox-audit-docs",
+      "description": "Audit the documentation against the rules in AGENTS.md and fix it.",
+      "argument_hint": "[scope: all documents, or named documents]"
     },
     {
       "name": "ox-plan",
       "description": "Explore a code or behavior change and write an implementation plan.",
-      "argument_hint": "[task naming its milestone file, brief path, or a small bug report or improvement]"
+      "argument_hint": "[brief path, or a small bug report or improvement]"
     },
     {
       "name": "ox-review",
@@ -131,8 +131,8 @@
     },
     {
       "name": "ox-task",
-      "description": "Carry one web client rewrite task through plan, work, and review.",
-      "argument_hint": "[task description naming its milestone file, rules, and scenes]"
+      "description": "Carry one task through plan, work, and review, each in its own child session.",
+      "argument_hint": "[task description]"
     },
     {
       "name": "ox-work",
@@ -300,50 +300,48 @@
     "Wq7vN2kLx4a": {
       "files": {
         "": [
-          ["cmd", true],
-          ["internal", true],
           ["loadtest", true],
-          ["go.mod", false],
-          ["go.sum", false],
-          ["README.md", false]
+          ["src", true],
+          ["package-lock.json", false],
+          ["package.json", false],
+          ["README.md", false],
+          ["tsconfig.json", false]
         ],
-        "cmd": [
-          ["atlas", true]
-        ],
-        "internal": [
+        "src": [
           ["http", true],
           ["ratelimit", true],
-          ["tenant", true]
+          ["tenant", true],
+          ["main.ts", false]
         ],
-        "internal/http": [
-          ["auth.go", false],
-          ["log.go", false],
-          ["router.go", false]
+        "src/http": [
+          ["auth.ts", false],
+          ["log.ts", false],
+          ["router.ts", false]
         ],
-        "internal/ratelimit": [
-          ["bucket.go", false],
-          ["bucket_test.go", false],
+        "src/ratelimit": [
+          ["bucket.test.ts", false],
+          ["bucket.ts", false],
           ["refill.lua", false]
         ],
-        "internal/tenant": [
-          ["plan.go", false],
-          ["store.go", false]
+        "src/tenant": [
+          ["plan.ts", false],
+          ["store.ts", false]
         ],
         "loadtest": [
           ["search.js", false]
         ]
       },
       "file_contents": {
-        "internal/ratelimit/bucket.go": "package ratelimit\n\nimport (\n\t\"context\"\n\t_ \"embed\"\n\t\"net/http\"\n\t\"strconv\"\n\t\"time\"\n\n\t\"atlas/internal/tenant\"\n\t\"github.com/redis/go-redis/v9\"\n)\n\n//go:embed refill.lua\nvar refillScript string\n\n// Bucket enforces per-tenant token buckets backed by Redis so limits hold\n// across every API replica.\ntype Bucket struct {\n\tclient *redis.Client\n\tscript *redis.Script\n\tnow    func() time.Time\n}\n\n// New returns a Bucket using client for atomic token refills.\nfunc New(client *redis.Client) *Bucket {\n\treturn &Bucket{\n\t\tclient: client,\n\t\tscript: redis.NewScript(refillScript),\n\t\tnow:    time.Now,\n\t}\n}\n\n// Take removes one token for tenantID under limit. When the bucket is empty,\n// ok is false and wait is the time until the next token is available.\nfunc (b *Bucket) Take(ctx context.Context, tenantID string, limit tenant.Limit) (wait time.Duration, ok bool) {\n\tnowMs := b.now().UnixMilli()\n\tkey := \"rl:tenant:\" + tenantID\n\tres, err := b.script.Run(ctx, b.client, []string{key}, limit.PerMinute, limit.Burst, nowMs).Int64Slice()\n\tif err != nil {\n\t\t// Fail open when Redis is unreachable.\n\t\treturn 0, true\n\t}\n\tif res[0] == 1 {\n\t\treturn 0, true\n\t}\n\treturn time.Duration(res[1]) * time.Millisecond, false\n}\n\n// Middleware rate limits every public route by the authenticated tenant's plan.\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tsecs := max(1, int(wait.Seconds()))\n\t\t\t\tw.Header().Set(\"Retry-After\", strconv.Itoa(secs))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n"
+        "src/ratelimit/bucket.ts": "import type { Redis } from \"ioredis\";\nimport type { RequestHandler } from \"express\";\nimport { readFileSync } from \"node:fs\";\n\nimport { tenantOf, type Limit } from \"../tenant/plan.js\";\n\nconst refill = readFileSync(new URL(\"./refill.lua\", import.meta.url), \"utf8\");\n\n// Bucket enforces per-tenant token buckets backed by Redis, so limits hold\n// across every API replica.\nexport class Bucket {\n  constructor(\n    private readonly redis: Redis,\n    private readonly now: () => number = Date.now,\n  ) {}\n\n  // take removes one token for the tenant under its limit. When the bucket is\n  // empty, ok is false and waitMs is the time until the next token.\n  async take(tenantId: string, limit: Limit): Promise<{ ok: boolean; waitMs: number }> {\n    try {\n      const [ok, waitMs] = (await this.redis.eval(\n        refill, 1, `rl:tenant:${tenantId}`, limit.perMinute, limit.burst, this.now(),\n      )) as [number, number];\n      return { ok: ok === 1, waitMs };\n    } catch {\n      // Fail open when Redis is unreachable.\n      return { ok: true, waitMs: 0 };\n    }\n  }\n}\n\n// rateLimit limits every public route by the authenticated tenant's plan.\nexport function rateLimit(bucket: Bucket): RequestHandler {\n  return async (req, res, next) => {\n    const tenant = tenantOf(req);\n    const { ok, waitMs } = await bucket.take(tenant.id, tenant.plan.limit);\n    if (!ok) {\n      res.set(\"Retry-After\", String(Math.max(1, Math.ceil(waitMs / 1000))));\n      res.status(429).send(\"rate limited\");\n      return;\n    }\n    next();\n  };\n}\n"
       },
       "changes": {
         "branch": "ox/rate-limit",
         "files": [
-          {"path": "internal/ratelimit/bucket.go", "status": "added", "added": 64, "removed": 0},
-          {"path": "internal/ratelimit/bucket_test.go", "status": "added", "added": 52, "removed": 0},
-          {"path": "internal/ratelimit/refill.lua", "status": "added", "added": 21, "removed": 0},
-          {"path": "internal/http/router.go", "status": "modified", "added": 9, "removed": 3},
-          {"path": "internal/tenant/plan.go", "status": "modified", "added": 14, "removed": 2}
+          {"path": "src/ratelimit/bucket.ts", "status": "added", "added": 64, "removed": 0},
+          {"path": "src/ratelimit/bucket.test.ts", "status": "added", "added": 52, "removed": 0},
+          {"path": "src/ratelimit/refill.lua", "status": "added", "added": 21, "removed": 0},
+          {"path": "src/http/router.ts", "status": "modified", "added": 9, "removed": 3},
+          {"path": "src/tenant/plan.ts", "status": "modified", "added": 14, "removed": 2}
         ]
       }
     }
@@ -361,33 +359,33 @@
       {
         "type": "call",
         "tool": "Grep",
-        "input": {"pattern": "func \\w+Middleware", "path": "internal/http"},
-        "result": "internal/http/auth.go:31:func AuthMiddleware(next http.Handler) http.Handler {\ninternal/http/log.go:18:func LogMiddleware(next http.Handler) http.Handler {"
+        "input": {"pattern": "export function \\w+", "path": "src/http"},
+        "result": "src/http/auth.ts:31:export function authenticate(store: TenantStore): RequestHandler {\nsrc/http/log.ts:18:export function logRequests(logger: Logger): RequestHandler {"
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "internal/http/router.go"},
+        "input": {"file_path": "src/http/router.ts"},
         "result": "…"
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "internal/tenant/plan.go"},
+        "input": {"file_path": "src/tenant/plan.ts"},
         "result": "…"
       },
       {
         "type": "call",
         "tool": "Bash",
         "input": {
-          "command": "go test ./internal/http/... ./internal/tenant/...",
+          "command": "npm test -- src/http src/tenant",
           "description": "Run the HTTP and tenant tests"
         },
-        "result": "ok  \tatlas/internal/http\t0.412s\nok  \tatlas/internal/tenant\t0.087s"
+        "result": " ✓ src/http/router.test.ts (14 tests) 412ms\n ✓ src/tenant/plan.test.ts (9 tests) 87ms\n\n Test Files  2 passed (2)\n      Tests  23 passed (23)"
       },
       {
         "type": "text",
-        "text": "The public routes all pass through `AuthMiddleware`, which already resolves the tenant, so the limiter can sit right after it. I'll split this three ways:\n\n1. **Survey** how the existing middleware orders auth, logging, and metrics.\n2. **Implement** a Redis token bucket keyed by tenant, with limits from `Plan`.\n3. **Review** the diff once both land.\n"
+        "text": "The public routes all pass through `authenticate`, which already resolves the tenant, so the limiter can sit right after it. I'll split this three ways:\n\n1. **Survey** how the existing middleware orders auth, logging, and metrics.\n2. **Implement** a Redis token bucket keyed by tenant, with limits from `Plan`.\n3. **Review** the diff once both land.\n"
       },
       {
         "type": "call",
@@ -423,7 +421,7 @@
         "type": "message",
         "from": "Bk8nT4wLe6c",
         "from_label": "Implement token bucket store",
-        "text": "`internal/ratelimit` is in, with a Lua script that refills and takes a token in one call. Tests pass against a real Redis, including 64 goroutines racing one tenant."
+        "text": "`src/ratelimit` is in, with a Lua script that refills and takes a token in one call. Tests pass against a real Redis, including 64 concurrent requests racing one tenant."
       },
       {
         "type": "reasoning",
@@ -432,23 +430,23 @@
       {
         "type": "call",
         "tool": "Edit",
-        "input": {"file_path": "internal/http/router.go", "old_string": "…", "new_string": "…"},
+        "input": {"file_path": "src/http/router.ts", "old_string": "…", "new_string": "…"},
         "result": "Updated."
       },
       {
         "type": "call",
         "tool": "Edit",
-        "input": {"file_path": "internal/tenant/plan.go", "old_string": "…", "new_string": "…"},
+        "input": {"file_path": "src/tenant/plan.ts", "old_string": "…", "new_string": "…"},
         "result": "Updated."
       },
       {
         "type": "call",
         "tool": "Bash",
         "input": {
-          "command": "go test -race ./...",
-          "description": "Run every test with the race detector"
+          "command": "npm test",
+          "description": "Run every test"
         },
-        "result": "ok  \tatlas/internal/http\t1.208s\nok  \tatlas/internal/ratelimit\t2.940s\nok  \tatlas/internal/tenant\t0.091s"
+        "result": " ✓ src/http/router.test.ts (16 tests) 1208ms\n ✓ src/ratelimit/bucket.test.ts (11 tests) 2940ms\n ✓ src/tenant/plan.test.ts (9 tests) 91ms\n\n Test Files  3 passed (3)\n      Tests  36 passed (36)"
       },
       {
         "type": "call",
@@ -462,7 +460,7 @@
       },
       {
         "type": "text",
-        "text": "## Per-tenant rate limiting\n\nEvery public route now passes through `ratelimit.Middleware`, between auth and metrics. Each tenant gets a token bucket in Redis, so the limit holds across all replicas.\n\n| Plan | Requests / min | Burst |\n| --- | ---: | ---: |\n| Free | 60 | 20 |\n| Team | 600 | 100 |\n| Enterprise | 6,000 | 1,000 |\n\n```go\nfunc Middleware(b *Bucket) func(http.Handler) http.Handler {\n\treturn func(next http.Handler) http.Handler {\n\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t\tt := tenant.From(r.Context())\n\t\t\tif wait, ok := b.Take(r.Context(), t.ID, t.Plan.Limit()); !ok {\n\t\t\t\tw.Header().Set(\"Retry-After\", seconds(wait))\n\t\t\t\thttp.Error(w, \"rate limited\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tnext.ServeHTTP(w, r)\n\t\t})\n\t}\n}\n```\n\n- A rejected request gets `429` with `Retry-After`, and Metrics counts it per route.\n- If Redis is unreachable, the limiter **fails open** and logs once a minute.\n- All tests pass with `-race`; the review session is reading the diff now.\n"
+        "text": "## Per-tenant rate limiting\n\nEvery public route now passes through `rateLimit`, between auth and metrics. Each tenant gets a token bucket in Redis, so the limit holds across all replicas.\n\n| Plan | Requests / min | Burst |\n| --- | ---: | ---: |\n| Free | 60 | 20 |\n| Team | 600 | 100 |\n| Enterprise | 6,000 | 1,000 |\n\n```ts\nexport function rateLimit(bucket: Bucket): RequestHandler {\n  return async (req, res, next) => {\n    const tenant = tenantOf(req);\n    const { ok, waitMs } = await bucket.take(tenant.id, tenant.plan.limit);\n    if (!ok) {\n      res.set(\"Retry-After\", retryAfter(waitMs));\n      res.status(429).send(\"rate limited\");\n      return;\n    }\n    next();\n  };\n}\n```\n\n- A rejected request gets `429` with `Retry-After`, and Metrics counts it per route.\n- If Redis is unreachable, the limiter **fails open** and logs once a minute.\n- All tests pass, including the concurrency suite; the review session is reading the diff now.\n"
       },
       {
         "type": "context",

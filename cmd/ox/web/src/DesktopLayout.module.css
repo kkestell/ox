@@ -42,7 +42,7 @@
 }
 
 .detailHeader {
-  border-bottom: 1px solid var(--color-header-separator);
+  border-bottom: 1px solid var(--color-pane-separator);
   background: var(--color-header);
 }
 

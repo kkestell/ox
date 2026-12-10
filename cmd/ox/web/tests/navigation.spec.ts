@@ -197,7 +197,7 @@ test.describe("desktop", () => {
     await expect(heading(page, "rate #1.ts")).toBeVisible();
     const preview = page.getByRole("region", { name: "File preview" });
     await expect(preview).toHaveText("const firstRate = 1;");
-    await expect(page.getByText("/Users/sam/Developer/.ox-worktrees/Aa1/src", { exact: true })).toBeVisible();
+    await expect(page.getByText("/Users/sam/.local/share/ox/worktrees/Aa1/src", { exact: true })).toBeVisible();
     await expect(first).toHaveAttribute("aria-current", "page");
     await button(page, "second.ts").click();
     await expect(page).toHaveURL(/#Aa1\/files\/src\/second\.ts$/);
@@ -282,7 +282,7 @@ test.describe("phone", () => {
     await expect(heading(page, "rate #1.ts")).toBeVisible();
     const preview = page.getByRole("region", { name: "File preview" });
     await expect(preview).toHaveText("const firstRate = 1;");
-    await expect(page.getByText("/Users/sam/Developer/.ox-worktrees/Aa1/src", { exact: true })).toBeVisible();
+    await expect(page.getByText("/Users/sam/.local/share/ox/worktrees/Aa1/src", { exact: true })).toBeVisible();
     await button(page, "Back").click();
     await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
     await expect(button(page, "rate #1.ts")).toBeVisible();

@@ -1,10 +1,20 @@
 import { expect, it } from "vitest";
 import type { Update } from "./protocol.ts";
-import { emptyTranscript, project } from "./transcript.ts";
+import { emptyTranscript, project, workingSince } from "./transcript.ts";
 
 const success: Update = { type: "result", result: { text: "Complete reply", is_error: false } };
 const delta = (text: string, message_id?: string): Update => ({ type: "text_delta", text, message_id });
 const reasoning = (text: string, message_id?: string): Update => ({ type: "reasoning_delta", text, message_id });
+const running = { state: "running", turn_started_at: "2026-12-09T01:02:03Z" } as const;
+
+it("shows turn time only while running without an unfinished call", () => {
+  for (const updates of [[], [delta("streaming")], [delta("reply"), success]]) {
+    expect(workingSince(project(emptyTranscript, updates), running)).toBe(running.turn_started_at);
+  }
+  for (const state of ["idle", "background", "parked", "requires_action"] as const)
+    expect(workingSince(emptyTranscript, { ...running, state })).toBeUndefined();
+});
+
 it("projects compact history and fragmented batches into the same rows and continuing tail", () => {
   const input: Update[] = [
     { type: "prompt", message_id: "p1", images: ["a", "b"], text: " A prompt\nwith lines" },
@@ -207,6 +217,9 @@ it.each<{ boundary: Update; error?: string }>([
   expect(outcomes.rows[0]).toMatchObject({ call: { kind: "done", output: "  <text>\n next\n" } });
   expect(outcomes.rows[1]).toMatchObject({ call: { kind: "failed", output: "  <text>\n next\n" } });
   expect(outcomes.rows[2]).toBe(initial.rows[2]);
+  expect(workingSince(outcomes, running)).toBeUndefined();
+  const resolved = project(outcomes, [result("c", false)]);
+  expect(workingSince(resolved, running)).toBe(running.turn_started_at);
   const partial = project(outcomes, [delta("Partial reply")]);
   const stopped = project(partial, [boundary]);
   expect(stopped.rows[2]).toMatchObject({ call: { kind: "stopped" } });

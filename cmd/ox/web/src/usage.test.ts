@@ -28,7 +28,7 @@ it("uses inclusive pace boundaries and clamps elapsed time before the start", ()
   }
   expect(reading({ ...window, used_percent: 0 }, reset - 36000000)).toMatchObject({ pace: undefined });
 });
-it("clamps the context ring and formats its accessible summary", () => {
+it("clamps the context fraction and formats its summary", () => {
   expect(contextFraction({ tokens: 0, window: 100 })).toBe(0);
   expect(contextFraction({ tokens: 500, window: 1000 })).toBe(0.5);
   expect(contextFraction({ tokens: 1100, window: 1000 })).toBe(1);

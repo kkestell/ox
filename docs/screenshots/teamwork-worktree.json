@@ -1,0 +1,11 @@
+{
+  "base": "_base.json",
+  "docs": true,
+  "platforms": ["desktop"],
+  "select": "Wq7vN2kLx4a",
+  "desktop_actions": [
+    ["click", "button", "New Session"],
+    ["click", "button", "Worktree"],
+    ["wait", "menuitemradio", "Work Locally"]
+  ]
+}

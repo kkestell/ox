@@ -106,6 +106,28 @@
   stroke-width: var(--icon-stroke-bold);
 }
 
+/* The context ring circles the send or stop disc, outside the button so it
+   keeps full strength while the button is disabled. */
+.ring {
+  position: relative;
+}
+
+.ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
+  height: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: conic-gradient(
+    var(--color-label) calc(var(--fraction) * 100%),
+    var(--color-label-tertiary) calc(var(--fraction) * 100%)
+  );
+  mask: var(--mask-context-ring);
+  pointer-events: none;
+}
+
 /* The stop square is filled without a stroke, so it is no heavier than the
    send arrow. */
 .stop svg {

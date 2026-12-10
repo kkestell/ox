@@ -12,7 +12,7 @@ Delegate each stage to its own child session and retain responsibility for the r
 
 ## Child sessions
 
-Start each stage as a new child session with `create_session`, in this checkout, with the harness, model, and effort below. The task description rates the task Easy, Medium, or Hard; you judge each fix simple or complex.
+Start each stage as a new child session with `create_session`, in this checkout, with the harness, model, and effort below. You rate the task Easy, Medium, or Hard from its description, unless the description rates it, and judge each fix simple or complex. A Hard task spans several areas of the code or needs a design decision the codebase does not already settle.
 
 | Stage | Harness | Model | Effort |
 | ----- | ------- | ----- | ------ |

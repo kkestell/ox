@@ -65,9 +65,12 @@ The URL's hash names the route, each segment URI-encoded:
 
 Every route has a parent: a file's is the session's files, and Files' and an
 image's is the chat. On the phone, opening a level pushes a history entry, so
-Back returns to its parent; a level reached by a link or a typed URL replaces
-its entry with the parent's on Back. On the desktop, selection replaces the
-entry. A URL change takes the page straight to the level it names.
+Back returns to the level it was opened from. A local Markdown link in a
+transcript opens a file directly over the chat when its path, resolved from the
+author's directory, lies inside the viewing session's directory. On Back, a
+level reached by a typed URL or opened in a new tab replaces its entry with the
+parent's. On the desktop, selection replaces the entry. A URL change takes the
+page straight to the level it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open
@@ -90,7 +93,8 @@ above the on-screen keyboard, because Safari moves that scroll with the
 keyboard's own animation. Centered dialogs follow the visual viewport's insets
 and the safe area, so a prompt stays above the keyboard. On the desktop,
 transcript images open in a modal lightbox so the chat stays in place; on the
-phone they occupy their own level in the stack.
+phone they occupy their own level in the stack. On touch screens, the app allows
+panning but not page zoom, so a pinch does not enlarge or clip the interface.
 
 ## Decisions
 

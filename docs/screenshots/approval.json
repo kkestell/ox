@@ -6,27 +6,27 @@
     "Fj2tY5cMk8p": [
       {
         "type": "prompt",
-        "text": "Review the per-tenant rate limiting changes on this branch and check whether the Redis tests pass with the race detector."
+        "text": "Review the per-tenant rate limiting changes on this branch and check whether the Redis tests pass under concurrent load."
       },
       {
         "type": "reasoning",
-        "text": "I'll inspect the diff across internal/ratelimit and internal/http first, then run the package tests with -race."
+        "text": "I'll inspect the diff across src/ratelimit and src/http first, then run the rate limiter tests."
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "internal/ratelimit/bucket.go"},
+        "input": {"file_path": "src/ratelimit/bucket.ts"},
         "result": "…"
       },
       {
         "type": "call",
         "tool": "Read",
-        "input": {"file_path": "internal/http/router.go"},
+        "input": {"file_path": "src/http/router.ts"},
         "result": "…"
       },
       {
         "type": "text",
-        "text": "The Lua script refills and decrements atomically, and `Middleware` sits cleanly between auth and metrics. Next I'll run the tests against staging Redis to verify concurrent refill behavior."
+        "text": "The Lua script refills and decrements atomically, and `rateLimit` sits cleanly between auth and metrics. Next I'll run the tests against staging Redis to verify concurrent refill behavior."
       },
       {
         "type": "context",
@@ -39,8 +39,8 @@
     "Fj2tY5cMk8p": {
       "tool": "Bash",
       "input": {
-        "command": "REDIS_URL=redis://staging.internal:6379 go test -race -count=1 ./internal/ratelimit/...",
-        "description": "Run rate limiter race tests against staging Redis"
+        "command": "REDIS_URL=redis://staging.internal:6379 npm test -- src/ratelimit",
+        "description": "Run rate limiter tests against staging Redis"
       }
     }
   }

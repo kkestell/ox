@@ -1,5 +1,6 @@
 {
   "base": "_base.json",
+  "docs": true,
   "platforms": ["desktop"],
   "select": "Wq7vN2kLx4a",
   "histories": {
@@ -46,12 +47,12 @@
         "type": "message",
         "from": "Bk8nT4wLe6c",
         "from_label": "Implement token bucket store",
-        "text": "`internal/ratelimit` is implemented with an atomic Lua refill script. All tests pass against Redis, including 64 concurrent goroutines on one tenant."
+        "text": "`src/ratelimit` is implemented with an atomic Lua refill script. All tests pass against Redis, including 64 concurrent requests on one tenant."
       },
       {
         "type": "call",
         "tool": "Edit",
-        "input": {"file_path": "internal/http/router.go"},
+        "input": {"file_path": "src/http/router.ts"},
         "result": "Updated."
       },
       {
@@ -68,7 +69,7 @@
       },
       {
         "type": "text",
-        "text": "Both child reports line up. I mounted `ratelimit.Middleware` between `Auth` and `Metrics` and started a fresh review child on **GPT-6.2 Sol** to inspect the diff."
+        "text": "Both child reports line up. I mounted `rateLimit` between `authenticate` and `metrics` and started a fresh review child on **GPT-6.2 Sol** to inspect the diff."
       },
       {
         "type": "context",
@@ -81,8 +82,8 @@
     ]
   },
   "desktop_actions": [
-    ["click", "button", "Show Child Sessions", 1],
     ["click", "button", "Show Child Sessions", 0],
-    ["wait-text", "Update the build matrix"]
+    ["click", "button", "Show Child Sessions", 0],
+    ["wait-text", "Benchmark Lua refill script"]
   ]
 }

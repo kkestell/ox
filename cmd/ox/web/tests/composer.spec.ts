@@ -27,7 +27,10 @@ const sessions = [
 test.use({
   scene: {
     workspaces: [{ name: "atlas", ago: 60, sessions }],
-    histories: { c: [{ type: "context", tokens: 100, window: 1000 }] },
+    histories: {
+      b: [{ type: "context", tokens: 250, window: 1000 }],
+      c: [{ type: "context", tokens: 100, window: 1000 }],
+    },
     approvals: {
       f: { tool: "Read", input: { file_path: "/notes" } },
       g: {
@@ -108,8 +111,10 @@ test("stops a working turn without losing the unsent text", async ({ page, oxd }
     await oxd.notify("session/update", { session_id: "b", type: "state", state: "running" });
   };
   await expect(stop).toBeEnabled();
+  await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await editor.fill("draft");
   await expect(send).toBeEnabled();
+  await expect(send).toHaveAccessibleDescription("25% of 1,000 tokens used");
   await send.click({ button: "right" });
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
@@ -302,12 +307,12 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await expect(button(page, "Unarchive")).toBeEnabled();
   await expect(page.getByRole("button", { name: /^Model:/ })).toBeDisabled();
   await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
-  await expect(page.getByRole("img", { name: /tokens used$/ })).toHaveCount(0);
+  await expect(button(page, "Send")).not.toHaveAccessibleDescription(/tokens used$/);
   await page.screenshot({ path: info.outputPath("archived.png") });
   const request = sent(page, "session/unarchive");
   await button(page, "Unarchive").click();
   expect((await request).postDataJSON().params).toEqual({ session_id: "c" });
   await expect(message(page)).toBeEditable();
   await expect(page.getByRole("button", { name: /^Model:/ })).toBeEnabled();
-  await expect(page.getByRole("img", { name: "10% of 1,000 tokens used" })).toBeVisible();
+  await expect(button(page, "Send")).toHaveAccessibleDescription("10% of 1,000 tokens used");
 });

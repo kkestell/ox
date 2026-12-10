@@ -1,11 +1,22 @@
 import { Brain } from "lucide-react";
 import { Disclosure } from "./Disclosure.tsx";
+import type { FileLinks } from "./files.ts";
 import { renderRow } from "./markdown.ts";
 import styles from "./Transcript.module.css";
 import type { ReasoningRow as Row } from "./transcript.ts";
 import { useLineFit } from "./useLineFit.ts";
 
-export function ReasoningRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle: (key: number) => void }) {
+export function ReasoningRow({
+  row,
+  links,
+  open,
+  onToggle,
+}: {
+  row: Row;
+  links?: FileLinks;
+  open: boolean;
+  onToggle: (key: number) => void;
+}) {
   const lines = row.text.split(/\r\n|[\r\n]/).filter((line) => line.trim());
   const summary = lines[0] ?? "";
   const { column, measure, fits } = useLineFit(summary);
@@ -29,7 +40,7 @@ export function ReasoningRow({ row, open, onToggle }: { row: Row; open: boolean;
                 onToggle: () => onToggle(row.key),
                 body: expanded ? (
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-                  <div className={styles.reasoningBody} dangerouslySetInnerHTML={renderRow(row)} />
+                  <div className={styles.reasoningBody} dangerouslySetInnerHTML={renderRow(row, links)} />
                 ) : null,
               }
             : undefined

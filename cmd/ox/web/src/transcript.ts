@@ -1,6 +1,7 @@
 import { type ApprovalCard, approvalCard } from "./approval.ts";
+import type { FileLinks } from "./files.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
-import type { Report, Update } from "./protocol.ts";
+import type { ListedSession, Report, Update } from "./protocol.ts";
 import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
 
 type PlainRow<K extends string> = { readonly key: number; readonly kind: K; readonly text: string };
@@ -27,7 +28,7 @@ type InputRow = PromptRow | ReceivedRow;
 export type TranscriptRow = TextRow | ToolRow | InputRow;
 export type RowKey = TranscriptRow["key"];
 type Tail = { readonly key: number; readonly message_id?: string; readonly text: string } & (
-  | { readonly kind: "reply"; readonly preview: Preview }
+  | { readonly kind: "reply"; readonly preview: Preview; readonly directory?: string }
   | { readonly kind: "reasoning" }
 );
 export type Transcript = {
@@ -38,6 +39,13 @@ export type Transcript = {
   readonly tail?: Tail;
 };
 export const emptyTranscript: Transcript = { rows: [], unfinished: new Map(), queued: new Map(), approvals: new Map() };
+
+export function workingSince(
+  transcript: Transcript,
+  session?: Pick<ListedSession, "state" | "turn_started_at">,
+): string | undefined {
+  return session?.state === "running" && transcript.unfinished.size === 0 ? session.turn_started_at : undefined;
+}
 
 function inputRows(input: Extract<Update, { type: "prompt" | "prompt_queued" | "prompt_cancelled" }>): InputRow[] {
   const key = (index: number) => `input:${input.message_id}:${index}`;
@@ -92,7 +100,12 @@ function equalTool(a: ToolRow, b: ToolRow): boolean {
 }
 
 // A snapshot starts from emptyTranscript; reuse holds the rows shown during refresh.
-export function project(current: Transcript, updates: readonly Update[], reuse?: readonly TranscriptRow[]): Transcript {
+export function project(
+  current: Transcript,
+  updates: readonly Update[],
+  reuse?: readonly TranscriptRow[],
+  links?: FileLinks,
+): Transcript {
   let changed: TranscriptRow[] | undefined;
   let indexed: Map<string, number> | undefined;
   let pending: Map<string, readonly InputRow[]> | undefined;
@@ -101,6 +114,8 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
   let kind = previous?.kind;
   let text = previous?.text ?? "";
   let message_id = previous?.message_id;
+  // A late workspace listing can change even a frozen block's file links.
+  if (previous?.kind === "reply" && previous.directory !== links?.directory) previous = undefined;
 
   const rows = () => changed ?? current.rows;
   const mutableRows = () => (changed ??= [...current.rows]);
@@ -223,7 +238,12 @@ export function project(current: Transcript, updates: readonly Update[], reuse?:
       : text === previous?.text
         ? previous
         : kind === "reply"
-          ? { ...base, kind, preview: previewMarkdown(text, previous?.kind === "reply" ? previous.preview : undefined) }
+          ? {
+              ...base,
+              kind,
+              directory: links?.directory,
+              preview: previewMarkdown(text, links, previous?.kind === "reply" ? previous.preview : undefined),
+            }
           : { ...base, kind };
   return finalRows === current.rows &&
     tail === current.tail &&

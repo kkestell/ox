@@ -1,23 +1,26 @@
 import { Mail, Send } from "lucide-react";
 import { Disclosure } from "./Disclosure.tsx";
+import type { FileLinks } from "./files.ts";
 import { renderReply } from "./markdown.ts";
 import styles from "./Transcript.module.css";
 
-function Body({ text }: { text: string }) {
+function Body({ text, links }: { text: string; links?: FileLinks }) {
   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderReply emits only validated Markdown HTML.
-  return <div className={styles.messageBody} dangerouslySetInnerHTML={renderReply(text)} />;
+  return <div className={styles.messageBody} dangerouslySetInnerHTML={renderReply(text, links)} />;
 }
 
 export function MessageRow({
   direction,
   name,
   text,
+  links,
   open,
   onToggle,
 }: {
   direction: "from" | "to";
   name: string;
   text: string;
+  links?: FileLinks;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -30,9 +33,11 @@ export function MessageRow({
       <Disclosure
         icon={<Icon className={styles.messageIcon} aria-hidden="true" />}
         summary={heading}
-        preview={<Body text={expandable ? lines[0] : text} />}
+        preview={<Body links={links} text={expandable ? lines[0] : text} />}
         toggle={
-          expandable ? { label: heading, summaryButton: true, open, onToggle, body: <Body text={text} /> } : undefined
+          expandable
+            ? { label: heading, summaryButton: true, open, onToggle, body: <Body links={links} text={text} /> }
+            : undefined
         }
       />
     </article>

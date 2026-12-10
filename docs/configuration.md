@@ -9,8 +9,9 @@ does_not_belong:
   - >-
     Where files live, which docs/storage.md covers.
   - >-
-    Installing Ox or its skills, and other development commands, which
-    README.md covers.
+    Installing Ox, which docs/installation.md covers, installing skills,
+    which docs/teamwork.md covers, and development commands, which
+    CONTRIBUTING.md covers.
   - >-
     How oxd implements a check: the functions, files, and order it runs them
     in.
@@ -41,9 +42,8 @@ Claude Code, Ur, and Pi, and reads that.
 | `tailscale_ip`      | No       | Unset                | An address in Tailscale's ranges, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, on which `ox` also serves the web client. Set with `tailscale_port`.                    |
 | `tailscale_port`    | No       | Unset                | The port for `tailscale_ip`. Set with `tailscale_ip`.                                                                                                               |
 
-`ox` has no sign-in, so it serves only this Mac and your tailnet. With
-`remote_port` set, the macOS firewall, when on, asks whether `oxd` may accept
-incoming connections.
+With `remote_port` set, the macOS firewall, when on, asks whether `oxd` may
+accept incoming connections.
 
 ## Harnesses
 

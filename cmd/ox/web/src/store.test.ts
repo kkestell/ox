@@ -210,13 +210,27 @@ describe("store", () => {
     const a = { ...workspace("a"), sessions: [session("first"), session("second")] };
     const b = workspace("b");
     store.setListing([a, b]);
-    store.apply([{ method: "session/update", params: { session_id: "first", type: "state", state: "running" } }]);
+    const apply = (u: Update) => store.apply([{ method: "session/update", params: { ...u, session_id: "first" } }]);
+    const current = () => store.get().listing![0].sessions[0];
+    const running = { type: "state", state: "running", turn_started_at: "2026-12-09T01:00:00Z" } as const;
+    apply(running);
     const [changed, untouched] = store.get().listing!;
     expect(changed).not.toBe(a);
-    expect(changed.sessions[0]).toEqual({ ...session("first"), state: "running" });
+    expect(changed.sessions[0]).toEqual({
+      ...session("first"),
+      state: "running",
+      turn_started_at: running.turn_started_at,
+    });
     expect(a.sessions[0].state).toBe("idle");
     expect(changed.sessions[1]).toBe(a.sessions[1]);
     expect(untouched).toBe(b);
+    apply({ type: "prompt", message_id: "next", turn_started_at: "2026-12-09T01:00:05Z" });
+    expect(current().turn_started_at).toBe("2026-12-09T01:00:05Z");
+    apply({ type: "state", state: "idle" });
+    expect(current()).not.toHaveProperty("turn_started_at");
+    apply(running);
+    apply({ type: "parked" });
+    expect(current()).not.toHaveProperty("turn_started_at");
   });
 
   it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
@@ -240,6 +254,25 @@ describe("store", () => {
     store.setCatalog(catalog);
     expect(store.get().catalog).toBe(catalog);
     expect(store.get().listing).toBe(listing);
+  });
+
+  it("updates streaming file links when the session listing arrives after the transcript", () => {
+    const store = createStore();
+    store.loaded(store.loading("a"), {
+      ...settings,
+      history: [{ type: "text_delta", text: "[notes](notes.md)\n\nStill writing\n" }],
+      approvals: [],
+      queued: [],
+    });
+    const firstBlock = () => {
+      const tail = shown(store).tail;
+      return tail?.kind === "reply" && tail.preview.stable[0].html.__html;
+    };
+    expect(firstBlock()).toContain("<p>notes</p>");
+    store.setListing([{ ...workspace("a"), sessions: [session("a")] }]);
+    expect(firstBlock()).toContain('href="#a/files/notes.md"');
+    store.apply([{ method: "session/archived", params: { session_id: "a" } }]);
+    expect(firstBlock()).toContain("<p>notes</p>");
   });
 
   it("records the selected session's load and its answer", () => {

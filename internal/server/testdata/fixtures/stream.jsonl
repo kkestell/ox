@@ -1,7 +1,7 @@
 {"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"pinned","label":"think List the files, then format a sample.","harness":"claude","created_at":"2026-12-01T08:00:04.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"prompt_queued","text":"think List the files, then format a sample.","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"prompt","text":"think List the files, then format a sample.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"prompt","text":"think List the files, then format a sample.","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"List the ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"files, then ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"reasoning_delta","text":"format a ","time":"2026-12-01T09:00:00.5-06:00"}}
@@ -15,8 +15,8 @@
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message1","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/labeled","params":{"session_id":"pinned","label":"List and Format a Sample"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"prompt_queued","text":"read image","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"prompt","text":"read image","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"prompt","text":"read image","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"tool_use","tool_use_id":"tool1","tool_name":"Read","input":{"file_path":"red.png"},"time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"tool_result","result":{"text":"","is_error":false},"tool_use_id":"tool1","images":["image1"],"time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"text_delta","text":"You ","time":"2026-12-01T09:00:00.5-06:00"}}
@@ -27,8 +27,8 @@
 {"jsonrpc":"2.0","method":"session/unread","params":{"session_id":"pinned","unread":23}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message2","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"prompt_queued","text":"usage 9 10","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"prompt","text":"usage 9 10","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"prompt","text":"usage 9 10","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"You said: ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"usage 9 ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"text_delta","text":"10","time":"2026-12-01T09:00:00.5-06:00"}}
@@ -37,8 +37,8 @@
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"usage","usage":[{"interval_seconds":18000,"used_percent":9,"resets_at":"2027-01-01T00:00:00Z"},{"interval_seconds":604800,"used_percent":10,"resets_at":"2027-01-01T00:00:00Z"}],"time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message3","type":"state","state":"idle","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"prompt_queued","text":"context 50000 200000","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"prompt","text":"context 50000 200000","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"prompt","text":"context 50000 200000","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"text_delta","text":"You said: ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"text_delta","text":"context 50000 ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"pinned","message_id":"message4","type":"text_delta","text":"200000","time":"2026-12-01T09:00:00.5-06:00"}}
@@ -50,8 +50,8 @@
 {"jsonrpc":"2.0","method":"session/pinned","params":{"session_id":"pinned"}}
 {"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"archived","label":"Tidy the notes.","harness":"pi","created_at":"2026-12-01T08:00:05.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"prompt_queued","text":"Tidy the notes.","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"prompt","text":"Tidy the notes.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"prompt","text":"Tidy the notes.","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"text_delta","text":"You said: ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"text_delta","text":"Tidy the ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","message_id":"message5","type":"text_delta","text":"notes.","time":"2026-12-01T09:00:00.5-06:00"}}
@@ -63,8 +63,8 @@
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"archived","type":"parked","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/created","params":{"workspace_id":"workspace1","session_id":"destroyed","label":"Try something.","harness":"ur","created_at":"2026-12-01T08:00:06.25-06:00","directory":"/tmp/oxfixture","state":"parked"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"prompt_queued","text":"Try something.","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00"}}
-{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"prompt","text":"Try something.","time":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"state","state":"running","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
+{"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"prompt","text":"Try something.","time":"2026-12-01T09:00:00.5-06:00","turn_started_at":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"text_delta","text":"You ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"text_delta","text":"said: ","time":"2026-12-01T09:00:00.5-06:00"}}
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"destroyed","message_id":"message6","type":"text_delta","text":"Try ","time":"2026-12-01T09:00:00.5-06:00"}}

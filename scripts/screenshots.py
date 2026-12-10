@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENES_DIR = ROOT / "docs" / "screenshots"
 SCHEMES = ("light", "dark")
 HOME = "/Users/sam/Developer"
+# WORKTREES is where oxd keeps session worktrees, as internal/paths names it.
+WORKTREES = "/Users/sam/.local/share/ox/worktrees"
 
 # Stamps sit half a minute inside the minute they name, so a capture that
 # starts within half a minute of its clock shows the same ages and times left.
@@ -193,7 +195,7 @@ class Fixture:
                 spec.update(overrides.get(spec["id"], {}))
                 spec.setdefault("harness", parent["harness"] if parent else "claude")
                 if spec.get("worktree"):
-                    directory = f"{HOME}/.ox-worktrees/{spec['id']}"
+                    directory = f"{WORKTREES}/{spec['id']}"
                     spec["worktree"] = directory
                 spec.update(directory=directory, parent=parent["id"] if parent else None, workspace=ws["name"])
                 self.sessions[spec["id"]] = spec
@@ -228,6 +230,8 @@ class Fixture:
                                   worktree_work=spec.get("worktree_work"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])),
                                   approvals=approvals)
+            if spec["state"] in ("running", "requires_action"):
+                self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
 
     def session(self, params):
         sid = params.get("session_id")
@@ -254,6 +258,8 @@ class Fixture:
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=self.live[sid]["state"])
+                if "turn_started_at" in self.live[sid]:
+                    entry["turn_started_at"] = self.live[sid]["turn_started_at"]
                 if spec["parent"]:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
                 if self.live[sid]["unread"]:
@@ -552,10 +558,11 @@ class Fixture:
                     live["pending"] = notified_params.get("pending")
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
-                    if kind == "state":
-                        live["state"] = notified_params["state"]
-                    elif kind == "parked":
-                        live["state"] = "parked"
+                    if kind in ("state", "parked"):
+                        live["state"] = notified_params["state"] if kind == "state" else "parked"
+                        live.pop("turn_started_at", None)
+                        if "turn_started_at" in notified_params:
+                            live["turn_started_at"] = notified_params["turn_started_at"]
                     elif kind == "approval":
                         if not any(a["request_id"] == notified_params["request_id"] for a in live["approvals"]):
                             live["approvals"].append({k: notified_params[k] for k in ("request_id", "request")})
@@ -564,6 +571,8 @@ class Fixture:
                     elif kind == "prompt_queued":
                         live["queued"].append({k: v for k, v in notified_params.items() if k not in ("type", "session_id")})
                     elif kind in ("prompt", "prompt_cancelled"):
+                        if kind == "prompt" and "turn_started_at" in notified_params:
+                            live["turn_started_at"] = notified_params["turn_started_at"]
                         live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
                 self.notify(notified, notified_params)
                 return {}
@@ -581,7 +590,7 @@ class Fixture:
                     raise StandInError(-32602, "unknown session settings")
                 queued = self.prompt(params)
                 sid = f"created-{self.message_serial}"
-                directory = f"{HOME}/.ox-worktrees/{sid}" if params.get("worktree") else ws["path"]
+                directory = f"{WORKTREES}/{sid}" if params.get("worktree") else ws["path"]
                 label = next((line.strip()[:48] for line in queued["text"].splitlines() if line.strip()), "New Session")
                 spec = dict(id=sid, label=label, state="running", ago=0, harness=harness, parent=None,
                             directory=directory, accept_prompts=True)
@@ -591,11 +600,12 @@ class Fixture:
                     created["worktree"] = spec["worktree"] = directory
                 self.sessions[sid] = spec
                 ws["sessions"].append(sid)
-                self.live[sid] = dict(label=label, state="running", queued=[queued], approvals=[], unread=None,
+                since = datetime.now(timezone.utc).isoformat()
+                self.live[sid] = dict(label=label, state="running", turn_started_at=since, queued=[queued], approvals=[], unread=None,
                                       pending=None, pinned=False, paused=False, archived=False, worktree_work=None,
                                       model=model["id"], effort=params.get("effort", ""), permission_mode=params["permission_mode"])
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
-                                    ("session/update", dict(type="state", session_id=sid, state="running"))])
+                                    ("session/update", dict(type="state", session_id=sid, state="running", turn_started_at=since))])
                 return dict(session_id=sid, message_id=queued["message_id"])
             case "session/send":
                 spec = self.session(params)
@@ -612,7 +622,8 @@ class Fixture:
                 self.notify("session/update", dict(session_id=sid, type="prompt_queued", **queued))
                 if live["state"] not in ("running", "requires_action"):
                     live["state"] = "running"
-                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                    live["turn_started_at"] = datetime.now(timezone.utc).isoformat()
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 self.flag(spec, "paused", False, "session/resumed")
                 return dict(message_id=queued["message_id"])
             case "session/approve":
@@ -634,7 +645,7 @@ class Fixture:
                 self.notify("session/update", dict(session_id=sid, type="approval_answered", request_id=request_id))
                 if not live["approvals"] and live["state"] == "requires_action":
                     live["state"] = "running"
-                    self.notify("session/update", dict(session_id=sid, type="state", state="running"))
+                    self.notify("session/update", dict(session_id=sid, type="state", state="running", turn_started_at=live["turn_started_at"]))
                 return {}
             case "session/resume":
                 self.flag(self.session(params), "paused", False, "session/resumed")
@@ -653,6 +664,7 @@ class Fixture:
                     self.notify("session/update", dict(session_id=sid, type="approval_cancelled", request_id=approval["request_id"]))
                 live["approvals"] = []
                 live["state"] = "idle"
+                live.pop("turn_started_at", None)
                 self.notify("session/update", dict(session_id=sid, type="state", state="idle"))
                 return {}
             case _:

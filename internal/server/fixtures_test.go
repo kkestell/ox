@@ -449,7 +449,7 @@ func (n *normalizer) walk(t *testing.T, key string, v any) {
 			if n.names[v] == "" {
 				t.Fatalf("session %s has no name", v)
 			}
-		case "time":
+		case "time", "turn_started_at":
 			n.times = append(n.times, v)
 		case "created_at":
 			n.creations = append(n.creations, v)

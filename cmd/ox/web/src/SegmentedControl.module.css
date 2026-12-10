@@ -1,6 +1,11 @@
+/* The track is a capsule. */
 .track {
   display: inline-flex;
   align-items: center;
+  height: var(--header-control-size);
+  border: 1px solid var(--color-header-control-border);
+  border-radius: var(--radius-full);
+  background: var(--color-header-control);
 }
 
 .segment {
@@ -9,16 +14,19 @@
   display: grid;
   place-items: center;
   width: var(--icon-button-size);
-  height: var(--icon-button-size);
-  border-radius: var(--radius-sm);
+  height: 100%;
+  border-radius: var(--radius-full);
 }
 
+/* Each segment's tap target is as tall as a button's, beyond the track. */
 .segment input {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: var(--icon-button-size);
   margin: 0;
+  translate: 0 -50%;
   opacity: 0;
 }
 

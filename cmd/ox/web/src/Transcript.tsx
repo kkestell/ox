@@ -1,25 +1,36 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
 import { memo, type RefObject, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { IconButton } from "./Button.tsx";
+import { formatElapsed, useClock } from "./clock.ts";
+import { type FileLinks, sessionFileLinks } from "./files.ts";
+import { useLayout } from "./layout.ts";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
+import { openFileLink } from "./navigation.ts";
 import type { Catalog } from "./protocol.ts";
 import { ReasoningRow } from "./ReasoningRow.tsx";
+import { Spinner } from "./Spinner.ts";
 import { listedSession, type State, useOx } from "./store.ts";
 import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
 import { TranscriptImages } from "./TranscriptImages.tsx";
 import { presentTool } from "./toolInput.ts";
-import type { Transcript as Projection, RowKey, TranscriptRow } from "./transcript.ts";
+import { type Transcript as Projection, type RowKey, type TranscriptRow, workingSince } from "./transcript.ts";
 import { useTranscriptFollow } from "./useTranscriptFollow.ts";
 
 type Toggle = (key: RowKey) => void;
+function authorBase(row: TranscriptRow, directory: string | undefined, listing: State["listing"]) {
+  return row.kind === "received" ? listedSession({ listing }, row.from)?.directory : directory;
+}
+
 const Row = memo(function Row({
   row,
   open,
   onToggle,
   catalog,
   recipient,
+  directory,
+  base,
   session,
   waiting = false,
 }: {
@@ -30,16 +41,28 @@ const Row = memo(function Row({
   onToggle: Toggle;
   catalog?: Catalog["ox_tools"];
   recipient?: string;
+  directory?: string;
+  base?: string;
 }) {
+  const links: FileLinks | undefined = directory === undefined ? undefined : { session, directory, base };
   const disclosure = { open, onToggle: () => onToggle(row.key) };
   if (row.kind === "received")
-    return <MessageRow direction="from" name={row.from_name ?? row.from_label} text={row.text} {...disclosure} />;
+    return (
+      <MessageRow
+        links={links}
+        direction="from"
+        name={row.from_name ?? row.from_label}
+        text={row.text}
+        {...disclosure}
+      />
+    );
   if (row.kind === "tool") {
     const presentation = presentTool(row.input, catalog);
     const message = presentation.message;
     if (row.call.kind === "done" && message)
       return (
         <MessageRow
+          links={links}
           direction="to"
           name={message.kind === "create" ? message.title : (recipient ?? message.to)}
           text={message.text}
@@ -57,7 +80,7 @@ const Row = memo(function Row({
       />
     );
   }
-  if (row.kind === "reasoning") return <ReasoningRow row={row} open={open} onToggle={onToggle} />;
+  if (row.kind === "reasoning") return <ReasoningRow links={links} row={row} open={open} onToggle={onToggle} />;
   if (row.kind === "error")
     return (
       <div className={styles.error}>
@@ -70,13 +93,13 @@ const Row = memo(function Row({
       <div className={styles.promptRow}>
         {row.text.trim() && (
           // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-          <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row)} />
+          <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row, links)} />
         )}
         <TranscriptImages images={row.images} session={session} label="Attached image" />
       </div>
     );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-  return <div className={styles.reply} dangerouslySetInnerHTML={renderRow(row)} />;
+  return <div className={styles.reply} dangerouslySetInnerHTML={renderRow(row, links)} />;
 });
 const Finished = memo(function Finished({
   rows,
@@ -85,6 +108,7 @@ const Finished = memo(function Finished({
   onToggle,
   catalog,
   listing,
+  directory,
   session,
   waiting,
 }: {
@@ -93,6 +117,7 @@ const Finished = memo(function Finished({
   first: number;
   session: string;
   listing: State["listing"];
+  directory?: string;
   catalog?: Catalog["ox_tools"];
   open: ReadonlySet<RowKey>;
   onToggle: Toggle;
@@ -103,6 +128,8 @@ const Finished = memo(function Finished({
       <Row
         key={row.key}
         row={row}
+        directory={directory}
+        base={authorBase(row, directory, listing)}
         session={session}
         open={open.has(row.key)}
         onToggle={onToggle}
@@ -129,9 +156,21 @@ export const Transcript = memo(function Transcript({ id, jump }: { id: string; j
   return transcript ? <TranscriptView id={id} transcript={transcript} jump={jump} /> : null;
 });
 
+function WorkingRow({ since }: { since: string }) {
+  const elapsed = formatElapsed(useClock(1_000) - Date.parse(since));
+  return (
+    <div role="progressbar" aria-label="Working" aria-valuetext={elapsed} className={styles.working}>
+      <Spinner className="spin" aria-hidden />
+      {elapsed}
+    </div>
+  );
+}
+
 function TranscriptView({ id, transcript, jump }: { id: string; transcript: Projection; jump: JumpRef }) {
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
+  const layout = useLayout();
+  const directory = sessionFileLinks(listedSession({ listing }, id))?.directory;
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
   const toggle = useCallback(
     (key: RowKey) =>
@@ -156,11 +195,18 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
       jump.current = undefined;
     };
   }, [jump, follow.jump]);
+  const since = workingSince(transcript, listedSession({ listing }, id));
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling. */}
-      <section ref={follow.viewport} className={styles.transcript} aria-label="Transcript" tabIndex={0}>
+      <section
+        ref={follow.viewport}
+        className={styles.transcript}
+        aria-label="Transcript"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling.
+        tabIndex={0}
+        onClick={(event) => openFileLink(event.nativeEvent, layout)}
+      >
         <div ref={follow.content} className={styles.content}>
           <Finished
             rows={rows}
@@ -169,11 +215,20 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             onToggle={toggle}
             catalog={catalog}
             listing={listing}
+            directory={directory}
             session={id}
             waiting={waiting}
           />
           {tail?.kind === "reasoning" && (
-            <Row key={tail.key} row={tail} session={id} open={open.has(tail.key)} onToggle={toggle} />
+            <Row
+              key={tail.key}
+              row={tail}
+              directory={directory}
+              base={directory}
+              session={id}
+              open={open.has(tail.key)}
+              onToggle={toggle}
+            />
           )}
           {tail?.kind === "reply" && (
             <div key={tail.key} className={styles.reply}>
@@ -181,11 +236,20 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
               <Blocks blocks={tail.preview.open} />
             </div>
           )}
+          {since && <WorkingRow since={since} />}
           {pending.length > 0 && (
             // biome-ignore lint/a11y/useSemanticElements: queued transcript rows are not form controls.
             <div role="group" aria-label="Queued input" className={styles.queued}>
               {pending.map((row) => (
-                <Row key={row.key} row={row} session={id} open={open.has(row.key)} onToggle={toggle} />
+                <Row
+                  key={row.key}
+                  row={row}
+                  directory={directory}
+                  base={authorBase(row, directory, listing)}
+                  session={id}
+                  open={open.has(row.key)}
+                  onToggle={toggle}
+                />
               ))}
             </div>
           )}

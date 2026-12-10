@@ -4,6 +4,13 @@
   box-sizing: border-box;
 }
 
+/* Keep the app at its normal scale on touch screens, including in scrollers. */
+@media (pointer: coarse) {
+  * {
+    touch-action: pan-x pan-y;
+  }
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -11,6 +18,11 @@ body {
   color: var(--color-label);
   background: var(--color-background);
   -webkit-text-size-adjust: 100%;
+}
+
+/* Controls draw their own focus ring; nothing shows the browser's. */
+:focus-visible {
+  outline: none;
 }
 
 /* An icon is a block, so the element that holds it alone places it. */

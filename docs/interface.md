@@ -1,0 +1,169 @@
+---
+covers: >-
+  Reference for the web client: its desktop and phone layouts, keyboard keys,
+  sidebar marks, the transcript's rows, the status line below the message box,
+  connection notices, and notifications.
+does_not_belong:
+  - >-
+    Step-by-step tasks, which docs/usage.md, docs/permissions.md, and
+    docs/files.md cover.
+  - >-
+    Which harness reports which figures, which docs/harness-support.md covers.
+  - >-
+    Fixing connection errors, which docs/troubleshooting.md covers.
+  - >-
+    History, such as what something replaced, what it used to do, or how it
+    came to be. Git records it.
+---
+
+# Interface reference
+
+Look up controls, keys, marks, and figures here. For tasks, see
+[Manage sessions](usage.md), [Permissions](permissions.md), and
+[Inspect files and changes](files.md).
+
+## Layout
+
+On the desktop, the window holds the sidebar, the session, and, when open, the
+[file pane](files.md):
+
+- The sidebar's top row holds **Hide Sidebar**, the **Active**, **Workspaces**,
+  and **Archived** sections, and **New Session**. Its bottom row holds **Add
+  Workspace** and **Settings**.
+- The session's top row holds its title and **Files**. With the sidebar hidden,
+  **Show Sidebar** leads it.
+- Drag the edge between the sidebar and the session, or between the session and
+  the file pane, to resize them.
+
+Right-click a sidebar row, a workspace's name, or a session's send button to
+open its menu.
+
+### On a phone
+
+On a phone, Ox shows one level at a time: the session list, a session, its
+files, and a file or image. Choosing a session, **Files**, or a file opens the
+next level, and **Back**, at the top left, returns to the one before. The
+session list's top row holds the sections and **New Session**, and its bottom
+row **Add Workspace** and **Settings**.
+
+Touch and hold a sidebar row, a workspace's name, or a session's send button to
+open the same menu right-clicking opens. The message box's **Return** starts a
+new line, and the status line leaves out the usage windows.
+
+## Keys
+
+Each key works where the focus is.
+
+| Where                          | Key                 | Does                                                       |
+| ------------------------------ | ------------------- | ---------------------------------------------------------- |
+| Message box, desktop           | **Return**          | Sends the message.                                         |
+| Message box, desktop           | **Shift+Return**    | Starts a new line.                                         |
+| Message box, phone             | **Return**          | Starts a new line. **Send** sends.                         |
+| Anywhere in a session          | **Escape**          | Closes the command menu; otherwise stops the running turn. |
+| Command menu                   | **Up**, **Down**    | Moves the highlight.                                       |
+| Command menu                   | **Return**, **Tab** | Inserts the highlighted command.                           |
+| Model picker                   | **Up**, **Down**    | Moves through the models.                                  |
+| Model picker                   | **Return**          | Chooses the highlighted model.                             |
+| Effort slider                  | **Left**, **Right** | Moves the effort, chosen when you release the key.         |
+| Menus                          | **Up**, **Down**    | Moves through the items.                                   |
+| Menus                          | **Home**, **End**   | Moves to the first or last item.                           |
+| Menus, pickers, and dialogs    | **Escape**          | Closes them.                                               |
+| Permission request reply       | **Return**          | Denies the call, with the typed text as the reason.        |
+| Question                       | **Return**          | Moves to the next question, or submits on the last.        |
+| Column edges                   | **Left**, **Right** | Resizes the sidebar or the file pane.                      |
+| Shell output in the transcript | **Left**, **Right** | Scrolls the output sideways.                               |
+
+## Sidebar marks
+
+Each session row ends in one mark, the first of these that applies:
+
+| Mark                    | Meaning                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Orange exclamation mark | **Waiting:** a permission request or question waits for you.                                                      |
+| Spinner                 | **Running:** the agent is working on a turn.                                                                      |
+| Blue speech bubble      | **Unread:** a turn ended that you have not read.                                                                  |
+| Clock                   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
+| Age                     | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
+
+A draft ends in a document mark. An archived session shows only the unread mark
+or its age.
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/usage-active-desktop-dark.png"
+  >
+  <img
+    src="images/usage-active-desktop-light.png"
+    alt="The Active section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
+  >
+</picture>
+
+The title of a waiting or unread session is bold with a moving shimmer; a pinned
+session's title is bold. A session becomes read when you view it with Ox's
+window in front. A child session reports to its parent, so it is never unread.
+
+## Transcript
+
+- **Reasoning** rows, marked with a brain, show the start of the model's
+  reasoning; choose one to read all of it.
+- A tool call row shows the tool and what it works on. A spinner marks a running
+  call, an orange icon a call waiting for your permission, and a warning
+  triangle a failed one. Choose a shell call to show its command and output.
+- Messages to and from other sessions show the other session's title; choose one
+  to read it.
+- Choose an attached or returned image to open it full size.
+- A message waiting for the agent shows dimmed at the end.
+- While the agent works and no tool call is running or waiting for you, the
+  transcript ends with a spinner and the time since the turn started.
+- When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest
+  output, and the transcript follows new output again.
+
+## Status line
+
+Below the message box, from left to right:
+
+- **Model button:** the harness's icon, the model, and the effort. A spinner
+  replaces its chevron while a model or effort change waits for the turn to end.
+- **Permission mode button:** the mode's icon;
+  [Change a session's mode](permissions.md#change-a-sessions-mode) shows each.
+- **Usage windows**, on the desktop: each subscription window the harness
+  reports, such as `5h 28% 2h 22m`, gives the window's length, the share used,
+  and the time until it resets, or `reset` once it has. The share's color
+  compares it with the share of the window that has passed: blue when it is 25
+  points or more behind, cyan when 10 or more behind, orange when 10 or more
+  ahead, and red when 25 or more ahead.
+
+Usage windows appear once the harness reports them, and are hidden for an
+archived session.
+
+## Context ring
+
+A ring around the send and stop button fills as the session's context window
+fills. Hover over the button to read the percentage used and the window's size
+in tokens. The ring appears once the harness reports context usage, and is
+hidden for an archived session.
+
+## Connection notices
+
+At the foot of the sidebar on the desktop, and under each level's header on a
+phone:
+
+- **Reconnecting to oxd…** while Ox reconnects on its own.
+- **Lost connection to oxd**, with **Reload**, once it stops trying.
+
+**Can’t Connect to oxd**, with **Reload**, fills the window when Ox cannot reach
+`oxd` at all. [Troubleshooting](troubleshooting.md) covers the causes.
+
+## Notifications
+
+While Ox's page is hidden, such as in a background tab or a minimized window, Ox
+posts a browser notification titled with the session's name when a session:
+
+- finishes a turn you have not read: **Turn ended**;
+- waits for your permission or answer: **Waiting for approval**.
+
+Choosing a notification brings Ox forward and opens the session. A notification
+closes on its own once you read the session or answer its request. Ox asks for
+permission to notify at your first click or key press. Browsers allow
+notifications only on a page served over HTTPS or from `localhost`.

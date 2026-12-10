@@ -352,7 +352,7 @@ func listSessions(s *Server, caller *session, _ json.RawMessage, respond func(st
 
 func notifyUser(_ *Server, caller *session, _ json.RawMessage, respond func(string, error)) {
 	if !caller.post(func() {
-		if caller.state != agent.StateRunning && caller.state != agent.StateRequiresAction {
+		if !working(caller.state) {
 			respond("", errors.New("no turn is running"))
 			return
 		}

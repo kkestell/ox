@@ -13,7 +13,7 @@ import {
 } from "./composer.ts";
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
-import type { Files, Preview } from "./files.ts";
+import { type Files, type Preview, sessionFileLinks } from "./files.ts";
 import type { Catalog, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
@@ -277,7 +277,7 @@ export function createStore(composers: Composers = new Map()) {
             if (error) next = { ...next, dialog: { kind: "failed", title: "Can’t Configure Session", message: error } };
           }
         }
-        const transcript = project(load.transcript, updates);
+        const transcript = project(load.transcript, updates, undefined, sessionFileLinks(listedSession(next, load.id)));
         const usageStatus = projectUsage(load.usageStatus, updates);
         if (transcript !== load.transcript || configuration !== load.configuration || usageStatus !== load.usageStatus)
           next = { ...next, load: { ...load, transcript, configuration, usageStatus } };
@@ -288,7 +288,13 @@ export function createStore(composers: Composers = new Map()) {
       if (link !== state.link) set({ ...state, link });
     },
     setListing(listing: readonly Workspace[]) {
-      set(pruneComposers({ ...state, listing }));
+      let next = pruneComposers({ ...state, listing });
+      const load = next.load;
+      if (load?.status === "loaded" && load.transcript.tail?.kind === "reply") {
+        const transcript = project(load.transcript, [], undefined, sessionFileLinks(listedSession(next, load.id)));
+        if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
+      }
+      set(next);
     },
     setSection(section: Section) {
       if (state.section !== section) set({ ...state, section });
@@ -367,6 +373,7 @@ export function createStore(composers: Composers = new Map()) {
           ...queued.map((input): Update => ({ type: "prompt_queued", ...input })),
         ],
         request.status === "refreshing" ? request.transcript.rows : undefined,
+        sessionFileLinks(listedSession(state, request.id)),
       );
       set({
         ...state,
@@ -518,9 +525,16 @@ function reduce(state: State, notification: Notification): State {
       return state;
     case "session/update": {
       const update = notification.params;
+      if (update.type === "prompt" && update.turn_started_at !== undefined)
+        return changeSession(state, update.session_id, (s) => ({ ...s, turn_started_at: update.turn_started_at }));
       if (update.type !== "state" && update.type !== "parked") return state;
       const next = update.type === "state" ? update.state : "parked";
-      return changeSession(state, update.session_id, (s) => (s.state === next ? s : { ...s, state: next }));
+      const since = update.type === "state" ? update.turn_started_at : undefined;
+      return changeSession(state, update.session_id, (s) => {
+        if (s.state === next && s.turn_started_at === since) return s;
+        const { turn_started_at: _, ...rest } = s;
+        return since === undefined ? { ...rest, state: next } : { ...s, state: next, turn_started_at: since };
+      });
     }
   }
 }
