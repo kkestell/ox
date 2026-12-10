@@ -6,7 +6,10 @@ import {
   ChevronDown,
   CornerDownRight,
   ListPlus,
+  Slash,
+  Sparkles,
   Square,
+  Terminal,
   TriangleAlert,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -94,6 +97,7 @@ export function Composer({
   const split = desktop && queue;
   const message = useRef<HTMLTextAreaElement>(null);
   const editor = editing?.editor ?? message;
+  const mirror = useRef<HTMLDivElement>(null);
   const keepEditorFocus = (event: MouseEvent<HTMLButtonElement>) => {
     if (editor.current === document.activeElement) event.preventDefault();
   };
@@ -116,14 +120,7 @@ export function Composer({
   useEffect(() => {
     if (!menuEnabled) closeMenu();
   }, [menuEnabled, closeMenu]);
-  const commands = useCommandMenu(
-    active && !waiting,
-    !locked && !editing,
-    input.text,
-    commandSource,
-    editor,
-    input.onEdit,
-  );
+  const commands = useCommandMenu(active && !waiting, !locked && !editing, input.text, commandSource, editor);
   useComposerKeys(active && (waiting || !editing), canStop, onStop, commands.open ? commands.dismiss : undefined);
   const box = useRef<HTMLDivElement>(null);
   const strip = useStripFit();
@@ -182,7 +179,7 @@ export function Composer({
           approval
         ) : (
           <div className={styles.box} aria-disabled={locked} ref={box}>
-            <CommandMenu menu={commands} />
+            <CommandMenu menu={commands} desktop={desktop} />
             <Attachments
               stored={editing && { session: editing.session, ids: editing.storedIds }}
               images={input.images}
@@ -190,8 +187,14 @@ export function Composer({
               onRemove={input.onRemove}
             />
             <div className={styles.editor}>
-              <div className={styles.mirror} aria-hidden>
-                {input.text}{" "}
+              <div ref={mirror} className={styles.mirror} aria-hidden>
+                {commands.token && (
+                  <span className={styles.token}>
+                    {commands.token.kind === "skill" ? <Sparkles /> : <Terminal />}
+                    {commands.token.text}
+                  </span>
+                )}
+                {input.text.slice(commands.token?.text.length ?? 0)}{" "}
               </div>
               <textarea
                 ref={editor}
@@ -199,7 +202,7 @@ export function Composer({
                 placeholder={editing ? "Edit queued message" : placeholder}
                 aria-controls={commands.open ? commands.id : undefined}
                 aria-activedescendant={
-                  commands.open && commands.selected ? commands.optionID(commands.selected.name) : undefined
+                  commands.open && commands.selected ? commands.optionID(commands.selected.key) : undefined
                 }
                 rows={1}
                 value={input.text}
@@ -211,6 +214,7 @@ export function Composer({
                   if (!locked) input.onFiles(files);
                 }}
                 onChange={(e) => input.onEdit(e.target.value)}
+                onScroll={(e) => mirror.current?.scrollTo(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}
                 onKeyDown={(e) => {
                   if (editing || commands.onKeyDown(e)) return;
                   const last = followUps?.rows.at(-1);
@@ -227,6 +231,18 @@ export function Composer({
             </div>
             <div className={styles.controls}>
               <AttachButton disabled={locked || !!editing?.reading} onFiles={input.onFiles} />
+              {!editing && (
+                <IconButton
+                  icon={Slash}
+                  label="Commands and skills"
+                  aria-haspopup="listbox"
+                  aria-expanded={commands.open}
+                  aria-controls={commands.open ? commands.id : undefined}
+                  disabled={!commands.available}
+                  onMouseDown={keepEditorFocus}
+                  onClick={commands.show}
+                />
+              )}
               <span className={styles.hint}>{hint}</span>
               <div className={styles.cluster}>
                 {editing ? (

@@ -1,22 +1,65 @@
 .area {
-  min-height: 0;
+  position: fixed;
+  position-anchor: --message-box;
+  position-area: top center;
+  align-self: end;
+  justify-self: stretch;
+  margin-block-end: var(--space-2);
+  max-height: calc(100% - var(--header-height) - var(--visible-inset-top, 0px) - var(--space-2));
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-md);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-lg);
+  z-index: 1;
 }
 
 .list {
   min-height: 0;
-  max-height: calc(6 * var(--command-row-height));
+  max-height: calc(6 * var(--row-height));
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding: var(--space-2);
+}
+
+.list fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.footer,
+.error {
+  padding-inline: var(--space-6);
+}
+
+.heading,
+.row {
+  padding-inline: calc(var(--space-6) - var(--space-2));
+}
+
+.heading,
+.footer,
+.hint,
+.description {
+  font-size: var(--text-subheading);
+  color: var(--color-label-secondary);
+}
+
+.heading {
+  margin: 0;
+  padding-block: var(--space-2);
+  font-weight: var(--weight-semibold);
 }
 
 .row {
-  height: var(--command-row-height);
-  padding: var(--space-2) var(--space-4);
+  min-height: var(--row-height);
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: baseline;
+  gap: var(--space-4);
   cursor: pointer;
   border-radius: var(--radius-sm);
 }
@@ -25,24 +68,42 @@
   background: var(--color-accent-selection);
 }
 
-.name, .description {
+.row svg {
+  align-self: center;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
+  color: var(--color-label-secondary);
+}
+
+.name,
+.description {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .name {
-  font-family: var(--font-mono);
+  flex: none;
+  line-height: var(--row-height);
+  max-width: calc(100% - var(--icon-sm) - var(--space-4));
+}
+
+/* Keep short hints intact and leave room for a description beside long ones. */
+.name:has(+ .description) {
+  max-width: 65%;
+}
+
+.name strong {
   font-weight: var(--weight-bold);
 }
 
-.name span, .description {
-  color: var(--color-label-secondary);
-  font-size: var(--text-callout);
-  font-family: var(--font-sans);
-  font-weight: var(--weight-regular);
+.footer {
+  border-top: 1px solid var(--color-menu-border);
+  padding-block: var(--space-3);
 }
 
 .error {
   color: var(--color-destructive);
+  padding-block: var(--space-2);
 }

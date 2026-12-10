@@ -243,8 +243,8 @@ test.describe("restricted catalog", () => {
 
 test.describe("command completion", () => {
   const skills = Array.from({ length: 8 }, (_, i) => ({
-    name: `skill-${i}`,
-    description: `Skill ${i}`,
+    name: i === 0 ? "code-cleanup" : `skill-${i}`,
+    description: i === 0 ? "Clean up the selected files" : `Skill ${i}`,
     argument_hint: "<file>",
   }));
   test.use({
@@ -261,11 +261,40 @@ test.describe("command completion", () => {
       ],
       skills,
     },
+    colorScheme: "dark",
   });
   test("filters, navigates and completes without sending", async ({ page }, info) => {
     await page.goto("/#a");
     const input = editor(page);
     const options = page.getByRole("option");
+    const button = page.getByRole("button", { name: "Commands and skills" });
+    const pressButton = () => (phone() ? button.tap() : button.click());
+    const list = page.getByRole("listbox", { name: "Commands" });
+    await pressButton();
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(options).toHaveCount(10);
+    await input.pressSequentially("ea");
+    await expect(input).toHaveValue("ea");
+    await expect(options).toHaveCount(2);
+    const clear = list.getByRole("option", { name: /^\/clear/ });
+    if (phone()) await clear.tap();
+    else await clear.click();
+    await expect(input).toHaveValue("/clear ");
+    await expect(list).toHaveCount(0);
+    await input.fill("");
+    await pressButton();
+    await expect(options).toHaveCount(10);
+    await input.press("Escape");
+    await expect(list).toHaveCount(0);
+    await input.fill("/EA");
+    await expect(options).toHaveCount(2);
+    for (const group of ["Commands", "Skills"]) {
+      await expect(list.getByRole("heading", { name: group })).toBeVisible();
+      await expect(list.getByRole("group", { name: group }).getByText("ea", { exact: true })).toBeVisible();
+    }
+    await expect(page.getByText("↑↓ choose · ↵ or tab insert · esc close")).toHaveCount(phone() ? 0 : 1);
+    await page.screenshot({ path: info.outputPath("commands.png") });
     await input.fill("/");
     await expect(options).toHaveCount(10);
     const last = page.getByRole("option", { name: /^\/skill-7/ });
@@ -273,21 +302,44 @@ test.describe("command completion", () => {
     await input.press("ArrowUp");
     await expect(last).toHaveAttribute("aria-selected", "true");
     await expect(last).toBeInViewport();
-    await page.screenshot({ path: info.outputPath("commands.png") });
     await input.press("Tab");
     await expect(input).toHaveValue("/skill-7 ");
     await expect(input).toBeFocused();
     await input.fill("/CO");
     await expect(options).toHaveCount(1);
-    await input.press("Enter");
+    await page.keyboard.down("Enter");
     await expect(input).toHaveValue("/compact ");
-    await input.fill("/skill-1");
-    await page.getByRole("option", { name: /^\/skill-1/ }).click();
-    await expect(input).toHaveValue("/skill-1 ");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/compact ");
+    await page.keyboard.up("Enter");
+    await input.press("Shift+Enter");
+    await expect(input).toHaveValue("/compact \n");
+    await input.fill("notes.md");
+    // Undo a pick against a saved draft, not an engine-specific group of earlier typing.
+    await page.reload();
+    await expect(input).toHaveValue("notes.md");
+    await pressButton();
+    await expect(options).toHaveCount(10);
+    const pick = page.getByRole("option", { name: /^\/code-cleanup/ });
+    const pickSkill = () => (phone() ? pick.tap() : pick.click());
+    await pickSkill();
+    await expect(input).toHaveValue("/code-cleanup notes.md");
     await expect(input).toBeFocused();
+    const chip = page.getByText("/code-cleanup", { exact: true });
+    await expect(chip).toBeVisible();
+    await page.screenshot({ path: info.outputPath("command-token.png") });
+    await input.press("Meta+z");
+    await expect(input).toHaveValue("notes.md");
+    await expect(chip).toHaveCount(0);
+    await pressButton();
+    await pickSkill();
+    await page.reload();
+    await expect(chip).toBeVisible();
+    await expect(list).toHaveCount(0);
     const request = sent(page, "session/send");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/skill-1 " });
+    expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/code-cleanup notes.md" });
   });
   test("Ur offers only built-ins and does not request skills", async ({ page }) => {
     const calls: string[] = [];
@@ -300,8 +352,26 @@ test.describe("command completion", () => {
     await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
     await expect(page.getByRole("option", { name: /^\/compact/ })).toBeVisible();
     expect(calls).not.toContain("skill/list");
-    await editor(page).fill("/unknown");
+    const input = editor(page);
+    await input.fill("/unknown");
     await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
+    await input.fill("/cle");
+    await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/clear ");
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/clear ");
+    await page.keyboard.up("Enter");
+    expect(calls).not.toContain("session/send");
+    if (phone()) {
+      await input.press("Enter");
+      await expect(input).toHaveValue("/clear \n");
+      expect(calls).not.toContain("session/send");
+    } else {
+      const request = sent(page, "session/send");
+      await input.press("Enter");
+      expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "/clear " });
+    }
   });
   test("a skill read failure leaves built-ins usable and Tab dismisses an error-only menu", async ({ page }) => {
     await page.route("**/rpc?*", async (route) => {

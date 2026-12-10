@@ -190,6 +190,8 @@
 }
 
 .box {
+  anchor-name: --message-box;
+  anchor-scope: --message-box;
   gap: var(--space-2);
 }
 /* The disc paints inside its larger hit target. Give its face the same
@@ -209,6 +211,7 @@ div.box {
   min-height: 0;
   max-height: calc(var(--visible-height) * 0.4);
   overflow: hidden;
+  isolation: isolate;
 }
 
 .box[aria-disabled="true"] .editor {
@@ -228,11 +231,34 @@ div.box {
   overflow-wrap: anywhere;
 }
 
+/* Only the chip's fill paints behind the native text, caret and selection. */
 .mirror {
-  visibility: hidden;
+  color: transparent;
   pointer-events: none;
+  overflow: hidden;
+}
+.editor:has(.token) > * {
+  --token-prefix: calc(var(--space-1) + var(--icon-sm) + var(--space-1));
+  text-indent: var(--token-prefix);
+}
+.token {
+  position: relative;
+  background: var(--color-fill);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--token-prefix) var(--space-1);
+  margin-inline: calc(-1 * var(--token-prefix)) calc(-1 * var(--space-1));
+}
+.token svg {
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-label-secondary);
 }
 .editor textarea {
+  z-index: 1;
   background: transparent;
   color: inherit;
   resize: none;
