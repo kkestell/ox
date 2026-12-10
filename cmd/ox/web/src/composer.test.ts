@@ -2,11 +2,14 @@ import { expect, it } from "vitest";
 import {
   cluster,
   decodeComposers,
+  editLastOnUp,
   editPatch,
   eligible,
   emptyComposer,
   encodeComposers,
   keyAction,
+  queueEditor,
+  queueView,
   ready,
   restore,
   returnAction,
@@ -89,6 +92,56 @@ it.each(["send", "queue", "stop_and_send"] as const)(
     expect(restore("", "later")).toBe("later");
   },
 );
+it.each([
+  { name: "empty box", expected: true },
+  { name: "text", draft: { text: "draft" } },
+  { name: "images only", draft: { text: "", images: [{ key: "one", bytes: new Uint8Array(1), type: "image/png" }] } },
+  { name: "image read in progress", draft: { text: "", reading: new Set([Symbol()]) } },
+  { name: "open command menu", menuOpen: true },
+  { name: "Shift", event: { shiftKey: true } },
+  { name: "Alt", event: { altKey: true } },
+  { name: "Control", event: { ctrlKey: true } },
+  { name: "Meta", event: { metaKey: true } },
+  { name: "composition", event: { isComposing: true } },
+  { name: "another key", event: { key: "ArrowDown" } },
+])("gates the up-arrow queued edit: $name", ({ event, draft = emptyComposer, menuOpen = false, expected = false }) => {
+  const key = {
+    key: "ArrowUp",
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    isComposing: false,
+    ...event,
+  } as KeyboardEvent;
+  expect(editLastOnUp(key, draft, menuOpen)).toBe(expected);
+});
+it("collapses past three queued rows unless expanded or editing", () => {
+  const rows = ["a", "b", "c", "d"].map((text) => ({ message_id: text, text }));
+  expect(queueView(rows.slice(0, 3), false, false)).toBe("rows");
+  expect(queueView(rows, false, false)).toBe("collapsed");
+  expect(queueView(rows, true, false)).toBe("expanded");
+  expect(queueView(rows, false, true)).toBe("rows");
+});
+it.each([
+  ["phone", "box"],
+  ["desktop", "row"],
+] as const)("edits on %s in the %s without taking the draft", (layout, placement) => {
+  const row = { message_id: "a", text: "queued", images: ["one", "two"] };
+  expect(queueEditor(layout, row, { added: [], removed: [] })).toEqual({
+    placement,
+    text: "queued",
+    images: [],
+    storedIds: ["one", "two"],
+  });
+  const image = { key: "new", bytes: new Uint8Array([1]), type: "image/png" };
+  expect(queueEditor(layout, row, { text: "", added: [image], removed: ["one"] })).toEqual({
+    placement,
+    text: "",
+    images: [image],
+    storedIds: ["two"],
+  });
+});
 it("patches only changed follow-up fields and refuses empty or unchanged prompts", () => {
   const row = { message_id: "a", text: "", images: ["one", "two"] };
   expect(editPatch(row, undefined, [], [])).toBeUndefined();

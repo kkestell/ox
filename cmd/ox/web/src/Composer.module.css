@@ -33,59 +33,128 @@
 .followUps {
   display: flex;
   flex-direction: column;
+  --queue-gap: var(--space-4);
+  gap: var(--queue-gap);
+  /* Only the radius lies behind the box; the remaining padding stays visible. */
+  padding: var(--queue-gap) var(--space-5) calc(var(--queue-gap) + var(--radius-lg));
 }
 
-.followUps strong {
+/* The status line and the rows share content edges, including the border. */
+.editBar,
+.followUps li {
+  padding-inline: var(--space-4) var(--space-2);
+  border: 1px solid var(--color-composer-border);
+}
+
+.editBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  border-block: 0;
+  border-color: transparent;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+}
+
+.followUps .followHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  text-align: start;
   font-size: var(--text-subheading);
   color: var(--color-label-secondary);
+  background: transparent;
+}
+
+.imageCount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.imageCount svg,
+.followHeading svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
 .followUps ol {
   overflow-y: auto;
-  max-height: calc(3 * var(--row-height));
+  max-height: var(--queue-list-max-height);
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.followUps .followRow {
+.followUps li {
+  border-radius: var(--radius-md);
+  background: var(--color-composer);
+}
+
+.followUps li + li {
+  margin-block-start: var(--queue-gap);
+}
+
+.followUps li[aria-current="true"]:has(.followRow) {
+  border-color: var(--color-accent);
+}
+
+.followRow,
+.followRow .followSummary {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  width: 100%;
+}
+
+.followRow .followSummary {
+  flex: 1;
+  min-width: 0;
   min-height: var(--row-height);
-  padding-inline: var(--space-2);
+  padding: 0;
   background: transparent;
   text-align: start;
 }
 
-.followRow span {
+.followUps small {
+  font-size: var(--text-subheading);
+  color: var(--color-label-secondary);
+}
+
+.followSummary span {
   flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.followRow svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+.followRow button {
+  --icon-size: var(--icon-sm);
   color: var(--color-label-secondary);
+}
+
+.followRow button.followSummary {
+  color: var(--color-label);
 }
 
 .followEditor {
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: var(--space-3) var(--space-2) var(--space-3) 0;
   border: 0;
 }
 
 .followEditor textarea {
+  display: block;
   width: 100%;
+  padding: 0;
   font: inherit;
   color: var(--color-label);
-  background: var(--color-composer);
-  border: 1px solid var(--color-composer-border);
-  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 0;
+  outline: none;
   resize: none;
 }
 
@@ -94,6 +163,17 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.followButtons > button:first-child {
+  margin-inline-end: auto;
+  justify-items: start;
+}
+
+/* The plus stroke starts four viewBox units inside the SVG. Align its ink,
+   not its hit target, to the text and the adjacent row number. */
+.followButtons > :where(button:first-child) svg {
+  translate: calc(var(--icon-size) * -4 / 24);
 }
 
 /* The box sits in front of the cards. */

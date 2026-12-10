@@ -71,3 +71,48 @@ The mode chip leads the strip. Model and effort share a searchable picker; the l
 The model picker has no shortcut. Playwright opens it with Tab then Return on desktop and a tap on phone. Desktop puts the model and its chevron beside the meter; the flexible margin after the mode chip is outside the widths `useStripFit` measures. Phone keeps the model beside the chip. The narrow-strip test lost only its comment. `Menu` accepts a custom class only in its popover form.
 
 `npm run lint` passed. `npx vitest run` passed all 267 cases. `npx playwright test --workers=4 --retries=1` passed 202, with 22 platform skips and no retries needed. Regenerated and inspected `.state/composer-task3/{desktop,phone}/strip.png` with a 42% meter: desktop matches D8–D10; phone matches frame A, without a model chevron.
+
+## Task 4 — Queue
+
+Queued rows have two actions: edit and remove. The phone uses the message text as its edit button. A fourth row collapses the queue; ↑ from an empty box opens the last editor even when collapsed. Canceling that edit restores the collapsed view without stopping the turn.
+
+### Checks (`cmd/ox/web`)
+
+- `npm run lint` — passed Biome and TypeScript.
+- `npx vitest run` — 268 passed in 27 files.
+- `npx playwright test` — 202 passed, 22 platform skips across desktop Chromium and phone WebKit. No retries or failures.
+
+### Manual verification
+
+- Inspected the desktop editor and phone queue against D1, D21 and phone frame C. In light mode the row surfaces and actions remained distinct. The full suite produced `queue.png`, `queue-editing.png` and `queue-collapsed.png`; copies are under `.state/composer-task4/{desktop,phone}/`.
+- Safari on `Ox`: `UDID=EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`; `scripts/screenshots.py serve follow-ups`; `make build-web && go build -o /tmp/ox-queue ./cmd/ox`; run `/tmp/ox-queue` with the printed relay arguments. After `xcrun simctl bootstatus "$UDID" -b` and `xcrun simctl ui "$UDID" appearance dark`, open `http://127.0.0.1:<port>/#Wq7vN2kLx4a` with `xcrun simctl openurl`. `axe tap -x 140 -y 537 --udid "$UDID" --tap-style physical` opened the first row. With the keyboard up, Cancel and Save were reachable; saving changed the row and reopening it showed the saved text. Inspected `xcrun simctl io "$UDID" screenshot .state/composer-task4/safari.png`. Stopped the scene server and relay.
+- `make run-dev` built the client but found an existing daemon on this checkout’s `.state/oxd.sock`. Left it alone; the Safari and browser checks used the newly built relay against the stand-in.
+
+## Task 4 fixes
+
+Cancel, Escape, and successful Save return focus to the message box after ↑, or to the row’s edit button after a click or tap. Both Playwright projects check the Escape and Save round trips. Vitest covers the empty box, text, images, a pending image read, an open command menu, each modifier, composition, and a different key. The shortcut rule was unchanged.
+
+- `npm run lint` passed; `npx vitest run` passed 279 tests in 27 files.
+- `npx playwright test`: 157 passed, 22 skipped, 45 failed. The focus case passed in both projects. The failing traces in `.state/composer-task4/first-run-traces/` show missing built assets (WebKit returned 404 for the main stylesheet). The `make run-dev` build overlapped Playwright’s relay build; the dev process then stopped at the existing daemon. All 45 passed on the single `npx playwright test --last-failed` rerun, with no concurrent build. Stopped without another full run.
+
+## Task 4 polish
+
+On the phone the queue edit borrows the box, not its draft storage. The row stays marked Editing, the bar names its number and offers Cancel, and the check button saves the existing `session/edit_follow_up` patch. Stored queue images, newly attached edit images, and the original draft’s images stay separate. The desktop still edits in place, with `+` at the left and Cancel and Save at the right. Both layouts show an image icon and count, match the header inset and row spacing, and size the collapsed tab to its label and the box overlap. Plan assumption 8 records the phone decision.
+
+- `npm run lint` passed Biome and TypeScript. Moved a CSS selector after the check to clear its specificity warning; `npx biome check src/Composer.module.css` passed.
+- `npx vitest run` passed 281 tests in 27 files, including queued content and edit placement on both layouts.
+- Full `npx playwright test` passed once without retries: 202 passed, 22 platform skips. Both layouts exercised the queue edits; the phone restored the draft text and images after both Save and Cancel and sent only the saved changes.
+- Regenerated and inspected all six queue screenshots under `.state/composer-task4/{desktop,phone}/`. Both collapsed tabs fit their labels. The desktop edit keeps `+` left and both actions right. Phone `queue-editing.png` shows the marked row, Cancel bar and Save check together.
+- Safari: on `Ox` (`EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`), served `follow-ups` with the rebuilt relay. Entered a draft, tapped row 1 with the keyboard up, appended “Twice.”, and saved with the check. The edited row and original draft appeared. Opened row 2, changed its text and tapped Cancel: the row was unchanged and the draft returned. Recorded `.state/composer-task4/safari-polish.mp4` and `.state/composer-task4/safari.png`. Stopped the relay and scene server before Playwright.
+- After all checks, `make run-dev` rebuilt the client but exited: `another oxd is serving …/.state/oxd.sock`. Left the existing daemon untouched.
+
+Spacing pass against D1, D21 and P10. Regenerated and inspected all six dark captures; checked the two editors in light mode as well. Measurements below use original screenshot pixels from the top left, end coordinates exclusive; desktop is 2×, phone 3×. Line boxes and baselines are rounded to the nearest pixel.
+
+1. **Header:** in desktop `queue-editing.png`, the card interior starts at y=1234, the header line spans 1250–1280 (baseline 1274), and row 1 starts at 1296. Both clearances are 16 pixels, as is the row gap (1452–1468). The header and row start at x=964. On phone the corresponding edges are y=1339, 1363–1417 (baseline 1407), 1441; both clearances and the row gap (1579–1603) are 24 pixels. Both left edges are x=111. All three gaps use `--space-4`.
+2. **Collapsed phone tab:** the visible interior is y=1771–1873, stopping at the box rather than the tucked card bottom. The header line is y=1795–1849 (baseline 1839), with 24 pixels above and below. The actual clock and label ink spans y=1803–1843.
+3. **Desktop editor:** the row alone draws a border, at x=964 and y=1296. Text, plus and the next row's number share the content origin x=982. The first illuminated pixels are x=983, 982 and 982 respectively (the R has a side bearing). The R ends at its baseline y=1336, the plus crosses y=1406, and the number baseline is y=1511.
+4. **Phone edit status:** no third card. From row 2’s bottom at y=1741 to the box at 1873, Cancel spans y=1765–1849: 24 pixels on both sides, midpoint 1807. The status and Cancel baselines are y=1824 and 1826 (different type sizes). Cancel and the rows’ remove targets both end at x=1080, 15 pixels inside the row's right edge (1095).
+
+- `npm run lint` exited 0. Reduced a selector’s specificity to clear its warnings; `npx biome check src/Composer.module.css` then passed without warnings. No tests or behavior changed.
+- `npx vitest run`: 281 passed (27 files). Full `npx playwright test`: 202 passed, 22 platform skips, no failures or retries. Each required check ran once, serially, without a concurrent build or server.
+- In Safari on `Ox` (EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227), tapped row 1 and inspected the focused edit with the software keyboard visible. The row list scrolls in the remaining space; the status, Cancel, editor and check action stay visible above the keyboard. Saved `.state/composer-task4/safari-spacing.png`. Stopped the scene and relay. The subsequent `make run-dev` build succeeded, but startup exited on the existing `oxd.sock`; no new server was left running.

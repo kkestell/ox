@@ -130,8 +130,15 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   await page.goto("/#b");
   const editor = message(page),
     region = page.getByRole("region", { name: "Queued for later" }),
-    edit = region.getByRole("textbox", { name: "Follow-up text" });
-  const menu = page.getByRole("menu", { name: "Follow-up Actions" });
+    edit = phone() ? editor : region.getByRole("textbox", { name: "Follow-up text" });
+  const attachments = page.getByRole("region", { name: "Attachments" });
+  const draftImage = attachments.getByRole("img", { name: "Image 1 of 1" });
+  const cancel = button(page, "Cancel");
+  const rows = region.getByRole("listitem");
+  const editRow = (number: number) =>
+    region.getByRole("button", { name: new RegExp(`^Edit queued message ${number}\\b`) });
+  const removeRow = (number: number) =>
+    region.getByRole("button", { name: `Remove queued message ${number}`, exact: true });
   const actions: string[] = [];
   page.on("request", (r) => {
     if (r.method() === "POST") actions.push(r.postDataJSON().method);
@@ -154,36 +161,91 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     await expect(editor).toHaveValue("");
     await expect(editor).toBeFocused();
   };
-  await enqueue("First");
-  await enqueue("Second", true, true);
+  await enqueue("Run the integration tests.");
+  await enqueue("Compare the screenshots.", true, true);
+  const heading = `Queued · 2${phone() ? "" : " · each sends as its own turn when this one ends"}`;
+  await expect(region.getByText(heading, { exact: true })).toBeVisible();
+  await expect(rows).toHaveText(["1Run the integration tests.", "2Compare the screenshots.2"]);
+  await expect(region.getByRole("img", { name: "2 images" })).toBeVisible();
+  await editor.fill("Check the caller first.");
+  await page.screenshot({ path: info.outputPath("queue.png") });
+  if (phone()) {
+    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+    await expect(draftImage).toBeVisible();
+    await editRow(1).tap();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue("Run the integration tests.");
+    await expect(attachments).toHaveCount(0);
+    await expect(page.getByText("Editing queued message 1", { exact: true })).toBeVisible();
+    await expect(rows.filter({ hasText: "Run the integration tests." })).toContainText("Editing");
+    await expect(button(page, "Save")).toBeDisabled();
+  } else await editRow(1).click();
+  await edit.fill("Run the integration tests on both platforms.");
+  await page.screenshot({ path: info.outputPath("queue-editing.png") });
+  await cancel.click();
+  await expect(editRow(1)).toBeFocused();
+  await expect(editor).toHaveValue("Check the caller first.");
+  if (phone()) {
+    await expect(draftImage).toBeVisible();
+    await button(page, "Remove Image 1").click();
+    expect(actions).not.toContain("session/edit_follow_up");
+  }
   await enqueue("Third");
-  await expect(region.getByRole("button")).toHaveText(["First", "Second2 images", "Third"]);
+  await enqueue("Fourth");
+  const toggle = region.getByRole("button", { name: /^Queued · 4/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(rows).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("queue-collapsed.png") });
+  await editor.press("ArrowUp");
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveValue("Fourth");
+  await expect(rows).toHaveCount(4);
+  await edit.fill("discard edit");
+  if (phone()) await cancel.tap();
+  else await edit.press("Escape");
+  await expect(editor).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(button(page, "Stop")).toBeEnabled();
+  await page.keyboard.press("ArrowUp");
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveValue("Fourth");
+  await edit.fill("Fourth, edited");
+  await button(page, "Save").click();
+  await expect(editor).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(rows).toHaveCount(4);
+  await expect(region.getByText("Fourth, edited", { exact: true })).toBeVisible();
+  await removeRow(4).click();
+  await expect(rows).toHaveCount(3);
+  await editor.fill("one\ntwo");
+  await editor.press("ArrowUp");
+  await page.keyboard.insertText("!");
+  await expect(editor).toHaveValue(/^[^\n]*![^\n]*\ntwo$/);
   await editor.fill("Correction");
   await page.reload();
   await expect(editor).toHaveValue("Correction");
-  await expect(region.getByRole("button")).toHaveText(["First", "Second2 images", "Third"]);
+  await expect(rows).toHaveText(["1Run the integration tests.", "2Compare the screenshots.2", "3Third"]);
   const other = await page.context().newPage();
   await other.goto(`${oxd.url}/#b`);
-  await expect(other.getByRole("button", { name: "Third" })).toBeVisible();
-  const row = region.getByRole("button", { name: /Second/ });
-  await row.click({ button: "right" });
-  await menu.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(other.getByText("Third", { exact: true })).toBeVisible();
+  await page.bringToFront();
+  if (phone()) {
+    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+    await expect(draftImage).toBeVisible();
+    await editRow(2).tap();
+    await expect(editor).toHaveValue("Compare the screenshots.");
+    await expect(attachments.getByRole("img", { name: "Attachment 2 of 2" })).toBeVisible();
+  } else await editRow(2).press("Enter");
   await expect(edit).toBeFocused();
-  await edit.fill("discard edit");
-  await edit.press("Escape");
-  await expect(edit).toHaveCount(0);
-  await expect(row).toBeVisible();
-  await row.focus();
-  await row.press("Enter");
-  await menu.getByRole("menuitem", { name: "Edit" }).click();
   await edit.fill("Edited");
   await edit.press(phone() ? "Enter" : "Shift+Enter");
   await page.keyboard.insertText("later");
-  await region.getByRole("button", { name: "Remove Image 1" }).click();
+  await attachments.getByRole("button", { name: "Remove Image 1" }).click();
   await pasteImage(edit);
-  await expect(region.getByRole("img")).toHaveCount(2);
+  await expect(attachments.getByRole("img")).toHaveCount(2);
   const save = sent(page, "session/edit_follow_up");
-  if (phone()) await region.getByRole("button", { name: "Save" }).click();
+  if (phone()) await button(page, "Save").tap();
   else await edit.press("Enter");
   expect((await save).postDataJSON().params).toEqual({
     session_id: "b",
@@ -193,43 +255,41 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     images: [gif],
   });
   await expect(editor).toHaveValue("Correction");
-  await expect(other.getByRole("button", { name: /Edited/ })).toBeVisible();
+  await expect(editRow(2)).toBeFocused();
+  if (phone()) await expect(draftImage).toBeVisible();
+  await expect(other.getByText("Edited later", { exact: true })).toBeVisible();
   await other.close();
   await page.bringToFront();
-  await button(page, "First").click();
-  await menu.getByRole("menuitem", { name: "Edit" }).click();
+  await editRow(1).click();
   await edit.fill("Unsent edit to First");
-  const third = button(page, "Third");
-  await expect(third).toBeEnabled();
-  await third.scrollIntoViewIfNeeded();
-  const touch = { pointerType: "touch", isPrimary: true, clientX: 145, clientY: 160 };
-  await third.dispatchEvent("pointerdown", touch);
-  await expect(menu).toBeVisible();
-  await third.dispatchEvent("pointerup", touch);
-  await third.dispatchEvent("click");
   const remove = sent(page, "session/remove_follow_up");
-  await menu.getByRole("menuitem", { name: "Remove" }).click();
+  await removeRow(3).click();
   expect((await remove).postDataJSON().params).toEqual({ session_id: "b", message_id: "accepted-3" });
-  await expect(third).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
   await expect(edit).toHaveValue("Unsent edit to First");
-  await region.getByRole("button", { name: "Cancel" }).click();
+  await cancel.click();
 
-  await page.screenshot({ path: info.outputPath("follow-ups.png") });
   const steer = sent(page, "session/send");
   await steerNow(page);
-  expect((await steer).postDataJSON().params).toEqual({ session_id: "b", text: "Correction" });
+  expect((await steer).postDataJSON().params).toEqual({
+    session_id: "b",
+    text: "Correction",
+    ...(phone() && { images: [png] }),
+  });
   await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("Correction");
-  await expect(region.getByRole("button")).toHaveCount(2);
-  await button(page, "First").click();
-  await expect(menu).toBeVisible();
+  await expect(rows).toHaveCount(2);
   await oxd.notify("session/follow_ups", {
     session_id: "b",
     follow_ups: [{ message_id: "accepted-2", text: "Edited\nlater" }],
   });
-  await expect(menu).toHaveCount(0);
-  await oxd.notify("session/update", { session_id: "b", type: "prompt", message_id: "accepted-1", text: "First" });
-  await region.getByRole("button", { name: /Edited/ }).click();
-  await menu.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(rows).toHaveCount(1);
+  await oxd.notify("session/update", {
+    session_id: "b",
+    type: "prompt",
+    message_id: "accepted-1",
+    text: "Run the integration tests.",
+  });
+  await editRow(1).click();
   await edit.fill("Too late");
   await oxd.notify("session/follow_ups", { session_id: "b", follow_ups: [] });
   await expect(region).toHaveCount(0);
@@ -238,7 +298,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     actions.filter((a) =>
       ["session/send", "session/interrupt", "session/approve", "session/edit_follow_up"].includes(a),
     ),
-  ).toEqual(["session/edit_follow_up", "session/send"]);
+  ).toEqual(["session/edit_follow_up", "session/edit_follow_up", "session/send"]);
 });
 
 test("queues by default, steers now, or stops and sends a working draft", async ({ page, oxd }, info) => {
@@ -345,7 +405,7 @@ for (const ending of ["take", "stop", "escape"]) {
       pending = page.getByRole("group", { name: "Queued input" });
     const update = (p: Record<string, unknown>) => oxd.notify("session/update", { session_id: "h", ...p });
     await expect(pending).toHaveText("old steer");
-    await expect(later.getByRole("button")).toHaveCount(2);
+    await expect(later.getByRole("listitem")).toHaveCount(2);
     await editor.fill("Stop the check.");
     await editor.press(phone() ? "Enter" : "Shift+Enter");
     await page.keyboard.insertText("Summarize the results.");
@@ -496,7 +556,7 @@ for (const [id, name] of [
     await editor.fill("after this turn");
     await button(page, "Queue").click();
     const later = page.getByRole("region", { name: "Queued for later" });
-    await expect(later.getByRole("button", { name: "after this turn" })).toBeVisible();
+    await expect(later.getByText("after this turn", { exact: true })).toBeVisible();
     await expect(approval).toBeVisible();
     await editor.fill("first queued");
     await steerNow(page);

@@ -52,6 +52,7 @@ All paths are under `cmd/ox/web/` unless they start with `docs/` or `scripts/`.
 5. **Decline on a question** (not drawn). **Kept:** a quiet **Decline** stays at the start of the question card's button row.
 6. **"Updated" time in the usage popover** [D17, P21]. **Kept:** shown, from the time Ox received the session's latest usage reading.
 7. **Model picker shortcut** [D28]. **Changed: no shortcut.** Click or tap the model label, or Tab to it and press Return or Space.
+8. **Editing a queued message on the phone** [P10]. **Changed: edit in the box.** Tapping the row opens its text and images in the box. A bar names the row and offers **Cancel**; **Save** replaces send. Either returns the earlier draft with its images. The desktop keeps the in-place editor [D21].
 
 ## Implementation plan
 

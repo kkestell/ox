@@ -158,6 +158,7 @@
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --popover-width: 320px;
+  --queue-list-max-height: calc(8 * var(--row-height));
   --model-list-max-height: calc(8 * var(--row-height));
   --menu-item-height: var(--row-height);
   --row-height: 32px;

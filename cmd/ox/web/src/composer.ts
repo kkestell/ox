@@ -47,6 +47,37 @@ export function keyAction(
   return command ? "send" : action;
 }
 
+export function editLastOnUp(event: KeyboardEvent, draft: Editor, menuOpen: boolean) {
+  return (
+    event.key === "ArrowUp" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.isComposing &&
+    !menuOpen &&
+    !draft.text &&
+    !draft.images?.length &&
+    !draft.reading?.size
+  );
+}
+
+export function queueView(rows: readonly FollowUp[], expanded: boolean, editing: boolean) {
+  if (rows.length <= 3 || editing) return "rows";
+  return expanded ? "expanded" : "collapsed";
+}
+
+export type QueueChanges = { text?: string; removed: string[]; added: Attachment[] };
+
+export function queueEditor(layout: "phone" | "desktop", row: FollowUp, changes: QueueChanges) {
+  return {
+    placement: layout === "phone" ? ("box" as const) : ("row" as const),
+    text: changes.text ?? row.text,
+    images: changes.added,
+    storedIds: (row.images ?? []).filter((id) => !changes.removed.includes(id)),
+  };
+}
+
 export function editPatch(
   row: FollowUp,
   text: string | undefined,

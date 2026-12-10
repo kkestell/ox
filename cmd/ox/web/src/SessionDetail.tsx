@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { SessionApproval } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { configureSession, interruptSession, sendPrompt, sessionAction } from "./calls.ts";
-import { FollowUps } from "./FollowUps.tsx";
 import type { Layout } from "./layout.ts";
 import { Processes } from "./Processes.tsx";
 import { attachmentActions } from "./promptStorage.ts";
@@ -11,6 +10,7 @@ import { settingMenus } from "./settings.ts";
 import { canUnarchive } from "./sidebar.ts";
 import { composer, listedSession, store, useOx } from "./store.ts";
 import { Transcript } from "./Transcript.tsx";
+import { useFollowUps } from "./useFollowUps.ts";
 
 export function SessionDetail({
   id,
@@ -36,6 +36,7 @@ export function SessionDetail({
   const connected = useOx((s) => s.link === "connected");
   const unarchive = useOx((s) => !!session && !!s.listing && canUnarchive(s.listing, session));
   const storageError = useOx((s) => s.composerStorageError);
+  const queue = useFollowUps(id, followUps ?? [], layout, ready && visible && !dialogOpen && !session?.archived);
   const jump = useRef<() => void>(undefined);
   return (
     <div className={styles.detail}>
@@ -67,17 +68,7 @@ export function SessionDetail({
           onChoose={(selection) => configureSession(id, selection)}
           commandSource={{ catalog, harness: session.harness, context: id, connected }}
           usageStatus={usageStatus}
-          followUps={
-            followUps && (
-              <FollowUps
-                key={id}
-                id={id}
-                rows={followUps}
-                layout={layout}
-                active={ready && visible && !dialogOpen && !session.archived}
-              />
-            )
-          }
+          followUps={queue}
           approval={<SessionApproval id={id} onAnswered={() => jump.current?.()} />}
           onEdit={(text) => store.editComposer(id, text)}
           onSubmit={
