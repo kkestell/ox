@@ -21,6 +21,22 @@ async function drag(page: Page, handle: ReturnType<Page["getByRole"]>, travel: n
 
 const value = async (handle: ReturnType<Page["getByRole"]>) => Number(await handle.getAttribute("aria-valuenow"));
 
+test("picks the phone layout before the stylesheet loads", async ({ page }) => {
+  test.skip(test.info().project.name === "desktop", "Chromium holds the script until the stylesheet applies");
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*.css", async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.getByRole("button", { name: "Add Workspace" })).toBeVisible();
+  await expect(noSession(page)).toHaveCount(0);
+  release();
+});
+
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(test.info().project.name !== "desktop", "covers the desktop layout"));
 
