@@ -30,8 +30,10 @@ it.each<SessionState>(["parked", "idle", "background", "running", "requires_acti
         kind: blank && working ? "interrupt" : "send",
         enabled: !blank || working,
       });
+      const paused = { ...session, paused: true };
+      expect(primary(paused, draft)).toEqual(primary(session, draft));
       expect(eligible(session, draft, "interrupt")).toBe(working);
-      expect(primary({ ...session, archived: true }, draft).enabled).toBe(false);
+      expect(primary({ ...paused, archived: true }, draft).enabled).toBe(false);
       expect(primary(session, { ...draft, pending: { kind: "interrupt" } }).enabled).toBe(false);
     }
   },

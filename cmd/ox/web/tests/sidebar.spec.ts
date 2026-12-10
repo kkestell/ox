@@ -448,7 +448,7 @@ test.describe("session menus", () => {
     await expect(solo).toHaveCount(0);
   });
 
-  test("Pin, Unpin, Archive, and Unarchive act at once", async ({ page }) => {
+  test("Pin, Unpin, Resume, Archive, and Unarchive act at once", async ({ page, oxd }) => {
     await page.goto("/");
     const act = async (name: string) => {
       await show(page, "Solo");
@@ -459,6 +459,13 @@ test.describe("session menus", () => {
     };
     await act("Pin");
     await act("Unpin");
+    const prompts = recorded(page, "session/send");
+    await oxd.notify("session/paused", { session_id: "Ba6Sol00aaa" });
+    await act("Resume");
+    await show(page, "Solo");
+    await expect(item(page, "Resume")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    expect(prompts).toEqual([]);
     const desktop = test.info().project.name === "desktop";
     if (desktop) {
       await button(page, "Solo").click();

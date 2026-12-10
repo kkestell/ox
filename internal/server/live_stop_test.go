@@ -134,11 +134,7 @@ func TestLiveStopContract(t *testing.T) {
 		send := func(id, text string) string {
 			t.Helper()
 			c.forget(id)
-			var sent struct {
-				MessageID string `json:"message_id"`
-			}
-			json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": text}), &sent)
-			return sent.MessageID
+			return sendUserPrompt(t, c, id, text)
 		}
 		wait := func(id, kind string) agent.Update {
 			t.Helper()
@@ -237,22 +233,19 @@ func TestLiveStopContract(t *testing.T) {
 		if u := wait(child, agent.UpdatePromptCancelled); u.Text != "queued message" {
 			t.Fatalf("Stop dropped %+v", u)
 		}
+		refused()
+		const replacement = "The shell task is over. Reply briefly without using tools."
+		id = send(child, replacement)
+		checkTakenUserPrompt(t, wait(child, agent.UpdatePrompt), id, replacement)
+		if listed(t, c, child).Paused {
+			t.Fatal("accepted replacement left child paused")
+		}
+		c.idle(child)
 		wait(parent, agent.UpdateParked)
-		c.call("session/resume", params(parent))
-		first := c.next(func(m message) bool {
-			return m.sessionID() == parent && (m.Method == "session/resumed" || m.Method == "session/update" && strings.Contains(string(m.Params), `"type":"prompt_queued"`))
-		})
-		if first.Method != "session/resumed" {
-			t.Fatalf("parent woke before Resume: %s", first.Params)
-		}
-		got = reportsTaken(t, c, parent, map[string]int{child: 1})
-		if reports := slices.Concat(reportPrompts(got)...); len(reports) != 1 || !strings.Contains(reports[0].Text, "Your message began:\n\nqueued message") {
-			t.Fatalf("deferred reports: %+v", reports)
-		}
+		checkReplacementBeforeReport(t, c, parent, child, "queued message")
 		if name == "pi" {
 			t.Log("A Pi extension aborts a real streaming run without an Ox Stop")
 			c.forget(parent)
-			c.call("session/resume", params(child))
 			id = messageChild("External abort test: " + long)
 			u := wait(child, agent.UpdateResult)
 			if u.MessageID != id || !u.Result.Interrupted || u.Result.StopRequested || listed(t, c, child).Paused {

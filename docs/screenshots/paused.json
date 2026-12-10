@@ -2,5 +2,7 @@
   "base": "_base.json",
   "platforms": ["desktop", "phone"],
   "select": "Sv3kD7mQa2x",
+  "desktop_actions": [["type", "textbox", "Message", "Check the tests first."]],
+  "phone_actions": [["type", "textbox", "Message", "Check the tests first."]],
   "session_overrides": { "Sv3kD7mQa2x": { "paused": true } }
 }

@@ -140,14 +140,14 @@ Below the message box, from left to right:
   ahead, and red when 25 or more ahead.
 
 Usage windows appear once the harness reports them. They are hidden while the
-session is paused or archived.
+session is archived.
 
 ## Context ring
 
 A ring around the send and stop button fills as the session's context window
 fills. Hover over the button to read the percentage used and the window's size
 in tokens. The ring appears once the harness reports context usage, and is
-hidden while the session is paused or archived.
+hidden while the session is archived.
 
 ## Connection notices
 
