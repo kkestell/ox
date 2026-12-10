@@ -114,8 +114,8 @@ window in front. A child session reports to its parent, so it is never unread.
   to read it.
 - Choose an attached or returned image to open it full size.
 - A message waiting for the agent shows dimmed at the end.
-- While a turn runs and no tool call is running, the transcript ends with a
-  spinner and the time since the turn started.
+- While the agent works and no tool call is running or waiting for you, the
+  transcript ends with a spinner and the time since the turn started.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest
   output, and the transcript follows new output again.
 
@@ -125,8 +125,8 @@ Below the message box, from left to right:
 
 - **Model button:** the harness's icon, the model, and the effort. A spinner
   replaces its chevron while a model or effort change waits for the turn to end.
-- **Permission mode button:** a hand for **Manual**, a shield with a check for
-  **Auto**, and a lightning bolt for **YOLO**.
+- **Permission mode button:** the mode's icon;
+  [Change a session's mode](permissions.md#change-a-sessions-mode) shows each.
 - **Usage windows**, on the desktop: each subscription window the harness
   reports, such as `5h 28% 2h 22m`, gives the window's length, the share used,
   and the time until it resets, or `reset` once it has. The share's color

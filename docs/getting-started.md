@@ -45,8 +45,9 @@ groups the sessions for one project.
 1. Choose **New Session** (the pencil at the top of the sidebar). A new session
    opens with an empty message box.
 2. Check that the **Workspace** button above the message box names your project.
-3. If the folder is a Git repository, a second button reads **New Worktree**.
-   Choose it, then **Work Locally**, so the session reads the folder itself.
+3. If the folder is a Git repository with at least one commit, a second button
+   reads **New Worktree**. Choose it, then **Work Locally**, so the session
+   reads the folder itself.
 4. Below the message box, the model button shows the model and effort, and the
    hand beside it shows the permission mode, **Manual**. In Manual, the agent
    asks before it runs a command or edits a file.
@@ -98,7 +99,7 @@ this example is a small static site generator called `harbor`.
   >
 </picture>
 
-3. Choose **Back** (the arrow beside the file's name) to return to the
+3. Choose **Back** (the chevron before the file's name) to return to the
    transcript.
 4. Ask a follow-up in the same session:
 

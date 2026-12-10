@@ -29,18 +29,21 @@ open it in your browser.
 
 - **A Mac.** `make install` runs Ox under `launchd` and stores the OpenRouter
   key in the macOS Keychain.
-- **Xcode or its Command Line Tools**, for `git`, `python3`, `codesign`, and the
-  C compiler Go uses for the Keychain.
+- **Xcode**, for `git`, `python3`, `codesign`, the C compiler Go uses for the
+  Keychain, and the Accounts settings that create a code-signing certificate.
 - **Go 1.27.1 or later**, as `go.mod` names.
 - **Node.js 26 and npm**, to build the web client.
 - **An `Apple Development` code-signing identity** in your login Keychain, or
   another identity named by `OX_SIGNING_IDENTITY`; see
   [Code signing](#code-signing).
-- **At least one harness**, set up as
+- **Claude Code:** `claude` on your login shell's `PATH`, signed in to your
+  Claude account. The built-in configuration offers Claude, and `oxd` starts
+  only when it can run it. To run Ox without Claude Code, change the
+  configuration as
+  [Claude Code stops Ox from starting](troubleshooting.md#claude-code-stops-ox-from-starting)
+  describes.
+- **Optionally, Ur and Pi**, set up as
   [Harness differences](harness-support.md#requirements) describes:
-  - **Claude Code:** `claude` on your login shell's `PATH`, signed in to your
-    Claude account. The built-in configuration offers Claude, and `oxd` starts
-    only when it can run it.
   - **Ur:** built and installed with Ox; it needs an
     [OpenRouter key](#save-the-openrouter-key).
   - **Pi:** `pi` on your login shell's `PATH`, with your providers set up in Pi.
@@ -73,9 +76,11 @@ Use the same identity for every install.
 
 ## Install
 
-From the root of your checkout:
+Clone Ox and install it:
 
 ```sh
+git clone https://github.com/kkestell/ox.git
+cd ox
 make install
 ```
 
@@ -113,13 +118,14 @@ too:
 1. Connect the Mac and the other device to the same tailnet, and find the Mac's
    Tailscale address with `tailscale ip -4`.
 2. Set [`tailscale_ip`](configuration.md#fields) to that address and
-   `tailscale_port` to a free port, such as `7988`, in your configuration file.
+   `tailscale_port` to a free port, such as `7988`, in
+   `~/.config/ox/config.json`, the [configuration file](storage.md#ox-files).
 3. With Tailscale connected, choose **Quit** in the menu bar, then run `make
    run`. `ox` serves the tailnet address when Tailscale is up as it starts.
 4. On the other device, open `http://<tailscale_ip>:<tailscale_port>`, such as
    `http://100.101.102.103:7988`. Use the address, not the Mac's Tailscale name.
 
-Ox has no sign-in: every device on your tailnet can use it. On a phone, add the
+Every device on your tailnet can use Ox, with no sign-in. On a phone, add the
 page to the Home Screen to open Ox like an app. The phone layout is in the
 [interface reference](interface.md#on-a-phone).
 
@@ -147,9 +153,9 @@ Without a key, Claude Code and Pi sessions work, with these differences:
 
 ## Stop and start Ox
 
-To stop Ox, choose the Ox ring in the menu bar, then **Quit**. Quit stops `ox`,
-`oxd`, and every session. If processes are still running, choose **Quit** again
-to end them at once.
+To stop Ox, choose the Ox ring in the menu bar, then **Quit**.
+[What keeps running when you leave](lifecycle.md#the-page-and-the-work-are-separate)
+describes what Quit stops.
 
 Ox stays stopped until your next login, or until you start it from the checkout:
 

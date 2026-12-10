@@ -52,8 +52,9 @@ parked, and resumes when it next gets a prompt.
 A session that sits unused does not need a harness process. Once its harness has
 been unused for [`auto_park_minutes`](configuration.md#fields), five by default,
 `oxd` stops the process and the session is **parked**. Unused means no turn is
-running and nothing is waiting for you; a Claude Code session also has no
-background task or scheduled job. A value of `0` turns parking off.
+running and nothing is waiting for you;
+[Parking and resuming](harness-support.md#parking-and-resuming) lists what else
+keeps a Claude Code session from parking. A value of `0` turns parking off.
 
 A parked session keeps its transcript, settings, and working copy. The next
 prompt, a message from its parent, or a report from a child starts the harness

@@ -28,7 +28,7 @@ permission modes for all three.
 | Harness     | Executable                                     | Account                                       | Startup check                                                                                   |
 | ----------- | ---------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Claude Code | `claude`, on your login shell's `PATH`         | Your Claude subscription login                | Required: `oxd` refuses to start when it cannot run Claude or a configured model is not offered |
-| Ur          | `ur`, installed beside `oxd` by `make install` | An OpenRouter key saved in **Settings**       | `oxd` checks each model's effort levels against OpenRouter's                                    |
+| Ur          | `ur`, installed beside `oxd` by `make install` | An OpenRouter key saved in **Settings**       | `oxd` refuses to start when a model lists an effort level Ur does not take                      |
 | Pi          | `pi`, on your login shell's `PATH`             | Your providers' logins and keys, set up in Pi | Optional: `oxd` leaves out, and logs, each model Pi does not list                               |
 
 `oxd` runs through your login shell, so it finds `claude` and `pi` where your
@@ -80,8 +80,8 @@ working directory with each request.
 
 ## Parking and resuming
 
-`oxd` parks a session's harness after `auto_park_minutes` without use, and the
-next prompt resumes the harness's own conversation:
+[Parking](lifecycle.md#parking) stops an unused session's harness; the next
+prompt resumes the harness's own conversation:
 
 - **Claude Code** parks only with no approval waiting, no background task
   running, and no scheduled task pending, and resumes from Claude's stored

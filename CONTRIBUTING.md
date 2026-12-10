@@ -6,9 +6,10 @@ This page is for people building or changing Ox. To use it, follow
 ## Run a development copy
 
 You need macOS, Git, the Go version in [go.mod](go.mod), Node 26, Python 3,
-and [dprint](https://dprint.dev) for the documentation. Live tests and Ur
-sessions under `make run-dev` read `OPENROUTER_API_KEY` from `.env` in the main
-checkout.
+[dprint](https://dprint.dev), which the pre-commit hook runs on every commit,
+and Claude Code signed in, which the built-in configuration requires. Live tests
+and Ur sessions under `make run-dev` read `OPENROUTER_API_KEY` from `.env` in
+the main checkout.
 
 1. Clone the repository, enter it, and install the pre-commit hook:
 
@@ -32,7 +33,8 @@ checkout.
    running `make run-dev`, to rebuild and restart what changed.
 
 `make install` replaces the installed Ox with this checkout's code and restarts
-it.
+it. It signs the binaries with the identity
+[Code signing](docs/installation.md#code-signing) describes.
 
 ## Validate a change
 
@@ -46,7 +48,8 @@ it.
 - **Harnesses:** `make test-live` drives real Claude Code, Ur, and Pi through
   `oxd`.
 
-CI runs `make test-go` and `make lint-web` on every pull request.
+CI checks the documentation's formatting and runs `make test-go` and
+`make lint-web` on every pull request.
 
 ## Make targets
 

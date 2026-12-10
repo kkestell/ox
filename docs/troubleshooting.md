@@ -72,8 +72,9 @@ at startup.
 
 **Cause:** `ox` serves the page, but `oxd` is not running.
 
-**Fix:** read the end of `oxd.log` and match it below. Once `oxd` runs, choose
-**Reload**.
+**Fix:** read the end of `oxd.log` and match it below. A line about the
+configuration starts with the path of `config.json`, followed by the text shown.
+Once `oxd` runs, choose **Reload**.
 
 | `oxd.log` line                                                      | Fix                                                                                                                                                       |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -82,7 +83,7 @@ at startup.
 | `model "…": read Claude's models: …`                                | `oxd` cannot run Claude; see [Claude Code stops Ox from starting](#claude-code-stops-ox-from-starting).                                                   |
 | `Claude does not offer model …` or `Claude takes no effort level …` | Your installed Claude Code does not offer a configured model or effort. Update Claude Code, or change the model in `config.json`.                         |
 | `open the pairing: …` or a `listen tcp` error                       | Another program uses `remote_port`: choose another port in `config.json`. Or `oxd` cannot read the pairing file the message names: check its permissions. |
-| Any other line starting with the path of `config.json`              | Fix `config.json` against [Configuration](configuration.md#startup-checks).                                                                               |
+| Any other line about the configuration                              | Fix `config.json` against [Configuration](configuration.md#startup-checks).                                                                               |
 
 ## Ox shows “Reconnecting to oxd…” or “Lost connection to oxd”
 

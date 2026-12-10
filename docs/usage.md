@@ -59,7 +59,7 @@ sessions, archived ones included. The folder stays on disk.
 2. Above the message box, check **Workspace**. Choose it to pick another
    workspace, or **Add Workspace…** to add one for this draft.
 3. In a Git repository with at least one commit, choose where the session works
-   from the menu beside it: **New Worktree**, the default, or **Work Locally**.
+   from the menu below it: **New Worktree**, the default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
    explains the two.
 4. Below the message box, choose the model, effort, and permission mode; see
@@ -119,10 +119,10 @@ model also chooses the harness. Choosing a model keeps the effort when the new
 model offers it, and otherwise takes the model's first effort. A session keeps
 its harness: its picker lists only that harness's models.
 
-You can change a session's model or effort at any time. While a turn is running,
-a spinner replaces the chevron on the model button: the change waits until the
-turn ends, and anything you send meanwhile runs on the new settings. The models
-come from [`config.json`](configuration.md).
+You can change a session's model or effort at any time. A change made during a
+turn waits until the turn ends, and a spinner replaces the chevron on the model
+button until it applies. Anything you send meanwhile runs on the new settings.
+The models come from [`config.json`](configuration.md).
 
 ## Attach images
 
@@ -193,9 +193,9 @@ The three buttons at the top of the sidebar switch its section:
 - **Archived** lists archived sessions by workspace.
 
 Choose a workspace's name to collapse or expand it. A collapsed workspace in
-**Active** still shows its running and unread sessions. A session with child
-sessions has a chevron, **Show Child Sessions** or **Hide Child Sessions**, that
-lists or hides them; a child waiting on you shows either way.
+**Active** still shows its running and unread sessions.
+[Delegate to child sessions](teamwork.md#delegate-to-child-sessions) covers
+showing and hiding a session's children, and
 [Sidebar marks](interface.md#sidebar-marks) explains each row's mark.
 
 ## Session menu
@@ -211,9 +211,8 @@ Right-click or long-press a session in the sidebar for its menu:
 | **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
 
 An archived session's transcript stays readable, with an **Unarchive** button
-over its message box. Archiving a session in a worktree removes the worktree and
-keeps its branch;
+over its message box.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
-the confirmation Ox shows when the worktree holds work, and
+archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on
 disk.

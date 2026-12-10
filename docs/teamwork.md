@@ -123,9 +123,10 @@ done, have the agent commit it and merge or push its branch, then archive the
 session from its menu. Archiving removes the worktree folder and keeps the
 branch. When the worktree holds uncommitted changes, unpushed submodule commits,
 or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
-worktree with that work. Unarchiving the session makes the worktree again from
-its branch. [Session cleanup](storage.md#session-cleanup) lists what each action
-leaves.
+worktree with that work. **Delete…** on such a session fails with **Can’t Delete
+Session**; commit the work, or archive the session first. Unarchiving the
+session makes the worktree again from its branch.
+[Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
 

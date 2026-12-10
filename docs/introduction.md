@@ -24,10 +24,10 @@ does_not_belong:
 
 # Sessions, context, and working copies
 
-**A separate conversation does not mean separate files.** Each session has its
-own conversation and runs in a directory. Two sessions can know entirely
-different things while they edit the same folder, or work in separate Git
-worktrees on separate branches.
+**Conversations and files are separate choices.** Each session has its own
+conversation and runs in a directory. Two sessions can know entirely different
+things while they edit the same folder, or work in separate Git worktrees on
+separate branches.
 
 ## Workspaces and sessions
 
@@ -54,9 +54,9 @@ the sidebar.
   >
 </picture>
 
-A child is a full session, not a step hidden inside its parent's turn. You can
-open its transcript, answer its approvals, and send it prompts of your own. When
-a child's turn ends, its final reply goes to its parent as a report.
+A child is a full session with its own transcript and sidebar row. You can open
+its transcript, answer its approvals, and send it prompts of your own. When a
+child's turn ends, its final reply goes to its parent as a report.
 
 ## Context
 
@@ -75,10 +75,10 @@ parent can hand a review to a Pi or Ur child.
 
 A top-level session in a Git workspace runs in one of two working copies:
 
-| Working copy     | What sessions share                                                                                       | Suits                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| **Work Locally** | The workspace folder: its working files, index, and checked-out branch.                                   | Exploring, reviewing uncommitted edits, and tightly coordinated work. |
-| **New Worktree** | The commit the worktree started from. Each session gets its own folder, index, and `ox/<session>` branch. | Independent changes that merge later.                                 |
+| Working copy     | What sessions share                                                                                          | Suits                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| **Work Locally** | The workspace folder: its working files, index, and checked-out branch.                                      | Exploring, reviewing uncommitted edits, and tightly coordinated work. |
+| **New Worktree** | The commit the worktree started from. Each session gets its own folder, index, and `ox/<session ID>` branch. | Independent changes that merge later.                                 |
 
 In a shared folder, an edit or a branch switch by one session affects every
 session working there. A new worktree starts from the workspace's current
@@ -88,7 +88,7 @@ first, or the shared folder.
 Children run in their parent's directory, so a family started in a worktree
 works together inside that worktree.
 
-Worktrees separate edits, not access. Every agent runs as your user, with your
+A worktree separates a session's edits. Every agent runs as your user, with your
 credentials and your whole file system; [permission modes](permissions.md)
 govern what it may do without asking.
 
