@@ -57,7 +57,20 @@ func withLiveFamily(t *testing.T, check func(*testing.T, string, serveFamily)) {
 export default function(pi) {
   ox(pi);
   let abort = false;
-  pi.on("before_agent_start", event => { abort = event.prompt.includes("External abort test:"); });
+  let shell = false;
+  pi.on("before_agent_start", event => {
+    abort = event.prompt.includes("External abort test:");
+    shell = event.prompt.includes("Stop at approval fixture:");
+  });
+  // Select one call for the approval fixture. Pi still executes the call,
+  // waits for Ox's approval, queues the steer, and processes the interrupt.
+  pi.on("message_end", ({ message }) => {
+    if (!shell || message.role !== "assistant") return;
+    shell = false;
+    if (message.stopReason !== "stop" && message.stopReason !== "toolUse") return;
+    const call = { type: "toolCall", id: "stop_approval", name: "mcp__ox__shell", arguments: { command: "true" } };
+    return { message: { ...message, stopReason: "toolUse", content: [call] } };
+  });
   pi.on("message_update", (event, ctx) => {
     if (abort && event.assistantMessageEvent.type === "text_delta") {
       abort = false;
@@ -512,7 +525,7 @@ func TestLiveStopContract(t *testing.T) {
 			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
 		})
 		if approval.Type != agent.UpdateApproval {
-			t.Fatalf("shell setup did not reach approval: %s, result %+v, error %s", approval.Type, approval.Result, approval.Error)
+			t.Fatalf("foreground shell setup: normal_result=%t exited=%t", approval.Result != nil && !approval.Result.IsError && !approval.Result.Interrupted, approval.Type == agent.UpdateExited)
 		}
 		var request liveRequest
 		json.Unmarshal(approval.Request, &request)
@@ -555,12 +568,16 @@ func TestLiveStopContract(t *testing.T) {
 			}
 			t.Log("Stop while Pi is waiting on approval with input queued")
 			c.forget(parent)
-			id = send(child, "Use the shell tool to run `ping -c 25 127.0.0.1`, then reply with just the word done.")
+			id = send(child, "Stop at approval fixture: acknowledge briefly.")
 			approval := c.updateWhere(child, func(u agent.Update) bool {
 				return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
 			})
-			if approval.Type != agent.UpdateApproval {
-				t.Fatalf("shell setup did not reach approval: %s, result %+v, error %s", approval.Type, approval.Result, approval.Error)
+			var pending liveRequest
+			var input struct{ Command string }
+			shell := json.Unmarshal(approval.Request, &pending) == nil && pending.ToolName == "mcp__ox__shell"
+			fixture := json.Unmarshal(pending.Input, &input) == nil && input.Command == "true"
+			if approval.Type != agent.UpdateApproval || !shell || !fixture {
+				t.Fatalf("Pi pending approval setup: approval=%t shell=%t fixture=%t normal_result=%t exited=%t", approval.Type == agent.UpdateApproval, shell, fixture, approval.Result != nil && !approval.Result.IsError && !approval.Result.Interrupted, approval.Type == agent.UpdateExited)
 			}
 			if text, failed := fromParent.tool("send_message", map[string]string{"to": child, "text": "queued at approval"}); failed {
 				t.Fatal(text)

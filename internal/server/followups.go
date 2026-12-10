@@ -3,8 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log"
 	"slices"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -15,20 +13,6 @@ type followUp struct {
 	MessageID string   `json:"message_id"`
 	Text      string   `json:"text"`
 	Images    []string `json:"images,omitempty"`
-}
-
-func (sess *session) followUps() []followUp {
-	rows := []followUp{}
-	if r, ok := sess.life.phase.(*phaseRunning); ok {
-		for _, input := range r.followUps {
-			row := followUp{MessageID: input.MessageID, Text: input.Text}
-			for _, image := range input.Images {
-				row.Images = append(row.Images, image.ID)
-			}
-			rows = append(rows, row)
-		}
-	}
-	return rows
 }
 
 func (sess *session) publishFollowUps(reason string) {
@@ -45,52 +29,6 @@ func (sess *session) workingSession() (*phaseRunning, error) {
 		return nil, errors.New("session is not working")
 	}
 	return r, nil
-}
-
-func (sess *session) queueFollowUp(input agent.Input) (string, error) {
-	r, err := sess.workingSession()
-	if err != nil {
-		return "", err
-	}
-	for i := range input.Images {
-		input.Images[i].ID = newID()
-	}
-	r.followUps = append(r.followUps, input)
-	sess.publishFollowUps("")
-	return input.MessageID, nil
-}
-
-func (sess *session) clearFollowUps(r *phaseRunning) {
-	if len(r.followUps) == 0 {
-		return
-	}
-	r.followUps = nil
-	sess.publishFollowUps("")
-}
-
-func (sess *session) handOff(r *phaseRunning) {
-	input := r.followUps[0]
-	r.followUps = slices.Delete(r.followUps, 0, 1)
-	sess.publishFollowUps("")
-	if err := sess.deliver(input); err != nil {
-		r.followUps = nil
-		reason := fmt.Sprintf("could not deliver follow-up: %v; remaining follow-ups discarded", err)
-		log.Printf("session %s: %s", sess.id, reason)
-		sess.publishFollowUps(reason)
-	}
-}
-
-func (sess *session) followUpImage(id string) *agent.Image {
-	if r, ok := sess.life.phase.(*phaseRunning); ok {
-		for _, input := range r.followUps {
-			for i, im := range input.Images {
-				if im.ID == id {
-					return &input.Images[i]
-				}
-			}
-		}
-	}
-	return nil
 }
 
 type followUpPatch struct {
@@ -110,27 +48,13 @@ func (s *Server) changeFollowUp(reply replyFunc, id, params json.RawMessage, rem
 		return
 	}
 	s.onSession(reply, id, p.SessionID, func(sess *session) {
-		if r, ok := sess.life.phase.(*phaseRunning); ok {
-			for i, old := range r.followUps {
-				if old.MessageID != p.MessageID {
-					continue
-				}
-				if remove {
-					r.followUps = slices.Delete(r.followUps, i, i+1)
-				} else {
-					updated, err := s.editFollowUp(sess.harness, old, p.followUpPatch)
-					if err != nil {
-						reply(failure(id, err))
-						return
-					}
-					r.followUps[i] = updated
-				}
-				sess.publishFollowUps("")
-				replyEmpty(reply, id)(nil)
-				return
-			}
+		var err error
+		if remove {
+			err = sess.removeFollowUp(p.MessageID)
+		} else {
+			err = sess.editFollowUp(p.MessageID, p.followUpPatch)
 		}
-		reply(jsonrpc.Failure(id, notFound, "follow-up is no longer queued"))
+		replyEmpty(reply, id)(err)
 	})
 }
 

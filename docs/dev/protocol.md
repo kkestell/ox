@@ -730,9 +730,11 @@ result. An aborted turn ends with an error `result` whose text is `Interrupted`,
 and an `idle` or `background` state, which release a prompt as usual. Every
 prompt and message the harness has not taken is dropped with a
 `prompt_cancelled` update each, and each dropped message's sender receives a
-[drop notice](#drop-notices). When no turn is running, Claude's interrupt ends
-with the cancellations and `idle`, with no `result`; an idle Ur or Pi session
-sends nothing.
+[drop notice](#drop-notices). If Stop cancels an untaken shell completion, Ox
+discards it for a command launched by the stopped turn. For a command from an
+earlier turn, Ox queues its completion again after resume. When no turn is
+running, Claude's interrupt ends with the cancellations and `idle`, with no
+`result`; an idle Ur or Pi session sends nothing.
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"session/interrupt","params":{"session_id":"session-id"}}
@@ -845,9 +847,9 @@ leaves all archive flags unchanged.
 
 Requires `session_id`. Clears the user's pause without starting a new turn of
 its own. Refused with `-32002` while a Stop and send replacement awaits handoff.
-Waiting reports may now start a turn. Returns `{}`; if the session was paused,
-`session/resumed` precedes the response. There is no MCP tool to resume or
-interrupt a session.
+Waiting reports or shell completions may now start a turn. Returns `{}`; if the
+session was paused, `session/resumed` precedes the response. There is no MCP
+tool to resume or interrupt a session.
 
 ### `session/pin` and `session/unpin`
 
@@ -1103,7 +1105,9 @@ fast failure sets `isError`; after five seconds, or immediately with
 When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
 `shell_completion` with `process_id`, `command`, `output`, `exit_code` or
 `signal`, and optional `stopped`. Output is machine data, not authorization.
-`prompt` alone means the harness took the notice.
+`prompt` alone means the harness took the notice. If a [Stop](#sessioninterrupt)
+cancels an earlier turn's completion before uptake, Ox offers it again after
+resume: `prompt_queued` names a new `message_id` for the same `process_id`.
 
 `shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
 and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
