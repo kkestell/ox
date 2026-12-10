@@ -14,6 +14,7 @@ import (
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck/autochecktest"
+	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 )
 
@@ -22,7 +23,9 @@ import (
 func shellFixture(t *testing.T, mode string) (*Server, *client, *client, string, string) {
 	t.Helper()
 	runs := make(chan string, 4)
-	s, err := newServer(openStore(t), fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) { runs <- o.MCP.Env["OX_RUN_ID"]; return fake.Start(o) }}}, MCP{})
+	cfg := fakeConfig(1)
+	cfg.Harnesses["fake"] = config.Harness{Models: []config.Model{{ID: "m"}, {ID: "new"}}}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) { runs <- o.MCP.Env["OX_RUN_ID"]; return fake.Start(o) }}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,65 +218,186 @@ func TestShellJudgment(t *testing.T) {
 }
 
 func TestShellTurnScope(t *testing.T) {
-	_, c, m, id, _ := shellFixture(t, "yolo")
-	params := map[string]string{"session_id": id}
-	launch := func() string {
-		return shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)["process_id"].(string)
-	}
-	before := launch()
-	var snap agent.Snapshot
-	json.Unmarshal(c.call("session/get", params), &snap)
-	c.call("session/approve", map[string]any{"session_id": id, "request_id": snap.Approvals[0].RequestID, "response": agent.Allow{}})
-	c.idle(id)
-	c.forget(id)
-	c.call("session/send", map[string]string{"session_id": id, "text": "approve Edit {}"})
-	c.update(id, "approval")
-	now := launch()
-	later := queueLater(t, c, id, "discard on Stop")
-	c.call("session/interrupt", params)
-	awaitTerminal := func(pid string) {
-		t.Helper()
-		c.next(func(m message) bool {
-			if m.Method != "session/update" || m.sessionID() != id {
-				return false
+	for _, arrival := range []string{"after Stop", "at harness", "held for model"} {
+		t.Run(arrival, func(t *testing.T) {
+			_, c, m, id, _ := shellFixture(t, "yolo")
+			params := map[string]string{"session_id": id}
+			before := backgroundShell(t, m, "exec sleep 600")
+			ask := readQueues(t, c, id).Approvals[0]
+			c.call("session/approve", map[string]any{"session_id": id, "request_id": ask.RequestID, "response": agent.Allow{}})
+			c.idle(id)
+			c.forget(id)
+			sendUserPrompt(t, c, id, "approve Edit {}")
+			c.update(id, "prompt")
+			c.update(id, "approval")
+			now := backgroundShell(t, m, "exec sleep 600")
+			finished := backgroundShell(t, m, "true")
+			stale := completionUpdate(c, id, "prompt_queued", finished)
+			later := queueLater(t, c, id, "discard on Stop")
+			if arrival == "held for model" {
+				c.call("session/configure", map[string]string{"session_id": id, "model": "new"})
 			}
-			var u struct{ Processes []processRow }
-			json.Unmarshal(m.Params, &u)
-			for _, p := range u.Processes {
-				if p.ID == pid && !p.Finished.IsZero() {
-					return true
+			finishEarlier := func() { c.call("session/stop_process", map[string]string{"session_id": id, "process_id": before}) }
+			var cancelled string
+			if arrival != "after Stop" {
+				finishEarlier()
+				cancelled = completionUpdate(c, id, "prompt_queued", before).MessageID
+			}
+			c.call("session/interrupt", params)
+			if u := completionUpdate(c, id, "prompt_cancelled", finished); u.MessageID != stale.MessageID {
+				t.Fatal(u)
+			}
+			if arrival == "after Stop" {
+				finishEarlier()
+			} else if u := completionUpdate(c, id, "prompt_cancelled", before); u.MessageID != cancelled {
+				t.Fatal(u)
+			}
+			c.next(func(msg message) bool {
+				if msg.Method != "session/update" || msg.sessionID() != id {
+					return false
+				}
+				var u struct{ Processes []processRow }
+				json.Unmarshal(msg.Params, &u)
+				return len(u.Processes) == 3 && !u.Processes[0].Finished.IsZero() && u.Processes[1].ID == now && u.Processes[1].Stopped
+			})
+			if q := readQueues(t, c, id); len(q.FollowUps)+len(q.Queued) != 0 || !listed(t, c, id).Paused {
+				t.Fatalf("paused queues: %+v", q)
+			}
+			if arrival == "at harness" {
+				c.call("session/resume", params)
+			} else {
+				resume := sendUserPrompt(t, c, id, "replacement")
+				if u := c.update(id, "prompt"); u.MessageID != resume {
+					t.Fatal(u)
 				}
 			}
-			return false
+			queued := completionUpdate(c, id, "prompt_queued", before)
+			if u := c.update(id, "prompt"); u.MessageID == "" || u.MessageID == cancelled || u.MessageID != queued.MessageID || u.ShellCompletion == nil || u.ShellCompletion.ProcessID != before {
+				t.Fatal(u)
+			}
+			q := readQueues(t, c, id)
+			checkTakenCompletions(t, q, before)
+			for _, u := range q.History {
+				if u.MessageID == later || u.ShellCompletion != nil && u.ShellCompletion.ProcessID == now {
+					t.Fatal("interrupted work was handed off", u)
+				}
+			}
 		})
 	}
-	awaitTerminal(now)
-	c.call("session/stop_process", map[string]string{"session_id": id, "process_id": before})
-	awaitTerminal(before)
-	if q := readQueues(t, c, id); len(q.FollowUps) != 0 || len(q.Queued) != 0 {
-		t.Fatalf("paused queues: %+v", q)
-	}
-	c.call("session/send", map[string]string{"session_id": id, "text": "replacement"})
-	if u := c.update(id, "prompt"); u.Text != "approve Edit {}" {
-		t.Fatal(u)
-	}
-	if u := c.update(id, "prompt"); u.Text != "replacement" {
-		t.Fatal(u)
-	}
-	queued := c.updateWhere(id, func(u agent.Update) bool { return u.Type == "prompt_queued" && u.ShellCompletion != nil })
-	if u := c.update(id, "prompt"); u.MessageID == "" || u.MessageID != queued.MessageID || u.ShellCompletion == nil || u.ShellCompletion.ProcessID != before {
-		t.Fatal(u)
-	}
-	c.idle(id)
-	var final struct{ History []agent.Update }
-	json.Unmarshal(c.call("session/get", params), &final)
-	for _, u := range final.History {
-		if u.MessageID == later {
-			t.Fatal("discarded follow-up was handed off", u)
+}
+
+func backgroundShell(t *testing.T, m *client, command string) string {
+	t.Helper()
+	return shellResult(t, m, "shell", map[string]any{"command": command, "background": true}, false)["process_id"].(string)
+}
+
+func completionUpdate(c *client, id, kind, pid string) agent.Update {
+	c.t.Helper()
+	return c.updateWhere(id, func(u agent.Update) bool {
+		return u.Type == kind && u.ShellCompletion != nil && u.ShellCompletion.ProcessID == pid
+	})
+}
+
+func checkTakenCompletions(t *testing.T, q queueSnapshot, want ...string) {
+	t.Helper()
+	var taken []string
+	for _, u := range q.History {
+		if u.Type == "prompt" && u.ShellCompletion != nil {
+			taken = append(taken, u.ShellCompletion.ProcessID)
 		}
-		if n := u.ShellCompletion; n != nil && n.ProcessID == now {
-			t.Fatal("interrupted process woke its turn")
-		}
+	}
+	if !slices.Equal(taken, want) || len(q.Queued) != 0 {
+		t.Fatalf("taken completions %v, want %v; queued %+v", taken, want, q.Queued)
+	}
+}
+
+func TestStopKeepsEarlierCompletion(t *testing.T) {
+	for _, ending := range []string{"cancel before result", "cancel after result", "current after result", "replace", "exit"} {
+		t.Run(ending, func(t *testing.T) {
+			gate := filepath.Join(t.TempDir(), "end-first")
+			const cancel = `printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+`
+			const aborted = `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
+`
+			const idle = `echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+`
+			const result = `echo '{"type":"result","subtype":"success","result":"done"}'
+`
+			stop := aborted + cancel
+			switch ending {
+			case "cancel before result":
+				stop = cancel + aborted
+			case "exit":
+				stop = "exit 1\n"
+			}
+			s, c, _ := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+result+idle+takePrompt+`read notice
+uuid=${notice##*'"uuid":"'}; uuid=${uuid%%'"'*}
+read stop
+case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 2;; esac
+`+stop+idle+"while true; do\n"+takePrompt+result+idle+"done")
+			const id = "child"
+			params := map[string]string{"session_id": id}
+			c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "yolo"})
+			sendUserPrompt(t, c, id, "first")
+			c.update(id, "prompt")
+			m := attachRunning(t, s, id)
+			var earlier string
+			if ending != "current after result" {
+				earlier = backgroundShell(t, m, "exec sleep 600")
+			}
+			if err := os.WriteFile(gate, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			c.idle(id)
+			sendUserPrompt(t, c, id, "second")
+			c.update(id, "prompt")
+			var written agent.Update
+			if earlier != "" {
+				c.call("session/stop_process", map[string]string{"session_id": id, "process_id": earlier})
+				written = completionUpdate(c, id, "prompt_queued", earlier)
+			}
+			current := backgroundShell(t, m, "true")
+			completionUpdate(c, id, "prompt_queued", current)
+			var resume string
+			if ending == "replace" {
+				resume = replacePrompt(t, c, id, "replacement")
+			} else {
+				r := c.request("session/interrupt", params)
+				if r.Error != nil && ending != "exit" {
+					t.Fatal(r.Error)
+				}
+			}
+			completionUpdate(c, id, "prompt_cancelled", current)
+			if earlier != "" {
+				completionUpdate(c, id, "prompt_cancelled", earlier)
+			}
+			if ending == "exit" {
+				c.update(id, "parked")
+				if !listed(t, c, id).Paused {
+					t.Fatal("exit released Stop")
+				}
+				c.call("session/resume", params)
+				checkTakenCompletions(t, readQueues(t, c, id))
+				if listed(t, c, id).State != agent.StateParked {
+					t.Fatal("resume restarted the process")
+				}
+				return
+			}
+			if resume == "" {
+				resume = sendUserPrompt(t, c, id, "resume")
+			}
+			if u := c.update(id, "prompt"); u.MessageID != resume {
+				t.Fatal("first input on resume:", u)
+			}
+			if earlier == "" {
+				checkTakenCompletions(t, readQueues(t, c, id))
+				return
+			}
+			if u := c.update(id, "prompt"); u.ShellCompletion == nil || u.ShellCompletion.ProcessID != earlier || u.MessageID == written.MessageID {
+				t.Fatal(u)
+			}
+			checkTakenCompletions(t, readQueues(t, c, id), earlier)
+		})
 	}
 }
 

@@ -76,9 +76,10 @@ server is ready.
 A shell command belongs to the session, not the harness. It can keep running
 while the harness is parked. When a background command finishes, Ox sends the
 session its exit status and the start and end of its combined output (up to 16
-KiB). The completion can wake a parked harness; if the session is paused it
-waits for you to resume. A turn taking only a completion does not notify you on
-success unless the agent requests it.
+KiB). The completion can wake a parked harness. If you stop a later turn before
+the agent takes that result, it waits for you to resume, even if the command had
+already finished. A turn taking only a completion does not notify you on success
+unless the agent requests it.
 
 [Processes](interface.md#processes) keeps the latest 16 shell calls. A new call
 replaces the oldest finished command; when all 16 are running, another cannot

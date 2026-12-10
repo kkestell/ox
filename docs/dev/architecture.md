@@ -108,13 +108,13 @@ it posts an operation there, and its response is queued from there, so a
 response lands after every update it reflects and before every update it does
 not.
 
-| Owner                        | Owns                                                                                                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session goroutine            | The session's settings and pending model and effort change, its resume token, its history and read position, and its running agent and park timer, and its managed shell commands and approvals. |
-| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                          |
-| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                  |
-| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                    |
-| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                     |
+| Owner                        | Owns                                                                                                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Session goroutine            | The session's settings and pending model and effort change, resume token, history and read position, running agent and park timer, managed shell commands and approvals, inputs not yet handed to the agent, and notices owed. |
+| The agent                    | Inputs the harness has accepted but not taken, and the harness's native approval requests. The harness reports when each is taken, answered or dropped.                                                                        |
+| `Server.mu`                  | Which workspaces and sessions exist, their archived, pinned and paused flags, each session's published state and phase, untaken reports, and the shutdown flag.                                                                |
+| `Server.connsMu`, after `mu` | The open connections and the pairing in force, so no remote connection outlives the pairing that admitted it.                                                                                                                  |
+| `worktreeGit`                | Ox's worktree Git operations, process-wide, so two `git worktree add`s never overlap. A session acquires a finished worktree without this lock. Never held with `Server.mu`.                                                   |
 
 Changes to membership and archive state, and `workspace/list`, queue their
 messages under `Server.mu`, so every connection sees them in one order.
@@ -155,9 +155,9 @@ as clients see it.
 It is built parked, and `oxd` loads every stored session parked at startup. The
 session's goroutine is the one writer of its phase, under `Server.mu`.
 
-**Parking.** The session arms its park timer whenever its agent reports
-`Parkable` and stops it when the agent stops being so. The timer stops the agent
-at once while its process exits in the background.
+**Parking.** The session arms its park timer when its agent is parkable and the
+session holds no input or pending shell permission. Otherwise the timer is off.
+The timer stops the agent at once while its process exits in the background.
 
 **Input.** The server classifies each user prompt before creating a session or
 delivering it: a built-in command becomes a typed command for the harness, and a
@@ -169,16 +169,20 @@ handing off only the oldest when the foreground turn has ended, configuration is
 settled, and the agent has no untaken input. Direct input need not wait behind
 these later tasks. For Stop and send the session reserves the replacement on its
 current process. The harness acknowledges interruption; neither a result nor the
-exit of a shell command determines handoff. Once acknowledged, the session hands
-the input to the same live harness after pending configuration, then releases
-the pause. Stop or process exit discards an unhanded replacement.
+exit of a shell command determines handoff. After each operation or harness
+event, the session releases an acknowledged replacement to the same live harness
+once configuration is settled, then held input, then an eligible follow-up. An
+accepted replacement releases the pause at handoff. Stop or process exit
+discards an unhanded replacement.
 
 **Pause.** The session's goroutine owns its stored pause. The harness reports
 how a turn ended; the owner records whether Ox targeted that turn with Stop,
 until the result or the interrupt's acknowledgement. Every input from another
 session or an Ox event goes through message acceptance or report delivery.
-Neither wakes a paused session. Direct messages are refused; automatic notices
-wait for a user prompt or Resume.
+Neither wakes a paused session. Direct messages are refused. The session offers
+owed notices after releasing input, so a resuming prompt or replacement goes
+first. An earlier turn's shell completion is still owed if Stop cancels it
+before uptake; the stopped turn's own completions are discarded.
 
 **Unread.** A session's read position moves only forward. One method decides
 whether a session is unread, and every change to its read position or latest

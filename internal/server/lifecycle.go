@@ -44,17 +44,7 @@ type phaseRunning struct {
 	// inflight is the model and effort handed to the agent's Configure, until
 	// it calls done, or nil.
 	inflight *agent.ModelEffort
-	// held is the input sent while a choice or a configuration waits, oldest
-	// first, which the agent gets once neither does, so it runs on the new
-	// settings.
-	held        []agent.Input
-	followUps   []agent.Input // editable user tasks not yet handed to the agent
-	replacement *replacement
-}
-
-type replacement struct {
-	input agent.Input
-	ready bool // this process acknowledged the interrupt
+	inputs   runInputs
 }
 
 // A Stop targets at most one result, even if the harness publishes another
@@ -72,7 +62,7 @@ func (sess *session) shown(r *phaseRunning, state string) string {
 	if sess.shells.asks() {
 		return agent.StateRequiresAction
 	}
-	if (len(r.held) > 0 || r.replacement != nil) && (state == agent.StateIdle || state == agent.StateBackground) {
+	if len(r.inputs.queued()) > 0 && (state == agent.StateIdle || state == agent.StateBackground) {
 		return agent.StateRunning
 	}
 	return state
@@ -133,7 +123,7 @@ func (sess *session) free() bool {
 	case phaseParked:
 		return true
 	case *phaseRunning:
-		return p.agent.Idle() && p.replacement == nil && len(p.held) == 0 && len(p.followUps) == 0
+		return p.agent.Idle() && p.inputs.empty()
 	default:
 		return false
 	}
@@ -179,72 +169,20 @@ func (sess *session) run() {
 // idle and no configuration is in flight, and passes the agent the held input
 // once neither waits. It is the only caller of the agent's Configure.
 func (sess *session) settle() {
-	r, ok := sess.life.phase.(*phaseRunning)
-	if !ok {
-		return
-	}
-	// Some adapters finish Stop callbacks during teardown, before Exited is set.
-	if r.agent.Exited() {
-		sess.park(r)
-		return
-	}
-	if r.choice != nil && r.inflight == nil && r.agent.Idle() {
-		sess.configureAgent(r)
-	}
-	if !r.waiting() {
-		if p := r.replacement; p != nil && p.ready {
-			if err := r.agent.Send(p.input); err != nil {
-				sess.dropReplacement(r, false, err)
-			} else {
-				r.replacement = nil
-				sess.setPaused(false)
+	if r, ok := sess.life.phase.(*phaseRunning); ok {
+		// Some adapters finish Stop callbacks during teardown, before Exited is set.
+		if r.agent.Exited() {
+			sess.park(r)
+		} else {
+			if r.choice != nil && r.inflight == nil && r.agent.Idle() {
+				sess.configureAgent(r)
 			}
-			sess.showState(r, p.input.MessageID)
-		}
-		sess.release(r)
-		if len(r.followUps) > 0 && r.agent.Idle() {
-			sess.handOff(r)
+			if !r.waiting() {
+				sess.release(r)
+			}
 		}
 	}
-}
-
-// release passes the held input to the agent in order. A failed send means
-// the process is exiting, so the rest is dropped.
-func (sess *session) release(r *phaseRunning) {
-	for len(r.held) > 0 {
-		if err := r.agent.Send(r.held[0]); err != nil {
-			log.Printf("session %s: send held input: %v", sess.id, err)
-			sess.dropHeld(r, false)
-			return
-		}
-		r.held = r.held[1:]
-	}
-}
-
-// dropHeld drops the held input with prompt_cancelled, marked Interrupted for
-// an interrupt.
-func (sess *session) dropHeld(r *phaseRunning, interrupted bool) {
-	held := r.held
-	r.held = nil
-	for _, input := range held {
-		dropped := input.Update(agent.UpdatePromptCancelled)
-		dropped.Interrupted = interrupted
-		dropped.Time = time.Now()
-		sess.update(dropped)
-	}
-}
-
-func (sess *session) dropReplacement(r *phaseRunning, interrupted bool, err error) {
-	if p := r.replacement; p != nil {
-		r.replacement = nil
-		u := p.input.Update(agent.UpdatePromptCancelled)
-		u.Interrupted = interrupted
-		if err != nil {
-			u.Error = err.Error()
-		}
-		u.Time = time.Now()
-		sess.update(u)
-	}
+	sess.offerOwed()
 }
 
 // showState publishes the session's state when it changes, naming messageID.
@@ -260,7 +198,7 @@ func (sess *session) fromAgent(update agent.Update) {
 	if r, ok := sess.life.phase.(*phaseRunning); ok {
 		switch update.Type {
 		case agent.UpdatePromptQueued:
-			if (r.replacement != nil && r.replacement.input.MessageID == update.MessageID) || slices.ContainsFunc(r.held, func(in agent.Input) bool { return in.MessageID == update.MessageID }) {
+			if r.inputs.announced(update.MessageID) {
 				return
 			}
 		case agent.UpdateState:
@@ -345,10 +283,7 @@ func (sess *session) snapshot() agent.Snapshot {
 			snapshot.Approvals = append(snapshot.Approvals, p.approval)
 		}
 	}
-	snapshot.Queued = append(snapshot.Queued, r.held...)
-	if r.replacement != nil {
-		snapshot.Queued = append(snapshot.Queued, r.replacement.input)
-	}
+	snapshot.Queued = append(snapshot.Queued, r.inputs.queued()...)
 	return snapshot
 }
 
@@ -359,7 +294,7 @@ func (sess *session) armPark() {
 	if !ok {
 		return
 	}
-	parkable := sess.server.parkAfter > 0 && r.replacement == nil && len(r.followUps) == 0 && len(sess.shells.pending) == 0 && r.agent.Parkable()
+	parkable := sess.server.parkAfter > 0 && r.inputs.empty() && len(sess.shells.pending) == 0 && r.agent.Parkable()
 	switch {
 	case !parkable && r.parkTimer != nil:
 		r.parkTimer.Stop()
@@ -441,9 +376,7 @@ func (sess *session) settleEnded(r *phaseRunning) {
 	if r.choice != nil {
 		sess.adopt(sess.settings.With(*r.choice))
 	}
-	sess.dropHeld(r, false)
-	sess.dropReplacement(r, false, agent.ErrExited)
-	sess.clearFollowUps(r)
+	sess.dropForExit(r)
 }
 
 // retire drops the agent that has ended, keeping what tells when its
