@@ -195,6 +195,36 @@ test.describe("Markdown files", () => {
   });
 });
 
+test.describe("Markdown file fragments", () => {
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+      directories: {
+        Aa1: {
+          file_contents: {
+            "docs/sections.md": `[Install](#install) [Missing](#missing)\n\n${"Notes.\n\n".repeat(50)}## Install`,
+          },
+        },
+      },
+    },
+  });
+  test("a fragment link in a Markdown file scrolls to its heading without changing the route", async ({ page }) => {
+    await page.goto("/#Aa1/files/docs/sections.md");
+    const preview = page.getByRole("region", { name: "File preview" });
+    const install = preview.getByRole("heading", { name: "Install" });
+    await expect(install).toBeAttached();
+    await expect(install).not.toBeInViewport();
+    const length = await page.evaluate(() => history.length);
+    await preview.getByRole("link", { name: "Missing" }).click();
+    await expect(page).toHaveURL(/#Aa1\/files\/docs\/sections\.md$/);
+    await expect(install).not.toBeInViewport();
+    await preview.getByRole("link", { name: "Install" }).click();
+    await expect(install).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/#Aa1\/files\/docs\/sections\.md$/);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
 test.describe("archived file links", () => {
   test.use({
     scene: {

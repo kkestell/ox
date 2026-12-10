@@ -1,13 +1,12 @@
 import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
-import { classNames } from "./classNames.ts";
 import { EmptyState } from "./EmptyState.tsx";
 import styles from "./FileViewer.module.css";
 import { type FileLinks, fileLanguage, type PreviewTarget } from "./files.ts";
 import { useLayout } from "./layout.ts";
-import markdown from "./Markdown.module.css";
+import { Markdown } from "./Markdown.tsx";
 import { renderReply } from "./markdown.ts";
-import { openFileLink } from "./navigation.ts";
+import { followLink } from "./navigation.ts";
 import type { ImageData } from "./protocol.ts";
 import { useOx } from "./store.ts";
 import { highlightCode } from "./syntax.ts";
@@ -32,8 +31,7 @@ function Source({ text, language }: { text: string; language?: string }) {
 
 function Rendered({ text, links }: { text: string; links?: FileLinks }) {
   const html = useMemo(() => renderReply(text, links), [text, links]);
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: renderReply emits only validated Markdown HTML.
-  return <div className={classNames(styles.rendered, markdown.markdown)} dangerouslySetInnerHTML={html} />;
+  return <Markdown className={styles.rendered} html={html} />;
 }
 
 const ImageSurface = lazy(() => import("./ImageSurface.tsx"));
@@ -94,7 +92,7 @@ export function FileViewer({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling.
       tabIndex={0}
       aria-busy={!data && reading?.status !== "failed"}
-      onClick={(event) => openFileLink(event.nativeEvent, layout)}
+      onClick={(event) => followLink(event.nativeEvent, layout)}
     >
       {reading?.status === "failed" ? (
         <FileError reason={reading.error} />

@@ -35,7 +35,12 @@ it("resolves links from the author into the viewing session's directory", () => 
   }
   expect(linkTarget("a", { ...links, base: undefined })).toEqual({ kind: "unavailable" });
   expect(linkTarget("/work/a", { ...links, base: undefined })).toEqual({ kind: "file", path: "a" });
-  for (const href of ["https://example.org", "mailto:sam@example.org", "//host", "#x"]) {
+  expect(linkTarget("#install", links)).toEqual({ kind: "fragment", id: "install" });
+  expect(linkTarget("#install")).toEqual({ kind: "fragment", id: "install" });
+  expect(linkTarget("#")).toEqual({ kind: "fragment", id: "" });
+  expect(linkTarget("#%C3%BCber")).toEqual({ kind: "fragment", id: "über" });
+  expect(linkTarget("#%zz")).toEqual({ kind: "unavailable" });
+  for (const href of ["https://example.org", "mailto:sam@example.org", "//host"]) {
     expect(linkTarget(href)).toEqual({ kind: "external" });
   }
 });
