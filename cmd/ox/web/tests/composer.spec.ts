@@ -289,7 +289,7 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await page.getByRole("radio", { name: "Archived" }).check();
   await button(page, "Archived notes").click();
   await expect(button(page, "Unarchive")).toBeEnabled();
-  await expect(button(page, "Session Settings")).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Model:/ })).toBeDisabled();
   await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
   await expect(page.getByRole("img", { name: /tokens used$/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("archived.png") });
@@ -297,6 +297,6 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await button(page, "Unarchive").click();
   expect((await request).postDataJSON().params).toEqual({ session_id: "c" });
   await expect(message(page)).toBeEditable();
-  await expect(button(page, "Session Settings")).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Model:/ })).toBeEnabled();
   await expect(page.getByRole("img", { name: "10% of 1,000 tokens used" })).toBeVisible();
 });

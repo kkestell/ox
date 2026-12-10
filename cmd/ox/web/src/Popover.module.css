@@ -1,0 +1,13 @@
+.popover {
+  position: fixed;
+  inset: auto;
+  max-width: 100%;
+  margin: 0;
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-md);
+  background: var(--color-popover);
+  color: var(--color-label);
+  box-shadow: var(--shadow-md);
+  outline: none;
+  overflow-y: auto;
+}
