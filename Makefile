@@ -57,7 +57,7 @@ build-go: $(WEB_DIST)
 	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 test-go: lint-go
-	go test -race ./...
+	scripts/one-at-a-time.sh go test -race ./...
 
 lint-go: $(GOLANGCI_LINT) $(WEB_DIST)
 	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
@@ -97,7 +97,7 @@ lint-web: $(WEB)/node_modules
 
 # test-web-unit runs the web client's Vitest unit tests.
 test-web-unit: $(WEB)/node_modules
-	npm --prefix $(WEB) run test:unit
+	./scripts/one-at-a-time.sh npm --prefix $(WEB) run test:unit
 
 # test-web runs the web client's lint, its Vitest unit tests, and its
 # Playwright tests against a stand-in oxd.
@@ -130,7 +130,7 @@ update-fixtures:
 # test-live drives real Claude Code with Haiku, Ur through OpenRouter, and Pi
 # with Haiku, through oxd.
 test-live:
-	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
+	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
 
 # measure prints size and complexity of every tracked Go file, as staged.
 measure:
