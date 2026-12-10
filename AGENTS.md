@@ -93,7 +93,8 @@ Optimize for learning and code that is cheap to change.
 - An agent sees a nontrivial change to the web client work before calling it
   done: it drives the change at desktop and phone widths and takes
   screenshots. A change to the phone layout is also checked in Safari in the
-  iOS Simulator.
+  iOS Simulator named `Ox`, which every session shares. An agent boots it when
+  it is shut down and never creates, clones, or deletes a simulator.
 - An agent runs `make run-dev` as its own background task, with its output
   left unredirected. Once Ox serves, the task's output ends with Ox's address,
   such as `http://127.0.0.1:57683`; the agent reads it from there and gives it

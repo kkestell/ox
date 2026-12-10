@@ -97,7 +97,7 @@ the capture.
 
 ## Checking the phone layout in the iOS Simulator
 
-Safari in a booted iOS Simulator is driven from the command line.
+Safari in the shared iOS Simulator named `Ox` is driven from the command line.
 [AXe](https://github.com/cameroncooke/AXe) sends its taps:
 
 ```sh
@@ -108,7 +108,8 @@ Serve a scene and run the relay command it prints, then open the client at the
 level to check, by its URL hash:
 
 ```sh
-UDID=$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)
+UDID=$(xcrun simctl list devices | grep -E '^ +Ox \(' | grep -oE '[0-9A-F-]{36}')
+xcrun simctl bootstatus "$UDID" -b
 xcrun simctl ui "$UDID" appearance dark
 xcrun simctl openurl "$UDID" "http://127.0.0.1:<port>/#<session>"
 xcrun simctl io "$UDID" screenshot session-dark.png
