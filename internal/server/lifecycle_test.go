@@ -458,19 +458,15 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 	unarchive := action.method == "session/unarchive"
 	switch {
 	case state == running:
-		l.send(target, "wait 60000")
-		target.long = true
+		l.startLong(target)
 	case state == holding && target.recipient == "" && unarchive:
 		l.predicted("session/archive", target)
 		l.send(l.reporterOf(target), "held")
 	case state == holding && target.recipient == "":
-		l.send(target, "wait 60000")
-		target.long = true
+		l.startLong(target)
 		l.send(l.reporterOf(target), "held")
 	case state == holding:
-		recipient := l.sessions[target.recipient]
-		l.send(recipient, "wait 60000")
-		recipient.long = true
+		l.startLong(l.sessions[target.recipient])
 		l.send(target, "held")
 	}
 	l.check(l.settle(), l.git())
@@ -570,7 +566,7 @@ type lifecycleSession struct {
 	long     bool // a long turn the case left running
 	dirty    bool // an untracked file in its worktree
 	deleting bool // its delete request is in flight
-	awaiting bool // a top-level session whose first input its agent has not taken or dropped
+	awaiting bool // waiting for a top-level session's first start to queue its input or fail
 	taken    int  // inputs taken into the running turn
 	dropped  []agent.Update
 }
@@ -675,8 +671,8 @@ func (l *lifecycle) apply(m message) {
 		// A top-level session is published before it starts with its first
 		// input; a child, once its agent holds it.
 		sess.awaiting = params.Child == nil
-		if params.State == agent.StateRunning {
-			sess.open = 1
+		if params.Child != nil && params.State == agent.StateRunning {
+			sess.open, sess.taken = 1, 1
 		}
 		if sess.worktree != "" {
 			l.branches = append(l.branches, worktreeBranch(sess.worktree))
@@ -690,6 +686,9 @@ func (l *lifecycle) apply(m message) {
 		}
 	case "session/destroyed":
 		id := m.sessionID()
+		if sess := l.sessions[id]; sess != nil && sess.open != 0 {
+			t.Fatalf("session %s destroyed with %d open inputs", id, sess.open)
+		}
 		delete(l.sessions, id)
 		delete(l.pending, id)
 		for sender := range l.pending {
@@ -729,7 +728,6 @@ func (l *lifecycle) apply(m message) {
 		case agent.UpdatePromptCancelled:
 			// A first input a session could not take was never queued. A
 			// dropped message's sender is told.
-			sess.awaiting = false
 			sess.dropped = append(sess.dropped, u)
 			if l.queued[u.MessageID] {
 				sess.open--
@@ -738,11 +736,17 @@ func (l *lifecycle) apply(m message) {
 				l.pending[sess.id]++
 			}
 		case agent.UpdateResult, agent.UpdateExited:
-			// A turn ends every input it took, since an input sent during a
-			// turn joins it; a failed first start ends none.
-			sess.open = max(sess.open-max(sess.taken, 1), 0)
-			sess.taken = 0
-			sess.long = false
+			if u.Type == agent.UpdateExited && sess.awaiting && len(sess.dropped) == 1 {
+				// The first start dropped its input without opening a turn.
+				sess.awaiting = false
+			} else {
+				if sess.taken <= 0 || sess.taken > sess.open {
+					t.Fatalf("session %s received %s for message %q with %d taken and %d open inputs", sess.id, u.Type, u.MessageID, sess.taken, sess.open)
+				}
+				sess.open -= sess.taken
+				sess.taken = 0
+				sess.long = false
+			}
 			if l.sessions[sess.recipient] != nil && (u.Type != agent.UpdateExited || !l.beingDeleted(sess)) {
 				l.pending[sess.id]++
 			}
@@ -913,6 +917,17 @@ func (l *lifecycle) send(target *lifecycleSession, text string) {
 	if response := l.request("session/send", map[string]string{"session_id": target.id, "text": text}); response.Error != nil {
 		l.t.Fatalf("session/send: %+v", response.Error)
 	}
+}
+
+// startLong sends the settled target its only new input. The MCP receipt
+// can arrive before the observer reads the prompt that starts the turn.
+func (l *lifecycle) startLong(target *lifecycleSession) {
+	l.t.Helper()
+	l.send(target, "wait 60000")
+	for target.taken == 0 {
+		l.apply(l.next("session " + target.id + " to take the wait input"))
+	}
+	target.long = true
 }
 
 // refusal is why oxd refuses method for target, or "" when it accepts it.
