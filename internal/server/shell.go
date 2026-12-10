@@ -502,8 +502,9 @@ func (s *session) interruptShells() {
 		}
 	}
 }
-func (s *session) closeShells() {
+func (s *session) closeShells() []<-chan struct{} {
 	s.cancelShellPermissions()
+	var reaped []<-chan struct{}
 	for _, p := range s.shells.entries {
 		if p.promotion != nil {
 			p.promotion.Stop()
@@ -514,7 +515,7 @@ func (s *session) closeShells() {
 		}
 		if p.Finished.IsZero() {
 			p.process.Kill()
-			s.life.retired = append(s.life.retired, p.process.Reaped())
+			reaped = append(reaped, p.process.Reaped())
 		}
 	}
 	hadEntries := len(s.shells.entries) > 0
@@ -524,4 +525,5 @@ func (s *session) closeShells() {
 	if hadEntries {
 		s.publishProcesses()
 	}
+	return reaped
 }
