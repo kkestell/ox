@@ -80,9 +80,20 @@ type client struct {
 
 func connect(t *testing.T, s *Server) *client {
 	t.Helper()
+	return newClient(t, connectedPipe(t, s))
+}
+
+func connectedPipe(t *testing.T, s *Server) net.Conn {
+	t.Helper()
 	serverSide, clientSide := net.Pipe()
 	go s.serveConn(serverSide)
-	return newClient(t, clientSide)
+	// A pipe write returns only after the server reads, which it does after
+	// registering for broadcasts. JSON whitespace leaves the first request
+	// available for mcp/attach.
+	if _, err := clientSide.Write([]byte(" ")); err != nil {
+		t.Fatal(err)
+	}
+	return clientSide
 }
 
 func newClient(t *testing.T, socket net.Conn) *client {

@@ -263,8 +263,7 @@ type tape struct {
 
 func newTape(t *testing.T, s *Server) *tape {
 	t.Helper()
-	serverSide, clientSide := net.Pipe()
-	go s.serveConn(serverSide)
+	clientSide := connectedPipe(t, s)
 	p := &tape{t: t, conn: clientSide, lines: make(chan []byte, 1024)}
 	go func() {
 		scanner := bufio.NewScanner(clientSide)
