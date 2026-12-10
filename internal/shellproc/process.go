@@ -49,7 +49,13 @@ func Start(dir, command string, stdin bool) (*Process, error) {
 		defer in.Close()
 		cmd.Stdin, p.stdin = in, feed
 	}
-	if err := children.Start(cmd, p.Kill); err != nil {
+	// oxd exits as soon as KillAll returns, so it cannot wait for supervise
+	// to send the group's SIGKILL.
+	kill := func() {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		p.Kill()
+	}
+	if err := children.Start(cmd, kill); err != nil {
 		if p.stdin != nil {
 			p.stdin.Close()
 		}
