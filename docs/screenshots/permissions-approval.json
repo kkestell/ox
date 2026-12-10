@@ -1,0 +1,5 @@
+{
+  "base": "approval.json",
+  "docs": true,
+  "platforms": ["desktop"]
+}

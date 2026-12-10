@@ -1,0 +1,5 @@
+{
+  "base": "sidebar-active-viewed.json",
+  "docs": true,
+  "platforms": ["desktop"]
+}

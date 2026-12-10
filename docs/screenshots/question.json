@@ -1,5 +1,6 @@
 {
   "base": "_base.json",
+  "docs": true,
   "platforms": ["desktop"],
   "select": "Kd7rW1mYu4i",
   "histories": {
@@ -16,7 +17,7 @@
       },
       {
         "type": "text",
-        "text": "Before I rewrite `SettingsModel` and its bindings, one quick decision on persistence and deployment target:"
+        "text": "Before I rewrite `SettingsModel` and its bindings, two quick decisions, on persistence and tests:"
       },
       {
         "type": "context",
