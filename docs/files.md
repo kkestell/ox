@@ -1,7 +1,8 @@
 ---
 covers: >-
   How to open a session's file pane, read its Git branch, line counts, and
-  file colors, and preview files from the tree or a link in the transcript.
+  file colors, preview files from the tree or a link in the transcript, and
+  read Markdown files rendered or as source.
 does_not_belong:
   - >-
     How a session's working directory is chosen, worktrees included, which
@@ -90,8 +91,29 @@ The tree, counts, and colors refresh as the agent's tool calls finish.
 
 The heading shows the file's name and its folder's full path. The preview is
 read-only and highlights Bash, C, C++, CSS, Go, HTML and XML, INI and TOML,
-Java, JavaScript, JSON, Python, Ruby, Rust, Swift, TypeScript, and YAML by file
-extension. A PNG, JPEG, GIF, or WebP file shows as an image.
+Java, JavaScript, JSON, Markdown, Python, Ruby, Rust, Swift, TypeScript, and
+YAML by file extension. A PNG, JPEG, GIF, or WebP file shows as an image.
+
+## Read a Markdown file
+
+A Markdown file, ending in `.md` or `.markdown`, opens rendered. Choose **Show
+Source**, the code button in the file's header, to read its text, and **Show
+Preview**, the eye button, to render it again. Each file keeps its choice until
+you reload the page.
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/files-markdown-desktop-dark.png"
+  >
+  <img
+    src="images/files-markdown-desktop-light.png"
+    alt="README.md rendered with headings, a table, a numbered list, and a link, with Show Source and Close File buttons in its header"
+  >
+</picture>
+
+A local link in a rendered file starts in the file's folder and opens the linked
+file in the same preview. Images show as their alt text.
 
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,

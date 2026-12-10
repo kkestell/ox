@@ -9,6 +9,7 @@ import ini from "highlight.js/lib/languages/ini";
 import java from "highlight.js/lib/languages/java";
 import javascript from "highlight.js/lib/languages/javascript";
 import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
 import python from "highlight.js/lib/languages/python";
 import ruby from "highlight.js/lib/languages/ruby";
 import rust from "highlight.js/lib/languages/rust";
@@ -58,6 +59,7 @@ for (const [name, grammar] of Object.entries({
   java,
   yaml,
   ini,
+  markdown,
 } satisfies Record<string, LanguageFn>)) {
   hljs.registerLanguage(name, grammar);
 }

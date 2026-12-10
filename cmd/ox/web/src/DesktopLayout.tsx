@@ -24,6 +24,7 @@ export function DesktopLayout({
   route,
   filesAvailable,
   heading,
+  viewToggle,
   viewer,
   failure,
   launch,
@@ -38,6 +39,7 @@ export function DesktopLayout({
   route: Route;
   filesAvailable: boolean;
   heading?: PreviewHeading;
+  viewToggle?: ReactNode;
   viewer?: ReactNode;
   failure?: ReactNode;
   launch: ReactNode;
@@ -127,6 +129,7 @@ export function DesktopLayout({
             >
               <header className={styles.header}>
                 <FileHeading {...heading} />
+                {viewToggle}
                 <IconButton icon={X} label="Close File" onClick={() => select(session?.id)} />
               </header>
               {failure ?? viewer}

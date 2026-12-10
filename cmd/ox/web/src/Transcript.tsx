@@ -1,9 +1,11 @@
 import { ArrowDown, TriangleAlert } from "lucide-react";
 import { memo, type RefObject, useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { IconButton } from "./Button.tsx";
+import { classNames } from "./classNames.ts";
 import { formatElapsed, useClock } from "./clock.ts";
 import { type FileLinks, sessionFileLinks } from "./files.ts";
 import { useLayout } from "./layout.ts";
+import markdown from "./Markdown.module.css";
 import { MessageRow } from "./MessageRow.tsx";
 import { type Block, renderRow } from "./markdown.ts";
 import { openFileLink } from "./navigation.ts";
@@ -107,14 +109,17 @@ const Row = memo(function Row({
     return (
       <div className={styles.promptRow}>
         {row.text.trim() && (
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-          <div className={styles.prompt} dangerouslySetInnerHTML={renderRow(row, links)} />
+          <div
+            className={classNames(styles.prompt, markdown.markdown)}
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
+            dangerouslySetInnerHTML={renderRow(row, links)}
+          />
         )}
         <TranscriptImages images={row.images} session={session} label="Attached image" />
       </div>
     );
   // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-  return <div className={styles.reply} dangerouslySetInnerHTML={renderRow(row, links)} />;
+  return <div className={markdown.markdown} dangerouslySetInnerHTML={renderRow(row, links)} />;
 });
 const Finished = memo(function Finished({
   rows,
@@ -247,7 +252,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             />
           )}
           {tail?.kind === "reply" && (
-            <div key={tail.key} className={styles.reply}>
+            <div key={tail.key} className={markdown.markdown}>
               <Blocks blocks={tail.preview.stable} />
               <Blocks blocks={tail.preview.open} />
             </div>

@@ -25,6 +25,7 @@ export function PhoneLayout({
   route,
   filesAvailable,
   heading,
+  viewToggle,
   viewer,
   title,
   connecting,
@@ -41,6 +42,7 @@ export function PhoneLayout({
   route: Route;
   filesAvailable: boolean;
   heading?: PreviewHeading;
+  viewToggle?: ReactNode;
   viewer?: ReactNode;
   title: string;
   connecting: boolean;
@@ -103,6 +105,7 @@ export function PhoneLayout({
           <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
             <BackButton onClick={onBack} />
             {files && <FileHeading {...heading} />}
+            {viewToggle}
           </header>
           {failure ?? viewer}
         </main>

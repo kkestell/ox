@@ -5,9 +5,12 @@ import {
   fileOrder,
   gitChanges,
   linkTarget,
+  markdownFile,
   previewHeading,
   previewTarget,
+  renderedFileLinks,
 } from "./files.ts";
+import type { ListedSession } from "./protocol.ts";
 import { parseRoute } from "./route.ts";
 import { highlightCode } from "./syntax.ts";
 
@@ -35,6 +38,28 @@ it("resolves links from the author into the viewing session's directory", () => 
   for (const href of ["https://example.org", "mailto:sam@example.org", "//host", "#x"]) {
     expect(linkTarget(href)).toEqual({ kind: "external" });
   }
+});
+
+it("renders Markdown files by extension", () => {
+  for (const path of ["README.md", "docs/Guide.MD", "notes.markdown"])
+    expect(markdownFile({ kind: "file", path })).toBe(true);
+  for (const path of ["md", "notes.mdx", "README.md.txt"]) expect(markdownFile({ kind: "file", path })).toBe(false);
+  expect(markdownFile({ kind: "image", image_id: "a.md" })).toBe(false);
+});
+
+it("resolves a rendered file's relative links from its own folder", () => {
+  const session: ListedSession = {
+    session_id: "Aa1",
+    label: "Alpha",
+    harness: "claude",
+    created_at: "2026-01-01T00:00:00Z",
+    directory: "/work/",
+    state: "idle",
+  };
+  const nested = renderedFileLinks(session, "docs/guide/README.md");
+  expect(linkTarget("../setup.md", nested)).toEqual({ kind: "file", path: "docs/setup.md" });
+  expect(linkTarget("src/a.ts", renderedFileLinks(session, "README.md"))).toEqual({ kind: "file", path: "src/a.ts" });
+  expect(renderedFileLinks({ ...session, archived: true }, "README.md")).toBeUndefined();
 });
 
 it("derives headings from the selected item and actual session directory", () => {
@@ -71,11 +96,12 @@ it("maps supported extensions to registered languages and leaves others literal"
     java: "java",
     yml: "yaml",
     toml: "ini",
+    md: "markdown",
   })) {
     expect(fileLanguage(`src/file.${suffix}`)).toBe(language);
     expect(highlightCode("<tag>", language)).toContain("&lt;");
   }
-  for (const file of ["README", "file.txt", "file.__proto__", "dir.ts/file", "notes.md"])
+  for (const file of ["README", "file.txt", "file.__proto__", "dir.ts/file"])
     expect(fileLanguage(file)).toBeUndefined();
 });
 

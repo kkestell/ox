@@ -1,0 +1,94 @@
+/* markdown styles HTML that markdown.ts rendered, in the transcript and in a
+   Markdown file's preview. */
+.markdown :where(p, ul, ol, h1, h2, h3, h4, h5, h6, pre, blockquote, table, hr) {
+  margin: 0;
+}
+
+.markdown > * + *,
+.markdown :is(blockquote, li) > * + * {
+  margin-block-start: var(--space-4);
+}
+
+.markdown :is(ul, ol) {
+  padding-inline-start: var(--space-7);
+}
+
+.markdown li::marker {
+  color: var(--color-label-secondary);
+}
+
+.markdown ul {
+  list-style-type: disc;
+}
+
+.markdown ul > li::marker {
+  font-size: var(--text-xs);
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--text-body);
+  font-weight: var(--weight-heading);
+}
+
+.markdown h1 {
+  font-size: var(--text-title);
+}
+
+.markdown h2 {
+  font-size: var(--text-subtitle);
+}
+
+.markdown hr {
+  border: 0;
+  border-block-start: 1px solid var(--color-transcript-rule);
+}
+
+.markdown blockquote {
+  padding-inline-start: var(--space-5);
+  border-inline-start: var(--border-width-thick) solid var(--color-label-tertiary);
+  color: var(--color-label-secondary);
+}
+
+.markdown code {
+  font-family: var(--font-mono);
+}
+
+.markdown pre {
+  overflow-x: auto;
+  padding: var(--space-5);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  background: var(--color-code);
+}
+
+.markdown :global(.markdown-table) {
+  overflow-x: auto;
+}
+
+.markdown table {
+  width: 100%;
+  overflow-wrap: normal;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.markdown :is(th, td) {
+  text-align: start;
+  padding: var(--space-2) 0;
+}
+
+.markdown :is(th, td) + :is(th, td) {
+  padding-inline-start: var(--space-4);
+}
+
+.markdown thead {
+  border-block-end: 1px solid var(--color-table-rule);
+}
+
+.markdown a {
+  color: var(--color-accent);
+}
+
+.markdown a:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
