@@ -74,11 +74,22 @@ export function open(route: Route) {
   changed();
 }
 
-export function openFileLink(event: MouseEvent, layout: Layout) {
+// A file link opens its preview; a fragment scrolls only its own document, without navigating.
+export function followLink(event: MouseEvent, layout: Layout) {
   if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
     return;
-  const anchor = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[data-ox-file]");
+  const anchor =
+    event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[data-ox-file], a[data-ox-fragment]");
   if (!anchor) return;
+  const id = anchor.dataset.oxFragment;
+  if (id !== undefined) {
+    event.preventDefault();
+    anchor
+      .closest("[data-ox-document]")
+      ?.querySelector(`[data-ox-heading="${CSS.escape(id)}"]`)
+      ?.scrollIntoView();
+    return;
+  }
   const route = parseRoute(anchor.hash);
   if (route.kind !== "session" || route.view.kind !== "file") return;
   event.preventDefault();
