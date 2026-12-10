@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web update-fixtures lint-go lint-web \
+.PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
 	format-go format-web format-docs measure install-hooks install-skills screenshots profile-transcript profile-web FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -94,6 +94,10 @@ $(WEB)/node_modules: $(WEB)/package-lock.json FORCE
 # lint-web checks the web client with Biome and type-checks it with TypeScript.
 lint-web: $(WEB)/node_modules
 	npm --prefix $(WEB) run lint
+
+# test-web-unit runs the web client's Vitest unit tests.
+test-web-unit: $(WEB)/node_modules
+	./scripts/one-at-a-time.sh npm --prefix $(WEB) run test:unit
 
 # test-web runs the web client's lint, its Vitest unit tests, and its
 # Playwright tests against a stand-in oxd.
