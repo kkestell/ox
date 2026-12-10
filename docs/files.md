@@ -24,8 +24,8 @@ without leaving Ox.
 1. Select a session.
 2. Choose **Files**, the folder button at the top right.
    - On the desktop, the file tree opens in a pane beside the transcript. Drag
-     its edge to resize it, and choose **Files** again to close it. The pane
-     stays open as you switch sessions.
+     its edge to resize it, and choose **Files** again to close it. Each session
+     keeps its own pane open or closed, at its own width.
    - On a phone, the file tree opens as its own screen; **Back** returns to the
      session.
 3. Choose a folder to expand or collapse it.
@@ -68,11 +68,14 @@ The tree, counts, and colors refresh as the agent's tool calls finish.
 ## Preview a file
 
 1. Choose a file in the tree.
-   - On the desktop, the file replaces the transcript, and the file pane stays
-     open so you can choose another.
+   - On the desktop, the file opens in a pane between the transcript and the
+     file tree. Drag the pane's left edge to resize it. The file tree stays open
+     so you can choose another file. When you switch sessions and come back, the
+     session's file is still open, at the width you left it.
    - On a phone, the file opens as its own screen.
-2. Choose **Back**, the chevron before the file's name. On the desktop this
-   returns to the transcript; on a phone it returns to the tree.
+2. Close the file. On the desktop, choose **Close File**, the X in the file's
+   header. On a phone, choose **Back**, the chevron before the file's name, to
+   return to the tree.
 
 <picture>
   <source
@@ -81,7 +84,7 @@ The tree, counts, and colors refresh as the agent's tool calls finish.
   >
   <img
     src="images/files-preview-desktop-light.png"
-    alt="bucket.ts open in the preview with syntax highlighting, its folder path under the name and a Back button, beside the file pane with bucket.ts selected"
+    alt="bucket.ts open with syntax highlighting in a pane between the transcript and the file tree, its folder path under the name and a Close File button in its header"
   >
 </picture>
 
@@ -96,9 +99,10 @@ and a link that leads outside the working directory.
 
 ## Open a file from the transcript
 
-Choose a Markdown link to a local file to open its preview directly. **Back**
-returns to the transcript. A link such as `src/main.ts:42` opens the file, not
-the numbered line.
+Choose a Markdown link to a local file to open its preview directly: beside the
+transcript on the desktop, or on its own screen on a phone. **Close File** on
+the desktop, or **Back** on a phone, returns to the transcript. A link such as
+`src/main.ts:42` opens the file, not the numbered line.
 
 Relative paths start in the working directory of the session that wrote the
 link. The file must be inside the working directory of the session you are

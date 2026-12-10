@@ -86,7 +86,8 @@ this example is a small static site generator called `harbor`.
    the transcript on the desktop, or on its own screen on a phone. In a Git
    repository, its first line shows the branch and the lines added and removed.
 2. Open folders in the tree, then choose a file the agent mentioned. Ox shows it
-   in a read-only, syntax-highlighted view.
+   in a read-only, syntax-highlighted view, beside the transcript on the
+   desktop.
 
 <picture>
   <source
@@ -94,13 +95,14 @@ this example is a small static site generator called `harbor`.
     srcset="images/getting-started-file-desktop-dark.png"
   >
   <img
-    alt="src/main.ts open in place of the transcript, with the Back button beside its name and the Files pane on the right"
+    alt="src/main.ts open in a pane between the transcript and the Files pane, with the Close File button in its header"
     src="images/getting-started-file-desktop-light.png"
   >
 </picture>
 
-3. Choose **Back** (the chevron before the file's name). On a phone this returns
-   to the tree; choose **Back** again to reach the transcript.
+3. Close the file. On the desktop, choose **Close File** (the X in the file's
+   header). On a phone, choose **Back** (the chevron before the file's name) to
+   return to the tree, and **Back** again to reach the transcript.
 4. Ask a follow-up in the same session:
 
    > Explain the entry point in more detail. Keep this read-only.

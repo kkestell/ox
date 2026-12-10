@@ -9,19 +9,34 @@ function measure(element: HTMLElement): Span {
   return { width: Math.round(element.getBoundingClientRect().width), min: px(style.minWidth), max: px(style.maxWidth) };
 }
 
-// useColumnWidth makes a column resizable by a handle on its edge. ref goes on
-// the column, width on its style once measured, and handle on its
-// ResizeHandle, which exists once the column has been measured. detail is
-// the element that gives up or takes the width the column gains or loses.
-export function useColumnWidth(edge: Edge, detail: RefObject<HTMLElement | null>) {
+// useColumnWidth makes a column resizable by a handle on its edge, keeping a
+// width for each key, such as each session's. ref goes on the column, width
+// on its style once measured, and handle on its ResizeHandle, which exists
+// once the column has been measured under the key. detail is the element
+// that gives up or takes the width the column gains or loses.
+export function useColumnWidth(edge: Edge, detail: RefObject<HTMLElement | null>, key = "") {
   const column = useRef<HTMLElement | null>(null);
-  const [span, setSpan] = useState<Span>();
+  const [spans, setSpans] = useState<ReadonlyMap<string, Span>>(new Map());
+  const span = spans.get(key);
+  const setSpan = useCallback(
+    (change: (span: Span | undefined) => Span | undefined) =>
+      setSpans((spans) => {
+        const next = change(spans.get(key));
+        return next === undefined || next === spans.get(key) ? spans : new Map(spans).set(key, next);
+      }),
+    [key],
+  );
   const drag = useRef<{ from: number; start: number; range: Range }>(undefined);
 
-  const ref = useCallback((element: HTMLElement | null) => {
-    column.current = element;
-    if (element) setSpan((span) => span ?? measure(element));
-  }, []);
+  // A new key gives a new ref, so React detaches and reattaches it and the
+  // column is measured under that key.
+  const ref = useCallback(
+    (element: HTMLElement | null) => {
+      column.current = element;
+      if (element) setSpan((span) => span ?? measure(element));
+    },
+    [setSpan],
+  );
 
   // begin measures the column and the detail for a resize starting now.
   const begin = () => {

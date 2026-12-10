@@ -24,16 +24,16 @@ Look up controls, keys, marks, and figures here. For tasks, see
 
 ## Layout
 
-On the desktop, the window holds the sidebar, the session, and, when open, the
-[file pane](files.md):
+On the desktop, the window holds the sidebar, the session, and, when open, a
+[file](files.md#preview-a-file) and the [file pane](files.md):
 
 - The sidebar's top row holds **Hide Sidebar**, the **Active**, **Workspaces**,
   and **Archived** sections, and **New Session**. Its bottom row holds **Add
   Workspace** and **Settings**.
-- The session's top row holds its title and **Files**. With the sidebar hidden,
-  **Show Sidebar** leads it.
-- Drag the edge between the sidebar and the session, or between the session and
-  the file pane, to resize them.
+- The session's top row holds its title. With the sidebar hidden, **Show
+  Sidebar** leads it. An open file's top row holds its name, its folder, and
+  **Close File**. **Files** sits at the window's top right.
+- Drag the edge between any two columns to resize them.
 
 Right-click a sidebar row, a workspace's name, or a session's send button to
 open its menu.
@@ -70,7 +70,7 @@ Each key works where the focus is.
 | Menus, pickers, and dialogs    | **Escape**          | Closes them.                                               |
 | Permission request reply       | **Return**          | Denies the call, with the typed text as the reason.        |
 | Question                       | **Return**          | Moves to the next question, or submits on the last.        |
-| Column edges                   | **Left**, **Right** | Resizes the sidebar or the file pane.                      |
+| Column edges                   | **Left**, **Right** | Resizes the sidebar, an open file, or the file pane.       |
 | Shell output in the transcript | **Left**, **Right** | Scrolls the output sideways.                               |
 
 ## Sidebar marks
@@ -141,6 +141,9 @@ Below the message box, from left to right:
 
 Usage windows appear once the harness reports them. They are hidden while the
 session is archived.
+
+When the chat is too narrow for the whole line, it drops the time until each
+window resets first, then the effort, and then shortens the model's name.
 
 ## Context ring
 

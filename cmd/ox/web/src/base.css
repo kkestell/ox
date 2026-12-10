@@ -30,6 +30,16 @@ svg {
   display: block;
 }
 
+/* An icon in a translucent color paints its strokes opaque and takes the
+   color's alpha once, through a mask, so crossing strokes show no seams. */
+svg.lucide {
+  mask-image: linear-gradient(currentColor, currentColor);
+}
+
+svg.lucide > * {
+  color: var(--color-current-opaque);
+}
+
 /* Activity indicators keep turning, including under reduced motion. */
 .spin {
   animation: spin var(--duration-loop) steps(8) infinite;

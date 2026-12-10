@@ -24,7 +24,7 @@ import { FileViewer } from "./FileViewer.tsx";
 import { canBrowseFiles, previewHeading, previewTarget } from "./files.ts";
 import { useLayout, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
-import { back, open, openSession, replace, select, useRoute } from "./navigation.ts";
+import { back, open, openSession, replace, selectSession, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
@@ -116,7 +116,7 @@ export function App() {
       now={now}
       onToggleCollapsed={store.toggleCollapsed}
       onToggleFamily={store.toggleFamily}
-      onSelect={layout === "phone" ? openSession : select}
+      onSelect={layout === "phone" ? openSession : selectSession}
       onAction={sessionAction}
       onRemoveWorkspace={confirmRemoveWorkspace}
     />
@@ -135,10 +135,7 @@ export function App() {
         key={id}
         id={id}
         layout={layout}
-        visible={
-          route.kind === "session" &&
-          (route.view.kind === "detail" || (layout === "desktop" && route.view.kind === "files") || lightbox)
-        }
+        visible={route.kind === "session" && (layout === "desktop" || route.view.kind === "detail")}
         dialogOpen={!!dialog || lightbox}
       />
     ));

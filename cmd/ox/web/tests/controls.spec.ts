@@ -390,3 +390,56 @@ test.describe("status readings", () => {
     await expect(send).not.toHaveAccessibleDescription(/tokens used$/);
   });
 });
+
+test.describe("status row fit", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1, ...model }] },
+      ],
+    },
+  });
+  test("a narrow chat drops reset times, then the effort level, and restores them when it widens", async ({
+    page,
+    oxd,
+  }) => {
+    test.skip(phone(), "the phone shows no subscription windows");
+    const now = Date.parse("2026-12-09T12:00:00Z");
+    await page.clock.install({ time: now });
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto("/#a");
+    await expect(editor(page)).toBeEditable();
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "usage",
+      usage: [
+        { interval_seconds: 18000, used_percent: 28, resets_at: new Date(now + 9_000_000).toISOString() },
+        { interval_seconds: 604800, used_percent: 34, resets_at: new Date(now + 288_000_000).toISOString() },
+      ],
+    });
+    const status = page.getByRole("group", { name: "Session Status" });
+    const resets = [status.getByText("2h 30m"), status.getByText("3d 8h")];
+    const effort = settings(page).getByText("High", { exact: true });
+    for (const reset of resets) await expect(reset).toBeVisible();
+    await expect(effort).toBeVisible();
+
+    const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
+    const widenSidebar = async (to: number) => {
+      await sidebar.focus();
+      while (Number(await sidebar.getAttribute("aria-valuenow")) < to) await page.keyboard.press("ArrowRight");
+    };
+    await page.setViewportSize({ width: 701, height: 800 });
+    await widenSidebar(310);
+    for (const reset of resets) await expect(reset).toBeHidden();
+    await expect(status).toContainText("5h 28%");
+    await expect(effort).toBeVisible();
+
+    await widenSidebar(400);
+    await expect(effort).toBeHidden();
+    await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5, High");
+
+    await page.setViewportSize({ width: 1440, height: 800 });
+    for (const reset of resets) await expect(reset).toBeVisible();
+    await expect(effort).toBeVisible();
+  });
+});
