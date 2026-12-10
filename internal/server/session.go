@@ -80,7 +80,7 @@ type session struct {
 	owed        []agent.Input // machine notices not yet handed to the agent, oldest first
 	notify      bool          // the running turn took a user prompt or called notify_user
 	taken       inputSources
-	audience    audience // retained for harness-initiated turns with no new input
+	audience    audience // who a turn with no user or session input replies to; endTurn sets it from taken
 
 	// The session's agent and where the session is between creation and its
 	// end, read and written through the methods in lifecycle.go.
