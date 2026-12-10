@@ -127,6 +127,12 @@ lists what stays out of it, naming where each kind of content goes when it has a
 home. Read a document's frontmatter before adding to it, and add nothing it
 lists.
 
+For every change, check the affected user guides as well as the developer
+docs against the resulting behavior. When a change adds or alters a feature,
+workflow, setting, or visible state, update the guides that teach it, including
+any affected screenshots, in the same pull request. Updating developer docs
+alone does not satisfy this requirement.
+
 Edit a document only when the change alters a fact it owns. Write
 declaratively, as if the right way were known from the start. `make format-docs`
 formats `docs/`; the pre-commit hook refuses unformatted documents. Planned

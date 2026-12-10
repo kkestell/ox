@@ -1,8 +1,8 @@
 ---
 covers: >-
   How to add workspaces, start sessions from drafts, choose a model and effort,
-  attach images, run slash commands and skills, steer and stop a turn, organize
-  the sidebar, and use the session and workspace menus.
+  attach images, run slash commands and skills, steer, stop, and resume work,
+  organize the sidebar, and use the session and workspace menus.
 does_not_belong:
   - >-
     Permission modes and answering approvals and questions, which
@@ -119,10 +119,10 @@ model also chooses the harness. Choosing a model keeps the effort when the new
 model offers it, and otherwise takes the model's first effort. A session keeps
 its harness: its picker lists only that harness's models.
 
-You can change a session's model or effort at any time. A change made during a
-turn waits until the turn ends, and a spinner replaces the chevron on the model
-button until it applies. Anything you send meanwhile runs on the new settings.
-The models come from [`config.json`](configuration.md).
+You can change a session's model or effort even while it is working. A change
+made during a turn waits until the turn ends, and a spinner replaces the chevron
+on the model button until it applies. Anything you send meanwhile runs on the
+new settings. The models come from [`config.json`](configuration.md).
 
 ## Attach images
 
@@ -134,7 +134,8 @@ without text.
 - Paste an image into the message box.
 
 Attached images appear above the text. Choose **Remove Image** on a thumbnail to
-take it off. In the transcript, choose an image to open it full size.
+take it off. After sending, you can open the image from the
+[transcript](interface.md#transcript).
 
 ## Run slash commands and skills
 
@@ -175,11 +176,13 @@ command or installed skill is refused. The skills Ox installs are described in
   end of the transcript, and Ox refuses another until the agent takes it.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   an empty message box while the agent works. Right-clicking or long-pressing
-  that button also offers **Stop**. The turn ends and its output stays in the
-  transcript.
-
-Stopping undoes nothing the agent already did. Check its changes in the
-[file pane](files.md) before you ask it to continue or revert.
+  the send button also offers **Stop** when you have text in the box. Stop
+  pauses this session and drops messages the agent has not taken. Its output
+  stays in the transcript, and its changes stay on disk. You can still inspect
+  them in [Files](files.md).
+- **Resume the session.** Choose **Resume** over the message box. This lets you
+  send a new prompt; it does not replay the stopped turn. A waiting report from
+  a child can now start a turn without a prompt.
 
 ## Organize the sidebar
 
@@ -193,9 +196,9 @@ The three buttons at the top of the sidebar switch its section:
 - **Archived** lists archived sessions by workspace.
 
 Choose a workspace's name to collapse or expand it. A collapsed workspace in
-**Active** still shows its running and unread sessions.
-[Delegate to child sessions](teamwork.md#delegate-to-child-sessions) covers
-showing and hiding a session's children, and
+**Active** still shows its running and unread sessions and the one you are
+viewing. [Delegate to child sessions](teamwork.md#delegate-to-child-sessions)
+covers showing and hiding a session's children, and
 [Sidebar marks](interface.md#sidebar-marks) explains each row's mark.
 
 ## Session menu
