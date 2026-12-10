@@ -598,7 +598,7 @@ session ignores its updates until the response arrives.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":""}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"}]}}
+{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":"toolu_example"}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"},{"message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"time":"2026-11-18T19:53:52Z"}]}}
 ```
 
 | Field                                | Meaning                                                                                                                                                                                                                                                                                                              |
@@ -1114,9 +1114,12 @@ text is allowed only to close stdin. Extra or action-inapplicable fields are
 refused.
 
 Launch follows the session's [shell permission rules](../permissions.md).
-Reading and listing never ask; agent stop and write ask in Manual and Auto.
-`_meta.tool_use_id`, when supplied on `tools/call`, identifies the call in the
-harness transcript for Auto.
+Reading and listing never ask; agent stop and write ask in Manual and Auto. On
+`tools/call`, `_meta.tool_use_id` (or `_meta["claudecode/toolUseId"]` from
+Claude Code) identifies the matching `tool_use`. A shell approval's request
+carries that ID as `tool_use_id`, and Auto leaves the call out of the agent's
+recent actions. Without an ID, Auto takes recent actions from the session's
+latest 100 tool calls.
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.

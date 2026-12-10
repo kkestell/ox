@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -92,18 +93,32 @@ func TestManagedShell(t *testing.T) {
 }
 func TestManagedShellApproval(t *testing.T) {
 	_, c, m, id, dir := shellFixture(t, "manual")
-	request := func() string {
-		return m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "touch approved"}})
+	request := func(meta map[string]any) string {
+		return m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "touch approved"}, "_meta": meta})
+	}
+	checkID := func(raw json.RawMessage, want string) {
+		t.Helper()
+		var req liveRequest
+		if err := json.Unmarshal(raw, &req); err != nil || req.ToolUseID != want {
+			t.Fatalf("approval %s, want tool_use_id %q", raw, want)
+		}
 	}
 	answer := func(rid string, res map[string]any) message {
 		return c.request("session/approve", map[string]any{"session_id": id, "request_id": rid, "response": res})
 	}
-	i := request()
+	i := request(map[string]any{"claudecode/toolUseId": "toolu_1", "progressToken": 1})
 	u := c.update(id, "approval")
-	snap := string(c.call("session/get", map[string]string{"session_id": id}))
-	if !strings.Contains(snap, "requires_action") || !strings.Contains(snap, u.RequestID) || !strings.Contains(snap, "\"Read\"") {
-		t.Fatal(snap)
+	checkID(u.Request, "toolu_1")
+	var snap agent.Snapshot
+	raw := c.call("session/get", map[string]string{"session_id": id})
+	if err := json.Unmarshal(raw, &snap); err != nil || snap.State != "requires_action" || !strings.Contains(string(raw), `"Read"`) {
+		t.Fatal(string(raw))
 	}
+	idx := slices.IndexFunc(snap.Approvals, func(a agent.Approval) bool { return a.RequestID == u.RequestID })
+	if idx < 0 {
+		t.Fatalf("missing pending shell approval %q", u.RequestID)
+	}
+	checkID(snap.Approvals[idx].Request, "toolu_1")
 	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "yolo"})
 	if snapshot := string(c.call("session/get", map[string]string{"session_id": id})); !strings.Contains(snapshot, u.RequestID) {
 		t.Fatal("changing mode answered an outstanding request")
@@ -116,8 +131,9 @@ func TestManagedShellApproval(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "approved")); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	i = request()
+	i = request(map[string]any{"tool_use_id": "call_1"})
 	u = c.update(id, "approval")
+	checkID(u.Request, "call_1")
 	answer(u.RequestID, map[string]any{"behavior": "allow", "updatedInput": map[string]string{"command": "touch swapped"}})
 	m.response(i)
 	if _, err := os.Stat(filepath.Join(dir, "approved")); err != nil {
@@ -126,8 +142,9 @@ func TestManagedShellApproval(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "swapped")); !os.IsNotExist(err) {
 		t.Fatal("ran modified arguments")
 	}
-	request()
+	request(map[string]any{"tool_use_id": "call_2", "claudecode/toolUseId": "toolu_2"})
 	u = c.update(id, "approval")
+	checkID(u.Request, "call_2")
 	m.conn.Close()
 	cancelled := c.update(id, "approval_cancelled")
 	if cancelled.RequestID != u.RequestID || answer(u.RequestID, map[string]any{"behavior": "allow"}).Error == nil {
@@ -141,8 +158,22 @@ func TestShellJudgment(t *testing.T) {
 	s.harnesses["fake"] = agent.Harness{Start: fake.Start, Instructions: func(string) (string, error) { return "Do not push.", nil }}
 	cmd := "rm -rf build"
 	args := map[string]any{"command": cmd, "description": "clean generated files"}
-	shellResult(t, m, "shell", args, false)
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.mu.Unlock()
+	const judged = "toolu_judged"
+	sess.post(func() {
+		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: judged, ToolName: "mcp__ox__shell", Input: json.RawMessage(shellJSON(args))}, false)
+	})
+	raw := m.call("tools/call", map[string]any{"name": "shell", "arguments": args, "_meta": map[string]string{"claudecode/toolUseId": judged}})
+	var result struct{ IsError bool }
+	if err := json.Unmarshal(raw, &result); err != nil || result.IsError {
+		t.Fatal(string(raw))
+	}
 	seen := model.Asked(t).State
+	if len(seen.RecentActions) != 0 {
+		t.Fatalf("prior actions include the call under judgment: %q", seen.RecentActions)
+	}
 	if seen.Dir != dir || seen.Instructions != "Do not push." || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
 		t.Fatal(seen)
 	}
@@ -151,7 +182,9 @@ func TestShellJudgment(t *testing.T) {
 	u := c.update(id, "approval")
 	c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Deny{Message: "stop"}})
 	m.response(rid)
-	model.Asked(t)
+	if actions := model.Asked(t).State.RecentActions; !slices.Contains(actions, "mcp__ox__shell: "+cmd) {
+		t.Fatalf("without an ID, prior actions omit the recorded call: %q", actions)
+	}
 	model.Hold()
 	rid = m.send("tools/call", map[string]any{"name": "shell", "arguments": args})
 	<-model.Requests

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -74,7 +75,8 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 		var input struct {
 			Name string `json:"name"`
 			Meta struct {
-				ToolUseID string `json:"tool_use_id"`
+				ToolUseID       string `json:"tool_use_id"`          // Ur
+				ClaudeToolUseID string `json:"claudecode/toolUseId"` // Claude Code
 			} `json:"_meta"`
 			Arguments json.RawMessage `json:"arguments"`
 		}
@@ -111,7 +113,8 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 			}))
 		}
 		if input.Name == "shell" || input.Name == "shell_process" {
-			sess.callShell(ctx, runID, input.Name, input.Arguments, input.Meta.ToolUseID, respond)
+			toolUseID := cmp.Or(input.Meta.ToolUseID, input.Meta.ClaudeToolUseID)
+			sess.callShell(ctx, runID, input.Name, input.Arguments, toolUseID, respond)
 		} else {
 			tools[i].call(s, sess, input.Arguments, respond)
 		}
