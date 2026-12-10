@@ -572,9 +572,9 @@ func (a *Agent) settled(aborted bool) {
 }
 
 // Interrupt drops every input not yet written to Pi. When Pi still runs or
-// holds inputs, it answers Pi's open dialogs, then asks Pi to drop its queued
-// inputs and abort the run, once Pi has answered the outstanding prompt. done
-// waits until Pi answers the abort, after the stopped run has settled.
+// holds inputs, it waits for the outstanding prompt, clears Pi's queue,
+// cancels open dialogs and asks Pi to abort. done waits for the abort reply
+// after the run has settled, or for the process to end.
 func (a *Agent) Interrupt(done func(error)) {
 	switch p := a.phase.(type) {
 	case exited:
@@ -592,7 +592,7 @@ func (a *Agent) Interrupt(done func(error)) {
 		}
 		if p.kind == agent.Compact && p.result == nil && len(p.stops) == 1 {
 			p.aborting = true
-			a.call(map[string]any{"type": "abort"}, func(record) {
+			a.stopControl("abort", func() {
 				p.aborting = false
 				a.completeBuiltin(p)
 			})
@@ -627,16 +627,30 @@ func (a *Agent) stopping() bool {
 // free the run to take a queued steer. Pi clears its queue synchronously and
 // answers abort only once no dialog is open.
 func (a *Agent) abort() {
-	a.call(map[string]any{"type": "clear_queue"}, func(record) {})
-	for _, id := range a.approvals.Withdraw() {
-		a.cancelDialog(id)
+	a.stopControl("clear_queue", func() {
+		for _, id := range a.approvals.Withdraw() {
+			a.cancelDialog(id)
+		}
+		a.stopControl("abort", a.aborted)
+	})
+}
+
+func (a *Agent) stopControl(command string, success func()) {
+	_, err := a.call(map[string]any{"type": command}, func(r record) {
+		if !r.Success {
+			a.giveUp("Pi refused " + command + ": " + r.Error)
+			return
+		}
+		success()
+	})
+	if err != nil {
+		a.giveUp(fmt.Sprintf("write %s to Pi: %v", command, err))
 	}
-	a.call(map[string]any{"type": "abort"}, a.aborted)
 }
 
 // aborted ends an interrupt: the inputs Pi held are dropped, and inputs sent
 // meanwhile are written.
-func (a *Agent) aborted(record) {
+func (a *Agent) aborted() {
 	p, ok := a.phase.(*interrupting)
 	if !ok {
 		return

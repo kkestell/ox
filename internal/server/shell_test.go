@@ -240,8 +240,7 @@ func TestShellSteerAndReplace(t *testing.T) {
 	c.call("session/approve", map[string]any{"session_id": id, "request_id": snap.Approvals[0].RequestID, "response": agent.Allow{}})
 	c.update(id, "approval")
 	steered := launch()
-	c.call("session/interrupt", params)
-	c.call("session/send", map[string]string{"session_id": id, "text": "approve Read {}"})
+	replacePrompt(t, c, id, "approve Read {}")
 	c.update(id, "approval")
 	replacement := launch()
 	c.next(func(msg message) bool {

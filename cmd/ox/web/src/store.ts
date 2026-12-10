@@ -226,7 +226,10 @@ export function createStore(composers: Composers = new Map()) {
       const session = listedSession(state, id);
       const draft = composer(state, id);
       if (!session || !eligible(session, draft, kind)) return;
-      if (kind === "queue" && !(state.link === "connected" && state.load?.status === "loaded" && state.load.id === id))
+      if (
+        (kind === "queue" || kind === "stop_and_send") &&
+        !(state.link === "connected" && state.load?.status === "loaded" && state.load.id === id)
+      )
         return;
       const pending: Operation = kind === "interrupt" ? { kind } : { kind, text: draft.text, images: draft.images };
       putComposer(id, { ...("text" in pending ? emptyComposer : draft), pending, error: undefined });

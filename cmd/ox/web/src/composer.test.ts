@@ -33,9 +33,11 @@ it.each<SessionState>(["parked", "idle", "background", "running", "requires_acti
       });
       const paused = { ...session, paused: true };
       expect(primary(paused, draft)).toEqual(primary(session, draft));
-      expect(eligible(session, draft, "queue")).toBe(working && !blank);
-      expect(eligible(paused, draft, "queue")).toBe(false);
-      expect(eligible({ ...session, archived: true }, draft, "queue")).toBe(false);
+      for (const action of ["queue", "stop_and_send"] as const) {
+        expect(eligible(session, draft, action)).toBe(working && !blank);
+        expect(eligible(paused, draft, action)).toBe(false);
+        expect(eligible({ ...session, archived: true }, draft, action)).toBe(false);
+      }
       expect(eligible(session, draft, "interrupt")).toBe(working);
       expect(primary({ ...paused, archived: true }, draft).enabled).toBe(false);
       expect(primary(session, { ...draft, pending: { kind: "interrupt" } }).enabled).toBe(false);
@@ -49,7 +51,7 @@ it("sends only for desktop Return without shift or composition", () => {
   expect(sendOnReturn("phone", "Enter", false, false)).toBe(false);
   expect(sendOnReturn("desktop", "Escape", false, false)).toBe(false);
 });
-it.each(["send", "queue"] as const)(
+it.each(["send", "queue", "stop_and_send"] as const)(
   "persists %s image keys ahead of current ones and gates pending reads or oversized restores",
   (kind) => {
     const first = { key: "one", bytes: new Uint8Array(10 << 20), type: "image/png" };

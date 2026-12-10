@@ -47,7 +47,11 @@ export function SessionDetail({
             kind: "session",
             session,
             onStop: () => interruptSession(id),
-            onQueue: ready ? () => sendPrompt(id, "queue") : undefined,
+            onSecondary: ready
+              ? (kind) => {
+                  if (sendPrompt(id, kind) && kind === "stop_and_send") jump.current?.();
+                }
+              : undefined,
             onUnarchive: session.archived && unarchive ? () => sessionAction("unarchive", session) : undefined,
           }}
           {...attachmentActions(store, { kind: "session", id })}

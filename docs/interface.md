@@ -50,9 +50,13 @@ Touch and hold a sidebar row, a workspace's name, or a session's send button to
 open the same menu right-clicking opens. The message box's **Return** starts a
 new line, and the status line leaves out the usage windows.
 
+With a draft in a working session, **Send** guides the current work, **Queue**
+adds a later turn, and **Stop and send** replaces the current work. On the
+phone, Queue and Stop and send share a line below the text.
+
 **Queued for later** lists the tasks Ox has not handed to the harness. Click,
 tap, right-click, long-press, or keyboard-activate a row to open **Edit** and
-**Remove**. A dimmed message in the transcript has already been handed off and
+**Remove**. A dimmed transcript message has been accepted but not taken. It
 cannot be edited.
 
 ## Keys

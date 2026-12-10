@@ -121,8 +121,12 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.createSession(reply, id, params)
 	case "session/get":
 		s.getSession(reply, id, params)
-	case "session/send", "session/queue_follow_up":
-		s.sendSession(reply, id, params, request.Method == "session/queue_follow_up")
+	case "session/send":
+		s.sendSession(reply, id, params, (*session).sendPrompt)
+	case "session/queue_follow_up":
+		s.sendSession(reply, id, params, (*session).queueFollowUp)
+	case "session/stop_and_send":
+		s.sendSession(reply, id, params, (*session).stopAndSend)
 	case "session/edit_follow_up", "session/remove_follow_up":
 		s.changeFollowUp(reply, id, params, request.Method == "session/remove_follow_up")
 	case "session/image":
@@ -146,8 +150,7 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.approveSession(reply, id, params)
 	case "session/resume":
 		s.onSessionID(reply, id, params, func(sess *session) {
-			sess.setPaused(false)
-			replyEmpty(reply, id)(nil)
+			replyEmpty(reply, id)(sess.resume())
 		})
 	case "session/interrupt":
 		s.interruptSession(reply, id, params)
@@ -685,7 +688,7 @@ func (s *Server) resolvePrompt(harness, id, prompt string, images []agent.Image)
 	return refuse("Unknown skill: " + name)
 }
 
-func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, later bool) {
+func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, send func(*session, agent.Input) (string, error)) {
 	var input struct {
 		SessionID string `json:"session_id"`
 		promptParams
@@ -700,11 +703,7 @@ func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, later 
 			reply(failure(id, err))
 			return
 		}
-		send := sess.sendPrompt
-		if later {
-			send = sess.queueFollowUp
-		}
-		messageID, err := send(prompt)
+		messageID, err := send(sess, prompt)
 		if err != nil {
 			reply(failure(id, err))
 			return

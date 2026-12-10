@@ -41,7 +41,7 @@ export function Composer({
         kind: "session";
         session: ListedSession;
         onStop: () => void;
-        onQueue?: () => void;
+        onSecondary?: (kind: "queue" | "stop_and_send") => void;
         onUnarchive?: () => void;
       }
     | { kind: "draft"; creating: boolean; canCreate: boolean };
@@ -72,7 +72,8 @@ export function Composer({
   const usage = archived || layout === "phone" ? [] : (usageStatus?.usage ?? []);
   const context = archived ? undefined : usageStatus?.context;
   const contextID = useId();
-  const queue = target.kind === "session" && eligible(target.session, draft, "queue") ? target.onQueue : undefined;
+  const secondary =
+    target.kind === "session" && eligible(target.session, draft, "queue") ? target.onSecondary : undefined;
   const actionLabel = action.kind === "send" ? "Send" : "Stop";
   const editor = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<Point>();
@@ -98,6 +99,28 @@ export function Composer({
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [commands.eligible, commands.dismiss]);
+  const secondaryActions = secondary && (
+    <div className={styles.secondary}>
+      {(
+        [
+          ["queue", "Queue", "Queue for next turn"],
+          ["stop_and_send", "Stop and send", "Stop the current turn and send this instead"],
+        ] as const
+      ).map(([kind, label, title]) => (
+        <Button
+          key={kind}
+          title={title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            editor.current?.focus();
+            secondary(kind);
+          }}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
   return (
     <div className={styles.composer}>
       {storageError && (
@@ -145,23 +168,12 @@ export function Composer({
                   if (commands.onKeyDown(event)) return;
                   if (!sendOnReturn(layout, event.key, event.shiftKey, event.nativeEvent.isComposing)) return;
                   event.preventDefault();
-                  if (event.altKey && queue) queue();
+                  if (event.altKey && secondary) secondary("queue");
                   else onSend();
                 }}
               />
             </div>
-            {queue && (
-              <Button
-                title="Queue for next turn"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  editor.current?.focus();
-                  queue();
-                }}
-              >
-                Queue
-              </Button>
-            )}
+            {layout === "desktop" && secondaryActions}
             <div
               {...trigger}
               className={context && styles.ring}
@@ -177,7 +189,9 @@ export function Composer({
               <IconButton
                 icon={action.kind === "send" ? ArrowUp : Square}
                 label={actionLabel}
-                title={(queue ? "Send to current turn" : actionLabel) + (context ? `\n${contextSummary(context)}` : "")}
+                title={
+                  (secondary ? "Send to current turn" : actionLabel) + (context ? `\n${contextSummary(context)}` : "")
+                }
                 aria-describedby={context && contextID}
                 className={classNames(styles.action, action.kind === "interrupt" && styles.stop)}
                 disabled={!action.enabled}
@@ -188,6 +202,7 @@ export function Composer({
               />
             </div>
           </div>
+          {layout === "phone" && secondaryActions}
         </div>
         {target.kind === "session" && archived && (
           <div className={styles.overlay}>

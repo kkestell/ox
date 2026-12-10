@@ -10,7 +10,9 @@ export const ready = (editor: Editor) =>
 export function wirePrompt({ text, images }: Prompt) {
   return images?.length ? { text, images: images.map((image) => base64(image.bytes)) } : { text };
 }
-export type PromptOperation = ({ readonly kind: "send" | "queue" } & Prompt) | { readonly kind: "interrupt" };
+export type PromptOperation =
+  | ({ readonly kind: "send" | "queue" | "stop_and_send" } & Prompt)
+  | { readonly kind: "interrupt" };
 export type Operation = PromptOperation | { readonly kind: "configure"; readonly patch: SettingsPatch };
 export type ComposerState = Editor & { readonly pending?: Operation };
 export const emptyComposer: ComposerState = { text: "" };

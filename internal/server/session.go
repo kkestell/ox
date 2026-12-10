@@ -186,18 +186,64 @@ func (sess *session) approve(requestID string, response agent.ApprovalResponse) 
 	return a.Approve(requestID, response)
 }
 
-// interrupt drops the held input and stops the agent's turn. A parked
-// session has none to stop.
+// stopAndSend reserves input on this process before interrupting anything.
+// Its acknowledgement belongs to the user; handoff belongs to settle.
+func (sess *session) stopAndSend(input agent.Input) (string, error) {
+	r, err := sess.workingSession()
+	if err != nil {
+		return "", err
+	}
+	if input.Images, err = sess.storeImages(input.Images); err != nil {
+		return "", err
+	}
+	p := &replacement{input: input}
+	r.replacement = p
+	queued := input.Update(agent.UpdatePromptQueued)
+	queued.Time = time.Now()
+	sess.update(queued)
+	sess.interruptTurn(r, true, func(err error) {
+		if r.replacement != p {
+			return
+		}
+		if err != nil {
+			sess.dropReplacement(r, false, err)
+			sess.showState(r, input.MessageID)
+			return
+		}
+		p.ready = true
+	})
+	return input.MessageID, nil
+}
+
+func (sess *session) resume() error {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.replacement != nil {
+		return agent.ErrBusy
+	}
+	sess.setPaused(false)
+	return nil
+}
+
+// interrupt drops any replacement even if the agent already settled.
 func (sess *session) interrupt(done func(error)) {
 	r, ok := sess.life.phase.(*phaseRunning)
 	if !ok {
 		done(nil)
 		return
 	}
-	if sess.state != agent.StateRunning && sess.state != agent.StateRequiresAction && len(r.followUps) == 0 {
+	replacing := r.replacement != nil
+	if replacing {
+		id := r.replacement.input.MessageID
+		sess.dropReplacement(r, true, nil)
+		sess.showState(r, id)
+	}
+	if !working(sess.state) && len(r.followUps) == 0 {
 		done(nil)
 		return
 	}
+	sess.interruptTurn(r, !replacing, done)
+}
+
+func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
 	sess.setPaused(true)
 	sess.clearFollowUps(r)
 	sess.interruptShells()
@@ -207,6 +253,10 @@ func (sess *session) interrupt(done func(error)) {
 		sess.showState(r, last)
 	}
 	if r.stop == nil {
+		if !openWindow {
+			r.agent.Interrupt(done)
+			return
+		}
 		r.stop = &stopWindow{}
 	}
 	window := r.stop

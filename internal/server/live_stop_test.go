@@ -170,8 +170,13 @@ func TestLiveSteering(t *testing.T) {
 			}
 		}
 		expect := func(kind string) agent.Update { t.Helper(); return next(kind, false) }
-		for _, source := range []string{"later", "user", "parent", "stop"} {
+		for _, source := range []string{"later", "user", "parent", "replace", "stop"} {
 			t.Log(source)
+			if source == "replace" {
+				checkLiveReplacement(t, s, c, dir)
+				c.forget(liveChild)
+				continue
+			}
 			// The gate expires even if the test or the harness exits without releasing it.
 			script := "touch started-" + source + "\nfor i in $(seq 1 300); do test -f release-" + source + " && exit 0; sleep 0.1; done\nexit 1\n"
 			file := "gate-" + source + ".sh"
@@ -283,6 +288,131 @@ func TestLiveSteering(t *testing.T) {
 			c.idle(liveChild)
 		}
 	})
+}
+
+// The first command promotes; the unanswered second approval holds its turn
+// open. Neither the model nor the test has to beat the promotion timer.
+func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
+	t.Helper()
+	observe := connect(t, s)
+	params := map[string]string{"session_id": liveChild}
+	if err := os.WriteFile(filepath.Join(dir, "gate-replace.sh"), []byte("touch started-replace\nexec sleep 90\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := sendUserPrompt(t, c, liveChild, "Make two separate calls to the Ox shell tool in this exact order. First run `sh gate-replace.sh` in the foreground (no background flag). As soon as the tool returns a result or a process ID, make a second shell call to `touch second-replace`. Do not combine the two calls or wait for a background completion. Then finish briefly.")
+	approval := func() agent.Update {
+		t.Helper()
+		u := c.updateWhere(liveChild, func(u agent.Update) bool {
+			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		})
+		if u.Type != agent.UpdateApproval {
+			t.Fatalf("expected managed shell approval: %+v", u)
+		}
+		return u
+	}
+	first := approval()
+	var req liveRequest
+	if err := json.Unmarshal(first.Request, &req); err != nil {
+		t.Fatal(err)
+	}
+	c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": first.RequestID, "response": allow(req)})
+	second := approval()
+	var snap struct {
+		Processes []processRow
+		Approvals []agent.Approval
+	}
+	if err := json.Unmarshal(c.call("session/get", params), &snap); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(snap.Processes, func(p processRow) bool { return p.Command == "sh gate-replace.sh" && p.State == "background" })
+	if i < 0 || len(snap.Approvals) != 1 || snap.Approvals[0].RequestID != second.RequestID {
+		t.Fatal(snap)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "started-replace")); err != nil {
+		t.Fatal(err)
+	}
+	pid := snap.Processes[i].ID
+	a := queueLater(t, c, liveChild, "obsolete one")
+	b := queueLater(t, c, liveChild, "obsolete two")
+	steer := sendUserPrompt(t, c, liveChild, "Obsolete steer: also report the filename.")
+	if q := readQueues(t, c, liveChild); len(q.Queued) != 1 || q.Queued[0].MessageID != steer || len(q.FollowUps) != 2 {
+		t.Fatal(q)
+	}
+	id := replacePrompt(t, c, liveChild, "The shell work is over. Reply briefly without tools.")
+	c.updateWhere(liveChild, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult && u.MessageID == id || u.Type == agent.UpdateExited
+	})
+	terminal := func(m message) bool {
+		if m.Method != "session/update" || m.sessionID() != liveChild {
+			return false
+		}
+		var p struct{ Processes []processRow }
+		json.Unmarshal(m.Params, &p)
+		return slices.ContainsFunc(p.Processes, func(row processRow) bool { return row.ID == pid && row.Stopped && row.State != "stopping" })
+	}
+	c.next(terminal)
+	final := readQueues(t, observe, liveChild) // response fences the observer's whole stream
+	if len(final.Queued)+len(final.FollowUps)+len(final.Approvals) != 0 {
+		t.Fatal(final)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "second-replace")); !os.IsNotExist(err) {
+		t.Fatal("cancelled command launched")
+	}
+	var sequence []string
+	var interrupted, dropped, cancelled, promoted bool
+	for _, m := range observe.received(liveChild) {
+		if m.Method != "session/update" {
+			continue
+		}
+		var u agent.Update
+		json.Unmarshal(m.Params, &u)
+		if u.ShellCompletion != nil {
+			t.Fatal("obsolete process completion", u)
+		}
+		switch u.Type {
+		case agent.UpdateToolResult:
+			if u.MessageID == old && u.Result != nil && strings.Contains(u.Result.Text, pid) {
+				promoted = true
+			}
+		case agent.UpdatePrompt:
+			if slices.Contains([]string{steer, a, b}, u.MessageID) {
+				t.Fatalf("obsolete uptake: %+v", u)
+			}
+			if u.MessageID == id && !interrupted {
+				t.Fatal("replacement taken before interrupted result")
+			}
+		case agent.UpdateResult:
+			if u.MessageID == old {
+				interrupted = u.Result.StopRequested && u.Result.Interrupted
+			}
+			if u.MessageID == id && (u.Result.IsError || u.Result.Interrupted || u.Result.StopRequested) {
+				t.Fatal(u)
+			}
+		case agent.UpdatePromptCancelled:
+			if u.MessageID == steer {
+				dropped = true
+			}
+		case agent.UpdateApprovalCancelled:
+			if u.RequestID == second.RequestID {
+				cancelled = true
+			}
+		}
+		if u.MessageID == id && slices.Contains([]string{"prompt_queued", "prompt", "result"}, u.Type) {
+			sequence = append(sequence, u.Type)
+		}
+		if u.Type == "result" || u.Type == "prompt" || terminal(m) {
+			t.Logf("%s %s %s (process %s)", u.Time.Format("15:04:05.000"), u.Type, u.MessageID, pid)
+		}
+	}
+	if !slices.Equal(sequence, []string{"prompt_queued", "prompt", "result"}) || !interrupted || !cancelled || !dropped || !promoted {
+		t.Fatalf("handoff %v, interrupted=%t cancelled=%t dropped=%t promoted=%t", sequence, interrupted, cancelled, dropped, promoted)
+	}
+	for _, u := range final.History {
+		if u.ShellCompletion != nil && u.ShellCompletion.ProcessID == pid || u.Type == agent.UpdatePrompt && slices.Contains([]string{steer, a, b}, u.MessageID) {
+			t.Fatal(u)
+		}
+	}
+	t.Logf("process %s stopped; old %s, discarded steer %s and follow-ups %s %s; replacement %s completed", pid, old, steer, a, b, id)
 }
 
 // The test makes the MCP calls so routing and pause assertions do not depend on model tool selection.
