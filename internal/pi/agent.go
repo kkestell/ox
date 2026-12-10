@@ -36,7 +36,15 @@ type configuring struct {
 
 // interrupting holds the agent from an interrupt until Pi answers abort.
 type interrupting struct {
-	stops []func(error)
+	endCalls []func() // nil once the stopped turn's server calls have ended
+	stops    []func(error)
+}
+
+func (p *interrupting) endHeldCalls() {
+	for _, end := range p.endCalls {
+		end()
+	}
+	p.endCalls = nil
 }
 
 // commanding owns a context operation and any interrupt waiting for it.
@@ -499,8 +507,8 @@ func (a *Agent) promptAnswered(r record) {
 		a.sent--
 		a.tracker.Refuse(a.sent, reason)
 	}
-	if _, ok := a.phase.(*interrupting); ok {
-		a.abort()
+	if p, ok := a.phase.(*interrupting); ok {
+		a.abort(p)
 		return
 	}
 	a.writeNext()
@@ -573,18 +581,26 @@ func (a *Agent) settled(aborted bool) {
 
 // Interrupt drops every input not yet written to Pi. When Pi still runs or
 // holds inputs, it waits for the outstanding prompt, clears Pi's queue,
-// cancels open dialogs and asks Pi to abort. done waits for the abort reply
-// after the run has settled, or for the process to end.
-func (a *Agent) Interrupt(done func(error)) {
+// cancels open dialogs and asks Pi to abort. Server tool calls end once Pi
+// answers clear_queue or exits, or at once if no run needs stopping. done
+// waits for the abort reply after the run settles, or for the process to end.
+func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	switch p := a.phase.(type) {
 	case exited:
+		endCalls()
 		done(nil)
 		return
 	case *interrupting:
+		if p.endCalls == nil {
+			endCalls()
+		} else {
+			p.endCalls = append(p.endCalls, endCalls)
+		}
 		a.tracker.DropFrom(a.sent)
 		p.stops = append(p.stops, done)
 		return
 	case *commanding:
+		endCalls()
 		a.tracker.DropFrom(0)
 		p.stops = append(p.stops, done)
 		for _, id := range a.approvals.Withdraw() {
@@ -603,12 +619,14 @@ func (a *Agent) Interrupt(done func(error)) {
 	}
 	a.tracker.DropFrom(a.sent)
 	if a.tracker.Idle() {
+		endCalls()
 		done(nil)
 		return
 	}
-	a.phase = &interrupting{stops: []func(error){done}}
+	p := &interrupting{endCalls: []func(){endCalls}, stops: []func(error){done}}
+	a.phase = p
 	if a.prompt == "" {
-		a.abort()
+		a.abort(p)
 	}
 }
 
@@ -623,14 +641,15 @@ func (a *Agent) stopping() bool {
 	}
 }
 
-// Clear Pi's queue before cancelling dialogs: cancelling an approval can
-// free the run to take a queued steer. Pi clears its queue synchronously and
-// answers abort only once no dialog is open.
-func (a *Agent) abort() {
+// Ending a dialog or a server tool call can free the run to take a queued
+// steer. Wait for Pi to clear its queue before ending either; abort waits
+// for the run to settle.
+func (a *Agent) abort(p *interrupting) {
 	a.stopControl("clear_queue", func() {
 		for _, id := range a.approvals.Withdraw() {
 			a.cancelDialog(id)
 		}
+		p.endHeldCalls()
 		a.stopControl("abort", a.aborted)
 	})
 }
@@ -803,6 +822,7 @@ func (a *Agent) end(reason string) {
 	case *configuring:
 		p.done(agent.ErrExited)
 	case *interrupting:
+		p.endHeldCalls()
 		for _, stop := range p.stops {
 			stop(nil)
 		}

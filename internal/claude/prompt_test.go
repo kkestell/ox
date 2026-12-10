@@ -56,7 +56,7 @@ type stopReply struct {
 
 func interrupt(a *Agent, updates *recorder) *stopReply {
 	r := &stopReply{}
-	a.Interrupt(func(err error) { r.answered, r.err, r.after = true, err, len(*updates) })
+	a.Interrupt(func() {}, func(err error) { r.answered, r.err, r.after = true, err, len(*updates) })
 	return r
 }
 

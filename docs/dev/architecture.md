@@ -96,10 +96,14 @@ untouched.
 
 All three harnesses reach the same shell through Ox's MCP server. The session
 owns permission decisions, the command inventory, and delivery of completions as
-machine input. A separate supervisor owns each process group, its pipes and
-bounded output. It can signal successful cleanup without calling back into a
-session held for archive or deletion. Families wait for that cleanup before
-retiring a worktree. Parking retires only the harness.
+machine input. Stop withdraws a pending shell approval at once. The agent tells
+its session when to answer the call, so ending it cannot let the harness take
+input that Stop is dropping.
+
+A separate supervisor owns each process group, its pipes and bounded output. It
+can signal successful cleanup without calling back into a session held for
+archive or deletion. Families wait for that cleanup before retiring a worktree.
+Parking retires only the harness.
 
 ## State owners
 

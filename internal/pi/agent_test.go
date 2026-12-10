@@ -511,18 +511,20 @@ func TestFirstUnknownContextIsPublished(t *testing.T) {
 func TestInterruptWithNothingSent(t *testing.T) {
 	f := newFixture(t, nil)
 	f.send("held")
+	ended := 0
+	endCalls := func() { ended++ }
 	stopped := false
-	f.a.Interrupt(func(error) { stopped = true })
-	if !stopped || len(f.a.Snapshot().Queued) != 0 {
-		t.Fatalf("stopped %v, queued %+v", stopped, f.a.Snapshot().Queued)
+	f.a.Interrupt(endCalls, func(error) { stopped = true })
+	if ended != 1 || !stopped || len(f.a.Snapshot().Queued) != 0 {
+		t.Fatalf("endCalls %d, stopped %v, queued %+v", ended, stopped, f.a.Snapshot().Queued)
 	}
 	f.ready()
 	if c := f.written(); len(c) != 0 {
 		t.Errorf("the agent wrote %v", types(c))
 	}
 	stopped = false
-	f.a.Interrupt(func(error) { stopped = true })
-	if !stopped {
+	f.a.Interrupt(endCalls, func(error) { stopped = true })
+	if ended != 2 || !stopped {
 		t.Error("an idle interrupt did not end at once")
 	}
 }
@@ -537,16 +539,34 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	steer := f.one("prompt")
 	f.send("c")
 	stops := 0
-	f.a.Interrupt(func(error) { stops++ })
+	var ended []int
+	interrupt := func(n int) { f.a.Interrupt(func() { ended = append(ended, n) }, func(error) { stops++ }) }
+	interrupt(1)
+	if len(ended) != 0 {
+		t.Errorf("ended calls %v before Pi answered the steer", ended)
+	}
 	f.wantKinds("prompt_queued b", "prompt_queued c", "prompt_cancelled c")
 	if c := f.written(); len(c) != 0 {
 		t.Fatalf("the agent wrote %v before Pi answered the prompt", types(c))
 	}
-	f.a.Interrupt(func(error) { stops++ })
+	interrupt(2)
+	if len(ended) != 0 {
+		t.Errorf("repeated interrupt ended calls %v before Pi answered the steer", ended)
+	}
 	f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`))
 	clear := f.one("clear_queue")
+	if len(ended) != 0 {
+		t.Errorf("ended calls %v before Pi answered clear_queue", ended)
+	}
 	f.feed(response(clear.ID, "clear_queue", true, ""))
 	abort := f.one("abort")
+	if !slices.Equal(ended, []int{1, 2}) {
+		t.Fatalf("calls ended once Pi cleared its queue: %v", ended)
+	}
+	interrupt(3)
+	if !slices.Equal(ended, []int{1, 2, 3}) {
+		t.Errorf("interrupt after clear_queue left calls waiting: %v", ended)
+	}
 	f.send("d")
 	f.feed(
 		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"The turn was stopped"}]},"isError":true}`,
@@ -556,8 +576,8 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 		t.Fatal("the interrupt ended before Pi answered abort")
 	}
 	f.feed(response(abort.ID, "abort", true, ""))
-	if stops != 2 {
-		t.Errorf("%d of 2 interrupts ended", stops)
+	if stops != 3 {
+		t.Errorf("%d of 3 interrupts ended", stops)
 	}
 	f.wantKinds("prompt_queued d", "result a", "prompt_cancelled b")
 	if next := f.these("get_session_stats", "prompt")[1]; next.Message != "d" {
@@ -574,7 +594,7 @@ func TestInterruptRefusesApprovalWhilePromptUnanswered(t *testing.T) {
 	f.feed(toolCall("x", "bash", `{"command":"make"}`))
 	f.send("b")
 	steer := f.one("prompt")
-	f.a.Interrupt(func(error) {})
+	f.a.Interrupt(func() {}, func(error) {})
 	if err := f.a.Approve("x", agent.Allow{}); err == nil || err.Error() != "turn is stopping" {
 		t.Errorf("Approve: got %v, want turn is stopping", err)
 	}
@@ -598,8 +618,13 @@ func TestInterruptControlFailure(t *testing.T) {
 				defer w.Close()
 				f.a.stdin = json.NewEncoder(w)
 			}
-			stops := 0
-			f.a.Interrupt(func(error) { stops++ })
+			ended, stops := 0, 0
+			f.a.Interrupt(func() { ended++ }, func(error) {
+				if ended != 1 {
+					t.Errorf("endCalls at interrupt completion: %d, want 1", ended)
+				}
+				stops++
+			})
 			if failure != "write" {
 				f.send("later")
 				clear := f.one("clear_queue")
@@ -609,7 +634,7 @@ func TestInterruptControlFailure(t *testing.T) {
 					f.feed(response(abort.ID, "abort", false, ""))
 				}
 			}
-			if !f.a.Exited() || f.terminated != 1 || stops != 1 || !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdateExited && strings.Contains(u.Error, failure) }) {
+			if !f.a.Exited() || f.terminated != 1 || stops != 1 || ended != 1 || !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdateExited && strings.Contains(u.Error, failure) }) {
 				t.Fatalf("failed %s: %+v", failure, f.updates)
 			}
 			f.these()
@@ -627,8 +652,11 @@ func TestInterruptCompact(t *testing.T) {
 			f.builtin("compact", agent.Compact, "")
 			c := f.one("compact")
 			f.send("drop")
-			stops := 0
-			f.a.Interrupt(func(error) { stops++ })
+			ended, stops := 0, 0
+			f.a.Interrupt(func() { ended++ }, func(error) { stops++ })
+			if ended != 1 {
+				t.Fatal("interrupting compaction did not end pending calls at once")
+			}
 			abort := f.one("abort")
 			f.feed(toolCall("late", "bash", `{"command":"make"}`))
 			if c := f.one("extension_ui_response"); !c.Cancelled || c.ID != "late" {
@@ -684,7 +712,7 @@ func TestInterruptCompact(t *testing.T) {
 func TestInterruptKeepsFinishedToolResults(t *testing.T) {
 	f := newFixture(t, nil)
 	f.running()
-	f.a.Interrupt(func(error) {})
+	f.a.Interrupt(func() {}, func(error) {})
 	f.written()
 	f.feed(
 		`{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"built"}]},"isError":false}`,
@@ -703,8 +731,12 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 	f.feed(toolCall("first", "bash", `{"command":"make"}`))
 	f.written()
 	stopped := false
-	f.a.Interrupt(func(error) { stopped = true })
+	ended := 0
+	f.a.Interrupt(func() { ended++ }, func(error) { stopped = true })
 	clear := f.one("clear_queue")
+	if ended != 0 {
+		t.Error("ended pending calls before Pi answered clear_queue")
+	}
 	f.kinds()
 	if err := f.a.Approve("first", agent.Allow{}); err == nil || err.Error() != "turn is stopping" {
 		t.Errorf("Approve: got %v, want turn is stopping", err)
@@ -715,6 +747,9 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 		t.Error("the approval was withdrawn before Pi cleared its queue")
 	}
 	f.feed(response(clear.ID, "clear_queue", true, ""))
+	if ended != 1 {
+		t.Errorf("endCalls after clear_queue: %d, want 1", ended)
+	}
 	commands := f.written()
 	if !slices.Equal(types(commands), []string{"extension_ui_response", "abort"}) || !commands[0].Cancelled || commands[0].ID != "first" {
 		t.Fatalf("the interrupt wrote %+v", commands)

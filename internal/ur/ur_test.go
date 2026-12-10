@@ -667,7 +667,7 @@ func TestRetry(t *testing.T) {
 func interrupt(t *testing.T, r *run) {
 	t.Helper()
 	answered := false
-	r.agent.Interrupt(func(err error) {
+	r.agent.Interrupt(func() {}, func(err error) {
 		if err != nil {
 			t.Errorf("Interrupt answered %v", err)
 		}
@@ -1703,7 +1703,7 @@ func TestAnswerCrossesInterrupt(t *testing.T) {
 	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
 	r.updates = nil
 	answered := false
-	r.agent.Interrupt(func(error) { answered = true })
+	r.agent.Interrupt(func() {}, func(error) { answered = true })
 	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
 		t.Fatal(err)
 	}
