@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/store"
 )
@@ -112,12 +113,8 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 				"isError": isError,
 			}))
 		}
-		if input.Name == "shell" || input.Name == "shell_process" {
-			toolUseID := cmp.Or(input.Meta.ToolUseID, input.Meta.ClaudeToolUseID)
-			sess.callShell(ctx, runID, input.Name, input.Arguments, toolUseID, respond)
-		} else {
-			tools[i].call(s, sess, input.Arguments, respond)
-		}
+		toolUseID := cmp.Or(input.Meta.ToolUseID, input.Meta.ClaudeToolUseID)
+		sess.callTool(ctx, runID, tools[i], input.Arguments, toolUseID, respond)
 	default:
 		reply(jsonrpc.Failure(id, jsonrpc.MethodNotFound, "Method not found"))
 	}
@@ -167,12 +164,12 @@ type tool struct {
 	name        string
 	description string
 	inputSchema map[string]any
-	asks        bool
+	permission  autocheck.Call // zero is Approved
 	call        func(s *Server, caller *session, arguments json.RawMessage, respond func(text string, err error))
 }
 
 // tools is set in init: its calls reach session start, which reads tools for
-// the approved tools' names, so the table cannot initialize itself.
+// the tools' names, so the table cannot initialize itself.
 var tools []tool
 
 func init() {
@@ -319,19 +316,16 @@ func init() {
 				},
 				"required": []string{"title", "message"},
 			},
-			asks: true,
-			call: createTopLevelSession,
+			permission: autocheck.OxTool,
+			call:       createTopLevelSession,
 		},
 	}
 }
 
-// approvedTools run without an approval prompt.
-func approvedTools() []string {
-	var names []string
-	for _, t := range tools {
-		if !t.asks {
-			names = append(names, t.name)
-		}
+func toolNames() []string {
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.name
 	}
 	return names
 }

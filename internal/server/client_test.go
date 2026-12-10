@@ -364,8 +364,51 @@ func attach(t *testing.T, s *Server, sessionID string) *client {
 	return c
 }
 
+func runningID(s *Server, id string) string {
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.mu.Unlock()
+	token := make(chan string, 1)
+	sess.post(func() { token <- sess.life.phase.(*phaseRunning).runID })
+	return <-token
+}
+
+// Attach with the identity of the session's running harness.
+func attachRunning(t *testing.T, s *Server, id string) *client {
+	t.Helper()
+	m := connect(t, s)
+	m.call("mcp/attach", map[string]string{"session_id": id, "run_id": runningID(s, id)})
+	return m
+}
+
+// Hold a fake turn on a native approval distinct from the MCP call it makes.
+func activeCaller(t *testing.T, s *Server, c *client, id string) (*client, func()) {
+	t.Helper()
+	c.call("session/send", map[string]string{"session_id": id, "text": "approve Caller {}"})
+	u := c.update(id, agent.UpdateApproval)
+	return attachRunning(t, s, id), func() {
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+	}
+}
+
+// allowedCreation exercises the creation handler beyond authorization.
+func allowedCreation(t *testing.T, s *Server, c *client, id string, args any) (string, bool) {
+	t.Helper()
+	m, finish := activeCaller(t, s, c, id)
+	defer finish()
+	call := m.send("tools/call", map[string]any{"name": "create_top_level_session", "arguments": args})
+	u := c.update(id, agent.UpdateApproval)
+	c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+	return m.toolResult("create_top_level_session", m.response(call).Result)
+}
+
 // tool calls an MCP tool and returns its text and whether it is a refusal.
 func (c *client) tool(name string, arguments any) (string, bool) {
+	c.t.Helper()
+	return c.toolResult(name, c.call("tools/call", map[string]any{"name": name, "arguments": arguments}))
+}
+
+func (c *client) toolResult(name string, raw json.RawMessage) (string, bool) {
 	c.t.Helper()
 	var result struct {
 		Content []struct {
@@ -373,7 +416,6 @@ func (c *client) tool(name string, arguments any) (string, bool) {
 		} `json:"content"`
 		IsError bool `json:"isError"`
 	}
-	raw := c.call("tools/call", map[string]any{"name": name, "arguments": arguments})
 	if err := json.Unmarshal(raw, &result); err != nil || len(result.Content) != 1 {
 		c.t.Fatalf("%s returned %s", name, raw)
 	}

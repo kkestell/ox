@@ -101,7 +101,6 @@ type Agent struct {
 
 	workspace    string
 	approved     map[string]bool // tools that run without asking
-	oxToolPrefix string          // begins the names of Ox's MCP tools
 	onUpdate     func(agent.Update)
 	onResumable  func(string)
 	onConfigured func(agent.Settings)
@@ -117,14 +116,14 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 	a := &Agent{
 		stdin: json.NewEncoder(stdin), events: events, done: done, terminate: terminate, reaped: reaped,
 		phase: &starting{}, calls: map[string]func(record){}, settings: options.Settings, resumed: options.Resume,
-		workspace: options.Workspace, approved: map[string]bool{}, oxToolPrefix: options.MCP.ToolPrefix(),
+		workspace: options.Workspace, approved: map[string]bool{},
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured, onError: options.OnError,
 	}
 	for _, tool := range readOnlyTools {
 		a.approved[tool] = true
 	}
-	for _, tool := range options.MCP.Approved {
-		a.approved[a.oxToolPrefix+tool] = true
+	for _, tool := range options.MCP.Tools {
+		a.approved[options.MCP.ToolPrefix()+tool] = true
 	}
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
 	a.approvals = agent.NewApprovals(a.tracker)

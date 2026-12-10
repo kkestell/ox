@@ -3,7 +3,6 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck"
@@ -34,13 +33,8 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	}
 	approval := agent.Approval{RequestID: requestID, ToolName: tool.ToolName, Request: request}
 	call := autocheck.Other
-	switch {
-	case tool.RequiresUserInteraction:
+	if tool.RequiresUserInteraction {
 		call = autocheck.Question
-	// --allowedTools pre-approves the Ox tools that run without asking, so an
-	// Ox tool that reaches here is one that asks.
-	case strings.HasPrefix(tool.ToolName, a.oxToolPrefix):
-		call = autocheck.OxTool
 	}
 	if autocheck.Route(a.settings.PermissionMode, call, a.workspace) == autocheck.Run {
 		a.allow(requestID, tool.Input)

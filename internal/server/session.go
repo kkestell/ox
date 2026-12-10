@@ -74,6 +74,7 @@ type session struct {
 
 	// Owned by run.
 	shells      shellSession
+	permissions []*toolPermission
 	settings    agent.Settings
 	resumeToken string
 	history     history
@@ -161,8 +162,8 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 
 // approve answers a pending approval. A parked session has none.
 func (sess *session) approve(requestID string, response agent.ApprovalResponse) error {
-	if p := sess.shells.waiting(requestID); p != nil {
-		return sess.answerShell(p, response)
+	if p := sess.waitingPermission(requestID); p != nil {
+		return sess.answerPermission(p, response)
 	}
 	a := sess.agent()
 	if a == nil {
@@ -188,7 +189,8 @@ func (sess *session) interrupt(done func(error)) {
 
 func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
 	sess.setPaused(true)
-	endCalls := sess.interruptShells()
+	endCalls := sess.withdrawPermissions()
+	sess.interruptShells()
 	sess.dropForStop(r)
 	if r.stop == nil {
 		if !openWindow {

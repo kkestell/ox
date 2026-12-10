@@ -802,8 +802,12 @@ func (l *lifecycle) tool(caller, name string, arguments any) (string, bool) {
 		err     error
 	}
 	done := make(chan answer, 1)
+	var runID string
+	if name == "create_top_level_session" {
+		runID = runningID(l.s, caller)
+	}
 	go func() {
-		text, refused, err := callTool(l.s, caller, name, arguments)
+		text, refused, err := callTool(l.s, caller, runID, name, arguments)
 		done <- answer{text, refused, err}
 	}()
 	expired := expiry(l.t)
@@ -828,7 +832,7 @@ func (l *lifecycle) tool(caller, name string, arguments any) (string, bool) {
 // callTool attaches as sessionID's MCP forwarder and calls a tool. It reads
 // each reply by its ID, past the broadcasts the connection receives until
 // mcp/attach takes it off the broadcast list.
-func callTool(s *Server, sessionID, name string, arguments any) (string, bool, error) {
+func callTool(s *Server, sessionID, runID, name string, arguments any) (string, bool, error) {
 	serverSide, clientSide := net.Pipe()
 	go s.serveConn(serverSide)
 	defer clientSide.Close()
@@ -845,7 +849,7 @@ func callTool(s *Server, sessionID, name string, arguments any) (string, bool, e
 	}
 	var result reply
 	for id, request := range []map[string]any{
-		{"jsonrpc": "2.0", "id": 1, "method": "mcp/attach", "params": map[string]string{"session_id": sessionID}},
+		{"jsonrpc": "2.0", "id": 1, "method": "mcp/attach", "params": map[string]string{"session_id": sessionID, "run_id": runID}},
 		{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": name, "arguments": arguments}},
 	} {
 		if err := encoder.Encode(request); err != nil {
@@ -872,6 +876,7 @@ func callTool(s *Server, sessionID, name string, arguments any) (string, bool, e
 func (l *lifecycle) createTop(worktree bool) (string, bool) {
 	l.t.Helper()
 	params := createParams(l.workspace)
+	params["permission_mode"] = "yolo"
 	params["worktree"] = worktree
 	response := l.request("session/create", params)
 	if response.Error != nil {
@@ -899,10 +904,16 @@ func (l *lifecycle) createChild(caller *lifecycleSession, name string) (string, 
 // while the caller is the starter the model gives a new top-level session.
 func (l *lifecycle) createStarted(caller *lifecycleSession, worktree bool) (string, bool) {
 	l.t.Helper()
+	l.startLong(caller)
 	l.starter = caller.id
 	text, refused := l.tool(caller.id, "create_top_level_session", map[string]any{"title": "Started", "message": "first", "worktree": worktree})
 	l.list()
 	l.starter = ""
+	for _, method := range []string{"session/interrupt", "session/resume"} {
+		if r := l.request(method, map[string]string{"session_id": caller.id}); r.Error != nil {
+			l.t.Fatal(r.Error)
+		}
+	}
 	return text, refused
 }
 

@@ -2705,9 +2705,9 @@ func TestStopDropsUntakenNotice(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	id := createFake(t, c, addWorkspace(t, c, dir), "approve Read {}", nil)
+	id := createFake(t, c, addWorkspace(t, c, dir), "approve Read {}", map[string]any{"permission_mode": "yolo"})
 	c.update(id, "approval")
-	other := attach(t, s, id).topLevel(map[string]any{"title": "Recipient", "message": "first", "harness": "claude", "model": "m", "worktree": false})
+	other := attachRunning(t, s, id).topLevel(map[string]any{"title": "Recipient", "message": "first", "harness": "claude", "model": "m", "worktree": false})
 	if err := os.WriteFile(exit, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -3176,9 +3176,12 @@ func TestUnread(t *testing.T) {
 	}
 
 	t.Log("a message-started turn ends quietly; a later user prompt notifies")
+	starter := createFake(t, c, workspace, "approve Caller {}", map[string]any{"permission_mode": "yolo"})
+	c.update(starter, agent.UpdateApproval)
+	fromStarter := attachRunning(t, s, starter)
 	startMessage := func(text string) string {
 		t.Helper()
-		return fromP.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
+		return fromStarter.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
 	}
 	started := startMessage("hi")
 	if result := c.update(started, agent.UpdateResult).Result; !result.Quiet {

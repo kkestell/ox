@@ -110,18 +110,7 @@ type shellTurn struct {
 type shellSession struct {
 	turn    *shellTurn
 	entries []*invocation
-	pending []*shellPermission
 	origins map[string]*shellTurn
-}
-type shellPermission struct {
-	args     shellArgs
-	ctx      context.Context
-	turn     *shellTurn
-	reply    shellReply
-	approval agent.Approval
-	asking   bool
-	cancel   context.CancelFunc
-	unwatch  func() bool
 }
 
 func shellJSON(value any) string {
@@ -130,17 +119,6 @@ func shellJSON(value any) string {
 		panic(err)
 	}
 	return string(b)
-}
-func (s *shellSession) waiting(id string) *shellPermission {
-	for _, p := range s.pending {
-		if p.asking && p.approval.RequestID == id {
-			return p
-		}
-	}
-	return nil
-}
-func (s *shellSession) asks() bool {
-	return slices.ContainsFunc(s.pending, func(p *shellPermission) bool { return p.asking })
 }
 func (s *session) beginShellTurn() {
 	if s.shells.turn == nil {
@@ -153,7 +131,7 @@ func (s *session) endShellTurn() {
 		t.finalAudience = new(s.audience)
 		t.cancel()
 		s.shells.turn = nil
-		s.cancelShellPermissions()
+		s.withdrawPermissions()()
 	}
 }
 func (s *session) processes() []processRow {
@@ -174,177 +152,69 @@ func (s *session) findProcess(id string) *invocation {
 	}
 	return nil
 }
-func (s *session) canCallShell(turn *shellTurn) error {
-	s.server.mu.Lock()
-	closed := s.server.closed
-	s.server.mu.Unlock()
-	switch {
-	case closed:
-		return errShuttingDown
-	case s.paused:
-		return errPaused
-	case turn == nil || turn != s.shells.turn || turn.ctx.Err() != nil || s.agent() == nil:
-		return errors.New("shell call does not belong to a running turn")
+func (s *session) shellPermission(args shellArgs) (autocheck.Call, error) {
+	if args.id != "" {
+		p := s.findProcess(args.id)
+		if p == nil {
+			return autocheck.Call{}, errors.New("unknown process_id")
+		}
+		if args.action == "write" && !p.process.Stdin() {
+			return autocheck.Call{}, errNoStdin
+		}
 	}
-	return nil
+	switch args.action {
+	case "launch":
+		return autocheck.Shell(args.command), nil
+	case "stop", "write":
+		return autocheck.OxTool, nil
+	default:
+		return autocheck.Approved, nil
+	}
 }
 
-func (s *session) callShell(ctx context.Context, runID, name string, raw json.RawMessage, toolUseID string, reply shellReply) {
-	args, err := parseShell(name, raw)
+func (s *session) judgeShell(p *toolPermission, toolUseID string, args shellArgs) {
+	messages, actions, err := s.history.recent(toolUseID)
 	if err != nil {
-		reply("", err)
+		s.askPermission(p)
 		return
 	}
-	if !s.post(func() {
-		r, ok := s.life.phase.(*phaseRunning)
-		if !ok || runID != r.runID {
-			reply("", errors.New("shell call does not belong to the running harness"))
-			return
+	situation := autocheck.Situation{Dir: s.directory, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: p.approval.ToolName, Command: args.command, Description: args.description}}
+	read := s.server.harnesses[s.harness].Instructions
+	judge, cancel := context.WithCancel(p.ctx)
+	p.cancel = cancel
+	go func() {
+		var err error
+		if read != nil {
+			situation.Instructions, err = read(situation.Dir)
 		}
-		turn := s.shells.turn
-		if err := s.canCallShell(turn); err != nil {
-			reply("", err)
-			return
+		runs := false
+		if err == nil {
+			runs, err = s.server.decider.Runs(judge, situation)
 		}
-		if err := ctx.Err(); err != nil {
-			reply("", err)
-			return
-		}
-		route := autocheck.Approved
-		switch args.action {
-		case "launch":
-			route = autocheck.Shell(args.command)
-		case "stop", "write":
-			route = autocheck.OxTool
-		}
-		if args.id != "" {
-			p := s.findProcess(args.id)
-			if p == nil {
-				reply("", errors.New("unknown process_id"))
+		s.post(func() {
+			if !slices.Contains(s.permissions, p) {
 				return
 			}
-			if args.action == "write" && !p.process.Stdin() {
-				reply("", errNoStdin)
+			cancel()
+			p.cancel = nil
+			if p.ctx.Err() != nil {
+				s.withdrawPermission(p, p.ctx.Err())
 				return
 			}
-		}
-		qualified := "mcp__ox__" + name
-		request := json.RawMessage(shellJSON(map[string]any{"tool_name": qualified, "input": raw, "tool_use_id": toolUseID}))
-		p := &shellPermission{args: args, turn: turn, ctx: ctx, reply: reply, approval: agent.Approval{RequestID: "shell-" + newID(), ToolName: qualified, Request: request}}
-		verdict := autocheck.Route(s.settings.PermissionMode, route, s.directory)
-		if verdict == autocheck.Run {
-			s.executeShell(p)
-			return
-		}
-		s.shells.pending = append(s.shells.pending, p)
-		p.unwatch = context.AfterFunc(ctx, func() { s.post(func() { s.withdrawShell(p, ctx.Err()) }) })
-		if verdict == autocheck.Ask {
-			s.askShell(p)
-			return
-		}
-		messages, actions, err := s.history.recent(toolUseID)
-		if err != nil {
-			s.askShell(p)
-			return
-		}
-		situation := autocheck.Situation{Dir: s.directory, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: qualified, Command: args.command, Description: args.description}}
-		read := s.server.harnesses[s.harness].Instructions
-		judge, cancel := context.WithCancel(ctx)
-		p.cancel = cancel
-		go func() {
-			var err error
-			if read != nil {
-				situation.Instructions, err = read(situation.Dir)
+			if err != nil {
+				log.Printf("session %s: judge shell: %v", s.id, err)
 			}
-			runs := false
-			if err == nil {
-				runs, err = s.server.decider.Runs(judge, situation)
+			if !runs {
+				s.askPermission(p)
+				return
 			}
-			s.post(func() {
-				if !slices.Contains(s.shells.pending, p) {
-					return
-				}
-				cancel()
-				p.cancel = nil
-				if ctx.Err() != nil {
-					s.withdrawShell(p, ctx.Err())
-					return
-				}
-				if err != nil {
-					log.Printf("session %s: judge shell: %v", s.id, err)
-				}
-				if !runs {
-					s.askShell(p)
-					return
-				}
-				s.removePermission(p, "")
-				s.executeShell(p)
-			})
-		}()
-	}) {
-		reply("", errShuttingDown)
-	}
-}
-func (s *session) askShell(p *shellPermission) {
-	p.asking = true
-	s.syncShellState()
-	s.update(agent.Update{Type: agent.UpdateApproval, RequestID: p.approval.RequestID, Request: p.approval.Request, Time: time.Now()})
-}
-func (s *session) syncShellState() {
-	if r, ok := s.life.phase.(*phaseRunning); ok {
-		s.showState(r, "")
-	}
-}
-func (s *session) removePermission(p *shellPermission, event string) {
-	i := slices.Index(s.shells.pending, p)
-	s.shells.pending = slices.Delete(s.shells.pending, i, i+1)
-	p.unwatch()
-	if p.cancel != nil {
-		p.cancel()
-	}
-	if p.asking {
-		s.update(agent.Update{Type: event, RequestID: p.approval.RequestID, Time: time.Now()})
-		s.syncShellState()
-	}
-}
-func (s *session) withdrawShell(p *shellPermission, err error) {
-	if slices.Contains(s.shells.pending, p) {
-		s.removePermission(p, agent.UpdateApprovalCancelled)
-		p.reply("", err)
-	}
+			s.removePermission(p, "")
+			p.run()
+		})
+	}()
 }
 
-var errShellCancelled = errors.New("shell call cancelled")
-
-func (s *session) cancelShellPermissions() {
-	for len(s.shells.pending) > 0 {
-		s.withdrawShell(s.shells.pending[0], errShellCancelled)
-	}
-}
-func (s *session) answerShell(p *shellPermission, response agent.ApprovalResponse) error {
-	if err := p.ctx.Err(); err != nil {
-		s.withdrawShell(p, err)
-		return agent.ErrApprovalNotFound
-	}
-	s.removePermission(p, agent.UpdateApprovalAnswered)
-	if deny, ok := response.(agent.Deny); ok {
-		p.reply("", fmt.Errorf("the user denied this call: %s", deny.Message))
-	} else {
-		s.executeShell(p)
-	}
-	return nil
-}
-
-func (s *session) executeShell(call *shellPermission) {
-	a, reply := call.args, call.reply
-	if err := call.ctx.Err(); err != nil {
-		reply("", err)
-		return
-	}
-	if err := s.canCallShell(call.turn); err != nil {
-		reply("", err)
-		return
-	}
+func (s *session) executeShell(a shellArgs, turn *shellTurn, reply shellReply) {
 	switch a.action {
 	case "launch":
 		s.launchShell(a, reply)
@@ -373,7 +243,7 @@ func (s *session) executeShell(call *shellPermission) {
 			return
 		}
 		go func() {
-			n, err := p.process.Write(call.turn.ctx, a.text, a.eof)
+			n, err := p.process.Write(turn.ctx, a.text, a.eof)
 			if err != nil {
 				reply("", fmt.Errorf("wrote %d bytes: %w", n, err))
 				return
@@ -491,35 +361,21 @@ func (s *session) stopProcess(id string) error {
 	return nil
 }
 
-// interruptShells withdraws approvals at once. The agent decides when the
-// stopped turn's pending calls may be answered.
-func (s *session) interruptShells() func() {
+func (s *session) interruptShells() {
 	t := s.shells.turn
 	if t == nil {
-		return func() {}
+		return
 	}
 	t.stopped = true
 	t.cancel()
-	var replies []shellReply
-	for len(s.shells.pending) > 0 {
-		p := s.shells.pending[0]
-		s.removePermission(p, agent.UpdateApprovalCancelled)
-		replies = append(replies, p.reply)
-	}
 	for _, p := range s.shells.entries {
 		if p.turn == t && p.Finished.IsZero() {
 			p.suppress = true
 			s.stopProcess(p.ID)
 		}
 	}
-	return func() {
-		for _, reply := range replies {
-			reply("", errShellCancelled)
-		}
-	}
 }
 func (s *session) closeShells() []<-chan struct{} {
-	s.cancelShellPermissions()
 	var reaped []<-chan struct{}
 	for _, p := range s.shells.entries {
 		if p.promotion != nil {

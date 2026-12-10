@@ -88,9 +88,9 @@ func standInForwarder() {
 			reply(request.ID, map[string]any{"tools": []any{map[string]any{
 				"name": "echo", "description": "Echo the text.",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
-			}, map[string]any{"name": "shell", "inputSchema": map[string]any{"type": "object"}}, map[string]any{"name": "shell_process", "inputSchema": map[string]any{"type": "object"}}}})
+			}, map[string]any{"name": "create_top_level_session", "inputSchema": map[string]any{"type": "object"}}, map[string]any{"name": "shell", "inputSchema": map[string]any{"type": "object"}}, map[string]any{"name": "shell_process", "inputSchema": map[string]any{"type": "object"}}}})
 		case "tools/call":
-			if request.Params.Name == "shell" || request.Params.Name == "shell_process" {
+			if request.Params.Name != "echo" {
 				reply(request.ID, text(request.Params.Name+":"+request.Params.Meta.ID+":"+request.Params.Arguments.Command+request.Params.Arguments.Action))
 				continue
 			}
@@ -104,6 +104,13 @@ func standInForwarder() {
 				continue
 			case "exit":
 				return
+			}
+			if url := os.Getenv("OX_UR_TOOL_GATE"); url != "" {
+				r, err := http.Get(url)
+				if err != nil {
+					return
+				}
+				r.Body.Close()
 			}
 			reply(request.ID, text(request.Params.Arguments.Text))
 		}
@@ -799,7 +806,8 @@ func TestInputDuringTurnRunsNext(t *testing.T) {
 // A built-in waits for the active turn (including its tool loop) to finish;
 // prompts before it may steer the turn, but it and later prompts may not.
 func TestBuiltinDuringTurnRunsNext(t *testing.T) {
-	r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
+	mcp, release := heldTool(t)
+	r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
 			sseCalls(w, "pre-clear reply", call{"call_1", "echo", `{"text":"hi"}`})
 			return
@@ -808,15 +816,18 @@ func TestBuiltinDuringTurnRunsNext(t *testing.T) {
 	})
 	r.send("p1", "pre-clear sentinel")
 	r.request()
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+	r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
 	r.send("p2", "steer before clear")
 	if err := r.agent.Send(agent.Input{MessageID: "clear", Text: "/clear", Builtin: agent.Clear}); err != nil {
 		t.Fatal(err)
 	}
 	r.send("p3", "after clear")
-	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
+	// Ur reads commands in order: the settings acknowledgment fences all three inputs.
+	if err := r.agent.SetPermissionMode(agent.Auto); err != nil {
 		t.Fatal(err)
 	}
+	r.handleUntil("ur queued the inputs", func() bool { return len(r.configured) != 0 })
+	release()
 	var ordered []string
 	for _, u := range r.turn() {
 		switch u.Type {
@@ -847,12 +858,11 @@ func TestBuiltinDuringTurnRunsNext(t *testing.T) {
 	}
 }
 
-// A permission mode set mid-turn is reported once ur acknowledges it, and
-// routes ur's next tool call. A model and effort change finishes once ur
+// A permission mode set mid-turn is reported once ur acknowledges it. A model and effort change finishes once ur
 // acknowledges it, and applies to the next request.
 func TestConfigure(t *testing.T) {
 	release := make(chan struct{})
-	r := startMCP(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
+	r := startMCP(t, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, nil, standIn(filepath.Join(t.TempDir(), "pid")), func(w http.ResponseWriter, _ *http.Request, n int) {
 		if n == 0 {
 			<-release
 			sseCalls(w, "Running it.", call{"call_1", "echo", `{"text":"hi"}`})
@@ -1511,17 +1521,16 @@ func TestSaveFailure(t *testing.T) {
 	// A command that ran is shown in the transcript even when its outcome
 	// cannot be saved.
 	t.Run("command result", func(t *testing.T) {
-		r := startMCP(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, _ int) {
+		mcp, release := heldTool(t)
+		r := startMCP(t, agent.Settings{Model: model, PermissionMode: "auto"}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, _ int) {
 			sseCalls(w, "", call{"call_1", "echo", `{"text":"sent"}`})
 		})
 		r.send("p1", "go")
-		approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse })
 		if err := os.Chmod(r.file(), 0o400); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
-			t.Fatal(err)
-		}
+		release()
 		result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult })
 		if result.ToolUseID != "call_1" || result.Result.IsError || result.Result.Text != "sent" {
 			t.Errorf("tool_result %+v %+v", result, result.Result)
@@ -1693,33 +1702,6 @@ func TestRelativeConversationDirectory(t *testing.T) {
 	}
 }
 
-// An approval answered while an interrupt is on its way to ur stays answered:
-// ur's cancellation of it is not published.
-func TestAnswerCrossesInterrupt(t *testing.T) {
-	r := startMCP(t, agent.Settings{Model: model, PermissionMode: "manual"}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, _ int) {
-		sseCalls(w, "", call{"call_1", "echo", `{"text":"hi"}`})
-	})
-	r.send("p1", "go")
-	approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-	r.updates = nil
-	answered := false
-	r.agent.Interrupt(func() {}, func(error) { answered = true })
-	if err := r.agent.Approve(approval.RequestID, agent.Allow{}); err != nil {
-		t.Fatal(err)
-	}
-	for timeout := time.After(5 * time.Second); !answered; {
-		select {
-		case e := <-r.agent.Events():
-			r.agent.Handle(e)
-		case <-timeout:
-			t.Fatalf("Interrupt was not answered; got %+v", r.updates)
-		}
-	}
-	if got := kinds(r.updates); !slices.Equal(got, []string{"approval_answered p1", "result p1", "state p1 idle"}) {
-		t.Errorf("updates %q, not the answer and the interrupted turn's end", got)
-	}
-}
-
 // toolNames is the names of a request's tools.
 func toolNames(body map[string]any) []string {
 	var names []string
@@ -1736,29 +1718,28 @@ const sessionInstructions = "Reach the other sessions through `echo`."
 // standIn is Ox's MCP server as the stand-in forwarder, which writes its PID
 // to pidFile and whose echo tool runs without asking.
 func standIn(pidFile string) agent.MCPServer {
-	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Instructions: sessionInstructions, Approved: []string{"echo"}}
+	return agent.MCPServer{Command: os.Args[0], Env: map[string]string{"OX_UR_FORWARDER": "1", "OX_UR_FORWARDER_PID": pidFile}, Instructions: sessionInstructions, Tools: []string{"echo", "create_top_level_session", "shell", "shell_process"}}
 }
 
-func unapprovedTool(t *testing.T) agent.MCPServer {
+// heldTool delays the stand-in's echo reply until release, without blocking Ur's input.
+func heldTool(t *testing.T) (agent.MCPServer, func()) {
 	t.Helper()
+	ready := make(chan struct{})
+	gate := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-ready }))
+	release := sync.OnceFunc(func() { close(ready) })
+	t.Cleanup(gate.Close)
+	t.Cleanup(release)
 	m := standIn(filepath.Join(t.TempDir(), "pid"))
-	m.Approved = nil
-	return m
-}
-
-// outcomeText is a tool result's text and whether it is an error.
-type outcomeText struct {
-	text    string
-	isError bool
+	m.Env["OX_UR_TOOL_GATE"] = gate.URL
+	return m, release
 }
 
 func TestOxTools(t *testing.T) {
-	t.Run("both shell calls reach Ox with the provider call ID", func(t *testing.T) {
+	t.Run("creation and shell calls reach Ox with the provider call ID", func(t *testing.T) {
 		mcp := standIn(filepath.Join(t.TempDir(), "pid"))
-		mcp.Approved = []string{"shell", "shell_process"}
 		r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, n int) {
 			if n == 0 {
-				sseCalls(w, "", call{"start", "shell", `{"command":"pwd"}`}, call{"inspect", "shell_process", `{"action":"list"}`})
+				sseCalls(w, "", call{"create", "create_top_level_session", `{"title":"T","message":"hi"}`}, call{"start", "shell", `{"command":"pwd"}`}, call{"inspect", "shell_process", `{"action":"list"}`})
 				return
 			}
 			sse(w, "ok")
@@ -1770,7 +1751,7 @@ func TestOxTools(t *testing.T) {
 				got = append(got, u.Result.Text)
 			}
 		}
-		if !slices.Equal(got, []string{"shell:start:pwd", "shell_process:inspect:list"}) {
+		if !slices.Equal(got, []string{"create_top_level_session:create:", "shell:start:pwd", "shell_process:inspect:list"}) {
 			t.Fatal(got)
 		}
 	})
@@ -1798,7 +1779,7 @@ func TestOxTools(t *testing.T) {
 			}
 		}
 		first := r.request().body
-		if got := toolNames(first); !slices.Equal(got, []string{"view_image", "echo", "shell", "shell_process"}) {
+		if got := toolNames(first); !slices.Equal(got, []string{"view_image", "echo", "create_top_level_session", "shell", "shell_process"}) {
 			t.Errorf("tools %q, not view_image and the forwarder's tools", got)
 		}
 		system := systemMessages(first)[0]
@@ -1807,54 +1788,6 @@ func TestOxTools(t *testing.T) {
 		}
 		if got := messages(r.request().body)[2]; got["tool_call_id"] != "call_1" || got["content"] != "hi" {
 			t.Errorf("the call's answer %v", got)
-		}
-	})
-
-	// An Ox tool missing from Approved asks even in Auto. Allowed, it calls the
-	// forwarder; denied, it answers the denial without calling it: the
-	// stand-in exits on "exit", which would end ur.
-	t.Run("unapproved asks", func(t *testing.T) {
-		for _, allow := range []bool{true, false} {
-			t.Run(fmt.Sprint(allow), func(t *testing.T) {
-				mcp := standIn(filepath.Join(t.TempDir(), "pid"))
-				mcp.Approved = nil
-				text := "hi"
-				if !allow {
-					text = "exit"
-				}
-				r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Auto}, nil, mcp, func(w http.ResponseWriter, _ *http.Request, n int) {
-					if n == 0 {
-						sseCalls(w, "", call{"call_1", "echo", `{"text":"` + text + `"}`})
-						return
-					}
-					sse(w, "ok")
-				})
-				r.send("p1", "go")
-				approval := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
-				var request struct {
-					ToolName  string          `json:"tool_name"`
-					Input     json.RawMessage `json:"input"`
-					ToolUseID string          `json:"tool_use_id"`
-				}
-				if json.Unmarshal(approval.Request, &request) != nil || request.ToolName != "echo" || string(request.Input) != `{"text":"`+text+`"}` || request.ToolUseID != "call_1" {
-					t.Errorf("approval request %s", approval.Request)
-				}
-				var response agent.ApprovalResponse = agent.Allow{}
-				want := outcomeText{"hi", false}
-				if !allow {
-					response, want = agent.Deny{Message: "no"}, outcomeText{"The user denied this call: no", true}
-				}
-				if err := r.agent.Approve(approval.RequestID, response); err != nil {
-					t.Fatal(err)
-				}
-				result := r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolResult }).Result
-				if got := (outcomeText{result.Text, result.IsError}); got != want {
-					t.Errorf("tool_result %+v, expected %+v", got, want)
-				}
-				if final := r.result(); final.IsError || final.Text != "ok" {
-					t.Errorf("result %+v", final)
-				}
-			})
 		}
 	})
 
@@ -2078,16 +2011,16 @@ func TestViewImage(t *testing.T) {
 	})
 
 	t.Run("later call stopped", func(t *testing.T) {
-		r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, unapprovedTool(t), func(w http.ResponseWriter, _ *http.Request, n int) {
+		r := startMCP(t, agent.Settings{Model: model, PermissionMode: agent.Manual}, nil, standIn(filepath.Join(t.TempDir(), "pid")), func(w http.ResponseWriter, _ *http.Request, n int) {
 			if n == 0 {
-				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`}, call{"call_2", "echo", `{"text":"ran"}`})
+				sseCalls(w, "", call{"call_1", "view_image", `{"path":"red.png"}`}, call{"call_2", "echo", `{"text":"hold"}`})
 				return
 			}
 			sse(w, "ok")
 		})
 		data := writePNG(t, filepath.Join(r.workspace, "red.png"))
 		r.send("p1", "look, then touch")
-		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateApproval })
+		r.until(func(u agent.Update) bool { return u.Type == agent.UpdateToolUse && u.ToolUseID == "call_2" })
 		interrupt(t, r)
 		r.request()
 		r.send("p2", "next")

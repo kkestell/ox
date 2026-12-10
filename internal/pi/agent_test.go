@@ -30,7 +30,7 @@ type fixture struct {
 }
 
 // newFixture starts an agent on model p/m at low effort in Manual, with
-// Ox's list_sessions approved, after changing its options with change.
+// the fixture's Ox catalog, after changing its options with change.
 func newFixture(t *testing.T, change func(*agent.Options)) *fixture {
 	t.Helper()
 	t.Helper()
@@ -38,7 +38,7 @@ func newFixture(t *testing.T, change func(*agent.Options)) *fixture {
 	options := agent.Options{
 		SessionID: "s", Workspace: t.TempDir(),
 		Settings: agent.Settings{Model: "p/m", Effort: "low", PermissionMode: agent.Manual},
-		MCP:      agent.MCPServer{Name: "ox", Approved: []string{"list_sessions"}},
+		MCP:      agent.MCPServer{Name: "ox", Tools: []string{"list_sessions", "create_top_level_session", "shell", "shell_process"}},
 
 		OnUpdate: func(u agent.Update) {
 			u.Time = time.Time{}

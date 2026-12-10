@@ -92,7 +92,6 @@ type Agent struct {
 	mayHaveSchedules bool   // a scheduled or restored job may be pending; a Stop report settles it
 	plainText        string // Claude's last plain-text line on stdout after startup
 	workspace        string
-	oxToolPrefix     string           // begins the names of Ox's MCP tools
 	killAfter        time.Duration    // how long the process has to exit once asked, before it is killed
 	windows          map[string]int64 // each model's context window, from results
 	// latest is the model and context of the latest main-thread assistant
@@ -146,7 +145,7 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		phase:    &starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume,
-		workspace: options.Workspace, oxToolPrefix: options.MCP.ToolPrefix(),
+		workspace: options.Workspace,
 		killAfter: killAfter, windows: map[string]int64{},
 	}
 	if options.Resume != "" {
