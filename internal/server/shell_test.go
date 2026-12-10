@@ -22,10 +22,14 @@ import (
 // identity Ox actually handed to the forwarder, not a caller-selected target.
 func shellFixture(t *testing.T, mode string) (*Server, *client, *client, string, string) {
 	t.Helper()
+	return shellFixtureWithAgent(t, mode, fake.Start)
+}
+func shellFixtureWithAgent(t *testing.T, mode string, start func(agent.Options) (agent.Agent, error)) (*Server, *client, *client, string, string) {
+	t.Helper()
 	runs := make(chan string, 4)
 	cfg := fakeConfig(1)
 	cfg.Harnesses["fake"] = config.Harness{Models: []config.Model{{ID: "m"}, {ID: "new"}}}
-	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) { runs <- o.MCP.Env["OX_RUN_ID"]; return fake.Start(o) }}}, MCP{})
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) { runs <- o.MCP.Env["OX_RUN_ID"]; return start(o) }}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +175,61 @@ func TestManagedShellApproval(t *testing.T) {
 		t.Fatal("disconnected approval stayed live")
 	}
 }
+
+// holdsCalls waits for the test to release the interrupt, as Pi waits for its
+// clear_queue response. Both callbacks still run on the session goroutine.
+type holdsCalls struct {
+	agent.Agent
+	release chan func()
+}
+
+func (a holdsCalls) Interrupt(endCalls func(), done func(error)) {
+	a.release <- func() { a.Agent.Interrupt(endCalls, done) }
+}
+
+func TestStopHoldsShellCallUntilAgentEndsCalls(t *testing.T) {
+	release := make(chan func(), 1)
+	s, c, m, id, dir := shellFixtureWithAgent(t, "manual", func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return holdsCalls{a, release}, err
+	})
+	call := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]string{"command": "touch ran"}})
+	approval := c.update(id, "approval")
+	stop := c.send("session/interrupt", map[string]string{"session_id": id})
+	if u := c.update(id, "approval_cancelled"); u.RequestID != approval.RequestID {
+		t.Fatalf("cancelled approval %q, want %q", u.RequestID, approval.RequestID)
+	}
+	answer := c.request("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": agent.Allow{}})
+	if answer.Error == nil || answer.Error.Code != approvalNotPending {
+		t.Fatalf("answer to cancelled approval: %+v", answer)
+	}
+	// A second tool response on the same connection fences the first.
+	if text, refused := m.tool("shell_process", map[string]string{"action": "list"}); !refused || text != errPaused.Error() {
+		t.Fatalf("list while stopped: %s", text)
+	}
+	if slices.ContainsFunc(m.backlog, func(msg message) bool { return string(msg.ID) == call }) {
+		t.Fatal("shell call was answered before the agent ended calls")
+	}
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.mu.Unlock()
+	sess.post(<-release)
+	var result struct {
+		Content []struct{ Text string }
+		IsError bool
+	}
+	raw := m.response(call).Result
+	if err := json.Unmarshal(raw, &result); err != nil || !result.IsError || len(result.Content) != 1 || result.Content[0].Text != "shell call cancelled" {
+		t.Fatalf("cancelled call: %s", raw)
+	}
+	if r := c.response(stop); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
+		t.Fatalf("cancelled command: stat ran: %v", err)
+	}
+}
+
 func TestShellJudgment(t *testing.T) {
 	s, c, m, id, dir := shellFixture(t, "auto")
 	model := autochecktest.New(t, 0.01)

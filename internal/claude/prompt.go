@@ -114,8 +114,9 @@ func (a *Agent) ready() {
 // Claude ends the turn with an error result and an idle state, which end the
 // prompts as usual. Its control response carries nothing Ox uses. done waits
 // in stops until Claude reports idle, takes an input other than the written
-// one, or the agent ends.
-func (a *Agent) Interrupt(done func(error)) {
+// one, or the agent ends. Server tool calls end at once.
+func (a *Agent) Interrupt(endCalls func(), done func(error)) {
+	endCalls()
 	written, target := 0, ""
 	if _, prompting := a.phase.(*prompting); prompting && a.tracker.Len() > 0 {
 		first, _ := a.tracker.First()

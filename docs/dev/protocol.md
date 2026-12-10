@@ -715,6 +715,10 @@ A successful RPC consumes the pending request; a duplicate or late answer is
 rejected. Success confirms forwarding to the harness, not tool execution.
 Continue reading prompt updates for the outcome.
 
+While `session/interrupt` or `session/stop_and_send` is stopping a Pi turn, an
+answer to its pending approval returns `-32000` (`turn is stopping`), and the
+request is then cancelled with `approval_cancelled`.
+
 ### `session/interrupt`
 
 Requires `session_id`. Asks a running session to stop its turn and the tools it

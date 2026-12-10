@@ -188,18 +188,18 @@ func (sess *session) interrupt(done func(error)) {
 
 func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
 	sess.setPaused(true)
-	sess.interruptShells()
+	endCalls := sess.interruptShells()
 	sess.dropForStop(r)
 	if r.stop == nil {
 		if !openWindow {
-			r.agent.Interrupt(done)
+			r.agent.Interrupt(endCalls, done)
 			return
 		}
 		r.stop = &stopWindow{}
 	}
 	window := r.stop
 	window.requests++
-	r.agent.Interrupt(func(err error) {
+	r.agent.Interrupt(endCalls, func(err error) {
 		window.requests--
 		if window.requests == 0 && r.stop == window {
 			r.stop = nil

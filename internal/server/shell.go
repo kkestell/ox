@@ -313,9 +313,12 @@ func (s *session) withdrawShell(p *shellPermission, err error) {
 		p.reply("", err)
 	}
 }
+
+var errShellCancelled = errors.New("shell call cancelled")
+
 func (s *session) cancelShellPermissions() {
 	for len(s.shells.pending) > 0 {
-		s.withdrawShell(s.shells.pending[0], errors.New("shell call cancelled"))
+		s.withdrawShell(s.shells.pending[0], errShellCancelled)
 	}
 }
 func (s *session) answerShell(p *shellPermission, response agent.ApprovalResponse) error {
@@ -487,18 +490,31 @@ func (s *session) stopProcess(id string) error {
 	}
 	return nil
 }
-func (s *session) interruptShells() {
+
+// interruptShells withdraws approvals at once. The agent decides when the
+// stopped turn's pending calls may be answered.
+func (s *session) interruptShells() func() {
 	t := s.shells.turn
 	if t == nil {
-		return
+		return func() {}
 	}
 	t.stopped = true
 	t.cancel()
-	s.cancelShellPermissions()
+	var replies []shellReply
+	for len(s.shells.pending) > 0 {
+		p := s.shells.pending[0]
+		s.removePermission(p, agent.UpdateApprovalCancelled)
+		replies = append(replies, p.reply)
+	}
 	for _, p := range s.shells.entries {
 		if p.turn == t && p.Finished.IsZero() {
 			p.suppress = true
 			s.stopProcess(p.ID)
+		}
+	}
+	return func() {
+		for _, reply := range replies {
+			reply("", errShellCancelled)
 		}
 	}
 }
