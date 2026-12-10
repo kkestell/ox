@@ -28,7 +28,7 @@ import { useClock } from "./clock.ts";
 import { useConnecting } from "./connecting.ts";
 import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
-import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
+import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileViewer } from "./FileViewer.tsx";
 import { canBrowseFiles, markdownFile, previewHeading, previewTarget, renderedFileLinks } from "./files.ts";
@@ -84,7 +84,6 @@ export function App() {
       onClick={() => store.toggleSource(markdown.key)}
     />
   );
-  const lightbox = layout === "desktop" && target?.view.kind === "image";
   const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
@@ -162,7 +161,7 @@ export function App() {
         id={id}
         layout={layout}
         visible={route.kind === "session" && (layout === "desktop" || route.view.kind === "detail")}
-        dialogOpen={!!dialog || lightbox}
+        dialogOpen={!!dialog}
       />
     ));
 
@@ -175,8 +174,8 @@ export function App() {
         title={title}
         route={route}
         filesAvailable={canBrowseFiles(session)}
-        heading={lightbox ? undefined : heading}
-        viewer={lightbox ? undefined : viewer}
+        heading={heading}
+        viewer={viewer}
         viewToggle={viewToggle}
         failure={failure}
         launch={launchButton}
@@ -211,11 +210,6 @@ export function App() {
   return (
     <>
       {screen}
-      {lightbox && (
-        <Modal kind="lightbox" title="Image" onClose={back}>
-          {failure ?? viewer}
-        </Modal>
-      )}
       {dialog && <OpenDialog key={dialog.kind} dialog={dialog} link={link} />}
     </>
   );

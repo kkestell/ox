@@ -36,21 +36,14 @@ function Rendered({ text, links }: { text: string; links?: FileLinks }) {
   return <div className={classNames(styles.rendered, markdown.markdown)} dangerouslySetInnerHTML={html} />;
 }
 
-const PhoneImage = lazy(() => import("./PhoneImage.tsx"));
+const ImageSurface = lazy(() => import("./ImageSurface.tsx"));
 
 const loading = <EmptyState icon={LoaderCircle} title="Loading…" />;
 
 function Raster({ source, name }: { source: string; name: string }) {
-  const layout = useLayout();
   const [decoded, setDecoded] = useState<{ width: number; height: number } | "failed">();
   const fail = () => setDecoded("failed");
   if (decoded === "failed") return <FileError reason="Image could not be decoded" />;
-  if (layout === "desktop")
-    return (
-      <div className={styles.raster}>
-        <img src={source} alt={name} onError={fail} />
-      </div>
-    );
   if (!decoded)
     return (
       <>
@@ -68,7 +61,7 @@ function Raster({ source, name }: { source: string; name: string }) {
     );
   return (
     <Suspense fallback={loading}>
-      <PhoneImage source={source} name={name} {...decoded} />
+      <ImageSurface source={source} name={name} {...decoded} />
     </Suspense>
   );
 }

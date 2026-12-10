@@ -24,35 +24,6 @@
   margin: var(--space-4) 0 var(--space-6);
 }
 
-/* The lightbox covers the viewport, so the image fits the space it leaves. */
-.lightbox[open] {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  padding: var(--space-8);
-  border: none;
-  background: transparent;
-  box-shadow: none;
-  --color-label: var(--color-lightbox-foreground);
-  --color-label-secondary: var(--color-lightbox-foreground);
-}
-
-/* The preview's empty space acts as backdrop; only the image receives clicks. */
-.lightbox > * {
-  pointer-events: none;
-}
-
-.lightbox img {
-  pointer-events: auto;
-}
-
-.lightbox::backdrop {
-  background: var(--color-lightbox-overlay);
-}
-
 .closingForm {
   display: flex;
   flex-wrap: wrap;
