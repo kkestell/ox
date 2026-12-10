@@ -1,3 +1,4 @@
+import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
 test.use({
@@ -125,6 +126,70 @@ test("streams selectable Markdown across blocks and keeps the prompt's line brea
   await page.reload();
   await expect(working).toHaveText(/^1m \d+s$/);
   await expect(working).not.toHaveText((await working.textContent())!);
+});
+
+test.describe("file links", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 60,
+          sessions: [
+            { id: "Aa1", label: "Review rate changes", state: "idle", ago: 5 },
+            { id: "Bb2", label: "Review notes", state: "idle", worktree: true, ago: 3 },
+            { id: "Cc3", label: "Check notes", state: "idle", ago: 4 },
+          ],
+        },
+      ],
+      directories: { Aa1: fileDirectory },
+      histories: {
+        Aa1: [
+          { type: "prompt", text: "Where can I review the rate change?" },
+          {
+            type: "text",
+            text: "The [notes](docs/README.md) describe the new [rate](/Users/sam/Developer/atlas/src/rate%20%231.ts#L1). The [site](https://example.org) has the published schedule. No change is needed to [hosts](/etc/hosts).",
+          },
+          { type: "done" },
+          {
+            type: "message",
+            from: "Bb2",
+            from_label: "Review notes",
+            text: "My checkout has a separate copy: [mine](docs/README.md).",
+          },
+          {
+            type: "message",
+            from: "Cc3",
+            from_label: "Check notes",
+            text: "I checked our [shared notes](docs/README.md).",
+          },
+        ],
+      },
+    },
+  });
+  test("opens files from the transcript without leaving the session directory", async ({ page }, info) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const link = (name: string) => transcript.getByRole("link", { name, exact: true });
+    await expect(link("notes")).toHaveAttribute("href", "#Aa1/files/docs/README.md");
+    await expect(link("rate")).toHaveAttribute("href", "#Aa1/files/src/rate%20%231.ts");
+    await expect(link("site")).toHaveJSProperty("href", "https://example.org/");
+    await expect(link("shared notes")).toHaveAttribute("href", "#Aa1/files/docs/README.md");
+    for (const name of ["hosts", "mine"]) {
+      await expect(transcript.getByText(name, { exact: false })).toBeVisible();
+      await expect(link(name)).toHaveCount(0);
+    }
+    const originalLength = await page.evaluate(() => history.length);
+    const preview = page.getByRole("region", { name: "File preview" });
+    await link("notes").click();
+    await expect(preview.getByText("Linked notes")).toBeVisible();
+    if (info.project.name === "desktop")
+      await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/#Aa1$/);
+    await link("rate").click();
+    await expect(preview).toContainText("const firstRate = 1;");
+  });
 });
 
 const paragraphs = (label: string, count = 50) =>

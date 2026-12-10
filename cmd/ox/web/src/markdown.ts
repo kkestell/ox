@@ -1,4 +1,6 @@
 import MarkdownIt, { type Env } from "markdown-it";
+import { type FileLinks, linkTarget } from "./files.ts";
+import { routeHash } from "./route.ts";
 import { highlightCode } from "./syntax.ts";
 
 function parser(breaks: boolean) {
@@ -10,6 +12,24 @@ function parser(breaks: boolean) {
   // Table alignment is a property of the transcript, not the source delimiter row.
   md.renderer.rules.th_open = () => "<th>";
   md.renderer.rules.td_open = () => "<td>";
+  md.core.ruler.after("inline", "file_links", ({ env, tokens }) => {
+    const links = env.links as FileLinks | undefined;
+    for (const token of tokens) {
+      if (!token.children) continue;
+      let dropping = false;
+      token.children = token.children.filter((child) => {
+        if (child.type === "link_close") return !dropping;
+        if (child.type !== "link_open") return true;
+        const target = linkTarget(String(child.attrGet("href")), links);
+        dropping = target.kind === "unavailable";
+        if (links && target.kind === "file") {
+          child.attrSet("href", routeHash({ kind: "session", id: links.session, view: target }));
+          child.attrSet("data-ox-file", "");
+        }
+        return !dropping;
+      });
+    }
+  });
   md.core.ruler.after("inline", "reasoning_summary", ({ env, tokens }) => {
     if (!env.reasoning || tokens[0]?.type !== "paragraph_open") return;
     const boundary = tokens[1].children?.find((t) => t.type === "softbreak" || t.type === "hardbreak");
@@ -24,19 +44,25 @@ const prompt = parser(true);
 // This object goes directly to React's HTML sink. Only the parser constructs it.
 type Html = { readonly __html: string };
 type MarkdownSource = { readonly kind: "prompt" | "reply" | "reasoning"; readonly text: string };
-const finished = new WeakMap<MarkdownSource, Html>();
-export function renderRow(row: MarkdownSource): Html {
+const finished = new WeakMap<MarkdownSource, { links?: FileLinks; html: Html }>();
+export function renderRow(row: MarkdownSource, links?: FileLinks): Html {
   const cached = finished.get(row);
-  if (cached) return cached;
+  if (
+    cached &&
+    cached.links?.session === links?.session &&
+    cached.links?.directory === links?.directory &&
+    cached.links?.base === links?.base
+  )
+    return cached.html;
   const rendered = {
-    __html: (row.kind === "prompt" ? prompt : reply).render(row.text, { reasoning: row.kind === "reasoning" }),
+    __html: (row.kind === "prompt" ? prompt : reply).render(row.text, { links, reasoning: row.kind === "reasoning" }),
   };
-  finished.set(row, rendered);
+  finished.set(row, { links, html: rendered });
   return rendered;
 }
 
-export function renderReply(text: string): Html {
-  return { __html: reply.render(text) };
+export function renderReply(text: string, links?: FileLinks): Html {
+  return { __html: reply.render(text, { links }) };
 }
 
 export type Block = { readonly start: number; readonly html: Html };
@@ -47,11 +73,11 @@ export type Preview = {
   readonly fences: ReadonlyMap<string, string>;
 };
 
-export function previewMarkdown(source: string, previous?: Preview): Preview {
+export function previewMarkdown(source: string, links?: FileLinks, previous?: Preview): Preview {
   const offset = previous?.offset ?? 0;
   const stable = previous?.stable ?? [];
   const suffix = source.slice(offset);
-  const env: Env = {};
+  const env: Env = { links };
   const tokens = reply.parse(suffix, env);
   const lines = [offset];
   for (const end of suffix.matchAll(/\r\n|[\n\r]/g)) lines.push(offset + end.index + end[0].length);

@@ -252,6 +252,25 @@ describe("store", () => {
     expect(store.get().listing).toBe(listing);
   });
 
+  it("updates streaming file links when the session listing arrives after the transcript", () => {
+    const store = createStore();
+    store.loaded(store.loading("a"), {
+      ...settings,
+      history: [{ type: "text_delta", text: "[notes](notes.md)\n\nStill writing\n" }],
+      approvals: [],
+      queued: [],
+    });
+    const firstBlock = () => {
+      const tail = shown(store).tail;
+      return tail?.kind === "reply" && tail.preview.stable[0].html.__html;
+    };
+    expect(firstBlock()).toContain("<p>notes</p>");
+    store.setListing([{ ...workspace("a"), sessions: [session("a")] }]);
+    expect(firstBlock()).toContain('href="#a/files/notes.md"');
+    store.apply([{ method: "session/archived", params: { session_id: "a" } }]);
+    expect(firstBlock()).toContain("<p>notes</p>");
+  });
+
   it("records the selected session's load and its answer", () => {
     const store = createStore();
     const request = store.loading("a");
