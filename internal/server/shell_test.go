@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -57,7 +58,10 @@ func TestManagedShell(t *testing.T) {
 	if row := launch("exit 7", true); row["exit_code"] != float64(7) {
 		t.Fatal(row)
 	}
-	row := launch("cat; exit 3", false)
+	if row := launch("cat", false); row["state"] != "exited" || row["output"] != "" || row["exit_code"] != float64(0) {
+		t.Fatal(row)
+	}
+	row := shellResult(t, m, "shell", map[string]any{"command": "cat; exit 3", "stdin": true}, false)
 	if row["state"] != "background" {
 		t.Fatal(row)
 	}
@@ -81,14 +85,27 @@ func TestManagedShell(t *testing.T) {
 		Queued    []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snap)
-	if len(snap.Processes) != 3 || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
+	if len(snap.Processes) != 4 || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
 		t.Fatalf("snapshot %+v", snap)
 	}
-	p := shellResult(t, m, "shell", map[string]any{"command": "cat", "background": true}, false)
+	p := shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)
 	c.call("session/stop_process", map[string]any{"session_id": id, "process_id": p["process_id"]})
 	u = c.updateWhere(id, func(u agent.Update) bool { return u.Type == "prompt_queued" && u.ShellCompletion != nil })
 	if !u.ShellCompletion.Stopped || u.ShellCompletion.ProcessID != p["process_id"] {
 		t.Fatal(u)
+	}
+}
+func TestShellBareSearch(t *testing.T) {
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("rg is not installed")
+	}
+	_, _, m, _, dir := shellFixture(t, "yolo")
+	if err := os.WriteFile(filepath.Join(dir, "match.txt"), []byte("needle\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	row := shellResult(t, m, "shell", map[string]any{"command": "rg -l needle"}, false)
+	if row["state"] != "exited" || row["output"] != "match.txt\n" || row["exit_code"] != float64(0) {
+		t.Fatal(row)
 	}
 }
 func TestManagedShellApproval(t *testing.T) {
@@ -201,7 +218,7 @@ func TestShellTurnScope(t *testing.T) {
 	_, c, m, id, _ := shellFixture(t, "yolo")
 	params := map[string]string{"session_id": id}
 	launch := func() string {
-		return shellResult(t, m, "shell", map[string]any{"command": "cat", "background": true}, false)["process_id"].(string)
+		return shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)["process_id"].(string)
 	}
 	before := launch()
 	var snap agent.Snapshot
@@ -264,7 +281,7 @@ func TestShellSteerAndReplace(t *testing.T) {
 	_, c, m, id, _ := shellFixture(t, "yolo")
 	params := map[string]string{"session_id": id}
 	launch := func() string {
-		return shellResult(t, m, "shell", map[string]any{"command": "cat", "background": true}, false)["process_id"].(string)
+		return shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)["process_id"].(string)
 	}
 	original := launch()
 	var snap agent.Snapshot
@@ -303,7 +320,7 @@ func TestShellCapacity(t *testing.T) {
 	s, c, m, id, _ := shellFixture(t, "yolo")
 	var first string
 	for i := range processLimit {
-		p := shellResult(t, m, "shell", map[string]any{"command": "cat", "background": true}, false)
+		p := shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)
 		if i == 0 {
 			first = p["process_id"].(string)
 		}
@@ -361,7 +378,14 @@ func TestShellRoutes(t *testing.T) {
 				return result.Content[0].Text
 			}
 			var p processRow
-			text := call("shell", map[string]any{"command": "cat", "background": true}, mode == "manual")
+			text := call("shell", map[string]any{"command": "cat"}, mode == "manual")
+			if err := json.Unmarshal([]byte(text), &p); err != nil || p.ID == "" {
+				t.Fatal(text)
+			}
+			if text, refused := m.tool("shell_process", map[string]any{"action": "write", "process_id": p.ID, "text": "x"}); !refused || text != errNoStdin.Error() {
+				t.Fatal(text)
+			}
+			text = call("shell", map[string]any{"command": "cat", "background": true, "stdin": true}, mode == "manual")
 			if err := json.Unmarshal([]byte(text), &p); err != nil || p.ID == "" {
 				t.Fatal(text)
 			}
@@ -384,7 +408,7 @@ func TestShellTeardown(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			s, c, m, id, _ := shellFixture(t, "yolo")
 			params := map[string]string{"session_id": id}
-			p := shellResult(t, m, "shell", map[string]any{"command": "echo $$; exec cat", "background": true}, false)
+			p := shellResult(t, m, "shell", map[string]any{"command": "echo $$; exec sleep 60", "background": true}, false)
 			pid := 0
 			for pid == 0 {
 				row := shellResult(t, m, "shell_process", map[string]any{"action": "read", "process_id": p["process_id"]}, false)
@@ -434,7 +458,7 @@ func TestShellIsolation(t *testing.T) {
 	other := createFake(t, c, addWorkspace(t, c, t.TempDir()), "approve Read {}", map[string]any{"permission_mode": "yolo"})
 	c.update(other, "approval")
 	peer := attachRunning(t, s, other)
-	p := shellResult(t, m, "shell", map[string]any{"command": "exec sleep 60", "background": true}, false)
+	p := shellResult(t, m, "shell", map[string]any{"command": "exec sleep 60", "background": true, "stdin": true}, false)
 	pid := p["process_id"]
 	if text, refused := peer.tool("shell_process", map[string]any{"action": "stop", "process_id": pid}); !refused || text != "unknown process_id" {
 		t.Fatal(text)
@@ -474,7 +498,7 @@ func TestShellCompletionAudience(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": child, "text": "approve Read {}"})
 	ask := c.update(child, "approval")
 	m := attachRunning(t, r.s, child)
-	p := shellResult(t, m, "shell", map[string]any{"command": "cat", "background": true}, false)
+	p := shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)
 	c.call("session/approve", map[string]any{"session_id": child, "request_id": ask.RequestID, "response": agent.Allow{}})
 	c.idle(child)
 	c.forget(child)
@@ -524,7 +548,7 @@ func TestShellFamilyArchive(t *testing.T) {
 		c.call("session/send", map[string]string{"session_id": id, "text": "approve Read {}"})
 		approvals[id] = c.update(id, "approval").RequestID
 		m := attachRunning(t, r.s, id)
-		row := shellResult(t, m, "shell", map[string]any{"command": "echo $$; exec cat", "background": true}, false)
+		row := shellResult(t, m, "shell", map[string]any{"command": "echo $$; exec sleep 60", "background": true}, false)
 		for pids[id] == 0 {
 			row = shellResult(t, m, "shell_process", map[string]any{"action": "read", "process_id": row["process_id"]}, false)
 			pids[id], _ = strconv.Atoi(strings.TrimSpace(row["output"].(string)))
@@ -564,7 +588,7 @@ func TestShellPromotionOrdering(t *testing.T) {
 	fast := shellResult(t, m, "shell", map[string]any{"command": "true"}, false)
 	sess.post(func() { sess.promote(sess.findProcess(fast["process_id"].(string))) })
 	// Hold the command open; now deliver the same timer event before exit.
-	rid := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "cat"}})
+	rid := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "cat", "stdin": true}})
 	var pid string
 	c.next(func(msg message) bool {
 		if msg.Method != "session/update" || msg.sessionID() != id {

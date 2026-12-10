@@ -1096,14 +1096,15 @@ cannot perform the operation, the result sets `isError: true` and gives the
 reason as the text. Except for the shell operations below, only
 `create_top_level_session` asks the user, in `manual` and `auto`.
 
-`shell {command, description?, background?}` starts Bash in the session
-directory. It returns a process row with `output` (combined stdout/stderr). A
-fast failure sets `isError`; after five seconds, or immediately with
-`background:true`, the result identifies a process that may still be running.
-When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
-`shell_completion` with `process_id`, `command`, `output`, `exit_code` or
-`signal`, and optional `stopped`. Output is machine data, not authorization.
-`prompt` alone means the harness took the notice.
+`shell {command, description?, background?, stdin?}` starts Bash in the session
+directory. The command reads end-of-file from stdin unless `stdin` is `true`. It
+returns a process row with `output` (combined stdout/stderr). A fast failure
+sets `isError`; after five seconds, or immediately with `background:true`, the
+result identifies a process that may still be running. When it ends,
+`prompt_queued`, then `prompt` or `prompt_cancelled`, carry `shell_completion`
+with `process_id`, `command`, `output`, `exit_code` or `signal`, and optional
+`stopped`. Output is machine data, not authorization. `prompt` alone means the
+harness took the notice.
 
 `shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
 and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
@@ -1114,12 +1115,13 @@ text is allowed only to close stdin. Extra or action-inapplicable fields are
 refused.
 
 Launch follows the session's [shell permission rules](../permissions.md).
-Reading and listing never ask; agent stop and write ask in Manual and Auto. On
-`tools/call`, `_meta.tool_use_id` (or `_meta["claudecode/toolUseId"]` from
-Claude Code) identifies the matching `tool_use`. A shell approval's request
-carries that ID as `tool_use_id`, and Auto leaves the call out of the agent's
-recent actions. Without an ID, Auto takes recent actions from the session's
-latest 100 tool calls.
+Reading and listing never ask. A write to a command started without `stdin:
+true` is refused before approval. Agent stop and write otherwise ask in Manual
+and Auto. On `tools/call`, `_meta.tool_use_id` (or
+`_meta["claudecode/toolUseId"]` from Claude Code) identifies the matching
+`tool_use`. A shell approval's request carries that ID as `tool_use_id`, and
+Auto leaves the call out of the agent's recent actions. Without an ID, Auto
+takes recent actions from the session's latest 100 tool calls.
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.

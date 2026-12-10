@@ -14,9 +14,9 @@ import (
 	"github.com/kkestell/ox/internal/ur/urtest"
 )
 
-func startTest(t *testing.T, dir, cmd string) *Process {
+func startTest(t *testing.T, dir, cmd string, stdin bool) *Process {
 	t.Helper()
-	p, err := Start(dir, cmd)
+	p, err := Start(dir, cmd, stdin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestShellIO(t *testing.T) {
 	t.Setenv("BUILD_PROFILE", "dev")
 	t.Setenv("OX_SIGNING_IDENTITY", "me")
 	t.Setenv("GITHUB_API_KEY", "key")
-	p := startTest(t, dir, `printf '%s:%s:%s:%s\n' "$PWD" "$BUILD_PROFILE" "$OX_SIGNING_IDENTITY" "$GITHUB_API_KEY"; cat; printf '\377' >&2; exit 7`)
+	p := startTest(t, dir, `printf '%s:%s:%s:%s\n' "$PWD" "$BUILD_PROFILE" "$OX_SIGNING_IDENTITY" "$GITHUB_API_KEY"; cat; printf '\377' >&2; exit 7`, true)
 	if n, err := p.Write(t.Context(), "literal $HOME", true); err != nil || n != 13 {
 		t.Fatalf("write: %d, %v", n, err)
 	}
@@ -40,13 +40,13 @@ func TestShellIO(t *testing.T) {
 	}
 }
 func TestShellStartRefusal(t *testing.T) {
-	if p, err := Start(filepath.Join(t.TempDir(), "missing"), "pwd"); err == nil || p != nil {
+	if p, err := Start(filepath.Join(t.TempDir(), "missing"), "pwd", false); err == nil || p != nil {
 		t.Fatalf("started in a missing directory: %v", err)
 	}
 }
 
 func TestShellCapture(t *testing.T) {
-	p := startTest(t, t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`)
+	p := startTest(t, t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`, false)
 	if got := p.Wait(); got.ExitStatus() != 0 {
 		t.Fatal(got)
 	}
@@ -60,9 +60,9 @@ func TestShellCleanup(t *testing.T) {
 		dir := t.TempDir()
 		cmd := `sleep 60 & echo $! > child; printf ready`
 		if stop {
-			cmd += "; read v"
+			cmd += "; sleep 60"
 		}
-		p := startTest(t, dir, cmd)
+		p := startTest(t, dir, cmd, false)
 		if stop {
 			for p.Output() != "ready" {
 				select {
@@ -86,7 +86,7 @@ func TestContendingWrites(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(dir, "gate"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	p := startTest(t, dir, `read release <gate; wc -c`)
+	p := startTest(t, dir, `read release <gate; wc -c`, true)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	type result struct {
@@ -129,7 +129,7 @@ func TestContendingWrites(t *testing.T) {
 
 func TestShellDescendantGrace(t *testing.T) {
 	dir := t.TempDir()
-	p := startTest(t, dir, `bash -c 'trap "echo cleaned > marker; exit" TERM; echo ready; while :; do sleep 1; done' & read x`)
+	p := startTest(t, dir, `bash -c 'trap "echo cleaned > marker; exit" TERM; echo ready; while :; do sleep 1; done' & wait`, false)
 	for !strings.Contains(p.Output(), "ready") {
 		select {
 		case <-p.Reaped():
@@ -147,7 +147,7 @@ func TestShellDescendantGrace(t *testing.T) {
 func TestDetachedPipe(t *testing.T) {
 	// This descendant deliberately leaves the group, but holds the output descriptor.
 	dir := t.TempDir()
-	p := startTest(t, dir, `python3 -c 'import subprocess; p = subprocess.Popen(["sleep", "60"], start_new_session=True); print(p.pid, file=open("pid", "w"))'`)
+	p := startTest(t, dir, `python3 -c 'import subprocess; p = subprocess.Popen(["sleep", "60"], start_new_session=True); print(p.pid, file=open("pid", "w"))'`, false)
 	p.Wait()
 	data, err := os.ReadFile(filepath.Join(dir, "pid"))
 	if err != nil {
@@ -161,7 +161,7 @@ func TestDetachedPipe(t *testing.T) {
 }
 
 func TestFullPipeDeadline(t *testing.T) {
-	p := startTest(t, t.TempDir(), `exec sleep 60`)
+	p := startTest(t, t.TempDir(), `exec sleep 60`, true)
 	for {
 		n, err := p.Write(t.Context(), strings.Repeat("a", MaxWrite), false)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
