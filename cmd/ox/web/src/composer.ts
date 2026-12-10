@@ -24,13 +24,27 @@ export function eligible(session: ListedSession, draft: ComposerState, kind: Pro
   return ready(draft) && (kind === "send" || (working(session.state) && !session.paused));
 }
 
-export function primary(session: ListedSession, draft: ComposerState) {
-  const kind = !nonblank(draft) && working(session.state) ? "interrupt" : "send";
-  return { kind, enabled: eligible(session, draft, kind) } as const;
+export type SubmitKind = Exclude<PromptOperation["kind"], "interrupt">;
+
+export function cluster(session: ListedSession | undefined, draft: ComposerState, creating = false) {
+  if (creating) return "starting";
+  if (session && working(session.state)) return nonblank(draft) ? "working-typed" : "working-empty";
+  return nonblank(draft) ? "idle-typed" : "idle-empty";
 }
 
-export function sendOnReturn(layout: "desktop" | "phone", key: string, shift: boolean, composing: boolean) {
-  return layout === "desktop" && key === "Enter" && !shift && !composing;
+export function returnAction(session?: ListedSession) {
+  return session && working(session.state) && !session.paused ? "queue" : "send";
+}
+
+export function keyAction(
+  layout: "desktop" | "phone",
+  event: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey" | "isComposing">,
+  action: ReturnType<typeof returnAction>,
+): SubmitKind | undefined {
+  if (layout !== "desktop" || event.key !== "Enter" || event.isComposing || event.altKey) return;
+  const command = event.metaKey || event.ctrlKey;
+  if (event.shiftKey) return command && action === "queue" ? "stop_and_send" : undefined;
+  return command ? "send" : action;
 }
 
 export function editPatch(

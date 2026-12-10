@@ -15,6 +15,7 @@ const openFromHeading = async (page: Page, name: string) => {
 };
 const workspace = (page: Page) => button(page, "Workspace");
 test.use({
+  colorScheme: "dark",
   scene: {
     workspaces: [
       { name: "zinc", ago: 60 },
@@ -182,7 +183,10 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   });
   await button(page, "Send").click();
   await expect(editor(page)).not.toBeEditable();
-  await expect(button(page, "Send")).toBeDisabled();
+  await expect(page.getByText(phone() ? "Starting…" : "Starting session…", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Starting session" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("starting.png") });
+  await expect(button(page, "Send")).toHaveCount(0);
   await expect(workspace(page)).toBeDisabled();
   await expect(settings).toBeDisabled();
   await expect(button(page, "Attach Images")).toBeDisabled();

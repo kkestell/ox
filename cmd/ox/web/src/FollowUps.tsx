@@ -6,7 +6,7 @@ import { type Attachment, byteCount, pastedImages, readImages } from "./attachme
 import { Button } from "./Button.tsx";
 import styles from "./Composer.module.css";
 import { changeFollowUp } from "./calls.ts";
-import { editPatch, sendOnReturn } from "./composer.ts";
+import { editPatch, keyAction } from "./composer.ts";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
@@ -109,7 +109,7 @@ function Editor({
         value={text ?? row.text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (sendOnReturn(layout, e.key, e.shiftKey, e.nativeEvent.isComposing)) {
+          if (keyAction(layout, e.nativeEvent, "send")) {
             e.preventDefault();
             submit();
           }

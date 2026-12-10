@@ -9,6 +9,17 @@ const sent = (page: Page, method: string) =>
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
   );
 const phone = () => test.info().project.name !== "desktop";
+const sendMenu = (page: Page) => page.getByRole("menu", { name: "Send menu" });
+const menuAction = async (page: Page, label: string) => {
+  await button(page, "Queue").click({ button: "right" });
+  await sendMenu(page)
+    .getByRole("menuitem", { name: new RegExp(label) })
+    .click();
+};
+const steerNow = async (page: Page) => {
+  if (phone()) await menuAction(page, "Steer now");
+  else await message(page).press("Meta+Enter");
+};
 const command = { process_id: "check", command: "sh check.sh", state: "waiting", started_at: "2026-12-10T08:30:00Z" };
 const sessions = [
   {
@@ -39,6 +50,7 @@ const sessions = [
   { id: "g", label: "Question", state: "requires_action", ago: 7, accept_prompts: true },
 ];
 test.use({
+  colorScheme: "dark",
   scene: {
     workspaces: [{ name: "atlas", ago: 60, sessions }],
     histories: {
@@ -71,7 +83,11 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   });
   await expect(editor).toBeEditable();
   await expect(send).toBeDisabled();
-  await page.screenshot({ path: info.outputPath("blank.png") });
+  await expect(editor).toHaveAttribute(
+    "placeholder",
+    phone() ? "Write to the agent" : "Write to the agent · / for commands",
+  );
+  await page.screenshot({ path: info.outputPath("idle.png") });
   await editor.press("Enter");
   await expect(send).toBeDisabled();
   await editor.fill("  first");
@@ -79,8 +95,8 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await page.keyboard.insertText("second  ");
   await expect(editor).toHaveValue("  first\nsecond  ");
   await expect(send).toBeEnabled();
-  await page.screenshot({ path: info.outputPath("multiline.png") });
-  await editor.fill(`${"long wrapped text ".repeat(30)}\n${"another line\n".repeat(10)}`);
+  await page.screenshot({ path: info.outputPath("typed.png") });
+  await editor.fill(`${"long wrapped text ".repeat(30)}\n${"another line\n".repeat(80)}`);
   await editor.press("End");
   await page.keyboard.insertText("end");
   await expect(send).toBeInViewport();
@@ -108,7 +124,6 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await expect(editor).toBeFocused();
   await expect(button(page, "Stop")).toBeEnabled();
   expect(requests).toEqual([{ session_id: "a", text: "  first\nsecond  " }]);
-  await page.screenshot({ path: info.outputPath("working.png") });
 });
 
 test("queues separate turns and edits only until handoff", async ({ page, oxd }, info) => {
@@ -129,7 +144,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     }
     await expect(button(page, "Queue")).toBeEnabled();
     const request = sent(page, "session/queue_follow_up");
-    if (shortcut && !phone()) await editor.press("Alt+Enter");
+    if (shortcut && !phone()) await editor.press("Enter");
     else await button(page, "Queue").click();
     expect((await request).postDataJSON().params).toEqual({
       session_id: "b",
@@ -201,8 +216,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
 
   await page.screenshot({ path: info.outputPath("follow-ups.png") });
   const steer = sent(page, "session/send");
-  if (phone()) await button(page, "Send").click();
-  else await editor.press("Enter");
+  await steerNow(page);
   expect((await steer).postDataJSON().params).toEqual({ session_id: "b", text: "Correction" });
   await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("Correction");
   await expect(region.getByRole("button")).toHaveCount(2);
@@ -227,132 +241,86 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   ).toEqual(["session/edit_follow_up", "session/send"]);
 });
 
-test("steers and stops a working turn without losing the unsent text", async ({ page, oxd }, info) => {
+test("queues by default, steers now, or stops and sends a working draft", async ({ page, oxd }, info) => {
   await page.goto("/#b");
-  const editor = message(page);
-  const stop = button(page, "Stop");
-  const send = button(page, "Send");
-  const menu = page.getByRole("menu", { name: "Message Actions" });
-  const actions: string[] = [];
-  page.on("request", (r) => {
-    if (r.method() !== "POST") return;
-    const { method } = r.postDataJSON();
-    if (["session/send", "session/interrupt", "session/resume", "session/approve"].includes(method))
-      actions.push(method);
-  });
-  const replace = async (text: string) => {
-    await expect(editor).toBeEditable();
-    await editor.fill(text);
-    await expect(send).toBeEnabled();
-    await expect(send).toBeInViewport();
-    const request = sent(page, "session/send");
-    if (phone()) await send.click();
-    else await editor.press("Enter");
-    expect((await request).postDataJSON().params).toEqual({ session_id: "b", text });
-    await expect(page.getByRole("group", { name: "Queued input" })).toHaveText(text);
-    await expect(editor).toHaveValue("");
-    await expect(stop).toBeEnabled();
-  };
+  const editor = message(page),
+    queue = button(page, "Queue"),
+    stop = button(page, "Stop"),
+    menu = sendMenu(page);
   await expect(stop).toBeEnabled();
-  await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
-  const transcript = page.getByRole("region", { name: "Transcript" });
-  const queue = transcript.getByRole("group", { name: "Queued input" });
-  const steer = "Try the smaller change.\nKeep the tests running.";
-  await editor.fill(steer);
-  const steered = sent(page, "session/send");
-  if (phone()) await send.click();
-  else await editor.press("Enter");
-  expect((await steered).postDataJSON().params).toEqual({ session_id: "b", text: steer });
-  await expect(queue).toHaveText(/Try the smaller change\.\s*Keep the tests running\./);
-  await expect(editor).toBeFocused();
-  await expect(editor).toHaveValue("");
-  await page.screenshot({ path: info.outputPath("steer-waiting.png") });
-  await oxd.notify("session/update", { session_id: "b", type: "prompt", message_id: "accepted-1", text: steer });
   await expect(queue).toHaveCount(0);
-  await expect(transcript.getByRole("paragraph").filter({ hasText: "Try the smaller change." })).toHaveCount(1);
-  await page.keyboard.insertText("draft");
-  await expect(editor).toHaveValue("draft");
-  await page.screenshot({ path: info.outputPath("steer-taken.png") });
-  expect(actions).toEqual(["session/send"]);
-  await expect(send).toBeEnabled();
-  await expect(send).toHaveAccessibleDescription("25% of 1,000 tokens used");
-  await send.click({ button: "right" });
-  await expect(menu).toBeVisible();
+  await expect(button(page, "Send")).toHaveCount(0);
+  await expect(stop).toHaveAccessibleDescription("25% of 1,000 tokens used");
+  await expect(editor).toHaveAttribute(
+    "placeholder",
+    phone() ? "Queue a follow-up" : "Queue a follow-up · ⌘↵ steers now",
+  );
+  await page.screenshot({ path: info.outputPath("working-empty.png") });
+  await editor.fill("Run the tests");
+  if (phone()) {
+    await editor.press("Enter");
+    await page.keyboard.insertText("after this turn");
+  }
+  const queued = sent(page, "session/queue_follow_up");
+  if (phone()) await queue.click();
+  else await editor.press("Enter");
+  expect((await queued).postDataJSON().params.text).toBe(phone() ? "Run the tests\nafter this turn" : "Run the tests");
+  await expect(editor).toHaveValue("");
+  await editor.fill("Check the caller first.");
+  await page.getByLabel("Image files").setInputFiles("public/icon.png");
+  await expect(editor).toBeInViewport();
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await expect(queue).toBeEnabled();
+  await expect(stop).toBeEnabled();
+  await expect(phone() ? queue : button(page, "Send menu")).toHaveAccessibleDescription("25% of 1,000 tokens used");
+  await page.screenshot({ path: info.outputPath("working-typed.png") });
+  if (phone()) {
+    const rect = (await queue.boundingBox())!;
+    const touch = {
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    };
+    await queue.dispatchEvent("pointerdown", touch);
+    await expect(menu).toBeVisible();
+    await queue.dispatchEvent("pointerup", touch);
+    await queue.dispatchEvent("click");
+  } else await button(page, "Send menu").click();
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "Queue for after this turn↵",
+    "Steer now⌘↵",
+    "Stop and send⌘⇧↵",
+  ]);
+  await page.screenshot({ path: info.outputPath("send-menu.png") });
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await send.click({ button: "right" });
-  const first = sent(page, "session/interrupt");
-  await menu.getByRole("menuitem", { name: "Stop" }).click();
-  expect((await first).postDataJSON().params).toEqual({ session_id: "b" });
-  await expect(editor).toHaveValue("draft");
-  await replace("Try the smaller change.");
-  await editor.fill("another draft");
-  const touch = { pointerType: "touch", isPrimary: true, clientX: 150, clientY: 160 };
-  await send.dispatchEvent("pointerdown", touch);
-  await expect(menu).toBeVisible();
-  await send.dispatchEvent("pointerup", touch);
-  await send.dispatchEvent("click");
-  await expect(editor).toHaveValue("another draft");
-  await expect(menu).toBeVisible();
-  const second = sent(page, "session/interrupt");
-  await menu.getByRole("menuitem", { name: "Stop" }).click();
-  await second;
-  await expect(editor).toHaveValue("another draft");
-  await replace("Check the caller next.");
-  await editor.focus();
-  const third = sent(page, "session/interrupt");
-  await stop.click();
-  await third;
-  await expect(send).toBeDisabled();
-  await expect(editor).toBeFocused();
-  await replace("Stop editing and explain the failure.");
-  await editor.fill("/");
-  const commands = page.getByRole("listbox", { name: "Commands" });
-  await expect(commands).toBeVisible();
-  await editor.press("Escape");
-  await expect(commands).toHaveCount(0);
-  await expect(editor).toHaveValue("/");
-  const fourth = sent(page, "session/interrupt");
-  await editor.press("Escape");
-  await fourth;
-  await expect(editor).toBeEditable();
-  await expect(editor).toHaveValue("/");
-  await editor.fill("/c");
-  await expect(commands).toBeVisible();
-  await editor.fill("keep this");
-  await expect(send).toBeEnabled();
-  const interrupts: unknown[] = [];
-  page.on("request", (r) => {
-    if (r.method() === "POST" && r.postDataJSON().method === "session/interrupt")
-      interrupts.push(r.postDataJSON().params);
-  });
-  await editor.press("Escape");
-  await oxd.notify("session/update", { session_id: "b", type: "state", state: "running" });
-  if (phone()) {
-    await button(page, "Files").click();
-    await expect(message(page)).toBeHidden();
-    await page.keyboard.press("Escape");
-    await button(page, "Back").click();
-  } else {
-    await button(page, "Add Workspace").click();
-    await expect(page.getByRole("dialog", { name: "Add Workspace" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  }
-  await expect(editor).toHaveValue("keep this");
-  await editor.fill("");
   await expect(stop).toBeEnabled();
-  expect(interrupts).toEqual([]);
-  expect(actions).toEqual([
-    "session/send",
-    "session/interrupt",
-    "session/send",
-    "session/interrupt",
-    "session/send",
-    "session/interrupt",
-    "session/send",
-    "session/interrupt",
-  ]);
+  const interrupt = sent(page, "session/interrupt");
+  await page.keyboard.press("Escape");
+  await interrupt;
+  await expect(stop).toHaveCount(0);
+  await expect(editor).toHaveValue("Check the caller first.");
+  await button(page, "Send").click();
+  await expect(page.getByRole("group", { name: "Queued input" })).toContainText("Check the caller first.");
+  await oxd.notify("session/update", {
+    session_id: "b",
+    type: "prompt",
+    message_id: "accepted-2",
+    text: "Check the caller first.",
+  });
+  await expect(page.getByRole("group", { name: "Queued input" })).toHaveCount(0);
+  await editor.fill("Steer me");
+  const steer = sent(page, "session/send");
+  await steerNow(page);
+  expect((await steer).postDataJSON().params.text).toBe("Steer me");
+  await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("Steer me");
+  await editor.fill("Do this instead");
+  const replace = sent(page, "session/stop_and_send");
+  if (phone()) await menuAction(page, "Stop and send");
+  else await editor.press("Meta+Shift+Enter");
+  expect((await replace).postDataJSON().params.text).toBe("Do this instead");
+  await expect(editor).toHaveValue("");
 });
 
 for (const ending of ["take", "stop", "escape"]) {
@@ -384,11 +352,11 @@ for (const ending of ["take", "stop", "escape"]) {
     await editor.press(phone() ? "Enter" : "Shift+Enter");
     await page.keyboard.insertText("Summarize the results.");
     const text = "Stop the check.\nSummarize the results.";
-    await expect(button(page, "Stop and send")).toBeEnabled();
+    await expect(button(page, "Stop")).toBeEnabled();
     await expect(button(page, "Queue")).toBeEnabled();
     if (ending === "take") await page.screenshot({ path: info.outputPath("replacement-draft.png") });
     const request = sent(page, "session/stop_and_send");
-    await button(page, "Stop and send").click();
+    await menuAction(page, "Stop and send");
     expect((await request).postDataJSON().params).toEqual({ session_id: "h", text });
     await expect(editor).toBeFocused();
     await expect(editor).toHaveValue("");
@@ -434,7 +402,7 @@ for (const ending of ["take", "stop", "escape"]) {
     await expect(pending).toHaveCount(0);
     await expect(transcript.getByRole("paragraph").filter({ hasText: "Summarize the results." })).toHaveCount(1);
     await expect(editor).toHaveValue("next draft");
-    await expect(button(page, "Stop and send")).toBeEnabled();
+    await expect(button(page, "Queue")).toBeEnabled();
     expect(actions).toEqual(["session/stop_and_send"]);
   });
 }
@@ -454,7 +422,7 @@ for (const [action, method] of [
     await editor.fill("Later");
     await page.getByLabel("Image files").setInputFiles(imageFile("png"));
     await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-    await button(page, action).click();
+    await menuAction(page, action === "Queue" ? "Queue for after this turn" : action);
     await expect(editor).toHaveValue("");
     await editor.fill("Next");
     await oxd.notify("session/update", { session_id: "b", type: "state", state: "idle" });
@@ -466,7 +434,7 @@ for (const [action, method] of [
     await expect(page.getByRole("region", { name: "Queued for later" })).toHaveCount(0);
     if (phone()) return;
     const send = sent(page, "session/send");
-    await editor.press("Alt+Enter");
+    await editor.press("Enter");
     expect((await send).postDataJSON().params).toMatchObject({ session_id: "b", text: "Later\nNext" });
   });
 
@@ -482,8 +450,16 @@ test("restores a refused send ahead of text typed during the request", async ({ 
   await editor.fill("first");
   await page.getByLabel("Image files").setInputFiles(imageFile("png"));
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await editor.focus();
+  const blurs = await editor.evaluateHandle((box) => {
+    const events: string[] = [];
+    box.addEventListener("blur", (event) => events.push(event.type), { once: true });
+    return events;
+  });
   const request = sent(page, "session/send");
   await send.click();
+  await expect(editor).toBeFocused();
+  expect(await blurs.jsonValue()).toEqual([]);
   await request;
   await expect(editor).toHaveValue("");
   await editor.fill("next");
@@ -525,10 +501,10 @@ for (const [id, name] of [
     await expect(later.getByRole("button", { name: "after this turn" })).toBeVisible();
     await expect(approval).toBeVisible();
     await editor.fill("first queued");
-    await button(page, "Send").click();
+    await steerNow(page);
     await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("first queued");
     await editor.fill("second queued");
-    await button(page, "Send").click();
+    await steerNow(page);
     await expect(page.getByRole("alert")).toHaveText("session is busy");
     await expect(editor).toHaveValue("second queued");
     const actions: string[] = [];
@@ -539,7 +515,7 @@ for (const [id, name] of [
       )
         actions.push(r.postDataJSON().method);
     });
-    await button(page, "Stop and send").click();
+    await menuAction(page, "Stop and send");
     await expect(approval).toHaveCount(0);
     await expect(later).toHaveCount(0);
     await expect(button(page, "Queue")).toHaveCount(0);
@@ -571,7 +547,7 @@ test("keeps drafts across selection and reload, and removes accepted text", asyn
   await button(page, "Send").click();
   await expect(button(page, "Stop")).toBeEnabled();
   await editor.fill("next draft");
-  await expect(button(page, "Send")).toBeEnabled();
+  await expect(button(page, "Queue")).toBeEnabled();
   await page.reload();
   await expect(editor).toHaveValue("next draft");
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toHaveCount(0);
@@ -603,7 +579,7 @@ test("pastes images into a working session without replacing typed text and send
   await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("working-attachments.png") });
   const request = sent(page, "session/send");
-  await button(page, "Send").click();
+  await steerNow(page);
   expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "", images: [gif, png] });
   await expect(
     page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 2" }),
@@ -612,17 +588,17 @@ test("pastes images into a working session without replacing typed text and send
 
 test("offers Unarchive instead of editing an archived session", async ({ page }, info) => {
   await page.goto("/#d");
-  await expect(message(page)).toBeDisabled();
-  await expect(button(page, "Attach Images")).toBeDisabled();
-  await expect(button(page, "Send")).toBeDisabled();
+  await expect(page.getByText("Archived", { exact: true })).toBeVisible();
+  await expect(message(page)).toHaveCount(0);
+  await expect(button(page, "Attach Images")).toHaveCount(0);
+  await expect(button(page, "Send")).toHaveCount(0);
   await expect(button(page, "Unarchive")).toBeDisabled();
   if (phone()) await button(page, "Back").click();
   await page.getByRole("radio", { name: "Archived" }).check();
   await button(page, "Archived notes").click();
   await expect(button(page, "Unarchive")).toBeEnabled();
-  await expect(page.getByRole("button", { name: /^Model:/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Model:|^Permission Mode:/ })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Session Status" })).toHaveCount(0);
-  await expect(button(page, "Send")).not.toHaveAccessibleDescription(/tokens used$/);
   await page.screenshot({ path: info.outputPath("archived.png") });
   const request = sent(page, "session/unarchive");
   await button(page, "Unarchive").click();

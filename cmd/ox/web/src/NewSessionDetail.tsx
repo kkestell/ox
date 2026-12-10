@@ -93,7 +93,7 @@ export function NewSessionDetail({ draft, layout, active }: { draft: Draft; layo
           settings={draftSettingMenus(catalog, form, !draft.creating && !!catalog)}
           onChoose={(selection) => store.chooseDraftSetting(id, selection)}
           onEdit={(text) => store.editPrompt(target, () => ({ text }))}
-          onSend={() => createSession(id)}
+          onSubmit={() => createSession(id)}
         />
       </div>
     </div>

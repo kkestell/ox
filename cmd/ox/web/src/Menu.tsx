@@ -1,4 +1,5 @@
 import { Check, ChevronRight, type LucideIcon } from "lucide-react";
+import { classNames } from "./classNames.ts";
 import styles from "./Menu.module.css";
 import type { Point } from "./menu.ts";
 import { Popover } from "./Popover.tsx";
@@ -17,11 +18,13 @@ export type MenuGroup = { id: string; label: string; items: readonly MenuItem[] 
 
 export function Menu({
   label,
+  className,
   at,
   items,
   onClose,
 }: {
   label: string;
+  className?: string;
   at: Point | Element;
   items: readonly (MenuItem | MenuGroup)[];
   onClose: () => void;
@@ -50,7 +53,7 @@ export function Menu({
       role="menu"
       at={at}
       initialFocus="button:enabled"
-      className={styles.menu}
+      className={classNames(styles.menu, className)}
       onClose={onClose}
       onKeyDown={(event) => {
         const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));

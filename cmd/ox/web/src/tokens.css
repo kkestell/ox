@@ -173,6 +173,9 @@
   --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
   --composer-line: 1.4em;
+  --composer-stop-disc: radial-gradient(closest-side, transparent calc(100% - 1px), currentColor calc(100% - 1px), currentColor 100%, transparent);
+  --composer-editor-cap: calc((100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px)) * 0.4);
+  --session-safe-bottom: calc(env(safe-area-inset-bottom) * (1 - sign(var(--visible-inset-bottom, 0px))));
   --composer-action-disc: 24px;
   --icon-sm: 14px;
   --icon-stroke-bold: 3;

@@ -135,8 +135,8 @@ test.describe("session settings", () => {
     await chooseModel(page, "Sonnet 5.5");
     await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
     await expect(settings(page)).toBeEnabled();
-    const request = sent(page, "session/send");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const request = sent(page, "session/queue_follow_up");
+    await page.getByRole("button", { name: "Queue", exact: true }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "keep this" });
     await oxd.notify("session/configured", { session_id: "b", ...model, model: "claude-sonnet-5-5" });
     await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
@@ -145,7 +145,7 @@ test.describe("session settings", () => {
     await page.getByRole("button", { name: "OK" }).click();
     await expect(settings(page)).toHaveText(/Opus 5.5/);
     await editor(page).fill("another message");
-    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Queue", exact: true })).toBeEnabled();
   });
 
   test("a refused configure leaves the prompt and applied settings intact", async ({ page }) => {

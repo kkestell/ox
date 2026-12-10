@@ -316,7 +316,11 @@ test.describe("following", () => {
     await scroll(false);
     await expect(start).toBeInViewport();
     await page.getByRole("textbox", { name: "Message" }).fill("Local question");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    if (info.project.name === "desktop") await page.keyboard.press("Meta+Enter");
+    else {
+      await page.getByRole("button", { name: "Queue", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: /Steer now/ }).click();
+    }
     await expect(line("Local question")).toBeInViewport();
     await expect(jump).toHaveCount(0);
     await notify("text_delta", `\n\n${paragraphs("Final note")}`);

@@ -47,11 +47,6 @@ export function SessionDetail({
             kind: "session",
             session,
             onStop: () => interruptSession(id),
-            onSecondary: ready
-              ? (kind) => {
-                  if (sendPrompt(id, kind) && kind === "stop_and_send") jump.current?.();
-                }
-              : undefined,
             onUnarchive: session.archived && unarchive ? () => sessionAction("unarchive", session) : undefined,
           }}
           {...attachmentActions(store, { kind: "session", id })}
@@ -85,9 +80,13 @@ export function SessionDetail({
           }
           approval={<SessionApproval id={id} onAnswered={() => jump.current?.()} />}
           onEdit={(text) => store.editComposer(id, text)}
-          onSend={() => {
-            if (sendPrompt(id)) jump.current?.();
-          }}
+          onSubmit={
+            ready
+              ? (kind) => {
+                  if (sendPrompt(id, kind) && kind !== "queue") jump.current?.();
+                }
+              : undefined
+          }
         />
       )}
     </div>

@@ -7,14 +7,12 @@
   background: var(--color-background);
 }
 
-/* Standalone Safari pans the focused field rather than placing the whole
-   composer at the keyboard edge. Fit the session to the visible rectangle. */
-@media (display-mode: standalone) {
-  .session {
-    inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
-    padding-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top)));
-    padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--visible-inset-top) - var(--visible-inset-bottom)));
-  }
+/* Keep the session inside the visible rectangle, including when Safari pans
+   to a focused field. The keyboard takes the home indicator's place. */
+.session {
+  inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
+  padding-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top)));
+  padding-bottom: var(--session-safe-bottom);
 }
 
 .level[hidden] {

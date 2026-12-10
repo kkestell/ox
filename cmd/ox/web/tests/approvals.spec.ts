@@ -110,7 +110,7 @@ test.describe("permission", () => {
     await expect(button(page, "Deny")).toBeInViewport();
     await expect(button(page, "Allow")).toBeInViewport();
     await expect(message(page)).toBeInViewport();
-    await expect(button(page, "Send")).toBeInViewport();
+    await expect(button(page, "Queue")).toBeInViewport();
     await page.screenshot({ path: info.outputPath("long-command.png") });
     await button(page, "Deny").click();
     await expect(form).toHaveCount(0);

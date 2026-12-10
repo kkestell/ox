@@ -11,14 +11,14 @@
   gap: var(--space-4);
 }
 
-.frame {
+.frame,
+.queue {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-/* Each card tucks behind the next surface in the stack. */
 .backCard {
   position: relative;
   min-height: 0;
@@ -89,12 +89,6 @@
   resize: none;
 }
 
-.followEditor .backCard {
-  margin: 0;
-  padding: var(--space-2);
-  border: 0;
-}
-
 .followButtons {
   display: flex;
   align-items: center;
@@ -102,8 +96,8 @@
   gap: var(--space-2);
 }
 
-/* The prompt surface sits in front of the cards. */
-.surface {
+/* The box sits in front of the cards. */
+.box {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -117,21 +111,19 @@
   box-shadow: var(--shadow-md);
 }
 
-.surface[aria-disabled="true"],
-.backCard[aria-disabled="true"] {
+.box[aria-disabled="true"] {
   opacity: var(--opacity-muted);
 }
 
 .editor {
-  /* A single line is as tall as the buttons beside it. */
-  --editor-padding: calc((var(--icon-button-size) - var(--composer-line)) / 2);
   display: grid;
-  flex: 1;
+  flex: 0 1 auto;
+  min-height: 0;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   font-size: var(--text-body);
-  max-height: calc(8 * var(--composer-line) + 2 * var(--editor-padding));
+  max-height: var(--composer-editor-cap);
   overflow: hidden;
 }
 
@@ -141,7 +133,7 @@
   min-height: 0;
   width: 100%;
   margin: 0;
-  padding: var(--editor-padding) 0;
+  padding: var(--space-3);
   border: 0;
   font: inherit;
   line-height: var(--composer-line);
@@ -162,37 +154,29 @@
   overflow-y: auto;
 }
 
-/* The editor fills the row's height, so it shrinks and scrolls when the
-   composer has too little room; the buttons keep to the bottom. */
-.input {
+.controls,
+.cluster,
+.archived {
   display: flex;
-  min-height: 0;
-  gap: var(--space-3);
-}
-
-.secondary {
-  display: flex;
+  flex: none;
+  align-items: center;
   gap: var(--space-2);
-  justify-content: flex-end;
 }
 
-.surface > .secondary {
-  margin-block-start: var(--space-3);
+.hint {
+  flex: 1;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  text-align: end;
 }
 
-/* A long card scrolls before it can collapse the phone's two prompt rows.
-   A long draft still leaves half the frame for the card's own controls. */
-.backCard ~ .surface:has(> .secondary) {
+/* A long request card scrolls rather than collapsing the box. */
+.queue:not(:empty) + .box {
   flex-shrink: 0;
-  max-height: 50%;
 }
 
-.input > :not(.editor) {
-  align-self: flex-end;
-}
-
-.input .action,
-.input .action:enabled:is(:hover, :active) {
+.cluster .action,
+.cluster .action:enabled:is(:hover, :active) {
   --icon-size: var(--icon-sm);
   border-radius: var(--radius-full);
   padding: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
@@ -200,7 +184,7 @@
   color: var(--color-on-accent);
 }
 
-.input .action:disabled {
+.cluster .action:disabled {
   opacity: var(--opacity-muted);
   pointer-events: none;
 }
@@ -209,8 +193,17 @@
   stroke-width: var(--icon-stroke-bold);
 }
 
-/* The context ring circles the send or stop disc, outside the button so it
-   keeps full strength while the button is disabled. */
+.sendMenu button:focus {
+  background: var(--color-fill);
+}
+
+.split {
+  display: flex;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+/* The context ring stays on the cluster’s last button, even if disabled. */
 .ring {
   position: relative;
 }
@@ -218,7 +211,8 @@
 .ring::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset-block: 0;
+  inset-inline-end: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2 - var(--space-1) - var(--context-ring-width));
   width: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
   height: calc(var(--composer-action-disc) + 2 * (var(--space-1) + var(--context-ring-width)));
   margin: auto;
@@ -231,11 +225,29 @@
   pointer-events: none;
 }
 
-/* The stop square is filled without a stroke, so it is no heavier than the
-   send arrow. */
+/* Stop stays distinct from the filled send or queue button beside it. */
+.cluster .stop,
+.cluster .stop:enabled:is(:hover, :active) {
+  color: var(--color-label-secondary);
+  background: var(--composer-stop-disc) center / var(--composer-action-disc) var(--composer-action-disc) no-repeat;
+}
+
 .stop svg {
   fill: currentColor;
   stroke: none;
+}
+
+.starting {
+  display: grid;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  place-items: center;
+  color: var(--color-label-secondary);
+}
+
+.starting svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
 }
 
 .status {
@@ -258,11 +270,24 @@
   visibility: hidden;
 }
 
-.overlay {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+.archived {
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-composer);
+  padding: var(--space-4);
+  color: var(--color-label-secondary);
+}
+
+.archived svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.archived button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
 }
 
 .error {
