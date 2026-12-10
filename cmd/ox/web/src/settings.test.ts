@@ -71,12 +71,11 @@ it("offers catalog settings from the chosen model and disables unavailable selec
 
 it("lists draft model pairs by harness and derives effort from the selected pair", () => {
   const view = draftSettingMenus(catalog, defaults, true);
-  expect(view.fields.model.choices.map((choice) => `${choice.selection.harness}:${choice.name}`)).toEqual([
-    "claude:Claude One",
-    "pi:One",
-    "pi:Many",
-    "pi:None",
-    "ur:Ur One",
+  const groups = matchingModels(view.fields.model.choices, "");
+  expect(groups.map(({ harness, models }) => [harness, models.map((c) => c.name)])).toEqual([
+    ["claude", ["Claude One"]],
+    ["pi", ["One", "Many", "None"]],
+    ["ur", ["Ur One"]],
   ]);
   expect(view.fields.model.choices.filter((choice) => choice.checked).map((choice) => choice.selection)).toEqual([
     { field: "model", harness: "pi", value: "one" },
@@ -106,7 +105,8 @@ it("lists draft model pairs by harness and derives effort from the selected pair
 
 it("matches models by name or harness, ignoring case", () => {
   const { choices } = draftSettingMenus(catalog, defaults, true).fields.model;
-  const names = (query: string) => matchingModels(choices, query).map((choice) => choice.name);
+  const names = (query: string) =>
+    matchingModels(choices, query).flatMap(({ models }) => models.map((choice) => choice.name));
   expect(names("")).toEqual(["Claude One", "One", "Many", "None", "Ur One"]);
   expect(names(" MAN ")).toEqual(["Many"]);
   expect(names("claude")).toEqual(["Claude One"]);

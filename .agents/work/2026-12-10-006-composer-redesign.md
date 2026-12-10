@@ -48,3 +48,26 @@ The strip owns the readings on both platforms. It shows warnings without opening
 The warning and risk chip use the percentages shown: 84.6% context warns at 85%, and an 89.6% window gets a 90% chip. Unit tests cover both sides of each rounding boundary. Command completion now commits its edit and moves the caret before returning, so it cannot collapse the next selection; the Playwright case is unchanged.
 
 Lint passed, all 267 Vitest tests passed, and command completion passed 20/20 repetitions on each Playwright project. The full Playwright suite passed (202 passed, 22 platform skips).
+
+## Task 3 — Strip settings
+
+The mode chip leads the strip. Model and effort share a searchable picker; the list groups choices by harness and scrolls separately from the effort segments. Both pickers use sheets on the phone.
+
+### Checks (`cmd/ox/web`)
+
+- `npm run lint` passed; `npx vitest run` passed 267 tests in 27 files.
+- Initial `npx playwright test --workers=4 --retries=1`: 199 passed, 22 platform skips, two failed, one flaky. Both parked-session failures were a test selector matching High and XHigh; it now uses the exact accessible name.
+- Desktop narrow-strip trace: `npx playwright show-trace ../../../.state/composer-task3/strip-narrow-desktop-failure.zip`. At the 300 px sidebar the trace shows `no-percent` throughout the assertion. With the named mode chip the intermediate state needs 349.7 px, but the strip has only 343.3 px there. The one passing retry could catch the previous fit. The test now waits for hidden effort and visible percent at the default 280 px sidebar (363.3 px available) before narrowing further. No product change, timeout or retry added. `npx playwright test controls.spec.ts --repeat-each=20 --grep 'a narrow chat drops the effort, then the percent, and restores them when it widens' --project=desktop --workers=4` — 20/20 passed.
+
+- Final `npx playwright test --workers=4` — 202 passed, 22 platform skips across desktop Chromium and phone WebKit; no retries.
+
+### Manual verification
+
+- `npx playwright test controls.spec.ts --grep 'selects one catalog setting'` opened Model with ⌘⇧M in both projects. Inspected the dark desktop popover and phone sheet, and the light desktop strip with a long model name. Captures: `.state/composer-task3/{desktop,phone}/{strip,mode-list,model-picker}.png`.
+- Safari on `Ox` (`UDID=EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`): `scripts/screenshots.py serve usage-model`; run the current relay with the printed arguments. `xcrun simctl bootstatus "$UDID" -b`; `xcrun simctl ui "$UDID" appearance dark`; open the printed address with `#Wq7vN2kLx4a`. A physical tap at `(57,747)` opened modes; a tap on Manual changed the chip. With the message box focused, `axe key-combo --modifiers 227,225 --key 16 --udid "$UDID"` opened Model. Inspected `.state/composer-task3/safari.png`: search held the caret, the current model was checked, and effort remained above the keyboard. Stopped the relay and scene server.
+
+## Task 3 fixes
+
+The model picker has no shortcut. Playwright opens it with Tab then Return on desktop and a tap on phone. Desktop puts the model and its chevron beside the meter; the flexible margin after the mode chip is outside the widths `useStripFit` measures. Phone keeps the model beside the chip. The narrow-strip test lost only its comment. `Menu` accepts a custom class only in its popover form.
+
+`npm run lint` passed. `npx vitest run` passed all 267 cases. `npx playwright test --workers=4 --retries=1` passed 202, with 22 platform skips and no retries needed. Regenerated and inspected `.state/composer-task3/{desktop,phone}/strip.png` with a 42% meter: desktop matches D8–D10; phone matches frame A, without a model chevron.

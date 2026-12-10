@@ -3,12 +3,24 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { IconButton } from "./Button.tsx";
 import styles from "./Sheet.module.css";
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({
+  title,
+  initialFocus,
+  onClose,
+  children,
+}: {
+  title: string;
+  initialFocus?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useLayoutEffect(() => {
-    ref.current!.showModal();
-  }, []);
+    const sheet = ref.current!;
+    sheet.showModal();
+    if (initialFocus) sheet.querySelector<HTMLElement>(initialFocus)?.focus({ preventScroll: true });
+  }, [initialFocus]);
   return (
     <dialog
       ref={ref}

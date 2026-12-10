@@ -8,6 +8,7 @@ export function Picker({
   layout,
   label,
   sheetTitle = label,
+  initialFocus,
   at,
   onClose,
   children,
@@ -15,16 +16,24 @@ export function Picker({
   layout: Layout;
   label: string;
   sheetTitle?: string;
+  initialFocus?: string;
   at: Element;
   onClose: () => void;
   children: ReactNode;
 }) {
   return layout === "phone" ? (
-    <Sheet title={sheetTitle} onClose={onClose}>
+    <Sheet title={sheetTitle} initialFocus={initialFocus} onClose={onClose}>
       {children}
     </Sheet>
   ) : (
-    <Popover role="dialog" label={label} at={at} onClose={onClose} className={styles.picker}>
+    <Popover
+      role="dialog"
+      label={label}
+      at={at}
+      initialFocus={initialFocus}
+      onClose={onClose}
+      className={styles.picker}
+    >
       {children}
     </Popover>
   );

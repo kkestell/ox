@@ -127,7 +127,13 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   };
   const picker = await openModels();
   const search = picker.getByRole("combobox", { name: "Search models" });
-  if (!phone()) await expect(search).toBeFocused();
+  await expect(search).toBeFocused();
+  for (const name of ["Claude Code", "Pi", "Ur"]) {
+    await expect(picker.getByRole("heading", { name, exact: true })).toBeAttached();
+    await expect(picker.getByRole("group", { name }).getByRole("option").first()).toHaveAccessibleName(
+      new RegExp(`, ${name}$`),
+    );
+  }
   const option = (name: string) => picker.getByRole("option", { name, exact: true });
   await expect(option("Opus 5.5, Claude Code")).toHaveAttribute("aria-selected", "true");
   await expect(option("GPT-6.2 Sol, Pi")).toHaveAttribute("aria-selected", "false");

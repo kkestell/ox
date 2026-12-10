@@ -1,4 +1,4 @@
-.meter { margin-inline-start: auto; }
+.meter:only-child, :global([data-layout="phone"]) .meter { margin-inline-start: auto; }
 .meter .trigger, .figure, .chip {
   display: flex;
   align-items: center;

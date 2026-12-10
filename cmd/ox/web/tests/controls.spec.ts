@@ -5,7 +5,7 @@ const phone = () => test.info().project.name !== "desktop";
 const settings = (page: Page) => page.getByRole("button", { name: /^Model:/ });
 const permissionMode = (page: Page) => page.getByRole("button", { name: /^Permission Mode:/ });
 const picker = (page: Page) => page.getByRole("dialog", { name: "Model" });
-const effortSlider = (page: Page) => picker(page).getByRole("slider", { name: "Effort" });
+const efforts = (page: Page) => picker(page).getByRole("radiogroup", { name: /^Effort · / });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const sent = (page: Page, method: string) =>
   page.waitForRequest(
@@ -22,6 +22,7 @@ const model = { model: "claude-opus-5-5", effort: "high", permission_mode: "auto
 
 test.describe("session settings", () => {
   test.use({
+    colorScheme: "dark",
     scene: {
       workspaces: [
         {
@@ -39,79 +40,61 @@ test.describe("session settings", () => {
 
   test("selects one catalog setting at a time on a parked session", async ({ page, oxd }, info) => {
     await page.goto("/#a");
+    await expect(permissionMode(page)).toHaveText("Auto");
     await expect(settings(page)).toHaveText(/Opus 5.5/);
-    await settings(page).click();
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
+    await expect(meter(page).getByText("42%")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("strip.png") });
+    if (phone()) {
+      await settings(page).tap();
+    } else {
+      await permissionMode(page).focus();
+      await page.keyboard.press("Tab");
+      await expect(settings(page)).toBeFocused();
+      await page.keyboard.press("Enter");
+    }
+    await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
+    if (phone()) await expect(picker(page).getByRole("button", { name: "Close" })).toBeVisible();
     const options = picker(page).getByRole("option");
     await expect(options).toHaveText(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
     await expect(picker(page).getByRole("option", { name: "Opus 5.5, Claude Code" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "High");
+    await expect(efforts(page)).toHaveAccessibleName("Effort · Opus 5.5");
+    await expect(efforts(page).getByRole("radio", { name: "High", exact: true })).toBeChecked();
     await page.screenshot({ path: info.outputPath("model-picker.png") });
     const request = sent(page, "session/configure");
     await picker(page).getByRole("option", { name: "Sonnet 5.5, Claude Code" }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", model: "claude-sonnet-5-5" });
     await expect(settings(page)).toHaveText(/Sonnet 5.5/);
     await expect(picker(page)).toBeVisible();
-    const configures: unknown[] = [];
-    page.on("request", (r) => {
-      if (
-        r.method() === "POST" &&
-        new URL(r.url()).pathname === "/rpc" &&
-        r.postDataJSON().method === "session/configure"
-      )
-        configures.push(r.postDataJSON().params);
-    });
-    // Effort steps sit where the thumb's centre lands: a half thumb inside each
-    // end of the track.
-    const box = (await effortSlider(page).boundingBox())!;
-    const thumb = 16;
-    const step = (index: number) => ({
-      x: box.x + thumb / 2 + ((box.width - thumb) * index) / 4,
-      y: box.y + box.height / 2,
-    });
-    await page.mouse.move(step(2).x, step(2).y);
-    await page.mouse.down();
-    await page.mouse.move(step(0).x, step(0).y, { steps: 5 });
-    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Medium");
-    expect(configures).toEqual([]);
+    const radio = (name: string) => efforts(page).getByRole("radio", { name, exact: true });
     const effort = sent(page, "session/configure");
-    await page.mouse.up();
+    await radio("Medium").click();
     expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "medium" });
-    await expect(settings(page)).toHaveText(/Medium/);
-    await page.mouse.move(step(1).x, step(1).y);
-    await page.mouse.down();
-    await page.mouse.move(step(4).x, step(4).y, { steps: 5 });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Max");
-    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
-    await page.mouse.up();
-    await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Low");
-    expect(configures).toEqual([{ session_id: "a", effort: "medium" }]);
-    await page.mouse.move(step(0).x, step(0).y);
-    await page.mouse.down();
-    await page.mouse.move(step(2).x, step(2).y, { steps: 5 });
-    const outside = sent(page, "session/configure");
-    await page.mouse.move(step(2).x, box.y - 4 * thumb, { steps: 5 });
-    await page.mouse.up();
-    expect((await outside).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
-    await expect(settings(page)).toHaveText(/High/);
+    await expect(radio("Medium")).toBeChecked();
     const key = sent(page, "session/configure");
-    await effortSlider(page).focus();
-    await page.keyboard.press("End");
-    expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "max" });
-    await expect(settings(page)).toHaveText(/Max/);
+    await radio("Medium").press("ArrowRight");
+    expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
+    await expect(radio("High")).toBeChecked();
+    await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
+    await expect(radio("Low")).toBeChecked();
     await page.keyboard.press("Escape");
     await expect(picker(page)).toHaveCount(0);
     if (!phone()) await expect(settings(page)).toBeFocused();
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
     await permissionMode(page).click();
     await expect(page.getByRole("menuitemradio", { name: "Auto" })).toBeChecked();
-    await page.screenshot({ path: info.outputPath("permission-menu.png") });
+    const modes = page.getByRole("dialog", { name: "When does the agent ask first?" });
+    await expect(modes.getByRole("heading", { name: "When does the agent ask first?" })).toBeVisible();
+    if (phone()) await expect(modes.getByRole("button", { name: "Close" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("mode-list.png") });
+    await page.keyboard.press("m");
+    const manual = modes.getByRole("menuitemradio", { name: "Manual" });
+    await expect(manual).toBeFocused();
     const mode = sent(page, "session/configure");
-    await page.getByRole("menuitemradio", { name: "Manual" }).click();
+    await manual.press("Enter");
     expect((await mode).postDataJSON().params).toEqual({ session_id: "a", permission_mode: "manual" });
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Manual");
@@ -211,7 +194,7 @@ test.describe("restricted catalog", () => {
       ],
     },
   });
-  test("missing models remain displayed; the effort slider shows only for a choice of efforts", async ({
+  test("missing models remain displayed; the effort segments show only for a choice of efforts", async ({
     page,
     oxd,
   }, info) => {
@@ -230,20 +213,20 @@ test.describe("restricted catalog", () => {
     await expect(permissionMode(page)).toBeInViewport();
     await page.screenshot({ path: info.outputPath("long-model.png") });
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "None");
     await expect(settings(page)).toHaveText(/None/);
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "Many");
     await expect(settings(page)).toHaveText(/Many/);
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Low");
+    await expect(efforts(page).getByRole("radio", { name: "Low" })).toBeChecked();
     await oxd.notify("session/configured", { session_id: "a", model: "none", effort: "", permission_mode: "auto" });
     await expect(settings(page)).toHaveText(/None/);
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await expect(picker(page)).toBeVisible();
   });
 });
@@ -451,10 +434,9 @@ test.describe("context and usage", () => {
     } else {
       await page.setViewportSize({ width: 701, height: 800 });
       const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
-      await sidebar.focus();
-      while (Number(await sidebar.getAttribute("aria-valuenow")) < 300) await page.keyboard.press("ArrowRight");
       await expect(effort).toBeHidden();
       await expect(percent).toBeVisible();
+      await sidebar.focus();
       while (Number(await sidebar.getAttribute("aria-valuenow")) < 400) await page.keyboard.press("ArrowRight");
     }
     await expect(effort).toBeHidden();

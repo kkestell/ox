@@ -14,6 +14,8 @@
   background: var(--color-popover);
   box-shadow: var(--shadow-lg);
 }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet > header, .sheet::before { flex: none; }
 .sheet::backdrop { background: var(--color-overlay); }
 .sheet::before {
   content: "";

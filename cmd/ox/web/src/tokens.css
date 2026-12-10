@@ -42,7 +42,6 @@
   /* Components */
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
   --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
-  --color-slider-thumb: light-dark(#fff, #fff);
 
   /* Accents */
   --color-accent: light-dark(#007aff, #0a84ff);
@@ -159,8 +158,7 @@
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --popover-width: 320px;
-  --slider-track-height: 4px;
-  --slider-thumb-size: 16px;
+  --model-list-max-height: calc(8 * var(--row-height));
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
