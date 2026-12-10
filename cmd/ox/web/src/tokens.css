@@ -12,9 +12,6 @@
   --color-floating: light-dark(#fff, #3a3a3c);
   --color-composer: light-dark(#fff, #353535);
   --color-composer-border: light-dark(#e7e7e7, #494949);
-  --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
-  --color-composer-control: light-dark(#e9e9eb, #4b4b4d);
-  --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
@@ -112,7 +109,6 @@
 
   /* Border; a 1px border is written in place. */
   --border-width-hairline: 0.5px;
-  --border-width-medium: 2px;
   --border-width-thick: 3px;
   --focus-ring-width: 3px;
 
@@ -148,6 +144,8 @@
   --preview-width: 50%;
   --preview-min-width: 240px;
 
+  --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
+  --safe-bottom: calc(env(safe-area-inset-bottom) * (1 - sign(var(--visible-inset-bottom, 0px))));
   --detail-column-width: 832px;
   --attachment-size: 56px;
   --thumbnail-width: 240px;
@@ -159,8 +157,6 @@
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --popover-width: 320px;
-  --queue-list-max-height: calc(8 * var(--row-height));
-  --model-list-max-height: calc(8 * var(--row-height));
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
@@ -170,57 +166,17 @@
      centers in it, so it centers on the text's first line. */
   --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
-  --composer-box-border: 1px;
-  --composer-box-padding: var(--space-4);
-  --composer-text-padding: var(--space-3);
   --composer-line: 1.4em;
-  --permission-gap: var(--space-3);
-  --question-type: var(--text-sm);
-  --question-title: var(--text-md);
-  --question-secondary: var(--text-sm);
-  --question-leading: 1.35;
-  --question-header-gap: var(--space-4);
-  --question-prompt-gap: var(--space-1);
-  --question-gutter: var(--space-2);
-  --question-marker: 16px;
-  --question-other-row: 28px;
-  --question-other-height: 22px;
-  --question-other-padding: var(--space-3);
-  --question-action-padding: 9px;
-  --permission-detail-gutter: var(--space-4);
-  --permission-detail-radius: var(--radius-sm);
-  --permission-field-radius: 7px;
-  --permission-field-gutter: var(--space-4);
-  --permission-field-type: var(--text-sm);
-  --permission-action-gap: var(--space-4);
-  --permission-action-height: 26px;
-  --permission-action-radius: 8px;
-  --permission-action-type: var(--text-sm);
-  --permission-icon: var(--icon-size);
-  --keycap-width: 17px;
-  --keycap-height: 18px;
-  --keycap-radius: 4px;
-  --composer-stop-disc: radial-gradient(closest-side, transparent calc(100% - 1px), currentColor calc(100% - 1px), currentColor 100%, transparent);
-  --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
-  --composer-editor-cap: calc(var(--visible-height) * 0.4);
-  --session-safe-bottom: calc(env(safe-area-inset-bottom) * (1 - sign(var(--visible-inset-bottom, 0px))));
   --composer-action-disc: 24px;
   --icon-sm: 14px;
   --icon-stroke-bold: 3;
   --icon-stroke-heavy: 4;
   --command-row-height: 44px;
   --context-ring-width: 2px;
-  --meter-bar-height: var(--space-3);
 
-  /* The transcript's edges line up with the composer's outermost icons: the
-     plus in its add button on the left, which Lucide draws 5 of 24 units
-     inside its box, and its send disc on the right. */
-  --transcript-inset-start: calc(
-    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--icon-size)) / 2 + var(--icon-size) * 5 / 24
-  );
-  --transcript-inset-end: calc(
-    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--composer-action-disc)) / 2
-  );
+  /* Align the transcript with the content inside the composer box. */
+  --transcript-inset-start: calc(var(--space-6) + 1px + var(--space-6));
+  --transcript-inset-end: var(--transcript-inset-start);
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on
@@ -236,32 +192,7 @@
   --color-table-rule: var(--color-transcript-rule);
   --color-composer: light-dark(#fff, #202020);
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
-  --color-composer-panel: light-dark(#ededee, #303031);
-  --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
-  --color-approval: light-dark(#e3e3e5, #171718);
   --composer-action-disc: 30px;
-  --permission-gap: var(--space-4);
-  --question-type: 14px;
-  --question-title: var(--question-type);
-  --question-secondary: var(--text-xs);
-  --question-header-gap: 10px;
-  --question-prompt-gap: var(--space-2);
-  --question-gutter: 0;
-  --question-marker: 22px;
-  --question-other-row: var(--row-height);
-  --question-other-height: 36px;
-  --question-other-padding: var(--space-5);
-  --question-action-padding: var(--space-5);
-  --permission-detail-gutter: 10px;
-  --permission-detail-radius: 8px;
-  --permission-field-radius: 12px;
-  --permission-field-gutter: var(--space-5);
-  --permission-field-type: 16px;
-  --permission-action-gap: 10px;
-  --permission-action-height: var(--row-height);
-  --permission-action-radius: 12px;
-  --permission-action-type: 14px;
-  --permission-icon: 20px;
   --command-row-height: 48px;
   --color-shell: light-dark(#ededee, #131314);
   --color-row-selected: var(--color-fill);
@@ -278,7 +209,4 @@
   --icon-button-size: 44px;
   --header-control-size: 36px;
   --icon-size: 24px;
-  /* The transcript sits halfway into the composer's corners. */
-  --transcript-inset-start: calc(var(--space-6) + var(--radius-lg) / 2);
-  --transcript-inset-end: calc(var(--space-6) + var(--radius-lg) / 2);
 }

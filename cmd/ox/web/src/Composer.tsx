@@ -297,7 +297,6 @@ export function Composer({
       {menuEnabled && menu && (
         <Menu
           label="Send menu"
-          className={styles.sendMenu}
           at={menu}
           items={[
             { label: "Queue for after this turn", icon: ListPlus, detail: "↵", onSelect: () => submit("queue") },

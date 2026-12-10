@@ -6,215 +6,173 @@
   max-width: var(--detail-column-width);
   min-height: 0;
   margin-inline: auto;
-  /* The transcript scrolls right up to the composer's top edge. */
   padding: 0 var(--space-6) var(--space-4);
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .frame,
-.queue {
-  position: relative;
+.queue,
+.followUps,
+.box {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.backCard {
-  position: relative;
-  min-height: 0;
-  margin: 0 var(--space-4) calc(-1 * var(--radius-lg));
-  border: 1px solid var(--color-composer-border);
-  border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: var(--space-5) var(--space-5) calc(var(--space-5) + var(--radius-lg));
-  background: var(--color-approval);
+.queue,
+.strip {
+  padding-inline: calc(var(--transcript-inset-start) - var(--space-6));
 }
 
 .followUps {
-  display: flex;
-  flex-direction: column;
-  --queue-gap: var(--space-4);
-  gap: var(--queue-gap);
-  /* Only the radius lies behind the box; the remaining padding stays visible. */
-  padding: var(--queue-gap) var(--space-5) calc(var(--queue-gap) + var(--radius-lg));
+  padding-block: var(--space-2);
 }
 
-/* The status line and the rows share content edges, including the border. */
+.followUps .followHeading,
+.followRow,
+.followSummary,
 .editBar,
-.followUps li {
-  padding-inline: var(--space-4) var(--space-2);
-  border: 1px solid var(--color-composer-border);
-}
-
-.editBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  border-block: 0;
-  border-color: transparent;
-  color: var(--color-label-secondary);
-  font-size: var(--text-subheading);
-}
-
-.followUps .followHeading {
+.followButtons,
+.controls,
+.cluster,
+.archived {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0;
-  text-align: start;
-  font-size: var(--text-subheading);
-  color: var(--color-label-secondary);
-  background: transparent;
 }
 
+.followUps .followHeading {
+  align-self: start;
+  min-height: var(--row-height);
+  padding: 0;
+  background: transparent;
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+  text-align: start;
+  color: var(--color-label-secondary);
+}
+
+.followUps ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  max-height: calc(8 * var(--row-height));
+}
+
+.followRow,
+.followRow .followSummary {
+  min-height: var(--row-height);
+}
+
+.followRow .followSummary {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: start;
+  background: transparent;
+  color: var(--color-label);
+}
+
+.followSummary > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.followRow button,
+.followUps small,
+.editBar,
+.hint {
+  color: var(--color-label-secondary);
+}
+
+.followUps small,
+.editBar,
+.hint {
+  font-size: var(--text-subheading);
+}
+
+.followRow button {
+  --icon-size: var(--icon-sm);
+}
 .imageCount {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
-
 .imageCount svg,
 .followHeading svg {
-  flex: none;
   width: var(--icon-sm);
   height: var(--icon-sm);
-}
-
-.followUps ol {
-  overflow-y: auto;
-  max-height: var(--queue-list-max-height);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.followUps li {
-  border-radius: var(--radius-md);
-  background: var(--color-composer);
-}
-
-.followUps li + li {
-  margin-block-start: var(--queue-gap);
-}
-
-.followUps li[aria-current="true"]:has(.followRow) {
-  border-color: var(--color-accent);
-}
-
-.followRow,
-.followRow .followSummary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.followRow .followSummary {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--row-height);
-  padding: 0;
-  background: transparent;
-  text-align: start;
-}
-
-.followUps small {
-  font-size: var(--text-subheading);
-  color: var(--color-label-secondary);
-}
-
-.followSummary span {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.followRow button {
-  --icon-size: var(--icon-sm);
-  color: var(--color-label-secondary);
-}
-
-.followRow button.followSummary {
-  color: var(--color-label);
 }
 
 .followEditor {
   min-width: 0;
   margin: 0;
-  padding: var(--space-3) var(--space-2) var(--space-3) 0;
   border: 0;
+  padding: var(--space-2) 0;
 }
 
 .followEditor textarea {
   display: block;
   width: 100%;
-  padding: 0;
-  font: inherit;
-  color: var(--color-label);
-  background: transparent;
+  margin: 0;
   border: 0;
-  outline: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   resize: none;
 }
 
+.editBar,
 .followButtons {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
+  justify-content: space-between;
 }
-
 .followButtons > button:first-child {
   margin-inline-end: auto;
-  justify-items: start;
 }
 
-/* The plus stroke starts four viewBox units inside the SVG. Align its ink,
-   not its hit target, to the text and the adjacent row number. */
-.followButtons > :where(button:first-child) svg {
-  translate: calc(var(--icon-size) * -4 / 24);
-}
-
-/* The box sits in front of the cards. */
-.box {
+.box,
+.archived {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
   min-width: 0;
-  min-height: 0;
-  padding: var(--composer-box-padding);
-  border: var(--composer-box-border) solid var(--color-composer-border);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-lg);
   background: var(--color-composer);
   box-shadow: var(--shadow-md);
 }
 
+.box {
+  gap: var(--space-2);
+}
 .box[aria-disabled="true"] {
   opacity: var(--opacity-muted);
 }
 
+/* The queue scrolls before it can push the editor off screen. */
+.queue:not(:empty) + div.box {
+  flex-shrink: 0;
+}
+
 .editor {
   display: grid;
-  flex: 0 1 auto;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  min-width: 0;
-  font-size: var(--text-body);
-  max-height: var(--composer-editor-cap);
+  max-height: calc(var(--visible-height) * 0.4);
   overflow: hidden;
 }
 
 .editor > * {
   grid-area: 1 / 1;
-  min-width: 0;
   min-height: 0;
   width: 100%;
   margin: 0;
-  padding: var(--composer-text-padding);
   border: 0;
+  padding: 0;
   font: inherit;
   line-height: var(--composer-line);
   white-space: pre-wrap;
@@ -225,34 +183,24 @@
   visibility: hidden;
   pointer-events: none;
 }
-
 .editor textarea {
-  resize: none;
   background: transparent;
-  color: var(--color-label);
-  outline: none;
+  color: inherit;
+  resize: none;
   overflow-y: auto;
 }
 
 .controls,
-.cluster,
-.archived {
-  display: flex;
+.cluster {
   flex: none;
-  align-items: center;
-  gap: var(--space-2);
 }
-
 .hint {
-  flex: 1;
-  color: var(--color-label-secondary);
-  font-size: var(--text-subheading);
-  text-align: end;
+  margin-inline-start: auto;
 }
 
-/* The queue gives up space before the message editor. */
-.queue:not(:empty) + div.box {
-  flex-shrink: 0;
+/* Align the plus ink, not the wider hit target, to the text. */
+:is(.controls, .followButtons) > button:first-child {
+  margin-inline-start: calc((var(--icon-size) - var(--icon-button-size)) / 2 - var(--icon-size) * 5 / 24);
 }
 
 .cluster .action,
@@ -264,61 +212,64 @@
   color: var(--color-on-accent);
 }
 
+.cluster {
+  margin-inline-end: calc((var(--composer-action-disc) - var(--icon-button-size)) / 2);
+}
 .cluster .action:disabled {
   opacity: var(--opacity-muted);
-  pointer-events: none;
 }
-
 .action svg {
   stroke-width: var(--icon-stroke-bold);
 }
-
-.sendMenu button:focus {
-  background: var(--color-fill);
+.cluster .stop,
+.cluster .stop:enabled:is(:hover, :active) {
+  background-color: var(--color-fill);
+  color: var(--color-label);
+}
+.stop svg {
+  fill: currentColor;
+  stroke: none;
 }
 
 .split {
   display: flex;
   border-radius: var(--radius-full);
   background: var(--color-accent);
+  margin-inline-end: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
 }
 
-/* Stop stays distinct from the filled send or queue button beside it. */
-.cluster .stop,
-.cluster .stop:enabled:is(:hover, :active) {
-  color: var(--color-label-secondary);
-  background: var(--composer-stop-disc) center / var(--composer-action-disc) var(--composer-action-disc) no-repeat;
-}
-
-.stop svg {
-  fill: currentColor;
-  stroke: none;
+.split .action {
+  width: var(--composer-action-disc);
+  height: var(--composer-action-disc);
 }
 
 .starting {
   display: grid;
+  place-items: center;
   width: var(--icon-button-size);
   height: var(--icon-button-size);
-  place-items: center;
-  color: var(--color-label-secondary);
 }
-
-.starting svg {
+.starting svg,
+.archived svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
+.archived {
+  color: var(--color-label-secondary);
+}
+.archived button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
 
 .strip {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  /* It sits closer to the frame than the composer's gap. Its edges line up
-     with the transcript's, less the settings trigger's padding. */
-  position: relative;
-  margin-block-start: calc(var(--space-2) - var(--space-4));
-  padding-inline: calc(var(--transcript-inset-start) - var(--space-6) - var(--space-4))
-    calc(var(--transcript-inset-end) - var(--space-6));
 }
 
 /* Hidden parts stay measurable for useStripFit. */
@@ -328,26 +279,6 @@
   visibility: hidden;
 }
 
-.archived {
-  border: 1px solid var(--color-composer-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-composer);
-  padding: var(--space-4);
-  color: var(--color-label-secondary);
-}
-
-.archived svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-.archived button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-}
-
 .error {
   display: flex;
   align-items: flex-start;
@@ -355,14 +286,12 @@
   color: var(--color-composer-error);
   overflow-wrap: anywhere;
 }
-
 .error svg {
   flex: none;
   width: var(--icon-sm);
   height: var(--icon-slot);
   fill: currentColor;
 }
-
 .error svg path ~ path {
   stroke: var(--color-background);
 }

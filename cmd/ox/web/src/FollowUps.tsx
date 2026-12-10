@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Clock, Image, Pencil, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Image, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { AttachButton, Attachments } from "./Attachments.tsx";
 import { pastedImages } from "./attachment.ts";
@@ -123,7 +123,6 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
   if (expanded && view === "rows" && !edit) setExpanded(false);
   const heading = (
     <>
-      <Clock aria-hidden />
       Queued · {rows.length}
       {layout === "desktop" && view !== "collapsed" && " · each sends as its own turn when this one ends"}
     </>
@@ -136,7 +135,7 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
         </div>
       )}
       {!!rows.length && (
-        <section className={`${styles.backCard} ${styles.followUps}`} aria-label="Queued for later">
+        <section className={styles.followUps} aria-label="Queued for later">
           {view === "rows" ? (
             <div className={styles.followHeading}>{heading}</div>
           ) : (

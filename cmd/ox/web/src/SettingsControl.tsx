@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Hand, type LucideIcon, Search, Shield, ShieldCheck, Zap } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
+import { Button } from "./Button.tsx";
 import { HarnessIcon } from "./HarnessIcon.tsx";
 import type { Layout } from "./layout.ts";
 import { Menu } from "./Menu.tsx";
@@ -46,8 +47,7 @@ export function SettingsControl({
   return (
     <>
       <div>
-        <button
-          type="button"
+        <Button
           className={styles.mode}
           aria-label={`Permission Mode: ${permission_mode.label}`}
           aria-haspopup="dialog"
@@ -58,7 +58,7 @@ export function SettingsControl({
           <ModeIcon aria-hidden />
           {permission_mode.label}
           <ChevronDown aria-hidden />
-        </button>
+        </Button>
         {open && canOpen && open.popover === "permission_mode" && (
           <Menu
             label="When does the agent ask first?"
@@ -76,8 +76,7 @@ export function SettingsControl({
         )}
       </div>
       <div className={styles.modelControl}>
-        <button
-          type="button"
+        <Button
           aria-label={`Model: ${[model.label, effort.label].filter(Boolean).join(", ")}`}
           aria-description={view.pending ? "Settings pending" : undefined}
           aria-haspopup="dialog"
@@ -96,7 +95,7 @@ export function SettingsControl({
           ) : (
             layout === "desktop" && <ChevronDown aria-hidden />
           )}
-        </button>
+        </Button>
         {open && canOpen && open.popover === "model" && (
           <ModelPicker view={view} at={open.at} layout={layout} onClose={close} onChoose={onChoose} />
         )}

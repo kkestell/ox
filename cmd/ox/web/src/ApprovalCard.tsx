@@ -1,4 +1,4 @@
-import { Check, Circle, CircleHelp, ShieldAlert } from "lucide-react";
+import { Check, Circle } from "lucide-react";
 import { type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
 import styles from "./ApprovalCard.module.css";
 import {
@@ -122,7 +122,7 @@ function PermissionCard({
     if (!disabled) onAnswer(denial(reply));
   };
   const allowButton = card.kind === "permission" && (
-    <Button variant="prominent" className={styles.advance} disabled={!!reply} onClick={() => onAnswer(allow(card))}>
+    <Button variant="prominent" disabled={!!reply} onClick={() => onAnswer(allow(card))}>
       Allow{desktop && <kbd aria-hidden>1</kbd>}
     </Button>
   );
@@ -147,7 +147,6 @@ function PermissionCard({
     >
       <fieldset disabled={disabled} className={styles.fields}>
         <div className={styles.title}>
-          <ShieldAlert aria-hidden />
           <h2>{details?.title ?? "Unsupported approval request"}</h2>
           {count > 1 && <span>1 of {count}</span>}
         </div>
@@ -241,9 +240,8 @@ function QuestionCard({
         advance();
       }}
     >
-      <fieldset className={classNames(styles.fields, styles.question)} disabled={disabled} aria-labelledby={id}>
+      <fieldset className={styles.fields} disabled={disabled} aria-labelledby={id}>
         <div className={styles.steps}>
-          <CircleHelp aria-hidden />
           <h2>{q.header || `Question ${draft.page + 1}`}</h2>
           {card.questions.map((question, index) => {
             if (index === draft.page) return null;
@@ -316,7 +314,7 @@ function QuestionCard({
             {shortcut(q.options.length + 1)}
           </div>
         </div>
-        <div className={classNames(styles.actions, styles.questionActions)}>
+        <div className={styles.actions}>
           <Button className={styles.decline} onClick={() => onAnswer(decline)}>
             Decline
           </Button>
@@ -325,7 +323,7 @@ function QuestionCard({
               Back
             </Button>
           )}
-          <Button type="submit" variant="prominent" className={styles.advance} disabled={!step.enabled}>
+          <Button type="submit" variant="prominent" disabled={!step.enabled}>
             {/* Both labels take space, so the button keeps its width as its label changes. */}
             <span className={styles.labels}>
               <span className={step.last ? undefined : styles.unseen}>Submit</span>

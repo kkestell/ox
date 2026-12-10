@@ -1,25 +1,17 @@
-form.card {
-  --color-fill: var(--color-composer-control);
-  --text-inset: calc(var(--composer-box-padding) + var(--composer-text-padding));
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
+.card {
   overflow: auto;
   overflow-wrap: anywhere;
-  /* The first row replaces the message's line box, not the textarea's outer edge. */
-  padding: var(--text-inset) calc(var(--text-inset) - var(--composer-box-border)) var(--space-5) var(--text-inset);
 }
 
 .fields {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
   min-height: 0;
   min-inline-size: 0;
   margin: 0;
-  border: 0;
   padding: 0;
-  gap: var(--permission-gap);
+  border: 0;
+  gap: var(--space-4);
 }
 
 .fields h2,
@@ -27,215 +19,170 @@ form.card {
   margin: 0;
   font-size: var(--text-body);
 }
-
-.fields h2 { font-weight: var(--weight-semibold); }
+.fields h2 {
+  font-weight: var(--weight-semibold);
+}
 
 .title,
-.steps {
+.steps,
+.mark,
+.actions {
   display: flex;
-  gap: var(--space-4);
   align-items: center;
+  gap: var(--space-3);
 }
 
-.title h2 { flex: 1; }
+.steps,
+.actions {
+  flex-wrap: wrap;
+}
 .title span,
-.permissionHint {
+.count {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.title span,
+.steps span,
+.permissionHint,
+.chooseAny,
+.description {
+  color: var(--color-label-secondary);
   font-size: var(--text-subheading);
-  color: var(--color-label-secondary);
-}
-.title svg,
-.steps > svg {
-  flex: none;
-  width: var(--permission-icon);
-  height: var(--permission-icon);
-  color: var(--color-label-secondary);
 }
 
-.reply,
-.otherText {
-  width: 100%;
-  border: var(--border-width-medium) solid var(--color-composer-control);
-  border-radius: var(--permission-field-radius);
-  background: transparent;
-  color: var(--color-label);
-  font: inherit;
-  font-size: var(--permission-field-type);
-  line-height: var(--composer-line);
-}
-.reply {
-  min-height: var(--row-height);
-  max-height: var(--composer-editor-cap);
-  field-sizing: content;
-  resize: none;
-  padding: var(--space-3) var(--permission-field-gutter);
-}
-.reply:focus,
-.otherText:focus { border-color: var(--color-label-secondary); }
-
-.detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--permission-gap) var(--permission-detail-gutter);
-  border-radius: var(--permission-detail-radius);
-  background: var(--color-composer-panel);
+.mark svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
-/* Only a long command or the options scroll; the question and buttons stay. */
+/* Only the command or options scroll; the question and actions stay in view. */
 .detail,
 .options {
-  flex: 0 1 auto;
   min-height: 0;
+  max-height: calc(8 * var(--row-height));
   overflow: auto;
 }
-
-.fields > :not(.detail, .options) { flex: none; }
+.fields > :not(.detail, .options) {
+  flex: none;
+}
 
 .card pre {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-callout);
+  font: var(--text-callout) / var(--leading-body) var(--font-mono);
   color: var(--color-label-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.actions {
+.detail p + pre {
+  margin-block-start: var(--space-2);
+}
+
+.reply,
+.otherText {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--composer-line);
+}
+
+.reply {
+  field-sizing: content;
+  min-height: var(--row-height);
+  max-height: calc(var(--visible-height) * 0.4);
+  padding-block: var(--space-3);
+  resize: none;
+}
+
+.reply::placeholder,
+.otherText::placeholder {
+  color: var(--color-label-secondary);
+}
+
+.option,
+.other {
   display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  min-height: var(--row-height);
+  padding-block: var(--space-2);
+}
+
+.option,
+.otherChoice {
+  cursor: pointer;
+}
+.option > input,
+.otherChoice input {
+  flex: none;
+  width: var(--text-body);
+  height: var(--text-body);
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.option:has(:focus-visible),
+.otherChoice:has(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  border-radius: var(--radius-sm);
+}
+
+.option > span,
+.otherField {
+  flex: 1;
+  min-width: 0;
+}
+.otherChoice,
+.otherField {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+.description {
+  display: block;
+}
+
+.actions {
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--permission-gap);
-  margin-top: calc(var(--permission-action-gap) - var(--permission-gap));
+  gap: var(--space-4);
 }
 .actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  min-height: var(--permission-action-height);
-  padding: var(--space-1) var(--space-5);
-  border: var(--border-width-medium) solid var(--color-composer-control);
-  border-radius: var(--permission-action-radius);
-  background: transparent;
-  font-size: var(--permission-action-type);
 }
-.actions .advance { border-color: var(--color-accent); background: var(--color-accent); }
-.card kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--keycap-width);
-  height: var(--keycap-height);
-  border: 1px solid var(--color-label-secondary);
-  border-bottom-width: var(--border-width-medium);
-  border-radius: var(--keycap-radius);
-  font: inherit;
-  font-size: var(--text-xs);
-  color: var(--color-label);
-  background: var(--color-composer);
-}
-
-.fields.question { gap: 0; }
-.question h2 { font-size: var(--question-title); }
-.question p {
-  margin-block: var(--question-header-gap) var(--question-prompt-gap);
-  font-size: var(--question-type);
-  line-height: var(--question-leading);
-}
-.steps { flex-wrap: wrap; }
-.steps span,
-.chooseAny,
-.description,
-.question pre {
-  font-size: var(--question-secondary);
-  color: var(--color-label-secondary);
-}
-.mark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.mark svg { width: var(--text-xs); height: var(--text-xs); flex: none; }
-.count { margin-inline-start: auto; white-space: nowrap; }
-.chooseAny { margin-inline-start: var(--space-3); }
-
-.option,
-.other {
-  display: grid;
-  grid-template-columns: var(--question-marker) minmax(0, 1fr) var(--keycap-width);
-  align-items: center;
-  column-gap: var(--question-header-gap);
-  padding-inline: var(--question-gutter);
-  font-size: var(--question-type);
-  line-height: var(--question-leading);
-}
-.option {
-  min-height: var(--row-height);
-  padding-block: var(--space-2);
-  cursor: pointer;
-}
-.option input,
-.otherChoice input {
-  width: var(--question-marker);
-  height: var(--question-marker);
-  margin: 0;
-  accent-color: var(--color-accent);
-}
-.option:has(input:focus-visible),
-.otherChoice:has(input:focus-visible) {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: calc(-1 * var(--focus-ring-width));
-  border-radius: var(--radius-sm);
-}
-.description { display: block; }
-.other { min-height: var(--question-other-row); }
-.otherChoice,
-.otherField {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-}
-.otherChoice {
-  margin-inline-end: calc(-1 * var(--question-header-gap));
-  cursor: pointer;
-}
-.otherText {
-  height: var(--question-other-height);
-  padding: 0 var(--question-other-padding);
-}
-.questionActions { margin-top: var(--permission-gap); }
-.questionActions button { padding-inline: var(--question-action-padding); }
-.actions .decline {
+.decline {
   margin-inline-end: auto;
-  border-color: transparent;
+}
+.card kbd {
+  font: inherit;
+  font-size: var(--text-subheading);
+}
+.option kbd,
+.other kbd {
   color: var(--color-label-secondary);
 }
-
-.card button:disabled {
-  color: var(--color-label);
-  opacity: var(--opacity-muted);
+.labels {
+  display: inline-grid;
 }
-.labels { display: inline-grid; }
-.labels > * { grid-area: 1 / 1; }
-.unseen { visibility: hidden; }
-.card .advance:disabled {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+.labels > * {
+  grid-area: 1 / 1;
+}
+.unseen {
+  visibility: hidden;
 }
 
 :global([data-layout="phone"]) .permissionActions {
   flex-direction: column;
   align-items: stretch;
 }
-:global([data-layout="phone"]) :is(.option, .other) {
-  position: relative;
-  grid-template-columns: var(--question-marker) minmax(0, 1fr);
+:global([data-layout="phone"]) .actions button {
+  min-height: var(--row-height);
 }
-:global([data-layout="phone"]) :is(.option, .other)::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  border-top: 1px solid var(--color-composer-control);
-  pointer-events: none;
-}
-:global([data-layout="phone"]) .questionActions .advance { flex: 2; }
-:global([data-layout="phone"]) .questionActions button:not(.advance, .decline) { flex: 1; }

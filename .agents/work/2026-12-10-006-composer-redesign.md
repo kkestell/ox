@@ -214,3 +214,35 @@ On the `Ox` Simulator, opened the suite’s relay in Safari, picked SQLite, tapp
 - `npm run lint` passed Biome and TypeScript. Removed two descending-specificity warnings; `npx biome check src/ApprovalCard.module.css` then passed without warnings.
 - `npx vitest run`: **284 passed** in 27 files.
 - Full `npx playwright test`: **203 passed, 22 platform skips, one failure**. The phone navigation test’s new page-wide Back locator matched the navigation header and the question form. Scoped the locator to the form. First-run trace: `.state/composer-task6/fixes-question-phone.zip`. The single `npx playwright test --last-failed` rerun passed the corrected phone case (1/1). Stopped there; no second full run. No automatic retries or concurrent build/dev server.
+
+## Restyle
+
+Tasks 1–6 keep their behavior. The visual reference is the app at `922411ce`, not the wireframe.
+
+| Surface | Style used |
+| --- | --- |
+| Message, working, starting, archived | The original composer’s surface, radius, shadow, text metrics and send disc. The action cluster uses `IconButton`; Unarchive uses the prominent `Button`. The stop square uses the shared neutral fill. |
+| Queue and editor | Sidebar section headings and plain list rows, with the original editor’s unoutlined text area. Numbers and image counts are secondary labels. Edit, Remove, Cancel and Save use shared buttons, without row borders or a backing card. |
+| Permission and question | The message box itself, not a card stacked on another box. Headings follow Settings; commands and previews use the transcript’s monospace callout. The reply and Other fields use the composer’s plain text-entry treatment. Options are native controls in plain rows; actions use the normal and prominent `Button` variants. Shortcuts are text, as in `Menu` details. |
+| Strip and meter | The original status row’s quiet controls, harness icon, label weights and context ring. Mode and model now use `Button`. The open meter uses Settings section headings and secondary labels; spacing separates readings, not rules. |
+| Menus and pickers | The sidebar’s `Menu` rows and `Popover` surface. Model search and highlighting follow the base model picker. Effort uses the header’s `SegmentedControl` track with text labels. The phone sheet follows the bottom confirmation dialog’s surface, corners and backdrop, with an `IconButton` to close. |
+
+**Tokens.** `tokens.css` went from 168 distinct names to 130 (221 → 156 declarations counting phone overrides). The base had 136 names / 167 declarations. Of the redesign’s 59 declarations on names absent from the base, only two layout calculations are needed:
+
+- `--visible-height`: the visual viewport’s height after Safari’s top and bottom insets; the editor, reply and sheet need this to cap their height when the keyboard opens.
+- `--safe-bottom`: the home indicator’s bottom inset only while the software keyboard is absent; shared by the phone session and the sheet.
+
+Neither is a visual scale. All colors, sizes, spacing, radii and shadows use the base scales. The existing transcript inset names now derive both edges from the box margin, border and padding. Eight base names no longer have consumers: the two panel/control fills, approval fill, three slider values and two pace colors.
+
+**Alignment.** Measured rendered bounds while taking the captures, in CSS pixels from the left of the viewport:
+
+| Layout | Box edges | Message, controls, queue row and request contents | Left / right inset | Leading plus ink |
+| --- | --- | --- | --- | --- |
+| Desktop Chromium, 1440 × 900 | 460.5–1260.5 | 477.5–1243.5 | 17 / 17 | 477.5 |
+| Phone WebKit, 402 × 778 | 16–386 | 33–369 | 17 / 17 | 33 |
+
+The queue heading, strip trigger, title, reply and first choice start at that same content edge. The 17 px consists of the box’s 1 px border and 16 px padding; it is not a new spacing token.
+
+**Evidence.** `.state/composer-restyle/{dark,light}/{desktop,phone}/` contains the 20 named states in each combination (80 captures). `reference/` contains 24 captures from a build of `922411ce`: sidebar menu, settings, original composer and transcript, model picker, request and file viewer. Inspected every state beside its reference; `comparisons/` holds the pairs, `measurements.jsonl` the recorded bounds. Safari on `Ox` showed the two queue rows, editable draft, action cluster and strip with the keyboard down and up. With the reply focused and filled, Allow was disabled and Deny remained reachable above the keyboard. See `safari/`.
+
+**Checks.** From `cmd/ox/web`, serially, once each, with no concurrent build or dev server: `npm run lint` passed (Biome and TypeScript); `npx vitest run` passed all 284 tests in 27 files; `npx playwright test` passed 204, with 22 platform skips and zero retries. Logs are under `.state/composer-restyle/`. `make run-dev` served the rebuilt app at `http://127.0.0.1:51319` and was stopped before the checks. The reference and screenshot servers were stopped. No test files changed.

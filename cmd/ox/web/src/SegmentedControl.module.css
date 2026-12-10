@@ -23,12 +23,11 @@
   width: auto;
   padding-inline: var(--space-2);
   font-size: var(--text-subheading);
-  white-space: nowrap;
 }
 
 .segment[data-text]:has(:checked) {
-  color: var(--color-background);
-  background: var(--color-label);
+  background: var(--color-fill);
+  font-weight: var(--weight-semibold);
 }
 
 /* Each segment's tap target is as tall as a button's, beyond the track. */

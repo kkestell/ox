@@ -7,12 +7,11 @@
   background: var(--color-background);
 }
 
-/* Keep the session inside the visible rectangle, including when Safari pans
-   to a focused field. The keyboard takes the home indicator's place. */
+/* Safari can pan as well as resize the visual viewport when the keyboard opens. */
 .session {
   inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
   padding-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top)));
-  padding-bottom: var(--session-safe-bottom);
+  padding-bottom: var(--safe-bottom);
 }
 
 .level[hidden] {

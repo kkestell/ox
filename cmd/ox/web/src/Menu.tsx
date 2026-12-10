@@ -92,7 +92,7 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
     return (
       <Picker layout={layout} at={at} label={label} initialFocus="[aria-checked=true]" onClose={onClose}>
         {layout === "desktop" && <h2 className={styles.heading}>{label}</h2>}
-        <div role="menu" aria-label={label} className={classNames(styles.menu, styles.choices)} onKeyDown={onKeyDown}>
+        <div role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}>
           {rows}
         </div>
       </Picker>

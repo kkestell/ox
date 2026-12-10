@@ -93,9 +93,7 @@ export function Meter({ status, harness, layout }: { status: UsageStatus; harnes
               </section>
             )}
             {windows.length > 0 && (
-              <small className={styles.legend}>
-                │ = even pace{status.usageAt && ` · ${usageAge(status.usageAt, now)}`}
-              </small>
+              <small>│ = even pace{status.usageAt && ` · ${usageAge(status.usageAt, now)}`}</small>
             )}
           </div>
         </Picker>

@@ -3,13 +3,9 @@
   padding: var(--space-2);
 }
 
-.choices button {
-  min-height: var(--row-height);
-}
-.choices button[aria-checked="true"] { background: var(--color-fill-subtle); }
+.menu:not([popover]) { padding: 0; }
 
 .heading {
-  margin: 0;
   padding: var(--space-3) var(--space-4);
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
