@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -64,6 +65,47 @@ func TestHistoryMergesTextAndKeepsConversation(t *testing.T) {
 	}
 	if c := entries[4].Context; c == nil || *c != (agent.ContextUsage{Tokens: 60000, Window: 200000}) {
 		t.Fatalf("the context did not survive the restart: %+v", c)
+	}
+}
+
+func TestHistoryJoinsInterleavedFragments(t *testing.T) {
+	st := openStore(t)
+	storeParked(t, st, "/w", &store.Session{ID: "s"})
+	h := &history{store: st, sessionID: "s"}
+	fragment := func(second int64, kind, id, text string) agent.Update {
+		return agent.Update{Time: time.Unix(second, 0).UTC(), Type: kind, MessageID: id, Text: text}
+	}
+	const text, reasoning = agent.UpdateTextDelta, agent.UpdateReasoningDelta
+	for _, u := range []agent.Update{
+		fragment(1, text, "a", "a1"),
+		fragment(2, text, "a", "a2"),
+		fragment(3, text, "b", "b1"),
+		fragment(4, text, "b", "b2"),
+		fragment(5, reasoning, "a", "ar1"),
+		fragment(6, reasoning, "a", "ar2"),
+		fragment(7, reasoning, "b", "br1"),
+		fragment(8, text, "b", ""),
+		fragment(9, text, "b", "b3"),
+		fragment(10, text, "a", "a3"),
+		fragment(11, text, "a", "a4"),
+		fragment(12, text, "a", "a5"),
+	} {
+		h.record(u, false)
+	}
+	got, err := h.entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []agent.Update{
+		fragment(1, text, "a", "a1a2"),
+		fragment(3, text, "b", "b1b2"),
+		fragment(5, reasoning, "a", "ar1ar2"),
+		fragment(7, reasoning, "b", "br1"),
+		fragment(8, text, "b", "b3"),
+		fragment(10, text, "a", "a3a4a5"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("entries = %+v, want %+v", got, want)
 	}
 }
 

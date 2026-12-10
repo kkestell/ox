@@ -405,7 +405,7 @@ test.describe("status row fit", () => {
   }) => {
     test.skip(phone(), "the phone shows no subscription windows");
     const now = Date.parse("2026-12-09T12:00:00Z");
-    await page.clock.install({ time: now });
+    await page.clock.setFixedTime(now);
     await page.setViewportSize({ width: 900, height: 800 });
     await page.goto("/#a");
     await expect(editor(page)).toBeEditable();
