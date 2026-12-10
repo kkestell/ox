@@ -115,7 +115,10 @@ you reload the page.
 </picture>
 
 A local link in a rendered file starts in the file's folder and opens the linked
-file in the same preview. Images show as their alt text.
+file in the same preview. A link to a heading in the same file, such as
+`[Install](#install)`, scrolls to that heading. Headings have the IDs GitHub
+gives them: `## Getting Started` is `#getting-started`. Images show as their alt
+text.
 
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,
