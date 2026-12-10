@@ -41,15 +41,20 @@ it. It signs the binaries with the identity
 - **Go:** `make test-go` runs the linters and the Go tests with the race
   detector.
 - **Web client:** `make test-web` runs its lint, unit tests, and Playwright
-  tests. `make screenshots` captures it in every scene, light and dark, for
-  checking how it looks.
+  tests. `make test-web-unit` runs the unit tests alone. `make screenshots`
+  captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
 - **Harnesses:** `make test-live` drives real Claude Code, Ur, and Pi through
   `oxd`.
 
-CI checks the documentation's formatting and runs `make test-go` and
-`make lint-web` on every pull request.
+On macOS, the Go, web, and live suites run one at a time across every checkout
+on the machine: each waits for the lock in
+`~/.local/state/ox/test.lock` that `scripts/one-at-a-time.sh` holds.
+
+On every pull request, CI checks the documentation's formatting and runs
+`make test-go`, `make lint-web`, and `make test-web-unit` on Linux. On macOS,
+CI builds, vets, and tests the Go code.
 
 ## Make targets
 
@@ -63,6 +68,7 @@ make build-web          # build the web client into cmd/ox/web/dist
 make test-go            # run linters and Go tests (with -race)
 make lint-web           # lint and type-check the web client with Biome and TypeScript
 make test-web           # run the web client's lint, unit, and Playwright tests
+make test-web-unit      # run the web client's Vitest unit tests
 make profile-web        # check desktop interaction budgets in Chromium and installed Safari (Mac)
 make profile-transcript # diagnose a fast reply at the end of a long transcript
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
