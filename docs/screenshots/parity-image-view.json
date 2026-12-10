@@ -2,7 +2,7 @@
   "base": "parity-messages.json",
   "desktop_actions": [
     ["click", "button", "Open attached image 1"],
-    ["wait", "dialog", "Image"],
+    ["wait", "button", "Close File"],
     ["wait", "img", "Image"]
   ],
   "phone_actions": [

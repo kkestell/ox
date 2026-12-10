@@ -146,9 +146,10 @@ inventory but cannot stop a command.
   triangle a failed one. Choose a shell call to show its command and output.
 - Messages to and from other sessions show the other session's title; choose one
   to read it.
-- Choose an attached or returned image to view it. On the desktop, the image
-  fits in an overlay; press **Escape** or click outside the image to dismiss it.
-  On a phone, **Back** closes the image screen.
+- Choose an attached or returned image to open it in the
+  [file preview](files.md#preview-a-file). On the desktop, the preview opens
+  beside the chat; **Close File** closes it. On a phone, **Back** closes the
+  image screen.
 - Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A waiting message shows dimmed. When the agent takes it, it appears as an

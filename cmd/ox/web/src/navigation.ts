@@ -1,6 +1,15 @@
 import { useSyncExternalStore } from "react";
 import type { Layout } from "./layout.ts";
-import { none, parent, parseRoute, type Route, routeHash, selectedSession, sessionRoute } from "./route.ts";
+import {
+  none,
+  type PreviewView,
+  parent,
+  parseRoute,
+  type Route,
+  routeHash,
+  selectedSession,
+  sessionRoute,
+} from "./route.ts";
 
 // navigation owns the page's history, the one source of the route. Opening
 // a deeper level of the phone stack pushes an entry, and back pops it.
@@ -35,17 +44,17 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-// openFiles holds the file each session not shown had open when it was left.
-const openFiles = new Map<string, string>();
+// Remember the preview each desktop session had open when it was left.
+const openPreviews = new Map<string, PreviewView>();
 
 export function replace(route: Route) {
   const previous = currentRoute();
   if (routeHash(previous) === routeHash(route)) return;
   if (previous.kind === "session" && previous.id !== selectedSession(route)) {
-    if (previous.view.kind === "file") openFiles.set(previous.id, previous.view.path);
-    else openFiles.delete(previous.id);
+    if (previous.view.kind === "file" || previous.view.kind === "image") openPreviews.set(previous.id, previous.view);
+    else openPreviews.delete(previous.id);
   }
-  if (route.kind === "session") openFiles.delete(route.id);
+  if (route.kind === "session") openPreviews.delete(route.id);
   // A desktop replacement can change levels in a stack pushed on the phone.
   // Pop on Back only when the previous history entry is still the parent.
   const sameParent = route.kind !== "none" && routeHash(parent(previous)) === routeHash(parent(route));
@@ -54,10 +63,9 @@ export function replace(route: Route) {
 }
 export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));
 
-// selectSession chooses a session on the desktop, reopening the file it showed.
+// selectSession chooses a session on the desktop, reopening its preview.
 export function selectSession(id: string) {
-  const path = openFiles.get(id);
-  replace(path === undefined ? sessionRoute(id) : { kind: "session", id, view: { kind: "file", path } });
+  replace({ kind: "session", id, view: openPreviews.get(id) ?? { kind: "detail" } });
 }
 
 // A pushed entry returns to the route it was opened from.

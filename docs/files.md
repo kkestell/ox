@@ -92,7 +92,9 @@ The tree, counts, and colors refresh as the agent's tool calls finish.
 The heading shows the file's name and its folder's full path. The preview is
 read-only and highlights Bash, C, C++, CSS, Go, HTML and XML, INI and TOML,
 Java, JavaScript, JSON, Markdown, Python, Ruby, Rust, Swift, TypeScript, and
-YAML by file extension. A PNG, JPEG, GIF, or WebP file shows as an image.
+YAML by file extension. A PNG, JPEG, GIF, or WebP file shows as an image. On the
+desktop, scroll the mouse wheel over the image to zoom in or out around the
+pointer. Drag the zoomed image to see parts outside the pane.
 
 ## Read a Markdown file
 

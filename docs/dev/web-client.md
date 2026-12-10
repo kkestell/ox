@@ -71,8 +71,8 @@ author's directory, lies inside the viewing session's directory. A link in a
 rendered Markdown file resolves from the file's folder. On Back, a level reached
 by a typed URL or opened in a new tab replaces its entry with the parent's. On
 the desktop, selection replaces the entry, and selecting a session reopens the
-file it had open when it was left. A URL change takes the page straight to the
-level it names.
+file or transcript image it had open when it was left. A URL change takes the
+page straight to the level it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open
@@ -95,11 +95,11 @@ level keeps its full height and Safari scrolls the page with the keyboard's own
 animation. In the standalone Home Screen app, the session fits the visual
 viewport so the composer stays at the keyboard's edge instead of following the
 focused field's native scroll. Centered dialogs follow the visual viewport's
-insets and the safe area, so a prompt stays above the keyboard. On the desktop,
-transcript images open in a modal lightbox so the chat stays in place; on the
-phone they occupy their own level in the stack. PhotoSwipe handles pinch zoom
-and pan within phone image previews so the page stays at normal scale and Back
-remains within reach.
+insets and the safe area, so a prompt stays above the keyboard.
+
+Transcript images share the file preview: a pane beside the chat on desktop and
+a separate level on the phone. PhotoSwipe keeps zoom and pan inside the preview
+so the surrounding controls remain usable at normal scale.
 
 ## Decisions
 
