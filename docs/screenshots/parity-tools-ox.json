@@ -64,6 +64,12 @@
         "result": "Done."
       },
       {
+        "type": "call",
+        "tool": "mcp__ox__report_to_parent",
+        "input": { "text": "Middleware survey complete." },
+        "result": "Report queued for Sv3kD7mQa2x."
+      },
+      {
         "type": "done"
       }
     ]

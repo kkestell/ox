@@ -56,20 +56,22 @@ agent started, and each **From:** row is a child's report.
   family. Families start collapsed. A child waiting for your approval or answer
   shows beneath its parent even then, and in **Active**, so does a running or
   unread child and the one you are viewing.
-- **Reports:** when a child's turn ends, Ox sends its final reply to the parent,
-  up to its first 2,000 characters. Reports wait until the parent's own turn
-  ends, then arrive together as one input. If you stopped the parent, reports
-  wait until you [resume it](usage.md#steer-or-stop-a-turn). An interrupted
-  child reports a notice from Ox instead of a final reply: it says you stopped
-  the turn only if you requested the stop; otherwise it says the cause is
-  unknown.
+- **Reports:** when a child replies to other sessions, Ox sends its parent the
+  first 2,000 characters. A child can also send its parent an explicit update
+  without ending its turn. Reports wait until the parent's own turn ends, then
+  arrive together as one input, starting a parked parent. If you stopped the
+  parent, reports wait until you [resume it](usage.md#steer-or-stop-a-turn). An
+  interrupted turn that took input from another session reports a notice from Ox
+  instead of a final reply: it says you stopped the turn only if you requested
+  the stop; otherwise it says the cause is unknown.
 - **Messages:** the parent can send its children further instructions. A child
   you stopped refuses those messages until you resume it. A model receives
   messages and reports marked as coming from another session, never from you,
   and they cannot grant your approval.
 - **Talking to a child:** select a child to read its transcript, answer its
-  approvals, or send it a prompt. Its reply to your prompt also reaches the
-  parent as a report.
+  approvals, or send it a prompt. Its reply to you stays in the child. If the
+  same turn also took input from another session, the parent gets a notice
+  instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
   parent's directory unless the agent names another.

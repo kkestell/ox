@@ -166,9 +166,12 @@ wait for a user prompt or Resume.
 
 **Unread.** A session's read position moves only forward. One method decides
 whether a session is unread, and every change to its read position or latest
-turn announces the change in the critical section that made it. A turn's notify
-flag, set by a user prompt or `notify_user` and cleared by the turn's end,
-decides whether its result is quiet.
+turn end that marked it unread announces the change in the critical section that
+made it. A turn's notify flag, set by a user prompt or `notify_user` and cleared
+by the turn's end, decides whether a successful result is quiet. The session's
+goroutine decides whether a turn end marks the session unread and records that
+decision with the history event. A child turn directed only to its parent leaves
+any earlier unread reply unread.
 
 **Archive and destroy.** Both act on a whole family from the target's goroutine.
 A hold posts to each descendant, ancestor before children, so no child can be
@@ -189,13 +192,16 @@ outside `Server.mu`, then the child is published into membership with its first
 message, and its goroutine starts. A failure before publication stops the agent
 and deletes the row, so clients first hear of a child in `session/created`.
 
-A child reports to its parent; a top-level session reports to none, even one
-another session started. A session's untaken reports live under `Server.mu`
-beside its published state, and every writer of a fact that decides delivery
-checks, in the same critical section, whether the recipient is ready, and if so
-posts it a delivery. The delivery checks again on the recipient's goroutine and
-takes the reports. The [protocol](protocol.md#session-reports) states what a
-report holds and when it is delivered.
+A child's goroutine decides who a turn's reply is for from every input the
+harness took during the turn. A parent receives replies to session-only input
+and a notice for mixed input, but no automatic report for user-only input. A
+top-level session reports to none, even one another session started. A session's
+untaken reports live under `Server.mu` beside its published state, and every
+writer of a fact that decides delivery checks, in the same critical section,
+whether the recipient is ready, and if so posts it a delivery. The delivery
+checks again on the recipient's goroutine and takes the reports. The
+[protocol](protocol.md#session-reports) states what a report holds and when it
+is delivered.
 
 ### Worktrees
 

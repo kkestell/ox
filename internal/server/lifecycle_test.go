@@ -123,7 +123,7 @@ func TestArchive(t *testing.T) {
 	c.idle(b)
 
 	t.Log("a family with a busy grandchild is not archived")
-	c.call("session/send", map[string]string{"session_id": g, "text": "approve Bash {}"})
+	attach(t, s, k).messageChild(g, "approve Bash {}")
 	asked := c.update(g, "approval")
 	refused(c.request("session/archive", map[string]string{"session_id": a}), sessionBusy, "session is busy")
 	for _, id := range []string{a, k, g} {
@@ -155,9 +155,9 @@ func TestArchive(t *testing.T) {
 	if got := archivedIn(t, c); got[a] || got[k] || got[g] {
 		t.Fatalf("unarchiving the child marked %v", got)
 	}
-	c.call("session/send", map[string]string{"session_id": k, "text": "back"})
+	attach(t, s, a).messageChild(k, "back")
 	reportsTaken(t, c, a, map[string]int{k: 1})
-	c.call("session/send", map[string]string{"session_id": g, "text": "back"})
+	attach(t, s, k).messageChild(g, "back")
 	reportsTaken(t, c, k, map[string]int{g: 1})
 	reportsTaken(t, c, a, map[string]int{k: 1})
 
@@ -904,6 +904,12 @@ func (l *lifecycle) createStarted(caller *lifecycleSession, worktree bool) (stri
 
 func (l *lifecycle) send(target *lifecycleSession, text string) {
 	l.t.Helper()
+	if target.parent != "" {
+		if reply, refused := l.tool(target.parent, "send_message", map[string]string{"to": target.id, "text": text}); refused {
+			l.t.Fatal(reply)
+		}
+		return
+	}
 	if response := l.request("session/send", map[string]string{"session_id": target.id, "text": text}); response.Error != nil {
 		l.t.Fatalf("session/send: %+v", response.Error)
 	}

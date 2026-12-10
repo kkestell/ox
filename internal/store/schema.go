@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS events (
 	id         INTEGER PRIMARY KEY,
 	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
 	created_at TEXT NOT NULL,
-	data       TEXT NOT NULL
+	data       TEXT NOT NULL,
+	marks_unread INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS children (
 	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
@@ -79,7 +80,21 @@ func migrate(db *sql.DB) error {
 		if _, err := tx.Exec(schema); err != nil {
 			return err
 		}
+		// Keep the old unread positions for existing history. New events carry
+		// the session owner's unread decision, including the reply audience.
 		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('events') WHERE name = 'marks_unread')`).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec(`ALTER TABLE events ADD COLUMN marks_unread INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE events SET marks_unread = 1
+				WHERE json_extract(data, '$.type') IN ('result', 'exited') AND json_extract(data, '$.result.quiet') IS NOT TRUE`); err != nil {
+				return err
+			}
+		}
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'reads')`).Scan(&exists); err != nil || exists {
 			return err
 		}

@@ -383,10 +383,9 @@ const (
 	Compact Builtin = "compact"
 )
 
-// Report is a child session's account of one of its turns, which Ox sends to
-// its parent: the reporting session's ID, its label and child name when the report was made,
-// and the report's text. A report is also Ox's notice that the reporting
-// session dropped a message before taking it.
+// Report carries a child's final reply, an update it sent with report_to_parent,
+// or a notice from Ox. The sender's ID, label and child name are fixed when
+// the report is made.
 type Report struct {
 	From      string `json:"from"`
 	FromLabel string `json:"from_label"`

@@ -54,8 +54,8 @@ type Session struct {
 	// Read is the history position through which the user has read the
 	// session, 0 before any.
 	Read int64
-	// Finished is the history position of the session's latest non-quiet result or
-	// exit, 0 before any.
+	// Finished is the history position of the latest turn end that marked the
+	// session unread, 0 before any.
 	Finished int64
 }
 
@@ -76,8 +76,9 @@ type Image struct {
 
 // Event is one recorded session update, as JSON.
 type Event struct {
-	CreatedAt time.Time
-	Data      []byte
+	CreatedAt   time.Time
+	Data        []byte
+	MarksUnread bool
 }
 
 // Store holds its database exclusively, through a lock on a file beside it,
@@ -183,7 +184,7 @@ const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort
 		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
 		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
 		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id
-			AND json_extract(e.data, '$.type') IN ('result', 'exited') AND json_extract(e.data, '$.result.quiet') IS NOT TRUE), 0)
+			AND e.marks_unread), 0)
 	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
 		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
 		LEFT JOIN paused pause ON pause.session_id = s.id
@@ -334,8 +335,8 @@ func (s *Store) DeleteSession(id string) error {
 // AddEvent records the event and returns its history position, which grows
 // with each event the session records.
 func (s *Store) AddEvent(sessionID string, e Event) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO events (session_id, created_at, data) VALUES (?, ?, ?)`,
-		sessionID, formatTime(e.CreatedAt), string(e.Data))
+	res, err := s.db.Exec(`INSERT INTO events (session_id, created_at, data, marks_unread) VALUES (?, ?, ?, ?)`,
+		sessionID, formatTime(e.CreatedAt), string(e.Data), e.MarksUnread)
 	if err != nil {
 		return 0, err
 	}
@@ -351,7 +352,7 @@ func (s *Store) SetRead(sessionID string, position int64) error {
 }
 
 func (s *Store) Events(sessionID string) ([]Event, error) {
-	rows, err := s.db.Query(`SELECT created_at, data FROM events WHERE session_id = ? ORDER BY id`, sessionID)
+	rows, err := s.db.Query(`SELECT created_at, data, marks_unread FROM events WHERE session_id = ? ORDER BY id`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -359,14 +360,15 @@ func (s *Store) Events(sessionID string) ([]Event, error) {
 	events := []Event{}
 	for rows.Next() {
 		var created, data string
-		if err := rows.Scan(&created, &data); err != nil {
+		var marksUnread bool
+		if err := rows.Scan(&created, &data, &marksUnread); err != nil {
 			return nil, err
 		}
 		at, err := parseTime(created)
 		if err != nil {
 			return nil, err
 		}
-		events = append(events, Event{at, []byte(data)})
+		events = append(events, Event{CreatedAt: at, Data: []byte(data), MarksUnread: marksUnread})
 	}
 	return events, rows.Err()
 }

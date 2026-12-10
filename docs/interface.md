@@ -102,7 +102,8 @@ or its age.
 
 The title of a waiting or unread session is bold with a moving shimmer; a pinned
 session's title is bold. A session becomes read when you view it with Ox's
-window in front. A child session reports to its parent, so it is never unread.
+window in front. A child session is unread after a turn you prompted; a later
+turn answering only its parent does not clear that mark.
 
 ## Transcript
 
