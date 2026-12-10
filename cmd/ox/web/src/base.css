@@ -4,6 +4,13 @@
   box-sizing: border-box;
 }
 
+/* Keep the app at its normal scale on touch screens, including in scrollers. */
+@media (pointer: coarse) {
+  * {
+    touch-action: pan-x pan-y;
+  }
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);
