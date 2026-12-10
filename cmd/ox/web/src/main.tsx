@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { attention, subscribeAttention } from "./attention.ts";
-import { connected, filesChanged, listingChanged, markRead, routeChanged } from "./calls.ts";
+import { connected, listingChanged, markRead, notificationsApplied, routeChanged } from "./calls.ts";
 import { connect } from "./connection.ts";
 import { select, subscribeRoute } from "./navigation.ts";
 import { browserShow, createNotices } from "./notices.ts";
@@ -19,7 +19,7 @@ function start() {
     onConnect: connected,
     onNotifications(batch) {
       store.apply(batch);
-      filesChanged(batch);
+      notificationsApplied(batch);
       notices.received(batch, store.get(), attention());
     },
     onLink: store.setLink,

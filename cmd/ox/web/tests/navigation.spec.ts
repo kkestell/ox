@@ -72,6 +72,14 @@ test("a session oxd refuses reads Can’t Load Session with oxd's message", asyn
   await expect(page.getByText("session not found")).toBeVisible();
 });
 
+test("a missing session's file link shows the session load error", async ({ page }) => {
+  await page.goto("/#Zz9missing0/files/README.md");
+  await expect(page).toHaveURL(/#Zz9missing0$/);
+  await expect(heading(page, "Can’t Load Session")).toBeVisible();
+  await expect(page.getByText("session not found")).toBeVisible();
+  await expect(button(page, "Files")).toBeDisabled();
+});
+
 test("shows busy, empty folders and local errors without blocking other files", async ({ page }) => {
   const gate = Promise.withResolvers<void>();
   await page.route("**/rpc?*", async (route) => {

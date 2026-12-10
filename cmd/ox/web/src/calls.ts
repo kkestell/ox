@@ -210,7 +210,11 @@ function syncPreview(force = false) {
   if (force || store.get().preview?.key !== target.key) readPreview(target, true);
 }
 
-export function filesChanged(batch: readonly Notification[]) {
+export function notificationsApplied(batch: readonly Notification[]) {
+  const id = selectedSession(currentRoute());
+  // A later unarchive in this batch can hide the archive in the listing.
+  if (id !== undefined && batch.some(({ method, params }) => method === "session/archived" && params.session_id === id))
+    deselectSession();
   const files = store.get().files;
   if (files && invalidatesFiles(batch, files.id)) refreshFiles();
   const target = previewTarget(currentRoute());
@@ -440,26 +444,28 @@ export function listingChanged(previous: State) {
   if (id === undefined) return;
   const before = listedSession(previous, id);
   const after = listedSession(current, id);
-  if (before && (!after || (!before.archived && after.archived))) {
-    demandFiles();
-    select(undefined);
-  } else {
-    closeArchivedFiles();
-  }
+  if (before && (!after || (!before.archived && after.archived))) deselectSession();
+  else reconcileFileRoute();
 }
 
-// Archived chats (including transcript images) remain readable, but their
-// file routes cannot be opened because archiving can remove their worktree.
-function closeArchivedFiles(): boolean {
+function deselectSession() {
+  demandFiles();
+  select(undefined);
+}
+
+// A file route needs a listed, unarchived session. Its detail can show the
+// archived history or the reason the session could not be loaded.
+function reconcileFileRoute(): boolean {
   const route = currentRoute();
   if (route.kind !== "session" || (route.view.kind !== "files" && route.view.kind !== "file")) return false;
-  if (!listedSession(store.get(), route.id)?.archived) return false;
+  const state = store.get();
+  if (!state.listing || canBrowseFiles(listedSession(state, route.id))) return false;
   select(route.id);
   return true;
 }
 
 export function routeChanged() {
-  if (closeArchivedFiles()) return;
+  if (reconcileFileRoute()) return;
   const route = currentRoute();
   for (const draft of store.get().drafts.values()) {
     if ((route.kind !== "draft" || draft.id !== route.id) && temporaryDraft(draft)) store.discardDraft(draft.id);

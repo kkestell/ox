@@ -101,22 +101,29 @@ func (sess *session) isArchived() bool {
 	return sess.archived
 }
 
-// unarchive unarchives sess and every session beneath it. A child of an
-// archived session stays archived. The reply follows the broadcasts under s.mu.
+// unarchive acquires the directory before making the family usable. An
+// ancestor's archive or destroy must hold this goroutine before changing
+// its state or removing its worktree, so the eligibility checks hold through
+// restoration. The reply follows the broadcasts under s.mu.
 func (sess *session) unarchive(reply func(error)) {
-	s := sess.server
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.sessions[sess.id] == nil {
-		reply(errSessionNotFound)
+	if sess.deleting() {
+		reply(errDeleting)
 		return
 	}
-	if sess.child != nil {
-		if parent := s.sessions[sess.child.ParentID]; parent != nil && parent.archived {
-			reply(errors.New("parent session is archived"))
-			return
-		}
+	s := sess.server
+	s.mu.Lock()
+	if sess.child != nil && s.sessions[sess.child.ParentID].archived {
+		s.mu.Unlock()
+		reply(errors.New("parent session is archived"))
+		return
 	}
+	s.mu.Unlock()
+	if _, err := sess.ensureDirectory(); err != nil {
+		reply(err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	reply(s.setArchivedLocked(s.familyLocked(sess), false))
 }
 

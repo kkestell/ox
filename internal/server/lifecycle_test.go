@@ -565,7 +565,6 @@ type lifecycleSession struct {
 	open     int  // inputs accepted whose turn has not ended
 	long     bool // a long turn the case left running
 	dirty    bool // an untracked file in its worktree
-	gone     bool // its worktree's folder was removed by an archive
 	deleting bool // its delete request is in flight
 	awaiting bool // a top-level session whose first input its agent has not taken or dropped
 	taken    int  // inputs taken into the running turn
@@ -708,9 +707,6 @@ func (l *lifecycle) apply(m message) {
 			sess.state = agent.StateParked
 		case agent.UpdatePromptQueued:
 			sess.awaiting = false
-			// Only a started agent takes an input, and a start makes its
-			// worktree again.
-			l.top(sess).gone = false
 			sess.open++
 			l.queued[u.MessageID] = true
 			for _, r := range u.Reports {
@@ -961,17 +957,6 @@ func (l *lifecycle) predicted(method string, target *lifecycleSession) {
 	if got != "" {
 		before.unchanged(t, "a refused "+method, l.snapshot())
 	}
-	if got == "" && method == "session/archive" && target.worktree != "" {
-		target.gone = true
-	}
-}
-
-// top is sess's top-level ancestor, or sess when it is top-level.
-func (l *lifecycle) top(sess *lifecycleSession) *lifecycleSession {
-	for sess.parent != "" {
-		sess = l.sessions[sess.parent]
-	}
-	return sess
 }
 
 // lifecycleSnapshot is what a refused request or a failed creation leaves as
@@ -1144,8 +1129,8 @@ func resolved(path string) string {
 
 // check checks the invariants every settled step keeps: the list holds the
 // model's sessions, a child of an archived session is archived, an archived
-// session is parked, git registers the sessions' worktrees whose folders an
-// archive has not removed, and every worktree session published keeps its
+// session is parked, git registers every unarchived session's worktree,
+// and every worktree session published keeps its
 // branch.
 func (l *lifecycle) check(listed listing, g registrations) {
 	t := l.t
@@ -1165,7 +1150,7 @@ func (l *lifecycle) check(listed listing, g registrations) {
 		if sess.archived && sess.state != agent.StateParked {
 			t.Fatalf("archived session %s is %s, not parked", id, sess.state)
 		}
-		if sess.worktree != "" && !sess.gone {
+		if sess.worktree != "" && !sess.archived {
 			worktrees = append(worktrees, resolved(sess.worktree))
 		}
 	}

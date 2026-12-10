@@ -6,10 +6,10 @@ import {
   connected,
   createSession,
   demandFiles,
-  filesChanged,
   interruptSession,
   listingChanged,
   markRead,
+  notificationsApplied,
   openSettings,
   removeOpenRouter,
   routeChanged,
@@ -231,7 +231,7 @@ async function load(id: string) {
 const folder = (name: string) => ({ name, folder: true });
 const file = (name: string) => ({ name, folder: false });
 const invalidate = (session_id = "a") =>
-  filesChanged([{ method: "session/update", params: { session_id, type: "exited" } }]);
+  notificationsApplied([{ method: "session/update", params: { session_id, type: "exited" } }]);
 
 const go = (hash: string) => replace(parseRoute(hash));
 
@@ -447,7 +447,7 @@ it("reads only requested paths, coalesces invalidations independently and forget
   demandFiles("a");
   demandFiles("a");
   invalidate("b");
-  filesChanged([{ method: "session/update", params: { session_id: "a", type: "text_delta", text: "hi" } }]);
+  notificationsApplied([{ method: "session/update", params: { session_id: "a", type: "text_delta", text: "hi" } }]);
   expect(folders.map(({ session_id, path }) => [session_id, path])).toEqual([["a", ""]]);
   expect(changes.map((c) => c.session_id)).toEqual(["a"]);
   await folders[0].resolve([folder("src")]);
@@ -533,7 +533,7 @@ it("deselects an archived session and drops its pending file reads without refre
   const archive = (session_id: string) => {
     const batch = [{ method: "session/archived", params: { session_id } }] as const;
     store.apply(batch);
-    filesChanged(batch);
+    notificationsApplied(batch);
   };
   archive("b");
   expect(location.hash).toBe("#a/files/one");
@@ -553,6 +553,21 @@ it("deselects an archived session and drops its pending file reads without refre
   expect(previews).toHaveLength(1);
   go("#a/image/one");
   expect(previews[1]).toMatchObject({ method: "session/image" });
+});
+
+it("deselects even when an unarchive arrives in the same notification batch", async () => {
+  await load("a");
+  go("#a/files/one");
+  demandFiles("a");
+  const batch = [
+    { method: "session/archived", params: { session_id: "a" } },
+    { method: "session/unarchived", params: { session_id: "a" } },
+  ] as const;
+  store.apply(batch);
+  notificationsApplied(batch);
+  expect(location.hash).toBe("");
+  expect(store.get().files).toBeUndefined();
+  expect(store.get().preview).toBeUndefined();
 });
 
 it("deselects on reconnect when the replacement listing reports an archive", async () => {

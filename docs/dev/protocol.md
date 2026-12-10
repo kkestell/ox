@@ -463,8 +463,10 @@ that leads outside the directory, returns `-32000` with the reason.
 
 The file methods, this one, `session/read_file`, and `session/list_changes`,
 wait behind the session's first startup operation, including its worktree
-checkout. They do not themselves start a parked session or make its worktree. A
-session being deleted returns `-32000` `session is being deleted`.
+checkout. They acquire the session's directory by the same rules as
+[`session/send`](#sessionsend), without starting a harness. An archived session
+returns `-32000` `session is archived`; a session being deleted returns `-32000`
+`session is being deleted`.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"session/list_folder","params":{"session_id":"session-id","path":"cmd"}}
@@ -758,9 +760,12 @@ stay archived when the daemon restarts.
 
 Requires `session_id`. Unarchives the session and every session beneath it,
 announcing each with `session/unarchived` before the response. A child whose
-parent is archived returns `-32000` `parent session is archived`. Unarchiving a
-session that is not archived succeeds. An unarchive waits for an archive of the
-same session in progress to finish.
+parent is archived returns `-32000` `parent session is archived`. An unarchive
+waits for an archive of the same session in progress to finish. It restores its
+top-level worktree, if missing, by the directory rules of
+[`session/send`](#sessionsend) before changing any archive flags, without
+starting a harness. A restoration failure returns `-32000` with the reason and
+leaves all archive flags unchanged.
 
 ```json
 {"jsonrpc":"2.0","id":11,"method":"session/unarchive","params":{"session_id":"session-id"}}

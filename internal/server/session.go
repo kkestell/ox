@@ -268,12 +268,22 @@ func (sess *session) post(op func()) bool {
 	}
 }
 
-// runDirectory is where the harness runs: the session's directory, which
-// must exist. A session in its top-level session's worktree has the worktree
-// made first when its folder is gone, from its branch, or on a new branch
-// when the branch is gone too. A new worktree session's first start takes
-// that last case.
-func (sess *session) runDirectory() (string, error) {
+// availableDirectory acquires the directory for harness and file operations.
+// Neither may use an archived or deleting session's directory.
+func (sess *session) availableDirectory() (string, error) {
+	if sess.isArchived() {
+		return "", errArchived
+	}
+	if sess.deleting() {
+		return "", errDeleting
+	}
+	return sess.ensureDirectory()
+}
+
+// ensureDirectory makes the top-level session's worktree when its folder is
+// gone, from its branch, or on a new branch when the branch is gone too.
+// Unarchive uses it before making the directory available again.
+func (sess *session) ensureDirectory() (string, error) {
 	s := sess.server
 	s.mu.Lock()
 	top, _ := s.topLocked(sess)

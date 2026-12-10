@@ -196,10 +196,11 @@ A top-level session created with `worktree` stores its worktree's root with its
 session row, fixed at creation, and that row decides which sessions' folders Ox
 owns. Branch, `HEAD`, and cleanliness are read from git when needed.
 
-The worktree is made when the session first starts. Any family member's start
-makes it again if its folder is gone, on the branch it was last on: an archive
-records that branch before it removes the folder. The file methods run on the
-session's goroutine, so they wait for its first start to make the worktree.
+The worktree is made when the session first starts. Archive records its branch
+before removing the folder; unarchive restores the worktree before publishing
+any change to the family's archive flags. Harness startup and the file methods
+acquire the directory through the same rule on the session's goroutine, which
+refuses archived sessions and restores a missing worktree if needed.
 
 ## Agents
 
