@@ -1,5 +1,15 @@
-import { FolderPlus, MessagesSquare, Plus, Settings, SquarePen, TriangleAlert, Unplug } from "lucide-react";
-import { type ReactElement, useLayoutEffect } from "react";
+import {
+  CodeXml,
+  Eye,
+  FolderPlus,
+  MessagesSquare,
+  Plus,
+  Settings,
+  SquarePen,
+  TriangleAlert,
+  Unplug,
+} from "lucide-react";
+import { type ReactElement, useLayoutEffect, useMemo } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import {
   addWorkspace,
@@ -21,7 +31,7 @@ import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Modal, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileViewer } from "./FileViewer.tsx";
-import { canBrowseFiles, previewHeading, previewTarget } from "./files.ts";
+import { canBrowseFiles, markdownFile, previewHeading, previewTarget, renderedFileLinks } from "./files.ts";
 import { useLayout, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, selectSession, useRoute } from "./navigation.ts";
@@ -57,7 +67,23 @@ export function App() {
   const label = session?.label;
   const target = previewTarget(route);
   const heading = target && previewHeading(target, session?.directory);
-  const viewer = target && heading && <FileViewer key={target.key} target={target} title={heading.title} />;
+  const markdown = target && markdownFile(target.view) ? target : undefined;
+  const sourceShown = useOx((s) => markdown !== undefined && s.sourceShown.has(markdown.key));
+  const markdownPath = markdown?.view.kind === "file" ? markdown.view.path : undefined;
+  const rendered = useMemo(
+    () => (markdownPath === undefined ? undefined : { links: renderedFileLinks(session, markdownPath) }),
+    [session, markdownPath],
+  );
+  const viewer = target && heading && (
+    <FileViewer key={target.key} target={target} title={heading.title} rendered={sourceShown ? undefined : rendered} />
+  );
+  const viewToggle = markdown && (
+    <IconButton
+      icon={sourceShown ? Eye : CodeXml}
+      label={sourceShown ? "Show Preview" : "Show Source"}
+      onClick={() => store.toggleSource(markdown.key)}
+    />
+  );
   const lightbox = layout === "desktop" && target?.view.kind === "image";
   const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
@@ -151,6 +177,7 @@ export function App() {
         filesAvailable={canBrowseFiles(session)}
         heading={lightbox ? undefined : heading}
         viewer={lightbox ? undefined : viewer}
+        viewToggle={viewToggle}
         failure={failure}
         launch={launchButton}
         connecting={connecting}
@@ -167,6 +194,7 @@ export function App() {
         filesAvailable={canBrowseFiles(session)}
         heading={heading}
         viewer={viewer}
+        viewToggle={viewToggle}
         launch={launchButton}
         title={title}
         connecting={connecting}

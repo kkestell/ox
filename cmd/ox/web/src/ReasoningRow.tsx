@@ -1,6 +1,8 @@
 import { Brain } from "lucide-react";
+import { classNames } from "./classNames.ts";
 import { Disclosure } from "./Disclosure.tsx";
 import type { FileLinks } from "./files.ts";
+import markdown from "./Markdown.module.css";
 import { renderRow } from "./markdown.ts";
 import styles from "./Transcript.module.css";
 import type { ReasoningRow as Row } from "./transcript.ts";
@@ -39,8 +41,11 @@ export function ReasoningRow({
                 open: expanded,
                 onToggle: () => onToggle(row.key),
                 body: expanded ? (
-                  // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
-                  <div className={styles.reasoningBody} dangerouslySetInnerHTML={renderRow(row, links)} />
+                  <div
+                    className={classNames(styles.reasoningBody, markdown.markdown)}
+                    // biome-ignore lint/security/noDangerouslySetInnerHtml: renderRow emits only validated Markdown HTML.
+                    dangerouslySetInnerHTML={renderRow(row, links)}
+                  />
                 ) : null,
               }
             : undefined

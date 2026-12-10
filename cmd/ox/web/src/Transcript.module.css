@@ -223,10 +223,6 @@
   background: none;
 }
 
-.transcript :is(p, ul, ol, h1, h2, h3, h4, h5, h6, pre, blockquote, table, hr) {
-  margin: 0;
-}
-
 .reasoning {
   position: relative;
   color: var(--color-label-secondary);
@@ -250,71 +246,15 @@
   content: attr(data-summary);
 }
 
-.transcript :is(.prompt, .reply, .reasoningBody, .messageBody, blockquote, li) > * + * {
-  margin-block-start: var(--space-4);
-}
-
-.transcript :is(ul, ol) {
-  padding-inline-start: var(--space-7);
-}
-
-.transcript li::marker {
-  color: var(--color-label-secondary);
-}
-
-.transcript ul {
-  list-style-type: disc;
-}
-
-.transcript ul > li::marker {
-  font-size: var(--text-xs);
-}
-
-.transcript :is(h1, h2, h3, h4, h5, h6) {
-  font-size: var(--text-body);
-  font-weight: var(--weight-heading);
-}
-
-.transcript h1 {
-  font-size: var(--text-title);
-}
-
-.transcript h2 {
-  font-size: var(--text-subtitle);
-}
-
 .reasoningBody :global(.reasoning-break) {
   display: block;
   margin-block-start: var(--space-3);
 }
 
-.transcript hr {
-  border: 0;
-  border-block-start: 1px solid var(--color-transcript-rule);
-}
-
-.transcript blockquote {
-  padding-inline-start: var(--space-5);
-  border-inline-start: var(--border-width-thick) solid var(--color-label-tertiary);
-  color: var(--color-label-secondary);
-}
-
-.transcript code {
-  font-family: var(--font-mono);
-}
-
-.transcript pre {
-  overflow-x: auto;
-  padding: var(--space-5);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-md);
-  background: var(--color-code);
-}
-
 .shellBody pre {
-  background: none;
+  margin: 0;
+  padding: var(--space-5);
   font-size: var(--text-sm);
-  border-radius: 0;
   font-family: var(--font-mono);
 }
 
@@ -328,36 +268,4 @@
   white-space: pre;
   overflow-wrap: normal;
   overflow: visible;
-}
-
-.transcript :global(.markdown-table) {
-  overflow-x: auto;
-}
-
-.transcript table {
-  width: 100%;
-  overflow-wrap: normal;
-  border-collapse: collapse;
-  text-align: start;
-}
-
-.transcript :is(th, td) {
-  text-align: start;
-  padding: var(--space-2) 0;
-}
-
-.transcript :is(th, td) + :is(th, td) {
-  padding-inline-start: var(--space-4);
-}
-
-.transcript thead {
-  border-block-end: 1px solid var(--color-table-rule);
-}
-
-.transcript a {
-  color: var(--color-accent);
-}
-
-.transcript a:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
 }

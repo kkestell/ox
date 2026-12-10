@@ -40,6 +40,16 @@ export function previewTarget(route: Route): PreviewTarget | undefined {
   return undefined;
 }
 export type Preview = { key: string; reading: Reading<FileContent> };
+
+// A Markdown file previews rendered until the user shows its source.
+export const markdownFile = (view: PreviewView) => view.kind === "file" && /\.(?:md|markdown)$/i.test(view.path);
+
+// A rendered file's relative links start at its own folder.
+export function renderedFileLinks(session: ListedSession | undefined, path: string): FileLinks | undefined {
+  const links = sessionFileLinks(session);
+  const folder = path.split("/").slice(0, -1).join("/");
+  return links && folder ? { ...links, base: `${links.directory.replace(/\/+$/, "")}/${folder}` } : links;
+}
 export type PreviewHeading = { title: string; subtitle?: string };
 export function previewHeading(target: PreviewTarget, directory?: string): PreviewHeading {
   if (target.view.kind === "image") return { title: "Image" };
@@ -79,6 +89,8 @@ const languages: Readonly<Record<string, string>> = {
   yml: "yaml",
   toml: "ini",
   ini: "ini",
+  md: "markdown",
+  markdown: "markdown",
 };
 export function fileLanguage(path: string): string | undefined {
   const name = fileName(path);

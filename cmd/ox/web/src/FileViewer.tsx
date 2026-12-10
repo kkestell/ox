@@ -1,9 +1,13 @@
 import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
+import { classNames } from "./classNames.ts";
 import { EmptyState } from "./EmptyState.tsx";
 import styles from "./FileViewer.module.css";
-import { fileLanguage, type PreviewTarget } from "./files.ts";
+import { type FileLinks, fileLanguage, type PreviewTarget } from "./files.ts";
 import { useLayout } from "./layout.ts";
+import markdown from "./Markdown.module.css";
+import { renderReply } from "./markdown.ts";
+import { openFileLink } from "./navigation.ts";
 import type { ImageData } from "./protocol.ts";
 import { useOx } from "./store.ts";
 import { highlightCode } from "./syntax.ts";
@@ -24,6 +28,12 @@ function Source({ text, language }: { text: string; language?: string }) {
       )}
     </pre>
   );
+}
+
+function Rendered({ text, links }: { text: string; links?: FileLinks }) {
+  const html = useMemo(() => renderReply(text, links), [text, links]);
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: renderReply emits only validated Markdown HTML.
+  return <div className={classNames(styles.rendered, markdown.markdown)} dangerouslySetInnerHTML={html} />;
 }
 
 const PhoneImage = lazy(() => import("./PhoneImage.tsx"));
@@ -70,7 +80,18 @@ function ImageContent({ image, name }: { image: ImageData; name: string }) {
   return <Raster key={source} source={source} name={name} />;
 }
 
-export function FileViewer({ target, title }: { target: PreviewTarget; title: string }) {
+// FileViewer shows target's file or image. With rendered, a text file shows as
+// Markdown, its local links resolved through rendered.links.
+export function FileViewer({
+  target,
+  title,
+  rendered,
+}: {
+  target: PreviewTarget;
+  title: string;
+  rendered?: { links?: FileLinks };
+}) {
+  const layout = useLayout();
   const reading = useOx((s) => (s.preview?.key === target.key ? s.preview.reading : undefined));
   const data = reading && "data" in reading ? reading.data : undefined;
   return (
@@ -80,11 +101,14 @@ export function FileViewer({ target, title }: { target: PreviewTarget; title: st
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the scroll region accepts native keyboard scrolling.
       tabIndex={0}
       aria-busy={!data && reading?.status !== "failed"}
+      onClick={(event) => openFileLink(event.nativeEvent, layout)}
     >
       {reading?.status === "failed" ? (
         <FileError reason={reading.error} />
       ) : data?.image ? (
         <ImageContent image={data.image} name={title} />
+      ) : data?.text !== undefined && rendered ? (
+        <Rendered text={data.text} links={rendered.links} />
       ) : data?.text !== undefined ? (
         <Source text={data.text} language={target.view.kind === "file" ? fileLanguage(target.view.path) : undefined} />
       ) : (

@@ -150,6 +150,51 @@ test("archiving the open session closes its file viewer and inspector", async ({
   await page.screenshot({ path: info.outputPath("archive-history.png") });
 });
 
+test.describe("Markdown files", () => {
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+      histories: { Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }] },
+      directories: {
+        Aa1: {
+          file_contents: {
+            "docs/guide.md": "# Guide\n\nSee [setup](setup.txt).",
+            "docs/setup.txt": "Setup steps",
+          },
+        },
+      },
+    },
+  });
+  test("render, switch to source and back, and open relative links", async ({ page }, info) => {
+    await page.goto("/#Aa1/files/docs/guide.md");
+    const preview = page.getByRole("region", { name: "File preview" });
+    await expect(preview.getByRole("heading", { name: "Guide" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("markdown-rendered.png") });
+
+    await button(page, "Show Source").click();
+    await expect(preview).toHaveText("# Guide\n\nSee [setup](setup.txt).");
+    await expect(preview.getByRole("heading")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("markdown-source.png") });
+
+    await page.evaluate(() => {
+      location.hash = "#Aa1/files/docs/setup.txt";
+    });
+    await expect(preview).toHaveText("Setup steps");
+    await expect(button(page, "Show Source")).toHaveCount(0);
+    await expect(button(page, "Show Preview")).toHaveCount(0);
+    await page.evaluate(() => {
+      location.hash = "#Aa1/files/docs/guide.md";
+    });
+    await expect(preview).toHaveText("# Guide\n\nSee [setup](setup.txt).");
+
+    await button(page, "Show Preview").click();
+    await expect(preview.getByRole("heading", { name: "Guide" })).toBeVisible();
+    await preview.getByRole("link", { name: "setup" }).click();
+    await expect(page).toHaveURL(/#Aa1\/files\/docs\/setup\.txt$/);
+    await expect(preview).toHaveText("Setup steps");
+  });
+});
+
 test.describe("archived file links", () => {
   test.use({
     scene: {

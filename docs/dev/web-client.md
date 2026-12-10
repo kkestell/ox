@@ -35,15 +35,15 @@ reply arrives on that stream.
 Each fact has one owner. Plain modules hold the rules and state; components take
 props and render.
 
-| Owner                 | Owns                                                                                                                                                                                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connection.ts`       | The event stream and its link state, the calls awaiting replies, and the lines from `oxd` not yet applied.                                                                                                                                                                  |
-| `calls.ts`            | Every call to `oxd`. Nothing else sends one.                                                                                                                                                                                                                                |
-| The store, `store.ts` | Everything components show except the route: the link, the listing, the catalog, the selected session's load and transcript, unsent prompts and their requests, the file tree and preview, the open dialog, and the sidebar's section, collapsed groups, and open families. |
-| `navigation.ts`       | The route, held in the URL's hash, the page's history, and the file each session not shown had open when the desktop left it.                                                                                                                                               |
-| `notices.ts`          | The browser notifications shown and not yet withdrawn.                                                                                                                                                                                                                      |
-| `DesktopLayout`       | The sidebar's width and whether it shows, and each session's file pane and inspector widths and whether its inspector shows, as React state reset on each mount.                                                                                                            |
-| The transcript view   | Its mounted range of rows, whether it follows the end, and which rows are open.                                                                                                                                                                                             |
+| Owner                 | Owns                                                                                                                                                                                                                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connection.ts`       | The event stream and its link state, the calls awaiting replies, and the lines from `oxd` not yet applied.                                                                                                                                                                                                           |
+| `calls.ts`            | Every call to `oxd`. Nothing else sends one.                                                                                                                                                                                                                                                                         |
+| The store, `store.ts` | Everything components show except the route: the link, the listing, the catalog, the selected session's load and transcript, unsent prompts and their requests, the file tree and preview, the Markdown files showing their source, the open dialog, and the sidebar's section, collapsed groups, and open families. |
+| `navigation.ts`       | The route, held in the URL's hash, the page's history, and the file each session not shown had open when the desktop left it.                                                                                                                                                                                        |
+| `notices.ts`          | The browser notifications shown and not yet withdrawn.                                                                                                                                                                                                                                                               |
+| `DesktopLayout`       | The sidebar's width and whether it shows, and each session's file pane and inspector widths and whether its inspector shows, as React state reset on each mount.                                                                                                                                                     |
+| The transcript view   | Its mounted range of rows, whether it follows the end, and which rows are open.                                                                                                                                                                                                                                      |
 
 The rules behind the interface live in plain modules beside the components that
 render them, such as `sidebar.ts` for the sidebar's groups, order, and marks,
@@ -67,11 +67,12 @@ Every route has a parent: a file's is the session's files, and Files' and an
 image's is the chat. On the phone, opening a level pushes a history entry, so
 Back returns to the level it was opened from. A local Markdown link in a
 transcript opens a file directly from the chat when its path, resolved from the
-author's directory, lies inside the viewing session's directory. On Back, a
-level reached by a typed URL or opened in a new tab replaces its entry with the
-parent's. On the desktop, selection replaces the entry, and selecting a session
-reopens the file it had open when it was left. A URL change takes the page
-straight to the level it names.
+author's directory, lies inside the viewing session's directory. A link in a
+rendered Markdown file resolves from the file's folder. On Back, a level reached
+by a typed URL or opened in a new tab replaces its entry with the parent's. On
+the desktop, selection replaces the entry, and selecting a session reopens the
+file it had open when it was left. A URL change takes the page straight to the
+level it names.
 
 Archiving or deleting the selected session deselects it, including its file
 view. Archived sessions retain their chat and transcript images but cannot open

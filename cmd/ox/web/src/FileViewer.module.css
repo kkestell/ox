@@ -23,6 +23,14 @@
   font-family: inherit;
 }
 
+.rendered {
+  flex: none;
+  padding: var(--space-5);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .raster {
   width: 100%;
   height: 100%;

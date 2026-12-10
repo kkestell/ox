@@ -71,6 +71,8 @@ export type State = {
   readonly load?: SessionLoad;
   readonly files?: Files;
   readonly preview?: Preview;
+  // sourceShown holds the preview keys of Markdown files showing their source.
+  readonly sourceShown: ReadonlySet<string>;
   readonly dialog?: Dialog;
   readonly drafts: Drafts;
   readonly probe?: Probe;
@@ -102,6 +104,7 @@ export function createStore(composers: Composers = new Map()) {
     section: "workspaces",
     collapsed: noneCollapsed,
     openFamilies: new Set(),
+    sourceShown: new Set(),
     drafts: new Map(),
     composers,
     approvalFlights: new Set(),
@@ -321,6 +324,11 @@ export function createStore(composers: Composers = new Map()) {
     },
     toggleCollapsed(section: Section, workspaceId: string) {
       set({ ...state, collapsed: toggleCollapsed(state.collapsed, section, workspaceId) });
+    },
+    toggleSource(key: string) {
+      const sourceShown = new Set(state.sourceShown);
+      if (!sourceShown.delete(key)) sourceShown.add(key);
+      set({ ...state, sourceShown });
     },
     toggleFamily(sessionId: string) {
       set({ ...state, openFamilies: toggleFamily(state.openFamilies, sessionId) });
