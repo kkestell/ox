@@ -72,9 +72,10 @@ a turn. Changing the mode does not answer a request already waiting for you.
 
 ## Answer a permission request
 
-When a call waits for you, the session's sidebar row shows an orange exclamation
-mark and the request card takes the message box's place. **Run a command?**
-shows the description and shell command; other tools show their input.
+When a call waits for you, the session's sidebar row shows an orange dot and the
+request card takes the message box's place. **Run a command?** shows the
+description and shell command. Additional command options and other tools'
+inputs appear as labeled values.
 
 <picture>
   <source
@@ -91,7 +92,7 @@ shows the description and shell command; other tools show their input.
   >
   <img
     src="images/permissions-approval-desktop-light.png"
-    alt="Run a command? shows a staging Redis test command, a reply field, and Deny and Allow buttons in place of the draft"
+    alt="Run a command? shows a staging Redis test command with Background set to Yes, a reply field, and Deny and Allow buttons in place of the draft"
   >
 </picture>
 

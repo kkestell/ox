@@ -3,7 +3,6 @@
   "docs": true,
   "session_overrides": {
     "Wq7vN2kLx4a": {
-      "accept_prompts": true,
       "follow_ups": [
         { "message_id": "later-tests", "text": "Run the integration tests." },
         { "message_id": "later-notes", "text": "Summarize the release notes." }

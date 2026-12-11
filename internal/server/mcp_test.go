@@ -1179,6 +1179,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("a harness that cannot launch leaves the session listed and parked, its message dropped and its creator told")
+	var failedStart listedEntry
 	for _, arguments := range []map[string]any{
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m"},
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m", "worktree": false},
@@ -1190,8 +1191,9 @@ func TestCreateTopLevelSession(t *testing.T) {
 		if exited := c.update(broken.SessionID, agent.UpdateExited); exited.Error != "no such harness binary" {
 			t.Fatalf("session %s exited with %q", broken.SessionID, exited.Error)
 		}
-		if entry := listed(t, c, broken.SessionID); entry.State != agent.StateParked {
-			t.Fatalf("session %s is listed %v", broken.SessionID, entry)
+		failedStart = listed(t, c, broken.SessionID)
+		if failedStart.State != agent.StateParked || failedStart.SidebarRecency != failedStart.CreatedAt.UnixMicro() {
+			t.Fatalf("session %s is listed %v", broken.SessionID, failedStart)
 		}
 		reportsTaken(t, c, creator, map[string]int{broken.SessionID: 1})
 	}
@@ -1205,10 +1207,16 @@ func TestCreateTopLevelSession(t *testing.T) {
 		t.Fatalf("the worktree's branch is missing from %v", branches)
 	}
 	announced := c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == first.SessionID })
-	var params map[string]any
-	json.Unmarshal(announced.Params, &params)
-	if params["worktree"] != first.Worktree || params["child"] != nil || params["label"] != "Fix the retry" || params["workspace_id"] != inRepo {
-		t.Fatalf("session/created carried %v", params)
+	var published struct {
+		sessionInfo
+		WorkspaceID string `json:"workspace_id"`
+	}
+	json.Unmarshal(announced.Params, &published)
+	if published.Worktree != first.Worktree || published.Child != nil || published.Label != "Fix the retry" || published.WorkspaceID != inRepo || published.SidebarRecency != published.CreatedAt.UnixMicro() {
+		t.Fatalf("session/created carried %s", announced.Params)
+	}
+	if starter := listed(t, c, creator); published.SidebarRecency <= starter.SidebarRecency {
+		t.Fatalf("new top-level session ranks %d, behind its starter at %d", published.SidebarRecency, starter.SidebarRecency)
 	}
 	var got struct {
 		agent.Settings
@@ -1224,6 +1232,10 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 	if echoed := c.update(first.SessionID, agent.UpdateResult).Result.Text; !strings.Contains(echoed, "not the user") || !strings.Contains(echoed, "transcript") {
 		t.Fatalf("the first message did not say the replies stay in the session: %q", echoed)
+	}
+
+	if recency := listed(t, c, first.SessionID).SidebarRecency; recency != published.SidebarRecency {
+		t.Fatalf("first agent message moved recency from %d to %d", published.SidebarRecency, recency)
 	}
 
 	t.Log("the started session is not the creator's child: the creator cannot message or archive it")
@@ -1300,17 +1312,22 @@ func TestCreateTopLevelSession(t *testing.T) {
 			t.Fatalf("a prompt relabeled the started session: %s", m.Params)
 		}
 	}
-	if label := listed(t, c, first.SessionID).Label; label != "Fix the retry" {
-		t.Fatalf("the started session is labeled %v", label)
+	prompted := listed(t, c, first.SessionID)
+	if prompted.Label != "Fix the retry" || prompted.SidebarRecency <= published.SidebarRecency {
+		t.Fatalf("after a direct prompt the started session is listed %v", prompted)
 	}
 
 	t.Log("a started session can start a top-level session of its own")
 	start(first.SessionID, map[string]any{"title": "Grandchild", "message": "hi", "worktree": false})
 
-	t.Log("after a restart the started session keeps its title")
+	t.Log("after a restart the started session keeps its title and sidebar recency")
+	beforeRestart := listed(t, c, first.SessionID).SidebarRecency
 	s.Close()
 	s, c = serve()
-	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree {
+	if got := listed(t, c, failedStart.SessionID).SidebarRecency; got != failedStart.SidebarRecency {
+		t.Fatalf("restart moved never-prompted session from %d to %d", failedStart.SidebarRecency, got)
+	}
+	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree || entry.SidebarRecency != beforeRestart {
 		t.Fatalf("after a restart the started session is listed %v", entry)
 	}
 

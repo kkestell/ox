@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { AttachButton, Attachments, useImageDrop } from "./Attachments.tsx";
 import { byteCount, maxImageBytes, tooLarge, transferredFiles } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
@@ -96,13 +97,18 @@ export function Composer({
   const keepEditorFocus = (event: MouseEvent<HTMLButtonElement>) => {
     if (editor.current === document.activeElement) event.preventDefault();
   };
-  const submit = (kind: SubmitKind) => {
-    if (!canSubmit(kind)) return;
-    editor.current?.focus({ preventScroll: true });
-    onSubmit?.(kind);
-  };
   const [menu, setMenu] = useState<Point | HTMLElement>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
+  const submit = (kind: SubmitKind) => {
+    if (!canSubmit(kind)) return;
+    if (desktop) editor.current?.focus({ preventScroll: true });
+    else {
+      // Let the popover return focus before dismissing the keyboard.
+      if (menu) flushSync(closeMenu);
+      editor.current?.blur();
+    }
+    onSubmit?.(kind);
+  };
   const waiting = !!approval;
   const drop = useImageDrop(active && !waiting && !locked ? input.onFiles : undefined);
   const wasWaiting = useRef(waiting);

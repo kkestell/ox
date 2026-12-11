@@ -3,7 +3,6 @@ import { SessionApproval } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { configureSession, interruptSession, sendPrompt, sessionAction } from "./calls.ts";
 import type { Layout } from "./layout.ts";
-import { Processes } from "./Processes.tsx";
 import { attachmentActions } from "./promptStorage.ts";
 import styles from "./SessionDetail.module.css";
 import { settingMenus } from "./settings.ts";
@@ -42,7 +41,6 @@ export function SessionDetail({
   const jump = useRef<() => void>(undefined);
   return (
     <div className={styles.detail}>
-      <Processes key={id} id={id} />
       <Transcript id={id} jump={jump} />
       {loaded && session && (
         <Composer

@@ -23,7 +23,7 @@ import type { Catalog } from "./protocol.ts";
 
 type Message =
   | { readonly kind: "send"; readonly to: string; readonly text: string }
-  | { readonly kind: "create"; readonly title: string; readonly text: string };
+  | { readonly kind: "create"; readonly name: string; readonly text: string };
 
 export type ToolInput = {
   readonly name: string;
@@ -98,8 +98,8 @@ function messageInput(name: string, input: Record<string, unknown>): Message | u
   const { leaf } = qualification(name);
   if (leaf === "send_message" && nonblank(input.to) && nonblank(input.text))
     return { kind: "send", to: input.to, text: input.text };
-  if (leaf === "create_session" && nonblank(input.title) && nonblank(input.message))
-    return { kind: "create", title: input.title.trim(), text: input.message };
+  if (leaf === "create_session" && nonblank(input.name) && nonblank(input.message))
+    return { kind: "create", name: input.name, text: input.message };
   return undefined;
 }
 
@@ -121,7 +121,7 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
   const { name, candidates } = input;
   const { server, leaf } = qualification(name);
   const ox = catalog?.names.includes(leaf) && (!server || server === catalog.server);
-  const label = ox
+  const iconKey = ox
     ? leaf
         .split("_")
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -129,6 +129,7 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
     : !server && Object.hasOwn(aliases, name)
       ? aliases[name]
       : leaf;
+  const label = ox ? leaf.charAt(0).toUpperCase() + leaf.slice(1).replaceAll("_", " ") : iconKey;
   const specific = isShell(name)
     ? "description"
     : ox && leaf === "send_message"
@@ -140,7 +141,7 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
   const summary = order.find((key) => Object.hasOwn(candidates, key));
   return {
     label,
-    icon: Object.hasOwn(icons, label) ? icons[label] : Wrench,
+    icon: Object.hasOwn(icons, iconKey) ? icons[iconKey] : Wrench,
     summary: summary ? candidates[summary] : undefined,
     message: ox ? input.message : undefined,
     oxShell: ox === true && leaf === "shell",

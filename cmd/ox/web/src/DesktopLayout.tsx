@@ -7,73 +7,80 @@ import styles from "./DesktopLayout.module.css";
 import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
+import type { MenuItem } from "./Menu.tsx";
 import { replace, select } from "./navigation.ts";
+import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
-import type { Route } from "./route.ts";
+import { type Route, routeHash } from "./route.ts";
+import { SessionMenu } from "./SessionMenu.tsx";
 import { useColumnWidth } from "./useColumnWidth.ts";
 
-// Whether the desktop inspector shows, and the widths of the file pane and
-// the inspector, are each session's own; the inspector is not a history
-// level. A link to Files or a file opens the inspector for its session. A file opens in a pane between the chat and the inspector. Each pane has
-// its own header, and the Files toggle stays at the window's top right.
+type Inspector = "files" | "processes";
+
+// The inspector choice and pane widths are each session's own. Files and
+// Processes share one inspector, which opens on Files until the session's
+// choice changes; a file preview opens beside the chat.
 export function DesktopLayout({
   loading,
-  sections,
   sessions,
   title,
   route,
   filesAvailable,
+  sessionItems,
   heading,
   viewToggle,
   viewer,
   failure,
-  launch,
+  sidebarActions,
   connecting,
-  footer,
   children,
 }: {
   loading: boolean;
-  sections: ReactNode;
   sessions: ReactNode;
   title: string;
   route: Route;
   filesAvailable: boolean;
+  sessionItems?: readonly MenuItem[];
   heading?: PreviewHeading;
   viewToggle?: ReactNode;
   viewer?: ReactNode;
   failure?: ReactNode;
-  launch: ReactNode;
+  sidebarActions: ReactNode;
   connecting: boolean;
-  footer: ReactNode;
   children: ReactNode;
 }) {
   const [sidebarShown, setSidebarShown] = useState(true);
   const session = route.kind === "session" ? route : undefined;
   const path = session?.view.kind === "file" ? session.view.path : undefined;
   const linked =
-    session && (session.view.kind === "file" || session.view.kind === "files")
-      ? `${session.id}/files/${path ?? ""}`
-      : undefined;
+    session?.view.kind === "processes"
+      ? "processes"
+      : session?.view.kind === "files" || session?.view.kind === "file"
+        ? "files"
+        : undefined;
+  const link = linked && routeHash(route);
   const id = session?.id;
-  const [filesShownIn, setFilesShownIn] = useState<ReadonlySet<string>>(() => new Set(linked && id ? [id] : []));
-  const showFiles = useCallback(
-    (id: string, shown: boolean) =>
-      setFilesShownIn((ids) => {
-        if (ids.has(id) === shown) return ids;
-        const next = new Set(ids);
-        if (shown) next.add(id);
-        else next.delete(id);
-        return next;
+  const active = useActiveProcesses(id);
+  const count = active?.length ?? 0;
+  const [inspectors, setInspectors] = useState<ReadonlyMap<string, Inspector | "none">>(
+    () => new Map(linked && id ? [[id, linked]] : []),
+  );
+  const showInspector = useCallback(
+    (id: string, kind: Inspector | undefined) =>
+      setInspectors((choices) => {
+        const choice = kind ?? "none";
+        return (choices.get(id) ?? "files") === choice ? choices : new Map(choices).set(id, choice);
       }),
     [],
   );
+  const chosen = id ? (inspectors.get(id) ?? "files") : undefined;
   const linkedIn = useRef(id);
   useLayoutEffect(() => {
-    if (linked && id && linkedIn.current === id) showFiles(id, true);
+    if (link && linked && id && linkedIn.current === id) showInspector(id, linked);
     linkedIn.current = id;
-  }, [linked, id, showFiles]);
-  const inspectorShown = !!session && filesAvailable && filesShownIn.has(session.id);
-  const wanted = inspectorShown && !failure ? session.id : undefined;
+  }, [link, linked, id, showInspector]);
+  const shown = chosen === "files" && filesAvailable ? "files" : chosen === "processes" ? "processes" : undefined;
+  const wanted = shown === "files" && !failure ? id : undefined;
   useLayoutEffect(() => demandFiles(wanted, path), [wanted, path]);
   const detail = useRef<HTMLDivElement>(null);
   const sidebar = useColumnWidth("end", detail);
@@ -90,13 +97,11 @@ export function DesktopLayout({
       >
         <header className={styles.sidebarHeader}>
           <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
-          {sections}
-          {launch}
+          <div className={styles.sidebarActions}>{sidebarActions}</div>
         </header>
         <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
           {sessions}
         </nav>
-        <footer className={styles.sidebarFooter}>{footer}</footer>
       </aside>
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
       <div className={styles.detail}>
@@ -107,14 +112,22 @@ export function DesktopLayout({
               <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />
             )}
             <h1 className={styles.title}>{title}</h1>
-            <IconButton
-              className={styles.filesToggle}
-              icon={Folder}
-              label="Files"
-              disabled={!filesAvailable}
-              aria-pressed={inspectorShown}
-              onClick={() => id && showFiles(id, !inspectorShown)}
-            />
+            {sessionItems && <SessionMenu key={id} layout="desktop" items={sessionItems} />}
+            <div className={styles.inspectorToggles}>
+              <ProcessesControl
+                count={count}
+                pressed={shown === "processes"}
+                disabled={!id}
+                onClick={() => id && showInspector(id, shown === "processes" ? undefined : "processes")}
+              />
+              <IconButton
+                icon={Folder}
+                label="Files"
+                disabled={!filesAvailable}
+                aria-pressed={shown === "files"}
+                onClick={() => id && showInspector(id, shown === "files" ? undefined : "files")}
+              />
+            </div>
           </header>
           <main className={styles.body}>{children}</main>
         </div>
@@ -136,23 +149,29 @@ export function DesktopLayout({
             </section>
           </>
         )}
-        {inspectorShown && (
+        {session && shown && (
           <>
-            {inspector.handle && <ResizeHandle label="Resize Inspector" {...inspector.handle} />}
+            {inspector.handle && (
+              <div className={styles.inspectorDivider}>
+                <ResizeHandle label="Resize Inspector" {...inspector.handle} />
+              </div>
+            )}
             <aside
-              aria-label="Files"
+              aria-label={shown === "files" ? "Files" : "Processes"}
               ref={inspector.ref}
               className={styles.inspector}
               style={{ width: inspector.width }}
             >
               <header className={styles.header} />
-              {!failure && (
-                <FileTree
-                  id={session.id}
-                  selected={path}
-                  onFile={(path) => replace({ ...session, view: { kind: "file", path } })}
-                />
-              )}
+              {shown === "processes"
+                ? (failure ?? <ProcessScreen id={session.id} />)
+                : !failure && (
+                    <FileTree
+                      id={session.id}
+                      selected={path}
+                      onFile={(path) => replace({ ...session, view: { kind: "file", path } })}
+                    />
+                  )}
             </aside>
           </>
         )}

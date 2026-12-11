@@ -36,8 +36,9 @@ Ask for child sessions in plain words:
 > fresh reviewer on GPT-6.2 Sol to check the diff.
 
 Each child appears beneath its parent in the sidebar, under the title the agent
-gave it. In the parent's transcript, each **CreateSession** row is a child the
-agent started, and each **From:** row is a child's report.
+gave it. In the parent's transcript, **To:** rows show the agent's messages to
+children, including each child's opening task, and **From:** rows show reports.
+These rows name each child by the short name its parent gave it.
 
 <picture>
   <source
@@ -46,15 +47,16 @@ agent started, and each **From:** row is a child's report.
   >
   <img
     src="images/teamwork-desktop-light.png"
-    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing CreateSession rows and From rows with the children's reports"
+    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing To and From rows with the children's names"
   >
 </picture>
 
-- **Families:** a parent with children shows a chevron after its title. Click it
-  (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
-  family. Families start collapsed. If a child has an unread turn or is waiting
-  for your approval or answer, it and its parents stay visible in an expanded
-  workspace. Other children stay hidden until you expand their families.
+- **Families:** a parent with children shows a chevron after its title. Choose
+  it (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse
+  the family without opening the session. Families start expanded. If a child in
+  a collapsed family is running, has an unread turn, or is waiting for your
+  approval or answer, it and its parents stay visible in an expanded workspace.
+  Other children stay hidden until you expand their families again.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Waiting reports arrive together when the parent is
@@ -123,12 +125,23 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 
 Children share the worktree unless you ask for another directory. When the work
 is done, have the agent commit it and merge or push its branch, then archive the
-session from its menu. When the worktree holds uncommitted changes, unpushed
-submodule commits, or a detached `HEAD`, Ox asks first: **Archive** in that
-dialog deletes the worktree with that work. **Delete…** on such a session fails
-with **Can’t Delete Session**; commit the work, or archive the session first.
+session from its menu. Archiving normally removes the worktree folder and keeps
+the branch. When the worktree holds uncommitted changes, unpushed submodule
+commits, or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes
+the worktree with that work. **Delete…** on such a session fails with **Can’t
+Delete Session**; commit the work, or archive the session first.
+
+**Session Archived — Worktree Cleanup Incomplete** means the session is already
+in **Archived**. Inspect the folder named in the warning. If work appeared while
+the family was stopping, the checkout is still there: unarchive the session to
+save it. If Git failed during removal, only part of the folder may remain.
+
 Unarchiving the session restores its working directory before it becomes
-available; if Ox cannot restore it, the family stays archived.
+available; if Ox cannot restore it, the family stays archived. If a folder
+remains at the session path but Git no longer recognizes it as the session's
+worktree, Ox leaves it untouched. Stop any process still writing there, move the
+entire folder (including hidden files) to a safe location outside the session
+path, then unarchive to get a fresh checkout.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees

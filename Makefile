@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev install run build-go build-dev build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks install-skills screenshots profile-transcript profile-web FORCE
+	format-go format-web format-docs measure install-hooks install-skills screenshots FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -31,7 +31,7 @@ DEV := python3 $(CURDIR)/scripts/dev.py
 run-dev:
 	GORACE=halt_on_error=1 $(DEV)
 
-# restart-dev rebuilds and restarts what changed in this checkout's run-dev. On
+# restart-dev rebuilds this checkout's run-dev and restarts its oxd and ox. On
 # macOS, pkill skips its own ancestors unless given -a, and the stack is an
 # ancestor of every Ox session's shell.
 ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
@@ -55,8 +55,7 @@ run:
 build-go: $(WEB_DIST)
 	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)
 
-# The dev relay needs no production bundle. Leaving out the commit means
-# restart-dev restarts a Go service only when its code changes.
+# The dev relay needs no production bundle.
 build-dev: $(WEB)/node_modules
 	go build -race -tags oxdev -buildvcs=false -o .state/bin/ $(GO_COMMANDS)
 
@@ -104,17 +103,9 @@ test-web-unit: $(WEB)/node_modules
 	./scripts/one-at-a-time.sh npm --prefix $(WEB) run test:unit
 
 # test-web runs the web client's lint, its Vitest unit tests, and its
-# Playwright tests against a stand-in oxd.
+# Playwright tests against isolated Ox scenes.
 test-web: lint-web
 	npm --prefix $(WEB) test
-
-# profile-web checks interaction budgets in production Chromium and installed Safari.
-profile-web: $(WEB)/node_modules
-	cd $(WEB) && npx playwright install --only-shell chromium && npx playwright test -c bench/performance.config.ts
-
-# profile-transcript measures streaming in production and React profiling builds.
-profile-transcript: $(WEB)/node_modules
-	cd $(WEB) && npx playwright install --only-shell chromium webkit && npx playwright test -c bench/playwright.config.ts
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules

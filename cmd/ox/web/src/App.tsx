@@ -1,14 +1,4 @@
-import {
-  CodeXml,
-  Eye,
-  FolderPlus,
-  MessagesSquare,
-  Plus,
-  Settings,
-  SquarePen,
-  TriangleAlert,
-  Unplug,
-} from "lucide-react";
+import { Archive, CodeXml, Eye, FolderPlus, MessagesSquare, Settings, TriangleAlert, Unplug } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useMemo } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import {
@@ -20,8 +10,10 @@ import {
   removeOpenRouter,
   removeWorkspace,
   renameSession,
+  renameWorkspace,
   saveOpenRouter,
   sessionAction,
+  showRenameWorkspace,
   unpairDevices,
 } from "./calls.ts";
 import { useClock } from "./clock.ts";
@@ -38,9 +30,10 @@ import { back, open, openSession, replace, selectSession, useRoute } from "./nav
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
+import { sessionMenuItems } from "./SessionMenu.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
-import { SectionControl, Sidebar } from "./Sidebar.tsx";
-import { sortedWorkspaces } from "./sidebar.ts";
+import { Sidebar } from "./Sidebar.tsx";
+import { headerMenu } from "./sidebar.ts";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 export function App() {
@@ -52,7 +45,7 @@ export function App() {
   const loading = listing === undefined && link !== "unreachable";
   const section = useOx((s) => s.section);
   const collapsed = useOx((s) => s.collapsed);
-  const openFamilies = useOx((s) => s.openFamilies);
+  const closedFamilies = useOx((s) => s.closedFamilies);
   const dialog = useOx((s) => s.dialog);
   const drafts = useOx((s) => s.drafts);
   const defaults = useOx((s) => s.catalog?.defaults);
@@ -88,20 +81,23 @@ export function App() {
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
     (layout === "phone" && route.kind === "none" ? open : replace)({ kind: "draft", id });
-  const launch =
-    defaults && listing?.length
-      ? (workspace_id?: string) => {
-          const destination =
-            workspace_id ??
-            selectedDraft?.form.workspace_id ??
-            listing.find((w) => w.sessions.some((s) => s.session_id === id))?.workspace_id ??
-            sortedWorkspaces(listing)[0].workspace_id;
-          const slot = store.startDraft(destination, selectedDraft?.id);
-          if (slot) chooseDraft(slot);
-        }
-      : undefined;
-  const launchButton = (
-    <IconButton icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
+  const launch = defaults
+    ? (workspace_id: string) => {
+        const slot = store.startDraft(workspace_id, selectedDraft?.id);
+        if (slot) chooseDraft(slot);
+      }
+    : undefined;
+  const sidebarActions = (
+    <>
+      <IconButton icon={FolderPlus} label="Add Workspace" onClick={() => store.showDialog({ kind: "add" })} />
+      <IconButton
+        icon={Archive}
+        label="Show Archived"
+        aria-pressed={section === "archived"}
+        onClick={() => store.setSection(section === "archived" ? "workspaces" : "archived")}
+      />
+      <IconButton icon={Settings} label="Settings" onClick={openSettings} />
+    </>
   );
   const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {
@@ -114,24 +110,13 @@ export function App() {
         <Button onClick={() => location.reload()}>Reload</Button>
       </EmptyState>
     ) : undefined;
-  const footer = (
-    <>
-      <IconButton
-        icon={layout === "desktop" ? Plus : FolderPlus}
-        label="Add Workspace"
-        onClick={() => store.showDialog({ kind: "add" })}
-      />
-      <IconButton icon={Settings} label="Settings" onClick={openSettings} />
-    </>
-  );
 
-  const sections = <SectionControl section={section} onChange={store.setSection} />;
   const sessions = listing && (
     <Sidebar
       listing={listing}
       section={section}
       collapsed={collapsed}
-      openFamilies={openFamilies}
+      closedFamilies={closedFamilies}
       selected={id}
       selectedDraft={selectedDraft?.id}
       drafts={drafts}
@@ -143,6 +128,7 @@ export function App() {
       onToggleFamily={store.toggleFamily}
       onSelect={layout === "phone" ? openSession : selectSession}
       onAction={sessionAction}
+      onRenameWorkspace={showRenameWorkspace}
       onRemoveWorkspace={confirmRemoveWorkspace}
     />
   );
@@ -165,39 +151,39 @@ export function App() {
       />
     ));
 
+  const menu = id === undefined ? undefined : headerMenu(listing ?? [], id);
+  const sessionItems = menu && sessionMenuItems(menu.session, menu.items, sessionAction);
   const screen =
     layout === "desktop" ? (
       <DesktopLayout
         loading={loading}
-        sections={sections}
         sessions={sessions}
         title={title}
         route={route}
         filesAvailable={canBrowseFiles(session)}
+        sessionItems={sessionItems}
         heading={heading}
         viewer={viewer}
         viewToggle={viewToggle}
         failure={failure}
-        launch={launchButton}
+        sidebarActions={sidebarActions}
         connecting={connecting}
-        footer={footer}
       >
         {body}
       </DesktopLayout>
     ) : (
       <PhoneLayout
         loading={loading}
-        sections={sections}
         sessions={sessions}
         route={route}
         filesAvailable={canBrowseFiles(session)}
+        sessionItems={sessionItems}
         heading={heading}
         viewer={viewer}
         viewToggle={viewToggle}
-        launch={launchButton}
+        sidebarActions={sidebarActions}
         title={title}
         connecting={connecting}
-        footer={footer}
         failure={failure}
         onBack={back}
         onFiles={() => {
@@ -251,6 +237,20 @@ function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElem
           action="Rename"
           accepts={(title) => title.trim() !== ""}
           onSubmit={(title) => renameSession(dialog.session_id, title)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "renameWorkspace":
+      return (
+        <Prompt
+          title="Rename Workspace"
+          field="Name"
+          value={dialog.name}
+          maxLength={48}
+          message={`Leave the name empty to use the folder name, “${dialog.folder}”.`}
+          action="Rename"
+          accepts={() => true}
+          onSubmit={(name) => renameWorkspace(dialog.workspace_id, name)}
           onClose={store.closeDialog}
         />
       );

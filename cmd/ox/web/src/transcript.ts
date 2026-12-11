@@ -2,7 +2,7 @@ import { type ApprovalCard, approvalCard } from "./approval.ts";
 import type { FileLinks } from "./files.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
 import type { ListedSession, Report, ShellCompletion, Update } from "./protocol.ts";
-import { isShell, type ToolInput, toolInput } from "./toolInput.ts";
+import { type ToolInput, toolInput } from "./toolInput.ts";
 
 type PlainRow<K extends string> = { readonly key: number; readonly kind: K; readonly text: string };
 export type ReasoningRow = PlainRow<"reasoning">;
@@ -202,15 +202,11 @@ export function project(
       }
       case "tool_result": {
         close();
-        const key = unfinished().get(update.tool_use_id);
-        if (key !== undefined) {
-          const { row } = active(key);
-          settle(update.tool_use_id, {
-            kind: update.result.is_error ? "failed" : "done",
-            output: isShell(row.input.name) ? update.result.text : undefined,
-            images: update.images,
-          });
-        }
+        settle(update.tool_use_id, {
+          kind: update.result.is_error ? "failed" : "done",
+          output: update.result.text,
+          images: update.images,
+        });
         break;
       }
       case "approval":

@@ -5,12 +5,9 @@
   "select": "Wq7vN2kLx4a",
   "window": [1680, 1020],
   "phone_actions": [
-    ["click", "button", "Back"],
-    ["click", "button", "Show Child Sessions", 0]
+    ["click", "button", "Back"]
   ],
   "desktop_actions": [
-    ["click", "button", "Show Child Sessions", 0],
-    ["click", "button", "Files"],
     ["click-text", "src"],
     ["click-text", "ratelimit"],
     ["wait-text", "bucket.ts"]

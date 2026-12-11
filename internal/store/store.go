@@ -18,6 +18,7 @@ import (
 type Workspace struct {
 	ID        string
 	Path      string
+	Name      string
 	CreatedAt time.Time
 	Sessions  []*Session
 }
@@ -57,8 +58,8 @@ type Session struct {
 	// Finished is the history position of the latest turn end that marked the
 	// session unread, 0 before any.
 	Finished int64
-	// LastUserMessage is the history position of the latest direct user prompt.
-	LastUserMessage int64
+	// LastUserMessageAt is when the harness took the latest direct user prompt.
+	LastUserMessageAt time.Time
 }
 
 // Child is what makes a session a child: its parent, its name among the
@@ -190,7 +191,7 @@ const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort
 		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
 		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id
 			AND e.marks_unread), 0),
-		coalesce((SELECT max(id) FROM events WHERE session_id = s.id AND ` + directPrompt + `), 0)
+		(SELECT created_at FROM events WHERE session_id = s.id AND ` + directPrompt + ` ORDER BY id DESC LIMIT 1)
 	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
 		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
 		LEFT JOIN paused pause ON pause.session_id = s.id
@@ -202,10 +203,10 @@ const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort
 func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 	r = &Session{}
 	var created string
-	var parentID, name, title sql.NullString
+	var parentID, name, title, lastUserMessageAt sql.NullString
 	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
 		&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
-		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished, &r.LastUserMessage); err != nil {
+		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished, &lastUserMessageAt); err != nil {
 		return "", nil, err
 	}
 	if parentID.Valid {
@@ -214,6 +215,11 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 	if r.CreatedAt, err = parseTime(created); err != nil {
 		return "", nil, err
 	}
+	if lastUserMessageAt.Valid {
+		if r.LastUserMessageAt, err = parseTime(lastUserMessageAt.String); err != nil {
+			return "", nil, err
+		}
+	}
 	return workspaceID, r, nil
 }
 
@@ -221,7 +227,9 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 // result set before it returns, so the caller's next query finds the store's
 // one connection free.
 func (s *Store) loadWorkspaces() ([]*Workspace, error) {
-	rows, err := s.db.Query(`SELECT id, path, created_at FROM workspaces ORDER BY created_at, rowid`)
+	rows, err := s.db.Query(`SELECT w.id, w.path, coalesce(n.name, ''), w.created_at
+		FROM workspaces w LEFT JOIN workspace_names n ON n.workspace_id = w.id
+		ORDER BY w.created_at, w.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +238,7 @@ func (s *Store) loadWorkspaces() ([]*Workspace, error) {
 	for rows.Next() {
 		w := &Workspace{Sessions: []*Session{}}
 		var created string
-		if err := rows.Scan(&w.ID, &w.Path, &created); err != nil {
+		if err := rows.Scan(&w.ID, &w.Path, &w.Name, &created); err != nil {
 			return nil, err
 		}
 		if w.CreatedAt, err = parseTime(created); err != nil {
@@ -242,8 +250,27 @@ func (s *Store) loadWorkspaces() ([]*Workspace, error) {
 }
 
 func (s *Store) AddWorkspace(w *Workspace) error {
-	_, err := s.db.Exec(`INSERT INTO workspaces (id, path, created_at) VALUES (?, ?, ?)`,
-		w.ID, w.Path, formatTime(w.CreatedAt))
+	return withTx(s.db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO workspaces (id, path, created_at) VALUES (?, ?, ?)`,
+			w.ID, w.Path, formatTime(w.CreatedAt)); err != nil {
+			return err
+		}
+		if w.Name != "" {
+			_, err := tx.Exec(`INSERT INTO workspace_names (workspace_id, name) VALUES (?, ?)`, w.ID, w.Name)
+			return err
+		}
+		return nil
+	})
+}
+
+// SetWorkspaceName stores a workspace's name, or clears it when empty.
+func (s *Store) SetWorkspaceName(workspaceID, name string) error {
+	if name == "" {
+		_, err := s.db.Exec(`DELETE FROM workspace_names WHERE workspace_id = ?`, workspaceID)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO workspace_names (workspace_id, name) VALUES (?, ?)
+		ON CONFLICT (workspace_id) DO UPDATE SET name = excluded.name`, workspaceID, name)
 	return err
 }
 

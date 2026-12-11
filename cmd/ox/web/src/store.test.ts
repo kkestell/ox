@@ -36,6 +36,10 @@ const shown = (store: ReturnType<typeof createStore>) => {
   return load.transcript;
 };
 const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
+const renamed = (workspace_id: string, name?: string): Notification => ({
+  method: "workspace/renamed",
+  params: name === undefined ? { workspace_id } : { workspace_id, name },
+});
 
 const settings = {
   processes: [] as import("./protocol.ts").ShellProcess[],
@@ -111,18 +115,20 @@ describe("store", () => {
     expect(store.get().drafts.size).toBe(0);
     expect(store.get().composers.get("same")?.text).toBe("session");
   });
-  it("appends a created workspace, with no sessions, to a loaded listing", () => {
+  it("adds, renames, and removes a workspace in a loaded listing", () => {
     const store = createStore();
     store.setListing([workspace("a")]);
     store.apply([created("b")]);
     expect(store.get().listing).toEqual([workspace("a"), workspace("b")]);
-  });
-
-  it("drops a removed workspace", () => {
-    const store = createStore();
-    store.setListing([workspace("a"), workspace("b")]);
-    store.apply([removed("a")]);
-    expect(store.get().listing).toEqual([workspace("b")]);
+    store.apply([renamed("b", "Copper")]);
+    expect(store.get().listing).toEqual([workspace("a"), { ...workspace("b"), name: "Copper" }]);
+    const named = store.get();
+    store.apply([renamed("missing", "Other"), renamed("b", "Copper")]);
+    expect(store.get()).toBe(named);
+    store.apply([renamed("b")]);
+    expect(store.get().listing).toStrictEqual([workspace("a"), workspace("b")]);
+    store.apply([removed("b")]);
+    expect(store.get().listing).toEqual([workspace("a")]);
   });
 
   it("ignores workspace and session notifications before the listing loads", () => {
@@ -231,21 +237,22 @@ describe("store", () => {
     expect(changed.sessions[1]).toBe(a.sessions[1]);
     expect(untouched).toBe(b);
     const nextStart = "2026-12-09T01:00:05Z";
-    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, last_user_message: 9 });
-    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 9 });
-    apply({ type: "prompt", message_id: "steer", last_user_message: 11 });
-    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 11 });
+    const recency = Date.parse(nextStart) * 1000;
+    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, sidebar_recency: recency });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency });
+    apply({ type: "prompt", message_id: "steer", sidebar_recency: recency + 1 });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency + 1 });
     apply({ type: "prompt", message_id: "notice", from: "parent", from_label: "Parent", turn_started_at: nextStart });
-    expect(current().last_user_message).toBe(11);
+    expect(current().sidebar_recency).toBe(recency + 1);
     apply({ type: "state", state: "idle" });
     expect(current()).not.toHaveProperty("turn_started_at");
     apply(running);
     apply({ type: "parked" });
     expect(current()).not.toHaveProperty("turn_started_at");
-    expect(current().last_user_message).toBe(11);
+    expect(current().sidebar_recency).toBe(recency + 1);
   });
 
-  it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
+  it("keeps the section, collapse state, and closed families when a reconnect replaces the listing", () => {
     const store = createStore();
     expect(store.get().section).toBe("workspaces");
     store.setSection("archived");
@@ -254,9 +261,9 @@ describe("store", () => {
     store.setListing([workspace("a")]);
     expect(store.get().section).toBe("archived");
     expect(store.get().collapsed.archived.has("a")).toBe(true);
-    expect(store.get().openFamilies.has("s")).toBe(true);
+    expect(store.get().closedFamilies.has("s")).toBe(true);
     store.toggleFamily("s");
-    expect(store.get().openFamilies.has("s")).toBe(false);
+    expect(store.get().closedFamilies.has("s")).toBe(false);
   });
 
   it("keeps the listing's reference when the catalog is set", () => {

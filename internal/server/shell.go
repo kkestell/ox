@@ -83,14 +83,15 @@ const processLimit = 16
 const inlineWait = 5 * time.Second
 
 type processRow struct {
-	ID       string    `json:"process_id"`
-	Command  string    `json:"command"`
-	Started  time.Time `json:"started_at"`
-	State    string    `json:"state"`
-	Finished time.Time `json:"finished_at,omitzero"`
-	ExitCode *int      `json:"exit_code,omitempty"`
-	Signal   int       `json:"signal,omitempty"`
-	Stopped  bool      `json:"stopped,omitempty"`
+	ID          string    `json:"process_id"`
+	Command     string    `json:"command"`
+	Description string    `json:"description,omitempty"`
+	Started     time.Time `json:"started_at"`
+	State       string    `json:"state"`
+	Finished    time.Time `json:"finished_at,omitzero"`
+	ExitCode    *int      `json:"exit_code,omitempty"`
+	Signal      int       `json:"signal,omitempty"`
+	Stopped     bool      `json:"stopped,omitempty"`
 }
 type shellReply func(string, error)
 type invocation struct {
@@ -276,7 +277,7 @@ func (s *session) launchShell(a shellArgs, reply shellReply) {
 	if i >= 0 {
 		entries = slices.Delete(entries, i, i+1)
 	}
-	p := &invocation{ID: newID(), Command: a.command, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
+	p := &invocation{ID: newID(), Command: a.command, Description: a.description, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
 	s.shells.entries = append(entries, p)
 	if a.background {
 		s.promote(p)

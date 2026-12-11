@@ -1,10 +1,8 @@
 ---
 covers: >-
-  Scenes, the stand-in `oxd`, capturing the web client's screenshots, checking
-  the phone layout in the iOS Simulator.
+  Serving disposable Ox scenes, capturing the web client's screenshots, the
+  Playwright fixture, and checking the phone layout in the iOS Simulator.
 does_not_belong:
-  - >-
-    Performance checks and profiling, which docs/dev/web-performance.md covers.
   - >-
     The web client's design, which docs/dev/web-client.md covers.
   - >-
@@ -36,17 +34,20 @@ with alt text.
 A file in `docs/screenshots/` describes what the reader should see. Start from a
 scene with similar data; `base` inherits shared values from `_base.json`. Seed
 the workspace, sessions, history and any pending requests, files, images or
-drafts needed for the view. `select` sets the opening URL hash.
+drafts needed for the view. `select` sets the opening URL hash. A session's
+`ago` sets its creation time in minutes before capture; `history_ago` sets the
+start of its transcript when different. A child can set `name` separately from
+its sidebar `label`.
 
-For a file preview, supply the listing in `directories` and the corresponding
-`file_contents`, `file_images` or `file_errors` for the session. Scene images
-are generated from their specifications; `corrupt: true` exercises an image
-decode failure.
+For a file preview, supply `file_contents`, `file_images`, or `file_errors` in
+that session's `directories` entry. Images are drawn from their specifications;
+`corrupt: true` exercises an image decode failure. The scene's Git branches and
+changed files exist on disk, and Ox counts the lines in those files.
 
 `platforms` selects `desktop` (Chromium, the default) or `phone` (mobile
-WebKit), or both. `window` sets the desktop viewport. `desktop_actions` and
-`phone_actions` reach the state to capture. Each action waits for the resulting
-requests before the next:
+WebKit), or both. Desktop uses the scene's `window` or 1440×900 at 2× scale;
+phone uses 402×778 at 3×. `desktop_actions` and `phone_actions` reach the state
+to capture. Each action waits for the resulting requests before the next:
 
 | Step                                                          | Effect                                                       |
 | ------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -56,28 +57,36 @@ requests before the next:
 | `["type", role, name, text]` or `["type-label", label, text]` | Focus the field and type, using Shift+Enter for line breaks. |
 | `["scroll", points]`                                          | Scroll the page under the pointer; positive scrolls up.      |
 | `["attach", image, ...]`                                      | Attach the named scene images.                               |
-| `["disconnect"]`                                              | Interrupt the event stream and refuse reconnection.          |
+| `["disconnect"]`                                              | Fails the event stream from here on and reopens it.          |
 | `["wait", role, name]` or `["wait-text", text]`               | Wait for the control or exact text to appear.                |
 
 `desktop_capture` or `phone_capture` selects one element by `[role, name,
 index?]` instead of capturing the viewport. Indices start at zero and default to
 the first match. A failed step or uncaught page error fails the capture.
 
-## The stand-in `oxd`
+## Serving a scene
 
-To interact with a scene, run the following, then run the relay command it
-prints and open the relay’s URL at the printed hash, if any:
+[`scripts/scene.py`](../../scripts/scene.py) starts Ox's Go server on a private
+Unix socket. Each instance has a disposable database, workspaces, worktrees,
+skills, pairing, and in-memory key. A scripted fake harness supplies the example
+turns; no model runs. To open a scene in a browser, serve it and run the relay
+command it prints:
 
 ```sh
-scripts/screenshots.py serve parity-messages
+python3 scripts/scene.py serve parity-messages
 ```
 
-The relay connects the real client to a stand-in on a Unix socket. The stand-in
-serves the scene without starting a harness. A session with `accept_prompts:
-true` can accept prompts and follow-up edits. To advance the conversation, send
-`stand-in/notify` with the daemon [notification](protocol.md#session-updates) as
-`{method, params}`. A test supplies the events it needs rather than waiting for
-a model to take a turn.
+Open the relay's address with the printed `#<session>` to select the example.
+Ctrl-C or EOF stops the scene, reaps its processes, and removes its data.
+
+## Browser tests
+
+The Playwright tests in `cmd/ox/web/tests` build the scene server and relay once
+per suite. Each test starts its own instance of both, with the base catalog, no
+workspaces, and whatever data the case specifies. A second client can send RPCs
+to the same socket as the relay. Cases that need control over native Claude
+input receipts or approval requests supply a local scripted executable instead
+of running a model.
 
 ## Checking the phone layout in the iOS Simulator
 

@@ -1,6 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { imageFile, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
+import { newSessionIn } from "./sidebar.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
@@ -37,7 +41,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
     if (r.method() === "POST") requests.push(r.postDataJSON().method);
   });
   await page.goto("/");
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   await expect(workspace(page)).toHaveText("atlas");
   const blank = page.url();
   if (phone()) {
@@ -45,7 +49,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
     await page.goForward();
     await expect(sidebar(page)).toBeVisible();
   } else {
-    await button(page, "New Session").click();
+    await newSessionIn(page, "atlas").click();
     await expect(page).toHaveURL(blank);
   }
   if (phone()) await page.goto(blank);
@@ -57,7 +61,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
   else await expect(button(page, "Files")).toBeDisabled();
   await editor(page).fill("\n  First draft \nbody");
   await goSidebar(page);
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   await editor(page).fill("Second draft");
   await goSidebar(page);
   const list = sidebar(page).getByRole("region", { name: "atlas" }).getByRole("list");
@@ -81,7 +85,15 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
   expect(requests.filter((m) => ["session/get", "session/create", "session/destroy"].includes(m))).toEqual([]);
 });
 
-test("moves a draft between a repo, a plain folder and the exact added workspace", async ({ page }, info) => {
+test("moves a draft between a repo, a plain folder and the exact added workspace", async ({ page, oxd }, info) => {
+  const harbor = join(oxd.dir, "harbor");
+  mkdirSync(harbor);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", harbor, "-c", "user.name=Sam", "-c", "user.email=sam@example.invalid", ...args], {
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "Baseline");
   await page.goto("/");
   await openFromHeading(page, "zinc");
   await expect(workspace(page)).toHaveText("zinc");
@@ -104,22 +116,25 @@ test("moves a draft between a repo, a plain folder and the exact added workspace
   await button(page, "Cancel").click();
   await expect(workspace(page)).toHaveText("atlas");
   await add();
-  await page.getByRole("textbox", { name: "Absolute path on Mac" }).fill("/src/harbor");
+  await page.getByRole("textbox", { name: "Absolute path on Mac" }).fill(harbor);
   await button(page, "Add").click();
   await expect(workspace(page)).toHaveText("harbor");
   await expect(button(page, "Worktree")).toHaveText("Work Locally");
   await expect(editor(page)).toHaveValue("Keep this draft");
+  const { workspaces } = await oxd.rpc("workspace/list", {});
+  expect(workspaces.map((w) => w.path)).toContain(harbor);
 });
 
 test("locks a pending create, retains a refusal, then creates exactly once with the first image-only prompt", async ({
   page,
+  oxd,
 }, info) => {
   await page.goto("/");
   const requests: string[] = [];
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") requests.push(r.postDataJSON().method);
   });
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   const settings = page.getByRole("button", { name: /^Model:/ });
   const openModels = async () => {
     await settings.click();
@@ -194,8 +209,10 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     }
     await route.continue();
   });
+  await editor(page).focus();
   await button(page, "Send").click();
   await expect(editor(page)).not.toBeEditable();
+  if (phone()) await expect(editor(page)).not.toBeFocused();
   await expect(page.getByRole("status", { name: "Starting session" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("starting.png") });
   await expect(button(page, "Send")).toHaveCount(0);
@@ -209,10 +226,14 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await expect(page).toHaveURL(draftURL);
   await expect(editor(page)).toBeEditable();
   await button(page, "Send").click();
-  await expect(page).toHaveURL(/#created-\d+$/);
-  await expect(
-    page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 1" }),
-  ).toBeVisible();
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  await expect(transcript.getByText("You said: [images: 1]", { exact: true })).toBeVisible();
+  const image = transcript.getByRole("img", { name: "Attached image 1" });
+  await expect(image).toBeVisible();
+  const { workspaces } = await oxd.rpc("workspace/list", {});
+  const created = workspaces.flatMap((w) => w.sessions).filter((s) => s.session_id !== "pinned");
+  expect(created).toHaveLength(1);
+  await expect(page).toHaveURL(`${oxd.url}/#${created[0].session_id}`);
   const expected = {
     workspace_id: "ws-atlas",
     harness: "ur",

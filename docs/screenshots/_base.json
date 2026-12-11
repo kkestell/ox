@@ -185,12 +185,14 @@
           "children": [
             {
               "id": "Sv3kD7mQa2x",
+              "name": "survey",
               "label": "Survey existing middleware",
               "state": "idle",
               "ago": 44
             },
             {
               "id": "Bk8nT4wLe6c",
+              "name": "bucket",
               "label": "Implement token bucket store",
               "state": "running",
               "ago": 43,
@@ -211,6 +213,7 @@
             },
             {
               "id": "Fj2tY5cMk8p",
+              "name": "review",
               "label": "Review rate limiter diff",
               "state": "requires_action",
               "ago": 6,
@@ -397,7 +400,7 @@
         "input": {
           "title": "Survey existing middleware",
           "name": "survey",
-          "prompt": "Map the middleware chain on the public router."
+          "message": "Map the middleware chain on the public router."
         },
         "result": "Started."
       },
@@ -407,7 +410,7 @@
         "input": {
           "title": "Implement token bucket store",
           "name": "bucket",
-          "prompt": "Implement a Redis-backed token bucket keyed by tenant."
+          "message": "Implement a Redis-backed token bucket keyed by tenant."
         },
         "result": "Started."
       },
@@ -458,7 +461,7 @@
         "input": {
           "title": "Review rate limiter diff",
           "name": "review",
-          "prompt": "Review the rate limiting change."
+          "message": "Review the rate limiting change."
         },
         "result": "Started."
       },

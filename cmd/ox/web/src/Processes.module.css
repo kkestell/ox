@@ -1,6 +1,116 @@
-.panel {flex:none; max-height:35%; overflow:auto; padding:var(--space-2) var(--space-6); border-bottom:1px solid var(--color-pane-separator);}
-.panel ul {list-style:none; padding:0; margin:var(--space-3) 0;}
-.panel li {display:flex; align-items:center; gap:var(--space-5); justify-content:space-between; padding:var(--space-3) 0;}
-.panel li span {min-width:0; overflow-wrap:anywhere;}
-.panel code {font-family:var(--font-mono);white-space:pre-wrap;}
-.panel small {display:block;color:var(--color-label-secondary);}
+.panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5);
+  /* Icons are the transcript's size. */
+  --icon-size: var(--text-callout);
+}
+
+/* The panel's insets match the file tree's. */
+:global([data-layout="phone"]) .panel {
+  padding-inline: var(--space-7);
+}
+
+.panel ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+/* The dot leads the title, and the whole command wraps beneath the title. */
+.panel li {
+  display: grid;
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+}
+
+/* The title and its chevron are one button that shows and hides the command. */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.line:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-subheading);
+}
+
+.chevron {
+  flex: none;
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+  color: var(--color-label-secondary);
+}
+
+.time {
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  font-variant-numeric: tabular-nums;
+}
+
+.command {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-subheading);
+}
+
+.full {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.status {
+  display: flex;
+  flex: none;
+}
+
+.status svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.running {
+  color: var(--color-label-secondary);
+}
+
+.stopping {
+  color: var(--color-warning);
+}
+
+.exited {
+  color: var(--color-success);
+}
+
+.failed {
+  color: var(--color-destructive);
+}
+
+.stopped {
+  color: var(--color-idle);
+}

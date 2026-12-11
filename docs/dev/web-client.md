@@ -16,9 +16,8 @@ does_not_belong:
     How oxd and the relay work, which docs/dev/architecture.md covers, and the
     methods the client calls, which docs/dev/protocol.md covers.
   - >-
-    How to test the client, which AGENTS.md covers, how to capture it, which
-    docs/dev/documentation.md covers, and how to profile it, which
-    docs/dev/web-performance.md covers.
+    How to test the client, which AGENTS.md covers, and how to capture it,
+    which docs/dev/documentation.md covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.
@@ -66,12 +65,16 @@ the composer; the original draft and its attachments stay intact.
 | `#<session>/files`              | File tree                    |
 | `#<session>/files/<path>`       | File preview                 |
 | `#<session>/image/<image-id>`   | Transcript image             |
+| `#<session>/processes`          | Processes                    |
 
-Desktop uses columns. Selecting a session replaces the history entry and
-restores its preview. Phone uses the same routes as successive screens: opening
-a view adds a history entry and keeps its ancestors mounted for Back. A direct
-link has no preceding screen, so Back leads to the enclosing view: file to tree,
-tree or image to chat, chat to list.
+Desktop uses columns. The inspector shows either the file tree or the process
+inventory, so opening one replaces the other instead of narrowing the chat with
+another column. Each session keeps its own inspector choice, preview, and
+widths. Selecting a session replaces the history entry and restores its preview.
+Phone uses the same routes as successive screens: opening a view adds a history
+entry and keeps its ancestors mounted for Back. A direct link has no preceding
+screen, so Back leads to the enclosing view: file to tree, tree, image, or
+Processes to chat, and chat to list.
 
 In both Safari tabs and the Home Screen app, the browser moves the chat with the
 keyboard. The client uses the visible viewport to place overlays or limit

@@ -25,6 +25,10 @@
         "text": "Three jobs pin x86 images.\nThe cache keys include the architecture, so they need a new prefix.\nThe release job cross-compiles and can stay."
       },
       {
+        "type": "reasoning",
+        "text": "The release matrix also needs to use architecture-specific cache keys so the arm64 and x86 jobs cannot accidentally reuse binaries built for the other architecture."
+      },
+      {
         "type": "call",
         "tool": "view_image",
         "input": {

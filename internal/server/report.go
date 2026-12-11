@@ -43,6 +43,10 @@ func (in inputSources) audience() audience {
 	}
 }
 
+func (sess *session) reachesUser(to audience) bool {
+	return sess.reportsTo() == "" || to != audienceParent
+}
+
 const sharedTurnNotice = "Notice from Ox: This turn ended. It also took a prompt from the user, so its reply went to the user and is not included here."
 
 // report keeps a session's report of a turn's result or of an exit. A session

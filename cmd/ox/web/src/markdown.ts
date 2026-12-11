@@ -4,7 +4,7 @@ import { type FileLinks, linkAttributes } from "./files.ts";
 import { highlightCode } from "./syntax.ts";
 
 export function parser(breaks: boolean, html = false) {
-  const md = new MarkdownIt({ html, breaks, highlight: highlightCode });
+  const md = new MarkdownIt({ html, breaks, linkify: true, highlight: highlightCode });
   if (!html)
     md.renderer.rules.image = (tokens, i, options, env, renderer) =>
       md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
@@ -13,7 +13,7 @@ export function parser(breaks: boolean, html = false) {
   // Table alignment is a property of the transcript, not the source delimiter row.
   md.renderer.rules.th_open = () => "<th>";
   md.renderer.rules.td_open = () => "<td>";
-  md.core.ruler.after("inline", "links", ({ env, tokens }) => {
+  md.core.ruler.after("linkify", "links", ({ env, tokens }) => {
     const links = env.links as FileLinks | undefined;
     for (const token of tokens) {
       if (!token.children) continue;

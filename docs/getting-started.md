@@ -33,17 +33,17 @@ Mac. It does not need to be a Git repository.
 ## 1. Add a workspace
 
 1. Open Ox: choose the Ox ring in the menu bar, then **Show Ox**.
-2. Choose **Add Workspace** (**+** at the bottom of the sidebar).
+2. Choose **Add Workspace** (the folder with a plus at the top of the sidebar).
 3. Enter the folder's absolute path, such as `/Users/sam/Developer/harbor`, and
    choose **Add**.
 
-The sidebar switches to **Workspaces** and lists the folder by name. A workspace
-groups the sessions for one project.
+The sidebar lists the folder by name. A workspace groups the sessions for one
+project.
 
 ## 2. Start a session
 
-1. Choose **New Session** (the pencil at the top of the sidebar). A new session
-   opens with an empty message box.
+1. Choose **New Session** (the pencil at the end of the workspace's name). A new
+   session opens with an empty message box.
 2. Check that the **Workspace** button above the message box names your project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
@@ -81,9 +81,9 @@ files in `harbor`; your project will give you a different file to check.
 
 ## 4. Check the answer against a file
 
-1. Choose **Files** (the folder at the top right). The file tree opens beside
-   the transcript on the desktop, or on its own screen on a phone. In a Git
-   repository, its first line shows the branch and the lines added and removed.
+1. On the desktop, the file tree is already open beside the transcript. On a
+   phone, choose **Files** in the ellipsis **Session Actions** menu to open it
+   on its own screen. In a Git repository, changed files are colored.
 2. Open folders in the tree, then choose a file the agent mentioned. Ox shows it
    in a read-only, syntax-highlighted view, beside the transcript on the
    desktop.

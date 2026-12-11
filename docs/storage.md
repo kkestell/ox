@@ -76,13 +76,15 @@ disk so parked sessions resume cleanly:
 
 ## Session cleanup
 
-| Action      | In `ox.db`                                                                   | Worktree session's folder and branch     | Harness's files |
-| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------- | --------------- |
-| **Archive** | The session and its descendants are kept, archived.                          | The folder is removed; the branch stays. | Kept            |
-| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays. | Kept            |
+| Action      | In `ox.db`                                                                   | Worktree session's folder and branch              | Harness's files |
+| ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------- | --------------- |
+| **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays. | Kept            |
+| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.          | Kept            |
 
-A session in a workspace's own folder, rather than a worktree, leaves that
-folder in place. [`session/destroy`](dev/protocol.md#sessiondestroy) and
+If archiving reports incomplete worktree cleanup, some or all of the folder's
+contents can remain. A session in a workspace's own folder, rather than a
+worktree, leaves that folder in place.
+[`session/destroy`](dev/protocol.md#sessiondestroy) and
 [`session/archive`](dev/protocol.md#sessionarchive) state when `oxd` refuses to
 remove a worktree that holds work, and
 [`session/unarchive`](dev/protocol.md#sessionunarchive) how a session's worktree

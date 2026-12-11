@@ -34,7 +34,7 @@
         "input": {
           "title": "Survey existing middleware",
           "name": "survey",
-          "prompt": "Map it."
+          "message": "Map it."
         },
         "result": "Started."
       },

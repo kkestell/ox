@@ -27,7 +27,7 @@ import type {
 } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
-import { type SessionAction, workspaceName } from "./sidebar.ts";
+import { folderName, type SessionAction, workspaceName } from "./sidebar.ts";
 import { frontApproval, listedSession, readThrough, type State, store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
@@ -330,7 +330,7 @@ export function sessionAction(action: SessionAction, session: ListedSession) {
     case "delete":
       return store.showDialog({ kind: "delete", session_id, label });
     case "archive":
-      return call("session/archive", { session_id }).catch((error) => {
+      return archiveSession(session_id).catch((error) => {
         if (error instanceof RpcError && error.code === worktreeHoldsWork)
           store.showDialog({ kind: "archive", session_id, label, reason: error.message });
         else sessionFailed("archive")(error);
@@ -421,8 +421,18 @@ export function renameSession(id: string, title: string) {
   call("session/rename", { session_id: id, title }).catch(failed("Can’t Rename Session"));
 }
 
+async function archiveSession(session_id: string, discard_changes?: true) {
+  const { worktree_warning } = await call("session/archive", { session_id, discard_changes });
+  if (worktree_warning)
+    store.showDialog({
+      kind: "failed",
+      title: "Session Archived — Worktree Cleanup Incomplete",
+      message: worktree_warning,
+    });
+}
+
 export function archiveAnyway(id: string) {
-  call("session/archive", { session_id: id, discard_changes: true }).catch(sessionFailed("archive"));
+  archiveSession(id, true).catch(sessionFailed("archive"));
 }
 
 export function deleteSession(id: string) {
@@ -439,8 +449,21 @@ export function addWorkspace(path: string, draftId?: string) {
   }, failed("Can’t Add Workspace"));
 }
 
+export function showRenameWorkspace(workspace: Workspace) {
+  store.showDialog({
+    kind: "renameWorkspace",
+    workspace_id: workspace.workspace_id,
+    name: workspaceName(workspace),
+    folder: folderName(workspace.path),
+  });
+}
+
+export function renameWorkspace(id: string, name: string) {
+  call("workspace/rename", { workspace_id: id, name }).catch(failed("Can’t Rename Workspace"));
+}
+
 export function confirmRemoveWorkspace(workspace: Workspace) {
-  store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace.path) });
+  store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace) });
 }
 
 export function removeWorkspace(id: string) {

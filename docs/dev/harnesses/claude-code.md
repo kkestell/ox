@@ -16,7 +16,7 @@ does_not_belong:
 
 # Driving Claude Code with `claude -p` and stream-json
 
-Observed with Claude Code 2.1.312 through 2.1.336 (October–December 2026).
+Observed with Claude Code 2.1.312 through 2.1.345 (October–December 2026).
 
 ## 1. Launch
 
@@ -61,6 +61,11 @@ claude -p \
   tools are named `mcp__<server>__<tool>`. The servers it names are added to the
   user's, plugin and claude.ai servers, which keep loading without
   `--strict-mcp-config`; an added server reports `source: "dynamic"`.
+- When tool search is on, MCP tools are deferred: the model sees only their
+  names until it calls `ToolSearch`, and the transcript lists them in a
+  `deferred_tools_delta` attachment. `"alwaysLoad": true` in a server's
+  `--mcp-config` entry sends that server's full tool schemas with the first
+  request instead (2.1.345).
 - `--allowedTools=mcp__<server>__<tool>` pre-approves one MCP tool; several go
   comma-separated in one flag. `--allowedTools` auto-approves without
   restricting the tool catalog; `--tools` restricts built-in tools and does not

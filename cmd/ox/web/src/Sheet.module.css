@@ -29,6 +29,11 @@
   align-items: center;
   padding-inline: var(--space-4);
 }
+.close {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+}
 .sheet h2 {
   margin: 0;
   font-size: var(--text-xl);

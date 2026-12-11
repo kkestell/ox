@@ -26,7 +26,7 @@ the main checkout.
    ```
 
    It builds `oxd` and `ox` from the checkout, keeps their configuration and
-   state under `.state/`, and opens Ox in the default browser. When the
+   state under `.state/`, and prints Ox's URL. When the
    development database has no workspaces, it registers the checkout and its
    `cmd/ox/web` directory as workspaces, without starting any sessions. Existing
    workspaces and sessions are preserved. It runs beside the installed Ox without
@@ -42,8 +42,8 @@ the main checkout.
    each concurrent checkout a different free Tailscale port. Open the printed
    Tailscale URL on the phone; it serves both the UI and its live updates.
 
-4. After a Go change, run `make restart-dev`, or press **Enter** in the terminal
-   running `make run-dev`, to rebuild and restart the changed services.
+4. After a Go change, run `make restart-dev` to rebuild and restart `oxd` and
+   `ox`.
 
 `make install` replaces the installed Ox with this checkout's code and restarts
 it. It signs the binaries with the identity
@@ -54,7 +54,9 @@ it. It signs the binaries with the identity
 - **Go:** `make test-go` runs the linters and the Go tests with the race
   detector.
 - **Web client:** `make test-web` runs its lint, unit tests, and Playwright
-  tests. `make test-web-unit` runs the unit tests alone. `make screenshots`
+  tests. The browser tests run against isolated [Ox scenes](docs/dev/documentation.md)
+  without a live model. Tests and captures that generate images need ImageMagick
+  (`magick`). `make test-web-unit` runs the unit tests alone. `make screenshots`
   captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
@@ -100,8 +102,8 @@ Continue developing on `dev`.
 ## Make targets
 
 ```sh
-make run-dev            # run oxd and ox built from this checkout, with state under .state/, and open Ox
-make restart-dev        # rebuild Go changes and restart the affected dev services
+make run-dev            # run oxd and ox built from this checkout, with state under .state/
+make restart-dev        # rebuild Go changes and restart the dev oxd and ox
 make install            # build Ox, install it, and run oxd and ox as launch agents
 make run                # start the installed oxd and ox after Quit
 make build-go           # build the web client and the Go binaries into bin/
@@ -110,8 +112,6 @@ make test-go            # run linters and Go tests (with -race)
 make lint-web           # lint and type-check the web client with Biome and TypeScript
 make test-web           # run the web client's lint, unit, and Playwright tests
 make test-web-unit      # run the web client's Vitest unit tests
-make profile-web        # check desktop interaction budgets in Chromium and installed Safari (Mac)
-make profile-transcript # diagnose a fast reply at the end of a long transcript
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
@@ -135,7 +135,6 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
 | Change how Ox drives Claude Code or Pi | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
-| Check or diagnose web performance | [Web performance](docs/dev/web-performance.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |
 
 Discuss bugs and proposed features in
