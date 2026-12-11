@@ -186,7 +186,7 @@ test.describe("file links", () => {
           { type: "prompt", text: "Where can I review the rate change?", images: ["chart"] },
           {
             type: "text",
-            text: "The [notes](docs/README.md) describe the new [rate](/Users/sam/Developer/atlas/src/rate%20%231.ts#L1). The [site](https://example.org) has the published schedule. No change is needed to [hosts](/etc/hosts).",
+            text: "The [notes](docs/README.md) describe the new [rate](/Users/sam/Developer/atlas/src/rate%20%231.ts#L1). The [site](https://example.org) has the published schedule. No change is needed to [hosts](/etc/hosts). Preview: http://127.0.0.1:62536.",
           },
           { type: "done" },
           {
@@ -225,6 +225,15 @@ test.describe("file links", () => {
       .getByRole("button", { name: "README.md", exact: true })
       .click();
     await expect(preview).toHaveText("Root notes");
+  });
+
+  test("opens a plain URL from the transcript", async ({ page }) => {
+    const url = "http://127.0.0.1:62536";
+    await page.route(`${url}/`, (route) => route.fulfill({ contentType: "text/html", body: "<h1>Preview</h1>" }));
+    await page.goto("/#Aa1");
+    await page.getByRole("link", { name: url, exact: true }).click();
+    await expect(page).toHaveURL(`${url}/`);
+    await expect(page.getByRole("heading", { name: "Preview" })).toBeVisible();
   });
 
   test("opens files from the transcript without leaving the session directory", async ({ page }, info) => {

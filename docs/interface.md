@@ -183,7 +183,7 @@ disconnected you can read the last inventory but cannot stop a command.
   [file preview](files.md#preview-a-file). On the desktop, the preview opens
   beside the chat; **Close File** closes it. On a phone, **Back** closes the
   image screen.
-- Local file links
+- Plain web URLs in messages are clickable links. Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A link to a heading in the same message scrolls to that heading.
 - A waiting message shows dimmed. When the agent takes it, it appears as an
