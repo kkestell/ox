@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { advance, claudeScript } from "./claude.ts";
 import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
@@ -11,6 +11,10 @@ const sent = (page: Page, method: string) =>
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
   );
 const phone = () => test.info().project.name !== "desktop";
+const expectSubmitFocus = async (editor: Locator) => {
+  if (phone()) await expect(editor).not.toBeFocused();
+  else await expect(editor).toBeFocused();
+};
 const sendMenu = (page: Page) => page.getByRole("menu", { name: "Send menu" });
 const menuAction = async (page: Page, label: string) => {
   await button(page, "Steer").click({ button: "right" });
@@ -84,6 +88,7 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await page.screenshot({ path: info.outputPath("idle.png") });
   await editor.press("Enter");
   await expect(send).toBeDisabled();
+  await expect(editor).toBeFocused();
   await editor.fill("  first");
   await editor.press(phone() ? "Enter" : "Shift+Enter");
   await page.keyboard.insertText("second  ");
@@ -110,14 +115,15 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   await expect(editor).toHaveValue("  first\nsecond");
   await page.keyboard.insertText("  ");
   const request = sent(page, "session/send");
-  if (phone()) await send.click();
+  if (phone()) await send.tap();
   else await editor.press("Enter");
   expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "  first\nsecond  " });
   await expect(
     page.getByRole("region", { name: "Transcript" }).getByText("first second", { exact: true }),
   ).toBeVisible();
   await expect(editor).toHaveValue("");
-  await expect(editor).toBeFocused();
+  await expectSubmitFocus(editor);
+  await page.screenshot({ path: info.outputPath("sent.png") });
   expect(requests).toEqual([{ session_id: "a", text: "  first\nsecond  " }]);
 });
 
@@ -162,7 +168,7 @@ take()`)("queues separate turns and edits only until handoff", async ({ page, ox
       ...(images && { images: [png, gif] }),
     });
     await expect(editor).toHaveValue("");
-    await expect(editor).toBeFocused();
+    await expectSubmitFocus(editor);
   };
   await enqueue("Run the integration tests.");
   await enqueue("Compare the screenshots.", true);
@@ -340,6 +346,7 @@ take()`)("steers by default, queues for later, or stops and sends a working draf
       .getByRole("region", { name: "Transcript" })
       .getByText((await input).postDataJSON().params.text, { exact: true }),
   ).toBeVisible();
+  await expectSubmitFocus(editor);
   await editor.fill("Check the caller first.");
   await page.getByLabel("Image files").setInputFiles("public/icon.png");
   await expect(editor).toBeInViewport();
@@ -386,6 +393,7 @@ take()`)("steers by default, queues for later, or stops and sends a working draf
   else await editor.press("Meta+Shift+Enter");
   expect((await replace).postDataJSON().params.text).toBe("Do this instead");
   await expect(editor).toHaveValue("");
+  await expectSubmitFocus(editor);
 });
 
 for (const ending of ["take", "stop", "escape"]) {
@@ -439,8 +447,8 @@ ${ending === "take" ? "replacement = receive()\nstep()\ntake(replacement)" : ""}
       const request = sent(page, "session/stop_and_send");
       await menuAction(page, "Stop and send");
       expect((await request).postDataJSON().params).toEqual({ session_id, text });
-      await expect(editor).toBeFocused();
       await expect(editor).toHaveValue("");
+      await expectSubmitFocus(editor);
       await expect(button(page, "Stop")).toBeEnabled();
       await expect(later).toHaveCount(0);
       await expect(pending).toHaveText(/Stop the check\.\s*Summarize the results\./);
@@ -460,6 +468,7 @@ ${ending === "take" ? "replacement = receive()\nstep()\ntake(replacement)" : ""}
         expect(actions).toEqual(["session/stop_and_send", "session/interrupt"]);
         return;
       }
+      if (phone()) await editor.tap();
       await page.keyboard.insertText("next draft");
       await page.reload();
       await expect(editor).toHaveValue("next draft");
@@ -533,8 +542,8 @@ test("restores a refused send ahead of text typed during the request", async ({ 
   });
   const request = sent(page, "session/send");
   await send.click();
-  await expect(editor).toBeFocused();
-  expect(await blurs.jsonValue()).toEqual([]);
+  await expectSubmitFocus(editor);
+  expect(await blurs.jsonValue()).toEqual(phone() ? ["blur"] : []);
   await request;
   await expect(editor).toHaveValue("");
   await editor.fill("next");

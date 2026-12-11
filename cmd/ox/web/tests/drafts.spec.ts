@@ -208,8 +208,10 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     }
     await route.continue();
   });
+  await editor(page).focus();
   await button(page, "Send").click();
   await expect(editor(page)).not.toBeEditable();
+  if (phone()) await expect(editor(page)).not.toBeFocused();
   await expect(page.getByRole("status", { name: "Starting session" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("starting.png") });
   await expect(button(page, "Send")).toHaveCount(0);
