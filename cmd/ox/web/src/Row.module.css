@@ -121,6 +121,55 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
+/* The lead slot holds a status dot or small icon, which its owner sizes. */
+.lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  pointer-events: none;
+}
+
+/* A guide is a 1px line centered on the lead slot of the row at --level:
+   past the row's inline padding, the indent of each level, the gap after an
+   indent, and half the slot. A dot's edge lies a quarter slot from its
+   center. */
+.guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(
+    var(--space-4) + var(--level) * var(--row-indent, var(--space-6)) + min(var(--level), 1) * var(--space-3) +
+      var(--icon-size) / 2 - var(--border-width-hairline)
+  );
+  border-inline-start: 1px solid var(--color-separator);
+}
+
+/* An elbow turns from its parent's line to the edge of the row's dot. */
+.elbow {
+  bottom: calc(50% - var(--border-width-hairline));
+  width: calc(
+    var(--row-indent, var(--space-6)) + (1 - min(var(--level), 1)) * var(--space-3) - var(--icon-size) / 4
+  );
+  border-bottom: 1px solid var(--color-separator);
+}
+
+.last {
+  border-end-start-radius: var(--radius-sm);
+}
+
+.stem {
+  top: calc(50% + var(--icon-size) / 4);
+}
+
 .icon {
   display: flex;
   flex: none;

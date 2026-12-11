@@ -53,7 +53,7 @@ export function App() {
   const loading = listing === undefined && link !== "unreachable";
   const section = useOx((s) => s.section);
   const collapsed = useOx((s) => s.collapsed);
-  const openFamilies = useOx((s) => s.openFamilies);
+  const closedFamilies = useOx((s) => s.closedFamilies);
   const dialog = useOx((s) => s.dialog);
   const drafts = useOx((s) => s.drafts);
   const defaults = useOx((s) => s.catalog?.defaults);
@@ -132,7 +132,7 @@ export function App() {
       listing={listing}
       section={section}
       collapsed={collapsed}
-      openFamilies={openFamilies}
+      closedFamilies={closedFamilies}
       selected={id}
       selectedDraft={selectedDraft?.id}
       drafts={drafts}

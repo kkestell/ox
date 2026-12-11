@@ -1,5 +1,6 @@
-import { Archive, ChevronDown, ChevronRight, CircleSmall, File, Folder, type LucideIcon } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, CircleSmall, File, Folder } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
+import { classNames } from "./classNames.ts";
 import { type Drafts, draftTitle } from "./drafts.ts";
 import { Menu, type MenuItem } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
@@ -8,16 +9,15 @@ import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
 import { sessionMenuItems } from "./SessionMenu.tsx";
 import styles from "./Sidebar.module.css";
-import { Spinner } from "./Spinner.ts";
 import {
   type Collapsed,
   emptyText,
   type Section,
   type SessionAction,
-  type SessionMark,
+  type SessionStatus,
   type SidebarRow,
-  sessionMark,
   sessionMenu,
+  sessionStatus,
   shortAge,
   sidebarGroups,
   titleEmphasis,
@@ -34,21 +34,22 @@ export function SectionControl({ section, onChange }: { section: Section; onChan
   return <SegmentedControl label="Sections" options={sections} value={section} onChange={onChange} />;
 }
 
-const markIcons: Record<Exclude<SessionMark, "age">, { icon: LucideIcon; label: string; className: string }> = {
-  waiting: { icon: CircleSmall, label: "Waiting", className: styles.waiting },
-  running: { icon: Spinner, label: "Running", className: styles.running },
-  unread: { icon: CircleSmall, label: "Unread", className: styles.unread },
-  background: { icon: CircleSmall, label: "Background Work", className: styles.background },
+const statusDots: Record<SessionStatus, { label: string; className: string }> = {
+  waiting: { label: "Waiting", className: styles.waiting },
+  running: { label: "Running", className: styles.running },
+  unread: { label: "Unread", className: styles.unread },
+  background: { label: "Background Work", className: styles.background },
+  idle: { label: "Idle", className: styles.idle },
+  archived: { label: "Archived", className: styles.archived },
 };
 
-// Mark is a session row's trailing mark: an icon for its state, or its age.
-function Mark({ session, now }: { session: ListedSession; now: number }) {
-  const mark = sessionMark(session);
-  if (mark === "age") return <span className={styles.age}>{shortAge(session.created_at, now)}</span>;
-  const { icon: Icon, label, className } = markIcons[mark];
+// StatusDot is a session row's lead: a dot colored for its status, hollow
+// while only background work runs and for an archived session.
+function StatusDot({ session }: { session: ListedSession }) {
+  const { label, className } = statusDots[sessionStatus(session)];
   return (
-    <span role="img" aria-label={label} className={className}>
-      <Icon aria-hidden className={mark === "running" ? "spin" : undefined} />
+    <span role="img" aria-label={label} className={classNames(styles.dot, className)}>
+      <CircleSmall aria-hidden />
     </span>
   );
 }
@@ -128,18 +129,14 @@ function WorkspaceHeading({
 }
 
 const SessionRow = memo(function SessionRow({
-  session,
-  depth,
-  family,
+  row: { session, guides, stem, family },
   selected,
   now,
   onSelect,
   onMenu,
   onToggleFamily,
 }: {
-  session: ListedSession;
-  depth: number;
-  family: SidebarRow["family"];
+  row: SidebarRow;
   selected: boolean;
   now: number;
   onSelect: (id: string) => void;
@@ -151,7 +148,9 @@ const SessionRow = memo(function SessionRow({
     <Row
       title={session.label}
       selected={selected}
-      depth={depth}
+      depth={guides.length}
+      tree={{ guides, stem }}
+      lead={<StatusDot session={session} />}
       {...titleEmphasis(session)}
       disclosure={
         family && {
@@ -160,7 +159,7 @@ const SessionRow = memo(function SessionRow({
           onToggle: () => onToggleFamily(id),
         }
       }
-      mark={<Mark session={session} now={now} />}
+      mark={<span className={styles.age}>{shortAge(session.created_at, now)}</span>}
       onClick={() => onSelect(id)}
       onMenu={(at) => onMenu(id, at)}
     />
@@ -171,7 +170,7 @@ export const Sidebar = memo(function Sidebar({
   listing,
   section,
   collapsed,
-  openFamilies,
+  closedFamilies,
   selected,
   drafts,
   selectedDraft,
@@ -188,7 +187,7 @@ export const Sidebar = memo(function Sidebar({
   listing: readonly Workspace[];
   section: Section;
   collapsed: Collapsed;
-  openFamilies: ReadonlySet<string>;
+  closedFamilies: ReadonlySet<string>;
   selected?: string;
   selectedDraft?: string;
   drafts: Drafts;
@@ -210,8 +209,8 @@ export const Sidebar = memo(function Sidebar({
   const shown = menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
-    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts),
-    [listing, section, collapsed, openFamilies, drafts],
+    () => sidebarGroups(listing, section, collapsed, closedFamilies, drafts),
+    [listing, section, collapsed, closedFamilies, drafts],
   );
   if (!groups.length) return <p className={styles.empty}>{emptyText(section)}</p>;
   return (
@@ -234,7 +233,7 @@ export const Sidebar = memo(function Sidebar({
                     <Row
                       title={draftTitle(draft)}
                       selected={selectedDraft === draft.id}
-                      mark={
+                      lead={
                         <span role="img" aria-label="Draft" className={styles.draft}>
                           <File aria-hidden />
                         </span>
@@ -244,13 +243,11 @@ export const Sidebar = memo(function Sidebar({
                     />
                   </li>
                 ))}
-                {group.rows.map(({ session, depth, family }) => (
-                  <li key={session.session_id}>
+                {group.rows.map((row) => (
+                  <li key={row.session.session_id}>
                     <SessionRow
-                      session={session}
-                      depth={depth}
-                      family={family}
-                      selected={selected === session.session_id}
+                      row={row}
+                      selected={selected === row.session.session_id}
                       now={now}
                       onSelect={onSelect}
                       onMenu={openSessionMenu}

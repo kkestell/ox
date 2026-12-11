@@ -55,37 +55,49 @@
   color: var(--color-label-secondary);
 }
 
-/* A row's trailing mark. */
+/* A row's lead: a status dot that fills its slot, or a draft's icon. A filled
+   dot keeps its stroke so it matches a hollow dot's size. */
 .draft,
-.waiting,
-.running,
-.unread,
-.background {
+.dot {
   display: flex;
 }
 
-.draft svg,
-.waiting svg,
-.running svg,
-.unread svg,
-.background svg {
-  width: var(--text-xl);
-  height: var(--text-xl);
+.draft {
+  color: var(--color-label-secondary);
+}
+
+.draft svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.dot svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  fill: currentColor;
 }
 
 .waiting {
   color: var(--color-warning);
 }
 
+.running,
+.background {
+  color: var(--color-success);
+}
+
+.background svg,
+.archived svg {
+  fill: none;
+}
+
 .unread {
   color: var(--color-accent);
 }
 
-.waiting svg,
-.unread svg,
-.background svg {
-  fill: currentColor;
-  stroke: none;
+.idle,
+.archived {
+  color: var(--color-idle);
 }
 
 .age {

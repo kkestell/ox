@@ -53,10 +53,10 @@ These rows name each child by the short name its parent gave it.
 
 - **Families:** a parent with children shows a chevron after its title. Choose
   it (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse
-  the family without opening the session. Families start collapsed. If a child
-  has an unread turn or is waiting for your approval or answer, it and its
-  parents stay visible in an expanded workspace. Other children stay hidden
-  until you expand their families.
+  the family without opening the session. Families start expanded. If a child in
+  a collapsed family is running, has an unread turn, or is waiting for your
+  approval or answer, it and its parents stay visible in an expanded workspace.
+  Other children stay hidden until you expand their families again.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Waiting reports arrive together when the parent is

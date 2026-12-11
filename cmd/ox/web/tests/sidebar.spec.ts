@@ -45,7 +45,7 @@ async function markRead(oxd: Ox, session_id: string) {
 const old = { id: "Zz1Old00aaa", label: "Old idle", state: "parked", ago: 60 };
 const archived = { id: "Zz4Arc00aaa", label: "Archived one", state: "parked", archived: true, ago: 30 };
 test.describe("workspace groups", () => {
-  const initialOrder = ["Pinned parked", "Agent-started parent", "Old idle", "Running"];
+  const initialOrder = ["Pinned parked", "Agent-started parent", "Busy child", "Old idle", "Reporter", "Running"];
   test.use({
     scene: {
       workspaces: [
@@ -103,7 +103,7 @@ test.describe("workspace groups", () => {
       .toBe(true);
     await expect(rows).toHaveText(initialOrder);
     await oxd.rpc("session/send", { session_id: old.id, text: "Continue" });
-    const reordered = ["Pinned parked", "Old idle", "Agent-started parent", "Running"];
+    const reordered = ["Pinned parked", "Old idle", "Reporter", "Agent-started parent", "Busy child", "Running"];
     await expect(rows).toHaveText(reordered);
     await page.reload();
     await expect(rows).toHaveText(reordered);
@@ -300,71 +300,70 @@ const family = (page: Page, title: string) =>
 test.describe("families", () => {
   test.use({ scene: families });
 
-  test("opens families from their chevrons, orders children newest first, and selects parents separately", async ({
+  test("opens families by default, closes them from their chevrons, and selects parents separately", async ({
     page,
   }, info) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const basalt = titles(page, "basalt");
-    await expect(aurora).toHaveText(["Root"]);
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    const auroraOpen = ["Root", "Cache builds", "Port services", "Bazel rules"];
+    const basaltOpen = ["Solo", "Gateway", "Rate limit", "Stitching", "Resolvers", "Approve"];
+    await expect(aurora).toHaveText(auroraOpen);
+    await expect(basalt).toHaveText(basaltOpen);
     await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Resolvers", "Approve"]);
-    await expect(family(page, "Gateway")).toHaveAttribute("aria-expanded", "false");
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Approve"]);
+    await expect(family(page, "Gateway")).toHaveAttribute("aria-expanded", "true");
     await family(page, "Stitching").click();
+    await expect(basalt).toHaveText(basaltOpen);
     const root = family(page, "Root");
-    await expect(root).toHaveAccessibleName("Show Child Sessions");
-    await expect(root).toHaveAttribute("aria-expanded", "false");
-    await root.click();
-    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services"]);
     await expect(root).toHaveAccessibleName("Hide Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "true");
+    await root.click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules"]);
+    await expect(root).toHaveAccessibleName("Show Child Sessions");
+    await expect(root).toHaveAttribute("aria-expanded", "false");
     await expect(page).not.toHaveURL(/#/);
     await expect(button(page, "Root")).not.toHaveAttribute("aria-current");
     await expect(nav(page)).toBeVisible();
-    await family(page, "Port services").click();
-    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services", "Bazel rules"]);
     await root.click();
-    await expect(aurora).toHaveText(["Root"]);
-    await root.click();
-    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services", "Bazel rules"]);
-    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
+    await expect(aurora).toHaveText(auroraOpen);
     await family(page, "Gateway").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Approve"]);
-    await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Resolvers", "Approve"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Resolvers", "Approve"]);
     await page.reload();
-    await expect(aurora).toHaveText(["Root"]);
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    await expect(aurora).toHaveText(auroraOpen);
+    await expect(basalt).toHaveText(basaltOpen);
     await button(page, "Root").click();
     await expect(page).toHaveURL(/#Au1Roo00aaa$/);
     await expect(page.getByRole("heading", { name: "Root", exact: true })).toBeVisible();
     if (info.project.name === "phone") await button(page, "Back").click();
-    await expect(root).toHaveAttribute("aria-expanded", "false");
-    await expect(aurora).toHaveText(["Root"]);
+    await expect(root).toHaveAttribute("aria-expanded", "true");
+    await expect(aurora).toHaveText(auroraOpen);
   });
 
-  test("closed families show just the path until the child is read and no longer waiting", async ({ page, oxd }) => {
+  test("closed families show just the path to a running, waiting, or unread child", async ({ page, oxd }) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const path = ["Root", "Port services", "Bazel rules"];
     const session_id = "Au3Baz00aaa";
-    await expect(aurora).toHaveText(["Root"]);
+    await family(page, "Root").click();
+    await expect(aurora).toHaveText(path);
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Running /);
     await oxd.rpc("session/interrupt", { session_id });
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
     await expect(aurora).toHaveText(path);
     await markRead(oxd, session_id);
     await expect(aurora).toHaveText(["Root"]);
     await oxd.rpc("session/send", { session_id, text: 'approve Read {"file_path":"README.md"}' });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Waiting");
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Waiting /);
     await expect(aurora).toHaveText(path);
     const {
       approvals: [approval],
     } = await oxd.rpc("session/get", { session_id });
     await oxd.rpc("session/approve", { session_id, request_id: approval.request_id, response: { behavior: "allow" } });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Unread");
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
     await expect(aurora).toHaveText(path);
     await expect(family(page, "Root")).toHaveAttribute("aria-expanded", "false");
-    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "false");
+    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
     await markRead(oxd, session_id);
     await expect(aurora).toHaveText(["Root"]);
   });
@@ -374,6 +373,8 @@ test.describe("families", () => {
     await section(page, "Archived").check();
     await expect(nav(page).getByRole("heading")).toHaveText(["aurora"]);
     const aurora = titles(page, "aurora");
+    await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
+    await family(page, "Shelved").click();
     await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
     await markRead(oxd, "Au6Kid00aaa");
     await expect(aurora).toHaveText(["Shelved"]);
@@ -425,7 +426,6 @@ test.describe("session menus", () => {
       await expect(item(page, name)).toBeFocused();
     }
     await page.keyboard.press("Escape");
-    await family(page, "Root").click();
     await show(page, "Port services");
     await expect(menu(page, "Port services").getByRole("menuitem")).toHaveText(["Archive", "Delete…"]);
     await expect(item(page, "Archive")).toBeDisabled();
@@ -435,7 +435,6 @@ test.describe("session menus", () => {
     await expect(menu(page, "Cache builds").getByRole("menuitem")).toHaveText(["Unarchive", "Delete…"]);
     for (const name of ["Unarchive", "Delete…"]) await expect(item(page, name)).toBeEnabled();
     await section(page, "Archived").check();
-    await family(page, "Shelved").click();
     await show(page, "Shelved kid");
     await expect(item(page, "Unarchive")).toBeDisabled();
     await expect(item(page, "Delete…")).toBeEnabled();
@@ -489,8 +488,6 @@ test.describe("session menus", () => {
 
   test("Delete… confirms before deleting the family", async ({ page }) => {
     await page.goto("/");
-    await family(page, "Root").click();
-    await family(page, "Port services").click();
     const row = button(page, "Root");
     const desktop = test.info().project.name === "desktop";
     if (desktop) {
@@ -528,8 +525,6 @@ test.describe("session menus", () => {
 
   test("a failed action shows an alert with OK", async ({ page, oxd }) => {
     await page.goto("/");
-    await family(page, "Gateway").click();
-    await family(page, "Stitching").click();
     await show(page, "Resolvers");
     await page.route("**/rpc?*", async (route) => {
       if (route.request().postDataJSON().method === "session/archive") {
@@ -747,28 +742,28 @@ test.describe("marks", () => {
     },
   });
 
-  test("shows one trailing mark per row", async ({ page }) => {
+  test("shows one status dot and the age on each row", async ({ page }) => {
     await page.goto("/");
-    const marks = {
-      "Approve the migration": "Waiting",
-      "Running and unread": "Running",
-      "Background and unread": "Unread",
-      "Background alone": "Background Work",
-      Parked: "6h",
-      Idle: "now",
+    const descriptions = {
+      "Approve the migration": "Waiting 50m",
+      "Running and unread": "Running 40m",
+      "Background and unread": "Unread 30m",
+      "Background alone": "Background Work 20m",
+      Parked: "Idle 6h",
+      Idle: "Idle now",
     };
-    for (const [title, mark] of Object.entries(marks)) {
-      await expect(button(page, title)).toHaveAccessibleDescription(mark);
+    for (const [title, description] of Object.entries(descriptions)) {
+      await expect(button(page, title)).toHaveAccessibleDescription(description);
     }
     await section(page, "Archived").check();
-    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread");
-    await expect(button(page, "Shelved two days ago")).toHaveAccessibleDescription("2d");
+    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread 1h");
+    await expect(button(page, "Shelved two days ago")).toHaveAccessibleDescription("Archived 2d");
 
     await section(page, "Workspaces").check();
-    const spinner = page.getByRole("img", { name: "Running", exact: true });
-    await expect(spinner).toBeVisible();
-    // A click over the mark belongs to the row, not the mark itself.
-    await spinner.click({ force: true });
+    const dot = page.getByRole("img", { name: "Running", exact: true });
+    await expect(dot).toBeVisible();
+    // A click over the dot belongs to the row, not the dot itself.
+    await dot.click({ force: true });
     await expect(page).toHaveURL(/#Mk2Run00aaa$/);
   });
 
@@ -776,8 +771,8 @@ test.describe("marks", () => {
     await page.clock.install();
     await page.goto("/");
     const idle = button(page, "Idle");
-    await expect(idle).toHaveAccessibleDescription("now");
+    await expect(idle).toHaveAccessibleDescription("Idle now");
     await page.clock.fastForward("01:00");
-    await expect(idle).toHaveAccessibleDescription("1m");
+    await expect(idle).toHaveAccessibleDescription("Idle 1m");
   });
 });

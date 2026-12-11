@@ -3209,7 +3209,13 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("the report moved the parent's unread position from %d to %d", parentTurn, got)
 	}
 
-	sendTurn(c, kid, "direct question")
+	sendTurn(c, kid, "approve T {}")
+	userApproval := c.update(kid, agent.UpdateApproval)
+	fromKid := attach(t, s, kid)
+	if text, refused := fromKid.tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+		t.Fatalf("notify_user in a user-prompted child returned %q, refused %t", text, refused)
+	}
+	c.call("session/approve", map[string]any{"session_id": kid, "request_id": userApproval.RequestID, "response": map[string]string{"behavior": "allow"}})
 	unread := unreadNotice(c, kid)
 	childRecency := listed(t, c, kid).SidebarRecency
 	if childRecency <= 0 {
@@ -3222,19 +3228,19 @@ func TestUnread(t *testing.T) {
 	c.forget(kid)
 	fromP.messageChild(kid, "approve T {}")
 	childApproval := c.update(kid, agent.UpdateApproval)
-	if text, refused := attach(t, s, kid).tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+	if text, refused := fromKid.tool("notify_user", map[string]any{}); !refused || text != "this turn replies to your parent session and cannot notify the user" {
 		t.Fatalf("notify_user returned %q, refused %t", text, refused)
 	}
 	c.call("session/approve", map[string]any{"session_id": kid, "request_id": childApproval.RequestID, "response": map[string]string{"behavior": "allow"}})
-	if result := c.update(kid, agent.UpdateResult).Result; result.Quiet {
-		t.Fatalf("parent result with notify_user was quiet: %+v", result)
+	if result := c.update(kid, agent.UpdateResult).Result; !result.Quiet {
+		t.Fatalf("parent result after refused notify_user was not quiet: %+v", result)
 	}
 	reportsTaken(t, c, p, map[string]int{kid: 1})
 	if got := listed(t, c, kid).SidebarRecency; got != childRecency {
 		t.Fatalf("parent-only turn moved child recency from %d to %d", childRecency, got)
 	}
 	if got := unreadIn(c, kid); got != unread {
-		t.Fatalf("parent-only non-quiet turn moved child unread from %d to %d", unread, got)
+		t.Fatalf("parent-only turn moved child unread from %d to %d", unread, got)
 	}
 	noNotice(c, kid, "session/read")
 	noNotice(c, kid, "session/unread")

@@ -10,10 +10,41 @@ function alignShimmer(event: AnimationEvent<HTMLElement>) {
   for (const animation of event.currentTarget.getAnimations()) animation.startTime = 0;
 }
 
+// Tree is a row's place in a tree: guides has one entry per level above the
+// row, saying whether that level's guide runs on below it, and stem is set
+// when the row's children follow it.
+export type Tree = { guides: readonly boolean[]; stem: boolean };
+
+// Guides draws a tree row's guides, centered on the lead slots: a line down
+// each open level above the row, an elbow from its parent's line to its own
+// lead, and a stem from its lead toward its children.
+function Guides({ tree: { guides, stem } }: { tree: Tree }) {
+  const depth = guides.length;
+  const at = (level: number) => ({ "--level": level }) as CSSProperties;
+  return (
+    <span aria-hidden className={styles.guides}>
+      {guides
+        .flatMap((runs, level) => (runs ? [level] : []))
+        .map((level) => (
+          <span key={level} className={styles.guide} style={at(level)} />
+        ))}
+      {depth > 0 && (
+        <span
+          className={classNames(styles.guide, styles.elbow, !guides[depth - 1] && styles.last)}
+          style={at(depth - 1)}
+        />
+      )}
+      {stem && <span className={classNames(styles.guide, styles.stem)} style={at(depth)} />}
+    </span>
+  );
+}
+
 // Row is a selectable row, indented by depth and set a size smaller below the
-// top level. Its title is one line that fades over its end when cut short,
-// with an optional chevron after it that opens and closes the rows beneath it,
-// and an optional mark at the row's trailing edge.
+// top level. An optional lead sits in a fixed slot before its title, and a
+// tree row draws guides between the leads of parents and children. Its title
+// is one line that fades over its end when cut short, with an optional chevron
+// after it that opens and closes the rows beneath it, and an optional mark at
+// the row's trailing edge.
 export function Row({
   title,
   selected,
@@ -23,6 +54,8 @@ export function Row({
   disclosure,
   expanded,
   icon,
+  lead,
+  tree,
   description,
   titleClassName,
   mark,
@@ -35,31 +68,41 @@ export function Row({
   bold?: boolean;
   shimmer?: boolean;
   icon?: ReactNode;
+  // lead and mark describe the select button.
+  lead?: ReactNode;
+  tree?: Tree;
   description?: string;
   titleClassName?: string;
   expanded?: boolean;
   disclosure?: { open: boolean; label: string; onToggle: () => void };
-  // mark sits at the row's trailing edge and describes the select button.
   mark?: ReactNode;
   onClick: () => void;
   onMenu?: (at: Point) => void;
 }) {
   const trigger = useMenuTrigger(onMenu);
+  const leadId = useId();
   const markId = useId();
   const Chevron = (expanded ?? disclosure?.open) ? ChevronDown : ChevronRight;
+  const describedBy = [lead && leadId, mark && markId].filter(Boolean).join(" ");
   return (
     <div
       {...trigger}
       className={classNames(styles.row, depth > 0 && styles.nested, selected && styles.selected)}
       style={{ "--depth": depth } as CSSProperties}
     >
+      {tree && <Guides tree={tree} />}
+      {lead && (
+        <span id={leadId} className={styles.lead}>
+          {lead}
+        </span>
+      )}
       <button
         className={styles.select}
         type="button"
         aria-description={description}
         aria-expanded={expanded}
         aria-current={selected ? "page" : undefined}
-        aria-describedby={mark ? markId : undefined}
+        aria-describedby={describedBy || undefined}
         onClick={onClick}
       >
         {icon && (

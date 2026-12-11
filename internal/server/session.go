@@ -355,11 +355,16 @@ func fromUser(update agent.Update) bool {
 	return update.From == "" && len(update.Reports) == 0 && update.ShellCompletion == nil
 }
 
-func (sess *session) endTurn() {
+func (sess *session) turnAudience() audience {
 	if sess.taken != (inputSources{}) {
-		sess.audience = sess.taken.audience()
-		sess.taken = inputSources{}
+		return sess.taken.audience()
 	}
+	return sess.audience
+}
+
+func (sess *session) endTurn() {
+	sess.audience = sess.turnAudience()
+	sess.taken = inputSources{}
 	sess.endShellTurn()
 	sess.notify = false
 }
@@ -383,6 +388,8 @@ func (sess *session) showLocked(state string, at time.Time) {
 // reach every connection in one order, and the session's readiness to take
 // the reports sent to it is decided there too.
 func (sess *session) update(update agent.Update) {
+	// An accepted notification holds even if later input changed the turn's audience.
+	notified := sess.notify
 	switch update.Type {
 	case agent.UpdatePrompt:
 		sess.beginShellTurn()
@@ -417,7 +424,7 @@ func (sess *session) update(update agent.Update) {
 		update.Images = images
 	}
 	marksUnread := (update.Type == agent.UpdateExited || update.Type == agent.UpdateResult && !update.Result.Quiet) &&
-		(sess.reportsTo() == "" || sess.audience != audienceParent)
+		(sess.reachesUser(sess.audience) || notified)
 	position := sess.history.record(update, marksUnread)
 	notification := struct {
 		SessionID string `json:"session_id"`

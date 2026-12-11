@@ -36,7 +36,22 @@
           "id": "Mk5Bkgd0aaa",
           "label": "Rebuild the search index",
           "state": "background",
-          "ago": 90
+          "ago": 90,
+          "children": [
+            {
+              "id": "Mk7Kid00aaa",
+              "label": "Reindex the archive shards",
+              "state": "requires_action",
+              "ago": 80
+            },
+            {
+              "id": "Mk8Kid00aaa",
+              "label": "Verify the shard counts",
+              "state": "idle",
+              "unread": 2,
+              "ago": 70
+            }
+          ]
         },
         {
           "id": "Mk6Park0aaa",

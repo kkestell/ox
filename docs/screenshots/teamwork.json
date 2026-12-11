@@ -82,8 +82,6 @@
     ]
   },
   "desktop_actions": [
-    ["click", "button", "Show Child Sessions", 0],
-    ["click", "button", "Show Child Sessions", 0],
     ["wait-text", "Benchmark Lua refill script"]
   ]
 }

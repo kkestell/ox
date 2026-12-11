@@ -739,6 +739,42 @@ func TestShellCompletionAudience(t *testing.T) {
 	}
 }
 
+func TestNotifyUserAcrossAudienceChange(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "end-user-turn")
+	s, c, fromParent := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+`echo '{"type":"result","subtype":"success","result":"user reply"}'
+echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+`+takePrompt+takePrompt+`echo '{"type":"result","subtype":"success","result":"parent reply"}'
+echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
+exec cat >/dev/null
+`)
+	const child, parent = "child", "parent-session"
+	c.call("session/configure", map[string]string{"session_id": child, "permission_mode": "yolo"})
+	sendUserPrompt(t, c, child, "work")
+	c.update(child, "prompt")
+	m := attachRunning(t, s, child)
+	pid := backgroundShell(t, m, "exec sleep 600")
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.update(child, "result")
+	c.idle(child)
+	unread := listed(t, c, child).Unread
+	c.forget(child)
+	c.call("session/stop_process", map[string]string{"session_id": child, "process_id": pid})
+	completionUpdate(c, child, "prompt", pid)
+	if text, refused := m.tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+		t.Fatalf("notify_user returned %q, refused %t", text, refused)
+	}
+	fromParent.messageChild(child, "parent question")
+	reports := slices.Concat(reportPrompts(reportsTaken(t, c, parent, map[string]int{child: 1}))...)
+	if len(reports) != 1 || reports[0].Text != "parent reply" {
+		t.Fatalf("parent took reports %+v", reports)
+	}
+	if got := listed(t, c, child).Unread; got <= unread {
+		t.Fatalf("accepted notification left unread at %d, want a position after %d", got, unread)
+	}
+}
+
 func TestNestedShellCompletionAudience(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "end-parent-turn")
 	s, c, fromParent := claudeReporting(t, `finish_turn() {

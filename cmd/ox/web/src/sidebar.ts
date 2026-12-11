@@ -16,17 +16,27 @@ export function toggleCollapsed(collapsed: Collapsed, section: Section, workspac
   return { ...collapsed, [section]: toggled(collapsed[section], workspaceId) };
 }
 
-// toggleFamily opens sessionId's family when it is closed and closes it when
-// it is open.
-export const toggleFamily = (openFamilies: ReadonlySet<string>, sessionId: string) => toggled(openFamilies, sessionId);
+// toggleFamily closes sessionId's family when it is open and opens it when
+// it is closed.
+export const toggleFamily = (closedFamilies: ReadonlySet<string>, sessionId: string) =>
+  toggled(closedFamilies, sessionId);
 
 export function emptyText(section: Section): string {
   return { workspaces: "No Workspaces", archived: "No Archived Sessions" }[section];
 }
 
-// SidebarRow is a session's row: its depth below its top-level session, and,
-// when the section lists sessions beneath it, whether its family is open.
-export type SidebarRow = { session: ListedSession; depth: number; family?: "open" | "closed" };
+// SidebarRow is a session's row. guides holds one entry per level above it,
+// so its length is the row's depth below its top-level session: whether that
+// level's guide runs on below the row to a later row. The last entry says
+// whether a later sibling follows. stem is set when the row's own children
+// follow it. family, when the section lists sessions beneath the row, says
+// whether its family is open.
+export type SidebarRow = {
+  session: ListedSession;
+  guides: readonly boolean[];
+  stem: boolean;
+  family?: "open" | "closed";
+};
 
 export type SidebarGroup = {
   id: string;
@@ -48,7 +58,7 @@ export function sidebarGroups(
   listing: readonly Workspace[],
   section: Section,
   collapsed: Collapsed,
-  openFamilies: ReadonlySet<string>,
+  closedFamilies: ReadonlySet<string>,
   drafts: Drafts = new Map(),
 ): SidebarGroup[] {
   const ordered = sortedWorkspaces(listing);
@@ -67,20 +77,33 @@ export function sidebarGroups(
     const toggles = roots.length + local.length > 0;
     if (section !== "workspaces" && !toggles) return [];
     const closed = collapsed[section].has(workspace_id);
-    const rows: SidebarRow[] = [];
-    const needsAttention = (session: ListedSession): boolean =>
+    const shown: { session: ListedSession; depth: number; family?: "open" | "closed" }[] = [];
+    // A closed family still shows its unread, waiting, and running sessions
+    // and the paths to them.
+    const showsThrough = (session: ListedSession): boolean =>
       session.unread !== undefined ||
-      (!session.archived && session.state === "requires_action") ||
-      !!children.get(session.session_id)?.some(needsAttention);
+      (!session.archived && (session.state === "requires_action" || session.state === "running")) ||
+      !!children.get(session.session_id)?.some(showsThrough);
     const add = (session: ListedSession, depth: number) => {
       const beneath = children.get(session.session_id);
-      const open = openFamilies.has(session.session_id);
-      rows.push({ session, depth, family: beneath ? (open ? "open" : "closed") : undefined });
+      const open = !closedFamilies.has(session.session_id);
+      shown.push({ session, depth, family: beneath ? (open ? "open" : "closed") : undefined });
       for (const child of beneath?.toReversed() ?? []) {
-        if (open || needsAttention(child)) add(child, depth + 1);
+        if (open || showsThrough(child)) add(child, depth + 1);
       }
     };
     if (!closed) for (const root of roots) add(root, 0);
+    // Walking up from the last row, runs[level] is whether a row one level
+    // deeper lies below with no shallower row between.
+    const runs: boolean[] = [];
+    const rows: SidebarRow[] = [];
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const { session, depth, family } = shown[i];
+      const guides = Array.from({ length: depth }, (_, level) => !!runs[level]);
+      rows[i] = { session, guides, stem: shown[i + 1]?.depth === depth + 1, family };
+      runs.length = depth;
+      if (depth > 0) runs[depth - 1] = true;
+    }
     return [
       {
         id: workspace_id,
@@ -142,24 +165,24 @@ export function workspaceMenu(listing: readonly Workspace[], id: string) {
   return workspace && { workspace, removable: !workspace.sessions.length };
 }
 
-// SessionMark is what a session's row shows at its trailing edge.
-export type SessionMark = "waiting" | "running" | "unread" | "background" | "age";
+// SessionStatus is what a session row's status dot shows.
+export type SessionStatus = "waiting" | "running" | "unread" | "background" | "idle" | "archived";
 
-// sessionMark is the first that applies of waiting, running, unread,
-// background, and age. An archived session shows only unread or age, and a
-// parked one reads as idle.
-export function sessionMark(session: ListedSession): SessionMark {
+// sessionStatus is the first that applies of waiting, running, unread,
+// background, and idle. An archived session is only unread or archived, and a
+// parked one is idle.
+export function sessionStatus(session: ListedSession): SessionStatus {
   const unread = session.unread !== undefined;
-  if (session.archived) return unread ? "unread" : "age";
+  if (session.archived) return unread ? "unread" : "archived";
   if (session.state === "requires_action") return "waiting";
   if (session.state === "running") return "running";
   if (unread) return "unread";
-  return session.state === "background" ? "background" : "age";
+  return session.state === "background" ? "background" : "idle";
 }
 
-// titleEmphasis bolds pinned sessions and shimmers only while the spinner runs.
+// titleEmphasis bolds pinned sessions and shimmers running ones.
 export function titleEmphasis(session: ListedSession) {
-  return { bold: !!session.pinned, shimmer: sessionMark(session) === "running" };
+  return { bold: !!session.pinned, shimmer: sessionStatus(session) === "running" };
 }
 
 // shortAge is the time from createdAt, an RFC 3339 time, to now, in

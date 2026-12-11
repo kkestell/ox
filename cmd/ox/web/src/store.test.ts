@@ -246,7 +246,7 @@ describe("store", () => {
     expect(current().sidebar_recency).toBe(recency + 1);
   });
 
-  it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
+  it("keeps the section, collapse state, and closed families when a reconnect replaces the listing", () => {
     const store = createStore();
     expect(store.get().section).toBe("workspaces");
     store.setSection("archived");
@@ -255,9 +255,9 @@ describe("store", () => {
     store.setListing([workspace("a")]);
     expect(store.get().section).toBe("archived");
     expect(store.get().collapsed.archived.has("a")).toBe(true);
-    expect(store.get().openFamilies.has("s")).toBe(true);
+    expect(store.get().closedFamilies.has("s")).toBe(true);
     store.toggleFamily("s");
-    expect(store.get().openFamilies.has("s")).toBe(false);
+    expect(store.get().closedFamilies.has("s")).toBe(false);
   });
 
   it("keeps the listing's reference when the catalog is set", () => {
