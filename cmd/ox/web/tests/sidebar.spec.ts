@@ -301,7 +301,7 @@ const family = (page: Page, title: string) =>
 test.describe("families", () => {
   test.use({ scene: families });
 
-  test("opens a family from its chevron without selecting it", async ({ page }) => {
+  test("opens a family from its chevron without selecting it", async ({ page }, info) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const basalt = titles(page, "basalt");
@@ -314,7 +314,12 @@ test.describe("families", () => {
     const root = family(page, "Root");
     await expect(root).toHaveAccessibleName("Show Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "false");
-    await root.click();
+    // A tap slightly above the tiny glyph must toggle the family, not open the session.
+    const box = (await root.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2 - 12;
+    if (info.project.name === "phone") await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
     await expect(aurora).toHaveText(["Root", "Port services", "Cache builds"]);
     await expect(root).toHaveAccessibleName("Hide Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "true");

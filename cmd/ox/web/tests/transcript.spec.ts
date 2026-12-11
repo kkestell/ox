@@ -659,8 +659,9 @@ step(); text(${JSON.stringify(paragraphs("After"))})`,
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(reasoning(summary).getByText("Expanded detail.")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("reasoning-closed.png") });
-    await toggle.focus();
-    await page.keyboard.press("Enter");
+    const preview = reasoning(summary).getByText(summary, { exact: true });
+    if (phone) await preview.tap();
+    else await preview.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(reasoning(summary).getByRole("link", { name: "Continuing link" })).toHaveAttribute(
       "href",
@@ -675,7 +676,8 @@ step(); text(${JSON.stringify(paragraphs("After"))})`,
     await expect(transcript.getByText("A reply follows.")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(reasoning(summary).getByText("More arriving.")).toBeVisible();
-    await toggle.click();
+    await toggle.focus();
+    await page.keyboard.press("Enter");
     await expect(reasoning(summary).getByText("More arriving.")).toHaveCount(0);
 
     await page.setViewportSize({ ...original, width: phone ? 660 : 1440 });
@@ -684,6 +686,11 @@ step(); text(${JSON.stringify(paragraphs("After"))})`,
     await expect(reasoning(wide).getByText(wide, { exact: true })).toBeVisible();
     await expect(button(wide)).toHaveCount(0);
     await page.setViewportSize({ ...original, width: phone ? 402 : 760 });
+    await expect(button(wide)).toHaveAttribute("aria-expanded", "false");
+    await reasoning(wide).getByText(wide, { exact: true }).click();
+    await expect(button(wide)).toHaveAttribute("aria-expanded", "true");
+    await expect(reasoning(wide).getByText(wide, { exact: true })).toBeVisible();
+    await button(wide).click();
     await expect(button(wide)).toHaveAttribute("aria-expanded", "false");
     await page.setViewportSize({ ...original, width: phone ? 660 : 1440 });
     await expect(button(wide)).toHaveCount(0);

@@ -49,7 +49,6 @@ export function ToolRow({
           command || output
             ? {
                 label: `${title} (${detail ?? status})`,
-                summaryButton: true,
                 open,
                 onToggle,
                 body: (

@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type AnimationEvent, type CSSProperties, type ReactNode, useId } from "react";
+import { IconButton } from "./Button.tsx";
 import { classNames } from "./classNames.ts";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Row.module.css";
@@ -77,16 +78,13 @@ export function Row({
         {expanded !== undefined && <Chevron aria-hidden className={styles.inlineChevron} />}
       </button>
       {disclosure && (
-        <button
+        <IconButton
           className={styles.disclosure}
-          type="button"
-          aria-label={disclosure.label}
-          title={disclosure.label}
+          icon={Chevron}
+          label={disclosure.label}
           aria-expanded={disclosure.open}
           onClick={disclosure.onToggle}
-        >
-          <Chevron aria-hidden />
-        </button>
+        />
       )}
       {mark && (
         <span id={markId} className={styles.mark}>
