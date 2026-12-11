@@ -148,7 +148,7 @@ export type Methods = {
   "session/resume": [{ session_id: string }, Empty];
   "session/unpin": [{ session_id: string }, Empty];
   "session/rename": [{ session_id: string; title: string }, Empty];
-  "session/archive": [{ session_id: string; discard_changes?: boolean }, Empty];
+  "session/archive": [{ session_id: string; discard_changes?: boolean }, { worktree_warning?: string }];
   "session/unarchive": [{ session_id: string }, Empty];
   "session/destroy": [{ session_id: string }, Empty];
   "session/mark_read": [{ session_id: string; through: number }, Empty];

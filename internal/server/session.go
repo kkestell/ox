@@ -331,8 +331,7 @@ func (sess *session) availableDirectory() (string, error) {
 	return sess.ensureDirectory()
 }
 
-// ensureDirectory makes the top-level session's worktree when its folder is
-// gone, from its branch, or on a new branch when the branch is gone too.
+// ensureDirectory validates the containing worktree or restores it if absent.
 // Unarchive uses it before making the directory available again.
 func (sess *session) ensureDirectory() (string, error) {
 	s := sess.server

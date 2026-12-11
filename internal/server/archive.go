@@ -2,37 +2,39 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 
 	"github.com/kkestell/ox/internal/agent"
 )
 
-// archive archives sess and every session beneath it, once each is free,
-// stops their shells and agents, and waits for those processes to exit, with
-// or without a worktree. A top-level session's worktree is then removed.
-// Without discardChanges, a worktree holding work its removal would lose is
-// refused before anything changes, and work written after that check leaves
-// the family archived and the worktree in place, with the reason as the
-// error. It runs on sess's goroutine, which stays busy until the removal
-// ends, so an unarchive, which runs there too, cannot start a member in the
-// folder meanwhile. The family is held while it is checked and its flags are
-// set, so no member starts in between.
-func (sess *session) archive(discardChanges bool) error {
+type archiveResult struct {
+	WorktreeWarning string `json:"worktree_warning,omitempty"`
+}
+
+// archive holds the family through its preflight checks, archive, teardown,
+// and worktree cleanup. Only a failure before the archive is a refusal.
+func (sess *session) archive(discardChanges bool) (archiveResult, error) {
 	family := sess.holdFamily()
 	defer family.release()
 	err := sess.markArchived(family, discardChanges)
 	if err != nil {
 		family.apply(nil)
-		return err
+		return archiveResult{}, err
 	}
 	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(false) })
 	for _, reaped := range retired {
 		<-reaped
 	}
-	if sess.worktree == "" {
-		return nil
+	if sess.worktree != "" {
+		if err := sess.removeArchivedWorktree(discardChanges); err != nil {
+			if coded, ok := errors.AsType[*codedError](err); ok && coded.code == worktreeUnsaved {
+				return archiveResult{fmt.Sprintf("Ox kept the checkout at %s: %v. You can unarchive the session to save the work.", sess.worktree, err)}, nil
+			}
+			return archiveResult{fmt.Sprintf("Worktree cleanup failed at %s: %v. Inspect the folder and stop any process still writing there. If Git no longer recognizes it as the session’s worktree, move the entire folder to safety before unarchiving.", sess.worktree, err)}, nil
+		}
 	}
-	return sess.removeArchivedWorktree(discardChanges)
+	return archiveResult{}, nil
 }
 
 // markArchived archives the held family, once every member is free and,
@@ -59,8 +61,14 @@ func (sess *session) markArchived(family familyHold, discardChanges bool) error 
 // removeArchivedWorktree records the worktree's branch before removing it.
 // The family's processes have already exited.
 func (sess *session) removeArchivedWorktree(discardChanges bool) error {
-	if err := sess.recordWorktreeBranch(); err != nil {
+	present, err := probeWorktree(sess.workspace, sess.worktree, false)
+	if err != nil {
 		return err
+	}
+	if present {
+		if err := sess.recordWorktreeBranch(); err != nil {
+			return err
+		}
 	}
 	return removeWorktree(sess.id, sess.workspace, sess.worktree, discardChanges)
 }

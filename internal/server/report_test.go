@@ -727,7 +727,8 @@ func TestUnarchiveDeliversKeptReport(t *testing.T) {
 	go pSession.post(func() {
 		close(entered)
 		<-childIdle
-		archived <- pSession.archive(false)
+		_, err := pSession.archive(false)
+		archived <- err
 	})
 	<-entered
 	c.call("session/approve", map[string]any{"session_id": two, "request_id": approval.RequestID, "response": agent.Allow{}})

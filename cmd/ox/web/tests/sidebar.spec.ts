@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { claudeScript } from "./claude.ts";
@@ -545,6 +545,42 @@ test.describe("session menus", () => {
   });
 });
 
+test.describe("archive cleanup warning", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 400,
+          sessions: [{ id: "At1Wor00aaa", label: "Update the index", state: "idle", worktree: true, ago: 60 }],
+        },
+      ],
+    },
+  });
+  test("shows the warning after archiving when the repository moved", async ({ page, oxd }) => {
+    await page.goto("/");
+    const row = button(page, "Update the index");
+    if (test.info().project.name === "desktop") {
+      await row.click();
+      await expect(page).toHaveURL(/#At1Wor00aaa$/);
+    }
+    await show(page, "Update the index");
+    await rename(join(oxd.dir, "Developer/atlas"), join(oxd.dir, "Developer/moved"));
+    const request = sent(page, "session/archive");
+    await item(page, "Archive").click();
+    expect(await request).toEqual({ session_id: "At1Wor00aaa" });
+    const alert = page.getByRole("alertdialog", { name: "Session Archived — Worktree Cleanup Incomplete" });
+    await expect(alert).toHaveAccessibleDescription(/Worktree cleanup failed at .*At1Wor00aaa/);
+    const ok = alert.getByRole("button", { name: "OK" });
+    await expect(ok).toBeFocused();
+    await ok.click();
+    await expect(alert).toHaveCount(0);
+    await expect(page).not.toHaveURL(/#/);
+    await showArchived(page);
+    await expect(row).toBeVisible();
+  });
+});
+
 test.describe("menu dialogs", () => {
   test.use({
     scene: {
@@ -652,7 +688,7 @@ test.describe("menu dialogs", () => {
     await showArchived(page);
     await expect(row).toBeVisible();
 
-    // The discarded work is gone, so unarchiving and archiving again needs no confirmation.
+    // Once restored, the checkout has no discarded work, so archiving again needs no confirmation.
     await show(page, "Work in progress");
     await item(page, "Unarchive").click();
     await expect(row).toHaveCount(0);

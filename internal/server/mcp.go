@@ -746,7 +746,7 @@ func (s *Server) onChild(caller *session, arguments json.RawMessage, respond fun
 // archive holds only the target's family, never the caller.
 func archiveSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
 	s.onChild(caller, arguments, respond, func(target *session) {
-		switch err := target.archive(false); {
+		switch _, err := target.archive(false); {
 		case errors.Is(err, agent.ErrBusy):
 			respond("", errFamilyBusy)
 		case err != nil:

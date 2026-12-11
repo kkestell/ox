@@ -420,13 +420,15 @@ worktree's folder is gone, first has the worktree made again at the same path
 from its branch, the one it was on when an archive removed it or when it was
 removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
 gone too, on a new branch from `HEAD`; a failure to make it returns `-32000`
-with the reason. Any other session whose directory no longer exists returns
-`-32000` `session directory <directory> no longer exists`. Success means the
-prompt was given to the harness, or is held until it has started or a pending
-model or effort change has applied or failed; its output and eventual result
-arrive through `session/update` notifications. A failed start drops the prompt
-with `prompt_cancelled` and reports why with `exited`. An archived session
-refuses the prompt with `-32000` `session is archived`.
+with the reason. If the worktree path exists but is not the session's registered
+checkout, the daemon leaves it untouched and returns `-32000` with the path and
+reason. Any other session whose directory no longer exists returns `-32000`
+`session directory <directory> no longer exists`. Success means the prompt was
+given to the harness, or is held until it has started or a pending model or
+effort change has applied or failed; its output and eventual result arrive
+through `session/update` notifications. A failed start drops the prompt with
+`prompt_cancelled` and reports why with `exited`. An archived session refuses
+the prompt with `-32000` `session is archived`.
 
 A first word beginning with `/` in a user prompt names a command or installed
 skill. The commands `/clear` and `/compact [instructions]` are reserved on all
@@ -825,13 +827,17 @@ Archiving a top-level worktree session also removes its worktree, as
 [`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child
 leaves the folder. Before anything is archived, a worktree that
 `session/destroy` would refuse with `-32004` returns that error and archives
-none, unless the request carries `discard_changes: true`, which removes the
-folder without those checks. The response also waits for worktree removal. Work
-written to the worktree after the first check leaves the family archived and the
-folder in place, and returns the `-32004` refusal; a removal that fails
-otherwise, such as for a repository that was moved, returns `-32000` with the
-reason, and the family stays archived with the folder in place. An archive with
-`discard_changes` of the archived family removes the folder.
+none, unless the request carries `discard_changes: true`, which skips those
+checks. Even with `discard_changes`, Ox does not remove an occupied path whose
+checkout it cannot verify against the workspace's repository.
+
+The response waits for worktree cleanup. A refusal means the request archived no
+sessions. After the family is archived, the result is `{}` if cleanup succeeds,
+or `{ "worktree_warning": "…" }` with the path, reason, and next step if cleanup
+is incomplete. Work first detected after the family's processes exit leaves the
+checkout in place; the caller can unarchive to save the work. If Git attempted
+removal and failed, only part of the folder may remain, and Git may no longer
+register it.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)
@@ -852,11 +858,11 @@ stay archived when the daemon restarts.
 Requires `session_id`. Unarchives the session and every session beneath it,
 announcing each with `session/unarchived` before the response. A child whose
 parent is archived returns `-32000` `parent session is archived`. An unarchive
-waits for an archive of the same session in progress to finish. It restores its
-top-level worktree, if missing, by the directory rules of
-[`session/send`](#sessionsend) before changing any archive flags, without
-starting a harness. A restoration failure returns `-32000` with the reason and
-leaves all archive flags unchanged.
+waits for an archive of the same session in progress to finish. It validates the
+session's directory, restoring a missing worktree by the rules of
+[`session/send`](#sessionsend), before changing any archive flags and without
+starting a harness. A failure returns `-32000` with the reason and leaves all
+archive flags unchanged.
 
 ```json
 {"jsonrpc":"2.0","id":11,"method":"session/unarchive","params":{"session_id":"session-id"}}
