@@ -67,6 +67,9 @@ the composer; the original draft and its attachments stay intact.
 | `#<session>/image/<image-id>`   | Transcript image             |
 | `#<session>/processes`          | Processes                    |
 
+A file preview's `<path>` is relative to the session's directory or absolute in
+another checkout.
+
 Desktop uses columns. The inspector shows either the file tree or the process
 inventory, so opening one replaces the other instead of narrowing the chat with
 another column. Each session keeps its own inspector choice, preview, and
@@ -104,8 +107,11 @@ A streaming reply reparses only its unfinished end. Once complete it renders as
 one document, so reference links resolve across blocks. Transcript Markdown
 treats HTML as text; Markdown files allow sanitized document markup.
 
-File links resolve from the author’s directory or the rendered file’s folder,
-within the viewing session’s directory. File images load through the daemon so
-the same boundary applies. A heading link scrolls within its document without
-navigating. Archived transcripts retain their attached images, but their file
-links cannot rely on a working copy.
+File links resolve from the author's directory or the rendered file's folder.
+The transcript also recognizes local `file:` URLs and bare absolute paths in
+prose with at least two path segments, outside code and existing links. Links
+keep the same viewing session; the listing supplies the
+[checkout scope](protocol.md#sessionread_file) so out-of-scope references stay
+as text. `oxd` enforces that boundary for previews and file images. A heading
+link scrolls within its document without navigating. Archived transcripts retain
+their attached images but have no file links.

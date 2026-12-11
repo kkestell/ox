@@ -83,7 +83,8 @@ test.describe(() => {
     await transcript.press("Home");
     await expect(notes).toBeAttached();
     await expect(transcript).toHaveAttribute("aria-busy", "false");
-    await transcript.press("Home");
+    // Home mounts older rows; start the reconnect check at the heading, not at a native scroll endpoint.
+    await notes.scrollIntoViewIfNeeded();
     await expect(notes).toBeInViewport();
     await expect(jump).toBeInViewport();
     await reasoning.click();

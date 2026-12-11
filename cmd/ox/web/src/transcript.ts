@@ -1,5 +1,5 @@
 import { type ApprovalCard, approvalCard } from "./approval.ts";
-import type { FileLinks } from "./files.ts";
+import { type FileLinks, sameFileLinks } from "./files.ts";
 import { type Preview, previewMarkdown } from "./markdown.ts";
 import type { ListedSession, Report, ShellCompletion, Update } from "./protocol.ts";
 import { type ToolInput, toolInput } from "./toolInput.ts";
@@ -28,7 +28,7 @@ type InputRow = PromptRow | ReceivedRow | { key: string; kind: "completion"; com
 export type TranscriptRow = TextRow | ToolRow | InputRow;
 export type RowKey = TranscriptRow["key"];
 type Tail = { readonly key: number; readonly message_id?: string; readonly text: string } & (
-  | { readonly kind: "reply"; readonly preview: Preview; readonly directory?: string }
+  | { readonly kind: "reply"; readonly preview: Preview; readonly links?: FileLinks }
   | { readonly kind: "reasoning" }
 );
 export type Transcript = {
@@ -118,7 +118,7 @@ export function project(
   let text = previous?.text ?? "";
   let message_id = previous?.message_id;
   // A late workspace listing can change even a frozen block's file links.
-  if (previous?.kind === "reply" && previous.directory !== links?.directory) previous = undefined;
+  if (previous?.kind === "reply" && !sameFileLinks(previous.links, links)) previous = undefined;
 
   const rows = () => changed ?? current.rows;
   const mutableRows = () => (changed ??= [...current.rows]);
@@ -244,7 +244,7 @@ export function project(
           ? {
               ...base,
               kind,
-              directory: links?.directory,
+              links,
               preview: previewMarkdown(text, links, previous?.kind === "reply" ? previous.preview : undefined),
             }
           : { ...base, kind };

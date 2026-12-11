@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
+import { renderedFileLinks } from "./files.ts";
 import { renderMarkdownFile } from "./markdownFile.ts";
 
-const links = { session: "Aa1", directory: "/repo", base: "/repo/docs" };
+const links = { session: "Aa1", directory: "/repo", base: "/repo/docs", checkouts: ["/checkout"] };
 
 it("admits document markup, not active content or caller-supplied link routing", () => {
   const { content } = renderMarkdownFile(
@@ -11,7 +12,9 @@ it("admits document markup, not active content or caller-supplied link routing",
 <a href="javascript:void(0)">Unsafe</a><a href="../../outside">Outside</a>
 <script>void 0</script><iframe src="https://example.org"></iframe>
 <style>p {display:none}</style><form><input></form><svg></svg>
-<img src="safe.png" onerror="void 0" style="display:none"></details>`,
+<img src="safe.png" onerror="void 0" style="display:none"></details>
+
+See /checkout/docs/guide.md.`,
     links,
     false,
   );
@@ -21,6 +24,7 @@ it("admits document markup, not active content or caller-supplied link routing",
   ).toBeNull();
   expect([...content.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["#Aa1/files/docs/next.md"]);
   expect(content.textContent).toContain("UnsafeOutside");
+  expect(content.textContent).toContain("See /checkout/docs/guide.md.");
 });
 
 it.each([false, true])("chooses the first matching picture source or img fallback (dark=%s)", (dark) => {
@@ -40,6 +44,7 @@ it("loads only relative session paths; all other image sources become text", () 
     "data:image/png;base64,AAAA",
     "/etc/x",
     "/repo/x",
+    "file:///repo/x",
     "../../x",
     "#heading",
   ];
@@ -50,4 +55,11 @@ it("loads only relative session paths; all other image sources become text", () 
   expect(content.querySelector('img[width="90"][height="30"]')).not.toBeNull();
   expect(content.querySelector("[src], [srcset]")).toBeNull();
   for (const i of paths.keys()) expect(content.textContent).toContain(`Unavailable ${i}`);
+});
+
+it("resolves a checkout's local images and links from the rendered file", () => {
+  const relative = renderedFileLinks(links, "/checkout/docs/guide.md");
+  const { content, images } = renderMarkdownFile("[Notes](notes.md) ![Diagram](../picture.png)", relative, false);
+  expect(content.querySelector("a")?.getAttribute("href")).toBe("#Aa1/files//checkout/docs/notes.md");
+  expect([...images.values()]).toEqual(["/checkout/picture.png"]);
 });

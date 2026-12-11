@@ -1,14 +1,60 @@
-import type { ChangedFile, Changes, FileContent, FolderEntry, ListedSession, Notification } from "./protocol.ts";
+import type {
+  ChangedFile,
+  Changes,
+  FileContent,
+  FolderEntry,
+  ListedSession,
+  Notification,
+  Workspace,
+} from "./protocol.ts";
 import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
 
 export const canBrowseFiles = (session?: ListedSession) => !!session && !session.archived;
 
-// Relative links start at the author's base; only files below the viewer's directory can open.
-export type FileLinks = { readonly session: string; readonly directory: string; readonly base?: string };
-export function sessionFileLinks(session?: ListedSession): FileLinks | undefined {
-  return session && canBrowseFiles(session)
-    ? { session: session.session_id, directory: session.directory, base: session.directory }
-    : undefined;
+// Relative links start at the author's base and open in the viewing session.
+export type FileLinks = {
+  readonly session: string;
+  readonly directory: string;
+  readonly base?: string;
+  readonly checkouts: readonly string[];
+};
+
+export function sameFileLinks(a?: FileLinks, b?: FileLinks): boolean {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.session === b.session &&
+      a.directory === b.directory &&
+      a.base === b.base &&
+      a.checkouts.length === b.checkouts.length &&
+      a.checkouts.every((path, i) => path === b.checkouts[i]))
+  );
+}
+
+const sessionLinks = new Map<string, FileLinks>();
+export function sessionFileLinks(listing: readonly Workspace[] | undefined, id: string): FileLinks | undefined {
+  for (const workspace of listing ?? []) {
+    const session = workspace.sessions.find((s) => s.session_id === id);
+    if (!session) continue;
+    if (!canBrowseFiles(session)) break;
+    const checkouts = new Set([workspace.path]);
+    for (const peer of workspace.sessions) {
+      if (!peer.child && peer.worktree && !peer.archived) checkouts.add(peer.directory);
+    }
+    const links = {
+      session: id,
+      directory: session.directory,
+      base: session.directory,
+      checkouts: [...checkouts].sort(),
+    };
+    const previous = sessionLinks.get(id);
+    if (previous && sameFileLinks(previous, links)) return previous;
+    sessionLinks.set(id, links);
+    return links;
+  }
+  sessionLinks.delete(id);
+  return undefined;
 }
 
 type LinkTarget =
@@ -16,12 +62,26 @@ type LinkTarget =
   | { kind: "fragment"; id: string }
   | { kind: "file"; path: string }
   | { kind: "unavailable" };
+export const fileURL = (href: string) => /^file:/i.test(href);
+const directoryPrefix = (dir: string) => `${dir.replace(/\/+$/, "")}/`;
+function relativeIn(path: string, dir: string) {
+  const prefix = directoryPrefix(dir);
+  return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+}
+
 export function linkTarget(href: string, links?: FileLinks): LinkTarget {
-  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return { kind: "external" };
   let path: string;
   try {
-    if (href.startsWith("#")) return { kind: "fragment", id: decodeURIComponent(href.slice(1)) };
-    path = decodeURIComponent(href.split(/[?#]/, 1)[0]).replace(/:\d+(?::\d+)?$/, "");
+    if (fileURL(href)) {
+      const url = new URL(href);
+      if (url.hostname && url.hostname !== "localhost") return { kind: "unavailable" };
+      path = url.pathname;
+    } else {
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return { kind: "external" };
+      if (href.startsWith("#")) return { kind: "fragment", id: decodeURIComponent(href.slice(1)) };
+      path = href.split(/[?#]/, 1)[0];
+    }
+    path = decodeURIComponent(path).replace(/:\d+(?::\d+)?$/, "");
   } catch {
     return { kind: "unavailable" };
   }
@@ -32,10 +92,10 @@ export function linkTarget(href: string, links?: FileLinks): LinkTarget {
     else if (part && part !== ".") parts.push(part);
   }
   const absolute = `/${parts.join("/")}`;
-  const prefix = `${links.directory.replace(/\/+$/, "")}/`;
-  return absolute.startsWith(prefix) && absolute.length > prefix.length
-    ? { kind: "file", path: absolute.slice(prefix.length) }
-    : { kind: "unavailable" };
+  const relative = relativeIn(absolute, links.directory);
+  if (relative) return { kind: "file", path: relative };
+  if (links.checkouts.some((dir) => relativeIn(absolute, dir))) return { kind: "file", path: absolute };
+  return { kind: "unavailable" };
 }
 
 export function linkAttributes(href: string, links?: FileLinks): Record<string, string> | undefined {
@@ -63,21 +123,21 @@ export type Preview = { key: string; reading: Reading<FileContent> };
 // A Markdown file previews rendered until the user shows its source.
 export const markdownFile = (view: PreviewView) => view.kind === "file" && /\.(?:md|markdown)$/i.test(view.path);
 
+function fileFolder(path: string, directory?: string): string | undefined {
+  const slash = path.lastIndexOf("/");
+  if (path.startsWith("/")) return path.slice(0, slash) || "/";
+  return directory && slash >= 0 ? directoryPrefix(directory) + path.slice(0, slash) : directory;
+}
+
 // A rendered file's relative links start at its own folder.
-export function renderedFileLinks(session: ListedSession | undefined, path: string): FileLinks | undefined {
-  const links = sessionFileLinks(session);
-  const folder = path.split("/").slice(0, -1).join("/");
-  return links && folder ? { ...links, base: `${links.directory.replace(/\/+$/, "")}/${folder}` } : links;
+export function renderedFileLinks(links: FileLinks | undefined, path: string): FileLinks | undefined {
+  return links && { ...links, base: fileFolder(path, links.directory) };
 }
 export type PreviewHeading = { title: string; subtitle?: string };
 export function previewHeading(target: PreviewTarget, directory?: string): PreviewHeading {
   if (target.view.kind === "image") return { title: "Image" };
   const path = target.view.path;
-  const folder = path.split("/").slice(0, -1).join("/");
-  return {
-    title: fileName(path),
-    subtitle: directory && folder ? `${directory.replace(/\/$/, "")}/${folder}` : directory,
-  };
+  return { title: fileName(path), subtitle: fileFolder(path, directory) };
 }
 
 const languages: Readonly<Record<string, string>> = {

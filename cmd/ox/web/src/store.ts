@@ -301,7 +301,7 @@ export function createStore(composers: Composers = new Map()) {
             if (error) next = { ...next, dialog: { kind: "failed", title: "Can’t Configure Session", message: error } };
           }
         }
-        const transcript = project(load.transcript, updates, undefined, sessionFileLinks(listedSession(next, load.id)));
+        const transcript = project(load.transcript, updates, undefined, sessionFileLinks(next.listing, load.id));
         const usageStatus = projectUsage(load.usageStatus, updates);
         if (
           processes !== load.processes ||
@@ -321,7 +321,7 @@ export function createStore(composers: Composers = new Map()) {
       let next = pruneComposers({ ...state, listing });
       const load = next.load;
       if (load?.status === "loaded" && load.transcript.tail?.kind === "reply") {
-        const transcript = project(load.transcript, [], undefined, sessionFileLinks(listedSession(next, load.id)));
+        const transcript = project(load.transcript, [], undefined, sessionFileLinks(next.listing, load.id));
         if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
       }
       set(next);
@@ -418,7 +418,7 @@ export function createStore(composers: Composers = new Map()) {
           ...queued.map((input): Update => ({ type: "prompt_queued", ...input })),
         ],
         request.status === "refreshing" ? request.transcript.rows : undefined,
-        sessionFileLinks(listedSession(state, request.id)),
+        sessionFileLinks(state.listing, request.id),
       );
       set({
         ...state,

@@ -1,10 +1,10 @@
 import DOMPurify from "dompurify";
-import { type FileLinks, linkAttributes, linkTarget } from "./files.ts";
+import { type FileLinks, fileURL, linkAttributes, linkTarget } from "./files.ts";
 import { parser } from "./markdown.ts";
 
 const file = parser(false, true);
 // Resolve HTML and Markdown links together, after sanitizing the document.
-file.core.ruler.disable("links");
+file.core.ruler.disable(["paths", "links"]);
 file.validateLink = () => true;
 file.block.ruler.before("hr", "frontmatter", (state, start, end, silent) => {
   if (start !== 0 || !state.src.startsWith("---\n")) return false;
@@ -65,7 +65,7 @@ export function renderMarkdownFile(text: string, links: FileLinks | undefined, d
     const path = imageSource(img, dark);
     img.removeAttribute("src");
     img.removeAttribute("srcset");
-    const target = path && !/^(?:\/|%2f|\\)/i.test(path) && linkTarget(path, links);
+    const target = path && !fileURL(path) && !/^(?:\/|%2f|\\)/i.test(path) && linkTarget(path, links);
     if (target && target.kind === "file") images.set(img, target.path);
     else img.replaceWith(img.alt);
   }

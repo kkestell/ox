@@ -23,7 +23,14 @@ import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { FileViewer } from "./FileViewer.tsx";
-import { canBrowseFiles, markdownFile, previewHeading, previewTarget, renderedFileLinks } from "./files.ts";
+import {
+  canBrowseFiles,
+  markdownFile,
+  previewHeading,
+  previewTarget,
+  renderedFileLinks,
+  sessionFileLinks,
+} from "./files.ts";
 import { useLayout, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, selectSession, useRoute } from "./navigation.ts";
@@ -63,9 +70,12 @@ export function App() {
   const markdown = target && markdownFile(target.view) ? target : undefined;
   const sourceShown = useOx((s) => markdown !== undefined && s.sourceShown.has(markdown.key));
   const markdownPath = markdown?.view.kind === "file" ? markdown.view.path : undefined;
+  const links = useOx((s) =>
+    markdownPath === undefined || id === undefined ? undefined : sessionFileLinks(s.listing, id),
+  );
   const rendered = useMemo(
-    () => (markdownPath === undefined ? undefined : { links: renderedFileLinks(session, markdownPath) }),
-    [session, markdownPath],
+    () => (markdownPath === undefined ? undefined : { links: renderedFileLinks(links, markdownPath) }),
+    [links, markdownPath],
   );
   const viewer = target && heading && (
     <FileViewer key={target.key} target={target} title={heading.title} rendered={sourceShown ? undefined : rendered} />

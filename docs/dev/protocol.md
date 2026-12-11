@@ -557,18 +557,28 @@ returns `-32000` `session is archived`; a session being deleted returns `-32000`
 
 ### `session/read_file`
 
-Requires `session_id` and `path`, a slash-separated path to a file relative to
-the session's `directory`. Returns either the file's `text` (including an empty
-string) or its raster `image`, identified by its bytes as PNG, JPEG, GIF, or
-WebP. The image contains `mime_type` and base64 `data`. The startup and deletion
-rules of [`session/list_folder`](#sessionlist_folder) also apply.
+Requires `session_id` and `path`. A slash-separated `path` is relative to the
+session's `directory`, or a clean absolute path in one of its workspace's
+checkouts: the session's own `directory`, the workspace's `path`, or the
+`directory` of an unarchived top-level session with a `worktree` in the same
+workspace. For an absolute path, the deepest checkout holding the path is its
+root. A symlink cannot lead outside the root. A read from another session's
+working copy requires its linked checkout to be present and does not restore it.
+The startup and deletion rules of [`session/list_folder`](#sessionlist_folder)
+also apply.
 
-A `path` that is empty, absolute, or leaves the directory returns `-32602` `path
-must be relative to the directory`. An unknown session returns `-32001` `session
-not found`. Each of these returns `-32000` with the reason: a path that is not a
-regular file (`not a regular file`), a file larger than 1 MiB (`file is larger
-than 1 MiB`), and one that cannot be read, including one reached through a
-symlink that leads outside the directory. Files other than the four recognized
+Returns either the file's `text` (including an empty string) or its raster
+`image`, identified by its bytes as PNG, JPEG, GIF, or WebP. The image contains
+`mime_type` and base64 `data`.
+
+An empty path, an unclean absolute path, or a relative path that leaves the
+session's directory returns `-32602` `path must be relative to the directory or
+a clean absolute path`. A clean absolute path in no checkout returns `-32602`
+`path is outside the workspace's checkouts`. An unknown session returns `-32001`
+`session not found`. Each of these returns `-32000` with the reason: a path that
+is not a regular file (`not a regular file`), a file larger than 1 MiB (`file is
+larger than 1 MiB`), and one that cannot be read, including one reached through
+a symlink that leads outside its root. Files other than the four recognized
 image types with a NUL byte in the first 8000 bytes return `file is binary`;
 invalid UTF-8 returns `file is not UTF-8 text`.
 
