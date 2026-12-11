@@ -1,6 +1,6 @@
-import { Folder, Terminal } from "lucide-react";
+import { Folder } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
-import { BackButton } from "./Button.tsx";
+import { BackButton, IconButton } from "./Button.tsx";
 import { Connecting } from "./Connecting.tsx";
 import { demandFiles } from "./calls.ts";
 import { classNames } from "./classNames.ts";
@@ -10,7 +10,7 @@ import type { PreviewHeading } from "./files.ts";
 import type { MenuItem } from "./Menu.tsx";
 import { open } from "./navigation.ts";
 import styles from "./PhoneLayout.module.css";
-import { ProcessScreen, processesLabel, useActiveProcesses } from "./Processes.tsx";
+import { ProcessesControl, ProcessScreen } from "./Processes.tsx";
 import { depth, type Route } from "./route.ts";
 import { SessionMenu } from "./SessionMenu.tsx";
 
@@ -55,8 +55,6 @@ export function PhoneLayout({
   onFiles: () => void;
 }) {
   const top = depth(route);
-  const active = useActiveProcesses(route.kind === "session" ? route.id : undefined);
-  const count = active?.length ?? 0;
   const files = route.kind === "session" && (route.view.kind === "files" || route.view.kind === "file");
   const wanted = !failure && files && filesAvailable ? route.id : undefined;
   const path = route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
@@ -77,26 +75,11 @@ export function PhoneLayout({
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
             {top === 1 && route.kind === "session" && sessionItems && (
-              <SessionMenu
-                key={route.id}
-                layout="phone"
-                items={[
-                  {
-                    id: "view",
-                    label: "View",
-                    items: [
-                      {
-                        label: processesLabel(count),
-                        icon: Terminal,
-                        onSelect: () => open({ ...route, view: { kind: "processes" } }),
-                      },
-                      { label: "Files", icon: Folder, onSelect: filesAvailable ? onFiles : undefined },
-                    ],
-                  },
-                  "separator",
-                  { id: "actions", label: "Actions", items: sessionItems },
-                ]}
-              />
+              <>
+                <SessionMenu key={route.id} layout="phone" items={sessionItems} />
+                <ProcessesControl id={route.id} onClick={() => open({ ...route, view: { kind: "processes" } })} />
+                <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
+              </>
             )}
           </header>
           <div className={styles.body}>{children}</div>

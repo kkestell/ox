@@ -149,9 +149,7 @@ test.describe(() => {
     if (isPhone()) {
       await expect(button(page, "Back")).toBeVisible();
       await expect(button(page, "Session Actions")).toBeVisible();
-      await button(page, "Session Actions").click();
-      await expect(page.getByRole("menuitem", { name: "Files" })).toBeEnabled();
-      await button(page, "Close").click();
+      await expect(button(page, "Files")).toBeEnabled();
     } else {
       await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "true");
       await showArchived(page, false);

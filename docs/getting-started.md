@@ -82,8 +82,8 @@ files in `harbor`; your project will give you a different file to check.
 ## 4. Check the answer against a file
 
 1. On the desktop, the file tree is already open beside the transcript. On a
-   phone, choose **Files** in the ellipsis **Session Actions** menu to open it
-   on its own screen. In a Git repository, changed files are colored.
+   phone, tap the **Files** folder button in the header to open it on its own
+   screen. In a Git repository, changed files are colored.
 2. Open folders in the tree, then choose a file the agent mentioned. Ox shows it
    in a read-only, syntax-highlighted view, beside the transcript on the
    desktop.

@@ -91,7 +91,7 @@
   color: var(--color-label-secondary);
 }
 
-/* A row's lead: a status dot that fills its slot, or a draft's icon. A filled
+/* A row's lead: a status dot or a draft's icon. A filled
    dot keeps its stroke so it matches a hollow dot's size. */
 .draft,
 .dot {
@@ -108,8 +108,8 @@
 }
 
 .dot svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
+  width: var(--session-dot-icon-size);
+  height: var(--session-dot-icon-size);
   fill: currentColor;
 }
 

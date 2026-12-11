@@ -9,5 +9,5 @@
     {"type": "text", "text": "Both collectors are listening. The readiness check passed."}
   ]},
   "desktop_actions": [["click", "button", "Processes · 2 running"], ["wait-text", "Collect worker logs"]],
-  "phone_actions": [["click", "button", "Session Actions"], ["click", "menuitem", "Processes · 2 running"], ["wait-text", "Collect worker logs"]]
+  "phone_actions": [["wait", "button", "Processes · 2 running"]]
 }

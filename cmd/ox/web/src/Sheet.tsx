@@ -3,17 +3,14 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { IconButton } from "./Button.tsx";
 import styles from "./Sheet.module.css";
 
-// Sheet is a modal sheet from the foot of the screen. With titleHidden, the
-// title only names the sheet, and the close button floats at the top end.
+// Sheet is a modal sheet from the foot of the screen.
 export function Sheet({
   title,
-  titleHidden,
   initialFocus,
   onClose,
   children,
 }: {
   title: string;
-  titleHidden?: boolean;
   initialFocus?: string;
   onClose: () => void;
   children: ReactNode;
@@ -29,7 +26,7 @@ export function Sheet({
     <dialog
       ref={ref}
       className={styles.sheet}
-      {...(titleHidden ? { "aria-label": title } : { "aria-labelledby": heading })}
+      aria-labelledby={heading}
       onClose={onClose}
       closedby="any"
       onKeyDown={(event) => {
@@ -39,14 +36,10 @@ export function Sheet({
         }
       }}
     >
-      {titleHidden ? (
-        <IconButton icon={X} label="Close" className={styles.close} onClick={() => ref.current!.close()} />
-      ) : (
-        <header>
-          <h2 id={heading}>{title}</h2>
-          <IconButton icon={X} label="Close" onClick={() => ref.current!.close()} />
-        </header>
-      )}
+      <header>
+        <h2 id={heading}>{title}</h2>
+        <IconButton icon={X} label="Close" onClick={() => ref.current!.close()} />
+      </header>
       {children}
     </dialog>
   );

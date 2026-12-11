@@ -28,8 +28,8 @@ without leaving Ox.
      closes and reopens it. Choosing [Processes](interface.md#processes)
      replaces the file tree in the same pane. Each session keeps its own
      inspector choice and width.
-   - On a phone, choose **Files** in the ellipsis **Session Actions** menu. The
-     file tree opens as its own screen; **Back** returns to the session.
+   - On a phone, tap the **Files** folder button in the header. The file tree
+     opens as its own screen; **Back** returns to the session.
 2. Choose a folder to expand or collapse it.
 
 <picture>
