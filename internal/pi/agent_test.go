@@ -413,6 +413,8 @@ func TestGPTReasoningBoldLabel(t *testing.T) {
 		"heading":            {gpt, []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
 		"inline bold":        {gpt, []string{"**Searching** files"}, "", "**Searching** files", "**Searching** files", false, false},
 		"two bold spans":     {gpt, []string{"**Searching** and **comparing**"}, "", "**Searching** and **comparing**", "**Searching** and **comparing**", false, false},
+		"escaped closing":    {gpt, []string{`**Searching\**`}, "", `**Searching\**`, `**Searching\**`, false, false},
+		"even backslashes":   {gpt, []string{`**Searching\\**`}, "", `**Searching\\**`, `Searching\\`, false, false},
 		"ordinary reasoning": {gpt, []string{"Searching"}, "Searching", "Searching", "Searching", false, false},
 		"other provider":     {"anthropic/claude-haiku", []string{"**Searching**"}, "**Searching**", "**Searching**", "**Searching**", false, false},
 		"interrupted block":  {gpt, []string{"**Searching"}, "", "", "**Searching", true, false},

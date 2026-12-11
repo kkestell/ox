@@ -284,7 +284,8 @@ func reasoningLabel(text string) (string, bool) {
 	line := strings.TrimRight(text, " \t\r\n")
 	body, open := strings.CutPrefix(line, boldMarker)
 	label, closed := strings.CutSuffix(body, boldMarker)
-	if !open || !closed || label == "" || strings.TrimSpace(label) != label || strings.ContainsAny(label, "*\r\n") {
+	escaped := (len(label)-len(strings.TrimRight(label, `\`)))%2 != 0
+	if !open || !closed || escaped || label == "" || strings.TrimSpace(label) != label || strings.ContainsAny(label, "*\r\n") {
 		return "", false
 	}
 	return label + text[len(line):], true
