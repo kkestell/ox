@@ -138,7 +138,11 @@ export function DesktopLayout({
         )}
         {inspectorShown && (
           <>
-            {inspector.handle && <ResizeHandle label="Resize Inspector" {...inspector.handle} />}
+            {inspector.handle && (
+              <div className={styles.inspectorDivider}>
+                <ResizeHandle label="Resize Inspector" {...inspector.handle} />
+              </div>
+            )}
             <aside
               aria-label="Files"
               ref={inspector.ref}
