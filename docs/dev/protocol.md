@@ -43,11 +43,8 @@ connection time, and paired clients from the reply to
 [`mcp/attach`](#mcp) stops receiving notifications. Notifications can arrive
 before the response to the request that caused them. Each session handles its
 requests one at a time, independently of other sessions. Requests sent without
-waiting for earlier responses can run in any order. The daemon buffers up to
-1,024 messages per connection and closes a connection whose backlog is full. It
-gives each socket write five seconds. A timed-out write that sent bytes resumes
-at those bytes' end. A write that makes no progress within five seconds closes
-the connection.
+waiting for earlier responses can run in any order. The daemon disconnects a
+client that falls behind or stops reading.
 
 | Identifier       | Meaning                                                                                                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -158,17 +155,16 @@ failure to read it fails the request with `-32000`.
 
 ## Pairing
 
-`oxd` keeps one pairing: a self-signed TLS certificate and a 32-byte secret,
-made together in the [pairing file](../storage.md#ox-files). The pairing code
-carries both to the client that reads it:
+The pairing code gives a client the daemon’s address, certificate fingerprint
+and shared secret:
 
 ```
 ox://kyles-mac.local:8765?fingerprint=t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw&secret=tw3kTqf7DUuzw-t1jpenrWxjz0N4Xy7_dLZO1Ow9xtU
 ```
 
-The host is the Mac's local hostname under `.local` and the port is the
-configured `remote_port`, the remote port. `fingerprint` is the SHA-256 of the
-certificate's DER and `secret` is the secret, each in unpadded URL-safe Base64.
+The host is the Mac’s local hostname under `.local` and the port is
+`remote_port`. `fingerprint` is the SHA-256 of the certificate's DER and
+`secret` is the secret, each in unpadded URL-safe Base64.
 
 The remote port serves TLS 1.3 with that certificate, the `X25519MLKEM768` key
 exchange alone, and no session resumption. The client accepts only the
@@ -449,8 +445,8 @@ on acceptance, not uptake. The replacement appears once in `prompt_queued` and
 `session/get.queued`, not `follow_ups`. The old turn, its commands, untaken
 inputs and follow-ups are stopped as for `session/interrupt`.
 
-Handoff waits for the harness to acknowledge interruption and for pending
-configuration. Disconnecting the client does not cancel it. Until handoff,
+The replacement waits for the old turn to stop and pending configuration to
+finish. Disconnecting the client does not cancel it. Until handoff,
 `session/resume`, Send, Queue and another replacement are refused; a plain
 `session/interrupt` cancels the replacement and keeps the session paused.
 Handoff releases the pause; `prompt` reports actual uptake. Interruption or
@@ -621,7 +617,9 @@ consecutive `text_delta` fragments of one message as one, and consecutive
 `reasoning_delta` fragments likewise. Applying the history the same way as live
 updates reproduces the conversation. Deleting the session deletes its history.
 
-`processes` in `session/get` is the session's transient shell inventory, oldest
+`follow_ups`, when present, lists the
+[editable tasks](#sessionqueue_follow_up-sessionedit_follow_up-sessionremove_follow_up)
+awaiting handoff. `processes` is the session's transient shell inventory, oldest
 launch first. Every row has `process_id`, `command`, `started_at`, and `state`:
 `waiting`, `background`, `stopping`, `exited` (with `exit_code`) or `signaled`
 (with `signal`). Terminal rows have `finished_at` and `stopped: true` if a stop
@@ -719,23 +717,21 @@ are already withdrawn.
 ### `session/interrupt`
 
 Requires `session_id`. Asks a running session to stop its turn and the tools it
-runs, with Claude's [interrupt](harnesses/claude-code.md#interrupt) for a Claude
-session and Pi's [interrupt](harnesses/pi.md#interrupt) for a Pi session.
-Success arrives once the stopped turn has ended, after the update that ends it:
-the `idle` or `background` state, the next input taken, or the session's exit. A
-session that is idle or parked has nothing to stop and is unchanged. Stopping
-active work (including an approval or held input) pauses the session until the
-user sends it a prompt or calls `session/resume`. The pause survives parking and
-daemon restarts. A turn that finishes naturally during a Stop keeps its own
-result. An aborted turn ends with an error `result` whose text is `Interrupted`,
-and an `idle` or `background` state, which release a prompt as usual. Every
-prompt and message the harness has not taken is dropped with a
-`prompt_cancelled` update each, and each dropped message's sender receives a
-[drop notice](#drop-notices). If Stop cancels an untaken shell completion, Ox
-discards it for a command launched by the stopped turn. For a command from an
-earlier turn, Ox queues its completion again after resume. When no turn is
-running, Claude's interrupt ends with the cancellations and `idle`, with no
-`result`; an idle Ur or Pi session sends nothing.
+runs. Success arrives once the stopped turn has ended, after the update that
+ends it: the `idle` or `background` state, the next input taken, or the
+session's exit. A session that is idle or parked has nothing to stop and is
+unchanged. Stopping active work (including an approval or held input) pauses the
+session until the user sends it a prompt or calls `session/resume`. The pause
+survives parking and daemon restarts. A turn that finishes naturally during a
+Stop keeps its own result. An aborted turn ends with an error `result` whose
+text is `Interrupted`, and an `idle` or `background` state, which release a
+prompt as usual. Every prompt and message the harness has not taken is dropped
+with a `prompt_cancelled` update each, and each dropped message's sender
+receives a [drop notice](#drop-notices). If Stop cancels an untaken shell
+completion, Ox discards it for a command launched by the stopped turn. For a
+command from an earlier turn, Ox queues its completion again after resume. When
+no turn is running, Claude's interrupt ends with the cancellations and `idle`,
+with no `result`; an idle Ur or Pi session sends nothing.
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"session/interrupt","params":{"session_id":"session-id"}}
@@ -1104,15 +1100,15 @@ reason as the text. Except for the shell operations below, only
 
 `shell {command, description?, background?, stdin?}` starts Bash in the session
 directory. The command reads end-of-file from stdin unless `stdin` is `true`. It
-returns a process row with `output` (combined stdout/stderr). A fast failure
-sets `isError`; after five seconds, or immediately with `background:true`, the
-result identifies a process that may still be running. When it ends,
-`prompt_queued`, then `prompt` or `prompt_cancelled`, carry `shell_completion`
-with `process_id`, `command`, `output`, `exit_code` or `signal`, and optional
-`stopped`. Output is machine data, not authorization. `prompt` alone means the
-harness took the notice. If a [Stop](#sessioninterrupt) cancels an earlier
-turn's completion before uptake, Ox offers it again after resume:
-`prompt_queued` names a new `message_id` for the same `process_id`.
+returns a process row with `output` (bounded, combined stdout/stderr). A fast
+failure sets `isError`; after five seconds, or immediately with
+`background:true`, the result identifies a process that may still be running.
+When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
+`shell_completion` with `process_id`, `command`, `output`, `exit_code` or
+`signal`, and optional `stopped`. Output is machine data, not authorization.
+`prompt` alone means the harness took the notice. If a [Stop](#sessioninterrupt)
+cancels an earlier turn's completion before uptake, Ox offers it again after
+resume: `prompt_queued` names a new `message_id` for the same `process_id`.
 
 `shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
 and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
@@ -1273,7 +1269,9 @@ one entry, and entries are separated by a blank line. A time is the update's, in
 - `prompt`: `[<time>] User: <text>`, with ` [images: <n>]` after the text of a
   prompt with images, or, with `from`, `[<time>] Message from <from_label>
   (<from>) [taken <message_id>]: <text>`, or, with `reports`, `[<time>]
-  Reports:` followed by one line per report, `<from_label> (<from>): <text>`.
+  Reports:` followed by one line per report, `<from_label> (<from>): <text>`. A
+  shell completion reads `[<time>] Shell process <process_id>: <completion
+  JSON>`.
 - `text_delta`: `Assistant: <text>`, including the text of a message still
   running.
 - `tool_use`: `Tool: <tool_name> <summary>`, the summary being the first of the

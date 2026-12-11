@@ -76,9 +76,8 @@ Read it, then choose **Allow** or **Deny**.
   >
 </picture>
 
-The prompt and the agent's answer fill the middle. Each tool call is a row above
-the answer: here, three **Read** calls. Your answer depends on your project;
-this example is a small static site generator called `harbor`.
+Find the entry point named in the answer. In the example, the agent read three
+files in `harbor`; your project will give you a different file to check.
 
 ## 4. Check the answer against a file
 
@@ -114,8 +113,8 @@ this example is a small static site generator called `harbor`.
 Close the browser tab. Later, choose **Show Ox** again and select the session in
 the sidebar. Its conversation is still there, and you can keep prompting.
 
-Closing the tab stops nothing: sessions run in `oxd` on your Mac. See
-[What keeps running when you leave](lifecycle.md).
+See [What keeps running when you leave](lifecycle.md) for what happens while the
+tab is closed.
 
 ## Next steps
 

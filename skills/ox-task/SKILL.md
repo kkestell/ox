@@ -27,7 +27,7 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For optional user assistance, follow `AGENTS.md` ("Working with the user").
+Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For user assistance and image handling, follow the checkout’s [Working with the user](../../AGENTS.md#working-with-the-user) rules.
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
@@ -67,8 +67,8 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Check the facts
 
-9. Check what the stages report, without reviewing the code yourself. Never view images unless the user explicitly asks:
-    - Run the applicable checks yourself under the checkout's `AGENTS.md` (Tests), rather than relying on a stage's report. Preserve a failing Playwright trace for its permitted rerun. Use Fix for a confirmed flake when its fix leaves product behavior unchanged; otherwise give the user the trace and ask for their decision.
+9. Check what the stages report, without reviewing the code yourself:
+    - Run the checkout’s [required checks](../../AGENTS.md#tests) yourself and retain the trace for any Playwright failure. Use Fix for a confirmed flake when its fix leaves product behavior unchanged; otherwise give the user the trace and ask for their decision.
     - `git diff --cached --name-only` lists code changes.
     - The plan, the work log, and the review exist at the paths the stages reported.
     - When the task changed the web client, the work log records the nonvisual checks and any visual verification left to the user.

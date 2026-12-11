@@ -16,9 +16,8 @@ does_not_belong:
 
 # Shell rules
 
-In Auto, Ox checks each shell command against these rules before it runs. The
-rules live in `internal/autocheck/autocheck.go` and give each command one of
-three verdicts:
+In [Auto mode](../permissions.md#how-auto-checks-shell-commands), the local
+rules give each shell command one of three verdicts:
 
 | Verdict | What Auto does                                   |
 | ------- | ------------------------------------------------ |

@@ -144,12 +144,13 @@ forks the conversation when necessary to run it in the session's directory.
 
 ## Web relay
 
-The installed relay serves an embedded UI. In development, the relay serves UI
-requests and live updates through the checkout's loopback Vite server, so the
-browser needs only the relay's address, including over Tailscale.
+The browser uses one relay address for the UI and its connection to `oxd`,
+including over Tailscale. The installed relay serves the UI itself; a
+[development relay](../../CONTRIBUTING.md#run-a-development-copy) proxies UI
+requests to the checkout’s Vite server.
 
-`ox` gives each page its own daemon connection. The page sends requests by HTTP
-POST and receives both replies and updates on one event stream. Images are
+`ox` gives each page its own daemon connection. Requests go from the page to the
+relay; replies and updates share one ordered stream back to the page. Images are
 fetched separately so a large image does not hold up conversation events.
 
 The relay listens on loopback and, when configured, the Mac's Tailscale address.

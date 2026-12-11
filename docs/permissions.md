@@ -101,11 +101,11 @@ shows the description and shell command; other tools show their input.
   **Deny**. The call is refused and your text goes to the agent as the reason.
   **Allow** is unavailable while the reply holds text.
 
-If the reply is empty and focus is elsewhere on the card, **1** allows and **2**
-denies. Digits typed in the reply are text. When several calls wait, Ox shows
-one at a time and gives the count. The box returns after the last request, with
-your unsent text and images intact. To withdraw the request rather than answer
-it, [stop the turn](usage.md#steer-or-stop-a-turn).
+An **Unsupported approval request** can only be denied. For shortcuts, see
+[Keys](interface.md#keys). When several calls wait, Ox shows one at a time and
+gives the count. The box returns after the last request, with your unsent text
+and images intact. To withdraw the request rather than answer it,
+[stop the turn](usage.md#steer-or-stop-a-turn).
 
 ## Answer an agent's question
 
@@ -147,9 +147,8 @@ In **Auto**, Ox parses each shell command as bash and checks every command in
 it, including those in pipelines, subshells, and command substitutions. Each
 gets one of three verdicts, and the strictest one decides:
 
-- **Run:** read-only commands and builds, tests, formatters, and Git commands
-  that write only inside the working directory or a temporary folder. The
-  command runs.
+- **Run:** a local rule allows the command, for example `git status` or `go test
+  ./...`. The command runs without asking.
 - **Ask:** commands that run as root, run downloaded code, or turn off an
   agent's permission checks. You answer it.
 - **Judge:** everything else, such as unknown commands, deletions, and writes

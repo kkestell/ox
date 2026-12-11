@@ -62,11 +62,10 @@ agent started, and each **From:** row is a child's report.
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  The parent gets a message ID when Ox accepts it and can check the child's
-  transcript to see whether the harness took it. That does not mean the child
-  followed the correction. A child you stopped refuses messages until you resume
-  it. A model receives messages and reports marked as coming from another
-  session, never from you, and they cannot grant your approval.
+  The parent can check the child's transcript for delivery. A child you stopped
+  refuses messages until you resume it. A model receives messages and reports
+  marked as coming from another session, never from you, and they cannot grant
+  your approval.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice
@@ -74,8 +73,6 @@ agent started, and each **From:** row is a child's report.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
   parent's directory unless the agent names another.
-- **Depth:** children nest at most [`max_child_depth`](configuration.md#fields)
-  levels below their top-level session, two by default.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
@@ -126,13 +123,12 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 
 Children share the worktree unless you ask for another directory. When the work
 is done, have the agent commit it and merge or push its branch, then archive the
-session from its menu. Archiving removes the worktree folder and keeps the
-branch. When the worktree holds uncommitted changes, unpushed submodule commits,
-or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
-worktree with that work. **Delete…** on such a session fails with **Can’t Delete
-Session**; commit the work, or archive the session first. Unarchiving the
-session restores its working directory before it becomes available; if Ox cannot
-restore it, the family stays archived.
+session from its menu. When the worktree holds uncommitted changes, unpushed
+submodule commits, or a detached `HEAD`, Ox asks first: **Archive** in that
+dialog deletes the worktree with that work. **Delete…** on such a session fails
+with **Can’t Delete Session**; commit the work, or archive the session first.
+Unarchiving the session restores its working directory before it becomes
+available; if Ox cannot restore it, the family stays archived.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
@@ -154,8 +150,8 @@ copies are independent of the originals.
 
 ## Use the bundled skills
 
-`skills/` holds skills that run Ox's own development process through child
-sessions. Install them, replacing any installed copies, from the Ox checkout:
+Install the development and audit skills from the Ox checkout, replacing any
+installed copies:
 
 ```sh
 make install-skills
