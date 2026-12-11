@@ -11,7 +11,7 @@ does_not_belong:
     which docs/usage.md covers.
   - >-
     Each Ox MCP tool's arguments, results, and refusals, which
-    docs/dev/protocol.md covers.
+    docs/dev/mcp-tools.md covers.
   - >-
     Configuration fields, which docs/configuration.md covers, and what
     archiving or deleting leaves on disk, which docs/storage.md covers.
@@ -77,7 +77,7 @@ agent started, and each **From:** row is a child's report.
   Archiving a session archives its whole family.
 
 A child's tool list and each tool's rules are in
-[the protocol reference](dev/protocol.md#tools).
+[Ox MCP tools](dev/mcp-tools.md#tools).
 
 ### Review with another model
 

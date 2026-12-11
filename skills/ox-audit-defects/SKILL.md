@@ -22,7 +22,7 @@ Briefs, plans, work logs, reviews, retros, and audits live in Ox's records direc
 ## Gather the evidence
 
 1. Read `<audit_scope> $ARGUMENTS </audit_scope>`. With no scope, audit the whole repository since the last audit in `audits/defects/`, or all history if there is none. Record the revision and the state of the working tree you audit.
-2. Read `AGENTS.md`, `docs/dev/architecture.md`, and, for client code, `docs/dev/web-client.md`. Read the sections of `docs/dev/protocol.md` and `docs/dev/harnesses/` that cover the code in scope.
+2. Read `AGENTS.md`, `docs/dev/architecture.md`, and, for client code, `docs/dev/web-client.md`. Read the relevant sections of `docs/dev/protocol.md`, `docs/dev/mcp-tools.md`, and `docs/dev/harnesses/` for the interfaces in scope.
 3. Read the earlier audits in `audits/defects/` and the `bug` issues, open and closed (`gh issue list --label bug --state all`), and note which earlier findings have landed and which are still open. Do not raise a finding an earlier audit or review rejected unless the evidence its reason rests on has changed.
 4. Collect the defects in scope, starting with the findings in `reviews/` and `retros/`, the `bug` issues, and the merged pull requests in scope (`gh pr list --state merged`). Then read the messages of the commits in scope, and read the diff of a commit that fixes behavior only when no review explains it. For each defect, note what went wrong, where, and what the fix changed: the structure that allowed it, or a guard, special case, or retry at the symptom.
 
