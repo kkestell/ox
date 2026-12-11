@@ -45,7 +45,7 @@
           "id": "Fb1Root0aaa",
           "label": "Wire up the GraphQL gateway",
           "state": "idle",
-          "last_user_message": 12,
+          "last_user_message_ago": 90,
           "ago": 300,
           "children": [
             {
@@ -80,10 +80,15 @@
           "id": "Fb6Solo0aaa",
           "label": "Update the README",
           "state": "idle",
-          "last_user_message": 3,
           "ago": 60
         }
       ]
     }
-  ]
+  ],
+  "histories": {
+    "Fb6Solo0aaa": [
+      { "type": "message", "text": "Update the README.", "from": "Fb1Root0aaa", "from_label": "Wire up the GraphQL gateway" },
+      { "type": "done" }
+    ]
+  }
 }

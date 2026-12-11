@@ -64,8 +64,8 @@ type session struct {
 	// session unread, 0 before any, and read is the position through which the
 	// user has read it. Written only by run, under the lock, so run reads them
 	// without it.
-	finished, read  int64
-	lastUserMessage int64 // guarded with state
+	finished, read int64
+	sidebarRecency int64 // guarded with state
 
 	// reports are this session's reports and notices that its
 	// recipient has not taken, oldest first. Guarded by Server.mu, beside the
@@ -96,14 +96,18 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 	sess := &session{
 		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
 		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, paused: record.Paused, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
-		state:           agent.StateParked,
-		lastUserMessage: record.LastUserMessage,
-		finished:        record.Finished,
-		read:            record.Read,
-		settings:        agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
-		resumeToken:     record.ResumeToken,
-		history:         history{store: s.store, sessionID: record.ID},
-		life:            life{phase: phaseParked{}},
+		state:       agent.StateParked,
+		finished:    record.Finished,
+		read:        record.Read,
+		settings:    agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode},
+		resumeToken: record.ResumeToken,
+		history:     history{store: s.store, sessionID: record.ID},
+		life:        life{phase: phaseParked{}},
+	}
+	if !record.LastUserMessageAt.IsZero() {
+		sess.sidebarRecency = record.LastUserMessageAt.UnixMicro()
+	} else if record.Child == nil {
+		sess.sidebarRecency = record.CreatedAt.UnixMicro()
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	return sess
@@ -418,8 +422,8 @@ func (sess *session) update(update agent.Update) {
 	notification := struct {
 		SessionID string `json:"session_id"`
 		agent.Update
-		TurnStartedAt   time.Time `json:"turn_started_at,omitzero"`
-		LastUserMessage int64     `json:"last_user_message,omitempty"`
+		TurnStartedAt  time.Time `json:"turn_started_at,omitzero"`
+		SidebarRecency int64     `json:"sidebar_recency,omitempty"`
 	}{SessionID: sess.id, Update: update}
 	s := sess.server
 	s.mu.Lock()
@@ -432,8 +436,8 @@ func (sess *session) update(update agent.Update) {
 		sess.showLocked(agent.StateParked, update.Time)
 	case agent.UpdatePrompt:
 		if position > 0 && fromUser(update) {
-			sess.lastUserMessage = position
-			notification.LastUserMessage = position
+			sess.sidebarRecency = update.Time.UnixMicro()
+			notification.SidebarRecency = sess.sidebarRecency
 		}
 		if working(sess.state) {
 			sess.turnStartedAt = update.Time

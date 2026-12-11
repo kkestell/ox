@@ -59,7 +59,7 @@ export function sidebarGroups(
   return ordered.flatMap(({ workspace_id, path, sessions }) => {
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
     const recency = (a: ListedSession, b: ListedSession) =>
-      section === "workspaces" ? (b.last_user_message ?? 0) - (a.last_user_message ?? 0) : 0;
+      section === "workspaces" ? (b.sidebar_recency ?? 0) - (a.sidebar_recency ?? 0) : 0;
     // oxd lists oldest first. On ties keep roots newest first and children oldest first.
     const roots = (children.get(undefined) ?? []).filter((s) => !!s.archived === (section === "archived")).reverse();
     roots.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || recency(a, b));

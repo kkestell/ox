@@ -258,10 +258,14 @@ desktop; touch and hold **Steer** on a phone.
 
 **Workspaces**, the section Ox opens on, lists every workspace alphabetically.
 Within a workspace, drafts come first, newest first, then pinned sessions, then
-other sessions. Within each tier and among children of the same parent, the
-session you most recently messaged comes first. A message counts when the agent
-takes it, not while it is queued. Sessions you have not messaged come last:
-newest first for top-level sessions, oldest first for children.
+other sessions. A new top-level session starts at the top of the unpinned
+sessions, whether you or another session started it. When an agent takes a
+message directly from you, its session moves to the top of its tier. Queued
+messages and messages from other sessions do not change the order.
+
+Among children of the same parent, the child that most recently took a message
+from you comes first. Children you have not messaged come last, oldest first.
+Messaging a child does not move its parent.
 
 **Archived** lists archived top-level sessions by workspace, pinned first, then
 newest first within each tier.
