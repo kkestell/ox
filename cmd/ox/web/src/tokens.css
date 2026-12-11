@@ -5,19 +5,19 @@
   color-scheme: light dark;
 
   /* Surfaces */
-  --color-background: light-dark(#fff, #1b1b1b);
-  --color-sidebar: light-dark(#ededed, #242424);
-  --color-header: light-dark(#fff, #222);
+  --color-background: light-dark(#fff, #101010);
+  --color-sidebar: light-dark(#fafafa, #171717);
+  --color-header: var(--color-background);
   --color-popover: light-dark(#fff, #171717);
   --color-floating: light-dark(#fff, #3a3a3c);
-  --color-composer: light-dark(#fff, #353535);
+  --color-composer: light-dark(#fff, #171717);
   --color-composer-border: light-dark(#e7e7e7, #494949);
   --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
   --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
-  --color-label-secondary: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+  --color-label-secondary: light-dark(#737373, #a1a1a1);
   --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
 
   /* Lines and fills */
@@ -206,8 +206,6 @@
   --text-title: var(--text-2xl);
   --text-subtitle: 20px;
   --weight-heading: var(--weight-semibold);
-  /* The phone's header sits on the background, separated by a hairline. */
-  --color-header: var(--color-background);
   --text-body: var(--text-xl);
   --text-subheading: var(--text-lg);
   --text-callout: var(--text-lg);
