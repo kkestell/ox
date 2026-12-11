@@ -785,6 +785,109 @@ test.describe("tools", () => {
   });
 });
 
+test.describe("Ox shell results", () => {
+  const command = "npm run dev";
+  const output = "  <b>literal output</b>\nSecond line\n";
+  const process = { process_id: "opaque-server-id", command, started_at: "2026-12-10T08:30:00Z" };
+  const launched = JSON.stringify({ ...process, state: "background", output });
+  const failed = JSON.stringify({ ...process, command: "npm test", state: "exited", exit_code: 1, output });
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Preview", state: "parked", paused: true, ago: 1 }] },
+      ],
+      histories: {
+        Aa1: [
+          { type: "prompt", text: "Start the server and run the tests." },
+          {
+            type: "call",
+            tool: "mcp__ox__shell",
+            input: { command, description: "Start server", background: true },
+            result: launched,
+          },
+          {
+            type: "call",
+            tool: "mcp__ox__shell",
+            input: { command: "npm test" },
+            result: failed,
+            error: true,
+          },
+          { type: "done" },
+        ],
+      },
+    },
+  });
+
+  test("distinguishes background launches and exits and shows decoded literal output", async ({ page }) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const launch = transcript.getByRole("article", { name: "Shell: Start server" });
+    const background = launch.getByRole("button", { name: "Shell: Start server (Background)" });
+    await expect(background).toHaveAttribute("aria-expanded", "false");
+    await expect(launch.getByText("Background", { exact: true })).toBeVisible();
+    await background.click();
+    await expect(launch.getByText(command, { exact: true })).toBeVisible();
+    const region = launch.getByRole("region", { name: "Command output" });
+    await expect.poll(() => region.textContent()).toBe(output);
+    await expect(region.getByRole("strong")).toHaveCount(0);
+    await expect(launch.getByText(/opaque-server-id/)).toHaveCount(0);
+    await background.click();
+    await expect(region).toHaveCount(0);
+
+    const exit = transcript.getByRole("article", { name: "Shell: npm test" });
+    const toggle = exit.getByRole("button", { name: "Shell: npm test (Exit 1)" });
+    await expect(exit.getByText("Exit 1", { exact: true })).toBeVisible();
+    await expect(exit.getByRole("img", { name: "failed" })).toBeVisible();
+    await toggle.click();
+    await expect.poll(() => exit.getByRole("region", { name: "Command output" }).textContent()).toBe(output);
+    await expect(exit.getByText(/opaque-server-id/)).toHaveCount(0);
+  });
+
+  test("keeps queued detached completions collapsible on uptake and removes cancelled ones", async ({ page, oxd }) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByRole("article", { name: "Shell: Start server" })).toBeVisible();
+    const update = (params: Record<string, unknown>) => oxd.notify("session/update", { session_id: "Aa1", ...params });
+    const completion = {
+      message_id: "notice",
+      shell_completion: { process_id: process.process_id, command, exit_code: 0, output },
+    };
+    await update({ type: "prompt_queued", message_id: "user", text: "Keep watching" });
+    await update({ type: "prompt_queued", ...completion });
+    const queue = transcript.getByRole("group", { name: "Queued input" });
+    await expect(queue.getByText("Keep watching")).toBeVisible();
+    const row = queue.getByRole("article", { name: `Shell completed: ${command}` });
+    const toggle = row.getByRole("button", { name: `Shell completed: ${command} (Exit 0)` });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(row.getByRole("region", { name: "Command output" })).toHaveCount(0);
+    await toggle.click();
+    await expect.poll(() => row.getByRole("region", { name: "Command output" }).textContent()).toBe(output);
+    await expect(row.getByText(/opaque-server-id/)).toHaveCount(0);
+    await update({ type: "prompt", ...completion });
+    await expect(row).toHaveCount(0);
+    const taken = transcript.getByRole("article", { name: `Shell completed: ${command}` });
+    await expect(taken.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(() => taken.getByRole("region", { name: "Command output" }).textContent()).toBe(output);
+    await expect(queue.getByText("Keep watching")).toBeVisible();
+
+    const cancelled = {
+      message_id: "stopped",
+      shell_completion: {
+        process_id: "opaque-worker-id",
+        command: "npm run worker",
+        signal: 15,
+        stopped: true,
+        output: "",
+      },
+    };
+    await update({ type: "prompt_queued", ...cancelled });
+    const stopped = queue.getByRole("button", { name: "Shell completed: npm run worker (Stopped · Signal 15)" });
+    await expect(stopped).toBeVisible();
+    await update({ type: "prompt_cancelled", ...cancelled });
+    await expect(stopped).toHaveCount(0);
+  });
+});
+
 test.describe("messages", () => {
   const wrapped = "A single source line that wraps naturally on narrow screens. ".repeat(3).trim();
   test.use({
