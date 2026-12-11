@@ -24,13 +24,11 @@ export function SettingsControl({
   view,
   active,
   layout,
-  draft,
   onChoose,
 }: {
   view: SettingsView;
   active: boolean;
   layout: Layout;
-  draft: boolean;
   onChoose: (selection: Selection) => void;
 }) {
   const [open, setOpen] = useState<{ at: HTMLElement; popover: "model" | "permission_mode" }>();
@@ -43,7 +41,7 @@ export function SettingsControl({
     if (!canOpen) close();
   }, [canOpen, close]);
   const { model, effort, permission_mode } = view.fields;
-  const compact = layout === "phone" && !draft;
+  const desktop = layout === "desktop";
   const ModeIcon = permissionIcon(
     permission_mode.choices.find((c) => c.checked)?.selection.value ?? permission_mode.label,
   );
@@ -60,8 +58,8 @@ export function SettingsControl({
           onClick={(e) => setOpen({ at: e.currentTarget, popover: "model" })}
         >
           <HarnessIcon harness={view.harness} />
-          {!compact && <span className={styles.model}>{model.label}</span>}
-          {layout === "desktop" && effort.label && <span>{effort.label}</span>}
+          {desktop && <span className={styles.model}>{model.label}</span>}
+          {desktop && effort.label && <span>{effort.label}</span>}
           {view.pending ? (
             <Spinner role="img" aria-label="Settings pending" className="spin" />
           ) : (
@@ -133,7 +131,13 @@ function ModelPicker({
     }
   };
   return (
-    <Picker layout={layout} label="Model" at={{ element: at, align: "start" }} initialFocus="input" onClose={onClose}>
+    <Picker
+      layout={layout}
+      label="Model"
+      at={{ element: at, align: "start" }}
+      initialFocus={layout === "desktop" ? "input" : undefined}
+      onClose={onClose}
+    >
       <div className={styles.search}>
         <Search aria-hidden />
         <input

@@ -104,9 +104,9 @@ them.
 ## Choose a model and effort
 
 Choose the model button below the message box, or Tab to it and press Return or
-Space. In a draft, the button identifies the harness and model. In an existing
-session, it shows the harness, model, and effort on desktop, or just the harness
-icon on phone.
+Space. On desktop, the button shows the harness, model, and effort. On phone, it
+shows the harness icon. The phone's picker opens with the keyboard hidden; tap
+the search field to raise it.
 
 <picture>
   <source

@@ -54,6 +54,9 @@ next level, and **Back**, at the top left, returns to the one before. The
 session list's top row holds the sections and **New Session**, and its bottom
 row **Add Workspace** and **Settings**.
 
+The session moves with the on-screen keyboard in Safari and in the Home Screen
+app; its header can slide out of view while typing.
+
 Return adds a line. Tap **Send** or **Steer** to submit the draft, or touch and
 hold **Steer** for the send menu. Touch and hold a sidebar row or workspace name
 for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
@@ -179,9 +182,9 @@ While disconnected you can read the last inventory but cannot stop a command.
 The strip starts with the [model picker](usage.md#choose-a-model-and-effort) and
 the [permission mode icon](permissions.md#change-a-sessions-mode). At the right
 is the meter when the harness reports context or usage. A spinner beside the
-model marks a setting waiting to take effect. On phone, the harness icon in an
-existing session opens the model picker. An archived session shows an
-**Unarchive** bar instead of the box and strip.
+model marks a setting waiting to take effect. On phone, the harness icon opens
+the model picker. An archived session shows an **Unarchive** bar instead of the
+box and strip.
 
 ### Context and usage meter
 

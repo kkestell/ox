@@ -146,7 +146,6 @@
 
   --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
   /* A panned visual viewport can leave no bottom inset even with the keyboard open. */
-  --safe-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top, 0px)));
   --safe-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px)));
   --detail-column-width: 832px;
   --attachment-size: 56px;
