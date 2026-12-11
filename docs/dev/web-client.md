@@ -119,3 +119,9 @@ lists; an update to one session can redraw its row alone.
 A growing Markdown reply reparses only its unfinished end. A finished reply
 renders as one document so reference links resolve across blocks. Markdown-it
 renders the text and Highlight.js highlights code.
+
+Only Markdown files admit raw HTML. DOMPurify restricts it to document markup
+before it enters the page; transcript Markdown treats HTML as text. The file
+viewer reads relative images through the daemon, not the browser’s network, so
+the session directory bounds access and only the picture for the current color
+scheme needs to load.
