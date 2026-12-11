@@ -68,10 +68,10 @@ Use the same identity for every install.
 
 ## Install
 
-Clone Ox and install it:
+Clone the stable `main` branch of Ox and install it:
 
 ```sh
-git clone https://github.com/kkestell/ox.git
+git clone --branch main https://github.com/kkestell/ox.git
 cd ox
 make install
 ```

@@ -121,7 +121,14 @@ Optimize for learning and code that is cheap to change.
 
 ## Pull requests
 
-- Work lands as a pull request unless the user asks otherwise.
+- Start development work from `origin/dev`. Open pull requests with
+  `--base dev` and squash-merge them. The fast Linux development CI check
+  does not replace the local checks under Tests. Work lands as a pull
+  request unless the user asks otherwise.
+- Only user-requested releases open a pull request from `dev` into `main`.
+  Wait for full release CI, merge with a merge commit, and tag the resulting
+  commit `vX.Y.Z` using the version the user chooses. See
+  [Contributing](CONTRIBUTING.md) for the release procedure.
 - A pull request that changes the web client carries screenshots of the change
   at desktop and phone widths, uploaded with `gh pr create --attach` or
   `gh pr edit --attach`.
