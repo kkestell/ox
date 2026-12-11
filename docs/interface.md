@@ -179,9 +179,9 @@ While disconnected you can read the last inventory but cannot stop a command.
 The strip starts with the [model picker](usage.md#choose-a-model-and-effort) and
 the [permission mode icon](permissions.md#change-a-sessions-mode). At the right
 is the meter when the harness reports context or usage. A spinner beside the
-model marks a setting waiting to take effect. On phone, the Model button in an
-existing session opens the current model and effort. An archived session shows
-an **Unarchive** bar instead of the box and strip.
+model marks a setting waiting to take effect. On phone, the harness icon in an
+existing session opens the model picker. An archived session shows an
+**Unarchive** bar instead of the box and strip.
 
 ### Context and usage meter
 
