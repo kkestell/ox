@@ -123,8 +123,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.sendSession(reply, id, params, (*session).queueFollowUp)
 	case "session/stop_and_send":
 		s.sendSession(reply, id, params, (*session).stopAndSend)
-	case "session/edit_follow_up", "session/remove_follow_up", "session/take_follow_up":
-		s.changeFollowUp(reply, id, params, request.Method)
+	case "session/edit_follow_up", "session/remove_follow_up":
+		s.changeFollowUp(reply, id, params, request.Method == "session/remove_follow_up")
 	case "session/image":
 		s.imageSession(reply, id, params)
 	case "session/list_folder":

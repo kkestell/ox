@@ -31,10 +31,7 @@ const erase = (keys: string[]) =>
   });
 function referenced(state: State) {
   const keys = new Set<string>();
-  const composers = Array.from(state.composers.values()).flatMap((draft) =>
-    draft.previous ? [unsent(draft), draft.previous] : [unsent(draft)],
-  );
-  for (const prompt of [...state.drafts.values(), ...composers]) {
+  for (const prompt of [...state.drafts.values(), ...Array.from(state.composers.values(), unsent)]) {
     for (const item of prompt.items ?? []) if (isImage(item)) keys.add(item.key);
   }
   return keys;

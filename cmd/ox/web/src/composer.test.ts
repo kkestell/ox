@@ -4,10 +4,12 @@ import {
   cluster,
   decodeComposers,
   editLastOnUp,
+  editPatch,
   eligible,
   emptyComposer,
   encodeComposers,
   keyAction,
+  queueEditor,
   queueView,
   ready,
   restore,
@@ -114,11 +116,37 @@ it.each([
   } as KeyboardEvent;
   expect(editLastOnUp(key, draft, menuOpen)).toBe(expected);
 });
-it("collapses past three queued rows unless expanded", () => {
+it("collapses past three queued rows unless expanded or editing", () => {
   const rows = ["a", "b", "c", "d"].map((text) => ({ message_id: text, text }));
-  expect(queueView(rows.slice(0, 3), false)).toBe("rows");
-  expect(queueView(rows, false)).toBe("collapsed");
-  expect(queueView(rows, true)).toBe("expanded");
+  expect(queueView(rows.slice(0, 3), false, false)).toBe("rows");
+  expect(queueView(rows, false, false)).toBe("collapsed");
+  expect(queueView(rows, true, false)).toBe("expanded");
+  expect(queueView(rows, false, true)).toBe("rows");
+});
+it("projects queued text, retained images and local edits without taking the draft", () => {
+  const row = { message_id: "a", text: "queued", images: ["one", "two"] };
+  expect(queueEditor(row, { items: [], removed: [] })).toEqual({
+    text: "queued",
+    items: [],
+    storedIds: ["one", "two"],
+  });
+  const image = { key: "new", bytes: new Uint8Array([1]), type: "image/png" };
+  expect(queueEditor(row, { text: "", items: [image], removed: ["one"] })).toEqual({
+    text: "",
+    items: [image],
+    storedIds: ["two"],
+  });
+});
+it("patches only changed follow-up fields and refuses empty or unchanged prompts", () => {
+  const row = { message_id: "a", text: "", images: ["one", "two"] };
+  expect(editPatch(row, undefined, [], [])).toBeUndefined();
+  expect(editPatch(row, " ", ["one", "two"], [])).toBeUndefined();
+  expect(editPatch(row, undefined, ["one"], [])).toEqual({ remove_image_ids: ["one"] });
+  expect(editPatch(row, "new", [], [])).toEqual({ text: "new" });
+  expect(editPatch(row, undefined, ["two"], [{ key: "new", bytes: new Uint8Array([1]), type: "image/png" }])).toEqual({
+    remove_image_ids: ["two"],
+    images: ["AQ=="],
+  });
 });
 it("restores the taken text ahead of later editing and saves only unsent text", () => {
   expect(restore("first", "")).toBe("first");

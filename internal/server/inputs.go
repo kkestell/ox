@@ -280,15 +280,14 @@ func (sess *session) findFollowUp(id string) (*runInputs, int) {
 	return nil, -1
 }
 
-func (sess *session) takeFollowUp(id string) (agent.Input, error) {
+func (sess *session) removeFollowUp(id string) error {
 	in, i := sess.findFollowUp(id)
 	if i < 0 {
-		return agent.Input{}, errFollowUpGone
+		return errFollowUpGone
 	}
-	input := in.followUps[i]
 	in.followUps = slices.Delete(in.followUps, i, i+1)
 	sess.publishFollowUps("")
-	return input, nil
+	return nil
 }
 
 func (sess *session) editFollowUp(id string, patch followUpPatch) error {

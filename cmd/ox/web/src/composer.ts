@@ -7,7 +7,7 @@ import {
   maxImageBytes,
   storedKeys,
 } from "./attachment.ts";
-import type { FollowUp, SettingsPatch } from "./protocol.ts";
+import type { FollowUp, FollowUpPatch, SettingsPatch } from "./protocol.ts";
 import { type ListedSession, working } from "./protocol.ts";
 
 export type Prompt<T extends AttachmentItem = Attachment> = { readonly text: string; readonly items?: readonly T[] };
@@ -24,11 +24,8 @@ export function wirePrompt({ text, items: images }: Prompt) {
 export type PromptOperation =
   | ({ readonly kind: "send" | "queue" | "stop_and_send" } & Prompt)
   | { readonly kind: "interrupt" };
-export type Operation =
-  | PromptOperation
-  | { readonly kind: "configure"; readonly patch: SettingsPatch }
-  | { readonly kind: "recall" };
-export type ComposerState = Editor & { readonly pending?: Operation; readonly previous?: Editor };
+export type Operation = PromptOperation | { readonly kind: "configure"; readonly patch: SettingsPatch };
+export type ComposerState = Editor & { readonly pending?: Operation };
 export const emptyComposer: ComposerState = { text: "" };
 export type Composers = ReadonlyMap<string, ComposerState>;
 
@@ -76,9 +73,35 @@ export function editLastOnUp(event: KeyboardEvent, draft: Editor, menuOpen: bool
   );
 }
 
-export function queueView(rows: readonly FollowUp[], expanded: boolean) {
-  if (rows.length <= 3) return "rows";
+export function queueView(rows: readonly FollowUp[], expanded: boolean, editing: boolean) {
+  if (rows.length <= 3 || editing) return "rows";
   return expanded ? "expanded" : "collapsed";
+}
+
+export type QueueChanges = { text?: string; removed: string[]; items: AttachmentItem[] };
+
+export function queueEditor(row: FollowUp, changes: QueueChanges) {
+  return {
+    text: changes.text ?? row.text,
+    items: changes.items,
+    storedIds: (row.images ?? []).filter((id) => !changes.removed.includes(id)),
+  };
+}
+
+export function editPatch(
+  row: FollowUp,
+  text: string | undefined,
+  removed: string[],
+  added: Attachment[],
+): FollowUpPatch | undefined {
+  const remove = removed.filter((id) => row.images?.includes(id));
+  if (!(text ?? row.text).trim() && !(row.images?.some((id) => !remove.includes(id)) || added.length)) return;
+  if ((text === undefined || text === row.text) && !remove.length && !added.length) return;
+  return {
+    ...(text !== undefined && text !== row.text && { text }),
+    ...(remove.length > 0 && { remove_image_ids: remove }),
+    ...(added.length > 0 && { images: added.map((im) => base64(im.bytes)) }),
+  };
 }
 
 export function restore(taken: string, text: string) {
@@ -99,7 +122,6 @@ export function encodeComposers(composers: Composers): string {
     Array.from(composers).flatMap(([id, draft]) => {
       const { text, items } = unsent(draft);
       const keys = storedKeys(items);
-      if (draft.previous) return [[id, text, keys, draft.previous.text, storedKeys(draft.previous.items)]];
       return keys.length ? [[id, text, keys]] : text ? [[id, text]] : [];
     }),
   );
@@ -119,18 +141,13 @@ export function decodeComposers(saved: string | null, load: LoadImages = () => [
   for (const entry of entries) {
     if (
       Array.isArray(entry) &&
-      (entry.length === 2 || entry.length === 3 || (entry.length === 5 && typeof entry[3] === "string")) &&
+      (entry.length === 2 || entry.length === 3) &&
       typeof entry[0] === "string" &&
       typeof entry[1] === "string"
     ) {
       const images = load(entry[2] ?? []);
-      const previous = entry.length === 5 ? { text: entry[3], items: load(entry[4]) } : undefined;
-      if (previous || images.length || entry[1])
-        drafts.set(entry[0], {
-          text: entry[1],
-          ...(images.length && { items: images }),
-          ...(previous && { previous }),
-        });
+      if (images.length || entry[1])
+        drafts.set(entry[0], images.length ? { text: entry[1], items: images } : { text: entry[1] });
     }
   }
   return drafts;

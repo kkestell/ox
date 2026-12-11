@@ -118,14 +118,7 @@ export function createStore(composers: Composers = new Map()) {
   };
   function putComposer(id: string, draft: ComposerState) {
     const composers = new Map(state.composers);
-    if (
-      !draft.text &&
-      !draft.items?.length &&
-      !draft.reading?.size &&
-      !draft.pending &&
-      !draft.error &&
-      !draft.previous
-    )
+    if (!draft.text && !draft.items?.length && !draft.reading?.size && !draft.pending && !draft.error)
       composers.delete(id);
     else composers.set(id, draft);
     set({ ...state, composers });
@@ -230,24 +223,7 @@ export function createStore(composers: Composers = new Map()) {
       const draft = composer(state, id);
       if (session && !session.archived && text !== draft.text) putComposer(id, { ...draft, text });
     },
-    beginRecall(id: string) {
-      const draft = composer(state, id);
-      if (draft.pending || draft.previous || draft.reading?.size) return;
-      const pending = { kind: "recall" } as const;
-      putComposer(id, { ...draft, pending, error: undefined });
-      return pending;
-    },
-    finishRecall(id: string, request: Operation, text: string) {
-      const { pending, ...previous } = composer(state, id);
-      if (request !== pending) return false;
-      putComposer(id, { text, previous });
-      return true;
-    },
-    discardRecall(id: string) {
-      const draft = composer(state, id);
-      if (draft.previous && !draft.pending) putComposer(id, draft.previous);
-    },
-    beginComposer(id: string, kind: Exclude<Operation["kind"], "configure" | "recall">): Operation | undefined {
+    beginComposer(id: string, kind: Exclude<Operation["kind"], "configure">): Operation | undefined {
       const session = listedSession(state, id);
       const draft = composer(state, id);
       if (!session || !eligible(session, draft, kind)) return;
@@ -258,12 +234,7 @@ export function createStore(composers: Composers = new Map()) {
         return;
       const pending: Operation =
         kind === "interrupt" ? { kind } : { kind, text: draft.text, items: draft.items?.filter(isImage) };
-      putComposer(id, {
-        ...("text" in pending ? emptyComposer : draft),
-        previous: draft.previous,
-        pending,
-        error: undefined,
-      });
+      putComposer(id, { ...("text" in pending ? emptyComposer : draft), pending, error: undefined });
       return pending;
     },
     beginConfigure(id: string, selection: Selection) {
@@ -285,10 +256,6 @@ export function createStore(composers: Composers = new Map()) {
     settleComposer(id: string, request: Operation, error?: string) {
       const draft = composer(state, id);
       if (draft.pending !== request) return;
-      if (draft.previous && "text" in request && error === undefined) {
-        putComposer(id, draft.previous);
-        return;
-      }
       if (request.kind === "configure") {
         putComposer(id, { ...draft, pending: undefined });
         return;

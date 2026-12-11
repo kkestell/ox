@@ -228,13 +228,11 @@ desktop; touch and hold **Steer** on a phone.
 - **Save a separate task for later.** Choose **Queue for after this turn** from
   the send menu. Each task gets its own turn, oldest first. Above three rows,
   choose the queued-message count to expand the list. Choose a row's pencil on
-  desktop or tap its text on a phone to take the message and its images out of
-  the queue. It stays in the composer even if the agent finishes. Choose **Queue
-  for after this turn** to put it at the end of the queue, **Send** to send it
-  after the turn ends, or **Discard** to drop it. Each brings back your previous
-  draft. The row's **×** removes it. Once Ox hands the task to the harness, it
-  leaves the queue and is no longer editable. Closing the page leaves follow-ups
-  queued on your Mac; quitting Ox does not.
+  desktop or tap its text on a phone to edit the message in the composer.
+  **Save** updates the queued text and images; **Cancel** discards the edit.
+  Either brings back your previous draft. The row's **×** removes it. Once Ox
+  hands the task to the harness, it leaves the queue and is no longer editable.
+  Closing the page leaves follow-ups queued on your Mac; quitting Ox does not.
 - **Replace the current work.** Type the new instruction or attach images and
   choose **Stop and send** from the send menu. Ox accepts the replacement before
   stopping the current turn. It drops untaken messages and queued tasks, not

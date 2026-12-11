@@ -38,7 +38,7 @@ export function SessionDetail({
   const storageError = useOx((s) => s.composerStorageError);
   const waiting = useOx((s) => approvalCount(s, id));
   const active = visible && !dialogOpen;
-  const queue = useFollowUps(id, followUps ?? [], ready && active && !session?.archived, waiting > 0, draft);
+  const queue = useFollowUps(id, followUps ?? [], ready && active && !session?.archived, waiting > 0);
   const jump = useRef<() => void>(undefined);
   return (
     <div className={styles.detail}>

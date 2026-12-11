@@ -96,11 +96,10 @@ The daemon confirms session creation, sends, and approval answers. The store
 keeps a refused prompt for its author;
 [browser storage](../storage.md#browser-storage) preserves unsent drafts across
 reloads. Editable follow-ups belong to the daemon, so a reload reads the current
-list rather than resending a browser copy. Editing takes a follow-up out of the
-daemon's queue and into browser draft storage, alongside the previous draft, so
-turn completion cannot send or erase what the user is editing. A waiting request
-takes the message box's place because only the answer moves the request forward.
-The store keeps the draft and its images until the box returns.
+list rather than resending a browser copy. The composer edits either a draft or
+a queued message, keeping the draft intact while a queue edit is open. A waiting
+request takes the message box's place because only the answer moves the request
+forward. The store keeps the draft and its images until the box returns.
 
 Only the current request can replace a reading in the store. After a disconnect
 the client fails outstanding calls, opens a fresh stream, and reloads what is

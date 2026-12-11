@@ -16,8 +16,15 @@ import {
   setFolder,
 } from "./files.ts";
 import { currentRoute, select } from "./navigation.ts";
-import { attachFiles } from "./promptStorage.ts";
-import type { ApprovalResponse, FileContent, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
+import type {
+  ApprovalResponse,
+  FileContent,
+  FolderEntry,
+  FollowUpPatch,
+  ListedSession,
+  Notification,
+  Workspace,
+} from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
 import { type SessionAction, workspaceName } from "./sidebar.ts";
@@ -333,24 +340,18 @@ export function sessionAction(action: SessionAction, session: ListedSession) {
   }
 }
 
-export function removeFollowUp(session_id: string, message_id: string) {
-  return call("session/remove_follow_up", { session_id, message_id });
-}
-
-export function recallFollowUp(session_id: string, message_id: string) {
-  const request = store.beginRecall(session_id);
-  if (!request) return false;
-  call("session/take_follow_up", { session_id, message_id }).then(
-    ({ text, images }) => {
-      if (!store.finishRecall(session_id, request, text) || !images?.length) return;
-      const files = images.map(
-        (data, i) => new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], `Image ${i + 1}`),
-      );
-      void attachFiles(store, { kind: "session", id: session_id }, files);
-    },
-    (error: Error) => store.settleComposer(session_id, request, error.message),
-  );
-  return true;
+export function changeFollowUp(session_id: string, message_id: string, patch?: FollowUpPatch) {
+  const { load, link } = store.get();
+  if (
+    link !== "connected" ||
+    load?.status !== "loaded" ||
+    load.id !== session_id ||
+    !load.follow_ups.some((row) => row.message_id === message_id)
+  )
+    return Promise.reject(new Error("follow-up is no longer queued"));
+  return patch
+    ? call("session/edit_follow_up", { session_id, message_id, ...patch })
+    : call("session/remove_follow_up", { session_id, message_id });
 }
 
 const promptMethods = {

@@ -37,7 +37,7 @@ type followUpPatch struct {
 	Images []string `json:"images"`
 }
 
-func (s *Server) changeFollowUp(reply replyFunc, id, params json.RawMessage, method string) {
+func (s *Server) changeFollowUp(reply replyFunc, id, params json.RawMessage, remove bool) {
 	var p struct {
 		SessionID string `json:"session_id"`
 		MessageID string `json:"message_id"`
@@ -48,23 +48,13 @@ func (s *Server) changeFollowUp(reply replyFunc, id, params json.RawMessage, met
 		return
 	}
 	s.onSession(reply, id, p.SessionID, func(sess *session) {
-		if method == "session/edit_follow_up" {
-			replyEmpty(reply, id)(sess.editFollowUp(p.MessageID, p.followUpPatch))
-			return
+		var err error
+		if remove {
+			err = sess.removeFollowUp(p.MessageID)
+		} else {
+			err = sess.editFollowUp(p.MessageID, p.followUpPatch)
 		}
-		input, err := sess.takeFollowUp(p.MessageID)
-		if method == "session/remove_follow_up" || err != nil {
-			replyEmpty(reply, id)(err)
-			return
-		}
-		result := struct {
-			Text   string   `json:"text"`
-			Images [][]byte `json:"images,omitempty"`
-		}{Text: input.Text}
-		for _, im := range input.Images {
-			result.Images = append(result.Images, im.Data)
-		}
-		reply(jsonrpc.Success(id, result))
+		replyEmpty(reply, id)(err)
 	})
 }
 

@@ -1,7 +1,14 @@
 import { ImagePlus, Plus, TriangleAlert, X } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import styles from "./Attachments.module.css";
-import { type Attachment, type AttachmentItem, acceptImages, isImage, transferredFiles } from "./attachment.ts";
+import {
+  type Attachment,
+  type AttachmentItem,
+  acceptImages,
+  isImage,
+  storedImageURL,
+  transferredFiles,
+} from "./attachment.ts";
 import { IconButton } from "./Button.tsx";
 import { classNames } from "./classNames.ts";
 import { Modal } from "./Dialog.tsx";
@@ -28,15 +35,17 @@ export function AttachButton({ disabled, onFiles }: { disabled: boolean; onFiles
     </>
   );
 }
-function Thumbnail({ image, name, disabled }: { image: Attachment; name: string; disabled: boolean }) {
-  const [url, setURL] = useState<string>();
+function Thumbnail({ image, name, disabled }: { image: Attachment | string; name: string; disabled: boolean }) {
+  const [blobURL, setBlobURL] = useState<string>();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    if (typeof image === "string") return;
     const url = URL.createObjectURL(new Blob([image.bytes], { type: image.type }));
-    setURL(url);
+    setBlobURL(url);
     return () => URL.revokeObjectURL(url);
   }, [image]);
+  const url = typeof image === "string" ? image : blobURL;
   return (
     <>
       <button
@@ -99,21 +108,24 @@ export function useImageDrop(onFiles: ((files: File[]) => void) | undefined) {
 export function Attachments({
   className,
   items = [],
+  stored,
   disabled,
   onRemove,
 }: {
   className?: string;
   items?: readonly AttachmentItem[];
+  stored?: { session: string; ids: string[] };
   disabled: boolean;
   onRemove: (key: string) => void;
 }) {
-  if (!items.length) return null;
-  const count = items.filter(isImage).length;
+  const all = [...(stored?.ids ?? []), ...items];
+  if (!all.length) return null;
+  const count = (stored?.ids.length ?? 0) + items.filter(isImage).length;
   let number = 0;
   return (
     <section className={classNames(styles.strip, className)} aria-label="Attachments" aria-disabled={disabled}>
-      {items.map((image) => {
-        if (!isImage(image))
+      {all.map((image) => {
+        if (typeof image !== "string" && !isImage(image))
           return (
             <div className={styles.tile} key={image.key}>
               <TriangleAlert aria-hidden className={styles.warning} />
@@ -131,13 +143,17 @@ export function Attachments({
           );
         number++;
         return (
-          <div className={styles.image} key={image.key}>
-            <Thumbnail disabled={disabled} image={image} name={`Image ${number} of ${count}`} />
+          <div className={styles.image} key={typeof image === "string" ? image : image.key}>
+            <Thumbnail
+              disabled={disabled}
+              image={typeof image === "string" ? storedImageURL(stored!.session, image) : image}
+              name={`${typeof image === "string" ? "Attachment" : "Image"} ${number} of ${count}`}
+            />
             <IconButton
               icon={X}
               label={`Remove Image ${number}`}
               disabled={disabled}
-              onClick={() => onRemove(image.key)}
+              onClick={() => onRemove(typeof image === "string" ? image : image.key)}
             />
           </div>
         );

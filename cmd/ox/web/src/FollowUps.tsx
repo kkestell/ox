@@ -23,8 +23,8 @@ function Row({ row, number, layout, queue }: { row: FollowUp; number: number; la
   );
   const label = `Edit queued message ${number}`;
   const editButton = {
-    disabled: !queue.editable,
-    onClick: () => queue.open(row),
+    disabled: !queue.editable || !!queue.edit,
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) => queue.open(row, e.currentTarget),
   };
   return (
     <div className={styles.followRow}>
@@ -53,10 +53,10 @@ function Row({ row, number, layout, queue }: { row: FollowUp; number: number; la
 }
 
 export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
-  const { rows, error } = queue;
+  const { rows, edit, error } = queue;
   const [expanded, setExpanded] = useState(false);
-  const view = queueView(rows, expanded);
-  if (expanded && view === "rows") setExpanded(false);
+  const view = queueView(rows, expanded, !!edit);
+  if (expanded && view === "rows" && !edit) setExpanded(false);
   return (
     <>
       {error && (
@@ -65,7 +65,7 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
         </div>
       )}
       {!!rows.length && (
-        <section className={styles.followUps} aria-label="Queued for later">
+        <section className={styles.followUps} aria-label="Queued for later" hidden={!!edit && rows.length === 1}>
           {view !== "rows" && (
             <Button className={styles.followHeading} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
               {rows.length} queued messages
@@ -75,7 +75,7 @@ export function FollowUps({ queue, layout }: { queue: Queue; layout: Layout }) {
           {view !== "collapsed" && (
             <ol>
               {rows.map((row, index) => (
-                <li key={row.message_id}>
+                <li key={row.message_id} hidden={edit?.id === row.message_id}>
                   <small>{index + 1}</small>
                   <Row row={row} number={index + 1} layout={layout} queue={queue} />
                 </li>
