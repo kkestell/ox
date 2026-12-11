@@ -96,18 +96,21 @@ class Stack:
     exited, including one a restart is retiring, which ends oxd at once.
     """
 
-    def __init__(self, services, build, log=print):
+    def __init__(self, build, log=print):
         self.build = build
         self.log = log
         self.stopping = False
         self.rebuilding = None
         self.result = asyncio.get_running_loop().create_future()
-        self.records = [Record(service) for service in services]
+        self.records = []
         # stops holds every process the stack has stopped whose exit is in
         # flight or failed, with the task that waits for it.
         self.stops = []
-        for record in self.records:
-            self.start(record)
+
+    def add(self, service):
+        record = Record(service)
+        self.records.append(record)
+        self.start(record)
 
     def receive(self, signum):
         """Handle a signal the stack receives."""

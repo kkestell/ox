@@ -116,8 +116,8 @@ Optimize for learning and code that is cheap to change.
 - An agent runs `make run-dev` as its own background task, with its output
   left unredirected. Once Ox serves, the task's output ends with Ox's address,
   such as `http://127.0.0.1:57683`; the agent reads it from there and gives it
-  to the user. `make restart-dev` rebuilds and restarts the stack after a
-  change.
+  to the user, along with the Tailscale URL when configured. Frontend edits in
+  that checkout apply live; `make restart-dev` rebuilds Go changes.
 - An agent runs the tests a change can break: `make test-go` for Go, and the
   web client's unit and Playwright tests for the web client. Each check runs a
   test once; rerunning a failing test to get a pass is never a fix.

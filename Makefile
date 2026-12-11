@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
+.PHONY: run-dev restart-dev install run build-go build-dev build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
 	format-go format-web format-docs measure install-hooks install-skills screenshots profile-transcript profile-web FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -22,6 +22,7 @@ WEB := cmd/ox/web
 WEB_DIST := $(WEB)/dist/index.html
 WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
 WEB_FILES := .state/web-files
+GO_COMMANDS := ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
 
 # run-dev runs oxd and ox built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -42,7 +43,7 @@ restart-dev:
 # directory, and runs oxd and ox as launchd agents, restarting them when they
 # already run.
 install: $(WEB_DIST)
-	go build -buildvcs=false -o .state/install/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	go build -buildvcs=false -o .state/install/ $(GO_COMMANDS)
 	scripts/install.py .state/install
 
 # run starts the installed oxd and ox that are not running, such as after
@@ -50,11 +51,14 @@ install: $(WEB_DIST)
 run:
 	scripts/install.py run
 
-# build-go leaves the commit out of the binaries, so a binary changes only with
-# its code, and restart-dev leaves a service whose code is unchanged running.
-# ox embeds the web client's build.
+# build-go builds the relay with the embedded web client.
 build-go: $(WEB_DIST)
-	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)
+
+# The dev relay needs no production bundle. Leaving out the commit means
+# restart-dev restarts a Go service only when its code changes.
+build-dev: $(WEB)/node_modules
+	go build -race -tags oxdev -buildvcs=false -o .state/bin/ $(GO_COMMANDS)
 
 test-go: lint-go
 	scripts/one-at-a-time.sh go test -race ./...

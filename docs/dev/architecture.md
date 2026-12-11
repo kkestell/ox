@@ -144,6 +144,10 @@ forks the conversation when necessary to run it in the session's directory.
 
 ## Web relay
 
+The installed relay serves an embedded UI. In development, the relay serves UI
+requests and live updates through the checkout's loopback Vite server, so the
+browser needs only the relay's address, including over Tailscale.
+
 `ox` gives each page its own daemon connection. The page sends requests by HTTP
 POST and receives both replies and updates on one event stream. Images are
 fetched separately so a large image does not hold up conversation events.

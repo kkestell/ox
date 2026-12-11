@@ -25,7 +25,7 @@ func TestRelayRefusesForeignPages(t *testing.T) {
 	go io.Copy(io.Discard, daemonEnd)
 	r := tailnetRelay(t)
 	r.conns["page"] = relayEnd
-	h := r.handler(fstest.MapFS{"index.html": {Data: []byte("ox")}})
+	h := r.handler(http.NotFoundHandler())
 	body := `{"jsonrpc":"2.0","id":1,"method":"workspace/create","params":{"path":"/"}}`
 	for _, c := range []struct{ name, method, path, host, origin string }{
 		{"page from a foreign host", "GET", "/", "attacker.example:8080", ""},
@@ -58,7 +58,7 @@ func TestRelayAcceptsItsPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.conns["page"] = relayEnd
-	h := r.handler(fstest.MapFS{})
+	h := r.handler(http.NotFoundHandler())
 	for _, c := range []struct{ name, host, origin string }{
 		{"direct", "localhost:8080", "http://localhost:8080"},
 		{"configured host", "127.0.0.2:8080", "http://127.0.0.2:8080"},
@@ -100,7 +100,7 @@ func tailnetRelay(t *testing.T) *relay {
 // Every response tells the browser not to show it in a frame, refusals
 // included, so another page cannot overlay Ox.
 func TestRelayRefusesFraming(t *testing.T) {
-	h := tailnetRelay(t).handler(fstest.MapFS{"index.html": {Data: []byte("ox")}})
+	h := tailnetRelay(t).handler(http.FileServerFS(fstest.MapFS{"index.html": {Data: []byte("ox")}}))
 	for _, c := range []struct {
 		name, method, path, host string
 		code                     int
@@ -304,7 +304,7 @@ func TestImageServesOxdImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := r.handler(fstest.MapFS{})
+	h := r.handler(http.NotFoundHandler())
 	get := func(path, host string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Host = host
