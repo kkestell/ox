@@ -30,17 +30,17 @@ Claude Code, Ur, and Pi, and reads that.
 
 ## Fields
 
-| Field               | Required | Built-in value       | Meaning                                                                                                                                                             |
-| ------------------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `harnesses`         | Yes      | Claude, Ur, and Pi   | The harnesses sessions can run, by name, each with its models; see [Harnesses](#harnesses).                                                                         |
-| `defaults`          | Yes      | Claude Haiku, Manual | The `harness`, `model`, `effort`, and `permission_mode` a new session starts with: configured choices, and `manual`, `auto`, or `yolo`.                             |
-| `titling`           | Yes      | Ur                   | The `harness`, `model`, and `effort` that write session titles, each a configured choice.                                                                           |
-| `max_child_depth`   | Yes      | 2                    | How many levels of child sessions a top-level session can have beneath it, at least 1.                                                                              |
-| `auto_park_minutes` | Yes      | 5                    | How many minutes a session's harness stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it, 0 or more; 0 turns parking off.                 |
-| `remote_port`       | No       | Unset                | The TCP port, 1024 through 65535, on which `oxd` serves [paired native clients](installation.md#pair-a-native-client) on other devices, on every network interface. |
-| `web_address`       | No       | `localhost:7988`     | The `host:port` on which `ox` serves the web client on this Mac: `localhost` or a loopback address, such as `127.0.0.1` or `[::1]`. `ox -web-address` overrides it. |
-| `tailscale_ip`      | No       | Unset                | An address in Tailscale's ranges, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, on which `ox` also serves the web client. Set with `tailscale_port`.                    |
-| `tailscale_port`    | No       | Unset                | The port for `tailscale_ip`. Set with `tailscale_ip`.                                                                                                               |
+| Field               | Required | Built-in value                | Meaning                                                                                                                                                             |
+| ------------------- | -------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `harnesses`         | Yes      | Claude, Ur, and Pi            | The harnesses sessions can run, by name, each with its models; see [Harnesses](#harnesses).                                                                         |
+| `defaults`          | Yes      | Claude Haiku 5.5, low, Manual | The `harness`, `model`, `effort`, and `permission_mode` a new session starts with: configured choices, and `manual`, `auto`, or `yolo`.                             |
+| `titling`           | Yes      | Ur, `z-ai/glm-5.3-flash`, low | The `harness`, `model`, and `effort` that write session titles, each a configured choice.                                                                           |
+| `max_child_depth`   | Yes      | 2                             | How many levels of child sessions a top-level session can have beneath it, at least 1.                                                                              |
+| `auto_park_minutes` | Yes      | 5                             | How many minutes a session's harness stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it, 0 or more; 0 turns parking off.                 |
+| `remote_port`       | No       | Unset                         | The TCP port, 1024 through 65535, on which `oxd` serves [paired native clients](installation.md#pair-a-native-client) on other devices, on every network interface. |
+| `web_address`       | No       | `localhost:7988`              | The `host:port` on which `ox` serves the web client on this Mac: `localhost` or a loopback address, such as `127.0.0.1` or `[::1]`. `ox -web-address` overrides it. |
+| `tailscale_ip`      | No       | Unset                         | An address in Tailscale's ranges, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, on which `ox` also serves the web client. Set with `tailscale_port`.                    |
+| `tailscale_port`    | No       | Unset                         | The port for `tailscale_ip`. Set with `tailscale_ip`.                                                                                                               |
 
 With `remote_port` set, the macOS firewall, when on, asks whether `oxd` may
 accept incoming connections.
@@ -67,8 +67,8 @@ An Ur model's effort levels are among `max`, `xhigh`, `high`, `medium`, `low`,
 A Pi model's `id` is Pi's `provider/model`, such as
 `openrouter/z-ai/glm-5.3-flash`, and its effort levels are Pi's thinking levels,
 among `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; a Pi model
-with no effort levels runs at `off`. Pi runs each model through the user's Pi
-login for its provider.
+with no effort levels runs at `off`. For provider logins, see
+[Harness requirements](harness-support.md#requirements).
 
 ## Startup checks
 

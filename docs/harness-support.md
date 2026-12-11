@@ -25,11 +25,11 @@ permission modes for all three.
 
 ## Requirements
 
-| Harness     | Executable                                     | Account                                       | Startup check                                                                                   |
-| ----------- | ---------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Claude Code | `claude`, on your login shell's `PATH`         | Your Claude subscription login                | Required: `oxd` refuses to start when it cannot run Claude or a configured model is not offered |
-| Ur          | `ur`, installed beside `oxd` by `make install` | An OpenRouter key saved in **Settings**       | `oxd` refuses to start when a model lists an effort level Ur does not take                      |
-| Pi          | `pi`, on your login shell's `PATH`             | Your providers' logins and keys, set up in Pi | Optional: `oxd` leaves out, and logs, each model Pi does not list                               |
+| Harness     | Executable                                     | Account                                       | Startup check                                                                                                        |
+| ----------- | ---------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `claude`, on your login shell's `PATH`         | Your Claude subscription login                | When configured, Claude must run and offer the configured models and efforts                                         |
+| Ur          | `ur`, installed beside `oxd` by `make install` | An OpenRouter key saved in **Settings**       | `oxd` refuses to start when a model lists an effort level Ur does not take                                           |
+| Pi          | `pi`, on your login shell's `PATH`             | Your providers' logins and keys, set up in Pi | Unavailable models and unsupported effort choices exclude the model; startup fails if defaults or titling require it |
 
 `oxd` runs through your login shell, so it finds `claude` and `pi` where your
 terminal does. `command` in the [configuration](configuration.md#harnesses) can
@@ -44,8 +44,7 @@ on the harnesses at startup.
 
 ## Models and effort
 
-The model picker lists each configured model with its harness's icon. Effort
-means something different to each harness:
+Each harness interprets the selected model and effort differently:
 
 | Harness     | Model ID                                          | Effort                                                                    |
 | ----------- | ------------------------------------------------- | ------------------------------------------------------------------------- |

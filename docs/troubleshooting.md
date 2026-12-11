@@ -78,7 +78,7 @@ Once `oxd` runs, choose **Reload**.
 
 | `oxd.log` line                                                      | Fix                                                                                                                                                       |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `another oxd is serving <socket>`                                   | Another `oxd` already runs, such as one from a development checkout. Stop it.                                                                             |
+| `another oxd is serving <socket>`                                   | Another daemon owns that socket. Use the running instance, or stop it before starting this one.                                                           |
 | `ox-mcp not found beside oxd` or `ur not found beside oxd`          | Run `make install` again.                                                                                                                                 |
 | `model "…": read Claude's models: …`                                | `oxd` cannot run Claude; see [Claude Code stops Ox from starting](#claude-code-stops-ox-from-starting).                                                   |
 | `Claude does not offer model …` or `Claude takes no effort level …` | Your installed Claude Code does not offer a configured model or effort. Update Claude Code, or change the model in `config.json`.                         |
@@ -90,10 +90,10 @@ Once `oxd` runs, choose **Reload**.
 **Symptom:** **Connecting…** floats under the header and does not clear.
 
 **Cause:** the page lost its link to `ox` or `oxd`, as a restart by `make
-install` or **Quit** does. The page keeps retrying, up to every 30 seconds.
+install` or **Quit** does.
 
-**Fix:** make sure Ox runs, starting it with `make run` if needed. The page
-reconnects within 30 seconds.
+**Fix:** make sure both services are running, starting them with `make run` if
+needed. Leave the page open; it retries automatically.
 
 ## Claude Code stops Ox from starting
 

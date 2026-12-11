@@ -20,77 +20,46 @@ does_not_belong:
 
 # What keeps running when you leave
 
-**Closing the page does not stop your agents.** Sessions run on your Mac in
-`oxd`; the page in your browser only shows them. Open Ox again, on the Mac or
-[another device](installation.md#reach-ox-from-another-device), and every
-session is where it was.
-
 ## The page and the work are separate
 
-Two background programs run Ox, each started when you log in:
-
-- **`oxd`** owns workspaces, sessions, their history, worktrees, and the harness
-  processes that run the agents. It shows the Ox ring in the menu bar.
-- **`ox`** serves the web client and relays between each open page and `oxd`.
-
-| Action                                  | Effect on agents                                                                              |
-| --------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Close the tab or the browser            | Keep running. Approvals and questions wait for an answer from any page.                       |
-| Switch away from Ox on a phone          | Keep running. The page reconnects when you return.                                            |
-| Stop a session's turn                   | Pauses just that session. Other sessions, including its children, keep running.               |
-| Menu bar **Quit**                       | Stops `ox` and `oxd`. `oxd` stops each session's harness and waits for its processes to exit. |
-| Menu bar **Quit** again, while it waits | Kills the remaining processes and exits at once.                                              |
-
-**Show Ox** in the same menu opens the web client in your default browser.
-
-After **Quit**, Ox stays stopped until you log in again or start it with `make
-run`; see [Install Ox](installation.md). When `oxd` starts, every session is
-parked. Follow-ups and an accepted **Stop and send** replacement waiting for
-handoff stay on the Mac when you close the page. They live in daemon memory:
-quitting or restarting Ox discards them. Neither parking nor Resume replays
-them. Restarting Ox does not clear a pause or unarchive a session.
+Closing the tab or switching apps on your phone leaves your agents running on
+the Mac. `ox` serves the page; `oxd` owns the sessions and runs their harnesses.
+Open Ox again, here or on
+[another device](installation.md#reach-ox-from-another-device), to see the same
+conversation. A permission request or question waits until someone answers it.
 
 ## Parking
 
-A session that sits unused does not need a harness process. After the
-[configured idle time](configuration.md#fields), `oxd` stops the harness and the
-session is **parked**. Unused means no turn is running and nothing is waiting
-for you; [Parking and resuming](harness-support.md#parking-and-resuming) lists
-what else keeps a Claude Code session from parking.
+Parking releases an unused harness after the
+[configured idle time](configuration.md#fields). The session keeps its
+transcript, settings and working copy. A running turn, a request waiting for
+you, and some
+[harness-specific background work](harness-support.md#parking-and-resuming) keep
+it from parking.
 
-A parked session keeps its transcript, settings, and working copy. The next
-prompt starts the harness again and resumes its conversation. A message from its
-parent or a report from a child can do the same unless the session is paused or
-archived.
+A prompt starts a parked harness again. A message, child report or shell
+completion can also wake it. **Stop** pauses the session you stopped; even if it
+parks, only you can [resume it](usage.md#steer-or-stop-a-turn). Its children
+continue independently.
 
 ## Shell commands
 
-Each shell call starts a fresh Bash in the session's directory. Commands read
-end-of-file instead of waiting for input unless the agent starts them with input
-open so it can send text. Short commands return their result directly. A longer
-or background command can return a process ID while it is still running.
+A command belongs to the session and can keep running after its turn ends or its
+harness parks. [Processes](interface.md#processes) lets you stop one command on
+its own. Stopping a turn stops the commands it launched. A command from an
+earlier turn can finish while the session is paused; its result waits for you to
+resume.
 
-A shell command belongs to the session, not the harness. It can keep running
-while the harness is parked. When a background command finishes, Ox sends the
-session its status and output. The completion can wake a parked harness. If you
-stop a later turn before the agent takes that result, it waits for you to
-resume, even if the command had already finished. A turn taking only a
-completion does not notify you on success unless the agent requests it.
+Archiving or deleting a session stops its commands and those of its children.
+See [Session cleanup](storage.md#session-cleanup) for what stays on disk.
 
-[Processes](interface.md#processes) shows the session's commands and lets you
-stop one independently. Archiving or deleting a session stops its commands and
-its children's commands. Quitting Ox stops them all. The inventory does not
-survive a daemon restart; the transcript does.
+## Quit
 
-## Paused, parked, archived, and deleted
+**Quit** in the Mac menu bar stops both services and waits for the sessions’
+harnesses and shell processes to exit. A second **Quit** tells the remaining
+processes to stop and exits without waiting.
 
-- **Paused:** you stopped active work. Only you can
-  [resume the session](usage.md#steer-or-stop-a-turn). It may park in the
-  meantime; parking does not clear the pause.
-- **Parked:** the harness process has stopped. The session stays under
-  **Workspaces** unless archived.
-- **Archived:** the session and its children move to **Archived**. Their
-  transcripts stay readable, and they take no prompts until unarchived.
-- **Deleted:** the session and its children are gone from Ox.
-
-[Session cleanup](storage.md#session-cleanup) lists exactly what each leaves.
+After a [restart](installation.md#stop-and-start-ox), sessions are parked. Their
+transcripts, pauses and archive status survive. Queued follow-ups and a **Stop
+and send** replacement awaiting handoff survive closing the page, but are
+discarded when `oxd` exits.

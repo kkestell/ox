@@ -122,7 +122,7 @@ placeholder)` reaches the RPC client, after the call's `tool_execution_start`,
 as:
 
 ```json
-{"type":"extension_ui_request","id":"…","method":"input","title":"ox:tool_call","placeholder":"{\"tool_name\":\"bash\",\"tool_use_id\":\"toolu_…\",\"input\":{\"command\":\"echo hi\"}}"}
+{"type":"extension_ui_request","id":"…","method":"input","title":"<title>","placeholder":"<placeholder>"}
 ```
 
 The client answers `{"type":"extension_ui_response","id":"…","value":"…"}`, or
@@ -146,10 +146,9 @@ passed with `-e` load before the user's.
 `abort` alone takes the first queued steer into the aborted turn and leaves the
 rest in Pi's queue for the next run. `clear_queue` and then `abort` drops them
 all. `abort` answers after `agent_settled` with `aborted: true`. With an
-approval dialog unanswered, `abort` never answers, so the client answers its
-open dialogs first. When one assistant message makes several tool calls, Pi runs
-the next call's `tool_call` handler before it checks the abort, so a dialog can
-open after the client has written `abort`; the client cancels it.
+approval dialog still awaiting a response, `abort` can remain pending. When one
+assistant message makes several tool calls, a later call can open a dialog even
+after the client has written `abort`.
 
 ## Resume
 

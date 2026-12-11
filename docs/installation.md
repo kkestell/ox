@@ -110,8 +110,8 @@ your phone or another computer, serve Ox on your
 1. Connect the Mac and the other device to the same tailnet, and find the Mac's
    Tailscale address with `tailscale ip -4`.
 2. Set [`tailscale_ip`](configuration.md#fields) to that address and
-   `tailscale_port` to a free port, such as `7988`, in
-   `~/.config/ox/config.json`, the [configuration file](storage.md#ox-files).
+   `tailscale_port` to a free port, such as `7988`, in the
+   [configuration file](storage.md#ox-files).
 3. With Tailscale connected, choose **Quit** in the menu bar, then run `make
    run`. `ox` serves the tailnet address when Tailscale is up as it starts.
 4. On the other device, open `http://<tailscale_ip>:<tailscale_port>`, such as
@@ -152,22 +152,20 @@ Keychain, where Settings saves it.
 3. Choose **Save**.
 
 The field is replaced by a masked key and a **Remove** button. Choose **Done**
-to close Settings. Ox passes the key to Ur and to Auto's decision model, and to
-no other process.
+to close Settings.
 
-Without a key, Claude Code and Pi sessions work, with these differences:
+Without a key:
 
 - An Ur session shows `no OpenRouter API key: set one in Ox's Settings` in its
   transcript instead of starting.
-- Sessions keep the first line of their first prompt as their title.
+- With the built-in titler, sessions keep their prompt-based titles.
 - In Auto mode, every shell command the static rules do not allow waits for your
   approval; see [Permissions](permissions.md).
 
 ## Stop and start Ox
 
-To stop Ox, choose the Ox ring in the menu bar, then **Quit**.
-[What keeps running when you leave](lifecycle.md#the-page-and-the-work-are-separate)
-describes what Quit stops.
+To stop Ox, choose the Ox ring in the menu bar, then **Quit**. See
+[Quit](lifecycle.md#quit) for what stops and what survives.
 
 Ox stays stopped until your next login, or until you start it from the checkout:
 

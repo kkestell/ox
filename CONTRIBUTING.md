@@ -130,7 +130,8 @@ make screenshots        # capture the web client in every scene, light and dark 
 | --- | --- |
 | Understand the processes, boundaries, and state owners | [Architecture](docs/dev/architecture.md) |
 | Change the web client | [Web client](docs/dev/web-client.md) |
-| Change what `oxd` serves or the tools agents call | [Protocol](docs/dev/protocol.md) |
+| Change what `oxd` serves to clients | [Daemon protocol](docs/dev/protocol.md) |
+| Change the tools agents call | [Ox MCP tools](docs/dev/mcp-tools.md) |
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
 | Change how Ox drives Claude Code or Pi | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |

@@ -41,12 +41,12 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
 
 Below the transcript, numbered follow-ups appear in the order they will run.
 Attached images and command choices appear in cards tucked behind the message
-box. The box holds the text between the attachment and send controls. The
-rightmost action sends the draft when idle and steers the current turn while the
-agent works; the square stops the turn. The arrow beside **Steer** opens the
-send menu. A [request card](permissions.md#answer-a-permission-request) takes
-the box's place while the agent waits for an answer. The
-[session strip](#session-strip) sits below either one.
+box. The box holds the text between the attachment and send controls. The square
+stops a running turn. Adding text or an image reveals **Steer** and its send
+menu during an unpaused turn; **Send** submits an idle draft. A
+[request card](permissions.md#answer-a-permission-request) takes the box's place
+while the agent waits for an answer. The [session strip](#session-strip) sits
+below either one.
 
 Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 
@@ -77,33 +77,33 @@ and replacement messages.
 Each key works where the focus is. Control also works in place of Command for
 the desktop send shortcuts.
 
-| Where                                      | Key                          | Does                                                                                                   |
-| ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Message box, desktop                       | **Return**                   | Sends now, steering a running turn.                                                                    |
-| Message box, desktop                       | **Command+Return**           | Sends now, steering a running turn.                                                                    |
-| Message box, desktop                       | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
-| Message box, desktop                       | **Shift+Return**             | Starts a new line.                                                                                     |
-| Message box, phone                         | **Return**                   | Starts a new line.                                                                                     |
-| Empty message box                          | **Up**                       | Edits the last queued message when the command list is closed.                                         |
-| Follow-up editor, desktop                  | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                                                                |
-| Follow-up editor, phone                    | **Return**                   | Starts a new line. **Save** applies the edit.                                                          |
-| Follow-up editor                           | **Escape**                   | Cancels the edit without stopping the turn.                                                            |
-| Session                                    | **Escape**                   | Closes an open menu or picker first, otherwise cancels a queued edit, otherwise stops the turn.        |
-| Command menu                               | **Up**, **Down**             | Moves the highlight.                                                                                   |
-| Command menu                               | **Return**, **Tab**          | Inserts the highlighted command.                                                                       |
-| Model picker                               | **Up**, **Down**             | Moves through the models.                                                                              |
-| Model picker                               | **Return**                   | Chooses the highlighted model.                                                                         |
-| Effort choices                             | **Left**, **Right**          | Chooses the adjacent effort level.                                                                     |
-| Menus                                      | **Up**, **Down**             | Moves through the items.                                                                               |
-| Menus                                      | **Home**, **End**            | Moves to the first or last item.                                                                       |
-| Menus                                      | A letter                     | Moves to the next item beginning with that letter.                                                     |
-| Menus, pickers, and dialogs                | **Escape**                   | Closes them.                                                                                           |
-| Permission request, outside an empty reply | **1**, **2**                 | Allows or denies the call.                                                                             |
-| Permission request reply                   | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
-| Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
-| Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
-| Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
-| Tool output in the transcript              | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
+| Where                                             | Key                          | Does                                                                                                   |
+| ------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Message box, desktop                              | **Return**                   | Sends now, steering a running turn.                                                                    |
+| Message box, desktop                              | **Command+Return**           | Sends now, steering a running turn.                                                                    |
+| Message box, desktop                              | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
+| Message box, desktop                              | **Shift+Return**             | Starts a new line.                                                                                     |
+| Message box, phone                                | **Return**                   | Starts a new line.                                                                                     |
+| Empty message box                                 | **Up**                       | Edits the last queued message when the command list is closed.                                         |
+| Follow-up editor, desktop                         | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                                                                |
+| Follow-up editor, phone                           | **Return**                   | Starts a new line. **Save** applies the edit.                                                          |
+| Follow-up editor                                  | **Escape**                   | Cancels the edit without stopping the turn.                                                            |
+| Session                                           | **Escape**                   | Closes an open menu or picker first, otherwise cancels a queued edit, otherwise stops the turn.        |
+| Command menu                                      | **Up**, **Down**             | Moves the highlight.                                                                                   |
+| Command menu                                      | **Return**, **Tab**          | Inserts the highlighted command.                                                                       |
+| Model picker                                      | **Up**, **Down**             | Moves through the models.                                                                              |
+| Model picker                                      | **Return**                   | Chooses the highlighted model.                                                                         |
+| Effort choices                                    | **Left**, **Right**          | Chooses the adjacent effort level.                                                                     |
+| Menus                                             | **Up**, **Down**             | Moves through the items.                                                                               |
+| Menus                                             | **Home**, **End**            | Moves to the first or last item.                                                                       |
+| Menus                                             | A letter                     | Moves to the next item beginning with that letter.                                                     |
+| Menus, pickers, and dialogs                       | **Escape**                   | Closes them.                                                                                           |
+| Permission card, reply empty and focus outside it | **1**, **2**                 | Allows or denies the call.                                                                             |
+| Permission request reply                          | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
+| Question, outside the text field                  | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
+| Question                                          | **Return**                   | Moves to the next question, or submits on the last.                                                    |
+| Column edges                                      | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
+| Tool output in the transcript                     | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
 
@@ -262,11 +262,10 @@ reading arrives.
 
 ## Connection notices
 
-When the page has been cut off from `oxd` for two seconds, **Connecting…**
-floats under the header until Ox reconnects on its own.
-
-**Can’t Connect to oxd**, with **Reload**, fills the window when Ox cannot reach
-`oxd` at all. [Troubleshooting](troubleshooting.md) covers the causes.
+**Connecting…** appears under the header when an established connection is lost
+for two seconds; the page retries. **Can’t Connect to oxd**, with **Reload**,
+means the page’s first connection failed. See
+[Troubleshooting](troubleshooting.md).
 
 ## Notifications
 

@@ -108,10 +108,8 @@ them.
 
 ## Choose a model and effort
 
-Choose the model button below the message box, or Tab to it and press Return or
-Space. On desktop, the button shows the harness, model, and effort. On phone, it
-shows the harness icon. The phone's picker opens with the keyboard hidden; tap
-the search field to raise it.
+Choose the model button below the message box. On a phone, tap the harness icon.
+The picker opens with the keyboard hidden; tap the search field to raise it.
 
 <picture>
   <source
@@ -132,8 +130,7 @@ the search field to raise it.
   >
 </picture>
 
-- **Search models** filters the list by model or harness name. **Up** and
-  **Down** move through the matches and **Return** chooses one.
+- Use **Search models** to filter by model or harness name, then choose a match.
 - Move the **Effort** slider at the foot of the picker. The setting changes when
   you release the thumb or arrow key. The slider appears only when the model
   offers more than one effort.
@@ -174,14 +171,11 @@ Type part of a name to filter it; the match can be anywhere in the name:
 - **`/compact`** compacts the conversation on
   [supported harnesses](harness-support.md#in-a-session), with any text after it
   as instructions for the summary.
-- On Claude Code and Pi, each skill installed in
-  [Ox's skills folder](storage.md#ox-files), with its argument hint and
-  description.
+- On a [harness with skill support](harness-support.md#in-a-session), the list
+  includes installed skills with their argument hints and descriptions.
 
-**Up** and **Down** move the highlight, **Return** or **Tab** inserts the
-highlighted name, and **Escape** closes the list. The inserted name is marked in
-the box but edits like ordinary text. Type any arguments after the name and send
-the message to run it.
+Choose a name, type any arguments after it, and send the message. See
+[Keys](interface.md#keys) for keyboard selection.
 
 <picture>
   <source
@@ -237,14 +231,13 @@ desktop; touch and hold **Steer** on a phone.
   desktop or tap its text on a phone to edit the message in the composer.
   **Save** updates the queued text and images; **Cancel** discards the edit.
   Either brings back your previous draft. The row's **×** removes it. Once Ox
-  hands the task to the harness, it leaves the queue and is no longer editable.
-  Closing the page leaves follow-ups queued on your Mac; quitting Ox does not.
+  hands the task to the harness, it leaves the queue.
 - **Replace the current work.** Type the new instruction or attach images and
   choose **Stop and send** from the send menu. Ox accepts the replacement before
   stopping the current turn. It drops untaken messages and queued tasks, not
-  completed work. The replacement stays dimmed until the agent takes it. Closing
-  the page does not cancel it. To discard it before handoff, choose **Stop**
-  instead.
+  completed work. The replacement stays dimmed until the agent takes it. To
+  discard it before handoff, choose **Stop**. See
+  [What keeps running](lifecycle.md#quit) if you leave Ox.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
   the box while the agent works, even if it holds a draft. Stop pauses this
   session, clears its follow-ups, drops messages the agent has not taken, and

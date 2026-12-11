@@ -11,7 +11,7 @@ does_not_belong:
     which docs/usage.md covers.
   - >-
     Each Ox MCP tool's arguments, results, and refusals, which
-    docs/dev/protocol.md covers.
+    docs/dev/mcp-tools.md covers.
   - >-
     Configuration fields, which docs/configuration.md covers, and what
     archiving or deleting leaves on disk, which docs/storage.md covers.
@@ -64,11 +64,10 @@ These rows name each child by the short name its parent gave it.
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  The parent gets a message ID when Ox accepts it and can check the child's
-  transcript to see whether the harness took it. That does not mean the child
-  followed the correction. A child you stopped refuses messages until you resume
-  it. A model receives messages and reports marked as coming from another
-  session, never from you, and they cannot grant your approval.
+  The parent can check the child's transcript for delivery. A child you stopped
+  refuses messages until you resume it. A model receives messages and reports
+  marked as coming from another session, never from you, and they cannot grant
+  your approval.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice
@@ -76,13 +75,11 @@ These rows name each child by the short name its parent gave it.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
   parent's directory unless the agent names another.
-- **Depth:** children nest at most [`max_child_depth`](configuration.md#fields)
-  levels below their top-level session, two by default.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
 A child's tool list and each tool's rules are in
-[the protocol reference](dev/protocol.md#tools).
+[Ox MCP tools](dev/mcp-tools.md#tools).
 
 ### Review with another model
 
@@ -166,8 +163,8 @@ copies are independent of the originals.
 
 ## Use the bundled skills
 
-`skills/` holds skills that run Ox's own development process through child
-sessions. Install them, replacing any installed copies, from the Ox checkout:
+Install the development and audit skills from the Ox checkout, replacing any
+installed copies:
 
 ```sh
 make install-skills

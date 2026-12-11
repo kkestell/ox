@@ -1,6 +1,7 @@
 ---
 name: ox-audit-docs
-description: Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, proposes new documents for content with no home, and writes a report in Ox's records directory. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
+description: >-
+  Audit Ox's documentation against the rules in `AGENTS.md` ("Docs"): each document teaching its reader what its frontmatter says it is for, at the reader's level, with each fact in the one document that owns it, declarative text, and claims that match the code. Rewrites a document that fails its reader, fixes the rest in place, proposes new documents for content with no home, and writes a report in Ox's records directory. Leaves the changes uncommitted. Never use it unless the user invokes it or explicitly asks for it.
 argument-hint: "[scope: all documents, or named documents]"
 ---
 
