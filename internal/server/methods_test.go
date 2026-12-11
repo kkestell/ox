@@ -3186,6 +3186,7 @@ func TestUnread(t *testing.T) {
 	t.Log("a child's turn for its parent is read as it ends; a user prompt to it is unread and reports nothing")
 	p := create(c, "parent")
 	parentTurn := unreadNotice(c, p)
+	parentRecency := listed(t, c, p).SidebarRecency
 	c.idle(p)
 	fromP := attach(t, s, p)
 	if text, refused := fromP.tool("notify_user", map[string]any{}); !refused || text != "no turn is running" {
@@ -3193,6 +3194,12 @@ func TestUnread(t *testing.T) {
 	}
 	kid := fromP.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"}).SessionID
 	reportsTaken(t, c, p, map[string]int{kid: 1})
+	if got := listed(t, c, kid).SidebarRecency; got != 0 {
+		t.Fatalf("child's first parent message set its recency to %d", got)
+	}
+	if got := listed(t, c, p).SidebarRecency; got != parentRecency {
+		t.Fatalf("child's report moved parent recency from %d to %d", parentRecency, got)
+	}
 	noNotice(c, kid, "session/unread")
 	if unreadIn(c, kid) != 0 {
 		t.Fatalf("%s lists as unread while it reports to %s", kid, p)
@@ -3204,9 +3211,9 @@ func TestUnread(t *testing.T) {
 
 	sendTurn(c, kid, "direct question")
 	unread := unreadNotice(c, kid)
-	lastUserMessage := listed(t, c, kid).LastUserMessage
-	if lastUserMessage <= 0 {
-		t.Fatal("child's direct prompt has no listed position")
+	childRecency := listed(t, c, kid).SidebarRecency
+	if childRecency <= 0 {
+		t.Fatal("child's direct prompt has no sidebar recency")
 	}
 	if unread <= 0 || unreadIn(c, kid) != unread {
 		t.Fatalf("the user's child turn lists unread at %d, want %d", unreadIn(c, kid), unread)
@@ -3223,8 +3230,8 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("parent result with notify_user was quiet: %+v", result)
 	}
 	reportsTaken(t, c, p, map[string]int{kid: 1})
-	if got := listed(t, c, kid).LastUserMessage; got != lastUserMessage {
-		t.Fatalf("parent-only turn moved last user message from %d to %d", lastUserMessage, got)
+	if got := listed(t, c, kid).SidebarRecency; got != childRecency {
+		t.Fatalf("parent-only turn moved child recency from %d to %d", childRecency, got)
 	}
 	if got := unreadIn(c, kid); got != unread {
 		t.Fatalf("parent-only non-quiet turn moved child unread from %d to %d", unread, got)
@@ -3297,8 +3304,8 @@ func TestUnread(t *testing.T) {
 	if got := unreadIn(c2, p); got != parentTurn {
 		t.Fatalf("after a restart the parent's unread position is %d, want %d", got, parentTurn)
 	}
-	if got := listed(t, c2, kid).LastUserMessage; got != lastUserMessage {
-		t.Fatalf("after a restart the child's last user message is %d, want %d", got, lastUserMessage)
+	if got := listed(t, c2, kid).SidebarRecency; got != childRecency {
+		t.Fatalf("after a restart the child's recency is %d, want %d", got, childRecency)
 	}
 	if got := unreadIn(c2, kid); got != unread {
 		t.Fatalf("after a restart the child is unread at %d, want %d", got, unread)

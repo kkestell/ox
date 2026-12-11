@@ -579,12 +579,12 @@ function reduce(state: State, notification: Notification): State {
     case "session/update": {
       const update = notification.params;
       if (update.type === "prompt") {
-        const { turn_started_at, last_user_message } = update;
-        if (turn_started_at === undefined && last_user_message === undefined) return state;
+        const { turn_started_at, sidebar_recency } = update;
+        if (turn_started_at === undefined && sidebar_recency === undefined) return state;
         return changeSession(state, update.session_id, (s) => ({
           ...s,
           turn_started_at: turn_started_at ?? s.turn_started_at,
-          last_user_message: last_user_message ?? s.last_user_message,
+          sidebar_recency: sidebar_recency ?? s.sidebar_recency,
         }));
       }
       if (update.type !== "state" && update.type !== "parked") return state;

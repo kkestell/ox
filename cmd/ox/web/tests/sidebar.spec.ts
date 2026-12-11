@@ -35,6 +35,7 @@ const recorded = (page: Page, method: string) => {
 const old = { id: "Zz1Old00aaa", label: "Old idle", state: "parked", ago: 60 };
 const archived = { id: "Zz4Arc00aaa", label: "Archived one", state: "parked", archived: true, ago: 30 };
 test.describe("workspace groups", () => {
+  const initialOrder = ["Pinned parked", "Agent-started parent", "Old idle", "Running"];
   test.use({
     scene: {
       workspaces: [
@@ -42,13 +43,13 @@ test.describe("workspace groups", () => {
           name: "zinc",
           ago: 100,
           sessions: [
-            { ...old, last_user_message: 8 },
+            { ...old, last_user_message_ago: 30 },
             { id: "Zz2Pin00aaa", label: "Pinned parked", state: "parked", pinned: true, ago: 50 },
             { id: "Zz3Run00aaa", label: "Running", state: "running", ago: 40 },
             { ...archived, unread: 4 },
             {
               id: "Zz5Par00aaa",
-              label: "Parked parent",
+              label: "Agent-started parent",
               state: "parked",
               ago: 20,
               children: [{ id: "Zz6Kid00aaa", label: "Busy child", state: "running", ago: 10 }],
@@ -58,6 +59,9 @@ test.describe("workspace groups", () => {
         { name: "amber", ago: 90, sessions: [{ id: "Am1Nap00aaa", label: "Napping", state: "parked", ago: 30 }] },
         { name: "empty", ago: 90 },
       ],
+      histories: {
+        Zz5Par00aaa: [{ type: "message", from: old.id, from_label: old.label, text: "Start here" }, { type: "done" }],
+      },
     },
   });
 
@@ -69,15 +73,26 @@ test.describe("workspace groups", () => {
     await expect(headings).toHaveText(["amber", "empty", "zinc"]);
     await expect(button(page, "empty")).toHaveCount(0);
     await expect(page.getByRole("radiogroup", { name: "Sections" }).getByRole("radio")).toHaveCount(2);
-    await expect(rows).toHaveText(["Pinned parked", "Old idle", "Parked parent", "Running"]);
+    await expect(rows).toHaveText(initialOrder);
     await oxd.notify("session/update", {
-      session_id: "Zz3Run00aaa",
+      session_id: old.id,
+      type: "prompt",
+      message_id: "agent",
+      from: "Zz3Run00aaa",
+      from_label: "Running",
+      text: "A message from another session",
+    });
+    await oxd.notify("session/update", { session_id: old.id, type: "state", state: "running" });
+    await expect(button(page, old.label)).toHaveAccessibleDescription("Running");
+    await expect(rows).toHaveText(initialOrder);
+    await oxd.notify("session/update", {
+      session_id: old.id,
       type: "prompt",
       message_id: "next",
       text: "Continue",
-      last_user_message: 10,
+      sidebar_recency: Date.now() * 1000,
     });
-    const reordered = ["Pinned parked", "Running", "Old idle", "Parked parent"];
+    const reordered = ["Pinned parked", "Old idle", "Agent-started parent", "Running"];
     await expect(rows).toHaveText(reordered);
     await page.reload();
     await expect(rows).toHaveText(reordered);
@@ -99,7 +114,7 @@ test.describe("workspace groups", () => {
     await section(page, "Workspaces").check();
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await group.click();
-    await expect(rows).toHaveText(["Pinned parked", "Old idle", "Parked parent", "Running"]);
+    await expect(rows).toHaveText(initialOrder);
     await section(page, "Archived").check();
     await expect(group).toHaveAttribute("aria-expanded", "false");
   });

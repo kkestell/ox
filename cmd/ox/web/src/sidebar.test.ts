@@ -49,23 +49,22 @@ it("sorts workspaces like Finder, breaking equal names by full path", () => {
   expect(groups.filter((g) => g.name === "app").map((g) => g.id)).toEqual(["/a/app/", "/z/app"]);
 });
 
-it("orders each pin tier by the root's own last user message", () => {
+it("orders each pin tier by the root's own creation or last direct prompt", () => {
   const listing = [
     workspace("/a", [
-      session("old", { last_user_message: 12 }),
-      session("p1", { pinned: true, last_user_message: 3 }),
-      session("new", { last_user_message: 10 }),
-      session("p2", { pinned: true, last_user_message: 2 }),
-      session("untouched"),
-      session("newest"),
-      session("kid", { child: child("untouched"), last_user_message: 15 }),
+      session("prompted", { sidebar_recency: 12 }),
+      session("p1", { pinned: true, sidebar_recency: 9 }),
+      session("p2", { pinned: true, sidebar_recency: 2 }),
+      session("parent", { sidebar_recency: 10 }),
+      session("agent-started", { sidebar_recency: 14 }),
+      session("kid", { child: child("parent"), sidebar_recency: 15 }),
       session("archived", { archived: true }),
     ]),
     workspace("/b"),
     workspace("/c", [session("archived2", { archived: true })]),
   ];
   expect(rows(listing, "workspaces")).toEqual([
-    ["a", ["p1", "p2", "old", "new", "newest", "untouched+"]],
+    ["a", ["p1", "p2", "agent-started", "prompted", "parent+"]],
     ["b", []],
     ["c", []],
   ]);
@@ -94,7 +93,7 @@ it("orders siblings by their own messages, retaining creation order without one"
       session("p"),
       session("c1", { child: child("p") }),
       session("g", { child: child("c1") }),
-      session("c2", { child: child("p"), last_user_message: 4 }),
+      session("c2", { child: child("p"), sidebar_recency: 4 }),
       session("c3", { archived: true, child: child("p") }),
     ]),
   ];
@@ -128,7 +127,7 @@ it("lists only archived top-level sessions in Archived", () => {
   const listing = [
     workspace("/a", [
       session("p", { archived: true, pinned: true }),
-      session("old", { archived: true, last_user_message: 20 }),
+      session("old", { archived: true, sidebar_recency: 20 }),
       session("new", { archived: true }),
       session("kid", { archived: true, child: child("old") }),
     ]),

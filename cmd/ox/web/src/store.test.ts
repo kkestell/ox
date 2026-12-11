@@ -231,18 +231,19 @@ describe("store", () => {
     expect(changed.sessions[1]).toBe(a.sessions[1]);
     expect(untouched).toBe(b);
     const nextStart = "2026-12-09T01:00:05Z";
-    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, last_user_message: 9 });
-    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 9 });
-    apply({ type: "prompt", message_id: "steer", last_user_message: 11 });
-    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 11 });
+    const recency = Date.parse(nextStart) * 1000;
+    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, sidebar_recency: recency });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency });
+    apply({ type: "prompt", message_id: "steer", sidebar_recency: recency + 1 });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency + 1 });
     apply({ type: "prompt", message_id: "notice", from: "parent", from_label: "Parent", turn_started_at: nextStart });
-    expect(current().last_user_message).toBe(11);
+    expect(current().sidebar_recency).toBe(recency + 1);
     apply({ type: "state", state: "idle" });
     expect(current()).not.toHaveProperty("turn_started_at");
     apply(running);
     apply({ type: "parked" });
     expect(current()).not.toHaveProperty("turn_started_at");
-    expect(current().last_user_message).toBe(11);
+    expect(current().sidebar_recency).toBe(recency + 1);
   });
 
   it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
