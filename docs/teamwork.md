@@ -126,16 +126,23 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 
 Children share the worktree unless you ask for another directory. When the work
 is done, have the agent commit it and merge or push its branch, then archive the
-session from its menu. Archiving removes the worktree folder and keeps the
-branch. When the worktree holds uncommitted changes, unpushed submodule commits,
-or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
-worktree with that work. **Delete…** on such a session fails with **Can’t Delete
-Session**; commit the work, or archive the session first. Unarchiving the
-session restores its working directory before it becomes available; if Ox cannot
-restore it, the family stays archived. If a folder remains at the session path
-but Git no longer recognizes it as the session's worktree, Ox leaves it
-untouched. To get a fresh checkout, move the entire folder, including hidden
-files, to a safe location outside the session path, then unarchive again.
+session from its menu. Archiving normally removes the worktree folder and keeps
+the branch. When the worktree holds uncommitted changes, unpushed submodule
+commits, or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes
+the worktree with that work. **Delete…** on such a session fails with **Can’t
+Delete Session**; commit the work, or archive the session first.
+
+**Session Archived — Worktree Cleanup Incomplete** means the session is already
+in **Archived**. Inspect the folder named in the warning. If work appeared while
+the family was stopping, the checkout is still there: unarchive the session to
+save it. If Git failed during removal, only part of the folder may remain.
+
+Unarchiving the session restores its working directory before it becomes
+available; if Ox cannot restore it, the family stays archived. If a folder
+remains at the session path but Git no longer recognizes it as the session's
+worktree, Ox leaves it untouched. Stop any process still writing there, move the
+entire folder (including hidden files) to a safe location outside the session
+path, then unarchive to get a fresh checkout.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees

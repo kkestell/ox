@@ -804,13 +804,17 @@ Archiving a top-level worktree session also removes its worktree, as
 [`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child
 leaves the folder. Before anything is archived, a worktree that
 `session/destroy` would refuse with `-32004` returns that error and archives
-none, unless the request carries `discard_changes: true`, which removes the
-folder without those checks. The response also waits for worktree removal. Work
-written to the worktree after the first check leaves the family archived and the
-folder in place, and returns the `-32004` refusal; a removal that fails
-otherwise, such as for a repository that was moved, returns `-32000` with the
-reason, and the family stays archived with the folder in place. An archive with
-`discard_changes` of the archived family removes the folder.
+none, unless the request carries `discard_changes: true`, which skips those
+checks. Even with `discard_changes`, Ox does not remove an occupied path whose
+checkout it cannot verify against the workspace's repository.
+
+The response waits for worktree cleanup. A refusal means the request archived no
+sessions. After the family is archived, the result is `{}` if cleanup succeeds,
+or `{ "worktree_warning": "…" }` with the path, reason, and next step if cleanup
+is incomplete. Work first detected after the family's processes exit leaves the
+checkout in place; the caller can unarchive to save the work. If Git attempted
+removal and failed, only part of the folder may remain, and Git may no longer
+register it.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1152,6 +1153,102 @@ func TestWorktreeFilesDuringRestore(t *testing.T) {
 	}
 }
 
+func requireArchiveWarning(t *testing.T, response message, parts ...string) {
+	t.Helper()
+	var result struct {
+		Warning string `json:"worktree_warning"`
+	}
+	if response.Error != nil || json.Unmarshal(response.Result, &result) != nil {
+		t.Fatalf("expected a successful archive with a cleanup warning, got %s, %+v", response.Result, response.Error)
+	}
+	for _, part := range parts {
+		if !strings.Contains(result.Warning, part) {
+			t.Fatalf("warning %q does not include %q", result.Warning, part)
+		}
+	}
+}
+
+func TestWorktreeArchivePartialRemoval(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, repo))
+	root := sess.Worktree
+	params := map[string]string{"session_id": sess.SessionID}
+	runGit(t, "-C", root, "branch", "-m", "kept")
+	locked := filepath.Join(root, "locked.log")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, locked, map[string]string{"sentinel": "keep me"})
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("test user can read mode-000 directories")
+	} else if !errors.Is(err, fs.ErrPermission) {
+		t.Fatal(err)
+	}
+
+	requireArchiveWarning(t, c.request("session/archive", params), root, "remove worktree", "move the entire folder")
+	if !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("archive warning left the session active")
+	}
+	if err := os.Chmod(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, "-C", repo, "rev-parse", "--verify", "refs/heads/kept")
+	if !slices.Contains(registered(t, repo), root) {
+		requireWorktreeRefusal(t, c.request("session/unarchive", params), root)
+	}
+	saved := filepath.Join(t.TempDir(), "saved")
+	if err := os.Rename(root, saved); err != nil {
+		t.Fatal(err)
+	}
+	// Discard must not remove another repository's checkout or record its branch.
+	foreign := gitRepo(t)
+	runGit(t, "-C", foreign, "worktree", "add", "-b", "other", root)
+	requireArchiveWarning(t, c.request("session/archive", map[string]any{"session_id": sess.SessionID, "discard_changes": true}), root, "move the entire folder")
+	runGit(t, "-C", foreign, "worktree", "remove", root)
+	c.call("session/unarchive", params)
+	if got := runGit(t, "-C", root, "symbolic-ref", "--short", "HEAD"); got != "kept" {
+		t.Fatalf("restored branch %s, want kept", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(saved, "locked.log", "sentinel")); err != nil || string(got) != "keep me" {
+		t.Fatalf("preserved sentinel: %q, %v", got, err)
+	}
+}
+
+func TestWorktreeArchiveLateChanges(t *testing.T) {
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return gatedReap{a, gate}, err
+	}
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	c := connect(t, s)
+	sess := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
+	params := map[string]string{"session_id": sess.SessionID}
+	request := c.send("session/archive", params)
+	c.next(func(m message) bool { return m.Method == "session/archived" && m.sessionID() == sess.SessionID })
+	writeFiles(t, sess.Worktree, map[string]string{"late.txt": "save me"})
+	release()
+	requireArchiveWarning(t, c.response(request), sess.Worktree, "uncommitted changes", "unarchive", "save")
+	if !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("late changes prevented archive")
+	}
+	c.call("session/unarchive", params)
+	if got, err := os.ReadFile(filepath.Join(sess.Worktree, "late.txt")); err != nil || string(got) != "save me" {
+		t.Fatalf("unarchived late.txt: %q, %v", got, err)
+	}
+}
+
 // Archiving a top-level worktree session removes its folder, keeps its
 // branch, and archives its child; a child archived alone leaves the folder. A
 // worktree with unsaved work is refused, unless the archive discards it. A
@@ -1198,9 +1295,13 @@ func TestWorktreeArchive(t *testing.T) {
 	}
 
 	t.Log("a child archived alone leaves the folder")
-	if response := archive(kid, false); response.Error != nil {
-		t.Fatalf("archiving the child returned %+v", response.Error)
+	cleanArchive := func(response message) {
+		t.Helper()
+		if response.Error != nil || string(response.Result) != "{}" {
+			t.Fatalf("expected a clean archive, got %s, %+v", response.Result, response.Error)
+		}
 	}
+	cleanArchive(archive(kid, false))
 	if !exists(parent.Worktree) {
 		t.Fatal("archiving the child removed the worktree folder")
 	}
@@ -1227,9 +1328,7 @@ func TestWorktreeArchive(t *testing.T) {
 	folderID := watcher.send("session/list_folder", map[string]string{"session_id": kid})
 	changesID := watcher.send("session/list_changes", map[string]string{"session_id": kid})
 	fileID := watcher.send("session/read_file", map[string]string{"session_id": kid, "path": "file.txt"})
-	if response := c.response(archiveID); response.Error != nil {
-		t.Fatalf("archiving with discard_changes returned %+v", response.Error)
-	}
+	cleanArchive(c.response(archiveID))
 	for _, id := range []string{folderID, changesID, fileID} {
 		if response := watcher.response(id); response.Error == nil || response.Error.Code != operationFailed || response.Error.Message != "session is archived" {
 			t.Fatalf("reading the archived child's files returned %+v", response)
@@ -1267,9 +1366,7 @@ func TestWorktreeArchive(t *testing.T) {
 	c.idle(parent.SessionID)
 
 	t.Log("a clean worktree is archived without discarding")
-	if response := archive(parent.SessionID, false); response.Error != nil {
-		t.Fatalf("archiving a clean worktree returned %+v", response.Error)
-	}
+	cleanArchive(archive(parent.SessionID, false))
 	removed()
 
 	t.Log("a parent and child started at once use the restored worktree")
@@ -1385,14 +1482,12 @@ func TestWorktreeArchiveMovedRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := c.request("session/archive", map[string]string{"session_id": sess.SessionID})
-	if response.Error == nil || response.Error.Code != operationFailed {
-		t.Fatalf("archiving a session of a moved repository returned %+v", response.Error)
+	requireArchiveWarning(t, response, sess.Worktree, "resolve .git")
+	if !listed(t, c, sess.SessionID).Archived || !listed(t, c, kid).Archived {
+		t.Fatal("the family is not archived")
 	}
-	if !listed(t, c, sess.SessionID).Archived {
-		t.Fatal("the session is not archived")
-	}
-	if !exists(sess.Worktree) {
-		t.Fatal("the worktree folder was removed")
+	if got, err := os.ReadFile(filepath.Join(sess.Directory, "file.txt")); err != nil || string(got) != "committed\n" {
+		t.Fatalf("worktree file: %q, %v", got, err)
 	}
 	requireWorktreeRefusal(t, c.request("session/unarchive", map[string]string{"session_id": sess.SessionID}), sess.Worktree)
 	if !listed(t, c, sess.SessionID).Archived || !listed(t, c, kid).Archived {
@@ -1424,16 +1519,23 @@ func TestWorktreeDeleteMovedRepository(t *testing.T) {
 	}
 }
 
-// Delete removes the worktree of a session whose workspace folder is gone,
-// and keeps its branch.
-func TestWorktreeDeleteAfterWorkspaceRemoved(t *testing.T) {
+// Archive keeps an unverifiable checkout if its workspace folder is gone,
+// but explicit Delete removes it and keeps its branch.
+func TestWorktreeCleanupAfterWorkspaceRemoved(t *testing.T) {
 	repo := gitRepo(t)
+	workspace := filepath.Join(repo, "sub")
 	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
-	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
-	if err := os.RemoveAll(filepath.Join(repo, "sub")); err != nil {
+	sess := worktreeSession(t, c, addWorkspace(t, c, workspace))
+	if err := os.RemoveAll(workspace); err != nil {
 		t.Fatal(err)
 	}
-	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
+	params := map[string]string{"session_id": sess.SessionID}
+	requireArchiveWarning(t, c.request("session/archive", params), sess.Worktree, workspace)
+	if !slices.Contains(registered(t, repo), sess.Worktree) || !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("archive did not keep the unverifiable checkout")
+	}
+	c.call("session/unarchive", params)
+	c.call("session/destroy", params)
 	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the worktree folder remains: %v", err)
 	}

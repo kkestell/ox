@@ -45,6 +45,7 @@
 
 .modal p {
   margin: var(--space-4) 0 var(--space-6);
+  overflow-wrap: anywhere;
 }
 
 .closingForm {

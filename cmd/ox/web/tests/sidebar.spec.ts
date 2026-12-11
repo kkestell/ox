@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import warningScene from "../../../../docs/screenshots/parity-worktree-warning.json" with { type: "json" };
 import { expect, test } from "./oxd.ts";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
@@ -490,7 +491,38 @@ test.describe("session menus", () => {
   });
 });
 
+const warningSession = warningScene.workspaces[0].sessions[0];
+const acknowledgeArchiveWarning = async (page: Page, warning: string) => {
+  const alert = page.getByRole("alertdialog", { name: "Session Archived — Worktree Cleanup Incomplete" });
+  await expect(alert).toHaveAccessibleDescription(warning);
+  const ok = alert.getByRole("button", { name: "OK" });
+  await expect(ok).toBeFocused();
+  await ok.click();
+  await expect(alert).toHaveCount(0);
+};
+
+test.describe("archive cleanup warning", () => {
+  test.use({ scene: { workspaces: warningScene.workspaces } });
+  test("shows the warning after archiving without confirmation", async ({ page }) => {
+    await page.goto("/");
+    const row = button(page, warningSession.label);
+    if (test.info().project.name === "desktop") {
+      await row.click();
+      await expect(page).toHaveURL(new RegExp(`#${warningSession.id}$`));
+    }
+    await show(page, warningSession.label);
+    const request = sent(page, "session/archive");
+    await item(page, "Archive").click();
+    expect(await request).toEqual({ session_id: warningSession.id });
+    await acknowledgeArchiveWarning(page, warningSession.worktree_warning);
+    await expect(page).not.toHaveURL(/#/);
+    await section(page, "Archived").check();
+    await expect(row).toBeVisible();
+  });
+});
+
 test.describe("menu dialogs", () => {
+  const discardWarning = warningSession.worktree_warning.replaceAll(warningSession.id, "Co2Wip00aaa");
   test.use({
     scene: {
       workspaces: [
@@ -505,6 +537,7 @@ test.describe("menu dialogs", () => {
               state: "idle",
               worktree: true,
               worktree_work: "worktree has uncommitted changes",
+              worktree_warning: discardWarning,
               ago: 50,
             },
           ],
@@ -590,10 +623,11 @@ test.describe("menu dialogs", () => {
     await dialog.getByRole("button", { name: "Archive" }).click();
     await expect(row).toHaveCount(0);
     expect(archives.at(-1)).toEqual({ session_id: "Co2Wip00aaa", discard_changes: true });
+    await acknowledgeArchiveWarning(page, discardWarning);
     await section(page, "Archived").check();
     await expect(row).toBeVisible();
 
-    // The discarded work is gone, so unarchiving and archiving again needs no confirmation.
+    // Once restored, the checkout has no discarded work, so archiving again needs no confirmation.
     await show(page, "Work in progress");
     await item(page, "Unarchive").click();
     await expect(row).toHaveCount(0);

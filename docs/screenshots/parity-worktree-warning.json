@@ -1,0 +1,30 @@
+{
+  "base": "_base.json",
+  "platforms": ["desktop", "phone"],
+  "workspaces": [
+    {
+      "name": "atlas",
+      "ago": 400,
+      "sessions": [
+        {
+          "id": "At1Wor00aaa",
+          "label": "Update the index",
+          "state": "idle",
+          "ago": 60,
+          "worktree": true,
+          "worktree_warning": "Worktree cleanup failed at /Users/sam/.local/share/ox/worktrees/At1Wor00aaa: remove worktree: error: failed to delete '/Users/sam/.local/share/ox/worktrees/At1Wor00aaa': Directory not empty. Inspect the folder and stop any process still writing there. If Git no longer recognizes it as the session’s worktree, move the entire folder to safety before unarchiving."
+        }
+      ]
+    }
+  ],
+  "desktop_actions": [
+    ["context-menu", "button", "Update the index"],
+    ["click", "menuitem", "Archive"],
+    ["wait", "alertdialog", "Session Archived — Worktree Cleanup Incomplete"]
+  ],
+  "phone_actions": [
+    ["context-menu", "button", "Update the index"],
+    ["click", "menuitem", "Archive"],
+    ["wait", "alertdialog", "Session Archived — Worktree Cleanup Incomplete"]
+  ]
+}

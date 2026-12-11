@@ -227,7 +227,7 @@ class Fixture:
                 tool_use_id="toolu_wait"))] if approval else []
             self.live[sid] = dict(settings, label=spec["label"], unread=spec.get("unread"), pending=spec.get("pending"),
                                   pinned=bool(spec.get("pinned")), paused=bool(spec.get("paused")), archived=bool(spec.get("archived")),
-                                  worktree_work=spec.get("worktree_work"), state=spec["state"],
+                                  worktree_work=spec.get("worktree_work"), worktree_warning=spec.get("worktree_warning"), state=spec["state"],
                                   queued=copy.deepcopy(spec.get("queued", [])), follow_ups=copy.deepcopy(spec.get("follow_ups", [])),
                                   processes=copy.deepcopy(spec.get("processes", [])),
                                   approvals=approvals)
@@ -493,6 +493,8 @@ class Fixture:
                     live["worktree_work"] = None
                 for member in members:
                     self.flag(member, "archived", archive, "session/archived" if archive else "session/unarchived")
+                if archive and (warning := self.live[spec["id"]].pop("worktree_warning", None)):
+                    return {"worktree_warning": warning}
                 return {}
             case "session/rename":
                 spec = self.session(params)

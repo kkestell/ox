@@ -812,7 +812,7 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 }
 
 // archiveSession archives a session on its goroutine, which replies once
-// every member has stopped and a top-level session's worktree is removed.
+// every member has stopped and any worktree cleanup has finished.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
 		SessionID      string `json:"session_id"`
@@ -823,7 +823,12 @@ func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		replyEmpty(reply, id)(sess.archive(input.DiscardChanges))
+		result, err := sess.archive(input.DiscardChanges)
+		if err != nil {
+			reply(failure(id, err))
+			return
+		}
+		reply(jsonrpc.Success(id, result))
 	})
 }
 
