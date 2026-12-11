@@ -38,10 +38,8 @@ Ox tool permissions are the same in every harness. Which native calls ask in
 [Harness differences](harness-support.md#in-a-session) lists them. New sessions
 start in the default mode from [`config.json`](configuration.md).
 
-All three harnesses use Ox's shell permission check. In **Manual** a shell
-launch always asks. Reading output or listing processes never asks. Sending
-input to a running command or stopping it asks in **Manual** and **Auto**.
-Stopping a process yourself needs no further approval.
+You can [stop a process yourself](interface.md#processes) without approving an
+agent call.
 
 ## Change a session's mode
 

@@ -113,16 +113,16 @@ did not answer in time.
 
 2. Run `claude` in a terminal and make sure it is signed in.
 3. To run Ox without Claude Code, remove `claude` from `harnesses` in
-   `config.json`, and point `defaults` at a model of another harness; see
-   [Configuration](configuration.md).
+   `config.json`, and make sure `defaults` and `titling` name remaining models;
+   see [Configuration](configuration.md).
 
 ## Pi models are missing from the model picker
 
 **Symptom:** the model picker lists fewer Pi models than `config.json`, or none.
 
 **Cause:** at startup, `oxd` asks Pi which models and thinking levels it offers,
-and leaves out each configured model Pi does not list. Pi lists only models
-whose provider it can reach.
+and leaves out a model if Pi does not list it or does not offer its configured
+thinking levels. Pi lists models for providers with a login or key.
 
 **Fix:**
 

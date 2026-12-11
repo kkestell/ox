@@ -48,9 +48,9 @@ groups the sessions for one project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
    reads the folder itself.
-4. Below the message box, the model button shows the model and effort, and the
-   hand beside it shows the permission mode, **Manual**. In Manual, the agent
-   asks before it runs a command or edits a file.
+4. Below the message box, choose a model you have set up. Use the permission
+   button beside it to select **Manual** for this walkthrough: Ox asks before
+   the agent runs a shell command.
 
 ## 3. Ask about the project
 

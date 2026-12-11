@@ -121,8 +121,9 @@ its harness: its picker lists only that harness's models.
 
 You can change a session's model or effort even while it is working. A change
 made during a turn waits until the turn ends, and a spinner replaces the chevron
-on the model button until it applies. Anything you send meanwhile runs on the
-new settings. The models come from [`config.json`](configuration.md).
+on the model button until it applies. Anything you send meanwhile waits for the
+change. If the harness refuses it, Ox releases the message on the settings that
+took effect. The models come from [`config.json`](configuration.md).
 
 ## Attach images
 
@@ -143,8 +144,9 @@ Type `/` at the start of an empty message box. A menu above the message box
 lists the commands whose names start with what follows the slash:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
-- **`/compact`** compacts the conversation, with any text after it as
-  instructions for the summary.
+- **`/compact`** compacts the conversation on
+  [supported harnesses](harness-support.md#in-a-session), with any text after it
+  as instructions for the summary.
 - On Claude Code and Pi, each skill installed in
   [Ox's skills folder](storage.md#ox-files), with its argument hint and
   description.

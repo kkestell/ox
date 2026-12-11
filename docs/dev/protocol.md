@@ -672,21 +672,15 @@ cancels the pending change and releases held input at once. A change made while
 the harness applies an earlier one applies after it. An interrupt ends the turn,
 and the change then applies.
 
-Once the turn ends, the harness applies the change. Ur acknowledges each change
-once it uses it, from its next tool call and request. Pi selects the model, then
-the thinking level, and reads both back, which fails the change when Pi selected
-another model or level. Claude acknowledges changes to model and effort in that
-order. Each change the session adopts is stored and broadcast as
-`session/configured`. A failure keeps the changes already applied, drops the
-failed change unless a later one replaced it, which then applies, and broadcasts
-`session/configured` with `error`. Held input is given to the harness once no
-change waits. Failed database writes are logged; changes that could not be
-stored last until the daemon restarts.
+Each change the session adopts is stored and broadcast as `session/configured`.
+A failure keeps the changes already applied, drops the failed change unless a
+later one replaced it, which then applies, and broadcasts `session/configured`
+with `error`. Held input is given to the harness once no change waits. Failed
+database writes are logged; changes that could not be stored last until the
+daemon restarts.
 
 A process that exits or stops while a change is pending leaves the change in the
-session's stored settings, and the next process starts with it. A control Claude
-has not acknowledged after one minute stops the process. See
-[Claude's model validation](harnesses/claude-code.md#initialize-first).
+session's stored settings, and the next process starts with it.
 
 ### `session/approve`
 
@@ -795,25 +789,23 @@ the removal leaves the session listed, and a repeated destroy finishes it.
 ### `session/archive`
 
 Requires `session_id`. Archives the session and every session beneath it, and
-stops each one's process as parking does, with a `parked` update. Each archived
-session is announced with `session/archived`, and its process stopped with
-`parked`, before the response. A session in the family that is not `idle`,
-`background`, or `parked`, whose configuration is in progress, or that is being
-deleted returns `-32002` and archives none. Archiving an archived family
-succeeds.
+stops each member's harness and shell processes. `session/archived` announces
+each archived member; the response waits for the family's processes to exit. A
+session in the family that is not `idle`, `background`, or `parked`, whose
+configuration is in progress, or that is being deleted returns `-32002` and
+archives none. Archiving an archived family succeeds.
 
 Archiving a top-level worktree session also removes its worktree, as
 [`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child
 leaves the folder. Before anything is archived, a worktree that
 `session/destroy` would refuse with `-32004` returns that error and archives
 none, unless the request carries `discard_changes: true`, which removes the
-folder without those checks. The response then waits for every process in the
-family to exit and for the removal. Work written to the worktree after the first
-check leaves the family archived and the folder in place, and returns the
-`-32004` refusal; a removal that fails otherwise, such as for a repository that
-was moved, returns `-32000` with the reason, and the family stays archived with
-the folder in place. An archive with `discard_changes` of the archived family
-removes the folder.
+folder without those checks. The response also waits for worktree removal. Work
+written to the worktree after the first check leaves the family archived and the
+folder in place, and returns the `-32004` refusal; a removal that fails
+otherwise, such as for a repository that was moved, returns `-32000` with the
+reason, and the family stays archived with the folder in place. An archive with
+`discard_changes` of the archived family removes the folder.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)
@@ -912,18 +904,20 @@ on archived sessions. When it clears the session's unread, the daemon announces
 
 ## Session updates
 
-Updates go to every connection. Every notification uses method `session/update`
-and includes `session_id`, `type`, and `time` inside `params`, and `message_id`
-when the update belongs to a client's prompt: its `prompt_queued`, `prompt`, and
-`prompt_cancelled` updates, the turn from its `prompt` update to the turn's
-`result`, and the `state` or `exited` update that releases the session, which
-names the latest prompt the harness took or dropped. A prompt the harness takes
-during an earlier prompt's turn tags the rest of that turn. `time` is when the
-daemon published the update, as an RFC 3339 timestamp; a recorded reply's
-`text_delta` carries the time of its first fragment. Turns Claude starts itself,
-such as a scheduled prompt firing or a background task finishing, produce the
-same updates without `message_id`. Such a turn can run after a prompt's `result`
-and before the `idle` or `background` that releases it:
+Subscribed clients receive `session/update` with `session_id` and `type` inside
+`params`. The `processes` update carries the current
+[shell inventory](#sessionget) without a timestamp. Other updates include
+`time`, and `message_id` when the update belongs to a client's prompt: its
+`prompt_queued`, `prompt`, and `prompt_cancelled` updates, the turn from its
+`prompt` update to the turn's `result`, and the `state` or `exited` update that
+releases the session, which names the latest prompt the harness took or dropped.
+A prompt the harness takes during an earlier prompt's turn tags the rest of that
+turn. `time` is when the daemon published the update, as an RFC 3339 timestamp;
+a recorded reply's `text_delta` carries the time of its first fragment. Turns
+Claude starts itself, such as a scheduled prompt firing or a background task
+finishing, produce the same updates without `message_id`. Such a turn can run
+after a prompt's `result` and before the `idle` or `background` that releases
+it:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"text_delta","text":"This repository ","time":"2026-11-18T19:53:50.674Z"}}
@@ -944,7 +938,7 @@ and before the `idle` or `background` that releases it:
 | `approval_answered`  | `request_id`: string                                                                                                                                                                                                                                                | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                 |
 | `approval_cancelled` | `request_id`: string                                                                                                                                                                                                                                                | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                      |
 | `exited`             | `error`: string                                                                                                                                                                                                                                                     | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                |
-| `parked`             | —                                                                                                                                                                                                                                                                   | The session's harness has stopped, for any reason, though its process may still be exiting. The session's last update until its next process starts.                                                                                                                                                                                                                            |
+| `parked`             | —                                                                                                                                                                                                                                                                   | The session's harness has stopped, for any reason, though its process may still be exiting. Shell inventory updates can still arrive while the harness is parked.                                                                                                                                                                                                               |
 | `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                                               | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur and Pi never do.                                                                                                                                                                                                                                                                       |
 | `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                                                  | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; Ur never. Without `context`, the harness no longer knows the figure, as after Pi compacts, until its next report. |
 
@@ -1333,11 +1327,12 @@ succeed. Refusals, in the order they are checked:
 
 ### Session reports
 
-The inputs a child took during a turn decide what its parent receives. If all
-came from Ox sessions, the child reports its reply. If all came from the user,
-it sends no report, even on error or exit. If both contributed, a successful
-result reports only `Notice from Ox: This turn ended. It also took a prompt from
-the user, so its reply went to the user and is not included here.` A
+The inputs a child took during a turn decide what its parent receives. A turn
+taking only a shell completion uses the audience of the turn that launched the
+command. If all came from Ox sessions, the child reports its reply. If all came
+from the user, it sends no report, even on error or exit. If both contributed, a
+successful result reports only `Notice from Ox: This turn ended. It also took a
+prompt from the user, so its reply went to the user and is not included here.` A
 harness-initiated turn with no new input keeps the audience of the latest turn
 that took input.
 
@@ -1350,10 +1345,7 @@ turn was interrupted; the cause is unknown.` It also makes a report when
 read_session on <from>.)`.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,
-or `parked` and is neither archived nor paused. Reports wait while paused. It
-tries whenever one of these changes: the recipient's state, a reporting
-session's reports, the recipient's archived or paused flag, or the set of
-sessions that report to it, as when a reporting session's delete fails. Every
+or `parked` and is neither archived nor paused. Reports wait while paused. Every
 untaken report, oldest reporting session first, goes as one input, which starts
 a parked recipient and is queued, taken, and dropped as a message is. A delivery
 that fails is logged and its reports are dropped, as are reports not delivered

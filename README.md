@@ -1,13 +1,11 @@
 # Ox
 
-Run Claude Code, Pi, and Ur, Ox's own harness for OpenRouter models, side by
-side in your browser and on your phone. Ask an agent to split a task across
-child sessions, have a different model review the result, and give parallel
-edits their own Git worktrees.
+Ox runs coding agents on your Mac. Open it in a browser on your desktop or phone
+to work with the same sessions; the agents keep running when you close the page.
 
-Sessions run on your Mac inside `oxd`, with your installed coding tools and
-their existing sign-ins. They keep working after you close the page, and the
-desktop and the phone drive the same sessions.
+Use Claude Code, Pi, or Ur, Ox's harness for OpenRouter models. Ask an agent to
+split a task across child sessions, have another model review the result, or
+give independent changes their own Git worktrees.
 
 <p>
   <picture>

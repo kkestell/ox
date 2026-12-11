@@ -92,7 +92,8 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change what `oxd` serves or the tools agents call | [Protocol](docs/dev/protocol.md) |
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
 | Change how Ox drives Claude Code or Pi | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md) |
-| Change scenes, screenshots, or performance checks | [Documentation and checks](docs/dev/documentation.md) |
+| Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
+| Check or diagnose web performance | [Web performance](docs/dev/web-performance.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |
 
 Discuss bugs and proposed features in
