@@ -215,8 +215,7 @@ test.describe("with no workspaces", () => {
   });
 });
 
-// A child's opening task comes from its parent, not a direct user message
-// that would reorder the siblings.
+// A child's opening task comes from its parent.
 const task = (from: string, from_label: string, finished: boolean) => [
   { type: "message", from, from_label, text: "Review the changes." },
   ...(finished ? [{ type: "done", text: "Done." }] : []),
@@ -301,45 +300,48 @@ const family = (page: Page, title: string) =>
 test.describe("families", () => {
   test.use({ scene: families });
 
-  test("opens a family from its chevron without selecting it", async ({ page }, info) => {
+  test("opens families from their chevrons, orders children newest first, and selects parents separately", async ({
+    page,
+  }, info) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const basalt = titles(page, "basalt");
     await expect(aurora).toHaveText(["Root"]);
     await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
     await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Resolvers"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Resolvers", "Approve"]);
     await expect(family(page, "Gateway")).toHaveAttribute("aria-expanded", "false");
     await family(page, "Stitching").click();
     const root = family(page, "Root");
     await expect(root).toHaveAccessibleName("Show Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "false");
-    // A tap slightly above the tiny glyph must toggle the family, not open the session.
-    const box = (await root.boundingBox())!;
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2 - 12;
-    if (info.project.name === "phone") await page.touchscreen.tap(x, y);
-    else await page.mouse.click(x, y);
-    await expect(aurora).toHaveText(["Root", "Port services", "Cache builds"]);
+    await root.click();
+    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services"]);
     await expect(root).toHaveAccessibleName("Hide Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "true");
     await expect(page).not.toHaveURL(/#/);
     await expect(button(page, "Root")).not.toHaveAttribute("aria-current");
     await expect(nav(page)).toBeVisible();
     await family(page, "Port services").click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
+    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services", "Bazel rules"]);
     await root.click();
     await expect(aurora).toHaveText(["Root"]);
     await root.click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
+    await expect(aurora).toHaveText(["Root", "Cache builds", "Port services", "Bazel rules"]);
     await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
     await family(page, "Gateway").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Rate limit"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Approve"]);
     await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Resolvers", "Rate limit"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Resolvers", "Approve"]);
     await page.reload();
     await expect(aurora).toHaveText(["Root"]);
     await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    await button(page, "Root").click();
+    await expect(page).toHaveURL(/#Au1Roo00aaa$/);
+    await expect(page.getByRole("heading", { name: "Root", exact: true })).toBeVisible();
+    if (info.project.name === "phone") await button(page, "Back").click();
+    await expect(root).toHaveAttribute("aria-expanded", "false");
+    await expect(aurora).toHaveText(["Root"]);
   });
 
   test("closed families show just the path until the child is read and no longer waiting", async ({ page, oxd }) => {

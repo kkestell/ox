@@ -77,26 +77,44 @@ export function approvalCard({ request_id, request }: Approval): ApprovalCard {
   return { ...base, kind: "permission", tool_name, input };
 }
 
+export type PermissionField = { key: string; label: string; value: string | PermissionField[] };
+
+function fieldLabel(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "(Empty key)";
+}
+
+function fieldValue(value: unknown): PermissionField["value"] {
+  if (Array.isArray(value))
+    return value.length
+      ? value.map((item, index) => ({ key: String(index), label: String(index + 1), value: fieldValue(item) }))
+      : "Empty list";
+  if (object(value)) return Object.keys(value).length ? permissionFields(value) : "Empty object";
+  if (value === null) return "None";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string") return value || "Empty text";
+  // Keep the exact number supplied in an approval, including lossless numeric tokens.
+  return stringify(value);
+}
+
+function permissionFields(input: ObjectInput): PermissionField[] {
+  return Object.entries(input).map(([key, value]) => ({ key, label: fieldLabel(key), value: fieldValue(value) }));
+}
+
 export function permissionDetails(card: Permission, catalog?: Catalog["ox_tools"]) {
   const parsed = toolInput(card.tool_name, card.input);
-  const { label, summary } = presentTool(parsed, catalog);
   if (parsed.command !== undefined) {
     const { command: _, description, ...rest } = card.input;
+    const summary = typeof description === "string" ? description : undefined;
     return {
       title: "Run a command?",
-      summary: typeof description === "string" ? description : undefined,
+      summary,
       command: parsed.command,
-      arguments:
-        Object.keys(rest).length || (description !== undefined && typeof description !== "string")
-          ? stringify(
-              { ...(typeof description !== "string" && description !== undefined ? { description } : {}), ...rest },
-              null,
-              2,
-            )
-          : undefined,
+      fields: permissionFields(summary === undefined && description !== undefined ? { description, ...rest } : rest),
     };
   }
-  return { title: `Allow ${label}?`, summary, command: undefined, arguments: stringify(card.input, null, 2) };
+  const { label } = presentTool(parsed, catalog);
+  return { title: `Allow ${label}?`, summary: undefined, command: undefined, fields: permissionFields(card.input) };
 }
 
 export function permissionKey(digit: string, reply: string, inField: boolean) {

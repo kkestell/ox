@@ -60,7 +60,7 @@ export function sidebarGroups(
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
     const recency = (a: ListedSession, b: ListedSession) =>
       section === "workspaces" ? (b.sidebar_recency ?? 0) - (a.sidebar_recency ?? 0) : 0;
-    // oxd lists oldest first. On ties keep roots newest first and children oldest first.
+    // oxd lists oldest first. Keep roots newest first on recency ties and children newest first.
     const roots = (children.get(undefined) ?? []).filter((s) => !!s.archived === (section === "archived")).reverse();
     roots.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || recency(a, b));
     const local = byWorkspace.get(workspace_id) ?? [];
@@ -76,7 +76,7 @@ export function sidebarGroups(
       const beneath = children.get(session.session_id);
       const open = openFamilies.has(session.session_id);
       rows.push({ session, depth, family: beneath ? (open ? "open" : "closed") : undefined });
-      for (const child of beneath?.sort(recency) ?? []) {
+      for (const child of beneath?.toReversed() ?? []) {
         if (open || needsAttention(child)) add(child, depth + 1);
       }
     };
@@ -145,15 +145,9 @@ export function sessionMark(session: ListedSession): SessionMark {
   return session.state === "background" ? "background" : "age";
 }
 
-// TitleEmphasis is how a row's title stands out: bold, or bold with a shimmer.
-export type TitleEmphasis = "bold" | "shimmer";
-
-// titleEmphasis shimmers a title whose mark is waiting or unread, and bolds a
-// pinned session's.
-export function titleEmphasis(session: ListedSession): TitleEmphasis | undefined {
-  const mark = sessionMark(session);
-  if (mark === "waiting" || mark === "unread") return "shimmer";
-  return session.pinned ? "bold" : undefined;
+// titleEmphasis bolds pinned sessions and shimmers only while the spinner runs.
+export function titleEmphasis(session: ListedSession) {
+  return { bold: !!session.pinned, shimmer: sessionMark(session) === "running" };
 }
 
 // shortAge is the time from createdAt, an RFC 3339 time, to now, in

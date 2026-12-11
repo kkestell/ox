@@ -1,28 +1,43 @@
 .row {
+  position: relative;
   display: grid;
   grid-template-columns: var(--icon-size) minmax(0, 1fr);
-  column-gap: var(--space-3);
+  gap: var(--space-3);
   align-items: start;
 }
 
+.withPreview {
+  row-gap: 0;
+}
+
+.row:has(.toggle) {
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) var(--icon-size);
+}
+
+.toggle,
 .header {
-  grid-column: 1 / -1;
-  display: flex;
-  min-width: 0;
-  min-height: var(--row-height);
-  gap: var(--space-3);
-  align-items: center;
   color: inherit;
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
   cursor: pointer;
+}
+
+.header {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) var(--icon-size);
+  gap: var(--space-3);
+  align-items: start;
   text-align: start;
   user-select: text;
   -webkit-user-select: text;
 }
 
+.toggle:focus-visible,
 .header:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   border-radius: var(--radius-sm);
@@ -31,7 +46,6 @@
 .icon,
 .chevron {
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
   height: var(--icon-slot);
@@ -44,7 +58,9 @@
 }
 
 .chevron {
-  color: var(--color-label-secondary);
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 0;
 }
 
 .content {
@@ -52,9 +68,18 @@
   grid-column: 2;
 }
 
-.summary {
-  min-width: 0;
+.header + .content:has(> [hidden]:only-child) {
+  display: none;
+}
+
+.summary,
+.static {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.header .chevron {
+  position: static;
+  color: var(--color-label-secondary);
 }

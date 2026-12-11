@@ -10,7 +10,7 @@ const sent = (page: Page, method = "session/approve") =>
   );
 const front = async (oxd: Ox) => (await oxd.rpc("session/get", { session_id: "a" })).approvals[0].request_id;
 const command = "echo first\necho second with distinct argument";
-const permission = { tool: "mcp__ox__shell", input: { command, description: "Inspect command" } };
+const permission = { tool: "mcp__ox__shell", input: { command, description: "Inspect command", background: true } };
 const questions = [
   {
     header: "Database",
@@ -129,6 +129,8 @@ test.describe("permission", () => {
       await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
       await expect(form.getByText("Inspect command", { exact: true })).toBeVisible();
       await expect(form.getByText(command, { exact: true })).toBeVisible();
+      await expect(form.getByText("Background:", { exact: true })).toBeVisible();
+      await expect(form.getByText("Yes", { exact: true })).toBeVisible();
       await expect(row.getByRole("img", { name: "waiting" })).toBeVisible();
       await expect(message(page)).toHaveCount(0);
       await expect(form).toBeFocused();
@@ -146,7 +148,13 @@ test.describe("permission", () => {
       await message(page).fill("prompt stays");
       await advance(info);
       await expect(form.getByRole("heading", { name: "Allow Edit?" })).toBeVisible();
-      await expect(form.getByText(JSON.stringify(nonShell, null, 2), { exact: true })).toBeVisible();
+      await expect(form.getByText("Path:", { exact: true })).toBeVisible();
+      await expect(form.getByText("notes", { exact: true })).toBeVisible();
+      await expect(form.getByText("Edits:", { exact: true })).toBeVisible();
+      await expect(form.getByText("Before:", { exact: true })).toBeVisible();
+      await expect(form.getByText("a", { exact: true })).toBeVisible();
+      await expect(form.getByText("After:", { exact: true })).toBeVisible();
+      await expect(form.getByText("b", { exact: true })).toBeVisible();
       id = await front(oxd);
       rpc = sent(page);
       await button(page, "Deny").click();

@@ -5,6 +5,7 @@
   user-select: none;
   display: flex;
   align-items: center;
+  gap: var(--space-3);
   height: var(--row-height);
   padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
@@ -18,7 +19,6 @@
   content: "";
   flex: none;
   width: calc(var(--depth) * var(--row-indent, var(--space-6)));
-  margin-inline-end: var(--space-3);
 }
 
 .selected {
@@ -107,9 +107,18 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
-button.disclosure {
+.disclosure {
   position: relative;
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--color-label-secondary);
+}
+
+.disclosure:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
 .icon {
@@ -129,7 +138,7 @@ button.disclosure {
   color: var(--color-label-secondary);
 }
 
-button.disclosure svg,
+.disclosure svg,
 .inlineChevron {
   width: var(--text-subheading);
   height: var(--text-subheading);
@@ -142,6 +151,6 @@ button.disclosure svg,
   /* Animated marks can stack above the select button's click target. */
   pointer-events: none;
   margin-inline-start: auto;
-  padding-inline-start: var(--space-5);
+  padding-inline-start: var(--space-3);
   color: var(--color-label-secondary);
 }

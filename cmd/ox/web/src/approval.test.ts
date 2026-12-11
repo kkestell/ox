@@ -32,7 +32,12 @@ const second = {
 };
 
 it.each(["Bash", "shell", "bash"])("shows every shell argument and echoes original %s input", (name) => {
-  const input = { command: "echo first\necho second", description: "Inspect", size: rawJSON("12345678901234567890") };
+  const input = {
+    command: "echo first\necho second",
+    description: "Inspect",
+    background: true,
+    size: rawJSON("12345678901234567890"),
+  };
   const card = request(name, input);
   if (card.kind !== "permission") throw Error("not a permission");
   expect(card.tool_use_id).toBe("t");
@@ -40,7 +45,10 @@ it.each(["Bash", "shell", "bash"])("shows every shell argument and echoes origin
     title: "Run a command?",
     summary: "Inspect",
     command: input.command,
-    arguments: '{\n  "size": 12345678901234567890\n}',
+    fields: [
+      { key: "background", label: "Background", value: "Yes" },
+      { key: "size", label: "Size", value: "12345678901234567890" },
+    ],
   });
   expect(allow(card)).toEqual({ behavior: "allow", updatedInput: input });
   expect((allow(card) as { updatedInput: unknown }).updatedInput).toBe(input);
@@ -50,14 +58,58 @@ it("shows full non-shell arguments and denies with typed or default text", () =>
   const input = { path: "notes", edits: [{ before: "a", after: "b" }] };
   const card = request("edit", input);
   if (card.kind !== "permission") throw Error("not a permission");
-  expect(permissionDetails(card)).toMatchObject({
+  expect(permissionDetails(card)).toEqual({
     title: "Allow Edit?",
-    summary: "notes",
-    arguments: JSON.stringify(input, null, 2),
+    summary: undefined,
+    command: undefined,
+    fields: [
+      { key: "path", label: "Path", value: "notes" },
+      {
+        key: "edits",
+        label: "Edits",
+        value: [
+          {
+            key: "0",
+            label: "1",
+            value: [
+              { key: "before", label: "Before", value: "a" },
+              { key: "after", label: "After", value: "b" },
+            ],
+          },
+        ],
+      },
+    ],
   });
   expect(denial("  ")).toEqual({ behavior: "deny", message: "Denied by user" });
   expect(denial("  use another file  ")).toEqual({ behavior: "deny", message: "use another file" });
   expect(decline).toEqual({ behavior: "deny", message: "User declined to answer" });
+});
+
+it("displays empty values, false, exact text, and other parameter names", () => {
+  const input = {
+    command: "pwd",
+    description: false,
+    file_path: "dir/file",
+    maxLength: 0,
+    text: "line one\n  line two",
+    empty: "",
+    list: [],
+    object: {},
+    optional: null,
+  };
+  const card = request("mcp__ox__shell", input);
+  if (card.kind !== "permission") throw Error("not a permission");
+  expect(permissionDetails(card).fields.map(({ label, value }) => [label, value])).toEqual([
+    ["Description", "No"],
+    ["File path", "dir/file"],
+    ["Max Length", "0"],
+    ["Text", "line one\n  line two"],
+    ["Empty", "Empty text"],
+    ["List", "Empty list"],
+    ["Object", "Empty object"],
+    ["Optional", "None"],
+  ]);
+  expect(allow(card)).toEqual({ behavior: "allow", updatedInput: input });
 });
 
 it.each(["1", "2", "3"])("only answers %s outside a field with an empty reply", (digit) => {

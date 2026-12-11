@@ -263,9 +263,8 @@ sessions, whether you or another session started it. When an agent takes a
 message directly from you, its session moves to the top of its tier. Queued
 messages and messages from other sessions do not change the order.
 
-Among children of the same parent, the child that most recently took a message
-from you comes first. Children you have not messaged come last, oldest first.
-Messaging a child does not move its parent.
+Children of the same parent are ordered by creation time, newest first.
+Messaging a child moves neither it nor its parent.
 
 **Archived** lists archived top-level sessions by workspace, pinned first, then
 newest first within each tier.

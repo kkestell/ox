@@ -81,8 +81,11 @@
   color: var(--color-accent);
 }
 
-.unread svg {
+.waiting svg,
+.unread svg,
+.background svg {
   fill: currentColor;
+  stroke: none;
 }
 
 .age {

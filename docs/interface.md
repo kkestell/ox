@@ -99,19 +99,19 @@ the desktop send shortcuts.
 | Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
 | Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
 | Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
-| Shell output in the transcript             | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
+| Tool output in the transcript              | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
 
 Each session row ends in one mark, the first of these that applies:
 
-| Mark                    | Meaning                                                                                                           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Orange exclamation mark | **Waiting:** a permission request or question waits for you.                                                      |
-| Spinner                 | **Running:** the agent is working on a turn.                                                                      |
-| Blue speech bubble      | **Unread:** a turn ended that you have not read.                                                                  |
-| Clock                   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
-| Age                     | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
+| Mark       | Meaning                                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| Orange dot | **Waiting:** a permission request or question waits for you.                                                      |
+| Spinner    | **Running:** the agent is working on a turn.                                                                      |
+| Blue dot   | **Unread:** a turn ended that you have not read.                                                                  |
+| Gray dot   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
+| Age        | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
 
 A draft ends in a document mark. An archived session shows only the unread mark
 or its age.
@@ -123,14 +123,14 @@ or its age.
   >
   <img
     src="images/sidebar-marks-desktop-light.png"
-    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange dot, a session with background work and a gray dot, an unread session with a blue dot, and sessions showing their ages"
   >
 </picture>
 
-The title of a waiting or unread session is bold with a moving shimmer; a pinned
-session's title is bold. A session becomes read when you view it with Ox's
-window in front. A child session is unread after a turn you prompted; a later
-turn answering only its parent does not clear that mark.
+A running session's title shimmers. Only pinned sessions have bold titles. A
+session becomes read when you view it with Ox's window in front. A child session
+is unread after a turn you prompted; a later turn answering only its parent does
+not clear that mark.
 
 ## Processes
 
@@ -172,15 +172,17 @@ disconnected you can read the last inventory but cannot stop a command.
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
-  reasoning on a single line. Choose an expandable row to read all of it; choose
-  its **Reasoning** header to collapse it again.
+  reasoning on a single line. Choose the brain or chevron on an expandable row
+  to read all of it or collapse it again.
 - A tool call row shows the tool and what it works on. A spinner marks a running
   call, an orange icon a call waiting for your permission, and a warning
-  triangle a failed one. A shell call that returns while the command is still
-  running shows **Background**; one that finishes shows its exit or signal
-  status. Choose a shell call to show its command and plain-text output.
-- Messages to and from other sessions show the other session's title; choose one
-  to read it.
+  triangle a failed one. Choose an expandable tool call to see its returned
+  text, if any. A shell call also shows its command; one that returns while the
+  command is still running shows **Background**, and one that finishes shows its
+  exit or signal status.
+- Messages to and from child sessions show the other session's name; messages
+  from top-level sessions show their title. Choose an expandable message to read
+  all of it, including any returned tool output.
 - Choose an attached or returned image to open it in the
   [file preview](files.md#preview-a-file). On the desktop, the preview opens
   beside the chat; **Close File** closes it. On a phone, **Back** closes the

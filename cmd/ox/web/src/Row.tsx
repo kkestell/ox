@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type AnimationEvent, type CSSProperties, type ReactNode, useId } from "react";
-import { IconButton } from "./Button.tsx";
 import { classNames } from "./classNames.ts";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Row.module.css";
@@ -19,7 +18,8 @@ export function Row({
   title,
   selected,
   depth = 0,
-  emphasis,
+  bold,
+  shimmer,
   disclosure,
   expanded,
   icon,
@@ -32,8 +32,8 @@ export function Row({
   title: string;
   selected: boolean;
   depth?: number;
-  // emphasis bolds the title, or bolds it and sweeps a shimmer across it.
-  emphasis?: "bold" | "shimmer";
+  bold?: boolean;
+  shimmer?: boolean;
   icon?: ReactNode;
   description?: string;
   titleClassName?: string;
@@ -67,24 +67,24 @@ export function Row({
             {icon}
           </span>
         )}
-        <span className={classNames(styles.title, titleClassName, emphasis && styles.bold)}>
-          <span
-            className={emphasis === "shimmer" ? styles.shimmer : undefined}
-            onAnimationStart={emphasis === "shimmer" ? alignShimmer : undefined}
-          >
+        <span className={classNames(styles.title, titleClassName, bold && styles.bold)}>
+          <span className={shimmer ? styles.shimmer : undefined} onAnimationStart={shimmer ? alignShimmer : undefined}>
             {title}
           </span>
         </span>
         {expanded !== undefined && <Chevron aria-hidden className={styles.inlineChevron} />}
       </button>
       {disclosure && (
-        <IconButton
+        <button
           className={styles.disclosure}
-          icon={Chevron}
-          label={disclosure.label}
+          type="button"
+          aria-label={disclosure.label}
+          title={disclosure.label}
           aria-expanded={disclosure.open}
           onClick={disclosure.onToggle}
-        />
+        >
+          <Chevron aria-hidden />
+        </button>
       )}
       {mark && (
         <span id={markId} className={styles.mark}>
