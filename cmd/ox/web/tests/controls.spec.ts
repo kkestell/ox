@@ -513,7 +513,7 @@ test.describe("context and usage", () => {
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
     await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, high");
     if (phone()) {
-      await expect(settings(page)).toHaveText("Model");
+      await expect(settings(page)).toHaveText("");
       await page.setViewportSize({ width: 320, height: 778 });
     } else {
       await page.setViewportSize({ width: 701, height: 800 });
