@@ -1,8 +1,8 @@
 ---
 covers: >-
-  How to open a session's file pane, read its Git branch, line counts, and
-  file colors, preview files from the tree or a link in the transcript, and
-  read Markdown files rendered or as source.
+  How to open a session's file pane, read its Git file colors, preview files
+  from the tree or a link in the transcript, and read Markdown files rendered
+  or as source.
 does_not_belong:
   - >-
     How a session's working directory is chosen, worktrees included, which
@@ -23,15 +23,14 @@ without leaving Ox.
 ## Open the file pane
 
 1. Select a session.
-2. Choose **Files**: the folder button at the top right on desktop, or the item
-   in the ellipsis **Session Actions** menu on a phone.
-   - On the desktop, the file tree opens in a pane beside the transcript. Drag
-     its edge to resize it, and choose **Files** again to close it. Choosing
-     [Processes](interface.md#processes) replaces the file tree in the same
-     pane. Each session keeps its own inspector choice and width.
-   - On a phone, the file tree opens as its own screen; **Back** returns to the
-     session.
-3. Choose a folder to expand or collapse it.
+   - On the desktop, the file tree is open in a pane beside the transcript. Drag
+     its edge to resize it. **Files**, the folder button at the top right,
+     closes and reopens it. Choosing [Processes](interface.md#processes)
+     replaces the file tree in the same pane. Each session keeps its own
+     inspector choice and width.
+   - On a phone, choose **Files** in the ellipsis **Session Actions** menu. The
+     file tree opens as its own screen; **Back** returns to the session.
+2. Choose a folder to expand or collapse it.
 
 <picture>
   <source
@@ -40,7 +39,7 @@ without leaving Ox.
   >
   <img
     src="images/files-tree-desktop-light.png"
-    alt="The file pane beside a transcript, showing the ox/rate-limit branch, +160 and −5 line counts, and changed files and folders in green and orange"
+    alt="The file pane beside a transcript, showing changed files and folders in green and orange"
   >
 </picture>
 
@@ -49,12 +48,9 @@ without leaving Ox.
 
 ## Read Git status
 
-In a Git repository, the top of the tree shows the working directory's branch
-and the lines added and removed, counted against its `HEAD` commit: uncommitted
-edits, and untracked files that Git does not ignore. The branch is left out when
-`HEAD` is detached.
-
-Changed files take a color by status:
+In a Git repository, files changed since the working directory's `HEAD` commit
+take a color by status: uncommitted edits, and untracked files that Git does not
+ignore.
 
 | Color  | Status   |
 | ------ | -------- |
@@ -64,9 +60,9 @@ Changed files take a color by status:
 
 A folder takes its changed files' color when they share one status, and orange
 when they differ. A deleted file is gone from the tree, so its change shows in
-its folder's color and the counts.
+its folder's color.
 
-The tree, counts, and colors refresh as the agent's tool calls finish.
+The tree and colors refresh as the agent's tool calls finish.
 
 ## Preview a file
 

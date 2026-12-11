@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./oxd.ts";
 import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
+import { showArchived } from "./sidebar.ts";
 
 const phone = () => test.info().project.name === "phone";
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
@@ -48,13 +49,20 @@ test("header actions rename, archive and delete the selected session", async ({ 
   if (phone()) {
     await expect(button(page, "Files")).toHaveCount(0);
     await expect(menu.getByRole("menuitem", { name: "Files" })).toBeEnabled();
+    await expect(page.getByRole("dialog", { name: "Session Actions" }).getByRole("heading")).toHaveCount(0);
+    await expect(menu.getByRole("group", { name: "View" }).getByRole("menuitem")).toHaveText(["Processes", "Files"]);
+    await expect(menu.getByRole("group", { name: "Actions" }).getByRole("menuitem")).toHaveText([
+      "Rename…",
+      "Archive",
+      "Delete…",
+    ]);
     await button(page, "Close").click();
   } else {
     await expect(menu.getByRole("menuitem", { name: "Files" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(sessionActions(page)).toBeFocused();
     await expect(button(page, "Files")).toBeEnabled();
-    await expect(button(page, "Processes")).toBeDisabled();
+    await expect(button(page, "Processes")).toBeEnabled();
   }
   await expect(menu).toHaveCount(0);
   await expect(sessionActions(page)).toHaveAttribute("aria-expanded", "false");
@@ -76,7 +84,7 @@ test("header actions rename, archive and delete the selected session", async ({ 
   expect((await archived).postDataJSON().params).toEqual({ session_id: "root" });
   await expectClosed(page);
   await expect(sessions(page).getByRole("button", { name: "Renamed root" })).toHaveCount(0);
-  await page.getByRole("radio", { name: "Archived" }).check();
+  await showArchived(page);
   await sessions(page).getByRole("button", { name: "Renamed root", exact: true }).click();
   await expect(heading(page, "Renamed root")).toBeVisible();
   await openSessionMenu(page);

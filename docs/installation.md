@@ -131,9 +131,9 @@ client on a device that can reach your Mac:
    and [restart Ox](#stop-and-start-ox). Without it, Settings shows **Pairing is
    off**.
 2. On the Mac, choose **Show Ox** in the menu bar to open the local page. Choose
-   **Settings** at the bottom of the sidebar. **Pairing** shows a QR code and
-   the Mac's `.local` address and port. The code is not available from a browser
-   on another device.
+   **Settings**, the gear at the top of the sidebar. **Pairing** shows a QR code
+   and the Mac's `.local` address and port. The code is not available from a
+   browser on another device.
 3. Scan the code with the native client. Keep it private: anyone who scans it
    can use Ox on this Mac.
 
@@ -147,7 +147,7 @@ Ur sessions, the built-in session titler, and the decision model Auto mode asks
 about shell commands all use OpenRouter. Ox reads the key from your login
 Keychain, where Settings saves it.
 
-1. Choose **Settings** (the gear at the bottom of the sidebar).
+1. Choose **Settings** (the gear at the top of the sidebar).
 2. Under **OpenRouter**, paste your key into **API Key** (`sk-or-v1-…`).
 3. Choose **Save**.
 

@@ -5,6 +5,7 @@ import type { Page, Request } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
+import { showArchived } from "./sidebar.ts";
 
 const alphaNotes = [
   { type: "prompt", text: "Show the notes." },
@@ -62,7 +63,9 @@ test("a load asks for the listing, the catalog, and only the selected session", 
   await page.reload();
   await loaded;
   await expect(heading(page, "Alpha")).toBeVisible();
-  expect(methods.toSorted()).toEqual(["harness/list", "session/get", "workspace/list"]);
+  // The desktop opens the session on Files, so it lists the files too.
+  const files = isPhone() ? [] : ["session/list_changes", "session/list_folder"];
+  expect(methods.toSorted()).toEqual(["harness/list", "session/get", ...files, "workspace/list"]);
 });
 
 test("a URL naming another session loads and shows it", async ({ page }) => {
@@ -144,7 +147,7 @@ test.describe("unlistable root and detached HEAD", () => {
     await page.goto("/#Aa1/files");
     const tree = page.getByRole("region", { name: "File tree" });
     await expect(tree.getByText("folder is unreadable")).toBeVisible();
-    await expect(tree.getByText("−2")).toBeVisible();
+    await expect(tree.getByText("−2")).toBeAttached();
     await expect(tree.getByTitle("main", { exact: true })).toHaveCount(0);
     await expect(tree.getByRole("button")).toHaveCount(0);
   });
@@ -163,7 +166,7 @@ test("archiving the open session closes its file viewer and inspector", async ({
   if (!isPhone()) await expect(heading(page, "No Session Selected")).toBeVisible();
   await page.screenshot({ path: info.outputPath("archive-deselected.png") });
 
-  await page.getByRole("radio", { name: "Archived" }).check();
+  await showArchived(page);
   await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(heading(page, "Alpha notes")).toBeVisible();
   if (isPhone()) {
@@ -299,10 +302,11 @@ test.describe("desktop", () => {
     await page.goto("/#Bb2");
     await expect(heading(page, "Beta")).toBeVisible();
     await page.goto("/#Aa1");
-    await button(page, "Files").click();
-    await expect(page.getByText("ox/alpha")).toBeVisible();
-    await expect(page.getByText("+1", { exact: true })).toBeVisible();
-    await expect(page.getByText("−3", { exact: true })).toBeVisible();
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+    for (const text of ["ox/alpha", "+1", "−3"]) {
+      await expect(page.getByText(text, { exact: true })).toBeAttached();
+      await expect(page.getByText(text, { exact: true })).toBeHidden();
+    }
     await button(page, "src").click();
     const first = button(page, "rate #1.ts");
     await expect(first).toHaveAccessibleDescription("modified");
@@ -336,7 +340,7 @@ test.describe("desktop", () => {
     await expect(heading(page, "Beta")).toBeVisible();
   });
 
-  test("enables Files only with a session selected, closed at first", async ({ page }) => {
+  test("enables Files only with a session selected, open at first", async ({ page }) => {
     await page.goto("/");
     await expect(heading(page, "No Session Selected")).toBeVisible();
     await expect(button(page, "Files")).toBeDisabled();
@@ -344,8 +348,8 @@ test.describe("desktop", () => {
     await page.goto("/#Aa1");
     await expect(heading(page, "Alpha")).toBeVisible();
     await expect(button(page, "Files")).toBeEnabled();
-    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByRole("complementary", { name: "Files" })).toHaveCount(0);
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("complementary", { name: "Files" })).toBeVisible();
   });
 });
 

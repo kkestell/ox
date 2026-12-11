@@ -1,14 +1,4 @@
-import {
-  CodeXml,
-  Eye,
-  FolderPlus,
-  MessagesSquare,
-  Plus,
-  Settings,
-  SquarePen,
-  TriangleAlert,
-  Unplug,
-} from "lucide-react";
+import { Archive, CodeXml, Eye, FolderPlus, MessagesSquare, Settings, TriangleAlert, Unplug } from "lucide-react";
 import { type ReactElement, useLayoutEffect, useMemo } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import {
@@ -40,8 +30,8 @@ import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
 import { sessionMenuItems } from "./SessionMenu.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
-import { SectionControl, Sidebar } from "./Sidebar.tsx";
-import { headerMenu, sortedWorkspaces } from "./sidebar.ts";
+import { Sidebar } from "./Sidebar.tsx";
+import { headerMenu } from "./sidebar.ts";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 export function App() {
@@ -89,20 +79,23 @@ export function App() {
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
     (layout === "phone" && route.kind === "none" ? open : replace)({ kind: "draft", id });
-  const launch =
-    defaults && listing?.length
-      ? (workspace_id?: string) => {
-          const destination =
-            workspace_id ??
-            selectedDraft?.form.workspace_id ??
-            listing.find((w) => w.sessions.some((s) => s.session_id === id))?.workspace_id ??
-            sortedWorkspaces(listing)[0].workspace_id;
-          const slot = store.startDraft(destination, selectedDraft?.id);
-          if (slot) chooseDraft(slot);
-        }
-      : undefined;
-  const launchButton = (
-    <IconButton icon={SquarePen} label="New Session" disabled={!launch} onClick={() => launch?.()} />
+  const launch = defaults
+    ? (workspace_id: string) => {
+        const slot = store.startDraft(workspace_id, selectedDraft?.id);
+        if (slot) chooseDraft(slot);
+      }
+    : undefined;
+  const sidebarActions = (
+    <>
+      <IconButton icon={FolderPlus} label="Add Workspace" onClick={() => store.showDialog({ kind: "add" })} />
+      <IconButton
+        icon={Archive}
+        label="Show Archived"
+        aria-pressed={section === "archived"}
+        onClick={() => store.setSection(section === "archived" ? "workspaces" : "archived")}
+      />
+      <IconButton icon={Settings} label="Settings" onClick={openSettings} />
+    </>
   );
   const failed = useOx((s) => (s.load?.id === id && s.load?.status === "failed" ? s.load : undefined));
   useLayoutEffect(() => {
@@ -115,18 +108,7 @@ export function App() {
         <Button onClick={() => location.reload()}>Reload</Button>
       </EmptyState>
     ) : undefined;
-  const footer = (
-    <>
-      <IconButton
-        icon={layout === "desktop" ? Plus : FolderPlus}
-        label="Add Workspace"
-        onClick={() => store.showDialog({ kind: "add" })}
-      />
-      <IconButton icon={Settings} label="Settings" onClick={openSettings} />
-    </>
-  );
 
-  const sections = <SectionControl section={section} onChange={store.setSection} />;
   const sessions = listing && (
     <Sidebar
       listing={listing}
@@ -172,7 +154,6 @@ export function App() {
     layout === "desktop" ? (
       <DesktopLayout
         loading={loading}
-        sections={sections}
         sessions={sessions}
         title={title}
         route={route}
@@ -182,16 +163,14 @@ export function App() {
         viewer={viewer}
         viewToggle={viewToggle}
         failure={failure}
-        launch={launchButton}
+        sidebarActions={sidebarActions}
         connecting={connecting}
-        footer={footer}
       >
         {body}
       </DesktopLayout>
     ) : (
       <PhoneLayout
         loading={loading}
-        sections={sections}
         sessions={sessions}
         route={route}
         filesAvailable={canBrowseFiles(session)}
@@ -199,10 +178,9 @@ export function App() {
         heading={heading}
         viewer={viewer}
         viewToggle={viewToggle}
-        launch={launchButton}
+        sidebarActions={sidebarActions}
         title={title}
         connecting={connecting}
-        footer={footer}
         failure={failure}
         onBack={back}
         onFiles={() => {

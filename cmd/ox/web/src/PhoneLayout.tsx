@@ -1,3 +1,4 @@
+import { Folder, Terminal } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { BackButton } from "./Button.tsx";
 import { Connecting } from "./Connecting.tsx";
@@ -19,10 +20,9 @@ import { SessionMenu } from "./SessionMenu.tsx";
 // level, so a lower level keeps its scroll and
 // state under the ones above it. failure, when present, fills the sidebar,
 // Files, and file levels, and Connecting floats under the header while the link
-// is down. The footer stays at the foot of the sidebar.
+// is down. The sidebar's actions end its header.
 export function PhoneLayout({
   loading,
-  sections,
   sessions,
   route,
   filesAvailable,
@@ -32,15 +32,13 @@ export function PhoneLayout({
   viewer,
   title,
   connecting,
-  footer,
-  launch,
+  sidebarActions,
   failure,
   children,
   onBack,
   onFiles,
 }: {
   loading: boolean;
-  sections: ReactNode;
   sessions: ReactNode;
   route: Route;
   filesAvailable: boolean;
@@ -50,8 +48,7 @@ export function PhoneLayout({
   viewer?: ReactNode;
   title: string;
   connecting: boolean;
-  footer: ReactNode;
-  launch: ReactNode;
+  sidebarActions: ReactNode;
   failure?: ReactNode;
   children: ReactNode;
   onBack: () => void;
@@ -67,16 +64,12 @@ export function PhoneLayout({
   return (
     <>
       <main hidden={top !== 0} className={styles.level}>
-        <header className={styles.header}>
-          {sections}
-          {launch}
-        </header>
+        <header className={styles.header}>{sidebarActions}</header>
         {failure ?? (
           <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
             {sessions}
           </nav>
         )}
-        <footer className={styles.footer}>{footer}</footer>
       </main>
       {top >= 1 && (
         <main hidden={top !== 1} className={styles.level}>
@@ -88,16 +81,20 @@ export function PhoneLayout({
                 key={route.id}
                 layout="phone"
                 items={[
-                  ...(count
-                    ? [
-                        {
-                          label: processesLabel(count),
-                          onSelect: () => open({ ...route, view: { kind: "processes" } }),
-                        },
-                      ]
-                    : []),
-                  { label: "Files", onSelect: filesAvailable ? onFiles : undefined },
-                  ...sessionItems,
+                  {
+                    id: "view",
+                    label: "View",
+                    items: [
+                      {
+                        label: processesLabel(count),
+                        icon: Terminal,
+                        onSelect: () => open({ ...route, view: { kind: "processes" } }),
+                      },
+                      { label: "Files", icon: Folder, onSelect: filesAvailable ? onFiles : undefined },
+                    ],
+                  },
+                  "separator",
+                  { id: "actions", label: "Actions", items: sessionItems },
                 ]}
               />
             )}

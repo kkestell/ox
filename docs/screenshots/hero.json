@@ -8,7 +8,6 @@
     ["click", "button", "Back"]
   ],
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "src"],
     ["click-text", "ratelimit"],
     ["wait-text", "bucket.ts"]

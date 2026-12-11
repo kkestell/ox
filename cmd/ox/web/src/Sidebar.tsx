@@ -1,4 +1,4 @@
-import { Archive, ChevronDown, ChevronRight, CircleSmall, File, Folder } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleSmall, File, FolderMinus, SquarePen, Trash2 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { classNames } from "./classNames.ts";
 import { type Drafts, draftTitle } from "./drafts.ts";
@@ -6,7 +6,6 @@ import { Menu, type MenuItem } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
-import { SegmentedControl } from "./SegmentedControl.tsx";
 import { sessionMenuItems } from "./SessionMenu.tsx";
 import styles from "./Sidebar.module.css";
 import {
@@ -24,15 +23,6 @@ import {
   workspaceMenu,
   workspaceName,
 } from "./sidebar.ts";
-
-const sections = [
-  { value: "workspaces", label: "Workspaces", icon: Folder },
-  { value: "archived", label: "Archived", icon: Archive },
-] as const;
-
-export function SectionControl({ section, onChange }: { section: Section; onChange: (section: Section) => void }) {
-  return <SegmentedControl label="Sections" options={sections} value={section} onChange={onChange} />;
-}
 
 const statusDots: Record<SessionStatus, { label: string; className: string }> = {
   waiting: { label: "Waiting", className: styles.waiting },
@@ -70,7 +60,9 @@ function shownMenu(
     return (
       draft && {
         label: draftTitle(draft),
-        items: [{ label: "Discard Draft", onSelect: draft.creating ? undefined : () => onDiscard(draft.id) }],
+        items: [
+          { label: "Discard Draft", icon: Trash2, onSelect: draft.creating ? undefined : () => onDiscard(draft.id) },
+        ],
       }
     );
   }
@@ -81,8 +73,12 @@ function shownMenu(
     return {
       label: workspaceName(workspace.path),
       items: [
-        { label: "New Session", onSelect: onNew && (() => onNew(workspace.workspace_id)) },
-        { label: "Remove Workspace…", onSelect: removable ? () => onRemoveWorkspace(workspace) : undefined },
+        { label: "New Session", icon: SquarePen, onSelect: onNew && (() => onNew(workspace.workspace_id)) },
+        {
+          label: "Remove Workspace…",
+          icon: FolderMinus,
+          onSelect: removable ? () => onRemoveWorkspace(workspace) : undefined,
+        },
       ],
     };
   }
@@ -96,13 +92,15 @@ function shownMenu(
 }
 
 // WorkspaceHeading is a workspace group's heading. It collapses the group when
-// toggles, and right-click or long press opens the workspace's menu.
+// toggles, ends with a new session button when onNew is given, and right-click
+// or long press opens the workspace's menu.
 function WorkspaceHeading({
   id,
   name,
   collapsed,
   toggles,
   onToggle,
+  onNew,
   onMenu,
 }: {
   id: string;
@@ -110,21 +108,35 @@ function WorkspaceHeading({
   collapsed: boolean;
   toggles: boolean;
   onToggle: () => void;
+  onNew?: () => void;
   onMenu: (id: string, at: Point) => void;
 }) {
   const trigger = useMenuTrigger((at) => onMenu(id, at));
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
-    <h2 {...trigger} className={styles.heading}>
-      {toggles ? (
-        <button type="button" aria-expanded={!collapsed} onClick={onToggle}>
-          {name}
-          <Chevron aria-hidden />
+    <div {...trigger} className={styles.headingRow}>
+      <h2 className={styles.heading}>
+        {toggles ? (
+          <button type="button" aria-expanded={!collapsed} onClick={onToggle}>
+            {name}
+            <Chevron aria-hidden />
+          </button>
+        ) : (
+          <span>{name}</span>
+        )}
+      </h2>
+      {onNew && (
+        <button
+          type="button"
+          className={styles.newSession}
+          aria-label={`New Session in ${name}`}
+          title="New Session"
+          onClick={onNew}
+        >
+          <SquarePen aria-hidden />
         </button>
-      ) : (
-        <span>{name}</span>
       )}
-    </h2>
+    </div>
   );
 }
 
@@ -224,6 +236,7 @@ export const Sidebar = memo(function Sidebar({
               collapsed={group.collapsed}
               toggles={group.toggles}
               onToggle={() => onToggleCollapsed(section, group.id)}
+              onNew={section === "workspaces" && onNew ? () => onNew(group.id) : undefined}
               onMenu={openWorkspaceMenu}
             />
             {group.rows.length + group.drafts.length > 0 && (
