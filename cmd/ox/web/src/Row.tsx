@@ -15,24 +15,21 @@ function alignShimmer(event: AnimationEvent<HTMLElement>) {
 // when the row's children follow it.
 export type Tree = { guides: readonly boolean[]; stem: boolean };
 
-// Guides draws a tree row's guides, centered on the lead slots: a line down
-// each open level above the row, an elbow from its parent's line to its own
-// lead, and a stem from its lead toward its children.
+// Guides draws the open ancestor lines, the parent's line and branch to this
+// row, and the stem toward this row's children.
 function Guides({ tree: { guides, stem } }: { tree: Tree }) {
   const depth = guides.length;
+  const parent = depth - 1;
   const at = (level: number) => ({ "--level": level }) as CSSProperties;
   return (
     <span aria-hidden className={styles.guides}>
       {guides
-        .flatMap((runs, level) => (runs ? [level] : []))
+        .flatMap((runs, level) => (runs && level < parent ? [level] : []))
         .map((level) => (
           <span key={level} className={styles.guide} style={at(level)} />
         ))}
       {depth > 0 && (
-        <span
-          className={classNames(styles.guide, styles.elbow, !guides[depth - 1] && styles.last)}
-          style={at(depth - 1)}
-        />
+        <span className={classNames(styles.guide, styles.branch, !guides[parent] && styles.last)} style={at(parent)} />
       )}
       {stem && <span className={classNames(styles.guide, styles.stem)} style={at(depth)} />}
     </span>

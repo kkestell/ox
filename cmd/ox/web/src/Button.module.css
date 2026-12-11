@@ -65,9 +65,16 @@
   height: var(--icon-size);
 }
 
-.button[aria-pressed="true"],
-.iconButton[aria-pressed="true"] {
+.button[aria-pressed="true"] {
   background: var(--color-fill);
+}
+
+:where([data-app-header]) .iconButton {
+  color: var(--color-label-secondary);
+}
+
+:where([data-app-header]) .iconButton:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: var(--color-label);
 }
 
 .button:disabled,

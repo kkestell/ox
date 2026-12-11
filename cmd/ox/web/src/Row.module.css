@@ -156,14 +156,24 @@
   border-inline-start: 1px solid var(--color-session-guide);
 }
 
-/* The elbow turns from its parent's line to the row's dot. Its width
-   includes the vertical border, leaving half a pixel under the dot. */
-.elbow {
-  bottom: calc(50% - var(--border-width-hairline));
+/* The branch's width includes the vertical border and reaches half a pixel under the dot. */
+.branch {
   width: calc(
     var(--row-indent, var(--space-6)) + (1 - min(var(--level), 1)) * var(--space-3) - var(--session-dot-radius) +
       2 * var(--border-width-hairline)
   );
+}
+
+/* Start the tee inside the vertical border so the translucent strokes do not overlap. */
+.branch:not(.last)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+}
+
+.branch:not(.last)::after,
+.last {
+  bottom: calc(50% - var(--border-width-hairline));
   border-bottom: 1px solid var(--color-session-guide);
 }
 

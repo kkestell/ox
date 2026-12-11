@@ -41,7 +41,6 @@ export function SettingsControl({
     if (!canOpen) close();
   }, [canOpen, close]);
   const { model, effort, permission_mode } = view.fields;
-  const desktop = layout === "desktop";
   const ModeIcon = permissionIcon(
     permission_mode.choices.find((c) => c.checked)?.selection.value ?? permission_mode.label,
   );
@@ -58,8 +57,10 @@ export function SettingsControl({
           onClick={(e) => setOpen({ at: e.currentTarget, popover: "model" })}
         >
           <HarnessIcon harness={view.harness} />
-          {desktop && <span className={styles.model}>{model.label}</span>}
-          {desktop && effort.label && <span>{effort.label}</span>}
+          <span className={styles.summary}>
+            <span className={styles.model}>{model.label}</span>
+            {effort.label && ` ${effort.label}`}
+          </span>
           {view.pending ? (
             <Spinner role="img" aria-label="Settings pending" className="spin" />
           ) : (

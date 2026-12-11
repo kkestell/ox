@@ -28,7 +28,7 @@
   background: transparent;
   color: var(--color-label-secondary);
   min-height: var(--row-height);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-4);
 }
 .picker svg {
   width: var(--text-body);

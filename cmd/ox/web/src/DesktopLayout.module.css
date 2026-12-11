@@ -30,9 +30,10 @@
   padding-inline: var(--space-4);
 }
 
-/* The sidebar toggle sits at the start and the sidebar's actions at the end. */
 .sidebarHeader {
   justify-content: space-between;
+  /* Match the chat header's content box so the sidebar toggle stays aligned. */
+  border-bottom: 1px solid transparent;
 }
 
 .sidebarActions {

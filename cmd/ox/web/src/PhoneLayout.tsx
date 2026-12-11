@@ -62,7 +62,9 @@ export function PhoneLayout({
   return (
     <>
       <main hidden={top !== 0} className={styles.level}>
-        <header className={styles.header}>{sidebarActions}</header>
+        <header data-app-header className={styles.header}>
+          {sidebarActions}
+        </header>
         {failure ?? (
           <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
             {sessions}
@@ -71,7 +73,7 @@ export function PhoneLayout({
       </main>
       {top >= 1 && (
         <main hidden={top !== 1} className={styles.level}>
-          <header className={styles.pushedHeader}>
+          <header data-app-header className={styles.pushedHeader}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
             {top === 1 && route.kind === "session" && sessionItems && (
@@ -87,7 +89,7 @@ export function PhoneLayout({
       )}
       {route.kind === "session" && route.view.kind === "processes" && (
         <main className={styles.level}>
-          <header className={styles.pushedHeader}>
+          <header data-app-header className={styles.pushedHeader}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>Processes</h1>
           </header>
@@ -96,7 +98,7 @@ export function PhoneLayout({
       )}
       {files && (
         <main hidden={top !== 2} className={styles.level}>
-          <header className={classNames(styles.pushedHeader, styles.fileHeader)}>
+          <header data-app-header className={classNames(styles.pushedHeader, styles.fileHeader)}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>Files</h1>
           </header>
@@ -112,7 +114,7 @@ export function PhoneLayout({
       )}
       {heading && (
         <main className={styles.level}>
-          <header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
+          <header data-app-header className={classNames(styles.pushedHeader, files && styles.fileHeader)}>
             <BackButton onClick={onBack} />
             {files && <FileHeading {...heading} />}
             {viewToggle}

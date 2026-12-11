@@ -39,6 +39,9 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
   each session.
 - Drag the edge between any two columns to resize them.
 
+Header icons are muted by default. The icon stands out when its panel, list, or
+menu is open.
+
 Below the transcript, numbered follow-ups appear in the order they will run.
 Attached images and command choices appear in cards tucked behind the message
 box. The box holds the text between the attachment and send controls. The square
@@ -225,12 +228,11 @@ you can read the last inventory but cannot stop a command.
 
 ## Session strip
 
-The strip starts with the [model picker](usage.md#choose-a-model-and-effort) and
-the [permission mode icon](permissions.md#change-a-sessions-mode). At the right
-is the meter when the harness reports context or usage. A spinner beside the
-model marks a setting waiting to take effect. On phone, the harness icon opens
-the model picker. An archived session shows an **Unarchive** bar instead of the
-box and strip.
+The strip starts with the [model picker](usage.md#choose-a-model-and-effort),
+which shows the selected model and effort, and the
+[permission mode icon](permissions.md#change-a-sessions-mode). At the right is
+the meter when the harness reports context or usage. An archived session shows
+an **Unarchive** bar instead of the box and strip.
 
 ### Context and usage meter
 
