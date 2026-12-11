@@ -10,8 +10,10 @@ import {
   removeOpenRouter,
   removeWorkspace,
   renameSession,
+  renameWorkspace,
   saveOpenRouter,
   sessionAction,
+  showRenameWorkspace,
   unpairDevices,
 } from "./calls.ts";
 import { useClock } from "./clock.ts";
@@ -126,6 +128,7 @@ export function App() {
       onToggleFamily={store.toggleFamily}
       onSelect={layout === "phone" ? openSession : selectSession}
       onAction={sessionAction}
+      onRenameWorkspace={showRenameWorkspace}
       onRemoveWorkspace={confirmRemoveWorkspace}
     />
   );
@@ -234,6 +237,20 @@ function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElem
           action="Rename"
           accepts={(title) => title.trim() !== ""}
           onSubmit={(title) => renameSession(dialog.session_id, title)}
+          onClose={store.closeDialog}
+        />
+      );
+    case "renameWorkspace":
+      return (
+        <Prompt
+          title="Rename Workspace"
+          field="Name"
+          value={dialog.name}
+          maxLength={48}
+          message={`Leave the name empty to use the folder name, “${dialog.folder}”.`}
+          action="Rename"
+          accepts={() => true}
+          onSubmit={(name) => renameWorkspace(dialog.workspace_id, name)}
           onClose={store.closeDialog}
         />
       );

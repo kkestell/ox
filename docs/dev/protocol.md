@@ -279,17 +279,18 @@ a session's worktree`.
 
 ### `workspace/list`
 
-Returns every workspace with its sessions, each oldest first. Each session has
-its `label`, as [`list_sessions`](#tools) gives it, its `harness`, its
-`created_at`, its `directory`, a worktree session its `worktree`, its `state`,
-as the [`state` and `parked` updates](#session-updates) last published it, a
-child session its `child` object, an archived session `"archived": true`, a
-pinned session `"pinned": true`, a paused session `"paused": true`, and an
-unread session `unread`, the history position of its latest turn end that marked
-the session unread (see [`session/unread`](#workspace-and-session-events)). The
-list follows every `state` and `parked` update it reflects and precedes every
-one it does not. A session's settings come from `session/get`. While `running`
-or `requires_action`, a session has `turn_started_at`, the RFC 3339 time when it
+Returns every workspace with its sessions, each oldest first. A workspace has
+`name` when the user named it. Each session has its `label`, as
+[`list_sessions`](#tools) gives it, its `harness`, its `created_at`, its
+`directory`, a worktree session its `worktree`, its `state`, as the
+[`state` and `parked` updates](#session-updates) last published it, a child
+session its `child` object, an archived session `"archived": true`, a pinned
+session `"pinned": true`, a paused session `"paused": true`, and an unread
+session `unread`, the history position of its latest turn end that marked the
+session unread (see [`session/unread`](#workspace-and-session-events)). The list
+follows every `state` and `parked` update it reflects and precedes every one it
+does not. A session's settings come from `session/get`. While `running` or
+`requires_action`, a session has `turn_started_at`, the RFC 3339 time when it
 entered either state from a non-working state or last took a prompt, whichever
 is later. Waiting for approval does not reset it.
 
@@ -320,6 +321,24 @@ has sessions`; destroy its sessions first.
 
 ```json
 {"jsonrpc":"2.0","id":3,"result":{}}
+```
+
+### `workspace/rename`
+
+Requires `workspace_id` and a string `name`; an omitted or null `name` returns
+`-32602` `name is required`. The daemon trims surrounding whitespace, and an
+empty string clears the stored name. A name longer than 48 characters or with
+more than one line after trimming returns `-32602` `name must be one line of at
+most 48 characters`. A successful change lasts through restarts and leaves the
+workspace's directory untouched. The daemon sends `workspace/renamed` before
+replying.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"workspace/rename","params":{"workspace_id":"workspace-id","name":"Ox Development"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":4,"result":{}}
 ```
 
 ### `workspace/get`
@@ -1036,12 +1055,13 @@ cancellation notifications precede the corresponding `idle` or `exited` update:
 
 ## Workspace and session events
 
-Every connection is told when workspaces and sessions come and go:
+Every connection receives workspace and session events:
 
 | Method               | `params`                                                                                                                         | Meaning                                                                                                                                                                                                                                                         |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                             | A workspace was registered.                                                                                                                                                                                                                                     |
 | `workspace/removed`  | `workspace_id`                                                                                                                   | A workspace was removed.                                                                                                                                                                                                                                        |
+| `workspace/renamed`  | `workspace_id`, `name` unless cleared                                                                                            | A workspace's name was set or cleared.                                                                                                                                                                                                                          |
 | `session/created`    | `workspace_id` and the session fields from [`workspace/list`](#workspacelist)                                                    | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                               |
 | `session/labeled`    | `session_id`, `label`                                                                                                            | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                                  |
 | `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the `model` and `effort` waiting for the turn to end. |

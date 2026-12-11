@@ -586,6 +586,8 @@ test.describe("menu dialogs", () => {
     await item(page, "Rename…").click();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("Tidy up");
+    await page.keyboard.type("Typed");
+    await expect(field).toHaveValue("Typed");
     for (const blank of ["", "   "]) {
       await field.fill(blank);
       await expect(rename).toBeDisabled();
@@ -672,7 +674,11 @@ test.describe("menu dialogs", () => {
     const removes = recorded(page, "workspace/remove");
     const remove = item(page, "Remove Workspace…");
     await heading(page, "empty").click({ button: "right" });
-    await expect(menu(page, "empty").getByRole("menuitem")).toHaveText(["New Session", "Remove Workspace…"]);
+    const emptyMenu = menu(page, "empty");
+    await expect(emptyMenu.getByRole("menuitem")).toHaveCount(3);
+    for (const name of ["New Session", "Rename…", "Remove Workspace…"]) {
+      await expect(emptyMenu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+    }
     await expect(remove).toBeEnabled();
     await page.keyboard.press("Escape");
     for (const name of ["attic", "cobalt"]) {
@@ -718,6 +724,72 @@ test.describe("menu dialogs", () => {
     await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
     await failed.getByRole("button", { name: "OK" }).click();
     await expect(failed).toHaveCount(0);
+  });
+
+  test("the workspace heading's menu renames a workspace", async ({ page }, info) => {
+    await page.goto("/");
+    const renames = recorded(page, "workspace/rename");
+    const dialog = page.getByRole("dialog", { name: "Rename Workspace" });
+    const field = dialog.getByRole("textbox", { name: "Name" });
+    const rename = dialog.getByRole("button", { name: "Rename", exact: true });
+    const open = async (name: string) => {
+      await heading(page, name).click({ button: "right" });
+      await menu(page, name).getByRole("menuitem", { name: "Rename…" }).click();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(name);
+    };
+    await open("cobalt");
+    await expect(dialog).toHaveAccessibleDescription("Leave the name empty to use the folder name, “cobalt”.");
+    await page.keyboard.type("Copper");
+    await expect(field).toHaveValue("Copper");
+    const long = "0123456789".repeat(5);
+    await field.fill("");
+    await page.keyboard.type(long.slice(0, 49));
+    await expect(field).toHaveValue(long.slice(0, 48));
+    await field.fill("Copper");
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(heading(page, "Copper")).toBeVisible();
+    await expect(heading(page, "cobalt")).toHaveCount(0);
+    expect(renames).toEqual([{ workspace_id: "ws-cobalt", name: "Copper" }]);
+
+    await heading(page, "Copper").click({ button: "right" });
+    await expect(menu(page, "Copper")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu(page, "Copper")).toHaveCount(0);
+    await newSessionIn(page, "Copper").click();
+    await expect(button(page, "Workspace")).toHaveText("Copper");
+    if (info.project.name === "phone") await button(page, "Back").click();
+    await page.reload();
+    await expect(heading(page, "Copper")).toBeVisible();
+
+    await open("Copper");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await open("Copper");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(renames).toHaveLength(1);
+
+    await open("Copper");
+    await field.fill("");
+    await expect(rename).toBeEnabled();
+    await rename.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(heading(page, "cobalt")).toBeVisible();
+    expect(renames.at(-1)).toEqual({ workspace_id: "ws-cobalt", name: "" });
+
+    await open("cobalt");
+    await page.route("**/rpc?*", (route) =>
+      route.request().postDataJSON().method === "workspace/rename" ? route.abort() : route.continue(),
+    );
+    await page.keyboard.type("Copper");
+    await rename.click();
+    const failed = page.getByRole("alertdialog", { name: "Can’t Rename Workspace" });
+    await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
+    await failed.getByRole("button", { name: "OK" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(heading(page, "cobalt")).toBeVisible();
   });
 });
 

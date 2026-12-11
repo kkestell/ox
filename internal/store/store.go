@@ -18,6 +18,7 @@ import (
 type Workspace struct {
 	ID        string
 	Path      string
+	Name      string
 	CreatedAt time.Time
 	Sessions  []*Session
 }
@@ -226,7 +227,9 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 // result set before it returns, so the caller's next query finds the store's
 // one connection free.
 func (s *Store) loadWorkspaces() ([]*Workspace, error) {
-	rows, err := s.db.Query(`SELECT id, path, created_at FROM workspaces ORDER BY created_at, rowid`)
+	rows, err := s.db.Query(`SELECT w.id, w.path, coalesce(n.name, ''), w.created_at
+		FROM workspaces w LEFT JOIN workspace_names n ON n.workspace_id = w.id
+		ORDER BY w.created_at, w.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +238,7 @@ func (s *Store) loadWorkspaces() ([]*Workspace, error) {
 	for rows.Next() {
 		w := &Workspace{Sessions: []*Session{}}
 		var created string
-		if err := rows.Scan(&w.ID, &w.Path, &created); err != nil {
+		if err := rows.Scan(&w.ID, &w.Path, &w.Name, &created); err != nil {
 			return nil, err
 		}
 		if w.CreatedAt, err = parseTime(created); err != nil {
@@ -247,8 +250,27 @@ func (s *Store) loadWorkspaces() ([]*Workspace, error) {
 }
 
 func (s *Store) AddWorkspace(w *Workspace) error {
-	_, err := s.db.Exec(`INSERT INTO workspaces (id, path, created_at) VALUES (?, ?, ?)`,
-		w.ID, w.Path, formatTime(w.CreatedAt))
+	return withTx(s.db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO workspaces (id, path, created_at) VALUES (?, ?, ?)`,
+			w.ID, w.Path, formatTime(w.CreatedAt)); err != nil {
+			return err
+		}
+		if w.Name != "" {
+			_, err := tx.Exec(`INSERT INTO workspace_names (workspace_id, name) VALUES (?, ?)`, w.ID, w.Name)
+			return err
+		}
+		return nil
+	})
+}
+
+// SetWorkspaceName stores a workspace's name, or clears it when empty.
+func (s *Store) SetWorkspaceName(workspaceID, name string) error {
+	if name == "" {
+		_, err := s.db.Exec(`DELETE FROM workspace_names WHERE workspace_id = ?`, workspaceID)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO workspace_names (workspace_id, name) VALUES (?, ?)
+		ON CONFLICT (workspace_id) DO UPDATE SET name = excluded.name`, workspaceID, name)
 	return err
 }
 
