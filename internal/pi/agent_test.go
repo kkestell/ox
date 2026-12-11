@@ -399,7 +399,7 @@ func (f *fixture) running() {
 	f.kinds()
 }
 
-func TestGPTReasoningHeading(t *testing.T) {
+func TestGPTReasoningBoldLabel(t *testing.T) {
 	const gpt = "openai/gpt-6.2-sol"
 	for name, tc := range map[string]struct {
 		model               string
@@ -408,17 +408,21 @@ func TestGPTReasoningHeading(t *testing.T) {
 		final, want         string
 		aborted, interleave bool
 	}{
-		"split heading":      {gpt, []string{"#", "#", " Searching", " files", "\n\n"}, "", "## Searching files", "Searching files\n\n", false, false},
-		"multiple lines":     {gpt, []string{"## Searching", "\n\n", "Check the tree"}, "## Searching\n\nCheck the tree", "## Searching\n\nCheck the tree", "## Searching\n\nCheck the tree", false, false},
-		"other heading":      {gpt, []string{"### Searching"}, "### Searching", "### Searching", "### Searching", false, false},
+		"split markers":      {gpt, []string{"*", "*", "Searching files", "*", "*", "\n\n"}, "", "**Searching files**", "Searching files\n\n", false, false},
+		"multiple lines":     {gpt, []string{"**Searching**", "\n\n", "Check the tree"}, "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", false, false},
+		"heading":            {gpt, []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
+		"inline bold":        {gpt, []string{"**Searching** files"}, "", "**Searching** files", "**Searching** files", false, false},
+		"two bold spans":     {gpt, []string{"**Searching** and **comparing**"}, "", "**Searching** and **comparing**", "**Searching** and **comparing**", false, false},
+		"escaped closing":    {gpt, []string{`**Searching\**`}, "", `**Searching\**`, `**Searching\**`, false, false},
+		"even backslashes":   {gpt, []string{`**Searching\\**`}, "", `**Searching\\**`, `Searching\\`, false, false},
 		"ordinary reasoning": {gpt, []string{"Searching"}, "Searching", "Searching", "Searching", false, false},
-		"other provider":     {"anthropic/claude-haiku", []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
-		"interrupted block":  {gpt, []string{"## Searching"}, "", "", "## Searching", true, false},
-		"end-only heading":   {gpt, nil, "", "## Searching", "Searching", false, false},
-		"end-only multiline": {gpt, nil, "", "## Searching\nCheck the tree", "", false, false},
-		"final is multiline": {gpt, []string{"## Searching"}, "", "## Searching\nCheck the tree", "## Searching\nCheck the tree", false, false},
-		"Codex GPT":          {"openai-codex/gpt-6.2-sol", []string{"##\tSearching"}, "", "##\tSearching", "Searching", false, false},
-		"interleaved blocks": {gpt, []string{"#", "# Searching"}, "Compare results\n\n", "## Searching", "Compare results\n\nSearching", false, true},
+		"other provider":     {"anthropic/claude-haiku", []string{"**Searching**"}, "**Searching**", "**Searching**", "**Searching**", false, false},
+		"interrupted block":  {gpt, []string{"**Searching"}, "", "", "**Searching", true, false},
+		"end-only bold":      {gpt, nil, "", "**Searching**", "Searching", false, false},
+		"end-only multiline": {gpt, nil, "", "**Searching**\nCheck the tree", "", false, false},
+		"final is multiline": {gpt, []string{"**Searching**"}, "", "**Searching**\nCheck the tree", "**Searching**\nCheck the tree", false, false},
+		"Codex GPT":          {"openai-codex/gpt-6.2-sol", []string{"**Searching**"}, "", "**Searching**", "Searching", false, false},
+		"interleaved blocks": {gpt, []string{"*", "*Searching**"}, "Compare results\n\n", "**Searching**", "Compare results\n\nSearching", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, func(o *agent.Options) { o.Settings.Model = tc.model })
@@ -440,8 +444,8 @@ func TestGPTReasoningHeading(t *testing.T) {
 			if tc.interleave {
 				f.feed(
 					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":1}}`,
-					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":1,"delta":"## Compare results\n\n"}}`,
-					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":1,"content":"## Compare results"}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":1,"delta":"**Compare results**\n\n"}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":1,"content":"**Compare results**"}}`,
 				)
 			}
 			if got := reasoning(); got != tc.beforeEnd {
@@ -455,8 +459,8 @@ func TestGPTReasoningHeading(t *testing.T) {
 			if got := reasoning(); got != tc.want {
 				t.Errorf("reasoning = %q, want %q", got, tc.want)
 			}
-			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"## Reply"}}`)
-			if got := f.updates[len(f.updates)-1]; got.Type != agent.UpdateTextDelta || got.Text != "## Reply" {
+			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"**Reply**"}}`)
+			if got := f.updates[len(f.updates)-1]; got.Type != agent.UpdateTextDelta || got.Text != "**Reply**" {
 				t.Errorf("reply update = %+v", got)
 			}
 		})
