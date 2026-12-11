@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,7 +88,8 @@ type Agent struct {
 	running    bool   // Pi is in a run, from agent_start to agent_settled
 	turn       string // the ID of the input whose run is running
 	last       message
-	approvals  *agent.Approvals // each request ID is its dialog's ID
+	headings   map[int]*strings.Builder // possible GPT headings by content index, cleared at block or message end
+	approvals  *agent.Approvals         // each request ID is its dialog's ID
 	calls      map[string]func(record)
 	nextID     int
 	settings   agent.Settings
@@ -226,14 +229,27 @@ func (a *Agent) record(r record) {
 			a.take()
 		}
 	case "message_end":
+		a.flushHeadings()
 		a.messageEnd(r.message())
 	case "message_update":
-		if e := r.AssistantMessageEvent; e != nil && e.Delta != "" {
+		if e := r.AssistantMessageEvent; e != nil {
 			switch e.Type {
 			case "text_delta":
-				a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: e.Delta})
+				if e.Delta != "" {
+					a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: e.Delta})
+				}
+			case "thinking_start":
+				provider, model, _ := strings.Cut(a.settings.Model, "/")
+				if (provider == "openai" || provider == "openai-codex") && strings.HasPrefix(model, "gpt-") {
+					if a.headings == nil {
+						a.headings = make(map[int]*strings.Builder)
+					}
+					a.headings[e.ContentIndex] = new(strings.Builder)
+				}
 			case "thinking_delta":
-				a.publish(agent.Update{Type: agent.UpdateReasoningDelta, Text: e.Delta})
+				a.thinkingDelta(e.ContentIndex, e.Delta)
+			case "thinking_end":
+				a.thinkingEnd(e.ContentIndex, e.Content)
 			}
 		}
 	case "tool_execution_start":
@@ -259,6 +275,55 @@ func (a *Agent) record(r record) {
 		a.dialog(r)
 	case "extension_error":
 		a.onError(fmt.Errorf("Pi extension %s failed in %s: %s", r.ExtensionPath, r.Event, r.Error))
+	}
+}
+
+// reasoningHeading strips a level-two heading marker from a single line.
+// Trailing blank separators do not make it a multiline block.
+func reasoningHeading(text string) (string, bool) {
+	body, ok := strings.CutPrefix(text, "##")
+	line := strings.TrimLeft(body, " \t")
+	return line, ok && line != body && !strings.ContainsAny(strings.TrimRight(line, " \t\r\n"), "\r\n")
+}
+
+func (a *Agent) thinkingDelta(index int, text string) {
+	if pending := a.headings[index]; pending != nil {
+		pending.WriteString(text)
+		text = pending.String()
+		if _, heading := reasoningHeading(text); heading || strings.HasPrefix("##", text) {
+			return
+		}
+		delete(a.headings, index)
+	}
+	a.publishReasoning(text)
+}
+
+func (a *Agent) thinkingEnd(index int, text string) {
+	if pending := a.headings[index]; pending != nil {
+		delete(a.headings, index)
+		// Pi's final block can omit the separators it streamed between blocks.
+		if suffix, ok := strings.CutPrefix(pending.String(), text); ok && strings.TrimSpace(suffix) == "" {
+			text += suffix
+		}
+		if line, heading := reasoningHeading(text); heading {
+			text = line
+		} else if pending.Len() == 0 {
+			return
+		}
+		a.publishReasoning(text)
+	}
+}
+
+func (a *Agent) flushHeadings() {
+	for _, index := range slices.Sorted(maps.Keys(a.headings)) {
+		a.publishReasoning(a.headings[index].String())
+	}
+	clear(a.headings)
+}
+
+func (a *Agent) publishReasoning(text string) {
+	if text != "" {
+		a.publish(agent.Update{Type: agent.UpdateReasoningDelta, Text: text})
 	}
 }
 
@@ -812,6 +877,7 @@ func (a *Agent) exit(e process.Exit) {
 // nonempty reason is published as exited, naming the running turn's input, or
 // else the latest untaken input.
 func (a *Agent) end(reason string) {
+	a.flushHeadings()
 	final := a.tracker.End(reason, a.turn)
 	a.approvals.Withdraw()
 	if reason != "" {

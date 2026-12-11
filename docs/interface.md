@@ -192,7 +192,9 @@ you can read the last inventory but cannot stop a command.
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
   reasoning on a single line. Choose the brain or chevron on an expandable row
-  to read all of it or collapse it again.
+  to read all of it or collapse it again. When Pi's GPT models send a standalone
+  `##` heading as reasoning, the transcript shows its text without the heading
+  marker.
 - A tool call row shows the tool and what it works on. A spinner marks a running
   call, an orange icon a call waiting for your permission, and a warning
   triangle a failed one. Choose an expandable tool call to see its returned

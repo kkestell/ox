@@ -87,7 +87,8 @@ A run emits `agent_start`, then per assistant turn a `message_start` and
 `message_end` for each message. Each run begins with a `role: "system"` message,
 which is not an input. Pi delivers each queued steer as a `role: "user"`
 message, one per assistant turn, oldest first. `message_update` carries
-`text_delta` and `thinking_delta` events. `tool_execution_start` precedes the
+`text_delta` and `thinking_delta` events. Pi 1.5.2 brackets each reasoning block
+with `thinking_start` and `thinking_end`. `tool_execution_start` precedes the
 call's approval, and `tool_execution_end` carries its `result.content` text and
 image blocks and `isError`. A nested call's events carry `parentToolCallId`, and
 its `toolCallId` is its parent's, a slash, and a number. The last assistant

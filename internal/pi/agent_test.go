@@ -399,6 +399,70 @@ func (f *fixture) running() {
 	f.kinds()
 }
 
+func TestGPTReasoningHeading(t *testing.T) {
+	const gpt = "openai/gpt-6.2-sol"
+	for name, tc := range map[string]struct {
+		model               string
+		deltas              []string
+		beforeEnd           string
+		final, want         string
+		aborted, interleave bool
+	}{
+		"split heading":      {gpt, []string{"#", "#", " Searching", " files", "\n\n"}, "", "## Searching files", "Searching files\n\n", false, false},
+		"multiple lines":     {gpt, []string{"## Searching", "\n\n", "Check the tree"}, "## Searching\n\nCheck the tree", "## Searching\n\nCheck the tree", "## Searching\n\nCheck the tree", false, false},
+		"other heading":      {gpt, []string{"### Searching"}, "### Searching", "### Searching", "### Searching", false, false},
+		"ordinary reasoning": {gpt, []string{"Searching"}, "Searching", "Searching", "Searching", false, false},
+		"other provider":     {"anthropic/claude-haiku", []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
+		"interrupted block":  {gpt, []string{"## Searching"}, "", "", "## Searching", true, false},
+		"end-only heading":   {gpt, nil, "", "## Searching", "Searching", false, false},
+		"end-only multiline": {gpt, nil, "", "## Searching\nCheck the tree", "", false, false},
+		"final is multiline": {gpt, []string{"## Searching"}, "", "## Searching\nCheck the tree", "## Searching\nCheck the tree", false, false},
+		"Codex GPT":          {"openai-codex/gpt-6.2-sol", []string{"##\tSearching"}, "", "##\tSearching", "Searching", false, false},
+		"interleaved blocks": {gpt, []string{"#", "# Searching"}, "Compare results\n\n", "## Searching", "Compare results\n\nSearching", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, func(o *agent.Options) { o.Settings.Model = tc.model })
+			c := f.one("get_state")
+			f.feed(response(c.ID, "get_state", true, stateData(tc.model, "low", "/sessions/s.jsonl", 0)))
+			reasoning := func() string {
+				var text strings.Builder
+				for _, u := range f.updates {
+					if u.Type == agent.UpdateReasoningDelta {
+						text.WriteString(u.Text)
+					}
+				}
+				return text.String()
+			}
+			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`)
+			for _, delta := range tc.deltas {
+				f.feed(fmt.Sprintf(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":%q}}`, delta))
+			}
+			if tc.interleave {
+				f.feed(
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":1}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":1,"delta":"## Compare results\n\n"}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":1,"content":"## Compare results"}}`,
+				)
+			}
+			if got := reasoning(); got != tc.beforeEnd {
+				t.Errorf("streamed reasoning = %q, want %q", got, tc.beforeEnd)
+			}
+			if tc.aborted {
+				f.feed(assistantEnd("", "aborted", ""), abortSettled)
+			} else {
+				f.feed(fmt.Sprintf(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":%q}}`, tc.final))
+			}
+			if got := reasoning(); got != tc.want {
+				t.Errorf("reasoning = %q, want %q", got, tc.want)
+			}
+			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"## Reply"}}`)
+			if got := f.updates[len(f.updates)-1]; got.Type != agent.UpdateTextDelta || got.Text != "## Reply" {
+				t.Errorf("reply update = %+v", got)
+			}
+		})
+	}
+}
+
 // A run's text, reasoning, and top-level tool calls are published, and its
 // result is its last assistant message's text, its error, or Interrupted.
 func TestTurnUpdates(t *testing.T) {
