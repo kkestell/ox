@@ -38,6 +38,20 @@ export function linkTarget(href: string, links?: FileLinks): LinkTarget {
     : { kind: "unavailable" };
 }
 
+export function linkAttributes(href: string, links?: FileLinks): Record<string, string> | undefined {
+  const target = linkTarget(href, links);
+  switch (target.kind) {
+    case "unavailable":
+      return undefined;
+    case "external":
+      return { href };
+    case "fragment":
+      return { href, "data-ox-fragment": target.id };
+    case "file":
+      return { href: routeHash({ kind: "session", id: links!.session, view: target }), "data-ox-file": "" };
+  }
+}
+
 export type PreviewTarget = { id: string; view: PreviewView; key: string };
 export function previewTarget(route: Route): PreviewTarget | undefined {
   if (route.kind === "session" && (route.view.kind === "file" || route.view.kind === "image"))

@@ -118,8 +118,13 @@ render it again. Each file keeps its choice until you reload the page.
 A local link in a rendered file starts in the file's folder and opens the linked
 file in the same preview. A link to a heading in the same file, such as
 `[Install](#install)`, scrolls to that heading. Headings have the IDs GitHub
-gives them: `## Getting Started` is `#getting-started`. Images show as their alt
-text.
+gives them: `## Getting Started` is `#getting-started`.
+
+The preview renders HTML formatting and links, but removes scripts, event
+handlers, and other active content. A Markdown image or HTML `<img>` loads from
+a path relative to the Markdown file, inside the session’s working directory. A
+`<picture>` can supply different images for light and dark mode. Remote images,
+missing files, and files that cannot be displayed show their alt text.
 
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,
