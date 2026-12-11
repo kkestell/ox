@@ -53,7 +53,12 @@ test.describe("workspace groups", () => {
           name: "zinc",
           ago: 100,
           sessions: [
-            { ...old, history_ago: 30, harness: "pi" },
+            {
+              ...old,
+              history_ago: 30,
+              harness: "pi",
+              children: [{ id: "Reporter", label: "Reporter", harness: "claude", state: "parked", ago: 55 }],
+            },
             { id: "Zz2Pin00aaa", label: "Pinned parked", state: "parked", pinned: true, ago: 50 },
             { id: "Zz3Run00aaa", label: "Running", harness: "pi", state: "running", ago: 40 },
             { ...archived, unread: 4 },
@@ -76,7 +81,7 @@ test.describe("workspace groups", () => {
     },
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires fixture destructuring.
     claude: async ({}, use, info) =>
-      use(claudeScript(info, `take()\ntool("send_message", {"to": "${old.id}", "text": "wait 60000"})`)),
+      use(claudeScript(info, 'take()\ntool("report_to_parent", {"text": "Progress report"})')),
   });
 
   test("filters and orders the groups and their top-level sessions", async ({ page, oxd }) => {
@@ -88,10 +93,15 @@ test.describe("workspace groups", () => {
     await expect(button(page, "empty")).toHaveCount(0);
     await expect(page.getByRole("radiogroup", { name: "Sections" }).getByRole("radio")).toHaveCount(2);
     await expect(rows).toHaveText(initialOrder);
-    await oxd.rpc("session/send", { session_id: "Zz2Pin00aaa", text: "Send a message to Old idle." });
-    await expect(button(page, old.label)).toHaveAccessibleDescription("Running");
+    await oxd.rpc("session/send", { session_id: "Reporter", text: "Report progress to the parent." });
+    await expect
+      .poll(async () =>
+        (await oxd.rpc("session/get", { session_id: old.id })).history.some(
+          (update) => update.type === "prompt" && update.reports?.some((report) => report.text === "Progress report"),
+        ),
+      )
+      .toBe(true);
     await expect(rows).toHaveText(initialOrder);
-    await oxd.rpc("session/interrupt", { session_id: old.id });
     await oxd.rpc("session/send", { session_id: old.id, text: "Continue" });
     const reordered = ["Pinned parked", "Old idle", "Agent-started parent", "Running"];
     await expect(rows).toHaveText(reordered);
