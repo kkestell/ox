@@ -450,7 +450,7 @@ for (const ending of ["take", "stop", "escape"]) {
       type: "processes",
       processes: [{ ...command, state: "signaled", signal: 15, stopped: true, finished_at: command.started_at }],
     });
-    await expect(page.getByText("Stopped · Signal 15 · check")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Shell processes" })).toHaveCount(0);
     await expect(pending).toHaveText(/Stop the check/);
     await update({
       type: "result",

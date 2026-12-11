@@ -16,6 +16,7 @@ import { ToolRow } from "./ToolRow.tsx";
 import styles from "./Transcript.module.css";
 import { TranscriptImages } from "./TranscriptImages.tsx";
 import { presentTool } from "./toolInput.ts";
+import { callView, completionView } from "./toolView.ts";
 import { type Transcript as Projection, type RowKey, type TranscriptRow, workingSince } from "./transcript.ts";
 import { useTranscriptFollow } from "./useTranscriptFollow.ts";
 
@@ -47,21 +48,8 @@ const Row = memo(function Row({
 }) {
   const links: FileLinks | undefined = directory === undefined ? undefined : { session, directory, base };
   const disclosure = { open, onToggle: () => onToggle(row.key) };
-  if (row.kind === "completion") {
-    const c = row.completion;
-    const heading = `Shell process ${c.process_id}`;
-    return (
-      <article aria-label={heading} className={styles.shellBody}>
-        <strong>{heading}</strong>
-        <pre>{c.command}</pre>
-        <span>
-          {c.stopped ? "Stopped · " : ""}
-          {c.signal !== undefined ? `Signal ${c.signal}` : `Exit ${c.exit_code}`}
-        </span>
-        {c.output && <pre>{c.output}</pre>}
-      </article>
-    );
-  }
+  if (row.kind === "completion")
+    return <ToolRow view={completionView(row.completion)} session={session} {...disclosure} />;
   if (row.kind === "received")
     return (
       <MessageRow
@@ -85,16 +73,7 @@ const Row = memo(function Row({
           {...disclosure}
         />
       );
-    return (
-      <ToolRow
-        row={row}
-        session={session}
-        presentation={presentation}
-        open={open}
-        onToggle={onToggle}
-        waiting={waiting}
-      />
-    );
+    return <ToolRow view={callView(row, presentation, waiting)} session={session} {...disclosure} />;
   }
   if (row.kind === "reasoning") return <ReasoningRow links={links} row={row} open={open} onToggle={onToggle} />;
   if (row.kind === "error")

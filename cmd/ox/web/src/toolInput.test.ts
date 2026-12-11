@@ -74,7 +74,7 @@ it.each([
   ["UnarchiveSession", Archive],
   ["unknownTool", Wrench],
 ] as const)("preserves %s and selects its icon", (name, icon) =>
-  expect(present(name)).toEqual({ label: name, icon, summary: undefined, message: undefined }),
+  expect(present(name)).toEqual({ label: name, icon, summary: undefined, message: undefined, oxShell: false }),
 );
 
 it("resolves Ox identity only from the catalog, including when it arrives later", () => {
@@ -110,10 +110,20 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   const ox = { server: "ox", names: ["shell"] };
   const managed = toolInput("mcp__ox__shell", args);
   expect(managed.command).toBe(args.command);
-  expect(presentTool(managed, ox)).toMatchObject({ label: "Shell", icon: Terminal, summary: args.description });
+  expect(presentTool(managed, ox)).toMatchObject({
+    label: "Shell",
+    icon: Terminal,
+    summary: args.description,
+    oxShell: true,
+  });
   const foreign = toolInput("mcp__foreign__shell", args);
   expect(foreign.command).toBeUndefined();
-  expect(presentTool(foreign, ox)).toMatchObject({ label: "shell", icon: Wrench, summary: args.command });
+  expect(presentTool(foreign, ox)).toMatchObject({
+    label: "shell",
+    icon: Wrench,
+    summary: args.command,
+    oxShell: false,
+  });
 });
 
 it("chooses the first usable string in the stated order", () => {

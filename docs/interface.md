@@ -127,12 +127,12 @@ turn answering only its parent does not clear that mark.
 
 ## Processes
 
-Once a session has run a shell command, **Processes** above the transcript shows
-how many of its commands are running. Open it to see each command, its ID, and
-its current state or exit status. **Stop** beside a running command stops only
-that process group, even if the session is paused or parked. Its final status
-replaces **Stop** once it ends. While disconnected you can read the last
-inventory but cannot stop a command.
+While a session has shell commands running, **Processes** above the transcript
+shows how many are active. Open it to see each command and its current state:
+running, running in the background, or stopping. **Stop** beside a running
+command stops only that process group, even if the session is paused or parked.
+When a command ends, it leaves the list; the panel disappears when none remain.
+While disconnected you can read the last inventory but cannot stop a command.
 
 <picture>
   <source
@@ -141,7 +141,7 @@ inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open above the transcript, with Stop beside the running dev server and an exit status beside the finished tests"
+    alt="Processes open above the transcript, with Stop beside the running dev server"
   >
 </picture>
 
@@ -151,7 +151,9 @@ inventory but cannot stop a command.
   reasoning; choose one to read all of it.
 - A tool call row shows the tool and what it works on. A spinner marks a running
   call, an orange icon a call waiting for your permission, and a warning
-  triangle a failed one. Choose a shell call to show its command and output.
+  triangle a failed one. A shell call that returns while the command is still
+  running shows **Background**; one that finishes shows its exit or signal
+  status. Choose a shell call to show its command and plain-text output.
 - Messages to and from other sessions show the other session's title; choose one
   to read it.
 - Choose an attached or returned image to open it in the
@@ -163,8 +165,9 @@ inventory but cannot stop a command.
 - A link to a heading in the same message scrolls to that heading.
 - A waiting message shows dimmed. When the agent takes it, it appears as an
   ordinary transcript entry; this does not mean the agent followed it.
-- A **Shell process** row is a completion from Ox, with the command, status, and
-  plain-text output, not a message from you.
+- A **Shell completed** row records the end of a background command, with its
+  exit or signal status. Choose it to show the command and plain-text output. It
+  is a notification from Ox, not a message from you.
 - While the agent works and no tool call is running or waiting for you, a
   spinner shows the time since the turn started, below any waiting messages.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest

@@ -76,7 +76,7 @@ export function isShell(name: string): boolean {
   return name === "mcp__ox__shell" || name === "Bash" || name === "shell" || name === "bash";
 }
 
-function firstLine(value: string): string {
+export function firstLine(value: string): string {
   const line = value.split(/\r\n|[\r\n]/, 1)[0].trim();
   let count = 0;
   for (const { index } of segmenter.segment(line)) {
@@ -143,5 +143,6 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
     icon: Object.hasOwn(icons, label) ? icons[label] : Wrench,
     summary: summary ? candidates[summary] : undefined,
     message: ox ? input.message : undefined,
+    oxShell: ox === true && leaf === "shell",
   };
 }
