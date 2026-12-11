@@ -57,7 +57,7 @@ export type FollowUp = { message_id: string; text: string; images?: string[] };
 export type FollowUpPatch = { text?: string; remove_image_ids?: string[]; images?: string[] };
 type Termination = { exit_code: number; signal?: never } | { signal: number; exit_code?: never };
 export type ShellCompletion = { process_id: string; command: string; output: string; stopped?: boolean } & Termination;
-export type ShellProcess = { process_id: string; command: string; started_at: string } & (
+export type ShellProcess = { process_id: string; command: string; description?: string; started_at: string } & (
   | { state: "waiting" | "background" | "stopping" }
   | { state: "exited"; finished_at: string; exit_code: number; stopped?: boolean }
   | { state: "signaled"; finished_at: string; signal: number; stopped?: boolean }

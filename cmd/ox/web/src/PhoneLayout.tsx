@@ -9,11 +9,12 @@ import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
 import { open } from "./navigation.ts";
 import styles from "./PhoneLayout.module.css";
+import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
 import { depth, type Route } from "./route.ts";
 
 // PhoneLayout is the phone's stack: the sidebar, the session titled title and
-// holding children, its files, and a file, or an image directly above the
-// session. It renders the route's parent chain and shows only the deepest
+// holding children, its files, and a file, or an image or processes directly
+// above the session. It renders the route's parent chain and shows only the deepest
 // level, so a lower level keeps its scroll and
 // state under the ones above it. failure, when present, fills the sidebar,
 // Files, and file levels, and Connecting floats under the header while the link
@@ -54,6 +55,7 @@ export function PhoneLayout({
   onFiles: () => void;
 }) {
   const top = depth(route);
+  const active = useActiveProcesses(route.kind === "session" ? route.id : undefined);
   const files = route.kind === "session" && (route.view.kind === "files" || route.view.kind === "file");
   const wanted = !failure && files && filesAvailable ? route.id : undefined;
   const path = route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
@@ -78,10 +80,25 @@ export function PhoneLayout({
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
             {route.kind === "session" && (
-              <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
+              <>
+                <ProcessesControl
+                  count={active?.length ?? 0}
+                  onClick={() => open({ ...route, view: { kind: "processes" } })}
+                />
+                <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
+              </>
             )}
           </header>
           <div className={styles.body}>{children}</div>
+        </main>
+      )}
+      {route.kind === "session" && route.view.kind === "processes" && (
+        <main className={styles.level}>
+          <header className={styles.pushedHeader}>
+            <BackButton onClick={onBack} />
+            <h1 className={styles.title}>Processes</h1>
+          </header>
+          {failure ?? <ProcessScreen id={route.id} />}
         </main>
       )}
       {files && (

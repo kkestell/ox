@@ -59,7 +59,7 @@ func TestManagedShell(t *testing.T) {
 	launch := func(cmd string, failed bool) map[string]any {
 		return shellResult(t, m, "shell", map[string]any{"command": cmd}, failed)
 	}
-	if row := launch("printf fast", false); row["output"] != "fast" || row["exit_code"] != float64(0) {
+	if row := launch("printf fast", false); row["output"] != "fast" || row["exit_code"] != float64(0) || row["description"] != nil {
 		t.Fatal(row)
 	}
 	if row := launch("exit 7", true); row["exit_code"] != float64(7) {
@@ -68,12 +68,13 @@ func TestManagedShell(t *testing.T) {
 	if row := launch("cat", false); row["state"] != "exited" || row["output"] != "" || row["exit_code"] != float64(0) {
 		t.Fatal(row)
 	}
-	row := shellResult(t, m, "shell", map[string]any{"command": "cat; exit 3", "stdin": true}, false)
-	if row["state"] != "background" {
+	const description = "Read input"
+	row := shellResult(t, m, "shell", map[string]any{"command": "cat; exit 3", "description": description, "stdin": true}, false)
+	if row["state"] != "background" || row["description"] != description {
 		t.Fatal(row)
 	}
 	pid := row["process_id"].(string)
-	if text, err := m.tool("shell_process", map[string]any{"action": "list"}); err || !strings.Contains(text, pid) {
+	if text, err := m.tool("shell_process", map[string]any{"action": "list"}); err || !strings.Contains(text, pid) || !strings.Contains(text, `"description":"Read input"`) {
 		t.Fatal(text)
 	}
 	shellResult(t, m, "shell_process", map[string]any{"action": "write", "process_id": pid, "text": "hello", "close_stdin": true}, false)
@@ -83,7 +84,7 @@ func TestManagedShell(t *testing.T) {
 	}
 	for range 2 {
 		got := shellResult(t, m, "shell_process", map[string]any{"action": "read", "process_id": pid}, false)
-		if got["output"] != "hello" || got["state"] != "exited" {
+		if got["output"] != "hello" || got["state"] != "exited" || got["description"] != description {
 			t.Fatal(got)
 		}
 	}
@@ -92,7 +93,7 @@ func TestManagedShell(t *testing.T) {
 		Queued    []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snap)
-	if len(snap.Processes) != 4 || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
+	if len(snap.Processes) != 4 || snap.Processes[3].Description != description || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
 		t.Fatalf("snapshot %+v", snap)
 	}
 	p := shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)
@@ -828,7 +829,7 @@ func TestShellPromotionOrdering(t *testing.T) {
 	fast := shellResult(t, m, "shell", map[string]any{"command": "true"}, false)
 	sess.post(func() { sess.promote(sess.findProcess(fast["process_id"].(string))) })
 	// Hold the command open; now deliver the same timer event before exit.
-	rid := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "cat", "stdin": true}})
+	rid := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]any{"command": "cat", "description": "Read input", "stdin": true}})
 	var pid string
 	c.next(func(msg message) bool {
 		if msg.Method != "session/update" || msg.sessionID() != id {
@@ -838,6 +839,9 @@ func TestShellPromotionOrdering(t *testing.T) {
 		json.Unmarshal(msg.Params, &data)
 		for _, p := range data.Processes {
 			if p.Command == "cat" && p.State == "waiting" {
+				if p.Description != "Read input" {
+					t.Fatal(p)
+				}
 				pid = p.ID
 				return true
 			}

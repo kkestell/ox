@@ -25,8 +25,9 @@ without leaving Ox.
 1. Select a session.
 2. Choose **Files**, the folder button at the top right.
    - On the desktop, the file tree opens in a pane beside the transcript. Drag
-     its edge to resize it, and choose **Files** again to close it. Each session
-     keeps its own pane open or closed, at its own width.
+     its edge to resize it, and choose **Files** again to close it. Choosing
+     [Processes](interface.md#processes) replaces the file tree in the same
+     pane. Each session keeps its own inspector choice and width.
    - On a phone, the file tree opens as its own screen; **Back** returns to the
      session.
 3. Choose a folder to expand or collapse it.
