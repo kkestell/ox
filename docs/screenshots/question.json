@@ -1,7 +1,7 @@
 {
   "base": "_base.json",
   "docs": true,
-  "platforms": ["desktop"],
+  "platforms": ["desktop", "phone"],
   "select": "Kd7rW1mYu4i",
   "histories": {
     "Kd7rW1mYu4i": [

@@ -39,7 +39,7 @@ async function act(page, [kind, ...args]) {
     case "click-text":
       return text(page, args[0]).click();
     case "context-menu":
-      return target(page, args[0], args[1]).dispatchEvent("contextmenu");
+      return target(page, args[0], args[1]).click({ button: "right" });
     case "type":
     case "type-label": {
       const [locator, value] = kind === "type"

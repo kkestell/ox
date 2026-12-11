@@ -1,11 +1,4 @@
 {
   "base": "file-preview.json",
-  "platforms": ["phone"],
-  "phone_actions": [
-    ["click", "button", "Files"],
-    ["click-text", "internal"],
-    ["click-text", "ratelimit"],
-    ["click-text", "bucket.go"],
-    ["wait-text", "package"]
-  ]
+  "platforms": ["phone"]
 }

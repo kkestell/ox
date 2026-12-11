@@ -44,8 +44,8 @@ on the harnesses at startup.
 
 ## Models and effort
 
-The model picker lists each configured model with its harness's icon. Effort
-means something different to each harness:
+The model picker groups the configured models by harness. Effort means something
+different to each harness:
 
 | Harness     | Model ID                                          | Effort                                                                    |
 | ----------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -65,7 +65,7 @@ means something different to each harness:
 | Skills in Ox's skills directory                 | Yes                              | No                     | Yes                                  |
 | Reasoning in the transcript                     | When `thinking_summaries` is on  | When the model reasons | When the thinking level is not `off` |
 | Image attachments                               | Yes                              | Yes                    | Yes                                  |
-| Context ring                                    | Yes                              | No                     | Yes                                  |
+| Context-window reading in the meter             | Yes                              | No                     | Yes                                  |
 | Subscription usage                              | Five-hour and seven-day windows  | No                     | No                                   |
 | Harness-native background tasks keep it working | Yes                              | No                     | No                                   |
 

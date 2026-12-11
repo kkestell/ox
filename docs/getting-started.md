@@ -48,9 +48,9 @@ groups the sessions for one project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
    reads the folder itself.
-4. Below the message box, the model button shows the model and effort, and the
-   hand beside it shows the permission mode, **Manual**. In Manual, the agent
-   asks before it runs a command or edits a file.
+4. Below the message box, check the named permission mode to the left of the
+   model. Choose **Manual** for this session. In Manual, the agent asks before
+   it runs a command or edits a file.
 
 ## 3. Ask about the project
 
@@ -62,8 +62,8 @@ Type this prompt and choose **Send**:
 
 The session appears in the sidebar, named for your prompt, and the agent's tool
 calls stream into the transcript, followed by its answer. When the agent asks
-permission, a card above the message box reads **Allow …?** with the command or
-file. Read it, then choose **Allow** or **Deny**.
+permission, a card takes the message box's place and shows the command or file.
+Read it, then choose **Allow** or **Deny**.
 
 <picture>
   <source

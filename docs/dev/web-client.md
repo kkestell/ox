@@ -115,6 +115,9 @@ so the surrounding controls remain usable at normal scale.
   replaces the previous one on load or notification; it is neither transcript
   history nor a browser draft. A row editor holds only its unsubmitted changes,
   independently of the message box.
+- **A waiting request takes the box's place.** Only the answer moves the request
+  forward. The unsent draft stays in the store so the same box, with its text
+  and images, returns after the request.
 - **The transcript renders apart from the shell.** `App` subscribes to the
   shell's state, not the transcript, and the transcript and composer are
   siblings, so streaming renders neither the shell nor the composer, and typing
@@ -176,6 +179,12 @@ so the surrounding controls remain usable at normal scale.
   reference links resolve. Markdown-it renders Markdown and Highlight.js
   highlights code synchronously, which is cheaper than coordinating asynchronous
   highlighting of a changing fence.
+
+### Pickers
+
+- **Session settings and readings use one picker per layout.** A desktop popover
+  stays beside the control it explains; a phone sheet gives the same content
+  room for touch and keeps it above the keyboard.
 
 ### Sidebar and lists
 

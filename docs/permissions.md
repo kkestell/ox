@@ -44,14 +44,20 @@ Stopping a process yourself needs no further approval.
 
 ## Change a session's mode
 
-The permission mode button sits beside the model button below the message box.
-Its icon shows the mode: a hand for **Manual**, a shield with a check for
-**Auto**, and a lightning bolt for **YOLO**.
-
-1. Choose the permission mode button.
-2. Choose **Manual**, **Auto**, or **YOLO**.
+1. Choose the named mode at the left of the session strip below the message box,
+   for example **Auto**.
+2. Under **When does the agent ask first?**, choose **Manual**, **Auto**, or
+   **YOLO**. A check marks the current mode.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/permissions-mode-phone-dark.png"
+  >
+  <source
+    media="(max-width: 700px)"
+    srcset="images/permissions-mode-phone-light.png"
+  >
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/permissions-mode-desktop-dark.png"
@@ -68,18 +74,25 @@ a turn. Changing the mode does not answer a request already waiting for you.
 ## Answer a permission request
 
 When a call waits for you, the session's sidebar row shows an orange exclamation
-mark and the request appears above the message box, titled with the tool, such
-as **Allow Shell?**. A shell command shows the agent's description of it and the
-command; other tools show their input.
+mark and the request card takes the message box's place. **Run a command?**
+shows the description and shell command; other tools show their input.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/permissions-approval-phone-dark.png"
+  >
+  <source
+    media="(max-width: 700px)"
+    srcset="images/permissions-approval-phone-light.png"
+  >
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/permissions-approval-desktop-dark.png"
   >
   <img
     src="images/permissions-approval-desktop-light.png"
-    alt="An Allow Shell? request above the message box, describing a run of the rate limiter tests against staging Redis, with the command, a reply field, and Deny and Allow buttons"
+    alt="Run a command? shows a staging Redis test command, a reply field, and Deny and Allow buttons in place of the draft"
   >
 </picture>
 
@@ -87,37 +100,47 @@ command; other tools show their input.
 - **Deny** refuses it and tells the agent you denied it.
 - To redirect the agent, type in **Tell the agent what to do instead** and press
   **Return** or choose **Deny**. The call is refused and your text goes to the
-  agent as the reason, so it can change course within the turn.
+  agent as the reason. **Allow** is unavailable while the reply holds text.
 
-When several calls wait, Ox shows them one at a time. While a request waits, the
-message box stays usable. To withdraw the request rather than answer it,
-[stop the turn](usage.md#steer-or-stop-a-turn).
+If the reply is empty and focus is elsewhere on the card, **1** allows and **2**
+denies. Digits typed in the reply are text. When several calls wait, Ox shows
+one at a time and gives the count. The box returns after the last request, with
+your unsent text and images intact. To withdraw the request rather than answer
+it, [stop the turn](usage.md#steer-or-stop-a-turn).
 
 ## Answer an agent's question
 
-An agent can ask you questions with choices. Questions show above the message
-box, one at a time, with **1 of 2** and so on when there are several.
+A question also takes the box's place. For several questions, the heading shows
+the current step, its count, and which other steps have answers.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/question-phone-dark.png"
+  >
+  <source media="(max-width: 700px)" srcset="images/question-phone-light.png">
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/question-desktop-dark.png"
   >
   <img
     src="images/question-desktop-light.png"
-    alt="A question above the message box headed Persistence, asking how SettingsModel should persist preferences, with two described options, Other, 1 of 2, and Decline, Back, and Next buttons"
+    alt="Persistence, question 1 of 2, asks how to store preferences; two radio choices and Other appear above Decline, Back, and Next"
   >
 </picture>
 
-1. Choose an option. For a question that takes several answers, choose each one
-   that applies.
-2. To answer in your own words, choose **Other** and type in **Other answer**.
+1. Choose one radio option, or check any that apply when the prompt says
+   **choose any**. On the card, a digit picks the numbered option. For a single
+   choice this also advances, except on the last question.
+2. To answer in your own words, type in **Other…**. Typing selects it; digits
+   entered here are part of the answer.
 3. Choose **Next** for the next question, or **Back** to change an earlier
    answer. **Return** in a field does the same as **Next**.
 4. On the last question, choose **Submit**.
 
-**Next** and **Submit** are available once the question has an answer. Choose
-**Decline** to send no answers; the agent continues without them.
+**Next** needs an answer to this question. **Submit** needs an answer to every
+question. Choose **Decline** to send no answers; the agent continues without
+them.
 
 ## How Auto checks shell commands
 
