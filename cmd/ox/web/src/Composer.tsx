@@ -291,7 +291,7 @@ export function Composer({
       {((settings && onChoose) || hasMeter) && (
         <div className={styles.strip}>
           {settings && onChoose && (
-            <SettingsControl view={settings} active={active} layout={layout} draft={!session} onChoose={onChoose} />
+            <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
           )}
           {hasMeter && <Meter status={usageStatus} layout={layout} />}
         </div>

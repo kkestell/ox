@@ -7,12 +7,12 @@
     ["click", "button", "New Session"],
     ["wait", "button", "Worktree"],
     ["click", "button", "Model: Opus 5.5, High"],
-    ["wait", "radio", "High"]
+    ["wait", "slider", "Effort"]
   ],
   "phone_actions": [
     ["click", "button", "Back"],
     ["click", "button", "New Session"],
     ["click", "button", "Model: Opus 5.5, High"],
-    ["wait", "radio", "High"]
+    ["wait", "slider", "Effort"]
   ]
 }

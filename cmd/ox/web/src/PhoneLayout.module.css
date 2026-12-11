@@ -1,3 +1,6 @@
+/* iOS owns the movement of the entire level when the keyboard opens, in
+   Safari and the Home Screen app. Fitting it to visualViewport fights that
+   movement and makes the header jump. Only overlays fit the visible area. */
 .level {
   position: fixed;
   inset: 0;
@@ -5,16 +8,6 @@
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--color-background);
-}
-
-/* A Safari tab scrolls with the keyboard animation. The standalone app
-   needs the session fitted to the visible viewport instead. */
-@media (display-mode: standalone) {
-  .session {
-    inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
-    padding-top: var(--safe-top);
-    padding-bottom: var(--safe-bottom);
-  }
 }
 
 .level[hidden] {

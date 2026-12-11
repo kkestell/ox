@@ -91,7 +91,6 @@ test("spacing properties accept only the scale and explicit structural geometry"
     "margin: 0 auto",
     "column-gap: var(--space-3)",
     "gap: 0 5%",
-    "padding-top: var(--safe-top)",
     "padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom))",
     "margin-block-end: calc(-1 * var(--space-6))",
     "width: calc(var(--icon-size) + var(--space-2))",
@@ -104,11 +103,30 @@ test("spacing properties accept only the scale and explicit structural geometry"
     "row-gap: var(--space-99)",
     "margin: var(--space-2, var(--space-3))",
     "padding: calc(var(--safe-bottom) * 2)",
+    "padding-top: var(--safe-top)",
+    "padding-bottom: var(--safe-bottom)",
     "margin-block-end: calc(-1 * var(--space-5))",
   ];
   const css = `.a {\n${[...valid, ...invalid, "--space-2: var(--icon-size)", "--safe-top: var(--space-3)"].map((value) => `  ${value};`).join("\n")}\n}\n`;
-  const found = flagged({ "src/A.module.css": css });
-  expect(found["src/A.module.css"].sort()).toEqual([...invalid, "--space-2", "--safe-top"].sort());
+  const found = flagged({ "src/Sheet.module.css": css });
+  expect(found["src/Sheet.module.css"].sort()).toEqual([...invalid, "--space-2", "--safe-top"].sort());
+});
+
+test("only overlays may use visual viewport geometry for placement", () => {
+  const placements = [
+    "inset-block: var(--visible-inset-top) var(--visible-inset-bottom)",
+    "height: var(--visible-height)",
+    "top: calc(var(--visible-inset-top) + var(--space-2))",
+  ];
+  const css = `.level {\n  inset: 0;\n  max-height: calc(var(--visible-height) * 0.4);\n${placements.map((value) => `  ${value};`).join("\n")}\n}\n`;
+  const found = flagged({
+    "src/PhoneLayout.module.css": css,
+    "src/Sheet.module.css": css,
+    "src/Dialog.module.css": css,
+  });
+  expect(found["src/PhoneLayout.module.css"].sort()).toEqual(placements.sort());
+  expect(found["src/Sheet.module.css"]).toEqual([]);
+  expect(found["src/Dialog.module.css"]).toEqual([]);
 });
 
 test("inline styles cannot bypass spacing tokens or redefine the scale", () => {

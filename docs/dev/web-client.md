@@ -79,16 +79,18 @@ session's preview. Phone shows the deepest level of the route and keeps its
 ancestors mounted so Back restores their scroll and state. Viewport width
 chooses the layout on the first render.
 
-In a Safari tab, the browser scrolls the chat with the keyboard animation. The
-Home Screen app fits the chat to the visible viewport instead. Sheets and
-dialogs fit the visible viewport in either mode. Home-indicator clearance in
-viewport-fitted surfaces accounts for panning and resizing, so it does not
-reserve space above the keyboard. Files and transcript images share the preview,
-with zoom and pan confined to the image. Session settings and readings open
-beside their control on desktop and in a sheet above the keyboard on phone.
-Queued messages, attachments, command choices, and request details share a stack
-of cards behind the active input or answer controls. The settings strip uses a
-compact model control on phone rather than measuring text and dropping readings.
+In both Safari tabs and the Home Screen app, the browser owns the chat's
+movement during the keyboard animation, letting its header slide out of view
+without jumping. Visual viewport measurements only place overlays or cap content
+height: moving the chat in response to those measurements competes with the
+browser's animation. Home-indicator clearance in viewport-fitted overlays
+accounts for panning and resizing, so it does not reserve space above the
+keyboard. Files and transcript images share the preview, with zoom and pan
+confined to the image. Session settings and readings open beside their control
+on desktop and in a sheet above the keyboard on phone. Queued messages,
+attachments, command choices, and request details share a stack of cards behind
+the active input or answer controls. The settings strip uses a compact model
+control on phone rather than measuring text and dropping readings.
 
 ## Connection and state
 
