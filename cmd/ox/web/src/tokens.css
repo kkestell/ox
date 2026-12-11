@@ -207,7 +207,9 @@
   --color-shell: light-dark(#ededee, #131314);
   --color-row-selected: var(--color-fill);
   --color-session-row-selected: var(--color-row-selected);
-  --color-session-guide: light-dark(#797979, #858585);
+  /* The desktop guide's contrast against the sidebar, on the phone's white and
+     black backgrounds. */
+  --color-session-guide: light-dark(#eaeaea, #222);
   --text-title: var(--text-2xl);
   --text-subtitle: 20px;
   --weight-heading: var(--weight-semibold);
