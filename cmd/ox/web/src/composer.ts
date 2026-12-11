@@ -43,19 +43,19 @@ export function cluster(session: ListedSession | undefined, draft: ComposerState
   return nonblank(draft) ? "idle-typed" : "idle-empty";
 }
 
-export function returnAction(session?: ListedSession) {
-  return session && working(session.state) && !session.paused ? "queue" : "send";
+export function canSteer(session?: ListedSession) {
+  return !!session && working(session.state) && !session.paused;
 }
 
 export function keyAction(
   layout: "desktop" | "phone",
   event: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey" | "isComposing">,
-  action: ReturnType<typeof returnAction>,
+  steering: boolean,
 ): SubmitKind | undefined {
   if (layout !== "desktop" || event.key !== "Enter" || event.isComposing || event.altKey) return;
   const command = event.metaKey || event.ctrlKey;
-  if (event.shiftKey) return command && action === "queue" ? "stop_and_send" : undefined;
-  return command ? "send" : action;
+  if (event.shiftKey) return command && steering ? "stop_and_send" : undefined;
+  return "send";
 }
 
 export function editLastOnUp(event: KeyboardEvent, draft: Editor, menuOpen: boolean) {
@@ -80,9 +80,8 @@ export function queueView(rows: readonly FollowUp[], expanded: boolean, editing:
 
 export type QueueChanges = { text?: string; removed: string[]; items: AttachmentItem[] };
 
-export function queueEditor(layout: "phone" | "desktop", row: FollowUp, changes: QueueChanges) {
+export function queueEditor(row: FollowUp, changes: QueueChanges) {
   return {
-    placement: layout === "phone" ? ("box" as const) : ("row" as const),
     text: changes.text ?? row.text,
     items: changes.items,
     storedIds: (row.images ?? []).filter((id) => !changes.removed.includes(id)),

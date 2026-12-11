@@ -46,9 +46,11 @@
   background: var(--color-header);
 }
 
-/* The last pane's header leaves room for the Files toggle at its end. */
-.detail > :last-child > .header {
-  padding-inline-end: calc(var(--space-4) * 2 + var(--icon-button-size));
+/* The last pane reserves a button slot for the Files toggle. */
+.detail > :last-child > .header::after {
+  content: "";
+  flex: none;
+  width: var(--icon-button-size);
 }
 
 /* The file's name lines up with the session title's. */

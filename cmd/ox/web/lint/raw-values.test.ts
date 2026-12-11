@@ -56,7 +56,20 @@ test("CSS outside tokens.css may not hold raw colors or lengths", () => {
   const tokens = ":root {\n  --space-1: 2px;\n  --color-label: light-dark(#000, white);\n}\n";
   const found = flagged({ "src/A.module.css": css, "src/tokens.css": tokens });
   expect(found["src/A.module.css"].sort()).toEqual(
-    ["8px", "1.5rem", "100dvh", "#fff", "rgb(0 0 0 / 10%)", "oklch(1 0 0)", "white", "2px", "1px"].sort(),
+    [
+      "8px",
+      "1.5rem",
+      "100dvh",
+      "#fff",
+      "rgb(0 0 0 / 10%)",
+      "oklch(1 0 0)",
+      "white",
+      "2px",
+      "1px",
+      "padding: 8px",
+      "margin: 1.5rem",
+      "margin: 1px",
+    ].sort(),
   );
   expect(found["src/tokens.css"]).toEqual([]);
 });
@@ -67,5 +80,44 @@ test("an inline style may not hold literal values", () => {
 }
 `;
   const found = flagged({ "src/A.tsx": tsx });
-  expect(found["src/A.tsx"].sort()).toEqual(["240", '"8px"', '"#fff"', "-8", "+8"].sort());
+  expect(found["src/A.tsx"].sort()).toEqual(
+    ["240", '"8px"', '"#fff"', "-8", "+8", 'padding: "8px"', "margin: 0"].sort(),
+  );
+});
+
+test("spacing properties accept only the scale and explicit structural geometry", () => {
+  const valid = [
+    "padding: var(--space-1) var(--space-8)",
+    "margin: 0 auto",
+    "column-gap: var(--space-3)",
+    "gap: 0 5%",
+    "padding-top: var(--safe-top)",
+    "padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom))",
+    "margin-block-end: calc(-1 * var(--space-6))",
+    "width: calc(var(--icon-size) + var(--space-2))",
+  ];
+  const invalid = [
+    "padding: calc(var(--space-4) + var(--space-1))",
+    "margin-inline-start: calc(var(--icon-size) * -7 / 24)",
+    "gap: var(--icon-size)",
+    "padding-inline: var(--custom-spacing)",
+    "row-gap: var(--space-99)",
+    "margin: var(--space-2, var(--space-3))",
+    "padding: calc(var(--safe-bottom) * 2)",
+    "margin-block-end: calc(-1 * var(--space-5))",
+  ];
+  const css = `.a {\n${[...valid, ...invalid, "--space-2: var(--icon-size)", "--safe-top: var(--space-3)"].map((value) => `  ${value};`).join("\n")}\n}\n`;
+  const found = flagged({ "src/A.module.css": css });
+  expect(found["src/A.module.css"].sort()).toEqual([...invalid, "--space-2", "--safe-top"].sort());
+});
+
+test("inline styles cannot bypass spacing tokens or redefine the scale", () => {
+  const tsx = `export function A({ width }: { width: number }) {
+    return <div style={{ paddingInline: width, gap: width, '--space-2': width, '--safe-bottom': width, width }} />;
+  }
+`;
+  const found = flagged({ "src/A.tsx": tsx });
+  expect(found["src/A.tsx"].sort()).toEqual(
+    ["paddingInline: width", "gap: width", "'--space-2': width", "'--safe-bottom': width"].sort(),
+  );
 });

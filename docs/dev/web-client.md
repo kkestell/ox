@@ -79,12 +79,16 @@ session's preview. Phone shows the deepest level of the route and keeps its
 ancestors mounted so Back restores their scroll and state. Viewport width
 chooses the layout on the first render.
 
-In a Safari tab the chat lets the browser scroll with the keyboard; the Home
-Screen app fits the chat to the visible viewport. Dialogs stay within that
-viewport so their controls remain reachable. Files and transcript images share
-the preview, with zoom and pan confined to the image. Session settings and
-readings open beside their control on desktop and in a sheet above the keyboard
-on phone.
+In a Safari tab, the browser scrolls the chat with the keyboard animation. The
+Home Screen app fits the chat to the visible viewport instead. Sheets and
+dialogs fit the visible viewport in either mode. Home-indicator clearance in
+viewport-fitted surfaces accounts for panning and resizing, so it does not
+reserve space above the keyboard. Files and transcript images share the preview,
+with zoom and pan confined to the image. Session settings and readings open
+beside their control on desktop and in a sheet above the keyboard on phone.
+Queued messages, attachments, command choices, and request details share a stack
+of cards behind the active input or answer controls. The settings strip uses a
+compact model control on phone rather than measuring text and dropping readings.
 
 ## Connection and state
 
@@ -92,9 +96,10 @@ The daemon confirms session creation, sends, and approval answers. The store
 keeps a refused prompt for its author;
 [browser storage](../storage.md#browser-storage) preserves unsent drafts across
 reloads. Editable follow-ups belong to the daemon, so a reload reads the current
-list rather than resending a browser copy. A waiting request takes the message
-box's place because only the answer moves the request forward. The store keeps
-the draft and its images until the box returns.
+list rather than resending a browser copy. The composer edits either a draft or
+a queued message, keeping the draft intact while a queue edit is open. A waiting
+request takes the message box's place because only the answer moves the request
+forward. The store keeps the draft and its images until the box returns.
 
 Only the current request can replace a reading in the store. After a disconnect
 the client fails outstanding calls, opens a fresh stream, and reloads what is

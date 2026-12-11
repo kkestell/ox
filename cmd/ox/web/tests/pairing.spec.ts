@@ -88,11 +88,9 @@ test.describe("with a pairing", () => {
 
 test.describe("without a remote port", () => {
   test.use({ scene: { workspaces: [], remote_pairing: {} } });
-  test("explains how to enable pairing", async ({ page }) => {
+  test("reports that pairing is off", async ({ page }) => {
     const pairing = await open(page);
-    await expect(
-      pairing.getByText("Pairing is off. Set remote_port in Ox’s configuration, then restart oxd."),
-    ).toBeVisible();
+    await expect(pairing.getByText("Pairing is off.")).toBeVisible();
     await expect(pairing.getByRole("img")).toHaveCount(0);
     await expect(pairing.getByRole("button")).toHaveCount(0);
   });

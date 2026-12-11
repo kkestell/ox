@@ -10,6 +10,10 @@
   row-gap: 0;
 }
 
+.row:has(.toggle) {
+  grid-template-columns: var(--icon-size) minmax(0, 1fr) var(--icon-size);
+}
+
 .toggle,
 .header {
   color: inherit;
@@ -68,10 +72,6 @@
   display: none;
 }
 
-.summary {
-  margin-inline-end: var(--icon-size);
-}
-
 .summary,
 .static {
   white-space: nowrap;
@@ -79,15 +79,7 @@
   text-overflow: ellipsis;
 }
 
-.header .summary {
-  margin: 0;
-}
-
 .header .chevron {
   position: static;
   color: var(--color-label-secondary);
-}
-
-.toggle[aria-expanded="true"] + .content {
-  padding-inline-end: var(--icon-size);
 }

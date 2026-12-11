@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
 
-const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const sent = (page: Page, method: string) =>
   page.waitForRequest(
@@ -12,14 +12,14 @@ const sent = (page: Page, method: string) =>
 const phone = () => test.info().project.name !== "desktop";
 const sendMenu = (page: Page) => page.getByRole("menu", { name: "Send menu" });
 const menuAction = async (page: Page, label: string) => {
-  await button(page, "Queue").click({ button: "right" });
+  await button(page, "Steer").click({ button: "right" });
   await sendMenu(page)
     .getByRole("menuitem", { name: new RegExp(label) })
     .click();
 };
 const steerNow = async (page: Page) => {
-  if (phone()) await menuAction(page, "Steer now");
-  else await message(page).press("Meta+Enter");
+  if (phone()) await button(page, "Steer").tap();
+  else await message(page).press("Enter");
 };
 const command = { process_id: "check", command: "sh check.sh", state: "waiting", started_at: "2026-12-10T08:30:00Z" };
 const sessions = [
@@ -73,10 +73,6 @@ test("edits multiline text, sends exact text and keeps the action reachable", as
   });
   await expect(editor).toBeEditable();
   await expect(send).toBeDisabled();
-  await expect(editor).toHaveAttribute(
-    "placeholder",
-    phone() ? "Write to the agent" : "Write to the agent · / for commands",
-  );
   await page.screenshot({ path: info.outputPath("idle.png") });
   await editor.press("Enter");
   await expect(send).toBeDisabled();
@@ -120,7 +116,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   await page.goto("/#b");
   const editor = message(page),
     region = page.getByRole("region", { name: "Queued for later" }),
-    edit = phone() ? editor : region.getByRole("textbox", { name: "Follow-up text" });
+    edit = page.getByRole("textbox", { name: "Edit queued message" });
   const attachments = page.getByRole("region", { name: "Attachments" });
   const draftImage = attachments.getByRole("img", { name: "Image 1 of 1" });
   const cancel = button(page, "Cancel");
@@ -133,16 +129,15 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   page.on("request", (r) => {
     if (r.method() === "POST") actions.push(r.postDataJSON().method);
   });
-  const enqueue = async (text: string, shortcut = false, images = false) => {
+  const enqueue = async (text: string, images = false) => {
     await editor.fill(text);
     if (images) {
       await page.getByLabel("Image files").setInputFiles([imageFile("png"), imageFile("gif")]);
       await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
     }
-    await expect(button(page, "Queue")).toBeEnabled();
+    await expect(button(page, "Steer")).toBeEnabled();
     const request = sent(page, "session/queue_follow_up");
-    if (shortcut && !phone()) await editor.press("Enter");
-    else await button(page, "Queue").click();
+    await menuAction(page, "Queue for after this turn");
     expect((await request).postDataJSON().params).toEqual({
       session_id: "b",
       text,
@@ -152,44 +147,39 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     await expect(editor).toBeFocused();
   };
   await enqueue("Run the integration tests.");
-  await enqueue("Compare the screenshots.", true, true);
-  const heading = `Queued · 2${phone() ? "" : " · each sends as its own turn when this one ends"}`;
-  await expect(region.getByText(heading, { exact: true })).toBeVisible();
+  await enqueue("Compare the screenshots.", true);
   await expect(rows).toHaveText(["1Run the integration tests.", "2Compare the screenshots.2"]);
   await expect(region.getByRole("img", { name: "2 images" })).toBeVisible();
   await editor.fill("Check the caller first.");
   await page.screenshot({ path: info.outputPath("queue.png") });
-  if (phone()) {
-    await page.getByLabel("Image files").setInputFiles(imageFile("png"));
-    await expect(draftImage).toBeVisible();
-    await editRow(1).tap();
-    await expect(editor).toBeFocused();
-    await expect(editor).toHaveValue("Run the integration tests.");
-    await expect(attachments).toHaveCount(0);
-    await expect(page.getByText("Editing queued message 1", { exact: true })).toBeVisible();
-    await expect(rows.filter({ hasText: "Run the integration tests." })).toContainText("Editing");
-    await expect(button(page, "Save")).toBeDisabled();
-  } else await editRow(1).click();
+  await page.getByLabel("Image files").setInputFiles(imageFile("png"));
+  await expect(draftImage).toBeVisible();
+  if (phone()) await editRow(1).tap();
+  else await editRow(1).click();
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveValue("Run the integration tests.");
+  await expect(editor).toHaveCount(0);
+  await expect(attachments).toHaveCount(0);
+  await expect(rows).toHaveText(["2Compare the screenshots.2"]);
+  await expect(button(page, "Save")).toBeDisabled();
   await edit.fill("Run the integration tests on both platforms.");
   await page.screenshot({ path: info.outputPath("queue-editing.png") });
   await cancel.click();
   await expect(editRow(1)).toBeFocused();
   await expect(editor).toHaveValue("Check the caller first.");
-  if (phone()) {
-    await expect(draftImage).toBeVisible();
-    await button(page, "Remove Image 1").click();
-    expect(actions).not.toContain("session/edit_follow_up");
-  }
+  await expect(draftImage).toBeVisible();
+  await button(page, "Remove Image 1").click();
+  expect(actions).not.toContain("session/edit_follow_up");
   await enqueue("Third");
   await enqueue("Fourth");
-  const toggle = region.getByRole("button", { name: /^Queued · 4/ });
+  const toggle = region.getByRole("button", { name: "4 queued messages" });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("queue-collapsed.png") });
   await editor.press("ArrowUp");
   await expect(edit).toBeFocused();
   await expect(edit).toHaveValue("Fourth");
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);
   await edit.fill("discard edit");
   if (phone()) await cancel.tap();
   else await edit.press("Escape");
@@ -224,7 +214,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
     await page.getByLabel("Image files").setInputFiles(imageFile("png"));
     await expect(draftImage).toBeVisible();
     await editRow(2).tap();
-    await expect(editor).toHaveValue("Compare the screenshots.");
+    await expect(edit).toHaveValue("Compare the screenshots.");
     await expect(attachments.getByRole("img", { name: "Attachment 2 of 2" })).toBeVisible();
   } else await editRow(2).press("Enter");
   await expect(edit).toBeFocused();
@@ -242,7 +232,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   await attachments.getByRole("button", { name: "Remove Image 1" }).click();
   const large = Buffer.alloc(10 << 20);
   Buffer.from(gif, "base64").copy(large);
-  const editFiles = (phone() ? page : region).getByLabel("Image files");
+  const editFiles = page.getByLabel("Image files");
   await editFiles.setInputFiles({ name: "extra.gif", mimeType: "image/gif", buffer: large });
   await expect(attachments.getByText("10 MB · max 10 MB total")).toBeVisible();
   await pasteImage(edit);
@@ -268,7 +258,7 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   const remove = sent(page, "session/remove_follow_up");
   await removeRow(3).click();
   expect((await remove).postDataJSON().params).toEqual({ session_id: "b", message_id: "accepted-3" });
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(1);
   await expect(edit).toHaveValue("Unsent edit to First");
   await cancel.click();
 
@@ -304,55 +294,53 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   ).toEqual(["session/edit_follow_up", "session/edit_follow_up", "session/send"]);
 });
 
-test("queues by default, steers now, or stops and sends a working draft", async ({ page, oxd }, info) => {
+test("steers by default, queues for later, or stops and sends a working draft", async ({ page, oxd }, info) => {
   await page.goto("/#b");
   const editor = message(page),
-    queue = button(page, "Queue"),
+    primary = button(page, "Steer"),
     stop = button(page, "Stop"),
     menu = sendMenu(page);
   await expect(stop).toBeEnabled();
-  await expect(queue).toHaveCount(0);
+  await expect(primary).toHaveCount(0);
   await expect(button(page, "Send")).toHaveCount(0);
-  await expect(editor).toHaveAttribute(
-    "placeholder",
-    phone() ? "Queue a follow-up" : "Queue a follow-up · ⌘↵ steers now",
-  );
+  await expect(editor).toHaveAttribute("placeholder", "Steer this turn");
   await page.screenshot({ path: info.outputPath("working-empty.png") });
   await editor.fill("Run the tests");
   if (phone()) {
     await editor.press("Enter");
     await page.keyboard.insertText("after this turn");
   }
-  const queued = sent(page, "session/queue_follow_up");
-  if (phone()) await queue.click();
-  else await editor.press("Enter");
-  expect((await queued).postDataJSON().params.text).toBe(phone() ? "Run the tests\nafter this turn" : "Run the tests");
+  const input = sent(page, "session/send");
+  await steerNow(page);
+  expect((await input).postDataJSON().params.text).toBe(phone() ? "Run the tests\nafter this turn" : "Run the tests");
   await expect(editor).toHaveValue("");
+  await oxd.notify("session/update", {
+    session_id: "b",
+    type: "prompt",
+    message_id: "accepted-1",
+    text: (await input).postDataJSON().params.text,
+  });
   await editor.fill("Check the caller first.");
   await page.getByLabel("Image files").setInputFiles("public/icon.png");
   await expect(editor).toBeInViewport();
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-  await expect(queue).toBeEnabled();
+  await expect(primary).toBeEnabled();
   await expect(stop).toBeEnabled();
   await page.screenshot({ path: info.outputPath("working-typed.png") });
   if (phone()) {
-    const rect = (await queue.boundingBox())!;
+    const rect = (await primary.boundingBox())!;
     const touch = {
       pointerType: "touch",
       isPrimary: true,
       clientX: rect.x + rect.width / 2,
       clientY: rect.y + rect.height / 2,
     };
-    await queue.dispatchEvent("pointerdown", touch);
+    await primary.dispatchEvent("pointerdown", touch);
     await expect(menu).toBeVisible();
-    await queue.dispatchEvent("pointerup", touch);
-    await queue.dispatchEvent("click");
+    await primary.dispatchEvent("pointerup", touch);
+    await primary.dispatchEvent("click");
   } else await button(page, "Send menu").click();
-  await expect(menu.getByRole("menuitem")).toHaveText([
-    "Queue for after this turn↵",
-    "Steer now⌘↵",
-    "Stop and send⌘⇧↵",
-  ]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Steer now", "Queue for after this turn", "Stop and send"]);
   await page.screenshot({ path: info.outputPath("send-menu.png") });
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
@@ -414,7 +402,7 @@ for (const ending of ["take", "stop", "escape"]) {
     await page.keyboard.insertText("Summarize the results.");
     const text = "Stop the check.\nSummarize the results.";
     await expect(button(page, "Stop")).toBeEnabled();
-    await expect(button(page, "Queue")).toBeEnabled();
+    await expect(button(page, "Steer")).toBeEnabled();
     if (ending === "take") await page.screenshot({ path: info.outputPath("replacement-draft.png") });
     const request = sent(page, "session/stop_and_send");
     await menuAction(page, "Stop and send");
@@ -463,7 +451,7 @@ for (const ending of ["take", "stop", "escape"]) {
     await expect(pending).toHaveCount(0);
     await expect(transcript.getByRole("paragraph").filter({ hasText: "Summarize the results." })).toHaveCount(1);
     await expect(editor).toHaveValue("next draft");
-    await expect(button(page, "Queue")).toBeEnabled();
+    await expect(button(page, "Steer")).toBeEnabled();
     expect(actions).toEqual(["session/stop_and_send"]);
   });
 }
@@ -491,7 +479,7 @@ for (const [action, method] of [
     await expect(page.getByRole("alert")).toHaveText("session is not working");
     await expect(editor).toHaveValue("Later\nNext");
     await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
-    await expect(button(page, "Queue")).toHaveCount(0);
+    await expect(button(page, "Steer")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Queued for later" })).toHaveCount(0);
     if (phone()) return;
     const send = sent(page, "session/send");
@@ -569,8 +557,7 @@ for (const [name, request] of [
     if (name === "permission") {
       await expect(card).toBeFocused();
       const edit = page.getByRole("button", { name: /^Edit queued message 1\b/ });
-      if (phone()) await expect(edit).toBeDisabled();
-      else await expect(edit).toBeEnabled();
+      await expect(edit).toBeDisabled();
       const remove = button(page, "Remove queued message 1");
       await expect(remove).toBeEnabled();
       await remove.click();
@@ -609,7 +596,7 @@ test("keeps drafts across selection and reload, and removes accepted text", asyn
   await button(page, "Send").click();
   await expect(button(page, "Stop")).toBeEnabled();
   await editor.fill("next draft");
-  await expect(button(page, "Queue")).toBeEnabled();
+  await expect(button(page, "Steer")).toBeEnabled();
   await page.reload();
   await expect(editor).toHaveValue("next draft");
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toHaveCount(0);
@@ -659,7 +646,7 @@ test("drops a mixed batch, previews its image, and keeps rejections only until d
     .getByLabel("Image files")
     .setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
   await expect(page.getByText(".txt · images only")).toBeVisible();
-  await expect(button(page, "Queue")).toHaveCount(0);
+  await expect(button(page, "Steer")).toHaveCount(0);
   await button(page, "Dismiss empty.txt").click();
   await expect(page.getByRole("region", { name: "Attachments" })).toHaveCount(0);
   const dataTransfer = await page.evaluateHandle((base64) => {
@@ -712,7 +699,7 @@ test("drops a mixed batch, previews its image, and keeps rejections only until d
   await page.keyboard.down("Escape");
   await page.keyboard.up("Escape");
   await expect(button(page, "Dismiss hidden.pdf")).toHaveCount(0);
-  await expect(button(page, "Queue")).toBeEnabled();
+  await expect(button(page, "Steer")).toBeEnabled();
   const interrupt = sent(page, "session/interrupt");
   await page.keyboard.press("Escape");
   expect((await interrupt).postDataJSON().params).toEqual({ session_id: "b" });
@@ -730,8 +717,8 @@ test("queues file batches and budgets them against current retained images", asy
   await notify(["retained"]);
   await expect(page.getByRole("img", { name: "1 image", exact: true })).toBeVisible();
   await open.click();
-  const edit = phone() ? message(page) : page.getByRole("textbox", { name: "Follow-up text" });
-  const files = (phone() ? page : page.getByRole("group", { name: "Edit follow-up" })).getByLabel("Image files");
+  const edit = page.getByRole("textbox", { name: "Edit queued message" });
+  const files = page.getByLabel("Image files");
   const gate = await page.evaluateHandle(() => {
     const started = Promise.withResolvers<void>();
     const held = Promise.withResolvers<void>();
@@ -774,7 +761,7 @@ test("queues file batches and budgets them against current retained images", asy
 test("discarded queue edits never publish a late batch into the same reopened row", async ({ page, oxd }) => {
   await page.goto("/#h");
   const open = page.getByRole("button", { name: /^Edit queued message 1/ });
-  const edit = phone() ? message(page) : page.getByRole("textbox", { name: "Follow-up text" });
+  const edit = page.getByRole("textbox", { name: "Edit queued message" });
   const save = button(page, "Save");
   await open.click();
   for (const end of ["cancel", "handoff"]) {

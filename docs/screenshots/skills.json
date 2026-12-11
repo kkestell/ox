@@ -8,7 +8,7 @@
     ["wait", "heading", "Skills"]
   ],
   "phone_actions": [
-    ["click", "button", "Commands and skills"],
+    ["type", "textbox", "Message", "/"],
     ["wait", "heading", "Skills"]
   ]
 }

@@ -1,0 +1,8 @@
+engine biome(1.0)
+language js
+
+JsPropertyObjectMember(name=$name) as $property where {
+  $property <: within JsxAttribute(name=$attribute) where { $attribute <: r"style" },
+  $name <: r"^[\"']?(?:(?:padding|margin)(?:[A-Z][a-zA-Z]*|-[a-z-]+)?|gap|(?:row|column)Gap|(?:row|column)-gap|--(?:space-[0-9]+|safe-(?:top|bottom)))[\"']?$",
+  register_diagnostic(span=$property, message="Set spacing in CSS using the spacing tokens.")
+}

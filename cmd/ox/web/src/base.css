@@ -18,6 +18,7 @@ body {
   color: var(--color-label);
   background: var(--color-background);
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Controls draw their own focus ring; nothing shows the browser's. */

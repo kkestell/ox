@@ -65,9 +65,8 @@ sessions, archived ones included. The folder stays on disk.
 4. Below the message box, choose the model, effort, and permission mode; see
    [Choose a model and effort](#choose-a-model-and-effort) and
    [Permissions](permissions.md).
-5. Type the first prompt, attach images, or both, and choose **Send**. The box
-   shows **Starting…** on a phone or **Starting session…** on desktop and stays
-   locked until the session opens.
+5. Type the first prompt, attach images, or both, and choose **Send**. A spinner
+   replaces **Send** and the box stays locked until the session opens.
 
 <picture>
   <source
@@ -104,9 +103,9 @@ them.
 
 ## Choose a model and effort
 
-The model button below the message box shows the harness's icon, the model, and
-its effort. Click or tap the model name, or Tab to it and press Return or Space,
-to open the picker.
+Choose the model button below the message box, or Tab to it and press Return or
+Space. In a draft, the button identifies the harness and model. In an existing
+session, it shows the model and effort on desktop or **Model** on phone.
 
 <picture>
   <source
@@ -129,8 +128,9 @@ to open the picker.
 
 - **Search models** filters the list by model or harness name. **Up** and
   **Down** move through the matches and **Return** chooses one.
-- Choose an **Effort** at the foot of the picker. The choices stay there while
-  you scroll the models, and appear only when the model offers more than one.
+- Move the **Effort** slider at the foot of the picker. The setting changes when
+  you release the thumb or arrow key. The slider appears only when the model
+  offers more than one effort.
 
 In a draft, the picker lists every configured harness's models, so choosing a
 model also chooses the harness. Choosing a model keeps the effort when the new
@@ -152,17 +152,17 @@ without text.
   files.
 - Paste an image into the message box or drop files onto the box.
 
-Attached images appear above the text. Choose a thumbnail to view it full size
-or its **×** to remove it. Ox checks each file in order: one that cannot attach
-gets a tile with its name and reason, and files that fit still attach. Dismiss a
-rejection with its **×** or leave it; only accepted images are sent. After
-sending, you can open the image from the [transcript](interface.md#transcript).
+Attached images appear in a card above the message box. Choose a thumbnail to
+view it full size or its **×** to remove it. Ox checks each file in order: one
+that cannot attach gets a tile with its name and reason, and files that fit
+still attach. Dismiss a rejection with its **×** or leave it; only accepted
+images are sent. After sending, you can open the image from the
+[transcript](interface.md#transcript).
 
 ## Run slash commands and skills
 
-Type `/` at the start of the message, or choose the **/** button beside **+**.
-The list above the box groups commands and skills separately. Type part of a
-name to filter it; the match can be anywhere in the name:
+Type `/` at the start of the message to open the list of commands and skills.
+Type part of a name to filter it; the match can be anywhere in the name:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
 - **`/compact`** compacts the conversation on
@@ -174,9 +174,8 @@ name to filter it; the match can be anywhere in the name:
 
 **Up** and **Down** move the highlight, **Return** or **Tab** inserts the
 highlighted name, and **Escape** closes the list. The inserted name is marked in
-the box but edits like ordinary text. If you already have a draft, open the list
-with the **/** button: the choice goes before your text, which becomes its
-arguments. Send the message to run it.
+the box but edits like ordinary text. Type any arguments after the name and send
+the message to run it.
 
 <picture>
   <source
@@ -201,10 +200,9 @@ command or installed skill is refused. The skills Ox installs are described in
 
 ## Steer or stop a turn
 
-If the agent is working, **Queue** (the list with a plus) saves your draft for
-later. To act on the current turn instead, open the send menu: click the arrow
-beside **Queue** or right-click **Queue** on desktop; touch and hold **Queue**
-on a phone.
+If the agent is working, **Steer** sends your draft to the current turn. For
+other actions, click the arrow beside **Steer** or right-click **Steer** on
+desktop; touch and hold **Steer** on a phone.
 
 <picture>
   <source
@@ -218,23 +216,23 @@ on a phone.
   >
   <img
     src="images/follow-ups-desktop-light.png"
-    alt="Two numbered follow-ups above a working draft, with Stop and Queue beside the text"
+    alt="Two numbered follow-ups above a working draft, with the working-turn controls beside the text"
   >
 </picture>
 
-- **Guide the current work.** Choose **Steer now** from the send menu. The
-  message waits for the agent's next opportunity to take input: a tool call or
-  approval can hold it up, and if the turn ends first, it can start the next
+- **Guide the current work.** Choose **Steer** or press **Return** on desktop.
+  The message waits for the agent's next opportunity to take input: a tool call
+  or approval can hold it up, and if the turn ends first, it can start the next
   turn. It shows dimmed above the working timer until taken, then appears as an
   ordinary transcript entry. Ox refuses another send while an input is waiting.
-- **Save a separate task for later.** Choose **Queue** or press **Return** on
-  desktop. Each task gets its own turn, oldest first. Above three rows, choose
-  **Queued** to expand the list. To edit a row, choose its pencil on desktop or
-  tap its text on a phone. **Save** applies text and image changes; **Cancel**
-  discards them. On the phone, either brings back your own draft. The row's
-  **×** removes it. Once Ox hands the task to the harness, it leaves the queue
-  and is no longer editable. Closing the page leaves follow-ups queued on your
-  Mac; quitting Ox does not.
+- **Save a separate task for later.** Choose **Queue for after this turn** from
+  the send menu. Each task gets its own turn, oldest first. Above three rows,
+  choose the queued-message count to expand the list. Choose a row's pencil on
+  desktop or tap its text on a phone to edit the message in the composer.
+  **Save** updates the queued text and images; **Cancel** discards the edit.
+  Either brings back your previous draft. The row's **×** removes it. Once Ox
+  hands the task to the harness, it leaves the queue and is no longer editable.
+  Closing the page leaves follow-ups queued on your Mac; quitting Ox does not.
 - **Replace the current work.** Type the new instruction or attach images and
   choose **Stop and send** from the send menu. Ox accepts the replacement before
   stopping the current turn. It drops untaken messages and queued tasks, not

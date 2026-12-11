@@ -22,11 +22,6 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* The button keeps its opaque background when hovered or pressed. */
-.frame > .jump:is(:hover, :active):enabled {
-  background: var(--color-popover);
-}
-
 .transcript {
   --icon-size: var(--text-callout);
   line-height: var(--leading-body);
@@ -47,7 +42,7 @@
   min-height: 100%;
   margin-inline: auto;
   padding-block: var(--space-6);
-  padding-inline: var(--transcript-inset-start) var(--transcript-inset-end);
+  padding-inline: var(--space-8);
   overflow-wrap: anywhere;
 }
 

@@ -1,104 +1,249 @@
 .composer {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
   width: 100%;
   max-width: var(--detail-column-width);
+  min-width: 0;
   min-height: 0;
   margin-inline: auto;
   padding: 0 var(--space-6) var(--space-4);
   gap: var(--space-2);
 }
 
-.frame,
-.queue,
-.followUps,
-.box {
+.frame {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 
-.strip {
-  padding-inline: calc(var(--transcript-inset-start) - var(--space-6));
-}
-
-/* The box covers the card's last radius; the content stays above that overlap. */
-.followUps {
-  margin: 0 var(--space-4) calc(-1 * var(--radius-lg));
-  padding-block: var(--space-4) calc(var(--space-4) + var(--radius-lg));
-  border: 1px solid var(--color-composer-border);
-  border-bottom: 0;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  background: var(--color-shell);
-}
-.followUps:has([aria-expanded="false"]) {
-  align-self: start;
-  padding-block: 0 var(--radius-lg);
-}
-
-.followUps .followHeading,
-.followRow,
-.followSummary,
-.editBar,
-.followButtons,
-.controls,
-.cluster,
+.surface,
 .archived {
+  position: relative;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-composer);
+  box-shadow: var(--shadow-md);
+}
+
+.surface {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.input {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: var(--icon-button-size);
+}
+
+.input > :not(.editor) {
+  align-self: flex-end;
+}
+
+/* The mirror gives the native textarea its height and paints the command chip. */
+.editor {
+  flex: 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  max-height: min(calc(8 * var(--composer-line) + var(--space-5)), calc(var(--visible-height) * 0.4));
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.editor > * {
+  grid-area: 1 / 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  padding: var(--space-3) 0;
+  font: inherit;
+  line-height: var(--composer-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mirror {
+  color: transparent;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.token {
+  background: var(--color-fill);
+  border-radius: var(--radius-sm);
+}
+
+.editor textarea {
+  z-index: 1;
+  background: transparent;
+  color: inherit;
+  resize: none;
+  outline: none;
+  overflow-y: auto;
+}
+
+.surface[aria-disabled="true"] .editor {
+  opacity: var(--opacity-muted);
+}
+
+.cluster,
+.strip,
+.archived,
+.followHeading,
+.followRow,
+.followSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.strip {
+  min-width: 0;
+  gap: 0;
+  padding-inline: var(--space-4);
+}
+
+.cluster {
+  flex: none;
+}
+
+/* Action discs sit inside the full button hit area. */
+.cluster .action {
+  --icon-size: var(--icon-sm);
+  border-radius: var(--radius-full);
+  color: var(--color-on-accent);
+}
+
+.cluster .action::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: var(--composer-action-disc);
+  height: var(--composer-action-disc);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.cluster .action:disabled {
+  opacity: var(--opacity-muted);
+}
+
+.action svg {
+  grid-area: 1 / 1;
+  z-index: 1;
+  stroke-width: var(--icon-stroke-bold);
+}
+
+.stop svg {
+  fill: currentColor;
+  stroke: none;
+}
+
+.starting {
+  display: grid;
+  place-items: center;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+}
+
+.starting svg,
+.archived svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.archived {
+  color: var(--color-label-secondary);
+}
+
+.archived button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* Each card tucks beneath the surface painted after it. */
+.card,
+.followUps {
+  position: relative;
+  margin-inline: var(--space-4);
+  margin-block-end: calc(-1 * var(--space-6));
+  border: 1px solid var(--color-composer-border);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-approval);
+}
+
+.card {
+  padding: var(--space-5) var(--space-5) var(--space-8);
+}
+
+.followUps {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-2);
+  /* The bottom padding sits behind the composer; the last margin stays visible. */
+  padding: var(--space-2) var(--space-5) var(--space-6);
+}
+
+.followUps > :last-child {
+  margin-block-end: var(--space-2);
 }
 
 .followUps .followHeading {
   align-self: start;
-  padding: 0 var(--space-4);
+  padding: 0;
   background: transparent;
+  color: var(--color-label-secondary);
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
   text-align: start;
-  color: var(--color-label-secondary);
 }
 
 .followUps button.followHeading {
   min-height: var(--row-height);
 }
 
+.followUps[hidden],
+.followUps li[hidden] {
+  display: none;
+}
+
 .followUps ol {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: var(--space-3);
+  gap: 0 var(--space-4);
   list-style: none;
-  margin: var(--space-2) 0 0;
-  padding: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
   overflow-y: auto;
   max-height: calc(8 * var(--row-height));
 }
+
 .followUps li {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
 }
+
 .followRow {
   grid-area: 1 / 2;
   min-width: 0;
-}
-/* Keep the remove target wide without insetting its X twice. */
-.followRow > button:last-child {
-  justify-items: end;
-  margin-inline-end: calc(-1 * var(--space-4));
-  padding-inline-end: calc(var(--space-4) - var(--icon-sm) / 4);
-}
-
-.followRow,
-.followRow .followSummary {
-  min-height: var(--row-height);
 }
 
 .followRow .followSummary {
   flex: 1;
   min-width: 0;
+  min-height: var(--row-height);
   padding: 0;
   text-align: start;
   background: transparent;
@@ -113,15 +258,11 @@
 }
 
 .followRow button,
-.followUps small,
-.editBar,
-.hint {
+.followUps small {
   color: var(--color-label-secondary);
 }
 
-.followUps small,
-.editBar,
-.hint {
+.followUps small {
   font-size: var(--text-subheading);
 }
 
@@ -129,232 +270,25 @@
   grid-area: 1 / 1;
   font-variant-numeric: tabular-nums;
 }
-.followUps li:has(.followEditor) > small {
-  visibility: hidden;
-}
+
 .followRow button {
   --icon-size: var(--icon-sm);
 }
+
 .imageCount {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
+
 .imageCount svg,
 .followHeading svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
 
-.followEditor {
-  position: relative;
-  grid-area: 1 / 1 / 2 / -1;
-  min-width: 0;
-  margin: 0;
-  border: 0;
-  padding: var(--space-2) 0;
-}
-
-.followEditor textarea {
-  display: block;
-  width: 100%;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  resize: none;
-}
-
-.editBar,
-.followButtons {
-  justify-content: space-between;
-}
-.editBar {
-  padding-inline: var(--space-4);
-  flex: none;
-}
-.followButtons > button:first-child {
-  margin-inline-end: auto;
-}
-
-.box,
-.archived {
-  position: relative;
-  min-width: 0;
-  padding: var(--space-6);
-  border: 1px solid var(--color-composer-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-composer);
-  box-shadow: var(--shadow-md);
-}
-
-.box {
-  anchor-name: --message-box;
-  anchor-scope: --message-box;
-  gap: var(--space-2);
-}
-/* The disc paints inside its larger hit target. Give its face the same
-   bottom inset as the content at the top and sides of the box. */
-div.box {
-  padding-block-end: calc(var(--space-6) - (var(--icon-button-size) - var(--composer-action-disc)) / 2);
-}
-
-/* The queue scrolls before it can push the editor off screen. */
-.queue:not(:empty) + div.box {
-  flex-shrink: 0;
-}
-
-.editor {
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  min-height: 0;
-  max-height: calc(var(--visible-height) * 0.4);
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.box[aria-disabled="true"] .editor {
-  opacity: var(--opacity-muted);
-}
-
-.editor > * {
-  grid-area: 1 / 1;
-  min-height: 0;
-  width: 100%;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  line-height: var(--composer-line);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* Only the chip's fill paints behind the native text, caret and selection. */
-.mirror {
-  color: transparent;
-  pointer-events: none;
-  overflow: hidden;
-}
-.editor:has(.token) > * {
-  --token-prefix: calc(var(--space-1) + var(--icon-sm) + var(--space-1));
-  text-indent: var(--token-prefix);
-}
-.token {
-  position: relative;
-  background: var(--color-fill);
-  border-radius: var(--radius-sm);
-  padding-inline: var(--token-prefix) var(--space-1);
-  margin-inline: calc(-1 * var(--token-prefix)) calc(-1 * var(--space-1));
-}
-.token svg {
-  position: absolute;
-  inset-inline-start: var(--space-1);
-  top: 50%;
-  transform: translateY(-50%);
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--color-label-secondary);
-}
-.editor textarea {
-  z-index: 1;
-  background: transparent;
-  color: inherit;
-  resize: none;
-  overflow-y: auto;
-}
-
-.controls,
-.cluster {
-  flex: none;
-}
-.hint {
-  margin-inline-start: auto;
-}
-
-/* Align the plus ink, not the wider hit target, to the text. */
-:is(.controls, .followButtons) > button:first-child {
-  margin-inline-start: calc((var(--icon-size) - var(--icon-button-size)) / 2 - var(--icon-size) * 5 / 24);
-}
-
-.cluster .action,
-.cluster .action:enabled:is(:hover, :active) {
-  --icon-size: var(--icon-sm);
-  border-radius: var(--radius-full);
-  padding: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
-  background: var(--color-accent) content-box;
-  color: var(--color-on-accent);
-}
-
-.cluster {
-  margin-inline-end: calc((var(--composer-action-disc) - var(--icon-button-size)) / 2);
-}
-.cluster .action:disabled {
-  opacity: var(--opacity-muted);
-}
-.action svg {
-  stroke-width: var(--icon-stroke-bold);
-}
-.cluster .stop,
-.cluster .stop:enabled:is(:hover, :active) {
-  background-color: var(--color-fill);
-  color: var(--color-label);
-}
-.stop svg {
-  fill: currentColor;
-  stroke: none;
-}
-
-.split {
-  display: flex;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  margin-inline-end: calc((var(--icon-button-size) - var(--composer-action-disc)) / 2);
-}
-
-.split .action {
-  width: var(--composer-action-disc);
-  height: var(--composer-action-disc);
-}
-
-.starting {
-  display: grid;
-  place-items: center;
-  width: var(--icon-button-size);
-  height: var(--icon-button-size);
-}
-.starting svg,
-.archived svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-.archived {
-  color: var(--color-label-secondary);
-}
-.archived button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-}
-
-:global([data-layout="phone"]) :is(.editBar, .archived) button {
+:global([data-layout="phone"]) :is(.cluster, .archived) button {
   min-height: var(--row-height);
-}
-
-.strip {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.strip[data-fit="no-effort"] [data-fit-part="effort"],
-.strip[data-fit="no-percent"] [data-fit-part] {
-  display: none;
 }
 
 .error {
@@ -364,12 +298,14 @@ div.box {
   color: var(--color-composer-error);
   overflow-wrap: anywhere;
 }
+
 .error svg {
   flex: none;
   width: var(--icon-sm);
   height: var(--icon-slot);
   fill: currentColor;
 }
+
 .error svg path ~ path {
   stroke: var(--color-background);
 }

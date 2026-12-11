@@ -36,7 +36,7 @@ export function IconButton({
   );
 }
 
-// BackButton leads a header. Its chevron's ink lines up with the header's edge.
+// BackButton leads a header.
 export function BackButton({ onClick }: { onClick: () => void }) {
-  return <IconButton icon={ChevronLeft} label="Back" className={styles.back} onClick={onClick} />;
+  return <IconButton icon={ChevronLeft} label="Back" onClick={onClick} />;
 }

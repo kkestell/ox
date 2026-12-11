@@ -1,27 +1,19 @@
-.area {
-  position: fixed;
-  position-anchor: --message-box;
-  position-area: top center;
-  align-self: end;
-  justify-self: stretch;
-  margin-block-end: var(--space-2);
-  max-height: calc(100% - var(--header-height) - var(--visible-inset-top, 0px) - var(--space-2));
+div.area {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--color-menu-border);
-  border-radius: var(--radius-md);
-  background: var(--color-popover);
-  box-shadow: var(--shadow-lg);
-  z-index: 1;
+  min-height: 0;
+  /* The list owns the visible inset; only the overlap stays on the card. */
+  padding-block-end: var(--space-6);
 }
 
 .list {
   min-height: 0;
-  max-height: calc(6 * var(--row-height));
+  max-height: min(calc(6 * var(--command-row-height)), calc(var(--visible-height) * 0.4));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-2);
+  padding-block-end: var(--space-6);
+  scroll-padding-block-end: var(--space-6);
+  mask-image: var(--mask-fade-bottom);
 }
 
 .list fieldset {
@@ -31,49 +23,34 @@
   min-inline-size: 0;
 }
 
-.footer,
+.list fieldset + fieldset {
+  margin-block-start: var(--space-4);
+}
+
+.heading,
+.row,
 .error {
-  padding-inline: var(--space-6);
-}
-
-.heading,
-.row {
-  padding-inline: calc(var(--space-6) - var(--space-2));
-}
-
-.heading,
-.footer,
-.hint,
-.description {
-  font-size: var(--text-subheading);
-  color: var(--color-label-secondary);
+  padding: var(--space-2) var(--space-4);
 }
 
 .heading {
   margin: 0;
-  padding-block: var(--space-2);
+  font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
+  color: var(--color-label-secondary);
 }
 
 .row {
-  min-height: var(--row-height);
+  height: var(--command-row-height);
   display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
+  flex-direction: column;
+  justify-content: center;
   cursor: pointer;
   border-radius: var(--radius-sm);
 }
 
 .row[aria-selected="true"] {
   background: var(--color-accent-selection);
-}
-
-.row svg {
-  align-self: center;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  flex: none;
-  color: var(--color-label-secondary);
 }
 
 .name,
@@ -84,26 +61,22 @@
 }
 
 .name {
-  flex: none;
-  line-height: var(--row-height);
-  max-width: calc(100% - var(--icon-sm) - var(--space-4));
-}
-
-/* Keep short hints intact and leave room for a description beside long ones. */
-.name:has(+ .description) {
-  max-width: 65%;
+  font-family: var(--font-mono);
+  font-weight: var(--weight-semibold);
 }
 
 .name strong {
   font-weight: var(--weight-bold);
 }
 
-.footer {
-  border-top: 1px solid var(--color-menu-border);
-  padding-block: var(--space-3);
+.name span,
+.description {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  font-size: var(--text-callout);
+  color: var(--color-label-secondary);
 }
 
 .error {
   color: var(--color-destructive);
-  padding-block: var(--space-2);
 }

@@ -18,10 +18,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  /* The pickers sit as far above the composer, and as far in, as the status
-     line below it: their icons line up with the composer's plus. */
   padding-block-end: var(--space-2);
-  padding-inline: calc(var(--transcript-inset-start) - var(--space-2) - var(--text-body) * 5 / 24) var(--space-6);
+  padding-inline: var(--space-6);
 }
 .pickers .picker {
   display: inline-flex;

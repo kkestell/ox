@@ -1,0 +1,26 @@
+engine biome(1.0)
+language css
+
+or {
+  CssGenericProperty(name=$name) as $property where {
+    $name <: r"(?i)^(?:padding|margin)(?:-[a-z-]+)?$|^(?:(?:row|column)-)?gap$",
+    not $property <: or {
+      r"(?i)^[a-z-]+\s*:\s*(?:(?:0(?:px)?|[0-9.]+%|var\(\s*--space-[1-8]\s*\))(?:\s+|$))+(?:!important)?\s*$",
+      r"(?i)^margin(?:-[a-z-]+)?\s*:\s*(?:(?:auto|0(?:px)?|[0-9.]+%|var\(\s*--space-[1-8]\s*\))(?:\s+|$))+(?:!important)?\s*$",
+      // Viewport and safe-area geometry is not decorative spacing.
+      r"^padding:\s*env\(safe-area-inset-top\) env\(safe-area-inset-right\) env\(safe-area-inset-bottom\) env\(safe-area-inset-left\)$",
+      r"^padding-top:\s*var\(--safe-top\)$",
+      r"^padding-bottom:\s*var\(--safe-bottom\)$",
+      r"^padding:\s*max\(var\(--space-5\), env\(safe-area-inset-top\)\) var\(--space-6\) max\(var\(--space-5\), var\(--safe-bottom\)\)$",
+      r"^padding-bottom:\s*calc\(var\(--space-6\) \+ env\(safe-area-inset-bottom\)\)$",
+      r"^padding:\s*var\(--space-4\) var\(--space-4\) calc\(var\(--space-6\) \+ var\(--safe-bottom\)\)$",
+      // A stacked composer card overlaps the next surface by one scale step.
+      r"^margin-block-end:\s*calc\(-1 \* var\(--space-6\)\)$"
+    },
+    register_diagnostic(span=$property, message="Use spacing tokens, zero, percentages, or automatic margins; arbitrary spacing calculations are not allowed.")
+  },
+  CssGenericProperty(name=$name) where {
+    $name <: r"^--(?:space-[0-9]+|safe-(?:top|bottom))$",
+    register_diagnostic(span=$name, message="Define spacing and safe-area tokens only in tokens.css.")
+  }
+}

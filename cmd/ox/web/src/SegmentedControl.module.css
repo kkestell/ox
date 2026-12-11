@@ -42,12 +42,6 @@
   opacity: 0;
 }
 
-@media (hover: hover) {
-  .segment:hover:not(:has(:checked)) {
-    background: var(--color-fill-subtle);
-  }
-}
-
 .segment:has(:checked) {
   color: var(--color-label);
 }

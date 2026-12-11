@@ -17,6 +17,8 @@ Optimize for learning and code that is cheap to change.
 
 ## Code
 
+- Every change to `oxd` requires the full `/ox-plan`, `/ox-work`, and
+  `/ox-review` cycle, regardless of size.
 - Write the simplest coherent design for the whole requested behavior, judged
   by the code that results, not the size of the diff.
 - Handle normal use and concrete failures. Build no fallbacks, retries,
@@ -55,8 +57,14 @@ Optimize for learning and code that is cheap to change.
 - Every color, spacing, radius, type size and weight, border, shadow, and motion
   is a token in one tokens file, with light and dark values. Each kind is a
   small scale; a value between two steps takes the nearest step. A lint rule
-  refuses raw colors and lengths outside the tokens file; zero, percentages,
-  and hairline borders are allowed anywhere.
+  refuses raw colors and lengths outside the tokens file. Padding, margins,
+  and gaps use only spacing tokens, zero, percentages, or automatic margins;
+  the spacing rule permits only the explicit structural geometry it names.
+  Never manufacture spacing from other tokens, redefine the scale locally,
+  set spacing inline, or suppress the lint rule. Keep comparable margins,
+  padding, and gaps even: count the container and row insets together and use
+  the same spacing step for comparable rows unless the user asks otherwise.
+  Hairline borders are allowed.
 - Shared components serve every area. An area adds a component only when none
   fits.
 - Icons come from Lucide. Markdown and syntax highlighting use established

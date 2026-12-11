@@ -35,15 +35,16 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
   **Close File**. **Files** sits at the window's top right.
 - Drag the edge between any two columns to resize them.
 
-Below the transcript, **Queued** lists follow-ups in the order they will run.
-The box below it holds the current draft's images, text, and controls. The
-rightmost action sends the draft when idle and queues it while the agent works;
-the square stops the turn. The arrow beside **Queue** opens the send menu. A
-[request card](permissions.md#answer-a-permission-request) takes the box's place
-while the agent waits for an answer. The [session strip](#session-strip) sits
-below either one.
+Below the transcript, numbered follow-ups appear in the order they will run.
+Attached images and command choices appear in cards tucked behind the message
+box. The box holds the text between the attachment and send controls. The
+rightmost action sends the draft when idle and steers the current turn while the
+agent works; the square stops the turn. The arrow beside **Steer** opens the
+send menu. A [request card](permissions.md#answer-a-permission-request) takes
+the box's place while the agent waits for an answer. The
+[session strip](#session-strip) sits below either one.
 
-Right-click a sidebar row, a workspace's name, or **Queue** to open its menu.
+Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 
 ### On a phone
 
@@ -53,8 +54,8 @@ next level, and **Back**, at the top left, returns to the one before. The
 session list's top row holds the sections and **New Session**, and its bottom
 row **Add Workspace** and **Settings**.
 
-Return adds a line. Tap **Send** or **Queue** to submit the draft, or touch and
-hold **Queue** for the send menu. Touch and hold a sidebar row or workspace name
+Return adds a line. Tap **Send** or **Steer** to submit the draft, or touch and
+hold **Steer** for the send menu. Touch and hold a sidebar row or workspace name
 for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
 brings back the draft you were writing. The strip's controls open as sheets,
 including the meter with its context and usage details. See
@@ -68,7 +69,7 @@ the desktop send shortcuts.
 
 | Where                                      | Key                          | Does                                                                                                   |
 | ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Message box, desktop                       | **Return**                   | Queues a follow-up during a running, unpaused turn; otherwise sends.                                   |
+| Message box, desktop                       | **Return**                   | Sends now, steering a running turn.                                                                    |
 | Message box, desktop                       | **Command+Return**           | Sends now, steering a running turn.                                                                    |
 | Message box, desktop                       | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
 | Message box, desktop                       | **Shift+Return**             | Starts a new line.                                                                                     |
@@ -175,20 +176,19 @@ While disconnected you can read the last inventory but cannot stop a command.
 
 ## Session strip
 
-The strip leads with the
-[permission mode](permissions.md#change-a-sessions-mode) by name. Next are the
-harness icon, [model and effort](usage.md#choose-a-model-and-effort), and the
-meter when the harness reports context or usage. A spinner beside the model
-marks a setting waiting to take effect. A narrow strip hides the effort first,
-then the context percentage; both stay available in their pickers. An archived
-session shows an **Unarchive** bar instead of the box and strip.
+The strip starts with the [model picker](usage.md#choose-a-model-and-effort) and
+the [permission mode icon](permissions.md#change-a-sessions-mode). At the right
+is the meter when the harness reports context or usage. A spinner beside the
+model marks a setting waiting to take effect. On phone, the Model button in an
+existing session opens the current model and effort. An archived session shows
+an **Unarchive** bar instead of the box and strip.
 
 ### Context and usage meter
 
-The ring shows how much of the session's context window is full. At 85% or more,
-its colors invert. If the harness reports only subscription usage, the meter
-shows a gauge instead. A chip such as **5h 94%** marks a usage window at 90% or
-more, or at least 25 percentage points ahead of even pace.
+The strip shows how much of the context window is full as a percentage and
+highlights it at 85% or more. If the harness reports only subscription usage,
+the meter shows a gauge instead. A reading such as **5h 94%** marks a usage
+window at 90% or more, or at least 25 percentage points ahead of even pace.
 
 Choose the meter to see token counts, usage windows, reset times, and the age of
 the latest usage reading. Each bar's fill shows the share used; its tick shows

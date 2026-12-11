@@ -233,7 +233,6 @@ function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElem
       return (
         <Prompt
           title="Add Workspace"
-          message="Enter the folder’s path on the Mac running Ox."
           field="Absolute path on Mac"
           verbatim
           action="Add"

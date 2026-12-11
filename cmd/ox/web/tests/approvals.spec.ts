@@ -287,7 +287,7 @@ test.describe("question", () => {
     await expect(option("Postgres")).not.toBeChecked();
     await other.press("Enter");
     await expect(form.getByRole("heading", { name: "Extras" })).toBeVisible();
-    await expect(form.getByText("choose any")).toBeVisible();
+    await expect(form.getByText("choose any")).toHaveCount(0);
     await expect(form).toBeFocused();
     await page.keyboard.press("2");
     await page.keyboard.press("1");

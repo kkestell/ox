@@ -67,8 +67,17 @@ export function Popover({
     const stop = anchor instanceof HTMLElement ? undefined : followPoint(popover, anchor);
     const first = focus.current ? popover.querySelector<HTMLElement>(focus.current) : null;
     (first ?? popover).focus({ preventScroll: true });
+    const onAnchor = (event: Event) => anchor instanceof HTMLElement && anchor.contains(event.target as Node);
     const outside = (event: PointerEvent) => {
-      if (!popover.contains(event.target as Node)) onClose();
+      // Keep focus inside until the anchor's click dismisses the open popover.
+      if (onAnchor(event)) event.preventDefault();
+      else if (!popover.contains(event.target as Node)) onClose();
+    };
+    const toggle = (event: MouseEvent) => {
+      if (!onAnchor(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
@@ -82,10 +91,12 @@ export function Popover({
       onClose();
     };
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("click", toggle, true);
     document.addEventListener("keydown", keydown);
     popover.addEventListener("focusout", focusout);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("click", toggle, true);
       document.removeEventListener("keydown", keydown);
       popover.removeEventListener("focusout", focusout);
       stop?.();

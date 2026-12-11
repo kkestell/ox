@@ -5,6 +5,11 @@
 
 .menu:not([popover]) { padding: 0; }
 
+.menu.compact {
+  min-width: 0;
+  width: max-content;
+}
+
 .heading {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -27,6 +32,11 @@
   font: inherit;
   font-size: var(--text-body);
   text-align: start;
+}
+
+.compact button {
+  display: grid;
+  grid-template-columns: var(--icon-size) 1fr var(--icon-size);
 }
 
 .label {
@@ -57,10 +67,4 @@
 .menu button:focus-visible {
   outline: none;
   background: var(--color-fill);
-}
-
-@media (hover: hover) {
-  .menu button:enabled:hover {
-    background: var(--color-fill);
-  }
 }

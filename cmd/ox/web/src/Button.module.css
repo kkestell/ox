@@ -35,26 +35,11 @@
   color: var(--color-destructive);
 }
 
-/* Lucide draws the chevron 9 of 24 units inside its box, 7 more than a full
-   icon such as the folder, so a leading back button moves out by that much. */
-.back:first-child {
-  margin-inline-start: calc(var(--icon-size) * -7 / 24);
-}
-
 .iconButton svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
 
-@media (hover: hover) {
-  .button:not(.prominent):hover:enabled,
-  .iconButton:hover:enabled {
-    background: var(--color-fill-subtle);
-  }
-}
-
-.button:not(.prominent):active:enabled,
-.iconButton:active:enabled,
 .button[aria-pressed="true"],
 .iconButton[aria-pressed="true"] {
   background: var(--color-fill);

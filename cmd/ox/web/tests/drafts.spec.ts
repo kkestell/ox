@@ -157,7 +157,8 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await expect(picker.getByRole("status")).toHaveText("No models match.");
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await expect(settings).toHaveText(/GLM 5.3 FlashHigh/);
+  await expect(settings).toHaveAccessibleName("Model: GLM 5.3 Flash, High");
+  await expect(settings).toContainText("GLM 5.3 Flash");
   await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
   await editor(page).fill("/");
   await expect(page.getByRole("option")).toHaveCount(2);
@@ -189,7 +190,6 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   });
   await button(page, "Send").click();
   await expect(editor(page)).not.toBeEditable();
-  await expect(page.getByText(phone() ? "Starting…" : "Starting session…", { exact: true })).toBeVisible();
   await expect(page.getByRole("status", { name: "Starting session" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("starting.png") });
   await expect(button(page, "Send")).toHaveCount(0);

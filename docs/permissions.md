@@ -43,10 +43,10 @@ agent call.
 
 ## Change a session's mode
 
-1. Choose the named mode at the left of the session strip below the message box,
-   for example **Auto**.
-2. Under **When does the agent ask first?**, choose **Manual**, **Auto**, or
-   **YOLO**. A check marks the current mode.
+1. Choose the icon beside the model below the message box. The hand means
+   **Manual**, the shield with a check means **Auto**, and the lightning bolt
+   means **YOLO**.
+2. Choose **Manual**, **Auto**, or **YOLO**. A check marks the current mode.
 
 <picture>
   <source
@@ -97,9 +97,9 @@ shows the description and shell command; other tools show their input.
 
 - **Allow** runs the call as the agent asked.
 - **Deny** refuses it and tells the agent you denied it.
-- To redirect the agent, type in **Tell the agent what to do instead** and press
-  **Return** or choose **Deny**. The call is refused and your text goes to the
-  agent as the reason. **Allow** is unavailable while the reply holds text.
+- To redirect the agent, type in **Reply** and press **Return** or choose
+  **Deny**. The call is refused and your text goes to the agent as the reason.
+  **Allow** is unavailable while the reply holds text.
 
 If the reply is empty and focus is elsewhere on the card, **1** allows and **2**
 denies. Digits typed in the reply are text. When several calls wait, Ox shows
@@ -128,9 +128,9 @@ the current step, its count, and which other steps have answers.
   >
 </picture>
 
-1. Choose one radio option, or check any that apply when the prompt says
-   **choose any**. On the card, a digit picks the numbered option. For a single
-   choice this also advances, except on the last question.
+1. Choose one radio option, or check any that apply when the options have
+   checkboxes. A digit picks the corresponding option, counting from one. For a
+   single choice this also advances, except on the last question.
 2. To answer in your own words, type in **Other…**. Typing selects it; digits
    entered here are part of the answer.
 3. Choose **Next** for the next question, or **Back** to change an earlier

@@ -6,10 +6,7 @@ import {
   ChevronDown,
   CornerDownRight,
   ListPlus,
-  Slash,
-  Sparkles,
   Square,
-  Terminal,
   TriangleAlert,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -21,11 +18,11 @@ import styles from "./Composer.module.css";
 import { classNames } from "./classNames.ts";
 import {
   type ComposerState,
+  canSteer,
   cluster,
   editLastOnUp,
   eligible,
   keyAction,
-  returnAction,
   type SubmitKind,
 } from "./composer.ts";
 import { FollowUps } from "./FollowUps.tsx";
@@ -41,7 +38,6 @@ import type { UsageStatus } from "./usage.ts";
 import { type CommandSource, useCommandMenu } from "./useCommandMenu.ts";
 import { useComposerKeys } from "./useComposerKeys.ts";
 import type { Queue } from "./useFollowUps.ts";
-import { useStripFit } from "./useStripFit.ts";
 
 export function Composer({
   target,
@@ -81,10 +77,10 @@ export function Composer({
   const session = target.kind === "session" ? target.session : undefined;
   const onStop = target.kind === "session" ? target.onStop : () => {};
   const state = cluster(session, draft, target.kind === "draft" && target.creating);
-  const editing = followUps?.edit?.placement === "box" ? followUps.edit : undefined;
+  const editing = followUps?.edit;
   const input = editing ?? { ...draft, onFiles, onEdit, onRemove };
   const locked = state === "starting" || !!session?.archived || !!editing?.disabled;
-  const action = returnAction(session);
+  const steering = canSteer(session);
   const canSubmit = (kind: SubmitKind) =>
     !!onSubmit &&
     !locked &&
@@ -93,8 +89,7 @@ export function Composer({
   const error = editing ? editing.budgetError : byteCount(draft.items) > maxImageBytes ? tooLarge : draft.error;
   const hasMeter = session && usageStatus && (usageStatus.context || usageStatus.usage.length > 0);
   const desktop = layout === "desktop";
-  const queue = state === "working-typed" && action === "queue";
-  const split = desktop && queue;
+  const steer = steering && state === "working-typed";
   const message = useRef<HTMLTextAreaElement>(null);
   const editor = editing?.editor ?? message;
   const mirror = useRef<HTMLDivElement>(null);
@@ -116,20 +111,22 @@ export function Composer({
       editor.current?.focus({ preventScroll: true });
     wasWaiting.current = waiting;
   }, [active, editor, waiting]);
-  const menuEnabled = active && !waiting && !editing && queue && canSubmit("queue");
+  const menuEnabled = active && !waiting && !editing && steer && canSubmit("queue");
   const trigger = useMenuTrigger(menuEnabled ? setMenu : undefined);
   useEffect(() => {
     if (!menuEnabled) closeMenu();
   }, [menuEnabled, closeMenu]);
   const commands = useCommandMenu(active && !waiting, !locked && !editing, input.text, commandSource, editor);
-  useComposerKeys(active && (waiting || !editing), canStop, onStop, commands.open ? commands.dismiss : undefined);
-  const box = useRef<HTMLDivElement>(null);
-  const strip = useStripFit();
+  useComposerKeys(
+    active,
+    commands.open ? commands.dismiss : editing && !waiting ? editing.cancel : canStop ? onStop : undefined,
+  );
+  const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!commands.eligible) return;
     const outside = (event: PointerEvent) => {
       if (
-        !box.current?.contains(event.target as Node) ||
+        !frame.current?.contains(event.target as Node) ||
         (event.target !== message.current && !(event.target as Element).closest('[role="listbox"]'))
       )
         commands.dismiss();
@@ -150,17 +147,8 @@ export function Composer({
         </div>
       </div>
     );
-  const placeholder =
-    action === "queue"
-      ? `Queue a follow-up${desktop ? " · ⌘↵ steers now" : ""}`
-      : `Write to the agent${desktop ? " · / for commands" : ""}`;
-  const hint =
-    state === "starting"
-      ? desktop
-        ? "Starting session…"
-        : "Starting…"
-      : desktop && (queue ? "↵ queues · ⌘↵ steers" : state === "working-empty" ? "esc stops" : undefined);
-  const label = queue ? "Queue" : "Send";
+  const placeholder = steering ? "Steer this turn" : undefined;
+  const label = steer ? "Steer" : "Send";
   return (
     <div className={styles.composer}>
       {storageError && (
@@ -174,88 +162,85 @@ export function Composer({
           {error}
         </div>
       )}
-      <div className={styles.frame}>
-        <div className={styles.queue}>{followUps && <FollowUps layout={layout} queue={followUps} />}</div>
+      <div className={styles.frame} ref={frame}>
+        {followUps && <FollowUps layout={layout} queue={followUps} />}
+        {!waiting && (
+          <Attachments
+            className={styles.card}
+            stored={editing && { session: editing.session, ids: editing.storedIds }}
+            items={input.items}
+            disabled={locked}
+            onRemove={input.onRemove}
+          />
+        )}
+        {!waiting && <CommandMenu menu={commands} className={styles.card} />}
         {waiting ? (
           approval
         ) : (
-          <div className={styles.box} aria-disabled={locked} ref={box} {...drop.handlers}>
+          <div className={styles.surface} aria-disabled={locked} {...drop.handlers}>
             {drop.overlay}
-            <CommandMenu menu={commands} desktop={desktop} />
-            <Attachments
-              stored={editing && { session: editing.session, ids: editing.storedIds }}
-              items={input.items}
-              disabled={locked}
-              onRemove={input.onRemove}
-            />
-            <div className={styles.editor}>
-              <div ref={mirror} className={styles.mirror} aria-hidden>
-                {commands.token && (
-                  <span className={styles.token}>
-                    {commands.token.kind === "skill" ? <Sparkles /> : <Terminal />}
-                    {commands.token.text}
-                  </span>
-                )}
-                {input.text.slice(commands.token?.text.length ?? 0)}{" "}
-              </div>
-              <textarea
-                ref={editor}
-                aria-label="Message"
-                placeholder={editing ? "Edit queued message" : placeholder}
-                aria-controls={commands.open ? commands.id : undefined}
-                aria-activedescendant={
-                  commands.open && commands.selected ? commands.optionID(commands.selected.key) : undefined
-                }
-                rows={1}
-                value={input.text}
-                readOnly={locked}
-                onPaste={(e) => {
-                  const files = transferredFiles(e.clipboardData);
-                  if (!files.length) return;
-                  e.preventDefault();
-                  if (!locked) input.onFiles(files);
-                }}
-                onChange={(e) => input.onEdit(e.target.value)}
-                onScroll={(e) => mirror.current?.scrollTo(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}
-                onKeyDown={(e) => {
-                  if (editing || commands.onKeyDown(e)) return;
-                  const last = followUps?.rows.at(-1);
-                  if (last && editLastOnUp(e.nativeEvent, draft, commands.open) && followUps?.open(last)) {
-                    e.preventDefault();
-                    return;
-                  }
-                  const kind = keyAction(layout, e.nativeEvent, action);
-                  if (!kind) return;
-                  e.preventDefault();
-                  submit(kind);
-                }}
-              />
-            </div>
-            <div className={styles.controls}>
+            <div className={styles.input}>
               <AttachButton disabled={locked} onFiles={input.onFiles} />
-              {!editing && (
-                <IconButton
-                  icon={Slash}
-                  label="Commands and skills"
-                  aria-haspopup="listbox"
-                  aria-expanded={commands.open}
+              <div className={styles.editor}>
+                <div ref={mirror} className={styles.mirror} aria-hidden>
+                  {commands.token && <span className={styles.token}>{commands.token.text}</span>}
+                  {input.text.slice(commands.token?.text.length ?? 0)}{" "}
+                </div>
+                <textarea
+                  ref={editor}
+                  aria-label={editing ? "Edit queued message" : "Message"}
+                  placeholder={editing ? "Edit queued message" : placeholder}
                   aria-controls={commands.open ? commands.id : undefined}
-                  disabled={!commands.available}
-                  onMouseDown={keepEditorFocus}
-                  onClick={commands.show}
+                  aria-activedescendant={
+                    commands.open && commands.selected ? commands.optionID(commands.selected.key) : undefined
+                  }
+                  rows={1}
+                  value={input.text}
+                  readOnly={locked}
+                  onPaste={(e) => {
+                    const files = transferredFiles(e.clipboardData);
+                    if (!files.length) return;
+                    e.preventDefault();
+                    if (!locked) input.onFiles(files);
+                  }}
+                  onChange={(e) => input.onEdit(e.target.value)}
+                  onScroll={(e) => mirror.current?.scrollTo(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}
+                  onKeyDown={(e) => {
+                    if (editing) {
+                      if (keyAction(layout, e.nativeEvent, false)) {
+                        e.preventDefault();
+                        editing.save?.();
+                      }
+                      return;
+                    }
+                    if (commands.onKeyDown(e)) return;
+                    const last = followUps?.rows.at(-1);
+                    if (last && editLastOnUp(e.nativeEvent, draft, commands.open) && followUps?.open(last)) {
+                      e.preventDefault();
+                      return;
+                    }
+                    const kind = keyAction(layout, e.nativeEvent, steering);
+                    if (!kind) return;
+                    e.preventDefault();
+                    submit(kind);
+                  }}
                 />
-              )}
-              <span className={styles.hint}>{hint}</span>
+              </div>
               <div className={styles.cluster}>
                 {editing ? (
-                  <IconButton
-                    icon={Check}
-                    label="Save"
-                    className={styles.action}
-                    disabled={!editing.save}
-                    onMouseDown={keepEditorFocus}
-                    onClick={editing.save}
-                  />
+                  <>
+                    <Button disabled={!editing.cancel} onMouseDown={keepEditorFocus} onClick={editing.cancel}>
+                      Cancel
+                    </Button>
+                    <IconButton
+                      icon={Check}
+                      label="Save"
+                      className={styles.action}
+                      disabled={!editing.save}
+                      onMouseDown={keepEditorFocus}
+                      onClick={editing.save}
+                    />
+                  </>
                 ) : (
                   <>
                     {(state === "working-empty" || state === "working-typed") && (
@@ -274,28 +259,27 @@ export function Composer({
                       </span>
                     )}
                     {state !== "working-empty" && state !== "starting" && (
-                      <div className={split ? styles.split : undefined}>
-                        <IconButton
-                          icon={queue ? ListPlus : ArrowUp}
-                          label={label}
-                          {...(queue && trigger)}
-                          className={styles.action}
-                          disabled={!canSubmit(action)}
-                          onMouseDown={keepEditorFocus}
-                          onClick={() => submit(action)}
-                        />
-                        {split && (
+                      <>
+                        {desktop && steer && (
                           <IconButton
                             icon={ChevronDown}
                             label="Send menu"
-                            className={styles.action}
                             aria-haspopup="menu"
                             aria-expanded={!!menu}
                             disabled={!menuEnabled}
                             onClick={(e) => setMenu(e.currentTarget)}
                           />
                         )}
-                      </div>
+                        <IconButton
+                          icon={steer ? CornerDownRight : ArrowUp}
+                          label={label}
+                          {...(steer && trigger)}
+                          className={styles.action}
+                          disabled={!canSubmit("send")}
+                          onMouseDown={keepEditorFocus}
+                          onClick={() => submit("send")}
+                        />
+                      </>
                     )}
                   </>
                 )}
@@ -305,11 +289,11 @@ export function Composer({
         )}
       </div>
       {((settings && onChoose) || hasMeter) && (
-        <div className={styles.strip} ref={strip.ref} data-fit={strip.fit}>
+        <div className={styles.strip}>
           {settings && onChoose && (
-            <SettingsControl view={settings} active={active} layout={layout} onChoose={onChoose} />
+            <SettingsControl view={settings} active={active} layout={layout} draft={!session} onChoose={onChoose} />
           )}
-          {hasMeter && <Meter status={usageStatus} harness={session.harness} layout={layout} />}
+          {hasMeter && <Meter status={usageStatus} layout={layout} />}
         </div>
       )}
       {menuEnabled && menu && (
@@ -317,9 +301,9 @@ export function Composer({
           label="Send menu"
           at={menu instanceof HTMLElement ? { element: menu, align: "end" } : menu}
           items={[
-            { label: "Queue for after this turn", icon: ListPlus, detail: "↵", onSelect: () => submit("queue") },
-            { label: "Steer now", icon: CornerDownRight, detail: "⌘↵", onSelect: () => submit("send") },
-            { label: "Stop and send", icon: Square, detail: "⌘⇧↵", onSelect: () => submit("stop_and_send") },
+            { label: "Steer now", icon: CornerDownRight, onSelect: () => submit("send") },
+            { label: "Queue for after this turn", icon: ListPlus, onSelect: () => submit("queue") },
+            { label: "Stop and send", icon: Square, onSelect: () => submit("stop_and_send") },
           ]}
           onClose={closeMenu}
         />

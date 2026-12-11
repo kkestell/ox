@@ -5,7 +5,6 @@ import { useClock } from "./clock.ts";
 import type { Layout } from "./layout.ts";
 import styles from "./Meter.module.css";
 import { Picker } from "./Picker.tsx";
-import { harnessLabel } from "./settings.ts";
 import { meter, type UsageStatus, usageAge } from "./usage.ts";
 
 const tokenCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -20,7 +19,7 @@ function Bar({ percent, tick }: { percent: number; tick?: number }) {
   );
 }
 
-export function Meter({ status, harness, layout }: { status: UsageStatus; harness: string; layout: Layout }) {
+export function Meter({ status, layout }: { status: UsageStatus; layout: Layout }) {
   const [at, setAt] = useState<HTMLElement>();
   const close = useCallback(() => setAt(undefined), []);
   const now = useClock(60_000);
@@ -42,18 +41,10 @@ export function Meter({ status, harness, layout }: { status: UsageStatus; harnes
         onClick={(event) => setAt(event.currentTarget)}
       >
         <span className={styles.figure} data-warning={context?.warning || undefined}>
-          {context ? (
-            <>
-              <span className={styles.ring} style={{ "--used": context.percent } as CSSProperties} />
-              <span data-fit-part="percent">{context.percent}%</span>
-            </>
-          ) : (
-            <Gauge aria-hidden />
-          )}
+          {context ? `${context.percent}%` : <Gauge aria-hidden />}
         </span>
         {risks.map((w) => (
           <span className={styles.chip} key={w.short}>
-            <Gauge aria-hidden />
             {w.short} {w.percent}%
           </span>
         ))}
@@ -79,7 +70,7 @@ export function Meter({ status, harness, layout }: { status: UsageStatus; harnes
             )}
             {windows.length > 0 && (
               <section>
-                <h3>Usage · {harnessLabel(harness)}</h3>
+                <h3>Usage</h3>
                 {windows.map((w) => (
                   <div key={w.short} className={styles.window}>
                     <div className={styles.row}>
@@ -98,9 +89,7 @@ export function Meter({ status, harness, layout }: { status: UsageStatus; harnes
                 ))}
               </section>
             )}
-            {windows.length > 0 && (
-              <small>│ = even pace{status.usageAt && ` · ${usageAge(status.usageAt, now)}`}</small>
-            )}
+            {windows.length > 0 && status.usageAt && <small>{usageAge(status.usageAt, now)}</small>}
           </div>
         </Picker>
       )}
