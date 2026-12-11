@@ -21,7 +21,6 @@
     }
   },
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "logo.png"],
     ["wait-text", "Can’t Open File"]
   ],

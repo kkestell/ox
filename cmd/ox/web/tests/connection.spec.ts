@@ -1,6 +1,7 @@
 import type { Page, Request } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { disconnect, expect, reconnect, test } from "./oxd.ts";
+import { archivedToggle, showArchived } from "./sidebar.ts";
 
 const workspaces = [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }];
 test.use({ scene: { workspaces, directories: { Aa1: fileDirectory } } });
@@ -96,11 +97,11 @@ test.describe(() => {
     if (!isPhone()) {
       await button(page, "atlas").click();
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
-      await page.getByRole("radio", { name: "Archived" }).check();
-      await button(page, "Files").click();
+      await showArchived(page);
+      await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
       await button(page, "src").click();
       await expect(button(page, "rate #1.ts")).toBeVisible();
-      await expect(page.getByText("+1", { exact: true })).toBeVisible();
+      await expect(button(page, "rate #1.ts")).toHaveAccessibleDescription(/^(added|modified)$/);
       await expect(resize).toHaveAttribute("aria-valuenow", /\d/);
       const start = await resize.getAttribute("aria-valuenow");
       await resize.focus();
@@ -117,7 +118,7 @@ test.describe(() => {
 
     if (!isPhone()) {
       await expect(button(page, "rate #1.ts")).toBeVisible();
-      await expect(page.getByText("+1", { exact: true })).toBeVisible();
+      await expect(button(page, "rate #1.ts")).toHaveAccessibleDescription(/^(added|modified)$/);
     }
     const gate = Promise.withResolvers<void>();
     await page.route("**/rpc?*", async (route) => {
@@ -152,14 +153,14 @@ test.describe(() => {
       await expect(page.getByRole("menuitem", { name: "Files" })).toBeEnabled();
       await button(page, "Close").click();
     } else {
-      await expect(page.getByRole("radio", { name: "Archived" })).toBeChecked();
-      await page.getByRole("radio", { name: "Workspaces" }).check();
+      await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "true");
+      await showArchived(page, false);
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
       await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
       await expect(resize).toHaveAttribute("aria-valuenow", width);
       await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
       await expect(button(page, "rate #1.ts")).toBeVisible();
-      await expect(page.getByText("+1", { exact: true })).toBeVisible();
+      await expect(button(page, "rate #1.ts")).toHaveAccessibleDescription(/^(added|modified)$/);
     }
   });
 });

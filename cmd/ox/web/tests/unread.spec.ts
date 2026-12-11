@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, type Ox, test } from "./oxd.ts";
+import { showArchived } from "./sidebar.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const isPhone = () => test.info().project.name !== "desktop";
@@ -192,10 +193,10 @@ test.describe("notifications", () => {
     await stub(page, { visible: true, focused: true, permission: "default" });
     const marks = recorded(page, "session/mark_read");
     await page.goto("/");
-    await page.getByRole("radio", { name: "Archived", exact: true }).click();
+    await showArchived(page);
     await expect.poll(() => asks(page)).toBe(1);
     await page.keyboard.press("Escape");
-    await page.getByRole("radio", { name: "Workspaces", exact: true }).click();
+    await showArchived(page, false);
     expect(await asks(page)).toBe(1);
 
     await attend(page, false, false);

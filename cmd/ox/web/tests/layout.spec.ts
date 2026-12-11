@@ -140,9 +140,8 @@ test.describe("desktop", () => {
     const inspector = (page: Page) => page.getByRole("complementary", { name: "Files" });
     const resizeInspector = (page: Page) => page.getByRole("separator", { name: "Resize Inspector" });
 
-    test("opens the inspector and resizes it by dragging and by arrow keys", async ({ page }) => {
+    test("opens the inspector at first and resizes it by dragging and by arrow keys", async ({ page }) => {
       await page.goto("/#Aa1");
-      await files(page).click();
       await expect(files(page)).toHaveAttribute("aria-pressed", "true");
       await expect(inspector(page)).toBeVisible();
       const handle = resizeInspector(page);
@@ -186,7 +185,7 @@ test.describe("desktop", () => {
 
     test("closes the inspector with Files and restores its width", async ({ page }) => {
       await page.goto("/#Aa1");
-      await files(page).click();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "true");
       const handle = resizeInspector(page);
       await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
       const width = String((await value(handle)) + 40);
@@ -209,7 +208,6 @@ test.describe("desktop", () => {
       const preview = page.getByRole("region", { name: "File preview" });
       const resizeFile = page.getByRole("separator", { name: "Resize File" });
       await page.goto("/#Aa1");
-      await files(page).click();
       await inspector(page).getByRole("button", { name: "README.md" }).click();
       await expect(preview).toHaveText("Root notes");
       await expect(resizeFile).toHaveAttribute("aria-valuenow", /\d/);
@@ -224,9 +222,7 @@ test.describe("desktop", () => {
       await expect(page).toHaveURL(/#Bb2$/);
       await expect(page.getByRole("heading", { name: "Beta" })).toBeVisible();
       await expect(preview).toHaveCount(0);
-      await expect(inspector(page)).toHaveCount(0);
-      await expect(files(page)).toHaveAttribute("aria-pressed", "false");
-      await files(page).click();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "true");
       await expect(inspector(page).getByRole("button", { name: "beta.txt" })).toBeVisible();
       await expect(resizeInspector(page)).toHaveAttribute("aria-valuenow", "260");
       await inspector(page).getByRole("button", { name: "beta.txt" }).click();
@@ -259,7 +255,7 @@ test.describe("desktop", () => {
       await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Alpha", exact: true })).toBeVisible();
       await page.setViewportSize({ width: 1024, height: 900 });
-      await files(page).click();
+      await expect(files(page)).toHaveAttribute("aria-pressed", "true");
       await inspector(page).getByRole("button", { name: "README.md" }).click();
       await page.setViewportSize({ width: 700, height: 900 });
       await expect(page.getByRole("heading", { name: "README.md" })).toBeVisible();

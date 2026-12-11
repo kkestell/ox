@@ -8,7 +8,7 @@
 
 .sidebar {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
   width: var(--sidebar-width);
   min-width: var(--sidebar-min-width);
@@ -30,15 +30,15 @@
   padding-inline: var(--space-4);
 }
 
-/* The sidebar toggle sits at the start, the sections in the middle, and the
-   new session button at the end. */
+/* The sidebar toggle sits at the start and the sidebar's actions at the end. */
 .sidebarHeader {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  justify-content: space-between;
 }
 
-.sidebarHeader > :last-child {
-  justify-self: end;
+.sidebarActions {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
 }
 
 .header,
@@ -63,10 +63,6 @@
   content: "";
   flex: none;
   width: calc(2 * var(--icon-button-size) + var(--space-4));
-}
-
-.detail:has(.inspectorToggles > button + button + button) > :last-child > .header::after {
-  width: calc(3 * var(--icon-button-size) + 2 * var(--space-4));
 }
 
 /* The file's name lines up with the session title's. */
@@ -102,23 +98,17 @@
   overflow-y: auto;
 }
 
-.sidebarFooter {
-  display: flex;
-  flex: none;
-  gap: var(--space-4);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sidebarFooter button {
-  color: var(--color-label-secondary);
-}
-
 .detail {
   position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
+}
+
+/* In a narrow window the sidebar and inspector shrink toward their minimums
+   before the chat goes below its own. */
+.detail:has(> .inspector) {
+  min-width: calc(var(--detail-min-width) + var(--inspector-min-width));
 }
 
 .chat {
@@ -145,7 +135,7 @@
 .inspector {
   display: flex;
   flex-direction: column;
-  flex: none;
+  flex: 0 1 auto;
   width: var(--inspector-width);
   min-width: var(--inspector-min-width);
   max-width: var(--inspector-max-width);

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { advance, claudeScript } from "./claude.ts";
 import { disconnect, expect, reconnect, test } from "./oxd.ts";
 import { expectProcesses, openProcesses } from "./sessionMenu.ts";
@@ -17,6 +18,22 @@ test.use({
   },
 });
 const phone = () => test.info().project.name === "phone";
+const panel = (page: Page) => page.getByRole("region", { name: "Shell processes" });
+// title is the button that titles a process row: its description, or its command.
+const title = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true });
+const status = (page: Page, name: string, label: string) =>
+  panel(page)
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", { name, exact: true }) })
+    .getByRole("img", { name: label, exact: true });
+
+// processMenu opens the menu of the process titled name with a right-click.
+async function processMenu(page: Page, name: string) {
+  await title(page, name).click({ button: "right" });
+  const menu = page.getByRole("menu", { name, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
 const serviceCommand = "trap '' TERM; printf ready > service-ready; exec cat";
 test.describe("stopping a command", () => {
   test.use({
@@ -50,21 +67,22 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
         ),
       ),
   });
-  test("shows only active commands and stops the selected command", async ({ page, oxd }, info) => {
+  test("lists running commands before finished ones and stops one from its menu", async ({ page, oxd }, info) => {
     const toggle = page.getByRole("button", { name: /Processes · \d+ running/ });
     await page.goto("/#b");
     await expect(page.getByRole("heading", { name: "Other", exact: true })).toBeVisible();
     await expectProcesses(page, phone(), 0);
+    await openProcesses(page, phone(), 0);
+    await expect(page.getByRole("heading", { name: "No Processes" })).toBeVisible();
     await page.goto("/#a");
     await expect(page.getByRole("heading", { name: "Preview", exact: true })).toBeVisible();
     await expectProcesses(page, phone(), 0);
-    const panel = page.getByRole("region", { name: "Shell processes" });
     await oxd.rpc("session/send", { session_id: "a", text: "Collect logs." });
     await expect(page.getByText("Logs ready.", { exact: true })).toBeVisible();
     const { processes } = await oxd.rpc("session/get", { session_id: "a" });
     const service = processes.find((p) => p.description === "Collect service logs")!;
     const worker = processes.find((p) => p.command === "cat")!;
-    await expect(panel).toBeHidden();
+    await expect(panel(page)).toBeHidden();
     await openProcesses(page, phone(), 2);
     if (phone()) {
       await expect(page).toHaveURL(/#a\/processes$/);
@@ -75,27 +93,49 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     }
-    const stop = panel.getByRole("button", { name: `Stop process: ${service.description}`, exact: true });
-    const other = panel.getByRole("button", { name: `Stop process: ${worker.command}`, exact: true });
-    await expect(panel.getByText("Collect service logs", { exact: true })).toBeVisible();
-    await expect(panel.getByText(serviceCommand, { exact: true })).toHaveAttribute("title", serviceCommand);
-    await expect(panel.getByText("cat", { exact: true })).toHaveAttribute("title", "cat");
-    await expect(panel.getByText("Running in background", { exact: true })).toHaveCount(0);
-    await expect(panel.getByText("Running", { exact: true })).toHaveCount(0);
-    await expect(panel.getByText("Check readiness")).toHaveCount(0);
+    const titles = panel(page).getByRole("button");
+    await expect(titles).toHaveText(["Collect service logs", "cat", "Check readiness"]);
+    await expect(status(page, "Collect service logs", "Running")).toBeVisible();
+    await expect(status(page, "cat", "Running")).toBeVisible();
+    await expect(status(page, "Check readiness", "Exited")).toBeVisible();
+    await expect(panel(page).getByText("Running in background", { exact: true })).toHaveCount(0);
+    await expect(panel(page).getByText("Running", { exact: true })).toHaveCount(0);
+
+    const serviceTitle = title(page, "Collect service logs");
+    const fullCommand = panel(page).getByText(serviceCommand, { exact: true });
+    await expect(serviceTitle).toHaveAttribute("aria-expanded", "false");
+    await expect(fullCommand).toHaveCount(0);
+    await serviceTitle.click();
+    await expect(serviceTitle).toHaveAttribute("aria-expanded", "true");
+    await expect(fullCommand).toBeVisible();
+    await serviceTitle.click();
+    await expect(fullCommand).toHaveCount(0);
+    await title(page, "cat").click();
+    await expect(title(page, "cat")).toHaveAttribute("aria-expanded", "true");
+
+    const finished = await processMenu(page, "Check readiness");
+    await expect(finished.getByRole("menuitem", { name: "Stop", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(finished).toHaveCount(0);
 
     const request = page.waitForRequest(
       (r) => r.method() === "POST" && r.postDataJSON()?.method === "session/stop_process",
     );
-    await stop.click();
+    const menu = await processMenu(page, "Collect service logs");
+    await menu.getByRole("menuitem", { name: "Stop", exact: true }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", process_id: service.process_id });
-    const stopping = panel.getByRole("button", { name: `Stopping process: ${service.description}`, exact: true });
-    await expect(stopping).toBeDisabled();
-    await expect(stop).toHaveCount(0);
-    await expect(other).toBeEnabled();
+    await expect(menu).toHaveCount(0);
+    await processMenu(page, "Collect service logs");
+    await expect(menu.getByRole("menuitem", { name: "Stopping…" })).toBeDisabled();
+    await expect(status(page, "Collect service logs", "Stopping")).toBeVisible();
     if (!phone()) await expect(toggle).toHaveAccessibleName("Processes · 2 running");
-    await expect(panel.getByText("Collect service logs", { exact: true })).toHaveCount(0);
-    await expect(stopping).toHaveCount(0);
+    await expect(status(page, "Collect service logs", "Stopped")).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Stop", exact: true })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(titles).toHaveText(["cat", "Collect service logs", "Check readiness"]);
+    const other = await processMenu(page, "cat");
+    await expect(other.getByRole("menuitem", { name: "Stop", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
     if (phone()) {
       await page.getByRole("button", { name: "Back" }).click();
       await expect(page).toHaveURL(/#a$/);
@@ -104,32 +144,37 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
     }
-    await expect(other).toBeHidden();
+    await expect(panel(page)).toBeHidden();
     await openProcesses(page, phone(), 1);
-    await expect(other).toBeVisible();
+    await expect(status(page, "cat", "Running")).toBeVisible();
     await oxd.rpc("session/stop_process", { session_id: "a", process_id: worker.process_id });
-    await expect(panel).toHaveCount(0);
+    await expect(status(page, "cat", "Stopped")).toBeVisible();
+    await expect(panel(page).getByRole("img", { name: "Running" })).toHaveCount(0);
     if (phone()) {
-      await expect(page.getByRole("heading", { name: "No Running Processes" })).toBeVisible();
       await page.getByRole("button", { name: "Back" }).click();
       await expect(page).toHaveURL(/#a$/);
     } else {
+      const idle = page.getByRole("button", { name: "Processes", exact: true });
+      await expect(idle).toHaveAttribute("aria-pressed", "true");
+      await expect(panel(page)).toBeVisible();
+      await idle.click();
       await expect(page.getByRole("complementary", { name: "Processes" })).toHaveCount(0);
     }
     await expectProcesses(page, phone(), 0);
     await advance(info);
     await expectProcesses(page, phone(), 1);
-    await expect(panel).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
   });
 });
-test("retains the last inventory without offering Stop until reconnected", async ({ page, oxd }) => {
+test("retains the last inventory and disables Stop until reconnected", async ({ page, oxd }) => {
   await page.goto("/#a");
   await openProcesses(page, phone(), 2);
-  const stop = page.getByRole("button", { name: "Stop process: Collect service logs" });
+  const menu = await processMenu(page, "Collect service logs");
+  const stop = menu.getByRole("menuitem", { name: "Stop", exact: true });
   await expect(stop).toBeEnabled();
   await disconnect(page);
   await expect(stop).toBeDisabled();
-  await expect(page.getByText("Collect service logs", { exact: true })).toBeVisible();
+  await expect(title(page, "Collect service logs")).toBeVisible();
   const { processes } = await oxd.rpc("session/get", { session_id: "a" });
   await oxd.rpc("session/stop_process", {
     session_id: "a",
@@ -137,13 +182,12 @@ test("retains the last inventory without offering Stop until reconnected", async
   });
   await reconnect(page);
   await expect(stop).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Stop process: Collect worker logs" })).toHaveCount(0);
+  await expect(status(page, "Collect worker logs", "Stopped")).toBeVisible();
 });
 
 test("reports a refused stop without changing the process", async ({ page }) => {
   await page.goto("/#a");
   await openProcesses(page, phone(), 2);
-  const stop = page.getByRole("button", { name: "Stop process: Collect service logs" });
   await page.route(
     (url) => url.pathname === "/rpc",
     (route) => {
@@ -153,10 +197,12 @@ test("reports a refused stop without changing the process", async ({ page }) => 
       return route.continue({ postData: JSON.stringify(body) });
     },
   );
-  await stop.click();
+  await (await processMenu(page, "Collect service logs")).getByRole("menuitem", { name: "Stop", exact: true }).click();
   await expect(page.getByRole("alertdialog", { name: "Can’t Stop Process" })).toContainText("unknown process_id");
   await page.getByRole("button", { name: "OK" }).click();
-  await expect(stop).toBeEnabled();
+  await expect(status(page, "Collect service logs", "Running")).toBeVisible();
+  const menu = await processMenu(page, "Collect service logs");
+  await expect(menu.getByRole("menuitem", { name: "Stop", exact: true })).toBeEnabled();
 });
 
 test("dismisses processes without losing the chat draft", async ({ page }) => {

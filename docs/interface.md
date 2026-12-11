@@ -28,13 +28,15 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
 [file](files.md#preview-a-file) and the inspector, which shows either the
 [file tree](files.md) or [processes](#processes):
 
-- The sidebar's top row holds **Hide Sidebar**, the **Workspaces** and
-  **Archived** sections, and **New Session**. Its bottom row holds **Add
-  Workspace** and **Settings**.
-- The session's top row holds its title. With the sidebar hidden, **Show
-  Sidebar** leads it. An open file's top row holds its name, its folder, and
-  **Close File**. **Processes**, **Files**, and the ellipsis **Session Actions**
-  menu sit at the window's top right.
+- The sidebar's top row holds **Hide Sidebar**, then **Add Workspace**, **Show
+  Archived**, and **Settings**. **Show Archived** switches the list between
+  workspaces and archived sessions. Each workspace's name ends in its **New
+  Session** pencil.
+- The session's top row holds its title and the ellipsis **Session Actions**
+  menu. With the sidebar hidden, **Show Sidebar** leads it. An open file's top
+  row holds its name, its folder, and **Close File**. **Processes** and
+  **Files** sit at the window's top right. The inspector opens on **Files** for
+  each session.
 - Drag the edge between any two columns to resize them.
 
 Below the transcript, numbered follow-ups appear in the order they will run.
@@ -52,11 +54,11 @@ Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 
 On a phone, Ox shows one level at a time: the session list, a session, its
 files, a file or image, and processes. The session's header holds its title,
-**Back**, and the ellipsis **Session Actions** menu, which includes **Files**
-and, while commands run, **Processes**. Choosing a session, **Files**, a file,
-or **Processes** opens the next level; **Back** returns to the one before. The
-session list's top row holds the sections and **New Session**, and its bottom
-row **Add Workspace** and **Settings**.
+**Back**, and the ellipsis **Session Actions** menu, which lists **Processes**
+and **Files** under **View** and the session's actions under **Actions**.
+Choosing a session, **Files**, a file, or **Processes** opens the next level;
+**Back** returns to the one before. The session list's top row holds **Add
+Workspace**, **Show Archived**, and **Settings**.
 
 The session moves with the on-screen keyboard in Safari and in the Home Screen
 app; its header can slide out of view while typing.
@@ -140,19 +142,29 @@ not clear that mark.
 
 ## Processes
 
-On the desktop, the **Processes** terminal icon is disabled unless shell
-commands are running. Choose it to open the inspector, replacing the file tree
-if it is open; choose it again to close the inspector. On a phone, **Processes**
-in the **Session Actions** menu opens its own screen.
+On the desktop, choose the **Processes** terminal icon to open the inspector,
+replacing the file tree if it is open; choose it again to close the inspector.
+On a phone, **Processes** in the **Session Actions** menu opens its own screen.
+Its label counts the running commands, such as **Processes · 2 running**.
 
-Each row shows the process's description, when provided, above its command. Long
-commands are truncated; hover over the command on desktop to read it in full.
-The square **Stop** icon stops only that process group, even if the session is
-paused or parked; a spinner appears while stopping. When a command ends, it
-leaves the list. When none remain, the desktop Processes pane closes and its
-icon is disabled; the phone menu item disappears, and an open phone screen shows
-that no processes are running. While disconnected you can read the last
-inventory but cannot stop a command.
+The list holds the session's shell commands, running ones first, then finished
+ones, the latest to finish first. Each row is one line: a status icon, the
+command's description, or the command itself when it has none, and how long it
+has run or ran, such as `8s` or `4m 12s`. Click the line to show the whole
+command beneath it; hover over the time on desktop to read when it started. With
+no commands, the list shows **No Processes**.
+
+| Icon           | Meaning                                             |
+| -------------- | --------------------------------------------------- |
+| Gray spinner   | **Running**                                         |
+| Orange spinner | **Stopping**                                        |
+| Green check    | **Exited:** the command finished with status 0.     |
+| Red cross      | **Failed:** a nonzero status, or ended by a signal. |
+| Gray square    | **Stopped:** a stop was requested before it ended.  |
+
+Right-click or touch and hold a running command and choose **Stop** to stop only
+that process group, even if the session is paused or parked. While disconnected
+you can read the last inventory but cannot stop a command.
 
 <picture>
   <source
@@ -161,7 +173,7 @@ inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open in the desktop inspector, with a description, command, and Stop beside each running process"
+    alt="Processes open in the desktop inspector, each row with a status icon, a description, and its time"
   >
 </picture>
 
@@ -172,7 +184,7 @@ inventory but cannot stop a command.
   >
   <img
     src="images/processes-phone-light.png"
-    alt="Processes on a phone, with Back in its header and Stop beside each running process"
+    alt="Processes on a phone, with Back in its header and a status icon, description, and time on each row"
   >
 </picture>
 

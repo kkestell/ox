@@ -572,7 +572,8 @@ test.describe("context and usage", () => {
       await page.setViewportSize({ width: 701, height: 800 });
       const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
       await sidebar.focus();
-      while (Number(await sidebar.getAttribute("aria-valuenow")) < 400) await page.keyboard.press("ArrowRight");
+      // The sidebar widens until the chat, beside the Files pane, is at its narrowest.
+      for (let step = 0; step < 20; step++) await page.keyboard.press("ArrowRight");
     }
     await expect(permissionMode(page)).toBeInViewport();
     await expect(settings(page)).toBeInViewport();

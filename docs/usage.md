@@ -37,11 +37,11 @@ workspaces, sessions, and working copies relate, see
 A workspace is a project folder on the Mac that runs Ox. The sidebar lists each
 workspace's sessions under its name.
 
-1. Choose **Add Workspace**, the button at the bottom left of the sidebar.
+1. Choose **Add Workspace**, the folder with a plus at the top of the sidebar.
 2. In **Absolute path on Mac**, enter the folder's full path, starting with `/`.
 3. Choose **Add**.
 
-The sidebar turns to **Workspaces** and lists the new workspace. Adding a folder
+The sidebar turns to the workspaces and lists the new workspace. Adding a folder
 that is already a workspace keeps the existing one.
 
 To remove a workspace, right-click its name or long-press it, choose **Remove
@@ -50,11 +50,9 @@ sessions, archived ones included. The folder stays on disk.
 
 ## Start a session
 
-1. Choose **New Session**, the pencil button at the top of the sidebar, or
-   right-click a workspace's name and choose **New Session**.
-
-   A draft opens in the workspace you were working in: the selected session's or
-   draft's, or else the first workspace alphabetically.
+1. Choose **New Session**, the pencil at the end of a workspace's name, or
+   right-click the name and choose **New Session**. A draft opens in that
+   workspace.
 
 2. Above the message box, check **Workspace**. Choose it to pick another
    workspace, or **Add Workspace…** to add one for this draft.
@@ -256,20 +254,21 @@ desktop; touch and hold **Steer** on a phone.
 
 ## Organize the sidebar
 
-**Workspaces**, the section Ox opens on, lists every workspace alphabetically.
-Within a workspace, drafts come first, newest first, then pinned sessions, then
-other sessions. A new top-level session starts at the top of the unpinned
-sessions, whether you or another session started it. When an agent takes a
-message directly from you, its session moves to the top of its tier. Queued
-messages and messages from other sessions do not change the order.
+The sidebar opens on its workspaces, listed alphabetically. Within a workspace,
+drafts come first, newest first, then pinned sessions, then other sessions. A
+new top-level session starts at the top of the unpinned sessions, whether you or
+another session started it. When an agent takes a message directly from you, its
+session moves to the top of its tier. Queued messages and messages from other
+sessions do not change the order.
 
 Children of the same parent are ordered by creation time, newest first.
 Messaging a child moves neither it nor its parent.
 
-**Archived** lists archived top-level sessions by workspace, pinned first, then
-newest first within each tier.
+**Show Archived**, the archive box at the top of the sidebar, switches the list
+to archived top-level sessions by workspace, pinned first, then newest first
+within each tier. Choose it again to return to the workspaces.
 
-Choose a workspace's name to hide or show all of its rows in that section.
+Choose a workspace's name to hide or show all of its rows in that list.
 [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) covers
 showing and hiding a session's children, and
 [Sidebar marks](interface.md#sidebar-marks) explains each row's mark.

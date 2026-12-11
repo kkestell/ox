@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { imageFile, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
+import { newSessionIn } from "./sidebar.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
@@ -40,7 +41,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
     if (r.method() === "POST") requests.push(r.postDataJSON().method);
   });
   await page.goto("/");
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   await expect(workspace(page)).toHaveText("atlas");
   const blank = page.url();
   if (phone()) {
@@ -48,7 +49,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
     await page.goForward();
     await expect(sidebar(page)).toBeVisible();
   } else {
-    await button(page, "New Session").click();
+    await newSessionIn(page, "atlas").click();
     await expect(page).toHaveURL(blank);
   }
   if (phone()) await page.goto(blank);
@@ -60,7 +61,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
   else await expect(button(page, "Files")).toBeDisabled();
   await editor(page).fill("\n  First draft \nbody");
   await goSidebar(page);
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   await editor(page).fill("Second draft");
   await goSidebar(page);
   const list = sidebar(page).getByRole("region", { name: "atlas" }).getByRole("list");
@@ -133,7 +134,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") requests.push(r.postDataJSON().method);
   });
-  await button(page, "New Session").click();
+  await newSessionIn(page, "atlas").click();
   const settings = page.getByRole("button", { name: /^Model:/ });
   const openModels = async () => {
     await settings.click();

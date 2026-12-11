@@ -3,9 +3,9 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { claudeScript } from "./claude.ts";
 import { disconnect, expect, type Ox, test } from "./oxd.ts";
+import { archivedToggle, newSessionIn, showArchived } from "./sidebar.ts";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
-const section = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 // titles are a workspace group's row titles, top to bottom: the buttons in
 // its list other than family chevrons.
@@ -88,10 +88,10 @@ test.describe("workspace groups", () => {
     await page.goto("/");
     const headings = nav(page).getByRole("heading");
     const rows = titles(page, "zinc");
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(headings).toHaveText(["amber", "empty", "zinc"]);
     await expect(button(page, "empty")).toHaveCount(0);
-    await expect(page.getByRole("radiogroup", { name: "Sections" }).getByRole("radio")).toHaveCount(2);
+    for (const name of ["amber", "empty", "zinc"]) await expect(newSessionIn(page, name)).toBeEnabled();
     await expect(rows).toHaveText(initialOrder);
     await oxd.rpc("session/send", { session_id: "Reporter", text: "Report progress to the parent." });
     await expect
@@ -107,9 +107,10 @@ test.describe("workspace groups", () => {
     await expect(rows).toHaveText(reordered);
     await page.reload();
     await expect(rows).toHaveText(reordered);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(headings).toHaveText(["zinc"]);
     await expect(rows).toHaveText(["Archived one"]);
+    await expect(newSessionIn(page, "zinc")).toHaveCount(0);
   });
 
   test("collapses anywhere on the heading, separately for archived sessions", async ({ page }) => {
@@ -119,14 +120,14 @@ test.describe("workspace groups", () => {
     await group.click();
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await expect(rows).toHaveCount(0);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(group).toHaveAttribute("aria-expanded", "true");
     await group.click();
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await group.click();
     await expect(rows).toHaveText(initialOrder);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(group).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -145,19 +146,19 @@ test.describe("workspace groups", () => {
 
 test.describe("with no workspaces", () => {
   test.use({ scene: { workspaces: [] } });
-  test("labels the empty Workspaces and Archived sections", async ({ page }) => {
+  test("labels the empty workspaces and archived views", async ({ page }) => {
     await page.goto("/");
     await expect(nav(page).getByText("No Workspaces", { exact: true })).toBeVisible();
-    await expect(button(page, "New Session")).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^New Session/ })).toHaveCount(0);
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
   });
 
   test("Add Workspace adds the folder at an absolute path", async ({ page, oxd }) => {
     await page.goto("/");
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
     const creates = recorded(page, "workspace/create");
     const addWorkspace = button(page, "Add Workspace");
@@ -187,17 +188,17 @@ test.describe("with no workspaces", () => {
     await expect(add).toBeEnabled();
     await field.press("Enter");
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
     expect(creates).toEqual([{ path }]);
 
     // Adding an already registered folder switches sections without duplicating it.
-    await section(page, "Archived").check();
+    await showArchived(page);
     await addWorkspace.click();
     await field.fill(path);
     await add.click();
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
     expect(creates).toEqual([{ path }, { path }]);
 
@@ -370,7 +371,7 @@ test.describe("families", () => {
 
   test("Archived lists archived families with their children", async ({ page, oxd }) => {
     await page.goto("/");
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByRole("heading")).toHaveText(["aurora"]);
     const aurora = titles(page, "aurora");
     await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
@@ -434,11 +435,11 @@ test.describe("session menus", () => {
     await show(page, "Cache builds");
     await expect(menu(page, "Cache builds").getByRole("menuitem")).toHaveText(["Unarchive", "Delete…"]);
     for (const name of ["Unarchive", "Delete…"]) await expect(item(page, name)).toBeEnabled();
-    await section(page, "Archived").check();
+    await showArchived(page);
     await show(page, "Shelved kid");
     await expect(item(page, "Unarchive")).toBeDisabled();
     await expect(item(page, "Delete…")).toBeEnabled();
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     const row = button(page, "Solo");
     const touch = { pointerType: "touch", isPrimary: true, clientX: 150, clientY: 160 };
     await row.dispatchEvent("pointerdown", touch);
@@ -447,7 +448,7 @@ test.describe("session menus", () => {
     await row.dispatchEvent("click");
     await expect(solo.getByRole("menuitem")).toHaveText(topItems);
     await expect(page).not.toHaveURL(/#/);
-    await section(page, "Workspaces").click();
+    await archivedToggle(page).click();
     await expect(solo).toHaveCount(0);
   });
 
@@ -479,10 +480,10 @@ test.describe("session menus", () => {
     await expect(button(page, "Solo")).toHaveCount(0);
     await expect(page).not.toHaveURL(/#/);
     if (desktop) await expect(page.getByText("No Session Selected", { exact: true })).toBeVisible();
-    await section(page, "Archived").check();
+    await showArchived(page);
     await act("Unarchive");
     await expect(button(page, "Solo")).toHaveCount(0);
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await expect(button(page, "Solo")).toBeVisible();
   });
 
@@ -646,14 +647,14 @@ test.describe("menu dialogs", () => {
     await dialog.getByRole("button", { name: "Archive" }).click();
     await expect(row).toHaveCount(0);
     expect(archives.at(-1)).toEqual({ session_id: "Co2Wip00aaa", discard_changes: true });
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(row).toBeVisible();
 
     // The discarded work is gone, so unarchiving and archiving again needs no confirmation.
     await show(page, "Work in progress");
     await item(page, "Unarchive").click();
     await expect(row).toHaveCount(0);
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await show(page, "Work in progress");
     await item(page, "Archive").click();
     await expect(row).toHaveCount(0);
@@ -755,11 +756,11 @@ test.describe("marks", () => {
     for (const [title, description] of Object.entries(descriptions)) {
       await expect(button(page, title)).toHaveAccessibleDescription(description);
     }
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread 1h");
     await expect(button(page, "Shelved two days ago")).toHaveAccessibleDescription("Archived 2d");
 
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     const dot = page.getByRole("img", { name: "Running", exact: true });
     await expect(dot).toBeVisible();
     // A click over the dot belongs to the row, not the dot itself.

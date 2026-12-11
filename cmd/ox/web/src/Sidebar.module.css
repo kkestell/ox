@@ -6,7 +6,43 @@
   padding: var(--space-2) var(--space-6);
 }
 
+/* A workspace heading fills its row, and its new session button ends it. */
+.headingRow {
+  display: flex;
+  align-items: center;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The new session button is as small as the heading's chevron. */
+.newSession {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-label-secondary);
+}
+
+.newSession svg {
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+.newSession:hover {
+  color: var(--color-label);
+}
+
+.newSession:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
 .heading {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   color: var(--color-label-secondary);
   font-size: var(--text-subheading);

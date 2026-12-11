@@ -4,6 +4,7 @@ import { advance, claudeScript } from "./claude.ts";
 import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
 import { expectProcesses } from "./sessionMenu.ts";
+import { showArchived } from "./sidebar.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -852,7 +853,7 @@ test("offers Unarchive instead of editing an archived session", async ({ page },
   await expect(button(page, "Send")).toHaveCount(0);
   await expect(button(page, "Unarchive")).toBeDisabled();
   if (phone()) await button(page, "Back").click();
-  await page.getByRole("radio", { name: "Archived" }).check();
+  await showArchived(page);
   await button(page, "Archived notes").click();
   await expect(button(page, "Unarchive")).toBeEnabled();
   await expect(page.getByRole("button", { name: /^Model:|^Permission Mode:/ })).toHaveCount(0);
