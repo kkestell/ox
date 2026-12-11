@@ -12,7 +12,7 @@
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "Stop the check and summarize the results so far."],
-    ["context-menu", "button", "Queue"],
+    ["context-menu", "button", "Steer"],
     ["wait", "menu", "Send menu"]
   ]
 }

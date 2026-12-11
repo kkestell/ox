@@ -33,7 +33,22 @@
   height: 100%;
   object-fit: cover;
 }
-.tile > button:focus-visible {
+.image {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+.image > button:last-child {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  --icon-button-size: var(--text-xl);
+  --icon-size: var(--text-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-overlay);
+  color: var(--color-on-accent);
+}
+.strip button:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
@@ -75,8 +90,4 @@
 .drop svg {
   width: var(--icon-size);
   height: var(--icon-size);
-}
-:global([data-layout="phone"]) .thumb {
-  width: var(--row-height);
-  height: var(--row-height);
 }

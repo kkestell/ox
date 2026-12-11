@@ -454,7 +454,7 @@ configuration. Disconnecting the client does not cancel it. Until handoff,
 Handoff releases the pause; `prompt` reports actual uptake. Interruption or
 handoff failure and process exit cancel an unhanded replacement without replay.
 
-### `session/queue_follow_up`, `session/edit_follow_up`, `session/remove_follow_up`
+### `session/queue_follow_up`, `session/edit_follow_up`, `session/remove_follow_up`, `session/take_follow_up`
 
 `session/queue_follow_up` takes the same prompt as `session/send` and returns
 `{message_id}`. It accepts a separate later turn only in a working, unpaused
@@ -466,6 +466,10 @@ replace `text`, remove this item's `remove_image_ids`, and append base64
 `images`. Normal prompt validation applies to the resulting prompt. A failed
 edit changes nothing; a successful one keeps the ID and place. An ID no longer
 in this session's list returns `-32001` `follow-up is no longer queued`.
+
+`session/take_follow_up` takes the same IDs and atomically removes the row and
+returns `{text, images?}`, with the images as base64 bytes. If handoff or
+removal wins first, it returns the same `-32001` error.
 
 `session/get` includes `follow_ups` only when nonempty. Each mutation broadcasts
 `session/follow_ups` with `session_id` and the full ordered `follow_ups` array,

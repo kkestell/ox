@@ -48,7 +48,7 @@ func checkFollowUpTurns(t *testing.T, c *client, wire *tape, id, original, reque
 		return map[string]string{"session_id": id, "message_id": msg, "text": text}
 	}
 	c.call("session/edit_follow_up", patch(b, "second"))
-	c.call("session/remove_follow_up", patch(third, ""))
+	c.call("session/take_follow_up", patch(third, ""))
 	params := map[string]string{"session_id": id}
 	wire.call("session/get", params)
 	snap := readQueues(t, c, id)
@@ -71,7 +71,7 @@ func checkFollowUpTurns(t *testing.T, c *client, wire *tape, id, original, reque
 		t.Fatalf("during A: %+v", rows)
 	}
 	for _, msg := range []string{a, third} {
-		for _, op := range []string{"edit", "remove"} {
+		for _, op := range []string{"edit", "remove", "take"} {
 			if r := c.request("session/"+op+"_follow_up", patch(msg, "stale")); r.Error == nil || r.Error.Code != notFound {
 				t.Fatalf("%s %s: %+v", op, msg, r.Error)
 			}
@@ -145,7 +145,13 @@ func checkFollowUpImages(t *testing.T, c *client, st *store.Store, id string) {
 	}
 	third := queueLater(t, c, id, "", pngBase64(48))
 	last := readQueues(t, c, id).FollowUps[2].Images[0]
-	c.call("session/remove_follow_up", map[string]string{"session_id": id, "message_id": third})
+	var taken struct {
+		Text   string
+		Images []string
+	}
+	if err := json.Unmarshal(c.call("session/take_follow_up", map[string]string{"session_id": id, "message_id": third}), &taken); err != nil || taken.Text != "" || !slices.Equal(taken.Images, []string{pngBase64(48)}) {
+		t.Fatalf("take did not return original prompt: %+v, %v", taken, err)
+	}
 	if image(last).Error == nil {
 		t.Fatal("removed image survived")
 	}

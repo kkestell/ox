@@ -173,7 +173,7 @@ test.describe("with no workspaces", () => {
     const field = dialog.getByRole("textbox", { name: "Absolute path on Mac" });
     const add = dialog.getByRole("button", { name: "Add", exact: true });
     await addWorkspace.click();
-    await expect(dialog).toHaveAccessibleDescription("Enter the folder’s path on the Mac running Ox.");
+    await expect(dialog.getByRole("textbox", { name: "Absolute path on Mac" })).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("");
     await expect(add).toBeDisabled();

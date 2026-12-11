@@ -632,7 +632,7 @@ class Fixture:
                 after_reply.extend([("session/created", created), ("session/update", dict(type="prompt_queued", session_id=sid, **queued)),
                                     ("session/update", dict(type="state", session_id=sid, state="running", turn_started_at=since))])
                 return dict(session_id=sid, message_id=queued["message_id"])
-            case "session/queue_follow_up" | "session/edit_follow_up" | "session/remove_follow_up":
+            case "session/queue_follow_up" | "session/edit_follow_up" | "session/remove_follow_up" | "session/take_follow_up":
                 spec = self.session(params)
                 sid = spec["id"]
                 live = self.live[sid]
@@ -650,7 +650,11 @@ class Fixture:
                     row = next((r for r in rows if r["message_id"] == params.get("message_id")), None)
                     if not row:
                         raise StandInError(-32001, "follow-up is no longer queued")
-                    if method == "session/remove_follow_up":
+                    if method in ("session/remove_follow_up", "session/take_follow_up"):
+                        if method == "session/take_follow_up":
+                            result = dict(text=row["text"])
+                            if row.get("images"):
+                                result["images"] = [base64.b64encode(self.accepted_images[key][1] if key in self.accepted_images else self.images[key]).decode() for key in row["images"]]
                         rows.remove(row)
                     else:
                         images = list(row.get("images", []))

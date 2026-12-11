@@ -4,8 +4,8 @@ import { classNames } from "./classNames.ts";
 import type { Layout } from "./layout.ts";
 import styles from "./Menu.module.css";
 import type { Point } from "./menu.ts";
-import { Picker } from "./Picker.tsx";
 import { type ElementAnchor, Popover } from "./Popover.tsx";
+import { Sheet } from "./Sheet.tsx";
 
 export type MenuItem = {
   id?: string;
@@ -91,28 +91,21 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
     event.preventDefault();
     next?.focus();
   };
-  if (layout)
+  if (layout === "phone")
     return (
-      <Picker
-        layout={layout}
-        at={{ element: at, align: "start" }}
-        label={label}
-        initialFocus="[aria-checked=true]"
-        onClose={onClose}
-      >
-        {layout === "desktop" && <h2 className={styles.heading}>{label}</h2>}
+      <Sheet title={label} initialFocus="[aria-checked=true]" onClose={onClose}>
         <div role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}>
           {rows}
         </div>
-      </Picker>
+      </Sheet>
     );
   return (
     <Popover
       label={label}
       role="menu"
-      at={at}
-      initialFocus="button:enabled"
-      className={classNames(styles.menu, className)}
+      at={at instanceof HTMLElement ? { element: at, align: "start" } : at}
+      initialFocus={layout === "desktop" ? "[aria-checked=true]" : "button:enabled"}
+      className={classNames(styles.menu, layout === "desktop" && styles.compact, className)}
       onClose={onClose}
       onKeyDown={onKeyDown}
     >

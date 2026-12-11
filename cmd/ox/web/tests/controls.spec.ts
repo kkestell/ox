@@ -5,7 +5,7 @@ const phone = () => test.info().project.name !== "desktop";
 const settings = (page: Page) => page.getByRole("button", { name: /^Model:/ });
 const permissionMode = (page: Page) => page.getByRole("button", { name: /^Permission Mode:/ });
 const picker = (page: Page) => page.getByRole("dialog", { name: "Model" });
-const efforts = (page: Page) => picker(page).getByRole("radiogroup", { name: /^Effort · / });
+const efforts = (page: Page) => picker(page).getByRole("slider", { name: "Effort" });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const sent = (page: Page, method: string) =>
   page.waitForRequest(
@@ -37,19 +37,29 @@ test.describe("session settings", () => {
     },
   });
 
+  test("a second click on a desktop settings trigger closes the picker", async ({ page }) => {
+    test.skip(phone(), "Phone settings open in modal sheets.");
+    await page.goto("/#a");
+    for (const trigger of [permissionMode(page), settings(page)]) {
+      await trigger.click();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await trigger.click();
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(trigger).toBeFocused();
+    }
+  });
+
   test("selects one catalog setting at a time on a parked session", async ({ page, oxd }, info) => {
     await page.goto("/#a");
-    await expect(permissionMode(page)).toHaveText("Auto");
-    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
+    await expect(settings(page)).toHaveAccessibleName(/Opus 5.5/);
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
     await expect(meter(page).getByText("42%")).toBeVisible();
     await page.screenshot({ path: info.outputPath("strip.png") });
     if (phone()) {
       await settings(page).tap();
     } else {
-      await permissionMode(page).focus();
-      await page.keyboard.press("Tab");
-      await expect(settings(page)).toBeFocused();
+      await settings(page).focus();
       await page.keyboard.press("Enter");
     }
     await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
@@ -60,8 +70,8 @@ test.describe("session settings", () => {
       "aria-selected",
       "true",
     );
-    await expect(efforts(page)).toHaveAccessibleName("Effort · Opus 5.5");
-    await expect(efforts(page).getByRole("radio", { name: "High", exact: true })).toBeChecked();
+    await expect(efforts(page)).toHaveAccessibleName("Effort");
+    await expect(efforts(page)).toHaveAttribute("aria-valuetext", "High");
     if (!phone()) {
       await oxd.notify("session/update", {
         session_id: "a",
@@ -77,28 +87,31 @@ test.describe("session settings", () => {
     const request = sent(page, "session/configure");
     await picker(page).getByRole("option", { name: "Sonnet 5.5, Claude Code" }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", model: "claude-sonnet-5-5" });
-    await expect(settings(page)).toHaveText(/Sonnet 5.5/);
+    await expect(settings(page)).toHaveAccessibleName(/Sonnet 5.5/);
     await expect(picker(page)).toBeVisible();
-    const radio = (name: string) => efforts(page).getByRole("radio", { name, exact: true });
     const effort = sent(page, "session/configure");
-    await radio("Medium").click();
+    // Medium is the second of five evenly spaced stops.
+    const slider = (await efforts(page).boundingBox())!;
+    await efforts(page).click({ position: { x: slider.width / 4, y: slider.height / 2 } });
     expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "medium" });
-    await expect(radio("Medium")).toBeChecked();
+    await expect(efforts(page)).toHaveAttribute("aria-valuetext", "Medium");
     const key = sent(page, "session/configure");
-    await radio("Medium").press("ArrowRight");
+    await efforts(page).press("ArrowRight");
     expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
-    await expect(radio("High")).toBeChecked();
+    await expect(efforts(page)).toHaveAttribute("aria-valuetext", "High");
     await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
-    await expect(radio("Low")).toBeChecked();
+    await expect(efforts(page)).toHaveAttribute("aria-valuetext", "Low");
     await page.keyboard.press("Escape");
     await expect(picker(page)).toHaveCount(0);
     if (!phone()) await expect(settings(page)).toBeFocused();
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
     await permissionMode(page).click();
     await expect(page.getByRole("menuitemradio", { name: "Auto" })).toBeChecked();
-    const modes = page.getByRole("dialog", { name: "When does the agent ask first?" });
-    await expect(modes.getByRole("heading", { name: "When does the agent ask first?" })).toBeVisible();
-    if (phone()) await expect(modes.getByRole("button", { name: "Close" })).toBeVisible();
+    const modes = page.getByRole("menu", { name: "Permission mode" });
+    if (phone())
+      await expect(
+        page.getByRole("dialog", { name: "Permission mode" }).getByRole("button", { name: "Close" }),
+      ).toBeVisible();
     await page.screenshot({ path: info.outputPath("mode-list.png") });
     await page.keyboard.press("m");
     const manual = modes.getByRole("menuitemradio", { name: "Manual" });
@@ -118,7 +131,7 @@ test.describe("session settings", () => {
     await page.goto("/#b");
     await editor(page).fill("keep this");
     await chooseModel(page, "Sonnet 5.5");
-    await expect(settings(page)).toHaveText(/Sonnet 5.5/);
+    await expect(settings(page)).toHaveAccessibleName(/Sonnet 5.5/);
     await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
     await expect(settings(page)).toBeEnabled();
     await expect(editor(page)).toHaveValue("keep this");
@@ -128,17 +141,17 @@ test.describe("session settings", () => {
     await chooseModel(page, "Sonnet 5.5");
     await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
     await expect(settings(page)).toBeEnabled();
-    const request = sent(page, "session/queue_follow_up");
-    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    const request = sent(page, "session/send");
+    await page.getByRole("button", { name: "Steer", exact: true }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "keep this" });
     await oxd.notify("session/configured", { session_id: "b", ...model, model: "claude-sonnet-5-5" });
     await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
     await oxd.notify("session/configured", { session_id: "b", ...model, error: "change refused" });
     await expect(page.getByRole("alertdialog", { name: "Can’t Configure Session" })).toBeVisible();
     await page.getByRole("button", { name: "OK" }).click();
-    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await expect(settings(page)).toHaveAccessibleName(/Opus 5.5/);
     await editor(page).fill("another message");
-    await expect(page.getByRole("button", { name: "Queue", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Steer", exact: true })).toBeEnabled();
   });
 
   test("a refused configure leaves the prompt and applied settings intact", async ({ page }) => {
@@ -156,7 +169,7 @@ test.describe("session settings", () => {
     await request;
     const send = page.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeDisabled();
-    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await expect(settings(page)).toHaveAccessibleName(/Opus 5.5/);
     gate.resolve();
     await expect(page.getByRole("alertdialog", { name: "Can’t Configure Session" })).toContainText(
       "configuration refused",
@@ -164,7 +177,7 @@ test.describe("session settings", () => {
     await page.getByRole("button", { name: "OK" }).click();
     await expect(send).toBeEnabled();
     await expect(editor(page)).toHaveValue("unsent message");
-    await expect(settings(page)).toHaveText(/Opus 5.5/);
+    await expect(settings(page)).toHaveAccessibleName(/Opus 5.5/);
   });
 });
 
@@ -204,12 +217,12 @@ test.describe("restricted catalog", () => {
       ],
     },
   });
-  test("missing models remain displayed; the effort segments show only for a choice of efforts", async ({
+  test("missing models remain displayed; the effort slider shows only for a choice of efforts", async ({
     page,
     oxd,
   }, info) => {
     await page.goto("/#a");
-    await expect(settings(page)).toHaveText(/unavailable/);
+    await expect(settings(page)).toHaveAccessibleName(/unavailable/);
     await settings(page).click();
     await expect(picker(page).getByRole("option", { name: /^unavailable/ })).toHaveCount(0);
     await expect(picker(page).getByRole("option", { selected: true })).toHaveCount(0);
@@ -217,7 +230,7 @@ test.describe("restricted catalog", () => {
       .getByRole("option", { name: `${longName}, Pi` })
       .click();
     await page.keyboard.press("Escape");
-    await expect(settings(page)).toHaveText(new RegExp(longName));
+    await expect(settings(page)).toHaveAccessibleName(new RegExp(longName));
     await editor(page).fill("message");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
     await expect(permissionMode(page)).toBeInViewport();
@@ -226,16 +239,16 @@ test.describe("restricted catalog", () => {
     await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "None");
-    await expect(settings(page)).toHaveText(/None/);
+    await expect(settings(page)).toHaveAccessibleName(/None/);
     await settings(page).click();
     await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "Many");
-    await expect(settings(page)).toHaveText(/Many/);
+    await expect(settings(page)).toHaveAccessibleName(/Many/);
     await settings(page).click();
-    await expect(efforts(page).getByRole("radio", { name: "Low" })).toBeChecked();
+    await expect(efforts(page)).toHaveAttribute("aria-valuetext", "Low");
     await oxd.notify("session/configured", { session_id: "a", model: "none", effort: "", permission_mode: "auto" });
-    await expect(settings(page)).toHaveText(/None/);
+    await expect(settings(page)).toHaveAccessibleName(/None/);
     await expect(efforts(page)).toHaveCount(0);
     await expect(picker(page)).toBeVisible();
   });
@@ -267,23 +280,18 @@ test.describe("command completion", () => {
     await page.goto("/#a");
     const input = editor(page);
     const options = page.getByRole("option");
-    const button = page.getByRole("button", { name: "Commands and skills" });
-    const pressButton = () => (phone() ? button.tap() : button.click());
     const list = page.getByRole("listbox", { name: "Commands" });
-    await pressButton();
-    await expect(input).toHaveValue("");
-    await expect(input).toBeFocused();
+    await input.fill("/");
     await expect(options).toHaveCount(10);
     await input.pressSequentially("ea");
-    await expect(input).toHaveValue("ea");
+    await expect(input).toHaveValue("/ea");
     await expect(options).toHaveCount(2);
     const clear = list.getByRole("option", { name: /^\/clear/ });
     if (phone()) await clear.tap();
     else await clear.click();
     await expect(input).toHaveValue("/clear ");
     await expect(list).toHaveCount(0);
-    await input.fill("");
-    await pressButton();
+    await input.fill("/");
     await expect(options).toHaveCount(10);
     await input.press("Escape");
     await expect(list).toHaveCount(0);
@@ -293,7 +301,7 @@ test.describe("command completion", () => {
       await expect(list.getByRole("heading", { name: group })).toBeVisible();
       await expect(list.getByRole("group", { name: group }).getByText("ea", { exact: true })).toBeVisible();
     }
-    await expect(page.getByText("↑↓ choose · ↵ or tab insert · esc close")).toHaveCount(phone() ? 0 : 1);
+    await expect(page.getByText("↑↓ choose · ↵ or tab insert · esc close")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("commands.png") });
     await input.fill("/");
     await expect(options).toHaveCount(10);
@@ -306,7 +314,8 @@ test.describe("command completion", () => {
     await expect(input).toHaveValue("/skill-7 ");
     await expect(input).toBeFocused();
     await input.fill("/CO");
-    await expect(options).toHaveCount(1);
+    await expect(list.getByRole("option", { name: /^\/compact/ })).toHaveAttribute("aria-selected", "true");
+    await expect(list.getByRole("option", { name: /^\/code-cleanup/ })).toBeVisible();
     await page.keyboard.down("Enter");
     await expect(input).toHaveValue("/compact ");
     await page.keyboard.down("Enter");
@@ -315,25 +324,22 @@ test.describe("command completion", () => {
     await page.keyboard.up("Enter");
     await input.press("Shift+Enter");
     await expect(input).toHaveValue("/compact \n");
-    await input.fill("notes.md");
-    // Undo a pick against a saved draft, not an engine-specific group of earlier typing.
+    // Undo a pick against a saved query, not an engine-specific group of earlier typing.
+    await input.fill("/code");
     await page.reload();
-    await expect(input).toHaveValue("notes.md");
-    await pressButton();
-    await expect(options).toHaveCount(10);
+    await expect(input).toHaveValue("/code");
     const pick = page.getByRole("option", { name: /^\/code-cleanup/ });
     const pickSkill = () => (phone() ? pick.tap() : pick.click());
     await pickSkill();
-    await expect(input).toHaveValue("/code-cleanup notes.md");
+    await expect(input).toHaveValue("/code-cleanup ");
     await expect(input).toBeFocused();
+    await input.press("Meta+z");
+    await expect(input).toHaveValue("/code");
+    await pickSkill();
+    await input.pressSequentially("notes.md");
     const chip = page.getByText("/code-cleanup", { exact: true });
     await expect(chip).toBeVisible();
     await page.screenshot({ path: info.outputPath("command-token.png") });
-    await input.press("Meta+z");
-    await expect(input).toHaveValue("notes.md");
-    await expect(chip).toHaveCount(0);
-    await pressButton();
-    await pickSkill();
     await page.reload();
     await expect(chip).toBeVisible();
     await expect(list).toHaveCount(0);
@@ -464,7 +470,7 @@ test.describe("context and usage", () => {
       "Weekly",
       "31%",
       "behind pace · resets Thu 09:00",
-      "│ = even pace · updated 1 min ago",
+      "updated 1 min ago",
     ]) {
       await expect(dialog.getByText(text, { exact: true })).toBeVisible();
     }
@@ -500,36 +506,26 @@ test.describe("context and usage", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("meter-warning.png") });
   });
-  test("a narrow chat drops the effort, then the percent, and restores them when it widens", async ({
-    page,
-    oxd,
-  }, info) => {
+  test("keeps settings and context reachable in a narrow chat", async ({ page, oxd }) => {
     await page.clock.setFixedTime(now);
     await open(page);
     await oxd.notify("session/configured", { session_id: "a", ...model, model: "Opus 5.5 · Extended context" });
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
-    const percent = meter(page).getByText("42%");
     await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, high");
-    const effort = settings(page).getByText("high", { exact: true });
-    if (phone()) await page.setViewportSize({ width: 500, height: 778 });
-    await expect(effort).toBeVisible();
-    await expect(percent).toBeVisible();
     if (phone()) {
+      await expect(settings(page)).toHaveText("Model");
       await page.setViewportSize({ width: 320, height: 778 });
     } else {
       await page.setViewportSize({ width: 701, height: 800 });
       const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
-      await expect(effort).toBeHidden();
-      await expect(percent).toBeVisible();
       await sidebar.focus();
       while (Number(await sidebar.getAttribute("aria-valuenow")) < 400) await page.keyboard.press("ArrowRight");
     }
-    await expect(effort).toBeHidden();
-    await expect(percent).toBeHidden();
+    await expect(permissionMode(page)).toBeInViewport();
+    await expect(settings(page)).toBeInViewport();
+    await expect(meter(page).getByText("42%")).toBeVisible();
     await expect(meter(page)).toBeInViewport();
-    await page.screenshot({ path: info.outputPath("strip-narrow.png") });
-    await page.setViewportSize({ width: phone() ? 500 : 1440, height: 800 });
-    await expect(effort).toBeVisible();
-    await expect(percent).toBeVisible();
+    await settings(page).click();
+    await expect(picker(page)).toBeVisible();
   });
 });

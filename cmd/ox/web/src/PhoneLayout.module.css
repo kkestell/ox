@@ -7,11 +7,14 @@
   background: var(--color-background);
 }
 
-/* Safari can pan as well as resize the visual viewport when the keyboard opens. */
-.session {
-  inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
-  padding-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top)));
-  padding-bottom: var(--safe-bottom);
+/* A Safari tab scrolls with the keyboard animation. The standalone app
+   needs the session fitted to the visible viewport instead. */
+@media (display-mode: standalone) {
+  .session {
+    inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+  }
 }
 
 .level[hidden] {

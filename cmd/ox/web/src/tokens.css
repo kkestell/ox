@@ -12,6 +12,9 @@
   --color-floating: light-dark(#fff, #3a3a3c);
   --color-composer: light-dark(#fff, #353535);
   --color-composer-border: light-dark(#e7e7e7, #494949);
+  --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
+  --color-composer-control: light-dark(#e9e9eb, #4b4b4d);
+  --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
@@ -37,6 +40,7 @@
   --color-current-opaque: rgb(from currentColor r g b / 1);
 
   /* Components */
+  --color-slider-thumb: light-dark(#fff, #fff);
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
   --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
 
@@ -126,11 +130,7 @@
 
   /* Masks; a mask reads only alpha, so it has no dark value. */
   --mask-fade-end: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);
-  --mask-context-ring: radial-gradient(
-    closest-side,
-    transparent calc(100% - var(--context-ring-width)),
-    #000 calc(100% - var(--context-ring-width))
-  );
+  --mask-fade-bottom: linear-gradient(to bottom, #000 calc(100% - var(--space-6)), transparent);
 
   /* Layout */
   --header-height: 52px;
@@ -146,6 +146,7 @@
 
   --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
   /* A panned visual viewport can leave no bottom inset even with the keyboard open. */
+  --safe-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top, 0px)));
   --safe-bottom: max(0px, calc(env(safe-area-inset-bottom) - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px)));
   --detail-column-width: 832px;
   --attachment-size: 56px;
@@ -172,11 +173,9 @@
   --icon-sm: 14px;
   --icon-stroke-bold: 3;
   --icon-stroke-heavy: 4;
-  --context-ring-width: 2px;
-
-  /* Align the transcript with the content inside the composer box. */
-  --transcript-inset-start: calc(var(--space-6) + 1px + var(--space-6));
-  --transcript-inset-end: var(--transcript-inset-start);
+  --slider-track-height: 4px;
+  --slider-thumb-size: 16px;
+  --command-row-height: 44px;
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on
@@ -192,6 +191,10 @@
   --color-table-rule: var(--color-transcript-rule);
   --color-composer: light-dark(#fff, #202020);
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
+  --color-composer-panel: light-dark(#ededee, #303031);
+  --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
+  --color-approval: light-dark(#e3e3e5, #171718);
+  --command-row-height: 48px;
   --composer-action-disc: 30px;
   --color-shell: light-dark(#ededee, #131314);
   --color-row-selected: var(--color-fill);

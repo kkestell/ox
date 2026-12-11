@@ -1,18 +1,16 @@
 import { expect, it } from "vitest";
 import {
+  canSteer,
   cluster,
   decodeComposers,
   editLastOnUp,
-  editPatch,
   eligible,
   emptyComposer,
   encodeComposers,
   keyAction,
-  queueEditor,
   queueView,
   ready,
   restore,
-  returnAction,
 } from "./composer.ts";
 import type { ListedSession, SessionState } from "./protocol.ts";
 
@@ -35,8 +33,8 @@ it.each<SessionState>(["parked", "idle", "background", "running", "requires_acti
       const view = `${working ? "working" : "idle"}-${blank ? "empty" : "typed"}`;
       expect(cluster(session, draft)).toBe(view);
       expect(cluster(paused, draft)).toBe(view);
-      expect(returnAction(session)).toBe(working ? "queue" : "send");
-      expect(returnAction(paused)).toBe("send");
+      expect(canSteer(session)).toBe(working);
+      expect(canSteer(paused)).toBe(false);
       for (const kind of ["send", "queue", "stop_and_send"] as const) {
         expect(eligible(session, draft, kind)).toBe(!blank && (working || kind === "send"));
         expect(eligible(paused, draft, kind)).toBe(!blank && kind === "send");
@@ -50,10 +48,10 @@ it.each<SessionState>(["parked", "idle", "background", "running", "requires_acti
 );
 it("shows the starting state instead of a send action during creation", () => {
   expect(cluster(undefined, { text: "draft" }, true)).toBe("starting");
-  expect(returnAction()).toBe("send");
+  expect(canSteer()).toBe(false);
 });
 it.each([
-  [{}, "send", "queue"],
+  [{}, "send", "send"],
   [{ shiftKey: true }, undefined, undefined],
   [{ metaKey: true }, "send", "send"],
   [{ ctrlKey: true }, "send", "send"],
@@ -72,8 +70,8 @@ it.each([
         ...mods,
         isComposing,
       };
-      expect(keyAction(layout, event, "send")).toBe(layout === "desktop" && !isComposing ? idle : undefined);
-      expect(keyAction(layout, event, "queue")).toBe(layout === "desktop" && !isComposing ? working : undefined);
+      expect(keyAction(layout, event, false)).toBe(layout === "desktop" && !isComposing ? idle : undefined);
+      expect(keyAction(layout, event, true)).toBe(layout === "desktop" && !isComposing ? working : undefined);
     }
   }
 });
@@ -116,42 +114,11 @@ it.each([
   } as KeyboardEvent;
   expect(editLastOnUp(key, draft, menuOpen)).toBe(expected);
 });
-it("collapses past three queued rows unless expanded or editing", () => {
+it("collapses past three queued rows unless expanded", () => {
   const rows = ["a", "b", "c", "d"].map((text) => ({ message_id: text, text }));
-  expect(queueView(rows.slice(0, 3), false, false)).toBe("rows");
-  expect(queueView(rows, false, false)).toBe("collapsed");
-  expect(queueView(rows, true, false)).toBe("expanded");
-  expect(queueView(rows, false, true)).toBe("rows");
-});
-it.each([
-  ["phone", "box"],
-  ["desktop", "row"],
-] as const)("edits on %s in the %s without taking the draft", (layout, placement) => {
-  const row = { message_id: "a", text: "queued", images: ["one", "two"] };
-  expect(queueEditor(layout, row, { items: [], removed: [] })).toEqual({
-    placement,
-    text: "queued",
-    items: [],
-    storedIds: ["one", "two"],
-  });
-  const image = { key: "new", bytes: new Uint8Array([1]), type: "image/png" };
-  expect(queueEditor(layout, row, { text: "", items: [image], removed: ["one"] })).toEqual({
-    placement,
-    text: "",
-    items: [image],
-    storedIds: ["two"],
-  });
-});
-it("patches only changed follow-up fields and refuses empty or unchanged prompts", () => {
-  const row = { message_id: "a", text: "", images: ["one", "two"] };
-  expect(editPatch(row, undefined, [], [])).toBeUndefined();
-  expect(editPatch(row, " ", ["one", "two"], [])).toBeUndefined();
-  expect(editPatch(row, undefined, ["one"], [])).toEqual({ remove_image_ids: ["one"] });
-  expect(editPatch(row, "new", [], [])).toEqual({ text: "new" });
-  expect(editPatch(row, undefined, ["two"], [{ key: "new", bytes: new Uint8Array([1]), type: "image/png" }])).toEqual({
-    remove_image_ids: ["two"],
-    images: ["AQ=="],
-  });
+  expect(queueView(rows.slice(0, 3), false)).toBe("rows");
+  expect(queueView(rows, false)).toBe("collapsed");
+  expect(queueView(rows, true)).toBe("expanded");
 });
 it("restores the taken text ahead of later editing and saves only unsent text", () => {
   expect(restore("first", "")).toBe("first");

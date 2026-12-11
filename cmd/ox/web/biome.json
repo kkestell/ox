@@ -9,7 +9,15 @@
       "includes": ["**/*.css", "!**/src/tokens.css"]
     },
     {
+      "path": "./lint/spacing.grit",
+      "includes": ["**/*.css", "!**/src/tokens.css"]
+    },
+    {
       "path": "./lint/raw-style.grit",
+      "includes": ["**/*.tsx"]
+    },
+    {
+      "path": "./lint/spacing-style.grit",
       "includes": ["**/*.tsx"]
     }
   ],
