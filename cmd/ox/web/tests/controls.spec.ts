@@ -62,8 +62,13 @@ test.describe("session settings", () => {
       await settings(page).focus();
       await page.keyboard.press("Enter");
     }
-    await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
-    if (phone()) await expect(picker(page).getByRole("button", { name: "Close" })).toBeVisible();
+    const search = picker(page).getByRole("combobox", { name: "Search models" });
+    if (phone()) {
+      await expect(picker(page).getByRole("button", { name: "Close" })).toBeFocused();
+      await expect(search).not.toBeFocused();
+    } else {
+      await expect(search).toBeFocused();
+    }
     const options = picker(page).getByRole("option");
     await expect(options).toHaveText(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
     await expect(picker(page).getByRole("option", { name: "Opus 5.5, Claude Code" })).toHaveAttribute(

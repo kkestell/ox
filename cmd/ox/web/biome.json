@@ -13,6 +13,10 @@
       "includes": ["**/*.css", "!**/src/tokens.css"]
     },
     {
+      "path": "./lint/viewport-placement.grit",
+      "includes": ["**/*.css", "!**/src/tokens.css", "!**/src/Dialog.module.css", "!**/src/Sheet.module.css"]
+    },
+    {
       "path": "./lint/raw-style.grit",
       "includes": ["**/*.tsx"]
     },

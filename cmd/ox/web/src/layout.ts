@@ -19,9 +19,9 @@ export function useLayout(): Layout {
   return useSyncExternalStore(subscribe, current);
 }
 
-// useVisibleInsets keeps --visible-inset-top and --visible-inset-bottom on the
-// root at the visual viewport's distance from the layout viewport's top and
-// bottom edges, so content can stay in the area the on-screen keyboard leaves.
+// useVisibleInsets exposes the visible rectangle for overlays and content size
+// limits. Phone levels must not follow these measurements: iOS pans them itself
+// during the keyboard animation.
 export function useVisibleInsets() {
   useLayoutEffect(() => {
     const viewport = visualViewport!;

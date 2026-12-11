@@ -74,9 +74,11 @@ Optimize for learning and code that is cheap to change.
   libraries.
 - It runs in Safari on the iPhone, in a tab and as a Home Screen app, and
   reconnects cleanly when iOS resumes a suspended page. It respects safe-area
-  insets, follows the on-screen keyboard through `visualViewport`, keeps inputs
-  large enough that focusing one never zooms the page, and has a web app
-  manifest for the Home Screen. Right-click and long press open the same menu.
+  insets. The browser owns the chat's movement with the on-screen keyboard in
+  both Safari and the Home Screen app; `visualViewport` places only overlays
+  and caps content height. It keeps inputs large enough that focusing one never
+  zooms the page, and has a web app manifest for the Home Screen. Right-click
+  and long press open the same menu.
 - Usage and capabilities come from what the harness reports. Nothing is
   specific to Claude.
 - Test scenes and replay fixtures stay out of the shipped client.

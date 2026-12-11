@@ -127,7 +127,12 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   };
   const picker = await openModels();
   const search = picker.getByRole("combobox", { name: "Search models" });
-  await expect(search).toBeFocused();
+  if (info.project.name === "phone") {
+    await expect(picker.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(search).not.toBeFocused();
+  } else {
+    await expect(search).toBeFocused();
+  }
   for (const name of ["Claude Code", "Pi", "Ur"]) {
     await expect(picker.getByRole("heading", { name, exact: true })).toBeAttached();
     await expect(picker.getByRole("group", { name }).getByRole("option").first()).toHaveAccessibleName(
@@ -158,7 +163,8 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(settings).toHaveAccessibleName("Model: GLM 5.3 Flash, High");
-  await expect(settings).toContainText("GLM 5.3 Flash");
+  if (info.project.name === "phone") await expect(settings).toHaveText("");
+  else await expect(settings).toContainText("GLM 5.3 Flash");
   await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
   await editor(page).fill("/");
   await expect(page.getByRole("option")).toHaveCount(2);

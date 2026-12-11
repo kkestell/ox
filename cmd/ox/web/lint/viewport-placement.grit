@@ -1,0 +1,12 @@
+engine biome(1.0)
+language css
+
+// Outside overlays, the visual viewport may limit content height but must
+// never place the page. iOS already pans the page with its keyboard animation.
+CssGenericProperty(name=$name) as $property where {
+  or {
+    $property <: r"(?s).*var\(\s*--(?:visible-inset-[a-z-]+|safe-top|safe-bottom)\b.*",
+    and { $property <: r"(?s).*var\(\s*--visible-height\b.*", not $name <: r"(?i)^max-height$" }
+  },
+  register_diagnostic(span=$property, message="Let the browser place the page around the keyboard. Visual viewport geometry can only place overlays or cap content height.")
+}
