@@ -5,13 +5,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -24,9 +22,6 @@ import (
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/paths"
 )
-
-//go:embed web/dist
-var dist embed.FS
 
 func main() {
 	webAddress := flag.String("web-address", "", "override the configuration's web_address")
@@ -49,7 +44,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	web, err := fs.Sub(dist, "web/dist")
+	web, err := webUI()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -143,9 +138,9 @@ func newRelay(socket, webAddress string, tailnet netip.AddrPort) (*relay, error)
 }
 
 // handler serves the web UI, /events, /rpc, and /images.
-func (r *relay) handler(web fs.FS) http.Handler {
+func (r *relay) handler(web http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(web))
+	mux.Handle("GET /", web)
 	mux.HandleFunc("GET /events", r.events)
 	mux.HandleFunc("GET /images/{session_id}/{image_id}", r.image)
 	mux.Handle("POST /rpc", http.NewCrossOriginProtection().Handler(http.HandlerFunc(r.rpc)))

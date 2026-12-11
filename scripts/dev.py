@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Run oxd and ox built from this checkout, and open Ox in the default browser.
-Press Enter, or run make restart-dev, to rebuild and restart what changed."""
+"""Run this checkout's live UI and Go services as one development stack."""
 
 import asyncio
 from pathlib import Path
@@ -44,50 +43,52 @@ def free_port():
         return s.getsockname()[1]
 
 
-async def open_when_served(port):
-    """Open Ox in the default browser once ox accepts connections on port."""
-    for _ in range(100):
+async def listening(stack, port):
+    """Wait for a service to accept connections or its stack to stop."""
+    while not stack.stopping:
         try:
             _, writer = await asyncio.open_connection("127.0.0.1", port)
         except OSError:
             await asyncio.sleep(0.1)
             continue
         writer.close()
-        subprocess.run(["open", f"http://127.0.0.1:{port}"])
-        return
+        await writer.wait_closed()
+        return True
+    return False
 
 
-async def run(services, build, port):
-    # The exit of oxd or ox stops the stack.
-    stack = Stack(services, build)
+async def run(build):
+    stack = Stack(build)
     connect(stack, sys.stdin)
-    # Only a run from a terminal opens the browser, so agents running the
-    # stack open nothing.
-    if sys.stdin.isatty():
-        asyncio.ensure_future(open_when_served(port))
-    print("Press Enter, or run make restart-dev, to rebuild and restart what changed.")
+    vite_port = free_port()
+    web = "cmd/ox/web"
+    stack.add(Service("vite", f"{web}/node_modules/.bin/vite", [
+        web, "--host", "127.0.0.1", "--port", str(vite_port), "--strictPort", "--logLevel", "warn",
+    ]))
+    # Only the relay advertises URLs, once its upstream can serve the page.
+    if await listening(stack, vite_port):
+        port = free_port()
+        ox_args = [f"-socket={SOCKET}", f"-config={CONFIG}", f"-web-address=127.0.0.1:{port}", f"-vite-port={vite_port}"]
+        stack.add(Service("oxd", ".state/bin/oxd", OXD_ARGS, starts=[".state/bin/ur", ".state/bin/ox-mcp"]))
+        stack.add(Service("ox", ".state/bin/ox", ox_args))
+        # Agents running the stack open nothing on the user's desktop.
+        if sys.stdin.isatty() and await listening(stack, port):
+            subprocess.run(["open", f"http://127.0.0.1:{port}"])
     return await stack.result
 
 
 def main():
     # The stack's lines keep their place among its services' output in a log file.
     sys.stdout.reconfigure(line_buffering=True)
-    # ox keeps one port for the stack's life, so a restart keeps the page's
-    # address, and stacks in other checkouts take other ports.
-    port = free_port()
-    ox_args = [f"-socket={SOCKET}", f"-config={CONFIG}", f"-web-address=127.0.0.1:{port}"]
-    services = [
-        Service("oxd", "bin/oxd", OXD_ARGS, starts=["bin/ur", "bin/ox-mcp"]),
-        Service("ox", "bin/ox", ox_args),
-    ]
-    build = "make build-go"
+    build = "make build-dev"
     # A Ctrl-C during the first build reaches make too, and ends dev.py.
     try:
         if subprocess.run(build, shell=True).returncode != 0:
             return 1
     except KeyboardInterrupt:
         return 130
-    return asyncio.run(run(services, build, port))
+    print("UI edits apply live. Press Enter, or run make restart-dev, to rebuild Go changes.")
+    return asyncio.run(run(build))
 
 
 if __name__ == "__main__":

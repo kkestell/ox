@@ -32,8 +32,18 @@ the main checkout.
    workspaces and sessions are preserved. It runs beside the installed Ox without
    touching it.
 
-3. After a change, run `make restart-dev`, or press **Enter** in the terminal
-   running `make run-dev`, to rebuild and restart what changed.
+3. Open the URL printed by `make run-dev`. Edits in this checkout's `cmd/ox/web`
+   appear in every open preview without a restart. CSS updates in place; React
+   preserves component state when Fast Refresh can, and otherwise reloads the
+   page. Other checkouts and the installed Ox are unaffected.
+
+   For a phone preview, set [`tailscale_ip` and `tailscale_port`](docs/configuration.md#fields)
+   in this checkout's `.state/config.json` and start `make run-dev` again. Give
+   each concurrent checkout a different free Tailscale port. Open the printed
+   Tailscale URL on the phone; it serves both the UI and its live updates.
+
+4. After a Go change, run `make restart-dev`, or press **Enter** in the terminal
+   running `make run-dev`, to rebuild and restart the changed services.
 
 `make install` replaces the installed Ox with this checkout's code and restarts
 it. It signs the binaries with the identity
@@ -91,7 +101,7 @@ Continue developing on `dev`.
 
 ```sh
 make run-dev            # run oxd and ox built from this checkout, with state under .state/, and open Ox
-make restart-dev        # rebuild and restart what changed in run-dev
+make restart-dev        # rebuild Go changes and restart the affected dev services
 make install            # build Ox, install it, and run oxd and ox as launch agents
 make run                # start the installed oxd and ox after Quit
 make build-go           # build the web client and the Go binaries into bin/
