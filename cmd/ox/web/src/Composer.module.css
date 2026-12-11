@@ -147,6 +147,7 @@
 }
 
 .followEditor {
+  position: relative;
   grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
   margin: 0;

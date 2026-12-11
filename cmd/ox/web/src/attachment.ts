@@ -7,6 +7,11 @@ export type Attachment = {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly type: string;
 };
+export type Rejection = { key: string; name: string; reason: string };
+export type AttachmentItem = Attachment | Rejection;
+export const isImage = <T extends AttachmentItem>(item: T): item is Extract<T, Attachment> => "bytes" in item;
+export const storedImageURL = (session: string, id: string) =>
+  `/images/${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
 export const localId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 
@@ -20,21 +25,49 @@ export function imageType(bytes: Uint8Array) {
   return undefined;
 }
 
-export const storedKeys = (images: readonly Attachment[] = []) =>
-  images.filter((image) => !image.memoryOnly).map((image) => image.key);
-export const byteCount = (images: readonly Attachment[] = []) =>
-  images.reduce((sum, image) => sum + image.bytes.length, 0);
+export const storedKeys = (items: readonly AttachmentItem[] = []) =>
+  items
+    .filter(isImage)
+    .filter((image) => !image.memoryOnly)
+    .map((image) => image.key);
+export const byteCount = (items: readonly AttachmentItem[] = []) =>
+  items.reduce((sum, item) => sum + (isImage(item) ? item.bytes.length : 0), 0);
 
-export async function readImages(files: readonly File[], existing: number): Promise<Attachment[]> {
-  if (files.reduce((n, f) => n + f.size, existing) > maxImageBytes) throw new Error(tooLarge);
-  return Promise.all(
-    files.map(async (file) => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const type = imageType(bytes);
-      if (!type) throw new Error("Attach PNG, JPEG, GIF, or WebP images.");
-      return { key: localId(), bytes, type };
-    }),
-  );
+export function sizeRejection(size: number, existing: number) {
+  if (existing + size <= maxImageBytes) return undefined;
+  const label =
+    size < 1024
+      ? `${size} B`
+      : size < 1 << 20
+        ? `${Math.ceil(size / 1024)} KB`
+        : `${Number((size / (1 << 20)).toFixed(1))} MB`;
+  return `${label} · max ${maxImageBytes >> 20} MB total`;
+}
+
+export async function readImages(files: readonly File[], existing: number) {
+  const items: (AttachmentItem & { name: string })[] = [];
+  for (const file of files) {
+    const key = localId(),
+      name = file.name;
+    let reason = sizeRejection(file.size, existing);
+    if (!reason) {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const type = imageType(bytes);
+        if (type) {
+          items.push({ key, name, bytes, type });
+          existing += bytes.length;
+          continue;
+        }
+        const extension = name.match(/\.[^.]+$/)?.[0];
+        reason = extension ? `${extension} · images only` : "Images only";
+      } catch {
+        reason = "Could not read file";
+      }
+    }
+    items.push({ key, name, reason });
+  }
+  return items;
 }
 
 export function base64(bytes: Uint8Array): string {
@@ -43,9 +76,9 @@ export function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function pastedImages(data: DataTransfer): File[] {
+export function transferredFiles(data: DataTransfer): File[] {
   const files = Array.from(data.items)
     .filter((item) => item.kind === "file")
     .flatMap((item) => item.getAsFile() ?? []);
-  return (files.length ? files : Array.from(data.files)).filter((file) => file.type.startsWith("image/"));
+  return files.length ? files : Array.from(data.files);
 }

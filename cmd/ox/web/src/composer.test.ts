@@ -82,11 +82,11 @@ it.each(["send", "queue", "stop_and_send"] as const)(
   (kind) => {
     const first = { key: "one", bytes: new Uint8Array(10 << 20), type: "image/png" };
     const next = { ...first, key: "two", bytes: new Uint8Array(1) };
-    expect(ready({ text: "", images: [first] })).toBe(true);
+    expect(ready({ text: "", items: [first] })).toBe(true);
     expect(ready({ text: "x", reading: new Set([Symbol()]) })).toBe(false);
-    expect(ready({ text: "", images: [first, next] })).toBe(false);
+    expect(ready({ text: "", items: [first, next] })).toBe(false);
     const saved = encodeComposers(
-      new Map([["s", { text: "later", images: [next], pending: { kind, text: "", images: [first] } }]]),
+      new Map([["s", { text: "later", items: [next], pending: { kind, text: "", items: [first] } }]]),
     );
     expect(JSON.parse(saved)).toEqual([["s", "later", ["one", "two"]]]);
     expect(restore("", "later")).toBe("later");
@@ -95,7 +95,7 @@ it.each(["send", "queue", "stop_and_send"] as const)(
 it.each([
   { name: "empty box", expected: true },
   { name: "text", draft: { text: "draft" } },
-  { name: "images only", draft: { text: "", images: [{ key: "one", bytes: new Uint8Array(1), type: "image/png" }] } },
+  { name: "images only", draft: { text: "", items: [{ key: "one", bytes: new Uint8Array(1), type: "image/png" }] } },
   { name: "image read in progress", draft: { text: "", reading: new Set([Symbol()]) } },
   { name: "open command menu", menuOpen: true },
   { name: "Shift", event: { shiftKey: true } },
@@ -128,17 +128,17 @@ it.each([
   ["desktop", "row"],
 ] as const)("edits on %s in the %s without taking the draft", (layout, placement) => {
   const row = { message_id: "a", text: "queued", images: ["one", "two"] };
-  expect(queueEditor(layout, row, { added: [], removed: [] })).toEqual({
+  expect(queueEditor(layout, row, { items: [], removed: [] })).toEqual({
     placement,
     text: "queued",
-    images: [],
+    items: [],
     storedIds: ["one", "two"],
   });
   const image = { key: "new", bytes: new Uint8Array([1]), type: "image/png" };
-  expect(queueEditor(layout, row, { text: "", added: [image], removed: ["one"] })).toEqual({
+  expect(queueEditor(layout, row, { text: "", items: [image], removed: ["one"] })).toEqual({
     placement,
     text: "",
-    images: [image],
+    items: [image],
     storedIds: ["two"],
   });
 });

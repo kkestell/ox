@@ -782,9 +782,9 @@ it("keeps pending image-only drafts when leaving and releases them if their last
   first.resolve(new Uint8Array([255, 216, 255]).buffer);
   second.resolve(new Uint8Array([0, 0, 0]).buffer);
   await Promise.all([read, rejected]);
-  expect(store.get().drafts.get(id)?.images).toHaveLength(1);
+  expect(store.get().drafts.get(id)?.items).toHaveLength(1);
   expect(store.get().drafts.has(other)).toBe(false);
-  expect(composer(store.get(), "a").images).toBeUndefined();
+  expect(composer(store.get(), "a").items).toBeUndefined();
   expect(location.hash).toBe("#a");
 });
 
@@ -796,21 +796,21 @@ it.each(["send", "stop_and_send"] as const)(
     const target = { kind: "session", id: "a" } as const;
     const image = { key: "first", type: "image/gif", bytes: new Uint8Array([1, 2, 3]) };
     const next = { ...image, key: "next" };
-    store.editPrompt(target, () => ({ images: [image] }));
+    store.editPrompt(target, () => ({ items: [image] }));
     expect(sendPrompt("a", kind)).toBe(true);
     expect(recording.operations[0]).toMatchObject({
       method: `session/${kind}`,
       params: { session_id: "a", text: "", images: ["AQID"] },
     });
-    store.editPrompt(target, () => ({ text: "next", images: [next] }));
+    store.editPrompt(target, () => ({ text: "next", items: [next] }));
     recording.operations[0].reject(new Error("refused"));
     await Promise.resolve();
-    expect(composer(store.get(), "a")).toMatchObject({ text: "next", images: [image, next] });
+    expect(composer(store.get(), "a")).toMatchObject({ text: "next", items: [image, next] });
     expect(sendPrompt("a")).toBe(true);
-    store.editPrompt(target, () => ({ images: [next] }));
+    store.editPrompt(target, () => ({ items: [next] }));
     recording.operations[1].resolve();
     await Promise.resolve();
-    expect(composer(store.get(), "a")).toMatchObject({ text: "", images: [next] });
+    expect(composer(store.get(), "a")).toMatchObject({ text: "", items: [next] });
   },
 );
 

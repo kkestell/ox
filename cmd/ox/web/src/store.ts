@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { localId } from "./attachment.ts";
+import { isImage, localId } from "./attachment.ts";
 import type { Attention } from "./attention.ts";
 import {
   type ComposerState,
@@ -118,7 +118,7 @@ export function createStore(composers: Composers = new Map()) {
   };
   function putComposer(id: string, draft: ComposerState) {
     const composers = new Map(state.composers);
-    if (!draft.text && !draft.images?.length && !draft.reading?.size && !draft.pending && !draft.error)
+    if (!draft.text && !draft.items?.length && !draft.reading?.size && !draft.pending && !draft.error)
       composers.delete(id);
     else composers.set(id, draft);
     set({ ...state, composers });
@@ -190,8 +190,9 @@ export function createStore(composers: Composers = new Map()) {
     beginCreate(id: string) {
       const draft = state.drafts.get(id);
       if (!draft || draft.creating || !createReady(state, draft)) return;
-      putDraft({ ...draft, creating: true, error: undefined });
-      return draft;
+      const creating = { ...draft, items: draft.items?.filter(isImage), creating: true, error: undefined };
+      putDraft(creating);
+      return creating;
     },
     settleCreate(id: string, error?: string) {
       const draft = state.drafts.get(id);
@@ -231,7 +232,8 @@ export function createStore(composers: Composers = new Map()) {
         !(state.link === "connected" && state.load?.status === "loaded" && state.load.id === id)
       )
         return;
-      const pending: Operation = kind === "interrupt" ? { kind } : { kind, text: draft.text, images: draft.images };
+      const pending: Operation =
+        kind === "interrupt" ? { kind } : { kind, text: draft.text, items: draft.items?.filter(isImage) };
       putComposer(id, { ...("text" in pending ? emptyComposer : draft), pending, error: undefined });
       return pending;
     },

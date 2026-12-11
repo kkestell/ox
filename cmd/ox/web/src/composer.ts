@@ -1,13 +1,24 @@
-import { type Attachment, base64, byteCount, maxImageBytes, storedKeys } from "./attachment.ts";
+import {
+  type Attachment,
+  type AttachmentItem,
+  base64,
+  byteCount,
+  isImage,
+  maxImageBytes,
+  storedKeys,
+} from "./attachment.ts";
 import type { FollowUp, FollowUpPatch, SettingsPatch } from "./protocol.ts";
 import { type ListedSession, working } from "./protocol.ts";
 
-export type Prompt = { readonly text: string; readonly images?: readonly Attachment[] };
-export type Editor = Prompt & { readonly reading?: ReadonlySet<symbol>; readonly error?: string };
-export const nonblank = (prompt: Prompt) => !!(prompt.text.trim() || prompt.images?.length);
+export type Prompt<T extends AttachmentItem = Attachment> = { readonly text: string; readonly items?: readonly T[] };
+export type Editor = Prompt<AttachmentItem> & {
+  readonly reading?: ReadonlySet<symbol>;
+  readonly error?: string;
+};
+export const nonblank = (prompt: Editor) => !!(prompt.text.trim() || prompt.items?.some(isImage));
 export const ready = (editor: Editor) =>
-  nonblank(editor) && !editor.reading?.size && byteCount(editor.images) <= maxImageBytes;
-export function wirePrompt({ text, images }: Prompt) {
+  nonblank(editor) && !editor.reading?.size && byteCount(editor.items) <= maxImageBytes;
+export function wirePrompt({ text, items: images }: Prompt) {
   return images?.length ? { text, images: images.map((image) => base64(image.bytes)) } : { text };
 }
 export type PromptOperation =
@@ -57,7 +68,7 @@ export function editLastOnUp(event: KeyboardEvent, draft: Editor, menuOpen: bool
     !event.isComposing &&
     !menuOpen &&
     !draft.text &&
-    !draft.images?.length &&
+    !draft.items?.some(isImage) &&
     !draft.reading?.size
   );
 }
@@ -67,13 +78,13 @@ export function queueView(rows: readonly FollowUp[], expanded: boolean, editing:
   return expanded ? "expanded" : "collapsed";
 }
 
-export type QueueChanges = { text?: string; removed: string[]; added: Attachment[] };
+export type QueueChanges = { text?: string; removed: string[]; items: AttachmentItem[] };
 
 export function queueEditor(layout: "phone" | "desktop", row: FollowUp, changes: QueueChanges) {
   return {
     placement: layout === "phone" ? ("box" as const) : ("row" as const),
     text: changes.text ?? row.text,
-    images: changes.added,
+    items: changes.items,
     storedIds: (row.images ?? []).filter((id) => !changes.removed.includes(id)),
   };
 }
@@ -98,11 +109,11 @@ export function restore(taken: string, text: string) {
   return taken && text ? `${taken}\n${text}` : taken || text;
 }
 
-export function restored(taken: Prompt, later: Prompt): Prompt {
-  const images = [...(taken.images ?? []), ...(later.images ?? [])];
-  return { text: restore(taken.text, later.text), images: images.length ? images : undefined };
+export function restored(taken: Prompt, later: Editor): Editor {
+  const items = [...(taken.items ?? []), ...(later.items ?? [])];
+  return { text: restore(taken.text, later.text), items: items.length ? items : undefined };
 }
-export function unsent(draft: ComposerState): Prompt {
+export function unsent(draft: ComposerState): Editor {
   return draft.pending && "text" in draft.pending ? restored(draft.pending, draft) : draft;
 }
 export const messagesKey = "ox.messages";
@@ -110,8 +121,8 @@ export const messagesKey = "ox.messages";
 export function encodeComposers(composers: Composers): string {
   return JSON.stringify(
     Array.from(composers).flatMap(([id, draft]) => {
-      const { text, images } = unsent(draft);
-      const keys = storedKeys(images);
+      const { text, items } = unsent(draft);
+      const keys = storedKeys(items);
       return keys.length ? [[id, text, keys]] : text ? [[id, text]] : [];
     }),
   );
@@ -137,7 +148,7 @@ export function decodeComposers(saved: string | null, load: LoadImages = () => [
     ) {
       const images = load(entry[2] ?? []);
       if (images.length || entry[1])
-        drafts.set(entry[0], images.length ? { text: entry[1], images } : { text: entry[1] });
+        drafts.set(entry[0], images.length ? { text: entry[1], items: images } : { text: entry[1] });
     }
   }
   return drafts;

@@ -13,8 +13,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AttachButton, Attachments } from "./Attachments.tsx";
-import { byteCount, maxImageBytes, pastedImages, tooLarge } from "./attachment.ts";
+import { AttachButton, Attachments, useImageDrop } from "./Attachments.tsx";
+import { byteCount, maxImageBytes, tooLarge, transferredFiles } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
 import { CommandMenu } from "./CommandMenu.tsx";
 import styles from "./Composer.module.css";
@@ -90,7 +90,7 @@ export function Composer({
     !locked &&
     (target.kind === "session" ? eligible(target.session, draft, kind) : target.canCreate && kind === "send");
   const canStop = !!session && eligible(session, draft, "interrupt");
-  const error = byteCount(input.images) > maxImageBytes ? tooLarge : input.error;
+  const error = editing ? editing.budgetError : byteCount(draft.items) > maxImageBytes ? tooLarge : draft.error;
   const hasMeter = session && usageStatus && (usageStatus.context || usageStatus.usage.length > 0);
   const desktop = layout === "desktop";
   const queue = state === "working-typed" && action === "queue";
@@ -109,6 +109,7 @@ export function Composer({
   const [menu, setMenu] = useState<Point | HTMLElement>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const waiting = !!approval;
+  const drop = useImageDrop(active && !waiting && !locked ? input.onFiles : undefined);
   const wasWaiting = useRef(waiting);
   useLayoutEffect(() => {
     if (active && wasWaiting.current && !waiting && document.activeElement === document.body)
@@ -178,11 +179,12 @@ export function Composer({
         {waiting ? (
           approval
         ) : (
-          <div className={styles.box} aria-disabled={locked} ref={box}>
+          <div className={styles.box} aria-disabled={locked} ref={box} {...drop.handlers}>
+            {drop.overlay}
             <CommandMenu menu={commands} desktop={desktop} />
             <Attachments
               stored={editing && { session: editing.session, ids: editing.storedIds }}
-              images={input.images}
+              items={input.items}
               disabled={locked}
               onRemove={input.onRemove}
             />
@@ -208,7 +210,7 @@ export function Composer({
                 value={input.text}
                 readOnly={locked}
                 onPaste={(e) => {
-                  const files = pastedImages(e.clipboardData);
+                  const files = transferredFiles(e.clipboardData);
                   if (!files.length) return;
                   e.preventDefault();
                   if (!locked) input.onFiles(files);
@@ -230,7 +232,7 @@ export function Composer({
               />
             </div>
             <div className={styles.controls}>
-              <AttachButton disabled={locked || !!editing?.reading} onFiles={input.onFiles} />
+              <AttachButton disabled={locked} onFiles={input.onFiles} />
               {!editing && (
                 <IconButton
                   icon={Slash}

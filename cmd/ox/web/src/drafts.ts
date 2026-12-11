@@ -23,7 +23,7 @@ export function encodeDrafts(drafts: Drafts) {
   return JSON.stringify(
     Array.from(drafts.values())
       .filter(nonblank)
-      .map(({ id, form, text, images }) => ({ id, form, text, images: storedKeys(images) })),
+      .map(({ id, form, text, items }) => ({ id, form, text, images: storedKeys(items) })),
   );
 }
 export function decodeDrafts(saved: string | null, load: LoadImages): Drafts {
@@ -47,7 +47,7 @@ export function decodeDrafts(saved: string | null, load: LoadImages): Drafts {
       id: item.id,
       form: { workspace_id, harness, model, effort, permission_mode, worktree },
       text: item.text,
-      images: load(item.images),
+      items: load(item.images),
     };
     if (nonblank(draft)) drafts.set(draft.id, draft);
   }

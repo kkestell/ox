@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
@@ -230,7 +231,20 @@ test("queues separate turns and edits only until handoff", async ({ page, oxd },
   await edit.fill("Edited");
   await edit.press(phone() ? "Enter" : "Shift+Enter");
   await page.keyboard.insertText("later");
+  await attachments.getByRole("button", { name: "View Attachment 1 of 2" }).click();
+  const preview = page.getByRole("dialog", { name: "Attachment 1 of 2" });
+  await expect(preview.getByRole("img", { name: "Attachment 1 of 2" })).toBeVisible();
+  await page.keyboard.down("Escape");
+  await expect(preview).toHaveCount(0);
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(edit).toHaveValue("Edited\nlater");
   await attachments.getByRole("button", { name: "Remove Image 1" }).click();
+  const large = Buffer.alloc(10 << 20);
+  Buffer.from(gif, "base64").copy(large);
+  const editFiles = (phone() ? page : region).getByLabel("Image files");
+  await editFiles.setInputFiles({ name: "extra.gif", mimeType: "image/gif", buffer: large });
+  await expect(attachments.getByText("10 MB · max 10 MB total")).toBeVisible();
   await pasteImage(edit);
   await expect(attachments.getByRole("img")).toHaveCount(2);
   const save = sent(page, "session/edit_follow_up");
@@ -623,15 +637,175 @@ test("pastes images into a working session without replacing typed text and send
   await button(page, "Remove Image 2").click();
   await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
   await input.setInputFiles({ name: "bad.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
-  await expect(page.getByRole("alert")).toHaveText(/Attach PNG/);
+  await expect(page.getByText(".png · images only")).toBeVisible();
   await expect(page.getByRole("img", { name: "Image 2 of 2" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("working-attachments.png") });
   const request = sent(page, "session/send");
   await steerNow(page);
   expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "", images: [gif, png] });
+  await expect(page.getByText(".png · images only")).toHaveCount(0);
   await expect(
     page.getByRole("group", { name: "Queued input" }).getByRole("img", { name: "Attached image 2" }),
   ).toBeVisible();
+});
+
+test("drops a mixed batch, previews its image, and keeps rejections only until dismissal or reload", async ({
+  page,
+}, info) => {
+  await page.goto("/#b");
+  const editor = message(page);
+  await expect(editor).toBeEditable();
+  await page
+    .getByLabel("Image files")
+    .setInputFiles({ name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) });
+  await expect(page.getByText(".txt · images only")).toBeVisible();
+  await expect(button(page, "Queue")).toHaveCount(0);
+  await button(page, "Dismiss empty.txt").click();
+  await expect(page.getByRole("region", { name: "Attachments" })).toHaveCount(0);
+  const dataTransfer = await page.evaluateHandle((base64) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["%PDF"], "notes.pdf"));
+    data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], "icon.png"));
+    data.items.add(new File([new Uint8Array(14 << 20)], "large.png"));
+    return data;
+  }, readFileSync("public/icon.png").toString("base64"));
+  const drop = page.getByText("Drop images to attach");
+  await editor.dispatchEvent("dragover", { dataTransfer });
+  await expect(drop).toBeVisible();
+  await page.screenshot({ path: info.outputPath("drop-target.png") });
+  await editor.dispatchEvent("dragleave", { dataTransfer });
+  await expect(drop).toHaveCount(0);
+  await editor.dispatchEvent("dragover", { dataTransfer });
+  await editor.dispatchEvent("drop", { dataTransfer });
+  await expect(drop).toHaveCount(0);
+  const image = button(page, "View Image 1 of 1");
+  await expect(image).toBeEnabled();
+  await expect(page.getByText(".pdf · images only")).toBeVisible();
+  await expect(page.getByText("14 MB · max 10 MB total")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("images.png") });
+  await button(page, "Dismiss notes.pdf").click();
+  await expect(page.getByText("notes.pdf")).toHaveCount(0);
+  await page.reload();
+  await expect(image).toBeEnabled();
+  await expect(page.getByText("large.png")).toHaveCount(0);
+  if (phone()) await image.tap();
+  else await image.press("Enter");
+  const preview = page.getByRole("dialog", { name: "Image 1 of 1" });
+  await expect(preview.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("image-view.png") });
+  const overImage = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["%PDF"], "hidden.pdf"));
+    return data;
+  });
+  const surface = preview.getByRole("img", { name: "Image 1 of 1" });
+  await surface.dispatchEvent("dragover", { dataTransfer: overImage });
+  await expect(drop).toHaveCount(0);
+  await surface.dispatchEvent("drop", { dataTransfer: overImage });
+  if (phone()) {
+    await preview.getByRole("button", { name: "Close image" }).tap();
+    await image.tap();
+  }
+  await page.keyboard.down("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(image).toBeFocused();
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(button(page, "Dismiss hidden.pdf")).toHaveCount(0);
+  await expect(button(page, "Queue")).toBeEnabled();
+  const interrupt = sent(page, "session/interrupt");
+  await page.keyboard.press("Escape");
+  expect((await interrupt).postDataJSON().params).toEqual({ session_id: "b" });
+});
+
+test("queues file batches and budgets them against current retained images", async ({ page, oxd }) => {
+  await page.route("**/images/h/*", (route) =>
+    route.fulfill({ contentType: "image/png", body: imageFile("png").buffer }),
+  );
+  await page.goto("/#h");
+  const open = page.getByRole("button", { name: /^Edit queued message 1/ });
+  await expect(open).toBeEnabled();
+  const notify = (images: string[]) =>
+    oxd.notify("session/follow_ups", { session_id: "h", follow_ups: [{ message_id: "a", text: "later one", images }] });
+  await notify(["retained"]);
+  await expect(page.getByRole("img", { name: "1 image", exact: true })).toBeVisible();
+  await open.click();
+  const edit = phone() ? message(page) : page.getByRole("textbox", { name: "Follow-up text" });
+  const files = (phone() ? page : page.getByRole("group", { name: "Edit follow-up" })).getByLabel("Image files");
+  const gate = await page.evaluateHandle(() => {
+    const started = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const fetch = window.fetch;
+    window.fetch = async (...args) => {
+      if (String(args[0]).endsWith("/images/h/retained")) {
+        started.resolve();
+        await held.promise;
+      }
+      return fetch(...args);
+    };
+    return { started: started.promise, release: held.resolve };
+  });
+  const exact = Buffer.alloc(10 << 20);
+  imageFile("png").buffer.copy(exact);
+  await files.setInputFiles([
+    { name: "bad.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") },
+    { ...imageFile("png"), buffer: exact },
+  ]);
+  await gate.evaluate((g) => g.started);
+  await pasteImage(edit);
+  await button(page, "Remove Image 1").click();
+  await gate.evaluate((g) => g.release());
+  const tiles = page.getByRole("region", { name: "Attachments" });
+  await expect
+    .poll(() => tiles.getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label"))))
+    .toEqual(["Dismiss bad.pdf", "View Image 1 of 1", "Remove Image 1", "Dismiss paste.gif"]);
+  await expect(tiles.getByRole("status")).toHaveText(["bad.pdf.pdf · images only", /paste.gif.*max 10 MB total/]);
+  const save = button(page, "Save");
+  await expect(save).toBeEnabled();
+  await notify(["retained", "remote"]);
+  await expect(page.getByRole("alert")).toHaveText("Images are larger than 10 MiB.");
+  await expect(save).toBeDisabled();
+  if (!phone()) await edit.press("Enter");
+  await expect(edit).toHaveValue("later one");
+  await button(page, "Remove Image 1").click();
+  await expect(save).toBeEnabled();
+});
+
+test("discarded queue edits never publish a late batch into the same reopened row", async ({ page, oxd }) => {
+  await page.goto("/#h");
+  const open = page.getByRole("button", { name: /^Edit queued message 1/ });
+  const edit = phone() ? message(page) : page.getByRole("textbox", { name: "Follow-up text" });
+  const save = button(page, "Save");
+  await open.click();
+  for (const end of ["cancel", "handoff"]) {
+    const gate = await page.evaluateHandle(() => {
+      const started = Promise.withResolvers<void>(),
+        held = Promise.withResolvers<void>();
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        File.prototype.arrayBuffer = read;
+        started.resolve();
+        await held.promise;
+        return read.call(this);
+      };
+      return { started: started.promise, release: held.resolve };
+    });
+    await pasteImage(edit);
+    await gate.evaluate((g) => g.started);
+    await pasteImage(edit);
+    if (end === "cancel") await button(page, "Cancel").click();
+    else {
+      await oxd.notify("session/follow_ups", { session_id: "h", follow_ups: [] });
+      await expect(page.getByRole("alert")).toHaveText("Follow-up is no longer queued; edits weren't sent");
+      await oxd.notify("session/follow_ups", { session_id: "h", follow_ups: [{ message_id: "a", text: "reopened" }] });
+    }
+    await open.click();
+    await gate.evaluate((g) => g.release());
+    await pasteImage(edit);
+    await expect(button(page, "View Image 1 of 1")).toBeVisible();
+    await button(page, "Remove Image 1").click();
+    await expect(save).toBeDisabled();
+  }
 });
 
 test("offers Unarchive instead of editing an archived session", async ({ page }, info) => {

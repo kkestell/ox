@@ -1,4 +1,4 @@
-import { type Attachment, byteCount, imageType, maxImageBytes, readImages, tooLarge } from "./attachment.ts";
+import { type Attachment, byteCount, imageType, isImage, readImages, sizeRejection } from "./attachment.ts";
 import { decodeComposers, encodeComposers, messagesKey, unsent } from "./composer.ts";
 import { decodeDrafts, draftsKey, encodeDrafts, type Target } from "./drafts.ts";
 import { composer, listedSession, type State, type Store } from "./store.ts";
@@ -32,7 +32,7 @@ const erase = (keys: string[]) =>
 function referenced(state: State) {
   const keys = new Set<string>();
   for (const prompt of [...state.drafts.values(), ...Array.from(state.composers.values(), unsent)]) {
-    for (const image of prompt.images ?? []) keys.add(image.key);
+    for (const item of prompt.items ?? []) if (isImage(item)) keys.add(item.key);
   }
   return keys;
 }
@@ -95,7 +95,7 @@ export function attachmentActions(store: Store, target: Target) {
   return {
     onFiles: (files: File[]) => attachFiles(store, target, files),
     onRemove: (key: string) =>
-      store.editPrompt(target, (editor) => ({ images: editor.images?.filter((image) => image.key !== key) })),
+      store.editPrompt(target, (editor) => ({ items: editor.items?.filter((item) => item.key !== key) })),
   };
 }
 
@@ -118,32 +118,39 @@ export function attachFiles(store: Store, target: Target, files: readonly File[]
     .then(async () => {
       const start = current();
       if (!start?.reading?.has(ticket)) return;
-      let added: Attachment[] = [];
-      let error: string | undefined;
-      try {
-        added = await readImages(files, byteCount(start.images));
+      const items = await readImages(files, byteCount(start.items));
+      const added = items.filter(isImage);
+      let memoryOnly: true | undefined;
+      if (added.length) {
         try {
           await imageTransaction("readwrite", (images) => {
             for (const image of added) images.put(image.bytes, image.key);
           });
         } catch {
           store.composerStorageFailed();
-          added = added.map((image) => ({ ...image, memoryOnly: true }));
+          memoryOnly = true;
         }
-        if (!current()?.reading?.has(ticket) || byteCount(current()?.images) + byteCount(added) > maxImageBytes) {
-          void erase(added.map((i) => i.key)).catch(store.composerStorageFailed);
-          added = [];
-          throw new Error(tooLarge);
-        }
-      } catch (e) {
-        error = (e as Error).message;
       }
-      if (current()?.reading?.has(ticket))
-        store.editPrompt(target, (editor) => {
-          const reading = new Set(editor.reading);
-          reading.delete(ticket);
-          return { reading: reading.size ? reading : undefined, images: [...(editor.images ?? []), ...added], error };
-        });
+      const editor = current();
+      const unused: string[] = [];
+      let used = byteCount(editor?.items);
+      // A refused send can restore its images while the new batch is being saved.
+      const checked = items.map((item) => {
+        if (!isImage(item)) return item;
+        const reason = sizeRejection(item.bytes.length, used);
+        if (!memoryOnly && (reason || !editor?.reading?.has(ticket))) unused.push(item.key);
+        if (reason) return { key: item.key, name: item.name, reason };
+        used += item.bytes.length;
+        return memoryOnly ? { ...item, memoryOnly } : item;
+      });
+      if (unused.length) void erase(unused).catch(store.composerStorageFailed);
+      if (!editor?.reading?.has(ticket)) return;
+      const reading = new Set(editor.reading);
+      reading.delete(ticket);
+      store.editPrompt(target, () => ({
+        reading: reading.size ? reading : undefined,
+        items: [...(editor.items ?? []), ...checked],
+      }));
     })
     .finally(() => {
       if (batches.get(key) === batch) batches.delete(key);

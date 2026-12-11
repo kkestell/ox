@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, Clock, Image, Pencil, X } from "lucide-react";
 import { useState } from "react";
-import { AttachButton, Attachments } from "./Attachments.tsx";
-import { pastedImages } from "./attachment.ts";
+import { AttachButton, Attachments, useImageDrop } from "./Attachments.tsx";
+import { transferredFiles } from "./attachment.ts";
 import { Button, IconButton } from "./Button.tsx";
 import styles from "./Composer.module.css";
 import { keyAction, queueView } from "./composer.ts";
@@ -58,19 +58,22 @@ function Row({ row, number, layout, queue }: { row: FollowUp; number: number; la
 }
 
 function Editor({ edit }: { edit: QueueEditor }) {
+  const drop = useImageDrop(edit.disabled ? undefined : edit.onFiles);
   return (
     <fieldset
       className={styles.followEditor}
       disabled={edit.disabled}
       aria-label="Edit follow-up"
+      {...drop.handlers}
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.nativeEvent.isComposing) {
           e.preventDefault();
           e.stopPropagation();
-          edit.cancel?.();
+          if (!e.repeat) edit.cancel?.();
         }
       }}
     >
+      {drop.overlay}
       <textarea
         ref={edit.editor}
         aria-label="Follow-up text"
@@ -84,7 +87,7 @@ function Editor({ edit }: { edit: QueueEditor }) {
           }
         }}
         onPaste={(e) => {
-          const files = pastedImages(e.clipboardData);
+          const files = transferredFiles(e.clipboardData);
           if (files.length) {
             e.preventDefault();
             void edit.onFiles(files);
@@ -93,17 +96,17 @@ function Editor({ edit }: { edit: QueueEditor }) {
       />
       <Attachments
         stored={{ session: edit.session, ids: edit.storedIds }}
-        images={edit.images}
+        items={edit.items}
         disabled={edit.disabled}
         onRemove={edit.onRemove}
       />
-      {edit.error && (
+      {edit.budgetError && (
         <div role="alert" className={styles.error}>
-          {edit.error}
+          {edit.budgetError}
         </div>
       )}
       <div className={styles.followButtons}>
-        <AttachButton disabled={!!edit.reading || edit.disabled} onFiles={edit.onFiles} />
+        <AttachButton disabled={edit.disabled} onFiles={edit.onFiles} />
         <small>esc</small>
         <Button onClick={edit.cancel}>Cancel</Button>
         <small>↵</small>

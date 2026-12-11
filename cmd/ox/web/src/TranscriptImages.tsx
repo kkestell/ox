@@ -1,3 +1,4 @@
+import { storedImageURL } from "./attachment.ts";
 import { useLayout } from "./layout.ts";
 import { open, replace } from "./navigation.ts";
 import styles from "./Transcript.module.css";
@@ -28,7 +29,7 @@ export function TranscriptImages({
             })
           }
         >
-          <img src={`/images/${encodeURIComponent(session)}/${encodeURIComponent(id)}`} alt={`${label} ${index + 1}`} />
+          <img src={storedImageURL(session, id)} alt={`${label} ${index + 1}`} />
         </button>
       ))}
     </div>

@@ -40,7 +40,7 @@ const ImageSurface = lazy(() => import("./ImageSurface.tsx"));
 
 const loading = <EmptyState icon={LoaderCircle} title="Loading…" />;
 
-function Raster({ source, name }: { source: string; name: string }) {
+export function Raster({ source, name }: { source: string; name: string }) {
   const [decoded, setDecoded] = useState<{ width: number; height: number } | "failed">();
   const fail = () => setDecoded("failed");
   if (decoded === "failed") return <FileError reason="Image could not be decoded" />;

@@ -315,3 +315,25 @@ On the shared `Ox` Simulator (`EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`), the corre
 ### Checks
 
 Once each, serially with no checkout dev server or other build: `make lint-web` passed (Biome and TypeScript); `npx vitest run` passed **285 tests in 27 files**; `npx playwright test --retries=0` passed **204**, with **22 platform skips** in 1.0 min (7 workers, no failures or retries). All eight command-completion project cases passed. Logs: `.state/composer-task7/fix/{lint,vitest,playwright}.log`.
+
+## Task 8 — Images
+
+Picker, paste and drop judge files in order by byte signature and remaining space. An unreadable, unsupported or over-budget file leaves a named, dismissible tile without consuming space. Only accepted images are persisted or sent. Rejected files never become pending prompts; their tiles disappear on send or reload. A refused send can still restore valid images. Both queued editors use the same strip and viewer. When adding to a queued row, Ox counts the retained images using the existing cacheable image route, since their IDs carry no sizes. The server, request format and guides are unchanged.
+
+### Targeted verification
+
+- Reproduce: `scripts/screenshots.py serve "$PWD/.state/composer-task8/scene.json"`; `make build-web && go build -o .state/composer-task8/ox ./cmd/ox`; run the printed relay command with that binary. Save `/images/safari/example` to `.state/composer-task8/sample.png`; `node .state/composer-task8/capture.mjs http://127.0.0.1:<port>`. Inspected dark and light Chromium and phone WebKit. The first desktop probe found that closing the native dialog and immediately reopening by keyboard could lose the second activation. Image close now releases the dialog and clears its open state in the same event. Both browsers passed click, close, immediate keyboard reopen, Escape, and dismissal.
+- The rejection-only tile now starts at the text and attachment edge, x=477.5 on desktop / x=33 on phone, not x=460.5 / x=16. In the mixed dark capture the thumbnail and warning tile tops both sit at y=728.8 / y=592.2. Preview and remove have separate 44×44 phone targets. See `.state/composer-task8/{desktop,phone}-{dark,light}-{images,rejected,drop,preview}.png` and `measurements.json` (CSS px).
+- Safari on `Ox` (`EFABDE2B-BFF9-47C8-9B5F-99B8AFC9C227`): open `/#safari` with `xcrun simctl openurl`; `axe tap --tap-style physical` at (130,591) edits the queued row. Tapping the settled thumbnail at (55,283) with the keyboard up opened the full-screen viewer; its close at (364,96) returned to the editor with the image and text intact. Inspected `safari-preview.png` (dark), `safari-light-edit.png`, `safari-light-preview.png` and `safari-closed.png`. The fixture and relay were stopped before the suites.
+
+### Checks
+
+From `cmd/ox/web`, once each, serially without a checkout dev server: `npm run lint` passed (Biome and TypeScript); `npx vitest run` passed 285 tests in 27 files; full `npx playwright test --retries=0` passed 206, with 22 platform skips in 1.1 min. No failures or retries. Logs: `.state/composer-task8/{lint,vitest,playwright}.log`.
+
+### Task 8 review fixes
+
+The strip now renders one ordered list of accepted images and rejections. Only accepted items become image keys or prompt bytes. The queue editor owns its pending batches and immutable retained-ID sizes for the life of that edit: one batch reads at a time, stale work is discarded, and Save uses the current retained IDs and local additions. Removing an image frees its bytes immediately. Repeated Escape keydowns cannot interrupt a turn or cancel an editor after dismissing a preview; preview file drags and drops never reach the underlying box.
+
+Verified the five original failures in the isolated scene. See `.state/composer-task8/fix/check.json` and the before/after table in `.agents/reviews/2026-12-10-023-composer-redesign-task8.md`. Reviewed the dark/light strip crops at both widths. The fixes do not change phone layout, the protocol, or the guide’s existing 10 MiB rule. The attachment guide refresh remains task 9.
+
+**Final checks**, once each in sequence from `cmd/ox/web`, without a dev server: `npm run lint` passed; `npx vitest run` passed **285 tests in 27 files**; `npx playwright test --retries=0` passed **210**, with **22 platform skips** in 1.1 min. No failures, retries or reruns. Logs: `.state/composer-task8/fix/{lint,vitest,playwright}.log`. `git diff --cached --check` passed.
