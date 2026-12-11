@@ -59,8 +59,8 @@ export function SettingsControl({
           disabled={!available}
           onClick={(e) => setOpen({ at: e.currentTarget, popover: "model" })}
         >
-          {!compact && <HarnessIcon harness={view.harness} />}
-          <span className={styles.model}>{compact ? "Model" : model.label}</span>
+          <HarnessIcon harness={view.harness} />
+          {!compact && <span className={styles.model}>{model.label}</span>}
           {layout === "desktop" && effort.label && <span>{effort.label}</span>}
           {view.pending ? (
             <Spinner role="img" aria-label="Settings pending" className="spin" />

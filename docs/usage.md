@@ -105,7 +105,8 @@ them.
 
 Choose the model button below the message box, or Tab to it and press Return or
 Space. In a draft, the button identifies the harness and model. In an existing
-session, it shows the model and effort on desktop or **Model** on phone.
+session, it shows the harness, model, and effort on desktop, or just the harness
+icon on phone.
 
 <picture>
   <source
