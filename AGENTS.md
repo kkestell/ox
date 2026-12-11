@@ -19,6 +19,9 @@ Optimize for learning and code that is cheap to change.
 
 - Every change to `oxd` requires the full `/ox-plan`, `/ox-work`, and
   `/ox-review` cycle, regardless of size.
+- Keep the change proportional to the task. Before adding a tool, process, or
+  test harness, name the requirement that existing code or a direct check
+  cannot satisfy. If there is none, leave it out.
 - Write the simplest coherent design for the whole requested behavior, judged
   by the code that results, not the size of the diff.
 - Handle normal use and concrete failures. Build no fallbacks, retries,
