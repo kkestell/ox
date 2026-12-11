@@ -22,18 +22,15 @@ type record struct {
 
 	// session events. Message is a message object, or a notify request's
 	// text.
-	Message               json.RawMessage `json:"message"`
-	AssistantMessageEvent *struct {
-		Type  string `json:"type"`
-		Delta string `json:"delta"`
-	} `json:"assistantMessageEvent"`
-	ToolCallID       string          `json:"toolCallId"`
-	ToolName         string          `json:"toolName"`
-	Args             json.RawMessage `json:"args"`
-	Result           json.RawMessage `json:"result"`
-	IsError          bool            `json:"isError"`
-	ParentToolCallID string          `json:"parentToolCallId"`
-	Aborted          bool            `json:"aborted"`
+	Message               json.RawMessage        `json:"message"`
+	AssistantMessageEvent *assistantMessageEvent `json:"assistantMessageEvent"`
+	ToolCallID            string                 `json:"toolCallId"`
+	ToolName              string                 `json:"toolName"`
+	Args                  json.RawMessage        `json:"args"`
+	Result                json.RawMessage        `json:"result"`
+	IsError               bool                   `json:"isError"`
+	ParentToolCallID      string                 `json:"parentToolCallId"`
+	Aborted               bool                   `json:"aborted"`
 
 	// extension UI requests and extension_error
 	Method        string `json:"method"`
@@ -42,6 +39,13 @@ type record struct {
 	NotifyType    string `json:"notifyType"`
 	ExtensionPath string `json:"extensionPath"`
 	Event         string `json:"event"`
+}
+
+type assistantMessageEvent struct {
+	Type         string `json:"type"`
+	ContentIndex int    `json:"contentIndex"`
+	Delta        string `json:"delta"`
+	Content      string `json:"content"`
 }
 
 // plainText is a line of Pi's stdout that is not JSON.
