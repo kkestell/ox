@@ -79,12 +79,12 @@ session's preview. Phone shows the deepest level of the route and keeps its
 ancestors mounted so Back restores their scroll and state. Viewport width
 chooses the layout on the first render.
 
-In a Safari tab the chat lets the browser scroll with the keyboard; the Home
-Screen app fits the chat to the visible viewport. Dialogs stay within that
-viewport so their controls remain reachable. Files and transcript images share
-the preview, with zoom and pan confined to the image. Session settings and
-readings open beside their control on desktop and in a sheet above the keyboard
-on phone.
+On a phone, chat, sheets, and dialogs fit the visible viewport so their controls
+remain reachable with the keyboard open. Home-indicator clearance accounts for
+both viewport panning and resizing, so it does not reserve space above the
+keyboard. Files and transcript images share the preview, with zoom and pan
+confined to the image. Session settings and readings open beside their control
+on desktop and in a sheet above the keyboard on phone.
 
 ## Connection and state
 

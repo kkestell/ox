@@ -274,6 +274,10 @@ div.box {
   margin-inline-start: auto;
 }
 
+.commandsButton {
+  color: var(--color-label-secondary);
+}
+
 /* Align the plus ink, not the wider hit target, to the text. */
 :is(.controls, .followButtons) > button:first-child {
   margin-inline-start: calc((var(--icon-size) - var(--icon-button-size)) / 2 - var(--icon-size) * 5 / 24);

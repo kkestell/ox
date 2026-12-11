@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CornerDownRight,
   ListPlus,
-  Slash,
   Sparkles,
   Square,
   Terminal,
@@ -235,8 +234,9 @@ export function Composer({
               <AttachButton disabled={locked} onFiles={input.onFiles} />
               {!editing && (
                 <IconButton
-                  icon={Slash}
+                  icon={Terminal}
                   label="Commands and skills"
+                  className={styles.commandsButton}
                   aria-haspopup="listbox"
                   aria-expanded={commands.open}
                   aria-controls={commands.open ? commands.id : undefined}

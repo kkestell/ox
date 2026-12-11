@@ -160,9 +160,10 @@ sending, you can open the image from the [transcript](interface.md#transcript).
 
 ## Run slash commands and skills
 
-Type `/` at the start of the message, or choose the **/** button beside **+**.
-The list above the box groups commands and skills separately. Type part of a
-name to filter it; the match can be anywhere in the name:
+Type `/` at the start of the message, or choose **Commands and skills**, the
+terminal icon beside **+**. The list above the box groups commands and skills
+separately. Type part of a name to filter it; the match can be anywhere in the
+name:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
 - **`/compact`** compacts the conversation on
@@ -175,8 +176,8 @@ name to filter it; the match can be anywhere in the name:
 **Up** and **Down** move the highlight, **Return** or **Tab** inserts the
 highlighted name, and **Escape** closes the list. The inserted name is marked in
 the box but edits like ordinary text. If you already have a draft, open the list
-with the **/** button: the choice goes before your text, which becomes its
-arguments. Send the message to run it.
+with **Commands and skills**: the choice goes before your text, which becomes
+its arguments. Send the message to run it.
 
 <picture>
   <source
