@@ -103,8 +103,9 @@ Optimize for learning and code that is cheap to change.
   state and rules.
 - Playwright tests cover every feature the user reaches: each interaction, and
   each state the interface can be in. They run headless, the desktop layout in
-  Chromium and the phone layout in WebKit at phone size, against a stand-in
-  `oxd`. Tests run in parallel, and each seeds only the data it needs.
+  Chromium and the phone layout in WebKit at phone size, against the real relay
+  and Go server without a live model. Tests run in parallel, each with its own
+  disposable scene seeded with only the data it needs.
 - A Playwright test finds elements the way a user does: by role and accessible
   name, or by label. A test ID serves only an element with no name of its own.
   Tests never select by CSS class, DOM structure, or position.

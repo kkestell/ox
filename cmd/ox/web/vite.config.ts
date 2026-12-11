@@ -13,5 +13,5 @@ export default defineConfig({
     },
   ],
   server: { cors: false, fs: { allow: [import.meta.dirname] } },
-  test: { include: ["src/**/*.test.ts", "lint/**/*.test.ts", "bench/**/*.test.ts"] },
+  test: { include: ["src/**/*.test.ts", "lint/**/*.test.ts"] },
 });

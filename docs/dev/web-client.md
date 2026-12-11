@@ -16,9 +16,8 @@ does_not_belong:
     How oxd and the relay work, which docs/dev/architecture.md covers, and the
     methods the client calls, which docs/dev/protocol.md covers.
   - >-
-    How to test the client, which AGENTS.md covers, how to capture it, which
-    docs/dev/documentation.md covers, and how to profile it, which
-    docs/dev/web-performance.md covers.
+    How to test the client, which AGENTS.md covers, and how to capture it,
+    which docs/dev/documentation.md covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.

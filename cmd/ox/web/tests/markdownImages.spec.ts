@@ -17,7 +17,13 @@ const image = (size: string) => ({ size, fill: "xc:gray" });
 test.use({
   scene: {
     workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
-    histories: { Aa1: [{ type: "text", text: "Literal <b>tags</b>" }, { type: "done" }] },
+    histories: {
+      Aa1: [
+        { type: "prompt", text: "Show the literal tags." },
+        { type: "text", text: "Literal <b>tags</b>" },
+        { type: "done" },
+      ],
+    },
     directories: {
       Aa1: {
         file_contents: { "docs/guide.md": markup, "docs/next.txt": "Notes opened" },

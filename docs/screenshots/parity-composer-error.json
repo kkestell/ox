@@ -2,14 +2,15 @@
   "base": "_base.json",
   "platforms": ["desktop", "phone"],
   "select": "Oi6bJ5eRn9h",
+  "session_overrides": {"Oi6bJ5eRn9h": {"state": "parked", "missing_directory": true}},
   "desktop_actions": [
     ["type", "textbox", "Message", "Ship it."],
     ["click", "button", "Send"],
-    ["wait-text", "the stand-in oxd runs no harness"]
+    ["wait", "alert", ""]
   ],
   "phone_actions": [
     ["type", "textbox", "Message", "Ship it."],
     ["click", "button", "Send"],
-    ["wait-text", "the stand-in oxd runs no harness"]
+    ["wait", "alert", ""]
   ]
 }

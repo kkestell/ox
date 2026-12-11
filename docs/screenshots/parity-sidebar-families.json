@@ -45,7 +45,7 @@
           "id": "Fb1Root0aaa",
           "label": "Wire up the GraphQL gateway",
           "state": "idle",
-          "last_user_message_ago": 90,
+          "history_ago": 90,
           "ago": 300,
           "children": [
             {
