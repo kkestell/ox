@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { advance, claudeScript } from "./claude.ts";
 import { expect, type Ox, test } from "./oxd.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -7,10 +8,7 @@ const sent = (page: Page, method = "session/approve") =>
   page.waitForRequest(
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
   );
-const update = (oxd: Ox, params: Record<string, unknown>) =>
-  oxd.notify("session/update", { session_id: "a", ...params });
-const request = (oxd: Ox, request_id: string, tool_name: string, input: unknown) =>
-  update(oxd, { type: "approval", request_id, request: { tool_name, input } });
+const front = async (oxd: Ox) => (await oxd.rpc("session/get", { session_id: "a" })).approvals[0].request_id;
 const command = "echo first\necho second with distinct argument";
 const permission = { tool: "mcp__ox__shell", input: { command, description: "Inspect command" } };
 const questions = [
@@ -34,17 +32,54 @@ const workspaces = [
   {
     name: "atlas",
     ago: 60,
-    sessions: [{ id: "a", label: "Field notes", state: "requires_action", ago: 1, accept_prompts: true }],
+    sessions: [{ id: "a", label: "Field notes", state: "requires_action", ago: 1, permission_mode: "manual" }],
   },
 ];
 const scene = (approval: { tool: string; input: unknown }) => ({ workspaces, approvals: { a: approval } });
 
+const nativeScene = { workspaces, session_overrides: { a: { state: "parked" } } };
+const start = (oxd: Ox) => oxd.rpc("session/send", { session_id: "a", text: "Check the field notes." });
+const ask = (id: string, { tool, input }: { tool: string; input: unknown }) =>
+  `ask(${JSON.stringify(id)}, ${JSON.stringify(tool)}, json.loads(${JSON.stringify(JSON.stringify(input))}))`;
+const read = (id: string, path: string) => ask(id, { tool: "Read", input: { path } });
+const cancel = (id: string) => `emit({"type":"control_cancel_request", "request_id":${JSON.stringify(id)}})`;
+const scripted = (...steps: string[]) =>
+  test.extend({
+    claude: async ({ scene: _scene }, use, info) =>
+      use(
+        claudeScript(
+          info,
+          `
+def ask(id, tool, args):
+    block = {"type": "tool_use", "id": id, "name": tool, "input": args}
+    emit({"type": "assistant", "message": {"content": [block]}})
+    emit({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool", "tool_name": tool, "input": args, "tool_use_id": id}})
+
+take()
+${steps.join("\nstep()\n")}
+`,
+        ),
+      ),
+  });
+const nonShell = { path: "notes", edits: [{ before: "a", after: "b" }] };
+const longCommand = { command: "echo long argument\n".repeat(100), description: "Print a long argument" };
 test.describe("permission", () => {
   test.use({
     colorScheme: "dark",
-    scene: { ...scene(permission), histories: { a: [{ type: "context", tokens: 420, window: 1000 }] } },
+    scene: {
+      ...nativeScene,
+      histories: {
+        a: [{ type: "prompt", text: "Earlier turn" }, { type: "done" }, { type: "context", tokens: 420, window: 1000 }],
+      },
+    },
   });
-  test("remote cancellations leave digits in Model search, not in the next permission", async ({ page, oxd }) => {
+  scripted(
+    ask("first", permission),
+    read("second", "second"),
+    cancel("first"),
+    cancel("second"),
+  )("remote cancellations leave digits in Model search, not in the next permission", async ({ page, oxd }, info) => {
+    await start(oxd);
     await page.goto("/#a");
     await expect(page.getByRole("form", { name: "Permission request" })).toBeFocused();
     const approvals: unknown[] = [];
@@ -56,127 +91,140 @@ test.describe("permission", () => {
       )
         approvals.push(r.postDataJSON().params);
     });
-    await request(oxd, "r2", "Read", { path: "second" });
+    await advance(info);
     await expect(page.getByText("1 of 2", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^Model:/ }).click();
     const search = page.getByRole("combobox", { name: "Search models" });
     await search.fill("5.");
-    await update(oxd, { type: "approval_cancelled", request_id: "req-a" });
+    await advance(info);
     await expect(page.getByText("Allow Read?", { exact: true })).toBeAttached();
     await page.keyboard.type("1");
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("5.1");
     expect(approvals).toEqual([]);
-    await update(oxd, { type: "approval_cancelled", request_id: "r2" });
+    await advance(info);
     await expect(page.getByLabel("Message", { exact: true })).toBeAttached();
     await expect(search).toBeFocused();
   });
 
-  test("allows exact input, denies by button and Return, and never allows malformed questions", async ({
-    page,
-    oxd,
-  }, info) => {
-    await page.goto("/#a");
-    const form = page.getByRole("form", { name: "Permission request" });
-    const reply = form.getByRole("textbox", { name: "Reply" });
-    const row = page.getByRole("article", { name: "Shell: Inspect command" });
-    const prompts: unknown[] = [];
-    page.on("request", (r) => {
-      if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === "session/send")
-        prompts.push(r.postDataJSON().params);
-    });
-    await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
-    await expect(form.getByText("Inspect command", { exact: true })).toBeVisible();
-    await expect(form.getByText(command, { exact: true })).toBeVisible();
-    await expect(row.getByRole("img", { name: "waiting" })).toBeVisible();
-    await expect(message(page)).toHaveCount(0);
-    await expect(form).toBeFocused();
-    let rpc = sent(page);
-    await page.keyboard.press("1");
-    expect((await rpc).postDataJSON().params).toEqual({
-      session_id: "a",
-      request_id: "req-a",
-      response: { behavior: "allow", updatedInput: permission.input },
-    });
-    await expect(form).toHaveCount(0);
-    await expect(row.getByRole("img", { name: "running" })).toBeVisible();
-    await expect(message(page)).toBeFocused();
-    await message(page).fill("prompt stays");
-    const nonShell = { path: "notes", edits: [{ before: "a", after: "b" }] };
-    await request(oxd, "r2", "edit", nonShell);
-    await expect(form.getByRole("heading", { name: "Allow Edit?" })).toBeVisible();
-    await expect(form.getByText(JSON.stringify(nonShell, null, 2), { exact: true })).toBeVisible();
-    rpc = sent(page);
-    await button(page, "Deny").click();
-    expect((await rpc).postDataJSON().params).toEqual({
-      session_id: "a",
-      request_id: "r2",
-      response: { behavior: "deny", message: "Denied by user" },
-    });
-    await expect(form).toHaveCount(0);
-    await request(oxd, "r3", "Read", { path: "file" });
-    await expect(message(page)).toHaveCount(0);
-    await reply.press("1");
-    await expect(reply).toHaveValue("1");
-    await expect(button(page, "Allow")).toBeDisabled();
-    await reply.fill("use another file");
-    rpc = sent(page);
-    await reply.press("Enter");
-    expect((await rpc).postDataJSON().params).toEqual({
-      session_id: "a",
-      request_id: "r3",
-      response: { behavior: "deny", message: "use another file" },
-    });
-    await expect(form).toHaveCount(0);
-    await expect(message(page)).toHaveValue("prompt stays");
-    await expect(message(page)).toBeFocused();
-    await request(oxd, "r4", "AskUserQuestion", { questions: [] });
-    await expect(form.getByRole("heading", { name: "Unsupported approval request" })).toBeVisible();
-    await expect(button(page, "Allow")).toHaveCount(0);
-    rpc = sent(page);
-    await button(page, "Deny").click();
-    expect((await rpc).postDataJSON().params).toMatchObject({ request_id: "r4", response: { behavior: "deny" } });
-    await expect(form).toHaveCount(0);
-    await request(oxd, "r5", "mcp__ox__shell", {
-      command: "echo long argument\n".repeat(100),
-      description: "Print a long argument",
-    });
-    await expect(form).toBeVisible();
-    await expect(form.getByRole("heading", { name: "Run a command?" })).toBeInViewport();
-    await expect(form.getByText("Print a long argument", { exact: true })).toBeInViewport();
-    await expect(button(page, "Deny")).toBeInViewport();
-    await expect(button(page, "Allow")).toBeInViewport();
-    await expect(reply).toBeInViewport();
-    await expect(form).toBeFocused();
-    await page.screenshot({ path: info.outputPath("long-command.png") });
-    rpc = sent(page);
-    await page.keyboard.press("2");
-    expect((await rpc).postDataJSON().params).toMatchObject({ request_id: "r5", response: { behavior: "deny" } });
-    await expect(form).toHaveCount(0);
-    expect(prompts).toEqual([]);
-  });
+  scripted(
+    ask("first", permission),
+    ask("second", { tool: "edit", input: nonShell }),
+    read("third", "file"),
+    ask("fourth", { tool: "AskUserQuestion", input: { questions: [] } }),
+    ask("fifth", { tool: "mcp__ox__shell", input: longCommand }),
+  )(
+    "allows exact input, denies by button and Return, and never allows malformed questions",
+    async ({ page, oxd }, info) => {
+      await start(oxd);
+      await page.goto("/#a");
+      const form = page.getByRole("form", { name: "Permission request" });
+      const reply = form.getByRole("textbox", { name: "Reply" });
+      const row = page.getByRole("article", { name: "Shell: Inspect command" });
+      const prompts: unknown[] = [];
+      page.on("request", (r) => {
+        if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === "session/send")
+          prompts.push(r.postDataJSON().params);
+      });
+      await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
+      await expect(form.getByText("Inspect command", { exact: true })).toBeVisible();
+      await expect(form.getByText(command, { exact: true })).toBeVisible();
+      await expect(row.getByRole("img", { name: "waiting" })).toBeVisible();
+      await expect(message(page)).toHaveCount(0);
+      await expect(form).toBeFocused();
+      let id = await front(oxd);
+      let rpc = sent(page);
+      await page.keyboard.press("1");
+      expect((await rpc).postDataJSON().params).toEqual({
+        session_id: "a",
+        request_id: id,
+        response: { behavior: "allow", updatedInput: permission.input },
+      });
+      await expect(form).toHaveCount(0);
+      await expect(row.getByRole("img", { name: "running" })).toBeVisible();
+      await expect(message(page)).toBeFocused();
+      await message(page).fill("prompt stays");
+      await advance(info);
+      await expect(form.getByRole("heading", { name: "Allow Edit?" })).toBeVisible();
+      await expect(form.getByText(JSON.stringify(nonShell, null, 2), { exact: true })).toBeVisible();
+      id = await front(oxd);
+      rpc = sent(page);
+      await button(page, "Deny").click();
+      expect((await rpc).postDataJSON().params).toEqual({
+        session_id: "a",
+        request_id: id,
+        response: { behavior: "deny", message: "Denied by user" },
+      });
+      await expect(form).toHaveCount(0);
+      await advance(info);
+      await expect(message(page)).toHaveCount(0);
+      await reply.press("1");
+      await expect(reply).toHaveValue("1");
+      await expect(button(page, "Allow")).toBeDisabled();
+      await reply.fill("use another file");
+      id = await front(oxd);
+      rpc = sent(page);
+      await reply.press("Enter");
+      expect((await rpc).postDataJSON().params).toEqual({
+        session_id: "a",
+        request_id: id,
+        response: { behavior: "deny", message: "use another file" },
+      });
+      await expect(form).toHaveCount(0);
+      await expect(message(page)).toHaveValue("prompt stays");
+      await expect(message(page)).toBeFocused();
+      await advance(info);
+      await expect(form.getByRole("heading", { name: "Unsupported approval request" })).toBeVisible();
+      await expect(button(page, "Allow")).toHaveCount(0);
+      id = await front(oxd);
+      rpc = sent(page);
+      await button(page, "Deny").click();
+      expect((await rpc).postDataJSON().params).toMatchObject({ request_id: id, response: { behavior: "deny" } });
+      await expect(form).toHaveCount(0);
+      await advance(info);
+      await expect(form).toBeVisible();
+      await expect(form.getByRole("heading", { name: "Run a command?" })).toBeInViewport();
+      await expect(form.getByText("Print a long argument", { exact: true })).toBeInViewport();
+      await expect(button(page, "Deny")).toBeInViewport();
+      await expect(button(page, "Allow")).toBeInViewport();
+      await expect(reply).toBeInViewport();
+      await expect(form).toBeFocused();
+      await page.screenshot({ path: info.outputPath("long-command.png") });
+      id = await front(oxd);
+      rpc = sent(page);
+      await page.keyboard.press("2");
+      expect((await rpc).postDataJSON().params).toMatchObject({ request_id: id, response: { behavior: "deny" } });
+      await expect(form).toHaveCount(0);
+      expect(prompts).toEqual([]);
+    },
+  );
 
-  test("keeps the front response on nonfront cancellation, refresh, and a refused answer", async ({
-    page,
-    oxd,
-  }, info) => {
+  scripted(
+    ask("first", permission),
+    read("second", "second"),
+    read("third", "third"),
+    cancel("third"),
+    cancel("second"),
+  )("keeps the front response on nonfront cancellation, refresh, and a refused answer", async ({ page, oxd }, info) => {
+    await start(oxd);
     await page.goto("/#a");
     const form = page.getByRole("form", { name: "Permission request" });
     const reply = form.getByRole("textbox", { name: "Reply" });
     await expect(form).toBeFocused();
-    await request(oxd, "r2", "Read", { path: "second" });
+    await advance(info);
     await expect(form.getByText("1 of 2")).toBeVisible();
     await expect(page.getByRole("button", { name: "Context and usage" }).getByText("42%")).toBeVisible();
     await page.screenshot({ path: info.outputPath("permission.png") });
     await reply.fill("keep this reply");
     await expect(button(page, "Allow")).toBeDisabled();
     await page.screenshot({ path: info.outputPath("permission-reply.png") });
-    await request(oxd, "r3", "Read", { path: "third" });
+    await advance(info);
     await expect(form.getByText("1 of 3")).toBeVisible();
-    await update(oxd, { type: "approval_cancelled", request_id: "r3" });
+    await advance(info);
     await expect(form.getByText("1 of 2")).toBeVisible();
     await expect(form.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(reply).toHaveValue("keep this reply");
+    const first = await front(oxd);
     const refreshed = sent(page, "session/get");
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await refreshed;
@@ -213,11 +261,13 @@ test.describe("permission", () => {
     expect(requests).toEqual(
       Array.from({ length: 2 }, () => ({
         session_id: "a",
-        request_id: "req-a",
+        request_id: first,
         response: { behavior: "deny", message: "keep this reply" },
       })),
     );
-    await update(oxd, { type: "approval_cancelled", request_id: "r2" });
+    await page.reload();
+    await expect(form.getByRole("heading", { name: "Allow Read?" })).toBeVisible();
+    await advance(info);
     await expect(form).toHaveCount(0);
   });
 });
@@ -326,11 +376,12 @@ test.describe("question", () => {
     await expect(option("Field notes")).toBeFocused();
     await expect(option("Field notes")).toBeChecked();
     await expect(button(page, "Submit")).toBeEnabled();
+    const first = await front(oxd);
     const rpc = sent(page);
     await page.keyboard.press("Enter");
     expect((await rpc).postDataJSON().params).toEqual({
       session_id: "a",
-      request_id: "req-a",
+      request_id: first,
       response: {
         behavior: "allow",
         updatedInput: {
@@ -344,13 +395,18 @@ test.describe("question", () => {
       },
     });
     await expect(form).toHaveCount(0);
-    await request(oxd, "r2", question.tool, question.input);
+    await expect.poll(async () => (await oxd.rpc("session/get", { session_id: "a" })).state).toBe("idle");
+    await oxd.rpc("session/send", {
+      session_id: "a",
+      text: `approve ${question.tool} ${JSON.stringify(question.input)}`,
+    });
     await expect(form.getByText("1 of 2")).toBeVisible();
+    const second = await front(oxd);
     const decline = sent(page);
     await button(page, "Decline").press("Enter");
     expect((await decline).postDataJSON().params).toEqual({
       session_id: "a",
-      request_id: "r2",
+      request_id: second,
       response: { behavior: "deny", message: "User declined to answer" },
     });
     await expect(form).toHaveCount(0);
@@ -394,11 +450,16 @@ test.describe("long question", () => {
 
 test.describe("following", () => {
   const paragraphs = (label: string) => Array.from({ length: 80 }, (_, i) => `${label} ${i + 1}.`).join("\n\n");
-  test.use({ scene: { ...scene(permission), histories: { a: [{ type: "text", text: paragraphs("Field note") }] } } });
-  test("only local answers resume following, not remote answers or question navigation", async ({
-    page,
-    oxd,
-  }, info) => {
+  test.use({ scene: { ...nativeScene, histories: { a: [] } } });
+  const lines = (label: string) =>
+    `emit({"type": "stream_event", "event": {"type":"content_block_delta", "delta":{"type":"text_delta", "text":${JSON.stringify(`\n\n${paragraphs(label)}`)}}}})`;
+  scripted(
+    `${lines("Field note")}\n${ask("first", permission)}`,
+    read("second", "next"),
+    ask("third", question),
+    lines("Final note"),
+  )("only local answers resume following, not remote answers or question navigation", async ({ page, oxd }, info) => {
+    await start(oxd);
     await page.goto("/#a");
     const transcript = page.getByRole("region", { name: "Transcript" });
     const line = (name: string) => transcript.getByText(name, { exact: true });
@@ -416,15 +477,19 @@ test.describe("following", () => {
     };
     await expect(line("Field note 80.")).toBeInViewport();
     await scrollBack();
-    await request(oxd, "r2", "Read", { path: "next" });
-    await update(oxd, { type: "approval_answered", request_id: "req-a" });
+    await advance(info);
+    await oxd.rpc("session/approve", {
+      session_id: "a",
+      request_id: await front(oxd),
+      response: { behavior: "allow", updatedInput: permission.input },
+    });
     await expect(page.getByRole("heading", { name: "Allow Read?" })).toBeVisible();
     await expect(jump).toBeInViewport();
     await button(page, "Allow").click();
     await expect(jump).toHaveCount(0);
     await expect(line("Field note 80.")).toBeInViewport();
     await scrollBack();
-    await request(oxd, "r3", question.tool, question.input);
+    await advance(info);
     const form = page.getByRole("form", { name: "Question form" });
     await form.getByRole("radio", { name: "SQLite" }).check();
     await button(page, "Next").click();
@@ -437,7 +502,7 @@ test.describe("following", () => {
     await expect(form).toHaveCount(0);
     await expect(jump).toHaveCount(0);
     await expect(line("Field note 80.")).toBeInViewport();
-    await update(oxd, { type: "text_delta", text: `\n\n${paragraphs("Final note")}` });
+    await advance(info);
     await expect(line("Final note 80.")).toBeInViewport();
   });
 });

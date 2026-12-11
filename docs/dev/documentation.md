@@ -1,10 +1,8 @@
 ---
 covers: >-
   Serving disposable Ox scenes, capturing the web client's screenshots, the
-  Playwright stand-in, and checking the phone layout in the iOS Simulator.
+  Playwright fixture, and checking the phone layout in the iOS Simulator.
 does_not_belong:
-  - >-
-    Performance checks and profiling, which docs/dev/web-performance.md covers.
   - >-
     The web client's design, which docs/dev/web-client.md covers.
   - >-
@@ -22,7 +20,9 @@ A scene, `docs/screenshots/<name>.json`, declares the data the web client shows:
 workspaces, sessions with their transcripts, approvals, files, and images,
 drafts, and skills. Each scene inherits shared defaults from
 `docs/screenshots/_base.json` through `base`. Scenes named `parity-*` cover the
-states of the interface the other scenes leave out.
+states of the interface the other scenes leave out. A session's `ago` sets its
+creation time in minutes before the capture; `history_ago` sets the start of its
+transcript when different.
 
 A scene's `images`, and the images in a session's `directories`, are drawn by
 ImageMagick from the specification the scene gives. A session's `directories`
@@ -33,24 +33,27 @@ exist on disk; Ox counts the lines in those files.
 
 ## Serving a scene
 
-[`scripts/screenshots.py`](../../scripts/screenshots.py) starts Ox's Go server
-on a private Unix socket. Each instance has a disposable database, workspaces,
-worktrees, skills, pairing, and in-memory key. A scripted fake harness supplies
-the example turns; no model runs. To open a scene in a browser, serve it and run
-the relay command it prints:
+[`scripts/scene.py`](../../scripts/scene.py) starts Ox's Go server on a private
+Unix socket. Each instance has a disposable database, workspaces, worktrees,
+skills, pairing, and in-memory key. A scripted fake harness supplies the example
+turns; no model runs. To open a scene in a browser, serve it and run the relay
+command it prints:
 
 ```sh
-scripts/screenshots.py serve parity-messages
+python3 scripts/scene.py serve parity-messages
 ```
 
 Open the relay's address with the printed `#<session>` to select the example.
 Ctrl-C or EOF stops the scene, reaps its processes, and removes its data.
 
-## The stand-in `oxd`
+## Browser tests
 
-The web client's Playwright tests in `cmd/ox/web/tests` use the `legacy`
-subcommand, a Python stand-in that accepts `stand-in/notify` to drive a page
-through a test's chosen events. Screenshots do not use that subcommand.
+The Playwright tests in `cmd/ox/web/tests` build the scene server and relay once
+per suite. Each test starts its own instance of both, with the base catalog, no
+workspaces, and whatever data the case specifies. A second client can send RPCs
+to the same socket as the relay. Cases that need control over native Claude
+input receipts or approval requests supply a local scripted executable instead
+of running a model.
 
 ## Capturing the web client
 

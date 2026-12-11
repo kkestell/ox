@@ -2,8 +2,6 @@ import type { Page } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
 
-test.use({ scene: { workspaces: [] } });
-
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 const noSession = (page: Page) => page.getByRole("heading", { name: "No Session Selected" });
 const resizeSidebar = (page: Page) => page.getByRole("separator", { name: "Resize Sidebar" });
@@ -122,15 +120,17 @@ test.describe("desktop", () => {
   test.describe("with a session selected", () => {
     test.use({
       scene: {
-        directories: { Aa1: fileDirectory, Bb2: { files: { "": [["beta.txt", false]] } } },
+        directories: { Aa1: fileDirectory, Bb2: { file_contents: { "beta.txt": "Beta notes" } } },
         workspaces: [
           {
             name: "atlas",
             ago: 60,
-            sessions: [
-              { id: "Aa1", label: "Alpha", state: "idle", ago: 10 },
-              { id: "Bb2", label: "Beta", state: "idle", ago: 5 },
-            ],
+            sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }],
+          },
+          {
+            name: "beacon",
+            ago: 65,
+            sessions: [{ id: "Bb2", label: "Beta", state: "idle", ago: 5 }],
           },
         ],
       },

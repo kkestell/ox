@@ -1,5 +1,6 @@
 """Load a screenshot scene and serve its disposable Ox instance."""
 
+import argparse
 import contextlib
 import copy
 from datetime import datetime, timedelta, timezone
@@ -7,8 +8,10 @@ import json
 import os
 from pathlib import Path
 import select
+import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlparse
 
@@ -95,10 +98,6 @@ def example_steps(prompt, reply, running=False):
     if not running:
         steps.append({"type": "done"})
     return steps
-
-
-def short_history(prompt, reply, minutes_ago, now, running=False):
-    return compile_history(example_steps(prompt, reply, running), minutes_ago, now)
 
 
 # MERGED_KEYS are the scene fields a scene adds entries to instead of
@@ -280,7 +279,7 @@ def seed(scene, root, env):
                                       running=state in ('running', 'requires_action'))
             if spec.get('unread') and not any(u['type'] in ('done', 'exited') for u in steps):
                 steps = example_steps('Check the current status.', 'Ready.') + steps
-            history = compile_history(steps, spec['ago'], now)
+            history = compile_history(steps, spec.get('history_ago', spec['ago']), now)
             row = dict(Record=record, Workspace=wid, History=history, Archived=spec.get('archived', False),
                        Pinned=spec.get('pinned', False), Paused=spec.get('paused', False), Unread=bool(spec.get('unread')))
             if state != 'parked' and not row['Archived'] and history:
@@ -294,8 +293,7 @@ def seed(scene, root, env):
             sessions.append(row)
             for child in spec.get('children', []):
                 add(child, directory, harness, sid)
-        # A later direct input gets a higher real history position.
-        for spec in sorted(ws.get('sessions', []), key=lambda s: (s.get('last_user_message', 0), -s['ago'])):
+        for spec in ws.get('sessions', []):
             add(spec, repo)
 
     catalog = scene['catalog']
@@ -313,13 +311,16 @@ def build_helper(directory):
 
 
 @contextlib.contextmanager
-def serve_scene(binary, scene):
+def serve_scene(binary, scene, claude=None):
     with tempfile.TemporaryDirectory(prefix='ox-scene.', dir='/tmp') as tmp:
         # Git registers physical paths; Ox compares them with its stored worktree paths.
         root = Path(tmp).resolve()
         env = dict(PATH=os.environ['PATH'], HOME=str(root), TMPDIR=str(root), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         attachments = seed(scene, root, env)
-        with subprocess.Popen([binary, '-test.run=^TestScene$', '-scene', root], cwd=root, env=env,
+        args = [binary, '-test.run=^TestScene$', '-test.timeout=0', '-scene', root]
+        if claude:
+            args.extend(['-scene-claude', claude])
+        with subprocess.Popen(args, cwd=root, env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True) as proc:
             try:
                 ready, _, _ = select.select([proc.stdout], [], [], 20)
@@ -336,3 +337,31 @@ def serve_scene(binary, scene):
                     raise RuntimeError('scene server did not stop')
                 if proc.returncode:
                     raise RuntimeError(f'scene server exited {proc.returncode}: {proc.stdout.read().strip()}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    serve = parser.add_subparsers(required=True).add_parser('serve')
+    serve.add_argument('scene', help='scene name or JSON path')
+    serve.add_argument('--server', type=Path, help='prebuilt scene server')
+    serve.add_argument('--relay', type=Path, help='prebuilt relay')
+    serve.add_argument('--claude', type=Path, help='local executable for scripted Claude sessions')
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        scene = load_scene(discover_scenes([args.scene])[0])
+        with tempfile.TemporaryDirectory(prefix='ox-serve.', dir='/tmp') as tmp:
+            relay = args.relay or Path(tmp) / 'ox'
+            if not args.relay:
+                run('make', 'build-web', cwd=ROOT, stdout=sys.stderr)
+                run('go', 'build', '-o', relay, './cmd/ox', cwd=ROOT)
+            with serve_scene(args.server or build_helper(Path(tmp)), scene, args.claude) as (path, _):
+                print(f'oxd: {path}')
+                print('relay:', shlex.join([str(relay), '-socket', path, '-config', str(Path(path).parent / 'config.json'),
+                                            '-web-address', '127.0.0.1:0']))
+                if scene.get('select'):
+                    print(f"page: #{scene['select']}")
+                sys.stdout.flush()
+                sys.stdin.read()
+    except KeyboardInterrupt:
+        sys.exit(130)

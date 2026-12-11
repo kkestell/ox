@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/openrouter"
@@ -22,6 +23,8 @@ import (
 )
 
 var sceneDir = flag.String("scene", "", "serve a materialized screenshot scene until stdin closes")
+
+var sceneClaude = flag.String("scene-claude", "", "path to a scripted Claude executable for parked scene sessions")
 
 type scene struct {
 	Catalog    config.Config
@@ -100,7 +103,14 @@ func (sc scene) serve(t *testing.T, dir string) string {
 	cfg.RemotePort, cfg.AutoParkMinutes, cfg.MaxChildDepth = sc.Port, new(int), 4
 	harnesses := map[string]agent.Harness{}
 	for name := range cfg.Harnesses {
-		harnesses[name] = agent.Harness{Start: fake.Start, Ask: fake.Ask, Skills: slices.Contains(sc.Skills, name)}
+		h := agent.Harness{Start: fake.Start, Ask: fake.Ask, Skills: slices.Contains(sc.Skills, name)}
+		if name == "claude" && *sceneClaude != "" {
+			if !filepath.IsAbs(*sceneClaude) {
+				t.Fatal("scene-claude requires an absolute executable path")
+			}
+			h.Start = claude.Harness(*sceneClaude, false, "").Start
+		}
+		harnesses[name] = h
 	}
 	var key openrouter.Key = openrouter.NewMemory("")
 	if sc.Key {
@@ -114,7 +124,8 @@ func (sc scene) serve(t *testing.T, dir string) string {
 		paired, err = pairing.Open(filepath.Join(dir, "pairing.json"))
 		sceneCheck(t, err)
 	}
-	s, err := New(st, &cfg, harnesses, MCP{}, filepath.Join(dir, "worktrees"), filepath.Join(dir, "skills"), paired, key)
+	path := filepath.Join(dir, "oxd.sock")
+	s, err := New(st, &cfg, harnesses, MCP{Socket: path}, filepath.Join(dir, "worktrees"), filepath.Join(dir, "skills"), paired, key)
 	sceneCheck(t, err)
 	t.Cleanup(s.Close)
 	s.host = func() (string, error) { return sc.Host, nil }
@@ -132,7 +143,6 @@ func (sc scene) serve(t *testing.T, dir string) string {
 			m.conn.Close()
 		}
 	}
-	path := filepath.Join(dir, "oxd.sock")
 	listener, err := net.Listen("unix", path)
 	sceneCheck(t, err)
 	t.Cleanup(func() { listener.Close() })
@@ -154,7 +164,11 @@ func (row sceneSession) play(sess *session) error {
 				row.Turn[i].Images = images
 			}
 		}
-		sess.agent().(*fake.Agent).Play(row.Turn, row.Background, row.Approval.Tool, row.Approval.Input)
+		a, ok := sess.agent().(*fake.Agent)
+		if !ok {
+			return errors.New("scripted Claude sessions must start parked")
+		}
+		a.Play(row.Turn, row.Background, row.Approval.Tool, row.Approval.Input)
 	}
 	for _, in := range row.Queued {
 		in.Content = in.Text
