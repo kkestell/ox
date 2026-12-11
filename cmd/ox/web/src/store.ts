@@ -60,9 +60,9 @@ export type State = {
   readonly link: Link;
   readonly section: Section;
   readonly collapsed: Collapsed;
-  // openFamilies holds the sessions whose families the user opened in the
-  // sidebar, in every section.
-  readonly openFamilies: ReadonlySet<string>;
+  // closedFamilies holds the sessions whose families the user closed in the
+  // sidebar, in every section. Every other family is open.
+  readonly closedFamilies: ReadonlySet<string>;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -103,7 +103,7 @@ export function createStore(composers: Composers = new Map()) {
     link: "connecting",
     section: "workspaces",
     collapsed: noneCollapsed,
-    openFamilies: new Set(),
+    closedFamilies: new Set(),
     sourceShown: new Set(),
     drafts: new Map(),
     composers,
@@ -336,7 +336,7 @@ export function createStore(composers: Composers = new Map()) {
       set({ ...state, sourceShown });
     },
     toggleFamily(sessionId: string) {
-      set({ ...state, openFamilies: toggleFamily(state.openFamilies, sessionId) });
+      set({ ...state, closedFamilies: toggleFamily(state.closedFamilies, sessionId) });
     },
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });

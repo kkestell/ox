@@ -105,18 +105,22 @@ the desktop send shortcuts.
 
 ## Sidebar marks
 
-Each session row ends in one mark, the first of these that applies:
+Each session row begins with a status dot, the first of these that applies:
 
-| Mark       | Meaning                                                                                                           |
-| ---------- | ----------------------------------------------------------------------------------------------------------------- |
-| Orange dot | **Waiting:** a permission request or question waits for you.                                                      |
-| Spinner    | **Running:** the agent is working on a turn.                                                                      |
-| Blue dot   | **Unread:** a turn ended that you have not read.                                                                  |
-| Gray dot   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
-| Age        | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
+| Dot               | Meaning                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| Orange dot        | **Waiting:** a permission request or question waits for you.                                 |
+| Green dot         | **Running:** the agent is working on a turn.                                                 |
+| Blue dot          | **Unread:** a turn ended that you have not read.                                             |
+| Hollow green ring | **Background Work:** the turn ended and work the agent started in the background still runs. |
+| Gray dot          | **Idle:** none of the above.                                                                 |
+| Hollow gray ring  | **Archived:** the session is archived and has no unread turn.                                |
 
-A draft ends in a document mark. An archived session shows only the unread mark
-or its age.
+A draft begins with a document mark instead. Guide lines run from a parent's dot
+to its child sessions' dots.
+
+Each session row ends in its age, the time since the session was created: `now`,
+then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
 
 <picture>
   <source
@@ -125,7 +129,7 @@ or its age.
   >
   <img
     src="images/sidebar-marks-desktop-light.png"
-    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange dot, a session with background work and a gray dot, an unread session with a blue dot, and sessions showing their ages"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a green dot, a waiting session with an orange dot, a session with background work and a hollow green ring whose waiting and unread child sessions hang from it on guide lines, an unread session with a blue dot, idle sessions with gray dots, and every session's age"
   >
 </picture>
 

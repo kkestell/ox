@@ -50,6 +50,8 @@
   --color-composer-error: light-dark(#e50000, #ff6467);
   --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
+  --color-success: light-dark(#34c759, #30d158);
+  --color-idle: light-dark(#aeaeb2, #636366);
   --color-destructive: light-dark(#ff3b30, #ff453a);
 
   /* Git status text */
