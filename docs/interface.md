@@ -60,10 +60,11 @@ The session moves with the on-screen keyboard in Safari and in the Home Screen
 app; its header can slide out of view while typing.
 
 Return adds a line. Tap **Send** or **Steer** to submit the draft, or touch and
-hold **Steer** for the send menu. Touch and hold a sidebar row or workspace name
-for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
-brings back the draft you were writing. The strip's controls open as sheets,
-including the meter with its context and usage details. See
+hold **Steer** for the send menu. Submitting a draft dismisses the keyboard.
+Touch and hold a sidebar row or workspace name for its menu. Tap a queued
+message to edit it in the box; **Save** or **Cancel** brings back the draft you
+were writing. The strip's controls open as sheets, including the meter with its
+context and usage details. See
 [Steer or stop a turn](usage.md#steer-or-stop-a-turn) for working with queued
 and replacement messages.
 
