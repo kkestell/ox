@@ -25,14 +25,16 @@ Look up controls, keys, marks, and figures here. For tasks, see
 ## Layout
 
 On the desktop, the window holds the sidebar, the session, and, when open, a
-[file](files.md#preview-a-file) and the [file pane](files.md):
+[file](files.md#preview-a-file) and the inspector, which shows either the
+[file tree](files.md) or [processes](#processes):
 
 - The sidebar's top row holds **Hide Sidebar**, the **Workspaces** and
   **Archived** sections, and **New Session**. Its bottom row holds **Add
   Workspace** and **Settings**.
 - The session's top row holds its title. With the sidebar hidden, **Show
   Sidebar** leads it. An open file's top row holds its name, its folder, and
-  **Close File**. **Files** sits at the window's top right.
+  **Close File**. **Files** and, when commands are running, **Processes** sit at
+  the window's top right.
 - Drag the edge between any two columns to resize them.
 
 Below the transcript, numbered follow-ups appear in the order they will run.
@@ -49,10 +51,10 @@ Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 ### On a phone
 
 On a phone, Ox shows one level at a time: the session list, a session, its
-files, and a file or image. Choosing a session, **Files**, or a file opens the
-next level, and **Back**, at the top left, returns to the one before. The
-session list's top row holds the sections and **New Session**, and its bottom
-row **Add Workspace** and **Settings**.
+files, a file or image, and processes. Choosing a session, **Files**, a file, or
+**Processes** opens the next level, and **Back**, at the top left, returns to
+the one before. The session list's top row holds the sections and **New
+Session**, and its bottom row **Add Workspace** and **Settings**.
 
 The session moves with the on-screen keyboard in Safari and in the Home Screen
 app; its header can slide out of view while typing.
@@ -95,7 +97,7 @@ the desktop send shortcuts.
 | Permission request reply                   | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
 | Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
 | Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
-| Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the file pane.                                                   |
+| Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
 | Shell output in the transcript             | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
@@ -131,12 +133,18 @@ turn answering only its parent does not clear that mark.
 
 ## Processes
 
-While a session has shell commands running, **Processes** above the transcript
-shows how many are active. Open it to see each command and its current state:
-running, running in the background, or stopping. **Stop** beside a running
-command stops only that process group, even if the session is paused or parked.
-When a command ends, it leaves the list; the panel disappears when none remain.
-While disconnected you can read the last inventory but cannot stop a command.
+While a session has shell commands running, the header shows the **Processes**
+terminal icon. On the desktop, choose it to open the inspector, replacing the
+file tree if it is open. Choose it again to close the inspector. On a phone, it
+opens its own screen.
+
+Each row shows the process's description, when provided, above its command. Long
+commands are truncated; hover over the command on desktop to read it in full.
+The square **Stop** icon stops only that process group, even if the session is
+paused or parked; a spinner appears while stopping. When a command ends, it
+leaves the list. When none remain, the icon and desktop Processes pane
+disappear; an open phone screen shows that no processes are running. While
+disconnected you can read the last inventory but cannot stop a command.
 
 <picture>
   <source
@@ -145,7 +153,18 @@ While disconnected you can read the last inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open above the transcript, with Stop beside the running dev server"
+    alt="Processes open in the desktop inspector, with a description, command, and Stop beside each running process"
+  >
+</picture>
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/processes-phone-dark.png"
+  >
+  <img
+    src="images/processes-phone-light.png"
+    alt="Processes on a phone, with Back in its header and Stop beside each running process"
   >
 </picture>
 

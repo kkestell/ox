@@ -59,11 +59,12 @@ The URL hash identifies a view; each path segment is URI-encoded.
 | `#<session>/files`            | File tree           |
 | `#<session>/files/<path>`     | File preview        |
 | `#<session>/image/<image-id>` | Transcript image    |
+| `#<session>/processes`        | Processes           |
 
 On a phone, opening a view adds a history entry, so Back returns to the view it
 opened from. A direct URL has no such entry: Back takes a file to its tree, a
-tree or transcript image to its chat, and a chat to the session list. Desktop
-selection replaces the current entry.
+tree, transcript image, or Processes screen to its chat, and a chat to the
+session list. Desktop selection replaces the current entry.
 
 File links resolve in the author's directory or the rendered file's folder,
 within the viewing session's directory. A heading link scrolls within its own
@@ -74,10 +75,12 @@ archive may have removed.
 ## Layouts
 
 Desktop and phone share routes and session state. Desktop arranges the sidebar,
-chat, preview, and file tree as columns; switching sessions restores the
-session's preview. Phone shows the deepest level of the route and keeps its
-ancestors mounted so Back restores their scroll and state. Viewport width
-chooses the layout on the first render.
+chat, preview, and inspector as columns. The inspector shows either the file
+tree or process inventory, so opening one replaces the other rather than
+narrowing the chat with another column. Each session keeps its own inspector
+choice, preview, and widths. Phone shows the deepest level of the route and
+keeps its ancestors mounted so Back restores their scroll and state. Viewport
+width chooses the layout on the first render.
 
 In both Safari tabs and the Home Screen app, the browser owns the chat's
 movement during the keyboard animation, letting its header slide out of view

@@ -1,6 +1,49 @@
-.panel {flex:none; max-height:35%; overflow:auto; padding:var(--space-2) var(--space-6); border-bottom:1px solid var(--color-pane-separator);}
-.panel ul {list-style:none; padding:0; margin:var(--space-3) 0;}
-.panel li {display:flex; align-items:center; gap:var(--space-5); justify-content:space-between; padding:var(--space-3) 0;}
-.panel li span {min-width:0; overflow-wrap:anywhere;}
-.panel code {font-family:var(--font-mono);white-space:pre-wrap;}
-.panel small {display:block;color:var(--color-label-secondary);}
+.panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline: var(--space-6);
+}
+
+.panel ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.panel li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) 0;
+}
+
+.panel li + li {
+  border-top: var(--border-width-hairline) solid var(--color-separator);
+}
+
+.details {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.description {
+  overflow-wrap: anywhere;
+}
+
+.command {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-subheading);
+}
+
+.panel li button svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}

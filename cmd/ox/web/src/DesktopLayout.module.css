@@ -47,7 +47,7 @@
   background: var(--color-header);
 }
 
-/* The Files inspector shares the adjacent pane's header. */
+/* The inspector shares the adjacent pane's header. */
 .inspectorDivider {
   display: grid;
   flex: none;
@@ -58,11 +58,15 @@
   content: "";
 }
 
-/* The last pane reserves a button slot for the Files toggle. */
+/* The last pane reserves room for the inspector toggles. */
 .detail > :last-child > .header::after {
   content: "";
   flex: none;
   width: var(--icon-button-size);
+}
+
+.detail:has(.inspectorToggles > button + button) > :last-child > .header::after {
+  width: calc(2 * var(--icon-button-size) + var(--space-4));
 }
 
 /* The file's name lines up with the session title's. */
@@ -70,9 +74,12 @@
   padding-inline-start: var(--space-5);
 }
 
-/* The Files toggle sits in the chat's header, the first in focus order, and
-   is placed at the window's top right, over whichever header is last. */
-.filesToggle {
+/* The inspector toggles stay in the chat's focus order and sit over
+   whichever header is last. */
+.inspectorToggles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   position: absolute;
   inset-block-start: calc((var(--header-height) - var(--icon-button-size)) / 2);
   inset-inline-end: var(--space-4);

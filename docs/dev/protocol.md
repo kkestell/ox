@@ -622,11 +622,12 @@ consecutive `text_delta` fragments of one message as one, and consecutive
 updates reproduces the conversation. Deleting the session deletes its history.
 
 `processes` in `session/get` is the session's transient shell inventory, oldest
-launch first. Every row has `process_id`, `command`, `started_at`, and `state`:
-`waiting`, `background`, `stopping`, `exited` (with `exit_code`) or `signaled`
-(with `signal`). Terminal rows have `finished_at` and `stopped: true` if a stop
-was requested. Each `session/update` of type `processes` replaces the whole
-inventory. These updates contain no command output and do not enter history.
+launch first. Every row has `process_id`, `command`, `started_at`, and, when
+supplied, `description`. Its `state` is one of: `waiting`, `background`,
+`stopping`, `exited` (with `exit_code`) or `signaled` (with `signal`). Terminal
+rows have `finished_at` and `stopped: true` if a stop was requested. Each
+`session/update` of type `processes` replaces the whole inventory. These updates
+contain no command output and do not enter history.
 
 ### `session/stop_process`
 

@@ -17,8 +17,8 @@ Optimize for learning and code that is cheap to change.
 
 ## Code
 
-- Every change to `oxd` requires the full `/ox-plan`, `/ox-work`, and
-  `/ox-review` cycle, regardless of size.
+- Nontrivial changes to `oxd` require the full `/ox-plan`, `/ox-work`, and
+  `/ox-review` cycle. Make trivial changes directly.
 - Keep the change proportional to the task. Before adding a tool, process, or
   test harness, name the requirement that existing code or a direct check
   cannot satisfy. If there is none, leave it out.
