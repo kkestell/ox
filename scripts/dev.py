@@ -30,6 +30,8 @@ OXD_ARGS = [
     f"-pi={STATE / 'pi' / 'ox.js'}",
     f"-pairing={STATE / 'pairing.json'}",
     f"-worktrees={Path(tempfile.gettempdir()) / 'ox-dev-worktrees'}",
+    f"-initial-workspace={CHECKOUT}",
+    f"-initial-workspace={CHECKOUT / 'cmd' / 'ox' / 'web'}",
     # make run-dev takes the OpenRouter API key from .env, not the Keychain.
     "-openrouter-key-env",
 ]

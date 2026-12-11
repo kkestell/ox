@@ -124,6 +124,22 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 	return s, nil
 }
 
+// SeedWorkspaces registers the development launcher's initial directories only
+// when the server has no workspaces. Called before serving clients.
+func (s *Server) SeedWorkspaces(paths []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.workspaces) != 0 {
+		return nil
+	}
+	for _, path := range paths {
+		if _, err := s.addWorkspaceLocked(path); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return nil
+}
+
 // Serve accepts app and harness connections on the Unix socket.
 func (s *Server) Serve(listener net.Listener) error {
 	return s.serve(listener, nil)

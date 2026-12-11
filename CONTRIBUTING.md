@@ -26,8 +26,11 @@ the main checkout.
    ```
 
    It builds `oxd` and `ox` from the checkout, keeps their configuration and
-   state under `.state/`, and opens Ox in the default browser. It runs beside
-   the installed Ox without touching it.
+   state under `.state/`, and opens Ox in the default browser. When the
+   development database has no workspaces, it registers the checkout and its
+   `cmd/ox/web` directory as workspaces, without starting any sessions. Existing
+   workspaces and sessions are preserved. It runs beside the installed Ox without
+   touching it.
 
 3. After a change, run `make restart-dev`, or press **Enter** in the terminal
    running `make run-dev`, to rebuild and restart what changed.

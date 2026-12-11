@@ -5,6 +5,16 @@ desktop and the iPhone. `oxd`, the Go daemon, drives the harnesses; the `ox`
 relay serves the React client in `cmd/ox/web` and connects it to `oxd`.
 Optimize for learning and code that is cheap to change.
 
+## Working with the user
+
+- An agent never views or inspects an image, including a screenshot, unless
+  the user explicitly asks it to. The user looks at the UI and describes what
+  is wrong. Capturing images for the user, the documentation, or a pull
+  request does not authorize viewing them.
+- Ask the user for help when that is the best way to solve a problem, including
+  to verify the UI. The user may decline. Continue with nonvisual checks and
+  report what remains unverified.
+
 ## Code
 
 - Write the simplest coherent design for the whole requested behavior, judged
@@ -73,9 +83,9 @@ Optimize for learning and code that is cheap to change.
   on what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
-- How the web client looks is checked with `make screenshots`, never by a
-  test. Check both themes, but show the user screenshots in dark mode unless
-  they ask for light mode.
+- The user checks how the web client looks, in both themes. `make screenshots`
+  captures the client for them, never for a test. Show the user dark-mode
+  captures unless they ask for light mode.
 - Unit tests, with Vitest, cover the web client's modules and hooks that hold
   state and rules.
 - Playwright tests cover every feature the user reaches: each interaction, and
@@ -90,11 +100,11 @@ Optimize for learning and code that is cheap to change.
   to `oxd`. It never asserts a color, size, offset, or style, and never the
   order of controls, except where order is the behavior, such as the sidebar's
   ordering rules. Each step waits through Playwright's retrying assertions.
-- An agent sees a nontrivial change to the web client work before calling it
-  done: it drives the change at desktop and phone widths and takes
-  screenshots. A change to the phone layout is also checked in Safari in the
-  iOS Simulator named `Ox`, which every session shares. An agent boots it when
-  it is shut down and never creates, clones, or deletes a simulator.
+- An agent drives a nontrivial change to the web client at desktop and phone
+  widths and verifies behavior without viewing images. Ask the user to check
+  the appearance when useful. For phone layout checks in Safari, use the shared
+  iOS Simulator named `Ox`; boot it when it is shut down and never create,
+  clone, or delete a simulator.
 - An agent runs `make run-dev` as its own background task, with its output
   left unredirected. Once Ox serves, the task's output ends with Ox's address,
   such as `http://127.0.0.1:57683`; the agent reads it from there and gives it

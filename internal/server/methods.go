@@ -364,45 +364,50 @@ func (s *Server) createWorkspace(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
 		Path string `json:"path"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || !filepath.IsAbs(input.Path) {
+	if err := json.Unmarshal(params, &input); err != nil {
 		reply(invalidParams(id, "path must be an absolute directory path"))
 		return
 	}
-	// Keep the path as given: the filesystem resolves a symlink before any
-	// following .., unlike filepath.Clean.
-	path := input.Path
-	info, err := os.Stat(path)
-	if err != nil || !info.IsDir() {
-		reply(invalidParams(id, "path must be an existing directory"))
-		return
-	}
-	physical, err := filepath.EvalSymlinks(path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, err := s.addWorkspaceLocked(input.Path)
 	if err != nil {
 		reply(failure(id, err))
 		return
 	}
-	type result struct {
+	reply(jsonrpc.Success(id, struct {
 		WorkspaceID string `json:"workspace_id"`
-	}
+	}{w.id}))
+}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// addWorkspaceLocked registers an existing directory or returns its workspace.
+// The caller holds s.mu.
+func (s *Server) addWorkspaceLocked(path string) (*workspace, error) {
+	if !filepath.IsAbs(path) {
+		return nil, &codedError{jsonrpc.InvalidParams, "path must be an absolute directory path"}
+	}
+	// Keep the path as given: the filesystem resolves a symlink before any
+	// following .., unlike filepath.Clean.
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return nil, &codedError{jsonrpc.InvalidParams, "path must be an existing directory"}
+	}
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
 	if s.closed {
-		reply(failure(id, errShuttingDown))
-		return
+		return nil, errShuttingDown
 	}
 	if s.worktreeOwnerLocked(physical) != nil {
-		reply(invalidParams(id, "path is inside a session's worktree"))
-		return
+		return nil, &codedError{jsonrpc.InvalidParams, "path is inside a session's worktree"}
 	}
 	if w := s.workspaceAtLocked(info); w != nil {
-		reply(jsonrpc.Success(id, result{w.id}))
-		return
+		return w, nil
 	}
 	w := &workspace{id: newID(), path: path, createdAt: time.Now()}
 	if err := s.store.AddWorkspace(&store.Workspace{ID: w.id, Path: w.path, CreatedAt: w.createdAt}); err != nil {
-		reply(failure(id, err))
-		return
+		return nil, err
 	}
 	s.workspaces = append(s.workspaces, w)
 	s.broadcast("workspace/created", struct {
@@ -410,7 +415,7 @@ func (s *Server) createWorkspace(reply replyFunc, id, params json.RawMessage) {
 		Path        string    `json:"path"`
 		CreatedAt   time.Time `json:"created_at"`
 	}{w.id, w.path, w.createdAt})
-	reply(jsonrpc.Success(id, result{w.id}))
+	return w, nil
 }
 
 // workspaceAtLocked returns the workspace whose directory info describes, or
