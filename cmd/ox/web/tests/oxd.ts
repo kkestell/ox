@@ -38,7 +38,7 @@ export const test = base.extend<{ scene: Scene; oxd: Ox }>({
     let address = "127.0.0.1:0";
     let socket = "";
     const start = async () => {
-      stand = spawn(join(root, "scripts/screenshots.py"), ["serve", path], { stdio: ["ignore", "pipe", "inherit"] });
+      stand = spawn(join(root, "scripts/screenshots.py"), ["legacy", path], { stdio: ["ignore", "pipe", "inherit"] });
       socket = (await line(stand, "oxd: ")).slice("oxd: ".length);
       if (relay) await stop(relay);
       relay = spawn(

@@ -1,44 +1,26 @@
 #!/usr/bin/env python3
-"""Serve declarative scenes as a stand-in oxd.
-
-Each scene in docs/screenshots/<name>.json declares synthetic workspaces,
-sessions, transcripts, approvals, session directories, images, drafts, and
-skills, and the actions that bring the web client to the state to capture. The
-stand-in oxd answers oxd's JSON-RPC methods from the scene on a Unix socket,
-which the ox relay serves to the web client. scripts/capture.py captures each
-scene this way.
-
-    scripts/screenshots.py serve hero    # serve a scene until interrupted
-"""
+"""Serve a screenshot scene, or the web tests' legacy stand-in."""
 
 import argparse
 import base64
 import contextlib
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import secrets
 import signal
 import socketserver
-import subprocess
 import sys
 import tempfile
 import threading
-import time
 
-ROOT = Path(__file__).resolve().parents[1]
-SCENES_DIR = ROOT / "docs" / "screenshots"
-SCHEMES = ("light", "dark")
+from scene import (ROOT, build_helper, compile_history, default_settings, discover_scenes, load_scene, render_image,
+                   run, serve_scene, short_history, stamp)
+
 HOME = "/Users/sam/Developer"
 # WORKTREES is where oxd keeps session worktrees, as internal/paths names it.
 WORKTREES = "/Users/sam/.local/share/ox/worktrees"
-
-# Stamps sit half a minute inside the minute they name, so a capture that
-# starts within half a minute of its clock shows the same ages and times left.
-MARGIN = timedelta(seconds=30)
-
 
 class StandInError(Exception):
     """A JSON-RPC error the stand-in oxd answers, with the protocol's code."""
@@ -53,133 +35,8 @@ def not_found(what):
     return StandInError(-32001, f"{what} not found")
 
 
-def stamp(now, minutes_ago):
-    return (now - timedelta(minutes=minutes_ago) - MARGIN).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def unix_micros(timestamp):
-    return round(datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp() * 1_000_000)
-
-
-def stamp_ahead(now, minutes):
-    """Returns the time minutes from now, or minutes before it when negative, as oxd writes times."""
-    margin = MARGIN if minutes >= 0 else -MARGIN
-    return (now + timedelta(minutes=minutes) + margin).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def compile_history(steps, start_minutes_ago, now):
-    entries = []
-    minutes = float(start_minutes_ago)
-    turn = None
-    tools = 0
-
-    def add(kind, **fields):
-        nonlocal minutes
-        entry = dict(type=kind, time=stamp(now, minutes), **fields)
-        if turn and kind not in ("usage", "context"):
-            entry["message_id"] = turn
-        entries.append(entry)
-        minutes = max(minutes - 0.2, 0.0)
-
-    for step in steps:
-        kind = step["type"]
-        if kind == "prompt":
-            turn = f"msg-{len(entries)}"
-            extra = {k: v for k, v in step.items() if k not in ("type", "text")}
-            add("prompt", text=step["text"], **extra)
-        elif kind == "message":
-            turn = f"msg-{len(entries)}"
-            add("prompt", text=step["text"], **{"from": step["from"], "from_label": step["from_label"]})
-        elif kind == "reports":
-            turn = f"msg-{len(entries)}"
-            add("prompt", text="", reports=step["reports"])
-        elif kind == "reasoning":
-            add("reasoning_delta", text=step["text"])
-        elif kind == "text":
-            add("text_delta", text=step["text"])
-        elif kind == "call":
-            tools += 1
-            tool_id = f"toolu_{tools:04d}"
-            add("tool_use", tool_use_id=tool_id, tool_name=step["tool"], input=step.get("input", {}))
-            if "result" in step and step["result"] is not None:
-                images = {"images": step["images"]} if "images" in step else {}
-                add("tool_result", tool_use_id=tool_id,
-                    result=dict(text=step["result"], is_error=bool(step.get("error", False))), **images)
-        elif kind == "done":
-            add("result", result=dict(text=step.get("text", ""), is_error=bool(step.get("error", False))))
-            turn = None
-        elif kind == "exited":
-            add("exited", error=step["error"])
-        elif kind == "parked":
-            add("parked")
-            turn = None
-        elif kind == "context":
-            add("context", context=dict(tokens=step["tokens"], window=step["window"]))
-        elif kind == "usage":
-            windows = [
-                dict(interval_seconds=w["interval_seconds"], used_percent=w["used_percent"],
-                     resets_at=stamp_ahead(now, w["resets_in_minutes"]))
-                for w in step["windows"]
-            ]
-            add("usage", usage=windows)
-        else:
-            raise ValueError(f"unknown history step type: {kind}")
-    return entries
-
-
-def short_history(prompt, reply, minutes_ago, now, running=False):
-    steps = [{"type": "prompt", "text": prompt}, {"type": "text", "text": reply}]
-    if not running:
-        steps.append({"type": "done"})
-    return compile_history(steps, minutes_ago, now)
-
-
-# MERGED_KEYS are the scene fields a scene adds entries to instead of
-# replacing. Their objects merge at every depth; their lists replace.
-MERGED_KEYS = ("histories", "approvals", "images", "session_overrides", "directories")
-
-
-def merge_objects(base, override):
-    result = copy.deepcopy(base)
-    for k, v in override.items():
-        if isinstance(v, dict) and isinstance(result.get(k), dict):
-            result[k] = merge_objects(result[k], v)
-        else:
-            result[k] = copy.deepcopy(v)
-    return result
-
-
-def deep_merge(base, override):
-    result = copy.deepcopy(base)
-    for k, v in override.items():
-        if isinstance(v, dict) and isinstance(result.get(k), dict) and k in MERGED_KEYS:
-            result[k] = merge_objects(result[k], v)
-        else:
-            result[k] = copy.deepcopy(v)
-    return result
-
-
-def load_scene(path):
-    raw = json.loads(Path(path).read_text())
-    if "base" in raw:
-        base = load_scene(Path(path).parent / raw["base"])
-        merged = deep_merge(base, raw)
-        merged.pop("base", None)
-        return merged
-    return raw
-
-
-def platforms_of(scene):
-    return scene.get("platforms", ["desktop"])
-
-
-def default_settings(harness):
-    model = {"claude": "claude-sonnet-5-5", "ur": "z-ai/glm-5.3-flash"}.get(harness, "openai/gpt-6.2-sol")
-    return dict(model=model, effort="medium" if harness == "claude" else "high", permission_mode="auto")
-
-
 class Fixture:
-    """The scene as oxd would hold it. reset() restarts its clock and undoes every change a capture made."""
+    """Scene state for a web test's legacy stand-in."""
 
     def __init__(self, scene):
         self.scene = scene
@@ -235,8 +92,8 @@ class Fixture:
                                   queued=copy.deepcopy(spec.get("queued", [])), follow_ups=copy.deepcopy(spec.get("follow_ups", [])),
                                   processes=copy.deepcopy(spec.get("processes", [])),
                                   approvals=approvals)
-            if "last_user_message_ago" in spec:
-                self.live[sid]["sidebar_recency"] = unix_micros(stamp(self.now, spec["last_user_message_ago"]))
+            if "last_user_message" in spec:
+                self.live[sid]["last_user_message"] = spec["last_user_message"]
             if spec["state"] in ("running", "requires_action"):
                 self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
 
@@ -265,9 +122,7 @@ class Fixture:
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=self.live[sid]["state"])
-                if not spec["parent"]:
-                    entry["sidebar_recency"] = unix_micros(entry["created_at"])
-                for key in ("turn_started_at", "sidebar_recency"):
+                for key in ("turn_started_at", "last_user_message"):
                     if key in self.live[sid]:
                         entry[key] = self.live[sid][key]
                 if spec["parent"]:
@@ -585,7 +440,7 @@ class Fixture:
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
                     if kind in ("prompt", "result"):
-                        live.setdefault("events", []).append({k: v for k, v in notified_params.items() if k not in ("session_id", "turn_started_at", "sidebar_recency")})
+                        live.setdefault("events", []).append({k: v for k, v in notified_params.items() if k not in ("session_id", "turn_started_at", "last_user_message")})
                     if kind in ("state", "parked"):
                         live["state"] = notified_params["state"] if kind == "state" else "parked"
                         live.pop("turn_started_at", None)
@@ -606,7 +461,7 @@ class Fixture:
                             if kind == "prompt":
                                 self.flag(self.sessions[notified_params["session_id"]], "paused", False, "session/resumed")
                         if kind == "prompt":
-                            live.update({k: notified_params[k] for k in ("turn_started_at", "sidebar_recency") if k in notified_params})
+                            live.update({k: notified_params[k] for k in ("turn_started_at", "last_user_message") if k in notified_params})
                         live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
                 self.notify(notified, notified_params)
                 return {}
@@ -630,7 +485,6 @@ class Fixture:
                             directory=directory, accept_prompts=True)
                 created = dict(session_id=sid, workspace_id=ws["workspace_id"], label=label, state="parked",
                                created_at=stamp(self.now, 0), harness=harness, directory=directory)
-                created["sidebar_recency"] = unix_micros(created["created_at"])
                 if params.get("worktree"):
                     created["worktree"] = spec["worktree"] = directory
                 self.sessions[sid] = spec
@@ -764,61 +618,15 @@ class Fixture:
             case _:
                 raise StandInError(-32601, "method not found")
 
-def render_image(spec):
-    """Returns PNG bytes ImageMagick draws from spec, such as {"size": "640x400", "fill": "gradient:#f6d365-#fda085"}."""
-    return subprocess.run(["magick", "-size", spec["size"], spec["fill"], "png:-"],
-                          check=True, capture_output=True).stdout
-
-
 class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
-class Tracker:
-    """The methods the stand-in oxd has answered since reset, and when it last answered one."""
-
-    def __init__(self):
-        self.cond = threading.Condition()
-        self.seen = set()
-        self.last = time.monotonic()
-
-    def reset(self):
-        with self.cond:
-            self.seen.clear()
-            self.last = time.monotonic()
-
-    def record(self, method):
-        with self.cond:
-            self.seen.add(method)
-            self.last = time.monotonic()
-            self.cond.notify_all()
-
-    def wait_for(self, methods, timeout=30):
-        need = set(methods)
-        deadline = time.monotonic() + timeout
-        with self.cond:
-            while not need.issubset(self.seen):
-                rem = deadline - time.monotonic()
-                if rem <= 0:
-                    raise RuntimeError(f"timed out waiting for {sorted(need - self.seen)} (saw {sorted(self.seen)})")
-                self.cond.wait(rem)
-
-    def wait_quiet(self, quiet=0.4, timeout=30):
-        """Waits until no request has come for quiet seconds."""
-        deadline = time.monotonic() + timeout
-        with self.cond:
-            while (idle := time.monotonic() - self.last) < quiet:
-                if time.monotonic() > deadline:
-                    raise RuntimeError("the client kept sending requests")
-                self.cond.wait(quiet - idle)
-
-
 @contextlib.contextmanager
 def serve_fixture(state, fixture):
-    """Serves fixture as oxd on a socket in a folder of its own and yields (socket_path, tracker)."""
+    """Serves fixture as oxd on a socket in a folder of its own and yields the socket path."""
     folder = Path(tempfile.mkdtemp(prefix="oxd.", dir=state))
     path = str(folder / "oxd.sock")
-    tracker = Tracker()
     connections = set()
     connections_lock = threading.Lock()
 
@@ -862,7 +670,6 @@ def serve_fixture(state, fixture):
                     send(connection, reply)
                     for notification, params in after_reply:
                         notify(notification, params)
-                    tracker.record(method)
             finally:
                 with connections_lock:
                     connections.discard(connection)
@@ -871,49 +678,18 @@ def serve_fixture(state, fixture):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield path, tracker
+        yield path
     finally:
         server.shutdown()
         server.server_close()
         fixture.notify = lambda method, params: None
 
 
-def stop(process, timeout=5):
-    """Stops process and its group, killing it when it outlives timeout."""
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
-    try:
-        process.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-
-
-def run(*args, **kwargs):
-    return subprocess.run(args, check=True, **kwargs)
-
-
-# Scenes
-
-
-def discover_scenes(names):
-    if names:
-        paths = []
-        for n in names:
-            p = Path(n) if n.endswith(".json") else SCENES_DIR / f"{n}.json"
-            if not p.exists():
-                raise SystemExit(f"scene not found: {p}")
-            paths.append(p)
-        return paths
-    return sorted(p for p in SCENES_DIR.glob("*.json") if not p.name.startswith("_"))
-
-
-def cmd_serve(args):
+def legacy(args):
     scene = load_scene(discover_scenes([args.scene])[0])
     fixture = Fixture(scene)
     with tempfile.TemporaryDirectory(prefix="ox-serve.", dir="/tmp") as tmp:
-        with serve_fixture(Path(tmp), fixture) as (socket_path, _):
+        with serve_fixture(Path(tmp), fixture) as socket_path:
             config = Path(socket_path).parent / "config.json"
             select = f"#{scene['select']}" if scene.get("select") else ""
             print(f"oxd: {socket_path}")
@@ -928,14 +704,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    srv = sub.add_parser("serve", help="serve one scene interactively until interrupted")
-    srv.add_argument("scene", help="scene name")
+    for name in ('serve', 'legacy'):
+        sub.add_parser(name).add_argument('scene', help='scene name')
 
     args = parser.parse_args()
     # SIGTERM unwinds like an interrupt, so the server stops and its folder is removed.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        cmd_serve(args)
+        if args.command == 'legacy':
+            legacy(args)
+            return
+        scene = load_scene(discover_scenes([args.scene])[0])
+        with tempfile.TemporaryDirectory(prefix='ox-serve.', dir='/tmp') as tmp:
+            root = Path(tmp)
+            run('make', 'build-web', cwd=ROOT, stdout=sys.stderr)
+            run('go', 'build', '-o', root / 'ox', './cmd/ox', cwd=ROOT)
+            with serve_scene(build_helper(root), scene) as (path, _):
+                print(f'oxd: {path}')
+                print(f'relay: {root}/ox -socket {path} -config {Path(path).parent}/config.json -web-address 127.0.0.1:0')
+                if scene.get('select'):
+                    print(f"page: #{scene['select']}")
+                sys.stdout.flush()
+                sys.stdin.read()
     except KeyboardInterrupt:
         sys.exit(130)
 

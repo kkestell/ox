@@ -1,7 +1,7 @@
 ---
 covers: >-
-  Scenes, the stand-in `oxd`, capturing the web client's screenshots, checking
-  the phone layout in the iOS Simulator.
+  Serving disposable Ox scenes, capturing the web client's screenshots, the
+  Playwright stand-in, and checking the phone layout in the iOS Simulator.
 does_not_belong:
   - >-
     Performance checks and profiling, which docs/dev/web-performance.md covers.
@@ -26,36 +26,31 @@ states of the interface the other scenes leave out.
 
 A scene's `images`, and the images in a session's `directories`, are drawn by
 ImageMagick from the specification the scene gives. A session's `directories`
-map paths to text in `file_contents`, to a refusal in `file_errors`, or to an
-image in `file_images`; an image with `corrupt: true` is served broken, for the
-browser's decode failure.
+map paths to text in `file_contents`, to binary files in `file_errors`, or to
+images in `file_images`. An image with `corrupt: true` has only a PNG header,
+for the browser's decode failure. The scene's Git branches and changed files
+exist on disk; Ox counts the lines in those files.
 
-## The stand-in `oxd`
+## Serving a scene
 
-[`scripts/screenshots.py`](../../scripts/screenshots.py) serves a scene as a
-stand-in `oxd` on a Unix socket, answering the methods the web client calls from
-the scene's data. To open a scene in a browser, serve it and run the relay
-command it prints:
+[`scripts/screenshots.py`](../../scripts/screenshots.py) starts Ox's Go server
+on a private Unix socket. Each instance has a disposable database, workspaces,
+worktrees, skills, pairing, and in-memory key. A scripted fake harness supplies
+the example turns; no model runs. To open a scene in a browser, serve it and run
+the relay command it prints:
 
 ```sh
 scripts/screenshots.py serve parity-messages
 ```
 
-The stand-in runs no harness, so a prompt fails with "the stand-in oxd runs no
-harness", except in a session with `accept_prompts: true`, which queues one
-prompt and shows it working until interrupted. Tests send any notification `oxd`
-would send with `stand-in/notify`, `{ method, params }`, and the stand-in keeps
-the state it changes for later calls. Accepting sessions also accept follow-up
-queue, edit, and remove requests. To simulate handoff, replace the list with
-`session/follow_ups`, then send the corresponding prompt updates; the stand-in
-does not schedule turns. Stop and send clears obsolete inputs and leaves the
-replacement queued and the session paused. Inject the old result and process
-updates independently. Injecting the replacement's `prompt` resumes the session
-and takes the input; plain Stop before that discards it.
+Open the relay's address with the printed `#<session>` to select the example.
+Ctrl-C or EOF stops the scene, reaps its processes, and removes its data.
 
-The web client's Playwright tests in `cmd/ox/web/tests` use the stand-in the
-same way: each writes a scene of its own onto `_base.json`, serves it, and opens
-the client through `ox`.
+## The stand-in `oxd`
+
+The web client's Playwright tests in `cmd/ox/web/tests` use the `legacy`
+subcommand, a Python stand-in that accepts `stand-in/notify` to drive a page
+through a test's chosen events. Screenshots do not use that subcommand.
 
 ## Capturing the web client
 
@@ -73,8 +68,9 @@ documents embed with `<picture>`: a `<source media="(prefers-color-scheme:
 dark)">` for the dark capture and an `<img>` with alt text for the light one.
 
 [`scripts/capture.py`](../../scripts/capture.py) builds the web client and `ox`,
-serves each scene, and captures it with Playwright. A scene's `platforms` lists
-the platforms it is captured on, `desktop` by default:
+builds the scene server once, and gives each platform and theme a fresh scene
+and browser context. A scene's `platforms` lists the platforms it is captured
+on, `desktop` by default:
 
 | Platform  | Browser  | Viewport                                  | Scale |
 | --------- | -------- | ----------------------------------------- | ----- |
@@ -83,8 +79,9 @@ the platforms it is captured on, `desktop` by default:
 
 The page opens at `#<select>`, with the scene's `drafts` in its local storage.
 `desktop_actions` and `phone_actions` then bring it to the state to capture,
-each step waiting until the stand-in has answered the requests it set off.
-Indices are zero-based and default to zero:
+after the page receives the workspace and harness lists and its selected
+session. Capture waits for each action's RPC replies and for images, fonts, and
+paint before taking the screenshot. Indices are zero-based and default to zero:
 
 | Step                            | Does                                                    |
 | ------------------------------- | ------------------------------------------------------- |

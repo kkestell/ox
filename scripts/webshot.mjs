@@ -1,26 +1,10 @@
-// Captures the web client in headless Playwright for scripts/capture.py. It
-// takes a job as JSON in its first argument, reports each step to capture.py
-// as a JSON line on stdout, and waits for capture.py's answer on stdin, so
-// each step waits until the stand-in oxd has answered what it set off. Any
-// failed step or uncaught page error fails the capture. The steps a scene's
-// desktop_actions and phone_actions take are listed in
-// docs/dev/documentation.md.
+// Capture both themes in one browser. Each page has its own relay and daemon.
 
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 const job = JSON.parse(process.argv[2]);
 const playwright = createRequire(join(job.web, "package.json"))("@playwright/test");
-const input = createInterface({ input: process.stdin });
-const answers = input[Symbol.asyncIterator]();
-
-// report tells capture.py a step and waits until it answers ok.
-async function report(step, fields = {}) {
-  process.stdout.write(`${JSON.stringify({ step, ...fields })}\n`);
-  const { value, done } = await answers.next();
-  if (done || value !== "ok") throw new Error(`${step}: ${done ? "capture.py stopped" : value}`);
-}
 
 // target is the element an action names by ARIA role and accessible name,
 // the index-th match when given.
@@ -32,7 +16,7 @@ function target(page, role, name, index) {
 const text = (page, value) => page.getByText(value, { exact: true }).first();
 
 // act runs one scene action. Each is a list: its kind, then its arguments.
-async function act(page, [kind, ...args]) {
+async function act(page, [kind, ...args], files) {
   switch (kind) {
     case "click":
       return target(page, args[0], args[1], args[2]).click();
@@ -56,24 +40,19 @@ async function act(page, [kind, ...args]) {
     case "scroll": {
       // At the window's middle; positive scrolls up.
       const { width, height } = page.viewportSize();
-      if (job.mobile) {
-        // Mobile WebKit has no mouse wheel. Scroll the scrollable ancestor
-        // under the same point, as a swipe would, and let its scroll event run.
-        return page.evaluate(({ x, y, points }) => {
-          for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
-            if (el.scrollHeight > el.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(el).overflowY)) {
-              el.scrollBy({ top: -points, behavior: "instant" });
-              return;
-            }
-          }
-          throw new Error("no scrollable element at the window's middle");
-        }, { x: width * 0.6, y: height * 0.5, points: args[0] });
-      }
-      await page.mouse.move(width * 0.6, height * 0.5);
+      const point = { x: width * 0.6, y: height * 0.5 };
+      const scrollable = await page.waitForFunction(({ x, y }) => {
+        for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+          if (el.scrollHeight > el.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(el).overflowY)) return el;
+        }
+      }, point);
+      // Mobile WebKit has no mouse wheel. Scroll the same element as a swipe.
+      if (job.mobile) return scrollable.evaluate((el, points) => el.scrollBy({ top: -points, behavior: "instant" }), args[0]);
+      await page.mouse.move(point.x, point.y);
       return page.mouse.wheel(0, -args[0]);
     }
     case "attach":
-      return page.locator("input[type=file]").first().setInputFiles(args.map((name) => job.files[name]));
+      return page.locator("input[type=file]").first().setInputFiles(args.map((name) => files[name]));
     case "disconnect":
       // Every request for the event stream fails from here on, and the page
       // reopens its stream as it does on returning to the front.
@@ -97,8 +76,7 @@ const painted = (page) =>
 
 const browser = await playwright[job.browser].launch({ headless: true });
 try {
-  for (const [scheme, out] of Object.entries(job.out)) {
-    await report("begin", { scheme });
+  for (const { scheme, out, url, files } of job.jobs) {
     const context = await browser.newContext({
       viewport: job.viewport,
       deviceScaleFactor: job.scale,
@@ -108,6 +86,18 @@ try {
     });
     await context.addInitScript((storage) => {
       for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
+      // POST /rpc acknowledges forwarding, not completion. Observe the real
+      // replies on this capture page's event stream without waiting for EOF.
+      window.shotReplies = {};
+      window.EventSource = class extends EventSource {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message", ({ data }) => {
+            const { id, error } = JSON.parse(data);
+            if (id !== undefined) window.shotReplies[id] = error?.message ?? null;
+          });
+        }
+      };
     }, job.storage);
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
@@ -116,23 +106,50 @@ try {
     const check = () => {
       if (errors.length) throw new Error(`page error: ${errors.join("; ")}`);
     };
-    await page.goto(job.url, { waitUntil: "load" });
-    await report("loaded");
-    await painted(page);
-    check();
+    const calls = [];
+    const rpc = (request) => new URL(request.url()).pathname === "/rpc";
+    page.on("request", (request) => { if (rpc(request)) calls.push(request.postDataJSON().id); });
+    let completed = 0;
+    const settle = async () => {
+      do {
+        const ids = calls.slice(completed);
+        completed = calls.length;
+        if (ids.length) await page.waitForFunction((ids) => ids.every((id) => id in window.shotReplies), ids);
+        await painted(page);
+      } while (completed < calls.length);
+      check();
+    };
+    const selected = new URL(url).hash.slice(1);
+    const methods = ["workspace/list", "harness/list", ...(selected ? ["session/get"] : [])];
+    const [responses] = await Promise.all([Promise.all(methods.map((method) => page.waitForResponse((r) => {
+      if (!rpc(r.request())) return false;
+      const body = r.request().postDataJSON();
+      return body.method === method && (method !== "session/get" || body.params.session_id === selected);
+    }).catch((error) => {
+      if (!calls.length) process.exitCode = 2;
+      throw new Error(`bootstrap ${method} at ${url}: ${error.message.split("\n")[0]}`);
+    }))), page.goto(url)]);
+    for (const r of responses) {
+      if (!r.ok() || await r.finished()) throw new Error(`bootstrap POST failed: ${r.status()}`);
+    }
+    await settle();
+    for (const r of responses) {
+      const { id, method } = r.request().postDataJSON();
+      const error = await page.evaluate((id) => window.shotReplies[id], id);
+      if (error) throw new Error(`${method}: ${error}`);
+    }
     for (const action of job.actions) {
       try {
-        await act(page, action);
+        await act(page, action, files);
       } catch (error) {
         throw new Error(`${JSON.stringify(action)}: ${error.message.split("\n")[0]}`);
       }
-      await report("settled");
-      await painted(page);
-      check();
+      await settle();
     }
     // The pointer returns to where a page without actions has it, so the
     // control an action clicked is captured without its hover style.
     await page.mouse.move(0, 0);
+    await page.evaluate(() => Promise.all(Array.from(document.images, (image) => image.decode().catch(() => {}))));
     await painted(page);
     // Animations on the document timeline stop at a fixed frame: finite ones
     // at their end, infinite ones before they start. Scroll-driven ones, such
@@ -151,10 +168,8 @@ try {
     await context.close();
   }
 } catch (error) {
-  process.stdout.write(`${JSON.stringify({ step: "failed", error: error.message })}\n`);
-  process.exitCode = 1;
+  console.error(error.message);
+  process.exitCode ||= 1;
 } finally {
-  input.close();
-  process.stdin.pause();
   await browser.close();
 }
