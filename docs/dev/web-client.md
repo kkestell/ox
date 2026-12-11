@@ -95,7 +95,9 @@ The transcript mounts recent output and adds older rows as the reader approaches
 them. Scrolling is anchored at the bottom so adding history above leaves the
 visible passage in place. New output is followed only near the end. The sidebar
 and file tree render their full lists; changing one session can redraw just its
-sidebar row.
+sidebar row. Both the sidebar's process mark and the header badge use the
+listing's unfinished process start times so they agree without fetching each
+session's process inventory.
 
 ## Markdown and previews
 

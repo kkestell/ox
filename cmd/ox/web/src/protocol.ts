@@ -41,6 +41,7 @@ export type ListedSession = {
   state: SessionState;
   turn_started_at?: string;
   sidebar_recency?: number;
+  process_starts?: string[];
   // unread is the history position of the latest turn the user has not read.
   unread?: number;
 };

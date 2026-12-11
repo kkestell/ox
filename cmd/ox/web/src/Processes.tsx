@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronRight, type LucideIcon, Square, Terminal, TriangleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { stopProcess } from "./calls.ts";
 import { classNames } from "./classNames.ts";
@@ -8,29 +8,18 @@ import { EmptyState } from "./EmptyState.tsx";
 import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Processes.module.css";
-import { finished, processBadge, processOrder, processStatus, type Status } from "./processes.ts";
+import { finished, processOrder, processStatus, type Status, useProcessBadge } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 import { Spinner } from "./Spinner.ts";
-import { useOx } from "./store.ts";
+import { listedSession, useOx } from "./store.ts";
 
 function useProcesses(id?: string) {
   return useOx((s) => (s.load && s.load.id === id && "processes" in s.load ? s.load.processes : undefined));
 }
 
-function useProcessBadge(id?: string) {
-  const processes = useProcesses(id);
-  const [, refresh] = useReducer((tick: number) => tick + 1, 0);
-  const { count, nextAt } = processBadge(processes ?? [], Date.now());
-  useEffect(() => {
-    if (nextAt === undefined) return;
-    const timer = setTimeout(refresh, Math.max(0, nextAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [nextAt]);
-  return count;
-}
-
 export function ProcessesControl({ id, pressed, onClick }: { id?: string; pressed?: boolean; onClick: () => void }) {
-  const count = useProcessBadge(id);
+  const starts = useOx((s) => (id ? listedSession(s, id)?.process_starts : undefined));
+  const count = useProcessBadge(starts);
   return (
     <IconButton
       icon={Terminal}

@@ -23,6 +23,8 @@
           "id": "Mk3Run00aaa",
           "label": "Investigate the p99 latency regression in the search service under burst load",
           "state": "running",
+          "permission_mode": "yolo",
+          "example_processes": true,
           "ago": 30
         },
         {
@@ -104,6 +106,8 @@
       ]
     }
   ],
+  "desktop_actions": [["wait", "img", "Has active shell commands"]],
+  "phone_actions": [["wait", "img", "Has active shell commands"]],
   "drafts": [
     {
       "id": "draft-sketch",

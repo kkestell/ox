@@ -348,20 +348,20 @@ test.describe("families", () => {
     const session_id = "Au3Baz00aaa";
     await family(page, "Root").click();
     await expect(aurora).toHaveText(path);
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Running /);
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Running");
     await oxd.rpc("session/interrupt", { session_id });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Unread");
     await expect(aurora).toHaveText(path);
     await markRead(oxd, session_id);
     await expect(aurora).toHaveText(["Root"]);
     await oxd.rpc("session/send", { session_id, text: 'approve Read {"file_path":"README.md"}' });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Waiting /);
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Waiting");
     await expect(aurora).toHaveText(path);
     const {
       approvals: [approval],
     } = await oxd.rpc("session/get", { session_id });
     await oxd.rpc("session/approve", { session_id, request_id: approval.request_id, response: { behavior: "allow" } });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Unread");
     await expect(aurora).toHaveText(path);
     await expect(family(page, "Root")).toHaveAttribute("aria-expanded", "false");
     await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
@@ -851,22 +851,23 @@ test.describe("marks", () => {
     },
   });
 
-  test("shows one status dot and the age on each row", async ({ page }) => {
+  test("keeps the status dot on the row and its age in the title tooltip", async ({ page }) => {
     await page.goto("/");
-    const descriptions = {
-      "Approve the migration": "Waiting 50m",
-      "Running and unread": "Running 40m",
-      "Background and unread": "Unread 30m",
-      "Background alone": "Background Work 20m",
-      Parked: "Idle 6h",
-      Idle: "Idle now",
-    };
-    for (const [title, description] of Object.entries(descriptions)) {
-      await expect(button(page, title)).toHaveAccessibleDescription(description);
+    async function expectRow(title: string, status: string, age: string) {
+      const row = button(page, title);
+      await expect(row).toHaveAccessibleDescription(status);
+      await expect(row).toHaveAttribute("title", age);
+      await expect(nav(page).getByText(age, { exact: true })).toHaveCount(0);
     }
+    await expectRow("Approve the migration", "Waiting", "50m");
+    await expectRow("Running and unread", "Running", "40m");
+    await expectRow("Background and unread", "Unread", "30m");
+    await expectRow("Background alone", "Background Work", "20m");
+    await expectRow("Parked", "Idle", "6h");
+    await expectRow("Idle", "Idle", "now");
     await showArchived(page);
-    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread 1h");
-    await expect(button(page, "Shelved two days ago")).toHaveAccessibleDescription("Archived 2d");
+    await expectRow("Shelved and unread", "Unread", "1h");
+    await expectRow("Shelved two days ago", "Archived", "2d");
 
     await showArchived(page, false);
     const dot = page.getByRole("img", { name: "Running", exact: true });
@@ -880,8 +881,8 @@ test.describe("marks", () => {
     await page.clock.install();
     await page.goto("/");
     const idle = button(page, "Idle");
-    await expect(idle).toHaveAccessibleDescription("Idle now");
+    await expect(idle).toHaveAttribute("title", "now");
     await page.clock.fastForward("01:00");
-    await expect(idle).toHaveAccessibleDescription("Idle 1m");
+    await expect(idle).toHaveAttribute("title", "1m");
   });
 });

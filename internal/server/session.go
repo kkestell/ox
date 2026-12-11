@@ -65,7 +65,8 @@ type session struct {
 	// user has read it. Written only by run, under the lock, so run reads them
 	// without it.
 	finished, read int64
-	sidebarRecency int64 // guarded with state
+	sidebarRecency int64       // guarded with state
+	processStarts  []time.Time // start times of unfinished shells, published with their update under Server.mu
 
 	// reports are this session's reports and notices that its
 	// recipient has not taken, oldest first. Guarded by Server.mu, beside the

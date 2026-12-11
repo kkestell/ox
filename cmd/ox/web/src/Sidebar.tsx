@@ -1,9 +1,20 @@
-import { ChevronDown, ChevronRight, CircleSmall, File, FolderMinus, Pencil, SquarePen, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleSmall,
+  File,
+  FolderMinus,
+  Pencil,
+  SquarePen,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { classNames } from "./classNames.ts";
 import { type Drafts, draftTitle } from "./drafts.ts";
 import { Menu, type MenuItem } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
+import { useProcessBadge } from "./processes.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { sessionMenuItems } from "./SessionMenu.tsx";
@@ -158,6 +169,7 @@ const SessionRow = memo(function SessionRow({
   onToggleFamily: (id: string) => void;
 }) {
   const id = session.session_id;
+  const count = useProcessBadge(session.process_starts);
   return (
     <Row
       title={session.label}
@@ -173,7 +185,8 @@ const SessionRow = memo(function SessionRow({
           onToggle: () => onToggleFamily(id),
         }
       }
-      mark={<span className={styles.age}>{shortAge(session.created_at, now)}</span>}
+      titleTooltip={shortAge(session.created_at, now)}
+      mark={count > 0 && <Terminal role="img" aria-label="Has active shell commands" className={styles.processMark} />}
       onClick={() => onSelect(id)}
       onMenu={(at) => onMenu(id, at)}
     />
