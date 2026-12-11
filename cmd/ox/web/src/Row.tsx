@@ -89,7 +89,11 @@ export function Row({
   return (
     <div
       {...trigger}
-      className={classNames(styles.row, depth > 0 && styles.nested, selected && styles.selected)}
+      className={classNames(
+        styles.row,
+        depth > 0 && styles.nested,
+        selected && (tree ? styles.treeSelected : styles.selected),
+      )}
       style={{ "--depth": depth } as CSSProperties}
     >
       {tree && <Guides tree={tree} />}
