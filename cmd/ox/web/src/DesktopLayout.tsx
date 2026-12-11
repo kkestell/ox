@@ -7,45 +7,46 @@ import styles from "./DesktopLayout.module.css";
 import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
+import type { MenuItem } from "./Menu.tsx";
 import { replace, select } from "./navigation.ts";
 import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { type Route, routeHash } from "./route.ts";
+import { SessionMenu } from "./SessionMenu.tsx";
 import { useColumnWidth } from "./useColumnWidth.ts";
 
 type Inspector = "files" | "processes";
 
 // The inspector choice and pane widths are each session's own. Files and
-// Processes share one inspector; a file preview opens beside the chat.
+// Processes share one inspector, which opens on Files until the session's
+// choice changes; a file preview opens beside the chat.
 export function DesktopLayout({
   loading,
-  sections,
   sessions,
   title,
   route,
   filesAvailable,
+  sessionItems,
   heading,
   viewToggle,
   viewer,
   failure,
-  launch,
+  sidebarActions,
   connecting,
-  footer,
   children,
 }: {
   loading: boolean;
-  sections: ReactNode;
   sessions: ReactNode;
   title: string;
   route: Route;
   filesAvailable: boolean;
+  sessionItems?: readonly MenuItem[];
   heading?: PreviewHeading;
   viewToggle?: ReactNode;
   viewer?: ReactNode;
   failure?: ReactNode;
-  launch: ReactNode;
+  sidebarActions: ReactNode;
   connecting: boolean;
-  footer: ReactNode;
   children: ReactNode;
 }) {
   const [sidebarShown, setSidebarShown] = useState(true);
@@ -61,31 +62,24 @@ export function DesktopLayout({
   const id = session?.id;
   const active = useActiveProcesses(id);
   const count = active?.length ?? 0;
-  const [inspectors, setInspectors] = useState<ReadonlyMap<string, Inspector>>(
+  const [inspectors, setInspectors] = useState<ReadonlyMap<string, Inspector | "none">>(
     () => new Map(linked && id ? [[id, linked]] : []),
   );
   const showInspector = useCallback(
     (id: string, kind: Inspector | undefined) =>
       setInspectors((choices) => {
-        if (choices.get(id) === kind) return choices;
-        const next = new Map(choices);
-        if (kind) next.set(id, kind);
-        else next.delete(id);
-        return next;
+        const choice = kind ?? "none";
+        return (choices.get(id) ?? "files") === choice ? choices : new Map(choices).set(id, choice);
       }),
     [],
   );
-  const chosen = id ? inspectors.get(id) : undefined;
+  const chosen = id ? (inspectors.get(id) ?? "files") : undefined;
   const linkedIn = useRef(id);
-  useLayoutEffect(() => {
-    if (id && chosen === "processes" && active?.length === 0) showInspector(id, undefined);
-  }, [id, chosen, active?.length, showInspector]);
   useLayoutEffect(() => {
     if (link && linked && id && linkedIn.current === id) showInspector(id, linked);
     linkedIn.current = id;
   }, [link, linked, id, showInspector]);
-  const shown =
-    chosen === "files" && filesAvailable ? "files" : chosen === "processes" && count > 0 ? "processes" : undefined;
+  const shown = chosen === "files" && filesAvailable ? "files" : chosen === "processes" ? "processes" : undefined;
   const wanted = shown === "files" && !failure ? id : undefined;
   useLayoutEffect(() => demandFiles(wanted, path), [wanted, path]);
   const detail = useRef<HTMLDivElement>(null);
@@ -103,13 +97,11 @@ export function DesktopLayout({
       >
         <header className={styles.sidebarHeader}>
           <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
-          {sections}
-          {launch}
+          <div className={styles.sidebarActions}>{sidebarActions}</div>
         </header>
         <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
           {sessions}
         </nav>
-        <footer className={styles.sidebarFooter}>{footer}</footer>
       </aside>
       {sidebarShown && sidebar.handle && <ResizeHandle label="Resize Sidebar" {...sidebar.handle} />}
       <div className={styles.detail}>
@@ -120,10 +112,12 @@ export function DesktopLayout({
               <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />
             )}
             <h1 className={styles.title}>{title}</h1>
+            {sessionItems && <SessionMenu key={id} layout="desktop" items={sessionItems} />}
             <div className={styles.inspectorToggles}>
               <ProcessesControl
                 count={count}
                 pressed={shown === "processes"}
+                disabled={!id}
                 onClick={() => id && showInspector(id, shown === "processes" ? undefined : "processes")}
               />
               <IconButton

@@ -1,24 +1,38 @@
+import { execFileSync } from "node:child_process";
+import { rmdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
+import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
+import { showArchived } from "./sidebar.ts";
+
+const alphaNotes = [
+  { type: "prompt", text: "Show the notes." },
+  { type: "text", text: "# Alpha notes" },
+  { type: "done" },
+];
 
 test.use({
   scene: {
-    directories: { Aa1: fileDirectory, Bb2: { files: { "": [] } } },
+    directories: { Aa1: fileDirectory },
     histories: {
-      Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }],
-      Bb2: [{ type: "text", text: "# Beta notes" }, { type: "done" }],
+      Aa1: alphaNotes,
+      Bb2: [{ type: "prompt", text: "Show the notes." }, { type: "text", text: "# Beta notes" }, { type: "done" }],
     },
     workspaces: [
       {
         name: "atlas",
         ago: 60,
-        sessions: [
-          { id: "Aa1", label: "Alpha", state: "idle", ago: 10, worktree: true },
-          { id: "Bb2", label: "Beta", state: "idle", ago: 5 },
-        ],
+        sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10, worktree: true }],
+      },
+      {
+        name: "beacon",
+        ago: 65,
+        sessions: [{ id: "Bb2", label: "Beta", state: "idle", ago: 5 }],
       },
     ],
+    plain_folders: ["ws-beacon"],
   },
 });
 
@@ -49,7 +63,9 @@ test("a load asks for the listing, the catalog, and only the selected session", 
   await page.reload();
   await loaded;
   await expect(heading(page, "Alpha")).toBeVisible();
-  expect(methods.toSorted()).toEqual(["harness/list", "session/get", "workspace/list"]);
+  // The desktop opens the session on Files, so it lists the files too.
+  const files = isPhone() ? [] : ["session/list_changes", "session/list_folder"];
+  expect(methods.toSorted()).toEqual(["harness/list", "session/get", ...files, "workspace/list"]);
 });
 
 test("a URL naming another session loads and shows it", async ({ page }) => {
@@ -77,10 +93,12 @@ test("a missing session's file link shows the session load error", async ({ page
   await expect(page).toHaveURL(/#Zz9missing0$/);
   await expect(heading(page, "Can’t Load Session")).toBeVisible();
   await expect(page.getByText("session not found")).toBeVisible();
-  await expect(button(page, "Files")).toBeDisabled();
+  await expect(sessionActions(page)).toHaveCount(0);
+  if (isPhone()) await expect(button(page, "Files")).toHaveCount(0);
+  else await expect(button(page, "Files")).toBeDisabled();
 });
 
-test("shows busy, empty folders and local errors without blocking other files", async ({ page }) => {
+test("shows busy, empty folders and local errors without blocking other files", async ({ page, oxd }) => {
   const gate = Promise.withResolvers<void>();
   await page.route("**/rpc?*", async (route) => {
     const call = rpcCall(route.request());
@@ -94,10 +112,11 @@ test("shows busy, empty folders and local errors without blocking other files", 
   await expect(tree.getByText("git index is unreadable")).toBeVisible();
   gate.resolve();
   await expect(tree).toHaveAttribute("aria-busy", "false");
-  const names = ["empty", "missing", "src", "README.md"];
+  for (const name of ["docs", "empty", "missing", "src", "README.md"]) await expect(button(page, name)).toBeVisible();
   await button(page, "empty").click();
   await expect(button(page, "empty")).toHaveAttribute("aria-expanded", "true");
-  await expect(tree.getByRole("button")).toHaveText(names);
+  await expect(tree.getByRole("button")).toHaveCount(5);
+  rmdirSync(join(oxd.dir, "worktrees/Aa1/missing"));
   await button(page, "missing").click();
   await expect(tree.getByText(/missing: no such file or directory/)).toBeVisible();
   await button(page, "src").click();
@@ -117,11 +136,19 @@ test.describe("unlistable root and detached HEAD", () => {
       directories: { Aa1: { changes: { files: [{ path: "gone", status: "deleted", added: 0, removed: 2 }] } } },
     },
   });
-  test("shows the listing refusal and totals without inventing a branch or row", async ({ page }) => {
+  test("shows the listing refusal and totals without inventing a branch or row", async ({ page, oxd }) => {
+    execFileSync("git", ["-C", join(oxd.dir, "Developer/atlas"), "switch", "--detach", "--quiet"]);
+    await page.route("**/rpc?*", (route) => {
+      const call = rpcCall(route.request());
+      return call?.method === "session/list_folder" && call.params.path === ""
+        ? route.fulfill({ status: 500, body: "folder is unreadable" })
+        : route.continue();
+    });
     await page.goto("/#Aa1/files");
     const tree = page.getByRole("region", { name: "File tree" });
-    await expect(tree.getByText(/no such file or directory/)).toBeVisible();
-    await expect(tree.getByText("−2")).toBeVisible();
+    await expect(tree.getByText("folder is unreadable")).toBeVisible();
+    await expect(tree.getByText("−2")).toBeAttached();
+    await expect(tree.getByTitle("main", { exact: true })).toHaveCount(0);
     await expect(tree.getByRole("button")).toHaveCount(0);
   });
 });
@@ -129,9 +156,9 @@ test.describe("unlistable root and detached HEAD", () => {
 test("archiving the open session closes its file viewer and inspector", async ({ page, oxd }, info) => {
   await page.goto("/#Aa1/files/docs/README.md");
   await expect(page.getByRole("region", { name: "File preview" })).toHaveText("Linked notes");
-  await oxd.notify("session/archived", { session_id: "Bb2" });
+  await oxd.rpc("session/archive", { session_id: "Bb2" });
   await expect(page).toHaveURL(/#Aa1\/files\/docs\/README.md$/);
-  await oxd.notify("session/archived", { session_id: "Aa1" });
+  await oxd.rpc("session/archive", { session_id: "Aa1", discard_changes: true });
   await expect(page).toHaveURL((url) => url.hash === "");
   await expect(sessions(page)).toBeVisible();
   await expect(page.getByRole("region", { name: "File preview" })).toHaveCount(0);
@@ -139,10 +166,13 @@ test("archiving the open session closes its file viewer and inspector", async ({
   if (!isPhone()) await expect(heading(page, "No Session Selected")).toBeVisible();
   await page.screenshot({ path: info.outputPath("archive-deselected.png") });
 
-  await page.getByRole("radio", { name: "Archived" }).check();
+  await showArchived(page);
   await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(heading(page, "Alpha notes")).toBeVisible();
-  await expect(button(page, "Files")).toBeDisabled();
+  if (isPhone()) {
+    await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
+    await button(page, "Close").click();
+  } else await expect(button(page, "Files")).toBeDisabled();
   await page.goto("/#Aa1/files/docs/README.md");
   await expect(page).toHaveURL(/#Aa1$/);
   await expect(heading(page, "Alpha notes")).toBeVisible();
@@ -154,7 +184,7 @@ test.describe("Markdown files", () => {
   test.use({
     scene: {
       workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
-      histories: { Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }] },
+      histories: { Aa1: alphaNotes },
       directories: {
         Aa1: {
           file_contents: {
@@ -243,7 +273,7 @@ test.describe("archived file links", () => {
           sessions: [{ id: "Aa1", label: "Alpha", state: "parked", ago: 10, archived: true, worktree: true }],
         },
       ],
-      histories: { Aa1: [{ type: "text", text: "# Alpha notes" }, { type: "done" }] },
+      histories: { Aa1: alphaNotes },
     },
   });
   test("a cold file link to an archived session opens history without requesting files", async ({ page }) => {
@@ -255,7 +285,10 @@ test.describe("archived file links", () => {
     await page.goto("/#Aa1/files/docs/README.md");
     await expect(page).toHaveURL(/#Aa1$/);
     await expect(heading(page, "Alpha notes")).toBeVisible();
-    await expect(button(page, "Files")).toBeDisabled();
+    if (isPhone()) {
+      await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
+      await button(page, "Close").click();
+    } else await expect(button(page, "Files")).toBeDisabled();
     expect(
       methods.filter((method) => ["session/list_folder", "session/list_changes", "session/read_file"].includes(method)),
     ).toEqual([]);
@@ -265,14 +298,15 @@ test.describe("archived file links", () => {
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
 
-  test("opens files beside the chat and Close File closes the split", async ({ page }) => {
+  test("opens files beside the chat and Close File closes the split", async ({ page, oxd }) => {
     await page.goto("/#Bb2");
     await expect(heading(page, "Beta")).toBeVisible();
     await page.goto("/#Aa1");
-    await button(page, "Files").click();
-    await expect(page.getByText("ox/alpha")).toBeVisible();
-    await expect(page.getByText("+7", { exact: true })).toBeVisible();
-    await expect(page.getByText("−3", { exact: true })).toBeVisible();
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+    for (const text of ["ox/alpha", "+1", "−3"]) {
+      await expect(page.getByText(text, { exact: true })).toBeAttached();
+      await expect(page.getByText(text, { exact: true })).toBeHidden();
+    }
     await button(page, "src").click();
     const first = button(page, "rate #1.ts");
     await expect(first).toHaveAccessibleDescription("modified");
@@ -280,7 +314,7 @@ test.describe("desktop", () => {
     await expect(heading(page, "rate #1.ts")).toBeVisible();
     const preview = page.getByRole("region", { name: "File preview" });
     await expect(preview).toHaveText("const firstRate = 1;");
-    await expect(page.getByText("/Users/sam/.local/share/ox/worktrees/Aa1/src", { exact: true })).toBeVisible();
+    await expect(page.getByText(join(oxd.dir, "worktrees/Aa1/src"), { exact: true })).toBeVisible();
     await expect(first).toHaveAttribute("aria-current", "page");
     await button(page, "second.ts").click();
     await expect(page).toHaveURL(/#Aa1\/files\/src\/second\.ts$/);
@@ -306,7 +340,7 @@ test.describe("desktop", () => {
     await expect(heading(page, "Beta")).toBeVisible();
   });
 
-  test("enables Files only with a session selected, closed at first", async ({ page }) => {
+  test("enables Files only with a session selected, open at first", async ({ page }) => {
     await page.goto("/");
     await expect(heading(page, "No Session Selected")).toBeVisible();
     await expect(button(page, "Files")).toBeDisabled();
@@ -314,8 +348,8 @@ test.describe("desktop", () => {
     await page.goto("/#Aa1");
     await expect(heading(page, "Alpha")).toBeVisible();
     await expect(button(page, "Files")).toBeEnabled();
-    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByRole("complementary", { name: "Files" })).toHaveCount(0);
+    await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("complementary", { name: "Files" })).toBeVisible();
   });
 });
 
@@ -352,14 +386,19 @@ test.describe("phone", () => {
     const editor = page.getByRole("textbox", { name: "Message" });
     await editor.fill("Unsent notes");
     const transcript = page.getByRole("region", { name: "Transcript" });
-    const tail = (text: string) => oxd.notify("session/update", { session_id: "Aa1", type: "text_delta", text });
+    const script = join(oxd.dir, "passages.ndjson");
+    const tail = async (text: string) => {
+      writeFileSync(script, `${JSON.stringify({ type: "text_delta", text })}\n`);
+      await oxd.rpc("session/send", { session_id: "Aa1", text: `play 0 ${script}` });
+      await expect.poll(async () => (await oxd.rpc("session/get", { session_id: "Aa1" })).state).toBe("idle");
+    };
     await tail(Array.from({ length: 80 }, (_, i) => `Passage ${i + 1}.`).join("\n\n"));
     await expect(page.getByText("Passage 80.", { exact: true })).toBeInViewport();
     await transcript.press("Home");
     await expect(heading(page, "Alpha notes")).toBeInViewport();
     const jump = button(page, "Scroll to Bottom");
     await expect(jump).toBeInViewport();
-    await button(page, "Files").click();
+    await (await openSessionMenu(page)).getByRole("menuitem", { name: "Files" }).click();
     await expect(heading(page, "Files")).toBeVisible();
     await expect(page).toHaveURL(/#Aa1\/files$/);
 
@@ -369,7 +408,7 @@ test.describe("phone", () => {
     await expect(heading(page, "rate #1.ts")).toBeVisible();
     const preview = page.getByRole("region", { name: "File preview" });
     await expect(preview).toHaveText("const firstRate = 1;");
-    await expect(page.getByText("/Users/sam/.local/share/ox/worktrees/Aa1/src", { exact: true })).toBeVisible();
+    await expect(page.getByText(join(oxd.dir, "worktrees/Aa1/src"), { exact: true })).toBeVisible();
     await button(page, "Back").click();
     await expect(button(page, "src")).toHaveAttribute("aria-expanded", "true");
     await expect(button(page, "rate #1.ts")).toBeVisible();
@@ -378,7 +417,7 @@ test.describe("phone", () => {
     await expect(preview).toHaveText("const firstRate = 1;");
     await page.goBack();
     await expect(heading(page, "Files")).toBeVisible();
-    await tail("\n\nArrived while away.");
+    await tail("Arrived while away.");
     await page.goBack();
     await expect(editor).toHaveValue("Unsent notes");
     await expect(heading(page, "Alpha notes")).toBeInViewport();
@@ -390,7 +429,7 @@ test.describe("phone", () => {
     await page.goForward();
     await expect(heading(page, "Files")).toBeVisible();
 
-    await tail(`\n\n${Array.from({ length: 40 }, (_, i) => `Hidden passage ${i + 1}.`).join("\n\n")}`);
+    await tail(Array.from({ length: 40 }, (_, i) => `Hidden passage ${i + 1}.`).join("\n\n"));
     await button(page, "Back").click();
     await expect(heading(page, "Alpha")).toBeVisible();
     await expect(page.getByText("Hidden passage 40.", { exact: true })).toBeInViewport();
@@ -439,12 +478,6 @@ test.describe("viewer states", () => {
       workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
       directories: {
         Aa1: {
-          files: {
-            "": ["empty.txt", "plain.txt", "long.js", "unreadable", "photo.png", "corrupt.png"].map((name) => [
-              name,
-              false,
-            ]),
-          },
           file_contents: { "empty.txt": "", "plain.txt": markup, "long.js": source },
           file_errors: { unreadable: "file is binary" },
           file_images: {

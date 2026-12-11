@@ -1,11 +1,9 @@
 {
   "base": "parity-sidebar-families.json",
   "desktop_actions": [
-    ["click", "button", "Show Child Sessions", 0],
     ["wait-text", "Cache remote builds"]
   ],
   "phone_actions": [
-    ["click", "button", "Show Child Sessions", 0],
     ["wait-text", "Cache remote builds"]
   ]
 }

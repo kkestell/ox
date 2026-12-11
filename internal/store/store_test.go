@@ -190,16 +190,19 @@ func TestSessionsReadBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	at := created
 	add := func(data string, marksUnread bool) int64 {
 		t.Helper()
-		position, err := st.AddEvent("full", Event{CreatedAt: created, Data: []byte(data), MarksUnread: marksUnread})
+		at = at.Add(time.Second)
+		position, err := st.AddEvent("full", Event{CreatedAt: at, Data: []byte(data), MarksUnread: marksUnread})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return position
 	}
 	add(`{"type":"prompt","text":"first"}`, false)
-	latest := add(`{"type":"prompt","images":["image"]}`, false)
+	add(`{"type":"prompt","images":["image"]}`, false)
+	latest := at
 	add(`{"type":"prompt","from":"parent"}`, false)
 	add(`{"type":"prompt","reports":[{"from":"child"}]}`, false)
 	add(`{"type":"prompt","shell_completion":{}}`, false)
@@ -221,7 +224,7 @@ func TestSessionsReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFull := *full
-	wantFull.LastUserMessage = latest
+	wantFull.LastUserMessageAt = latest
 	wantFull.WorktreeBranch, wantFull.Archived, wantFull.Read, wantFull.Finished = "ox/x", true, read, finished
 	wantTitled := *titled
 	wantTitled.Title, wantTitled.Pinned = "Generated", true

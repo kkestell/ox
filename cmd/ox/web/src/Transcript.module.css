@@ -111,12 +111,16 @@
   stroke: var(--color-on-accent);
 }
 
-.shellBody {
+.toolBody {
   border-radius: var(--radius-sm);
   background: var(--color-shell);
 }
 
-.shellBody .output {
+.messageBody + .toolBody {
+  margin-block-start: var(--space-2);
+}
+
+.toolBody .output {
   overflow-x: auto;
   color: var(--color-label-secondary);
 }
@@ -252,14 +256,14 @@
   margin-block-start: var(--space-3);
 }
 
-.shellBody pre {
+.toolBody pre {
   margin: 0;
   padding: var(--space-5);
   font-size: var(--text-sm);
   font-family: var(--font-mono);
 }
 
-.shellBody .command {
+.toolBody .command {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

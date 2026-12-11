@@ -1,11 +1,11 @@
 {
   "base": "parity-received.json",
   "desktop_actions": [
-    ["click", "button", "From: Implement token bucket store"],
+    ["click", "button", "From: bucket"],
     ["wait-text", "Query 2: 280 ms"]
   ],
   "phone_actions": [
-    ["click", "button", "From: Implement token bucket store"],
+    ["click", "button", "From: bucket"],
     ["wait-text", "Query 2: 280 ms"]
   ]
 }

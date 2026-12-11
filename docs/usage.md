@@ -37,27 +37,32 @@ workspaces, sessions, and working copies relate, see
 A workspace is a project folder on the Mac that runs Ox. The sidebar lists each
 workspace's sessions under its name.
 
-1. Choose **Add Workspace**, the button at the bottom left of the sidebar.
+1. Choose **Add Workspace**, the folder with a plus at the top of the sidebar.
 2. In **Absolute path on Mac**, enter the folder's full path, starting with `/`.
 3. Choose **Add**.
 
-The sidebar turns to **Workspaces** and lists the new workspace. Adding a folder
+The sidebar turns to the workspaces and lists the new workspace. Adding a folder
 that is already a workspace keeps the existing one.
 
 To remove a workspace, right-click its name or long-press it, choose **Remove
 Workspace…**, then **Remove**. The item is available once the workspace has no
 sessions, archived ones included. The folder stays on disk.
 
+To rename a workspace, right-click or long-press its name and choose
+**Rename…**. The current name is selected. Type a name of up to 48 characters
+and choose **Rename**. The sidebar and draft workspace picker use the new name;
+renaming does not move or rename the folder. Leave the name empty to show the
+folder name again.
+
 ## Start a session
 
-1. Choose **New Session**, the pencil button at the top of the sidebar, or
-   right-click a workspace's name and choose **New Session**.
-
-   A draft opens in the workspace you were working in: the selected session's or
-   draft's, or else the first workspace alphabetically.
+1. Choose **New Session**, the pencil at the end of a workspace's name, or
+   right-click the name and choose **New Session**. A draft opens in that
+   workspace.
 
 2. Above the message box, check **Workspace**. Choose it to pick another
-   workspace, or **Add Workspace…** to add one for this draft.
+   workspace, or **Add Workspace…** to add one for this draft. If workspaces
+   share a name, the picker shows their full paths.
 3. In a Git repository with at least one commit, choose where the session works
    from the menu below it: **New Worktree**, the default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
@@ -256,36 +261,43 @@ desktop; touch and hold **Steer** on a phone.
 
 ## Organize the sidebar
 
-**Workspaces**, the section Ox opens on, lists every workspace alphabetically.
-Within a workspace, drafts come first, newest first, then pinned sessions, then
-other sessions. Within each tier and among children of the same parent, the
-session you most recently messaged comes first. A message counts when the agent
-takes it, not while it is queued. Sessions you have not messaged come last:
-newest first for top-level sessions, oldest first for children.
+The sidebar opens on its workspaces, listed alphabetically. Within a workspace,
+drafts come first, newest first, then pinned sessions, then other sessions. A
+new top-level session starts at the top of the unpinned sessions, whether you or
+another session started it. When an agent takes a message directly from you, its
+session moves to the top of its tier. Queued messages and messages from other
+sessions do not change the order.
 
-**Archived** lists archived top-level sessions by workspace, pinned first, then
-newest first within each tier.
+Children of the same parent are ordered by creation time, newest first.
+Messaging a child moves neither it nor its parent.
 
-Choose a workspace's name to hide or show all of its rows in that section.
+**Show Archived**, the archive box at the top of the sidebar, switches the list
+to archived top-level sessions by workspace, pinned first, then newest first
+within each tier. Choose it again to return to the workspaces.
+
+Choose a workspace's name to hide or show all of its rows in that list.
 [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) covers
 showing and hiding a session's children, and
 [Sidebar marks](interface.md#sidebar-marks) explains each row's mark.
 
 ## Session menu
 
-Right-click or long-press a session in the sidebar for its menu:
+Right-click or long-press a session in the sidebar for its menu. The ellipsis
+**Session Actions** menu in the open session's header also offers **Rename…**,
+**Archive** (or **Unarchive**), and **Delete…** where applicable:
 
 | Item          | Does                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
-| **Rename…**   | Sets a top-level session's title, up to 48 characters.                                                                                    |
+| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                               |
 | **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
 | **Archive**   | Stops the session and every session beneath it and moves them to **Archived**. Available while none of them is running or waiting on you. |
 | **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
 | **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
 
-An archived session's transcript stays readable. An **Archived** bar with
-**Unarchive** takes the place of its box and strip.
+Archiving or deleting the open session closes it on the desktop and returns to
+the session list on a phone. An archived session's transcript stays readable. An
+**Archived** bar with **Unarchive** takes the place of its box and strip.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
 archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on

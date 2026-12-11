@@ -54,7 +54,9 @@ it. It signs the binaries with the identity
 - **Go:** `make test-go` runs the linters and the Go tests with the race
   detector.
 - **Web client:** `make test-web` runs its lint, unit tests, and Playwright
-  tests. `make test-web-unit` runs the unit tests alone. `make screenshots`
+  tests. The browser tests run against isolated [Ox scenes](docs/dev/documentation.md)
+  without a live model. Tests and captures that generate images need ImageMagick
+  (`magick`). `make test-web-unit` runs the unit tests alone. `make screenshots`
   captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
@@ -110,8 +112,6 @@ make test-go            # run linters and Go tests (with -race)
 make lint-web           # lint and type-check the web client with Biome and TypeScript
 make test-web           # run the web client's lint, unit, and Playwright tests
 make test-web-unit      # run the web client's Vitest unit tests
-make profile-web        # check desktop interaction budgets in Chromium and installed Safari (Mac)
-make profile-transcript # diagnose a fast reply at the end of a long transcript
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
 make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
@@ -134,7 +134,6 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
 | Change how Ox drives Claude Code or Pi | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
-| Check or diagnose web performance | [Web performance](docs/dev/web-performance.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |
 
 Discuss bugs and proposed features in

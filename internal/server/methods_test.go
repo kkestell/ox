@@ -1149,6 +1149,104 @@ func TestWorkspaceRemove(t *testing.T) {
 	}
 }
 
+func TestWorkspaceRename(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 0)
+	c := connect(t, s)
+	path := t.TempDir()
+	workspaceID := addWorkspace(t, c, path)
+	type workspaceName struct {
+		WorkspaceID string          `json:"workspace_id"`
+		Name        json.RawMessage `json:"name"`
+	}
+	checkName := func(got workspaceName, want string) {
+		t.Helper()
+		if got.WorkspaceID != workspaceID {
+			t.Fatalf("workspace ID = %q, want %q", got.WorkspaceID, workspaceID)
+		}
+		if want == "" {
+			if got.Name != nil {
+				t.Fatalf("name = %s, want field omitted", got.Name)
+			}
+			return
+		}
+		var name string
+		if err := json.Unmarshal(got.Name, &name); err != nil || name != want {
+			t.Fatalf("name = %s, want %q", got.Name, want)
+		}
+	}
+	listedName := func(want string) {
+		t.Helper()
+		var result struct {
+			Workspaces []struct {
+				workspaceName
+				Path string `json:"path"`
+			} `json:"workspaces"`
+		}
+		if err := json.Unmarshal(c.call("workspace/list", struct{}{}), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Workspaces) != 1 || result.Workspaces[0].Path != path {
+			t.Fatalf("workspace/list = %+v, want one workspace at %q", result.Workspaces, path)
+		}
+		checkName(result.Workspaces[0].workspaceName, want)
+	}
+	const method = "workspace/rename"
+	const renamed = "workspace/renamed"
+	rename := func(input, want string) {
+		t.Helper()
+		id := c.send(method, map[string]string{"workspace_id": workspaceID, "name": input})
+		m := c.next(func(m message) bool { return m.Method == renamed || string(m.ID) == id })
+		if m.Method != renamed {
+			t.Fatalf("wanted %s before the reply, got %+v", renamed, m)
+		}
+		var params workspaceName
+		if err := json.Unmarshal(m.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		checkName(params, want)
+		if reply := c.response(id); reply.Error != nil || string(reply.Result) != "{}" {
+			t.Fatalf("rename response = %+v", reply)
+		}
+		listedName(want)
+	}
+	refuse := func(params map[string]any, code int, message string) {
+		t.Helper()
+		err := c.request(method, params).Error
+		if err == nil || err.Code != code || (message != "" && err.Message != message) {
+			t.Fatalf("rename %+v: error = %+v, want %d %q", params, err, code, message)
+		}
+		listedName("Copper")
+		for _, m := range c.backlog {
+			if m.Method == renamed {
+				t.Fatalf("refused rename sent %s: %s", renamed, m.Params)
+			}
+		}
+	}
+
+	rename("  Copper \t", "Copper")
+	for _, name := range []string{strings.Repeat("é", titleRunes+1), "two\nlines"} {
+		refuse(map[string]any{"workspace_id": workspaceID, "name": name}, jsonrpc.InvalidParams, "name must be one line of at most 48 characters")
+	}
+	refuse(map[string]any{"workspace_id": workspaceID}, jsonrpc.InvalidParams, "name is required")
+	refuse(map[string]any{"workspace_id": workspaceID, "name": nil}, jsonrpc.InvalidParams, "name is required")
+	refuse(map[string]any{"workspace_id": workspaceID, "name": 42}, jsonrpc.InvalidParams, "workspace_id and name must be strings")
+	refuse(map[string]any{"name": "New name"}, jsonrpc.InvalidParams, "workspace_id is required")
+	refuse(map[string]any{"workspace_id": "missing", "name": "New name"}, notFound, "workspace not found")
+	rename("  \t", "")
+	rename("Copper", "Copper")
+
+	s.Close()
+	c = connect(t, fakeServer(t, st, 0))
+	listedName("Copper")
+	c.call("workspace/remove", map[string]string{"workspace_id": workspaceID})
+	workspaceID = addWorkspace(t, c, path)
+	listedName("")
+	rename("Copper", "Copper")
+	st.Close()
+	refuse(map[string]any{"workspace_id": workspaceID, "name": "Unsaved"}, operationFailed, "")
+}
+
 // Settings taken are kept even when storing them fails: every client is told
 // what the session now uses, and the session's next process starts with them.
 func TestConfigurationTakenButNotStored(t *testing.T) {
@@ -3186,6 +3284,7 @@ func TestUnread(t *testing.T) {
 	t.Log("a child's turn for its parent is read as it ends; a user prompt to it is unread and reports nothing")
 	p := create(c, "parent")
 	parentTurn := unreadNotice(c, p)
+	parentRecency := listed(t, c, p).SidebarRecency
 	c.idle(p)
 	fromP := attach(t, s, p)
 	if text, refused := fromP.tool("notify_user", map[string]any{}); !refused || text != "no turn is running" {
@@ -3193,6 +3292,12 @@ func TestUnread(t *testing.T) {
 	}
 	kid := fromP.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"}).SessionID
 	reportsTaken(t, c, p, map[string]int{kid: 1})
+	if got := listed(t, c, kid).SidebarRecency; got != 0 {
+		t.Fatalf("child's first parent message set its recency to %d", got)
+	}
+	if got := listed(t, c, p).SidebarRecency; got != parentRecency {
+		t.Fatalf("child's report moved parent recency from %d to %d", parentRecency, got)
+	}
 	noNotice(c, kid, "session/unread")
 	if unreadIn(c, kid) != 0 {
 		t.Fatalf("%s lists as unread while it reports to %s", kid, p)
@@ -3202,11 +3307,17 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("the report moved the parent's unread position from %d to %d", parentTurn, got)
 	}
 
-	sendTurn(c, kid, "direct question")
+	sendTurn(c, kid, "approve T {}")
+	userApproval := c.update(kid, agent.UpdateApproval)
+	fromKid := attach(t, s, kid)
+	if text, refused := fromKid.tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+		t.Fatalf("notify_user in a user-prompted child returned %q, refused %t", text, refused)
+	}
+	c.call("session/approve", map[string]any{"session_id": kid, "request_id": userApproval.RequestID, "response": map[string]string{"behavior": "allow"}})
 	unread := unreadNotice(c, kid)
-	lastUserMessage := listed(t, c, kid).LastUserMessage
-	if lastUserMessage <= 0 {
-		t.Fatal("child's direct prompt has no listed position")
+	childRecency := listed(t, c, kid).SidebarRecency
+	if childRecency <= 0 {
+		t.Fatal("child's direct prompt has no sidebar recency")
 	}
 	if unread <= 0 || unreadIn(c, kid) != unread {
 		t.Fatalf("the user's child turn lists unread at %d, want %d", unreadIn(c, kid), unread)
@@ -3215,19 +3326,19 @@ func TestUnread(t *testing.T) {
 	c.forget(kid)
 	fromP.messageChild(kid, "approve T {}")
 	childApproval := c.update(kid, agent.UpdateApproval)
-	if text, refused := attach(t, s, kid).tool("notify_user", map[string]any{}); refused || text != "The user will be notified when this turn ends." {
+	if text, refused := fromKid.tool("notify_user", map[string]any{}); !refused || text != "this turn replies to your parent session and cannot notify the user" {
 		t.Fatalf("notify_user returned %q, refused %t", text, refused)
 	}
 	c.call("session/approve", map[string]any{"session_id": kid, "request_id": childApproval.RequestID, "response": map[string]string{"behavior": "allow"}})
-	if result := c.update(kid, agent.UpdateResult).Result; result.Quiet {
-		t.Fatalf("parent result with notify_user was quiet: %+v", result)
+	if result := c.update(kid, agent.UpdateResult).Result; !result.Quiet {
+		t.Fatalf("parent result after refused notify_user was not quiet: %+v", result)
 	}
 	reportsTaken(t, c, p, map[string]int{kid: 1})
-	if got := listed(t, c, kid).LastUserMessage; got != lastUserMessage {
-		t.Fatalf("parent-only turn moved last user message from %d to %d", lastUserMessage, got)
+	if got := listed(t, c, kid).SidebarRecency; got != childRecency {
+		t.Fatalf("parent-only turn moved child recency from %d to %d", childRecency, got)
 	}
 	if got := unreadIn(c, kid); got != unread {
-		t.Fatalf("parent-only non-quiet turn moved child unread from %d to %d", unread, got)
+		t.Fatalf("parent-only turn moved child unread from %d to %d", unread, got)
 	}
 	noNotice(c, kid, "session/read")
 	noNotice(c, kid, "session/unread")
@@ -3297,8 +3408,8 @@ func TestUnread(t *testing.T) {
 	if got := unreadIn(c2, p); got != parentTurn {
 		t.Fatalf("after a restart the parent's unread position is %d, want %d", got, parentTurn)
 	}
-	if got := listed(t, c2, kid).LastUserMessage; got != lastUserMessage {
-		t.Fatalf("after a restart the child's last user message is %d, want %d", got, lastUserMessage)
+	if got := listed(t, c2, kid).SidebarRecency; got != childRecency {
+		t.Fatalf("after a restart the child's recency is %d, want %d", got, childRecency)
 	}
 	if got := unreadIn(c2, kid); got != unread {
 		t.Fatalf("after a restart the child is unread at %d, want %d", got, unread)

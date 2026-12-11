@@ -19,16 +19,21 @@ export type MenuItem = {
 
 export type MenuGroup = { id: string; label: string; items: readonly MenuItem[] };
 
+// A menu entry is an item, a group of items under a heading, or a separator.
+export type MenuEntry = MenuItem | MenuGroup | "separator";
+
 type MenuProps = {
   label: string;
-  items: readonly (MenuItem | MenuGroup)[];
+  items: readonly MenuEntry[];
   onClose: () => void;
 } & (
   | { at: Point | ElementAnchor; layout?: never; className?: string }
-  | { at: HTMLElement; layout: Layout; className?: never }
+  | { at: HTMLElement; layout: Layout; className?: never; titleHidden?: boolean }
 );
 
-export function Menu({ label, className, at, layout, items, onClose }: MenuProps) {
+// On a phone the menu is a sheet titled label, unless titleHidden, when its
+// group headings stand in for the title.
+export function Menu({ label, className, at, layout, items, onClose, ...rest }: MenuProps) {
   const renderItem = ({ id, label, icon: Icon, onSelect, checked, detail, chevron }: MenuItem) => (
     <button
       key={id ?? label}
@@ -47,8 +52,11 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
       {chevron && <ChevronRight aria-hidden />}
     </button>
   );
-  const rows = items.map((entry) =>
-    "items" in entry ? (
+  const rows = items.map((entry, index) =>
+    entry === "separator" ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: separators have no identity but their place.
+      <hr key={`separator-${index}`} className={styles.separator} />
+    ) : "items" in entry ? (
       // biome-ignore lint/a11y/useSemanticElements: menu item groups are not form fieldsets.
       <div key={entry.id} role="group" aria-label={entry.label}>
         <div className={styles.heading} aria-hidden>
@@ -93,7 +101,12 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
   };
   if (layout === "phone")
     return (
-      <Sheet title={label} initialFocus="[aria-checked=true]" onClose={onClose}>
+      <Sheet
+        title={label}
+        titleHidden={"titleHidden" in rest && rest.titleHidden}
+        initialFocus="[aria-checked=true]"
+        onClose={onClose}
+      >
         <div role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}>
           {rows}
         </div>

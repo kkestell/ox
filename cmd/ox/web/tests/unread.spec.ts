@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./oxd.ts";
+import { expect, type Ox, test } from "./oxd.ts";
+import { showArchived } from "./sidebar.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const isPhone = () => test.info().project.name !== "desktop";
@@ -12,6 +13,13 @@ const recorded = (page: Page, method: string) => {
       params.push(request.postDataJSON().params);
   });
   return params;
+};
+
+const through = async (oxd: Ox, session_id: string) => {
+  const { workspaces } = await oxd.rpc("workspace/list", {});
+  const unread = workspaces.flatMap((w) => w.sessions).find((s) => s.session_id === session_id)?.unread;
+  expect(unread).toBeGreaterThan(0);
+  return unread!;
 };
 
 type Shown = { title: string; body: string; closed: boolean };
@@ -101,15 +109,17 @@ test.describe("marking read", () => {
           name: "quartz",
           ago: 100,
           sessions: [
-            { id: one, label: "Unread one", state: "idle", unread: 4, ago: 20 },
-            { id: two, label: "Unread two", state: "idle", unread: 6, ago: 10 },
+            { id: one, label: "Unread one", state: "idle", unread: true, ago: 20 },
+            { id: two, label: "Unread two", state: "idle", unread: true, ago: 10 },
           ],
         },
       ],
     },
   });
 
-  test("marks the selected session read while the page is visible and focused", async ({ page }) => {
+  test("marks the selected session read while the page is visible and focused", async ({ page, oxd }) => {
+    const first = { session_id: one, through: await through(oxd, one) };
+    const second = { session_id: two, through: await through(oxd, two) };
     await stub(page, { visible: false, focused: false, permission: "default" });
     const marks = recorded(page, "session/mark_read");
     await page.goto(`/#${one}`);
@@ -119,29 +129,25 @@ test.describe("marking read", () => {
     expect(marks).toEqual([]);
 
     await attend(page, true, true);
-    await expect.poll(() => marks).toEqual([{ session_id: one, through: 4 }]);
+    await expect.poll(() => marks).toEqual([first]);
     if (isPhone()) await button(page, "Back").click();
-    await expect(button(page, "Unread one")).not.toHaveAccessibleDescription("Unread");
-    await expect(button(page, "Unread two")).toHaveAccessibleDescription("Unread");
+    await expect(button(page, "Unread one")).not.toHaveAccessibleDescription(/^Unread /);
+    await expect(button(page, "Unread two")).toHaveAccessibleDescription(/^Unread /);
 
     await button(page, "Unread two").click();
-    await expect
-      .poll(() => marks)
-      .toEqual([
-        { session_id: one, through: 4 },
-        { session_id: two, through: 6 },
-      ]);
+    await expect.poll(() => marks).toEqual([first, second]);
   });
 
   test("a refused session load on reconnect leaves the session unread", async ({ page, oxd }) => {
     await stub(page, { visible: true, focused: true, permission: "granted" });
     const marks = recorded(page, "session/mark_read");
+    const first = { session_id: one, through: await through(oxd, one) };
     await page.goto(`/#${one}`);
-    await expect.poll(() => marks).toEqual([{ session_id: one, through: 4 }]);
+    await expect.poll(() => marks).toEqual([first]);
 
     // The session finishes another turn while the loaded page is hidden.
     await attend(page, false, false);
-    await oxd.notify("session/unread", { session_id: one, unread: 5 });
+    await oxd.rpc("session/send", { session_id: one, text: "Check again" });
     await expect.poll(() => shown(page)).toEqual([{ title: "Unread one", body: "Turn ended", closed: false }]);
 
     // The listing still holds the session, but its fresh load is refused.
@@ -155,9 +161,9 @@ test.describe("marking read", () => {
     );
     await attend(page, true, true);
     await expect(page.getByRole("heading", { name: "Can’t Load Session" })).toBeVisible();
-    expect(marks).toEqual([{ session_id: one, through: 4 }]);
+    expect(marks).toEqual([first]);
     if (isPhone()) await button(page, "Back").click();
-    await expect(button(page, "Unread one")).toHaveAccessibleDescription("Unread");
+    await expect(button(page, "Unread one")).toHaveAccessibleDescription(/^Unread /);
   });
 });
 
@@ -187,18 +193,18 @@ test.describe("notifications", () => {
     await stub(page, { visible: true, focused: true, permission: "default" });
     const marks = recorded(page, "session/mark_read");
     await page.goto("/");
-    await page.getByRole("radio", { name: "Archived", exact: true }).click();
+    await showArchived(page);
     await expect.poll(() => asks(page)).toBe(1);
     await page.keyboard.press("Escape");
-    await page.getByRole("radio", { name: "Workspaces", exact: true }).click();
+    await showArchived(page, false);
     expect(await asks(page)).toBe(1);
 
     await attend(page, false, false);
-    await oxd.notify("session/unread", { session_id: parser, unread: 3 });
+    await oxd.rpc("session/send", { session_id: parser, text: "Check the parser" });
     await expect.poll(() => shown(page)).toEqual([turn(false)]);
-    await oxd.notify("session/unread", { session_id: parser, unread: 5 });
+    await oxd.rpc("session/send", { session_id: parser, text: "Check it again" });
     await expect.poll(() => shown(page)).toEqual([turn(true), turn(false)]);
-    await oxd.notify("session/unread", { session_id: docs, unread: 2 });
+    await oxd.rpc("session/send", { session_id: docs, text: "Review the guide" });
     await expect.poll(() => shown(page)).toEqual([turn(true), turn(false), turn(false, "Tidy the docs")]);
 
     await clickOpen(page, "Fix the parser");
@@ -206,18 +212,25 @@ test.describe("notifications", () => {
     await expect(page).toHaveURL(new RegExp(`#${parser}$`));
     expect(marks).toEqual([]);
 
+    const first = { session_id: parser, through: await through(oxd, parser) };
     await attend(page, true, true);
-    await expect.poll(() => marks).toEqual([{ session_id: parser, through: 5 }]);
-    await oxd.notify("session/read", { session_id: docs });
+    await expect.poll(() => marks).toEqual([first]);
+    await oxd.rpc("session/mark_read", { session_id: docs, through: await through(oxd, docs) });
     await expect.poll(() => shown(page)).toEqual([turn(true), turn(true), turn(true, "Tidy the docs")]);
 
-    await oxd.notify("session/unread", { session_id: parser, unread: 6 });
-    await expect
-      .poll(() => marks)
-      .toEqual([
-        { session_id: parser, through: 5 },
-        { session_id: parser, through: 6 },
-      ]);
+    // Inspect the advertised position before the focused reader clears it.
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === "session/mark_read") await gate.promise;
+      await route.continue();
+    });
+    await oxd.rpc("session/send", { session_id: parser, text: "Finish the review" });
+    try {
+      await expect.poll(() => marks).toHaveLength(2);
+      expect(marks).toEqual([first, { session_id: parser, through: await through(oxd, parser) }]);
+    } finally {
+      gate.resolve();
+    }
     expect(await shown(page)).toHaveLength(3);
   });
 
@@ -229,13 +242,20 @@ test.describe("notifications", () => {
     await page.goto("/");
     await expect(button(page, "Fix the parser")).toBeVisible();
 
-    await oxd.notify("session/update", { session_id: parser, type: "state", state: "requires_action" });
-    await oxd.notify("session/update", { session_id: parser, type: "approval", request_id: "r1", request: {} });
+    await oxd.rpc("session/send", { session_id: parser, text: "approve Read {}" });
     const approval = (closed: boolean) => ({ title: "Fix the parser", body: "Waiting for approval", closed });
     await expect.poll(() => shown(page)).toEqual([approval(false)]);
 
-    await oxd.notify("session/update", { session_id: parser, type: "approval_answered", request_id: "r1" });
-    await oxd.notify("session/update", { session_id: parser, type: "state", state: "running" });
-    await expect.poll(() => shown(page)).toEqual([approval(true)]);
+    const {
+      approvals: [pending],
+    } = await oxd.rpc("session/get", { session_id: parser });
+    await oxd.rpc("session/approve", {
+      session_id: parser,
+      request_id: pending.request_id,
+      response: { behavior: "allow" },
+    });
+    await expect
+      .poll(async () => (await shown(page)).filter((n) => n.body === "Waiting for approval"))
+      .toEqual([approval(true)]);
   });
 });

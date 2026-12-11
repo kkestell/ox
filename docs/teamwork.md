@@ -36,8 +36,9 @@ Ask for child sessions in plain words:
 > fresh reviewer on GPT-6.2 Sol to check the diff.
 
 Each child appears beneath its parent in the sidebar, under the title the agent
-gave it. In the parent's transcript, each **CreateSession** row is a child the
-agent started, and each **From:** row is a child's report.
+gave it. In the parent's transcript, **To:** rows show the agent's messages to
+children, including each child's opening task, and **From:** rows show reports.
+These rows name each child by the short name its parent gave it.
 
 <picture>
   <source
@@ -46,15 +47,16 @@ agent started, and each **From:** row is a child's report.
   >
   <img
     src="images/teamwork-desktop-light.png"
-    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing CreateSession rows and From rows with the children's reports"
+    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing To and From rows with the children's names"
   >
 </picture>
 
-- **Families:** a parent with children shows a chevron after its title. Click it
-  (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
-  family. Families start collapsed. If a child has an unread turn or is waiting
-  for your approval or answer, it and its parents stay visible in an expanded
-  workspace. Other children stay hidden until you expand their families.
+- **Families:** a parent with children shows a chevron after its title. Choose
+  it (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse
+  the family without opening the session. Families start expanded. If a child in
+  a collapsed family is running, has an unread turn, or is waiting for your
+  approval or answer, it and its parents stay visible in an expanded workspace.
+  Other children stay hidden until you expand their families again.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Waiting reports arrive together when the parent is

@@ -16,9 +16,8 @@ does_not_belong:
     How oxd and the relay work, which docs/dev/architecture.md covers, and the
     methods the client calls, which docs/dev/protocol.md covers.
   - >-
-    How to test the client, which AGENTS.md covers, how to capture it, which
-    docs/dev/documentation.md covers, and how to profile it, which
-    docs/dev/web-performance.md covers.
+    How to test the client, which AGENTS.md covers, and how to capture it,
+    which docs/dev/documentation.md covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.
@@ -86,14 +85,15 @@ In both Safari tabs and the Home Screen app, the browser owns the chat's
 movement during the keyboard animation, letting its header slide out of view
 without jumping. Visual viewport measurements only place overlays or cap content
 height: moving the chat in response to those measurements competes with the
-browser's animation. Home-indicator clearance in viewport-fitted overlays
-accounts for panning and resizing, so it does not reserve space above the
-keyboard. Files and transcript images share the preview, with zoom and pan
-confined to the image. Session settings and readings open beside their control
-on desktop and in a sheet above the keyboard on phone. Queued messages,
-attachments, command choices, and request details share a stack of cards behind
-the active input or answer controls. The settings strip uses a compact model
-control on phone rather than measuring text and dropping readings.
+browser's animation. The phone layout omits home-indicator clearance while an
+editable field has focus, without measuring the keyboard. Home-indicator
+clearance in viewport-fitted overlays accounts for panning and resizing, so it
+does not reserve space above the keyboard. Files and transcript images share the
+preview, with zoom and pan confined to the image. Session settings and readings
+open beside their control on desktop and in a sheet above the keyboard on phone.
+Queued messages, attachments, command choices, and request details share a stack
+of cards behind the active input or answer controls. The settings strip uses a
+compact model control on phone rather than measuring text and dropping readings.
 
 ## Connection and state
 

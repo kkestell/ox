@@ -1,17 +1,10 @@
 import { TriangleAlert } from "lucide-react";
-import type { KeyboardEvent } from "react";
 import { Disclosure } from "./Disclosure.tsx";
 import { Spinner } from "./Spinner.ts";
+import { ToolOutput } from "./ToolOutput.tsx";
 import styles from "./Transcript.module.css";
 import { TranscriptImages } from "./TranscriptImages.tsx";
 import type { ToolView } from "./toolView.ts";
-
-function scrollOutput(event: KeyboardEvent<HTMLElement>) {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  event.preventDefault();
-  const output = event.currentTarget;
-  output.scrollBy({ left: ((event.key === "ArrowRight" ? 1 : -1) * output.clientWidth) / 4 });
-}
 
 export function ToolRow({
   view,
@@ -52,22 +45,7 @@ export function ToolRow({
                 summaryButton: true,
                 open,
                 onToggle,
-                body: (
-                  <div className={styles.shellBody}>
-                    {command && <pre className={styles.command}>{command}</pre>}
-                    {output && (
-                      <section
-                        className={styles.output}
-                        aria-label="Command output"
-                        // biome-ignore lint/a11y/noNoninteractiveTabindex: the horizontally scrollable output must be keyboard accessible.
-                        tabIndex={0}
-                        onKeyDown={scrollOutput}
-                      >
-                        <pre>{output}</pre>
-                      </section>
-                    )}
-                  </div>
-                ),
+                body: <ToolOutput command={command} output={output} />,
               }
             : undefined
         }

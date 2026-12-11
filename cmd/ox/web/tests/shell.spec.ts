@@ -14,8 +14,7 @@ const sent = (page: Page, method: string) =>
 const sessions = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 
 test("connects through the relay and loads the listing and catalog", async ({ page }) => {
-  // Hold the listing request until the shell has shown its loading state,
-  // then let the real relay and stand-in answer it.
+  // Keep the loading state visible until the shell requests both lists.
   const requests: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/rpc")

@@ -25,12 +25,21 @@ function authorBase(row: TranscriptRow, directory: string | undefined, listing: 
   return row.kind === "received" ? listedSession({ listing }, row.from)?.directory : directory;
 }
 
+function counterpartName(row: TranscriptRow, listing: State["listing"]) {
+  if (row.kind === "received") return listedSession({ listing }, row.from)?.child?.name;
+  if (row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send") {
+    const target = listedSession({ listing }, row.input.message.to);
+    return target?.child?.name ?? target?.label;
+  }
+  return undefined;
+}
+
 const Row = memo(function Row({
   row,
   open,
   onToggle,
   catalog,
-  recipient,
+  counterpart,
   directory,
   base,
   session,
@@ -42,7 +51,7 @@ const Row = memo(function Row({
   open: boolean;
   onToggle: Toggle;
   catalog?: Catalog["ox_tools"];
-  recipient?: string;
+  counterpart?: string;
   directory?: string;
   base?: string;
 }) {
@@ -55,7 +64,7 @@ const Row = memo(function Row({
       <MessageRow
         links={links}
         direction="from"
-        name={row.from_name ?? row.from_label}
+        name={row.from_name ?? counterpart ?? row.from_label}
         text={row.text}
         {...disclosure}
       />
@@ -68,8 +77,9 @@ const Row = memo(function Row({
         <MessageRow
           links={links}
           direction="to"
-          name={message.kind === "create" ? message.title : (recipient ?? message.to)}
+          name={message.kind === "create" ? message.name : (counterpart ?? message.to)}
           text={message.text}
+          output={row.call.output}
           {...disclosure}
         />
       );
@@ -126,11 +136,7 @@ const Finished = memo(function Finished({
         onToggle={onToggle}
         catalog={row.kind === "tool" ? catalog : undefined}
         waiting={row.kind === "tool" && row.call.kind === "active" && waiting.has(row.call.tool_use_id)}
-        recipient={
-          row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
-            ? listedSession({ listing }, row.input.message.to)?.label
-            : undefined
-        }
+        counterpart={counterpartName(row, listing)}
       />
     ));
 });
@@ -237,6 +243,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
                   row={row}
                   directory={directory}
                   base={authorBase(row, directory, listing)}
+                  counterpart={counterpartName(row, listing)}
                   session={id}
                   open={open.has(row.key)}
                   onToggle={toggle}

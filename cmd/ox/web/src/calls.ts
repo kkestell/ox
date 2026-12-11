@@ -27,7 +27,7 @@ import type {
 } from "./protocol.ts";
 import { selectedSession } from "./route.ts";
 import type { Selection } from "./settings.ts";
-import { type SessionAction, workspaceName } from "./sidebar.ts";
+import { folderName, type SessionAction, workspaceName } from "./sidebar.ts";
 import { frontApproval, listedSession, readThrough, type State, store } from "./store.ts";
 
 // A call before the first connection fails just like one on a closed connection.
@@ -449,8 +449,21 @@ export function addWorkspace(path: string, draftId?: string) {
   }, failed("Can’t Add Workspace"));
 }
 
+export function showRenameWorkspace(workspace: Workspace) {
+  store.showDialog({
+    kind: "renameWorkspace",
+    workspace_id: workspace.workspace_id,
+    name: workspaceName(workspace),
+    folder: folderName(workspace.path),
+  });
+}
+
+export function renameWorkspace(id: string, name: string) {
+  call("workspace/rename", { workspace_id: id, name }).catch(failed("Can’t Rename Workspace"));
+}
+
 export function confirmRemoveWorkspace(workspace: Workspace) {
-  store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace.path) });
+  store.showDialog({ kind: "remove", workspace_id: workspace.workspace_id, name: workspaceName(workspace) });
 }
 
 export function removeWorkspace(id: string) {

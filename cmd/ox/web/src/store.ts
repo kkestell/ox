@@ -27,6 +27,7 @@ export type Dialog =
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
   | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
+  | { readonly kind: "renameWorkspace"; readonly workspace_id: string; readonly name: string; readonly folder: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string }
   | { readonly kind: "settings"; readonly openrouter: OpenRouterReading; readonly pairing: PairingReading };
 
@@ -60,9 +61,9 @@ export type State = {
   readonly link: Link;
   readonly section: Section;
   readonly collapsed: Collapsed;
-  // openFamilies holds the sessions whose families the user opened in the
-  // sidebar, in every section.
-  readonly openFamilies: ReadonlySet<string>;
+  // closedFamilies holds the sessions whose families the user closed in the
+  // sidebar, in every section. Every other family is open.
+  readonly closedFamilies: ReadonlySet<string>;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -103,7 +104,7 @@ export function createStore(composers: Composers = new Map()) {
     link: "connecting",
     section: "workspaces",
     collapsed: noneCollapsed,
-    openFamilies: new Set(),
+    closedFamilies: new Set(),
     sourceShown: new Set(),
     drafts: new Map(),
     composers,
@@ -336,7 +337,7 @@ export function createStore(composers: Composers = new Map()) {
       set({ ...state, sourceShown });
     },
     toggleFamily(sessionId: string) {
-      set({ ...state, openFamilies: toggleFamily(state.openFamilies, sessionId) });
+      set({ ...state, closedFamilies: toggleFamily(state.closedFamilies, sessionId) });
     },
     setCatalog(catalog: Catalog) {
       set({ ...state, catalog });
@@ -516,6 +517,13 @@ function reduce(state: State, notification: Notification): State {
       if (!listing.some((w) => w.workspace_id === workspace_id)) return state;
       return { ...state, listing: listing.filter((w) => w.workspace_id !== workspace_id) };
     }
+    case "workspace/renamed": {
+      const { workspace_id, name } = notification.params;
+      const i = listing.findIndex((w) => w.workspace_id === workspace_id);
+      if (i < 0 || listing[i].name === name) return state;
+      const { name: _, ...workspace } = listing[i];
+      return { ...state, listing: listing.with(i, name === undefined ? workspace : { ...workspace, name }) };
+    }
     case "session/created": {
       const { workspace_id, ...session } = notification.params;
       const i = listing.findIndex((w) => w.workspace_id === workspace_id);
@@ -579,12 +587,12 @@ function reduce(state: State, notification: Notification): State {
     case "session/update": {
       const update = notification.params;
       if (update.type === "prompt") {
-        const { turn_started_at, last_user_message } = update;
-        if (turn_started_at === undefined && last_user_message === undefined) return state;
+        const { turn_started_at, sidebar_recency } = update;
+        if (turn_started_at === undefined && sidebar_recency === undefined) return state;
         return changeSession(state, update.session_id, (s) => ({
           ...s,
           turn_started_at: turn_started_at ?? s.turn_started_at,
-          last_user_message: last_user_message ?? s.last_user_message,
+          sidebar_recency: sidebar_recency ?? s.sidebar_recency,
         }));
       }
       if (update.type !== "state" && update.type !== "parked") return state;

@@ -3,14 +3,14 @@
   "platforms": ["desktop", "phone"],
   "select": "Wq7vN2kLx4a",
   "phone_actions": [
-    ["click", "button", "Files"],
+    ["click", "button", "Session Actions"],
+    ["click", "menuitem", "Files"],
     ["click-text", "src"],
     ["click-text", "ratelimit"],
     ["click-text", "http"],
     ["wait-text", "router.ts"]
   ],
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "src"],
     ["click-text", "ratelimit"],
     ["click-text", "http"],

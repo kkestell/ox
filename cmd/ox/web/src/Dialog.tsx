@@ -114,8 +114,8 @@ export function Confirmation({
   );
 }
 
-// Prompt asks for one line of text, starting from value, in a field that takes
-// focus as the first control in the dialog. Its action is the
+// Prompt asks for one line of text, starting from value, selected. Its field
+// takes focus as the first control in the dialog. Its action is the
 // form's only submit button, so Return in the field submits it, and does
 // nothing while accepts refuses the text. verbatim disables writing aids for
 // fields like a path, where the text must reach oxd exactly as typed.
@@ -143,9 +143,14 @@ export function Prompt({
   onClose: () => void;
 }) {
   const [text, setText] = useState(value);
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    input.current!.select();
+  }, []);
   return (
     <Modal kind="prompt" title={title} message={message} onClose={onClose} onConfirm={() => onSubmit(text)}>
       <input
+        ref={input}
         className={styles.field}
         type="text"
         aria-label={field}

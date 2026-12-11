@@ -2,11 +2,6 @@
   "base": "first-session.json",
   "desktop_actions": [
     [
-      "click",
-      "button",
-      "Files"
-    ],
-    [
       "click-text",
       "src"
     ],

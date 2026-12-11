@@ -13,7 +13,6 @@
   --color-composer: light-dark(#fff, #353535);
   --color-composer-border: light-dark(#e7e7e7, #494949);
   --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
-  --color-composer-control: light-dark(#e9e9eb, #4b4b4d);
   --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
@@ -51,6 +50,8 @@
   --color-composer-error: light-dark(#e50000, #ff6467);
   --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
+  --color-success: light-dark(#34c759, #30d158);
+  --color-idle: light-dark(#aeaeb2, #636366);
   --color-destructive: light-dark(#ff3b30, #ff453a);
 
   /* Git status text */
@@ -191,7 +192,6 @@
   --color-composer: light-dark(#fff, #202020);
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
   --color-composer-panel: light-dark(#ededee, #303031);
-  --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
   --color-approval: light-dark(#e3e3e5, #171718);
   --command-row-height: 48px;
   --composer-action-disc: 30px;

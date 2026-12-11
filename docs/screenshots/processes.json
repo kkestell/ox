@@ -1,7 +1,13 @@
 {
- "base":"_base.json", "docs":true,"platforms":["desktop","phone"],"select":"Fj2tY5cMk8p",
- "session_overrides":{"Fj2tY5cMk8p":{"state":"parked","processes":[{"process_id":"bV8tN3qLf2x","command":"npm run dev -- --host=127.0.0.1 --strictPort","description":"Start development server","state":"background","started_at":"2026-12-10T08:30:00Z"},{"process_id":"wQ3hD6kT9pL","command":"npm run typecheck -- --watch","description":"Run TypeScript type-check in watch mode","state":"background","started_at":"2026-12-10T08:30:30Z"},{"process_id":"rH4jK7pWa9c","command":"npm test","state":"exited","exit_code":0,"started_at":"2026-12-10T08:31:00Z","finished_at":"2026-12-10T08:31:01Z"}]}},
- "histories":{"Fj2tY5cMk8p":[{"type":"prompt","text":"Start the dev server and check the tests."},{"type":"text","text":"The tests passed. The dev server and type-check watcher are running."}]},
- "desktop_actions":[["click","button","Processes · 2 running"]],
- "phone_actions":[["click","button","Processes · 2 running"]]
+  "base": "_base.json",
+  "docs": true,
+  "platforms": ["desktop", "phone"],
+  "select": "Fj2tY5cMk8p",
+  "session_overrides": {"Fj2tY5cMk8p": {"state": "running", "permission_mode": "yolo", "example_processes": true}},
+  "histories": {"Fj2tY5cMk8p": [
+    {"type": "prompt", "text": "Collect the service and worker logs, then check readiness."},
+    {"type": "text", "text": "Both collectors are listening. The readiness check passed."}
+  ]},
+  "desktop_actions": [["click", "button", "Processes · 2 running"], ["wait-text", "Collect worker logs"]],
+  "phone_actions": [["click", "button", "Session Actions"], ["click", "menuitem", "Processes · 2 running"], ["wait-text", "Collect worker logs"]]
 }

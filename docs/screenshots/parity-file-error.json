@@ -21,12 +21,12 @@
     }
   },
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "logo.png"],
     ["wait-text", "Can’t Open File"]
   ],
   "phone_actions": [
-    ["click", "button", "Files"],
+    ["click", "button", "Session Actions"],
+    ["click", "menuitem", "Files"],
     ["click-text", "logo.png"],
     ["wait-text", "Can’t Open File"]
   ]

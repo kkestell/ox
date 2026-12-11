@@ -40,12 +40,18 @@ export type ListedSession = {
   paused?: boolean;
   state: SessionState;
   turn_started_at?: string;
-  last_user_message?: number;
+  sidebar_recency?: number;
   // unread is the history position of the latest turn the user has not read.
   unread?: number;
 };
 
-export type Workspace = { workspace_id: string; path: string; created_at: string; sessions: ListedSession[] };
+export type Workspace = {
+  workspace_id: string;
+  path: string;
+  name?: string;
+  created_at: string;
+  sessions: ListedSession[];
+};
 
 type Empty = Record<string, never>;
 
@@ -86,7 +92,7 @@ type Input = { message_id: string; text?: string } & (
 );
 
 export type Update = { time?: string } & (
-  | ({ type: "prompt"; turn_started_at?: string; last_user_message?: number } & Input)
+  | ({ type: "prompt"; turn_started_at?: string; sidebar_recency?: number } & Input)
   | ({ type: "prompt_queued" } & Input)
   | ({ type: "prompt_cancelled"; error?: string } & Input)
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }
@@ -148,12 +154,14 @@ export type Methods = {
   "session/mark_read": [{ session_id: string; through: number }, Empty];
   "workspace/create": [{ path: string }, { workspace_id: string }];
   "workspace/remove": [{ workspace_id: string }, Empty];
+  "workspace/rename": [{ workspace_id: string; name: string }, Empty];
 };
 
 // Notifications maps each notification the client handles to its params.
 export type Notifications = {
-  "workspace/created": Omit<Workspace, "sessions">;
+  "workspace/created": Omit<Workspace, "sessions" | "name">;
   "workspace/removed": { workspace_id: string };
+  "workspace/renamed": { workspace_id: string; name?: string };
   "session/created": ListedSession & { workspace_id: string };
   "session/destroyed": { session_id: string };
   "session/archived": { session_id: string };
@@ -177,6 +185,7 @@ export type WireNotification = { method: string; params: unknown };
 const knownMethods = {
   "workspace/created": true,
   "workspace/removed": true,
+  "workspace/renamed": true,
   "session/created": true,
   "session/destroyed": true,
   "session/archived": true,

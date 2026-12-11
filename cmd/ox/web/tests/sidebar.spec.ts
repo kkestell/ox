@@ -1,9 +1,11 @@
+import { mkdir, rename } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import warningScene from "../../../../docs/screenshots/parity-worktree-warning.json" with { type: "json" };
-import { expect, test } from "./oxd.ts";
+import { claudeScript } from "./claude.ts";
+import { disconnect, expect, type Ox, test } from "./oxd.ts";
+import { archivedToggle, newSessionIn, showArchived } from "./sidebar.ts";
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
-const section = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 // titles are a workspace group's row titles, top to bottom: the buttons in
 // its list other than family chevrons.
@@ -33,9 +35,17 @@ const recorded = (page: Page, method: string) => {
   return params;
 };
 
+async function markRead(oxd: Ox, session_id: string) {
+  const { workspaces } = await oxd.rpc("workspace/list", {});
+  const through = workspaces.flatMap((w) => w.sessions).find((s) => s.session_id === session_id)?.unread;
+  expect(through).toBeGreaterThan(0);
+  await oxd.rpc("session/mark_read", { session_id, through: through! });
+}
+
 const old = { id: "Zz1Old00aaa", label: "Old idle", state: "parked", ago: 60 };
 const archived = { id: "Zz4Arc00aaa", label: "Archived one", state: "parked", archived: true, ago: 30 };
 test.describe("workspace groups", () => {
+  const initialOrder = ["Pinned parked", "Agent-started parent", "Busy child", "Old idle", "Reporter", "Running"];
   test.use({
     scene: {
       workspaces: [
@@ -43,13 +53,19 @@ test.describe("workspace groups", () => {
           name: "zinc",
           ago: 100,
           sessions: [
-            { ...old, last_user_message: 8 },
+            {
+              ...old,
+              history_ago: 30,
+              harness: "pi",
+              children: [{ id: "Reporter", label: "Reporter", harness: "claude", state: "parked", ago: 55 }],
+            },
             { id: "Zz2Pin00aaa", label: "Pinned parked", state: "parked", pinned: true, ago: 50 },
-            { id: "Zz3Run00aaa", label: "Running", state: "running", ago: 40 },
+            { id: "Zz3Run00aaa", label: "Running", harness: "pi", state: "running", ago: 40 },
             { ...archived, unread: 4 },
             {
               id: "Zz5Par00aaa",
-              label: "Parked parent",
+              label: "Agent-started parent",
+              harness: "pi",
               state: "parked",
               ago: 20,
               children: [{ id: "Zz6Kid00aaa", label: "Busy child", state: "running", ago: 10 }],
@@ -59,32 +75,42 @@ test.describe("workspace groups", () => {
         { name: "amber", ago: 90, sessions: [{ id: "Am1Nap00aaa", label: "Napping", state: "parked", ago: 30 }] },
         { name: "empty", ago: 90 },
       ],
+      histories: {
+        Zz5Par00aaa: [{ type: "message", from: old.id, from_label: old.label, text: "Start here" }, { type: "done" }],
+      },
     },
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright requires fixture destructuring.
+    claude: async ({}, use, info) =>
+      use(claudeScript(info, 'take()\ntool("report_to_parent", {"text": "Progress report"})')),
   });
 
   test("filters and orders the groups and their top-level sessions", async ({ page, oxd }) => {
     await page.goto("/");
     const headings = nav(page).getByRole("heading");
     const rows = titles(page, "zinc");
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(headings).toHaveText(["amber", "empty", "zinc"]);
     await expect(button(page, "empty")).toHaveCount(0);
-    await expect(page.getByRole("radiogroup", { name: "Sections" }).getByRole("radio")).toHaveCount(2);
-    await expect(rows).toHaveText(["Pinned parked", "Old idle", "Parked parent", "Running"]);
-    await oxd.notify("session/update", {
-      session_id: "Zz3Run00aaa",
-      type: "prompt",
-      message_id: "next",
-      text: "Continue",
-      last_user_message: 10,
-    });
-    const reordered = ["Pinned parked", "Running", "Old idle", "Parked parent"];
+    for (const name of ["amber", "empty", "zinc"]) await expect(newSessionIn(page, name)).toBeEnabled();
+    await expect(rows).toHaveText(initialOrder);
+    await oxd.rpc("session/send", { session_id: "Reporter", text: "Report progress to the parent." });
+    await expect
+      .poll(async () =>
+        (await oxd.rpc("session/get", { session_id: old.id })).history.some(
+          (update) => update.type === "prompt" && update.reports?.some((report) => report.text === "Progress report"),
+        ),
+      )
+      .toBe(true);
+    await expect(rows).toHaveText(initialOrder);
+    await oxd.rpc("session/send", { session_id: old.id, text: "Continue" });
+    const reordered = ["Pinned parked", "Old idle", "Reporter", "Agent-started parent", "Busy child", "Running"];
     await expect(rows).toHaveText(reordered);
     await page.reload();
     await expect(rows).toHaveText(reordered);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(headings).toHaveText(["zinc"]);
     await expect(rows).toHaveText(["Archived one"]);
+    await expect(newSessionIn(page, "zinc")).toHaveCount(0);
   });
 
   test("collapses anywhere on the heading, separately for archived sessions", async ({ page }) => {
@@ -94,14 +120,14 @@ test.describe("workspace groups", () => {
     await group.click();
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await expect(rows).toHaveCount(0);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(group).toHaveAttribute("aria-expanded", "true");
     await group.click();
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await group.click();
-    await expect(rows).toHaveText(["Pinned parked", "Old idle", "Parked parent", "Running"]);
-    await section(page, "Archived").check();
+    await expect(rows).toHaveText(initialOrder);
+    await showArchived(page);
     await expect(group).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -120,19 +146,19 @@ test.describe("workspace groups", () => {
 
 test.describe("with no workspaces", () => {
   test.use({ scene: { workspaces: [] } });
-  test("labels the empty Workspaces and Archived sections", async ({ page }) => {
+  test("labels the empty workspaces and archived views", async ({ page }) => {
     await page.goto("/");
     await expect(nav(page).getByText("No Workspaces", { exact: true })).toBeVisible();
-    await expect(button(page, "New Session")).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^New Session/ })).toHaveCount(0);
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
     await expect(nav(page).getByRole("heading")).toHaveCount(0);
   });
 
   test("Add Workspace adds the folder at an absolute path", async ({ page, oxd }) => {
     await page.goto("/");
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByText("No Archived Sessions", { exact: true })).toBeVisible();
     const creates = recorded(page, "workspace/create");
     const addWorkspace = button(page, "Add Workspace");
@@ -154,31 +180,33 @@ test.describe("with no workspaces", () => {
     await expect(dialog).toHaveCount(0);
     expect(creates).toEqual([]);
 
-    const path = "/Users/sam/Developer/harbor";
+    const path = join(oxd.dir, "harbor");
+    await mkdir(path);
     await addWorkspace.click();
     await expect(field).toHaveValue("");
     await field.fill(path);
     await expect(add).toBeEnabled();
     await field.press("Enter");
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
     expect(creates).toEqual([{ path }]);
 
     // Adding an already registered folder switches sections without duplicating it.
-    await section(page, "Archived").check();
+    await showArchived(page);
     await addWorkspace.click();
     await field.fill(path);
     await add.click();
     await expect(dialog).toHaveCount(0);
-    await expect(section(page, "Workspaces")).toBeChecked();
+    await expect(archivedToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(nav(page).getByRole("heading")).toHaveText(["harbor"]);
     expect(creates).toEqual([{ path }, { path }]);
 
-    await oxd.stop();
+    await disconnect(page);
     await expect(page.getByRole("status").filter({ hasText: "Connecting…" })).toBeVisible();
+    await page.route("**/rpc?*", (route) => route.abort());
     await addWorkspace.click();
-    await field.fill("/Users/sam/Developer/cove");
+    await field.fill(join(oxd.dir, "cove"));
     await add.click();
     const failed = page.getByRole("alertdialog", { name: "Can’t Add Workspace" });
     const ok = failed.getByRole("button", { name: "OK" });
@@ -188,7 +216,20 @@ test.describe("with no workspaces", () => {
   });
 });
 
+// A child's opening task comes from its parent.
+const task = (from: string, from_label: string, finished: boolean) => [
+  { type: "message", from, from_label, text: "Review the changes." },
+  ...(finished ? [{ type: "done", text: "Done." }] : []),
+];
 const families = {
+  histories: {
+    Au2Por00aaa: task("Au1Roo00aaa", "Root", true),
+    Au4Cac00aaa: task("Au1Roo00aaa", "Root", true),
+    Ba2Sti00aaa: task("Ba1Gat00aaa", "Gateway", true),
+    Ba5Rat00aaa: task("Ba1Gat00aaa", "Gateway", true),
+    Ba3App00aaa: task("Ba2Sti00aaa", "Stitching", false),
+    Ba4Res00aaa: task("Ba2Sti00aaa", "Stitching", true),
+  },
   workspaces: [
     {
       name: "aurora",
@@ -216,7 +257,9 @@ const families = {
           state: "parked",
           archived: true,
           ago: 200,
-          children: [{ id: "Au6Kid00aaa", label: "Shelved kid", state: "parked", archived: true, ago: 190 }],
+          children: [
+            { id: "Au6Kid00aaa", label: "Shelved kid", state: "parked", archived: true, unread: true, ago: 190 },
+          ],
         },
       ],
     },
@@ -237,7 +280,7 @@ const families = {
               ago: 290,
               children: [
                 { id: "Ba3App00aaa", label: "Approve", state: "requires_action", ago: 285 },
-                { id: "Ba4Res00aaa", label: "Resolvers", state: "idle", configuring: true, ago: 280 },
+                { id: "Ba4Res00aaa", label: "Resolvers", state: "idle", ago: 280 },
               ],
             },
             { id: "Ba5Rat00aaa", label: "Rate limit", state: "parked", ago: 270 },
@@ -258,73 +301,83 @@ const family = (page: Page, title: string) =>
 test.describe("families", () => {
   test.use({ scene: families });
 
-  test("opens a family from its chevron without selecting it", async ({ page }) => {
+  test("opens families by default, closes them from their chevrons, and selects parents separately", async ({
+    page,
+  }, info) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const basalt = titles(page, "basalt");
-    await expect(aurora).toHaveText(["Root"]);
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    const auroraOpen = ["Root", "Cache builds", "Port services", "Bazel rules"];
+    const basaltOpen = ["Solo", "Gateway", "Rate limit", "Stitching", "Resolvers", "Approve"];
+    await expect(aurora).toHaveText(auroraOpen);
+    await expect(basalt).toHaveText(basaltOpen);
     await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Resolvers"]);
-    await expect(family(page, "Gateway")).toHaveAttribute("aria-expanded", "false");
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Rate limit", "Stitching", "Approve"]);
+    await expect(family(page, "Gateway")).toHaveAttribute("aria-expanded", "true");
     await family(page, "Stitching").click();
+    await expect(basalt).toHaveText(basaltOpen);
     const root = family(page, "Root");
-    await expect(root).toHaveAccessibleName("Show Child Sessions");
-    await expect(root).toHaveAttribute("aria-expanded", "false");
-    await root.click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Cache builds"]);
     await expect(root).toHaveAccessibleName("Hide Child Sessions");
     await expect(root).toHaveAttribute("aria-expanded", "true");
+    await root.click();
+    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules"]);
+    await expect(root).toHaveAccessibleName("Show Child Sessions");
+    await expect(root).toHaveAttribute("aria-expanded", "false");
     await expect(page).not.toHaveURL(/#/);
     await expect(button(page, "Root")).not.toHaveAttribute("aria-current");
     await expect(nav(page)).toBeVisible();
-    await family(page, "Port services").click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
     await root.click();
-    await expect(aurora).toHaveText(["Root"]);
-    await root.click();
-    await expect(aurora).toHaveText(["Root", "Port services", "Bazel rules", "Cache builds"]);
-    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
+    await expect(aurora).toHaveText(auroraOpen);
     await family(page, "Gateway").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Rate limit"]);
-    await family(page, "Stitching").click();
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve", "Resolvers", "Rate limit"]);
+    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Resolvers", "Approve"]);
     await page.reload();
-    await expect(aurora).toHaveText(["Root"]);
-    await expect(basalt).toHaveText(["Solo", "Gateway", "Stitching", "Approve"]);
+    await expect(aurora).toHaveText(auroraOpen);
+    await expect(basalt).toHaveText(basaltOpen);
+    await button(page, "Root").click();
+    await expect(page).toHaveURL(/#Au1Roo00aaa$/);
+    await expect(page.getByRole("heading", { name: "Root", exact: true })).toBeVisible();
+    if (info.project.name === "phone") await button(page, "Back").click();
+    await expect(root).toHaveAttribute("aria-expanded", "true");
+    await expect(aurora).toHaveText(auroraOpen);
   });
 
-  test("closed families show just the path until the child is read and no longer waiting", async ({ page, oxd }) => {
+  test("closed families show just the path to a running, waiting, or unread child", async ({ page, oxd }) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");
     const path = ["Root", "Port services", "Bazel rules"];
     const session_id = "Au3Baz00aaa";
-    await expect(aurora).toHaveText(["Root"]);
-    await oxd.notify("session/unread", { session_id, unread: 4 });
+    await family(page, "Root").click();
     await expect(aurora).toHaveText(path);
-    await oxd.notify("session/read", { session_id });
-    await expect(aurora).toHaveText(["Root"]);
-    await oxd.notify("session/update", { session_id, type: "state", state: "requires_action" });
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Running /);
+    await oxd.rpc("session/interrupt", { session_id });
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
     await expect(aurora).toHaveText(path);
-    await oxd.notify("session/unread", { session_id, unread: 6 });
-    await oxd.notify("session/update", { session_id, type: "state", state: "idle" });
-    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription("Unread");
+    await markRead(oxd, session_id);
+    await expect(aurora).toHaveText(["Root"]);
+    await oxd.rpc("session/send", { session_id, text: 'approve Read {"file_path":"README.md"}' });
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Waiting /);
+    await expect(aurora).toHaveText(path);
+    const {
+      approvals: [approval],
+    } = await oxd.rpc("session/get", { session_id });
+    await oxd.rpc("session/approve", { session_id, request_id: approval.request_id, response: { behavior: "allow" } });
+    await expect(button(page, "Bazel rules")).toHaveAccessibleDescription(/^Unread /);
     await expect(aurora).toHaveText(path);
     await expect(family(page, "Root")).toHaveAttribute("aria-expanded", "false");
-    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "false");
-    await oxd.notify("session/read", { session_id });
+    await expect(family(page, "Port services")).toHaveAttribute("aria-expanded", "true");
+    await markRead(oxd, session_id);
     await expect(aurora).toHaveText(["Root"]);
   });
 
   test("Archived lists archived families with their children", async ({ page, oxd }) => {
     await page.goto("/");
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(nav(page).getByRole("heading")).toHaveText(["aurora"]);
     const aurora = titles(page, "aurora");
-    await expect(aurora).toHaveText(["Shelved"]);
-    await oxd.notify("session/unread", { session_id: "Au6Kid00aaa", unread: 7 });
     await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
-    await oxd.notify("session/read", { session_id: "Au6Kid00aaa" });
+    await family(page, "Shelved").click();
+    await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
+    await markRead(oxd, "Au6Kid00aaa");
     await expect(aurora).toHaveText(["Shelved"]);
     await family(page, "Shelved").click();
     await expect(aurora).toHaveText(["Shelved", "Shelved kid"]);
@@ -374,7 +427,6 @@ test.describe("session menus", () => {
       await expect(item(page, name)).toBeFocused();
     }
     await page.keyboard.press("Escape");
-    await family(page, "Root").click();
     await show(page, "Port services");
     await expect(menu(page, "Port services").getByRole("menuitem")).toHaveText(["Archive", "Delete…"]);
     await expect(item(page, "Archive")).toBeDisabled();
@@ -383,12 +435,11 @@ test.describe("session menus", () => {
     await show(page, "Cache builds");
     await expect(menu(page, "Cache builds").getByRole("menuitem")).toHaveText(["Unarchive", "Delete…"]);
     for (const name of ["Unarchive", "Delete…"]) await expect(item(page, name)).toBeEnabled();
-    await section(page, "Archived").check();
-    await family(page, "Shelved").click();
+    await showArchived(page);
     await show(page, "Shelved kid");
     await expect(item(page, "Unarchive")).toBeDisabled();
     await expect(item(page, "Delete…")).toBeEnabled();
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     const row = button(page, "Solo");
     const touch = { pointerType: "touch", isPrimary: true, clientX: 150, clientY: 160 };
     await row.dispatchEvent("pointerdown", touch);
@@ -397,7 +448,7 @@ test.describe("session menus", () => {
     await row.dispatchEvent("click");
     await expect(solo.getByRole("menuitem")).toHaveText(topItems);
     await expect(page).not.toHaveURL(/#/);
-    await section(page, "Workspaces").click();
+    await archivedToggle(page).click();
     await expect(solo).toHaveCount(0);
   });
 
@@ -413,7 +464,8 @@ test.describe("session menus", () => {
     await act("Pin");
     await act("Unpin");
     const prompts = recorded(page, "session/send");
-    await oxd.notify("session/paused", { session_id: "Ba6Sol00aaa" });
+    await oxd.rpc("session/send", { session_id: "Ba6Sol00aaa", text: "wait 60000" });
+    await oxd.rpc("session/interrupt", { session_id: "Ba6Sol00aaa" });
     await act("Resume");
     await show(page, "Solo");
     await expect(item(page, "Resume")).toHaveCount(0);
@@ -428,17 +480,15 @@ test.describe("session menus", () => {
     await expect(button(page, "Solo")).toHaveCount(0);
     await expect(page).not.toHaveURL(/#/);
     if (desktop) await expect(page.getByText("No Session Selected", { exact: true })).toBeVisible();
-    await section(page, "Archived").check();
+    await showArchived(page);
     await act("Unarchive");
     await expect(button(page, "Solo")).toHaveCount(0);
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await expect(button(page, "Solo")).toBeVisible();
   });
 
   test("Delete… confirms before deleting the family", async ({ page }) => {
     await page.goto("/");
-    await family(page, "Root").click();
-    await family(page, "Port services").click();
     const row = button(page, "Root");
     const desktop = test.info().project.name === "desktop";
     if (desktop) {
@@ -474,11 +524,15 @@ test.describe("session menus", () => {
     if (desktop) await expect(page.getByText("No Session Selected", { exact: true })).toBeVisible();
   });
 
-  test("a failed action shows an alert with OK", async ({ page }) => {
+  test("a failed action shows an alert with OK", async ({ page, oxd }) => {
     await page.goto("/");
-    await family(page, "Gateway").click();
-    await family(page, "Stitching").click();
     await show(page, "Resolvers");
+    await page.route("**/rpc?*", async (route) => {
+      if (route.request().postDataJSON().method === "session/archive") {
+        await oxd.rpc("session/send", { session_id: "Ba4Res00aaa", text: "approve Read {}" });
+      }
+      await route.continue();
+    });
     const request = sent(page, "session/archive");
     await item(page, "Archive").click();
     expect(await request).toEqual({ session_id: "Ba4Res00aaa" });
@@ -491,40 +545,46 @@ test.describe("session menus", () => {
   });
 });
 
-const warningSession = warningScene.workspaces[0].sessions[0];
-const acknowledgeArchiveWarning = async (page: Page, warning: string) => {
-  const alert = page.getByRole("alertdialog", { name: "Session Archived — Worktree Cleanup Incomplete" });
-  await expect(alert).toHaveAccessibleDescription(warning);
-  const ok = alert.getByRole("button", { name: "OK" });
-  await expect(ok).toBeFocused();
-  await ok.click();
-  await expect(alert).toHaveCount(0);
-};
-
 test.describe("archive cleanup warning", () => {
-  test.use({ scene: { workspaces: warningScene.workspaces } });
-  test("shows the warning after archiving without confirmation", async ({ page }) => {
+  test.use({
+    scene: {
+      workspaces: [
+        {
+          name: "atlas",
+          ago: 400,
+          sessions: [{ id: "At1Wor00aaa", label: "Update the index", state: "idle", worktree: true, ago: 60 }],
+        },
+      ],
+    },
+  });
+  test("shows the warning after archiving when the repository moved", async ({ page, oxd }) => {
     await page.goto("/");
-    const row = button(page, warningSession.label);
+    const row = button(page, "Update the index");
     if (test.info().project.name === "desktop") {
       await row.click();
-      await expect(page).toHaveURL(new RegExp(`#${warningSession.id}$`));
+      await expect(page).toHaveURL(/#At1Wor00aaa$/);
     }
-    await show(page, warningSession.label);
+    await show(page, "Update the index");
+    await rename(join(oxd.dir, "Developer/atlas"), join(oxd.dir, "Developer/moved"));
     const request = sent(page, "session/archive");
     await item(page, "Archive").click();
-    expect(await request).toEqual({ session_id: warningSession.id });
-    await acknowledgeArchiveWarning(page, warningSession.worktree_warning);
+    expect(await request).toEqual({ session_id: "At1Wor00aaa" });
+    const alert = page.getByRole("alertdialog", { name: "Session Archived — Worktree Cleanup Incomplete" });
+    await expect(alert).toHaveAccessibleDescription(/Worktree cleanup failed at .*At1Wor00aaa/);
+    const ok = alert.getByRole("button", { name: "OK" });
+    await expect(ok).toBeFocused();
+    await ok.click();
+    await expect(alert).toHaveCount(0);
     await expect(page).not.toHaveURL(/#/);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(row).toBeVisible();
   });
 });
 
 test.describe("menu dialogs", () => {
-  const discardWarning = warningSession.worktree_warning.replaceAll(warningSession.id, "Co2Wip00aaa");
   test.use({
     scene: {
+      directories: { Co2Wip00aaa: { file_contents: { "work.txt": "Uncommitted work.\n" } } },
       workspaces: [
         {
           name: "cobalt",
@@ -536,8 +596,6 @@ test.describe("menu dialogs", () => {
               label: "Work in progress",
               state: "idle",
               worktree: true,
-              worktree_work: "worktree has uncommitted changes",
-              worktree_warning: discardWarning,
               ago: 50,
             },
           ],
@@ -554,7 +612,7 @@ test.describe("menu dialogs", () => {
   });
   const heading = (page: Page, name: string) => nav(page).getByRole("heading", { name, exact: true });
 
-  test("Rename… renames the session", async ({ page, oxd }) => {
+  test("Rename… renames the session", async ({ page }) => {
     await page.goto("/");
     const renames = recorded(page, "session/rename");
     const dialog = page.getByRole("dialog", { name: "Rename Session" });
@@ -564,6 +622,8 @@ test.describe("menu dialogs", () => {
     await item(page, "Rename…").click();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("Tidy up");
+    await page.keyboard.type("Typed");
+    await expect(field).toHaveValue("Typed");
     for (const blank of ["", "   "]) {
       await field.fill(blank);
       await expect(rename).toBeDisabled();
@@ -593,7 +653,9 @@ test.describe("menu dialogs", () => {
 
     await show(page, "Fix the sidebar");
     await item(page, "Rename…").click();
-    await oxd.stop();
+    await page.route("**/rpc?*", (route) =>
+      route.request().postDataJSON().method === "session/rename" ? route.abort() : route.continue(),
+    );
     await rename.click();
     const failed = page.getByRole("alertdialog", { name: "Can’t Rename Session" });
     await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
@@ -623,15 +685,14 @@ test.describe("menu dialogs", () => {
     await dialog.getByRole("button", { name: "Archive" }).click();
     await expect(row).toHaveCount(0);
     expect(archives.at(-1)).toEqual({ session_id: "Co2Wip00aaa", discard_changes: true });
-    await acknowledgeArchiveWarning(page, discardWarning);
-    await section(page, "Archived").check();
+    await showArchived(page);
     await expect(row).toBeVisible();
 
     // Once restored, the checkout has no discarded work, so archiving again needs no confirmation.
     await show(page, "Work in progress");
     await item(page, "Unarchive").click();
     await expect(row).toHaveCount(0);
-    await section(page, "Workspaces").check();
+    await showArchived(page, false);
     await show(page, "Work in progress");
     await item(page, "Archive").click();
     await expect(row).toHaveCount(0);
@@ -644,12 +705,16 @@ test.describe("menu dialogs", () => {
     ]);
   });
 
-  test("the workspace heading's menu removes an empty workspace", async ({ page, oxd }) => {
+  test("the workspace heading's menu removes an empty workspace", async ({ page }) => {
     await page.goto("/");
     const removes = recorded(page, "workspace/remove");
     const remove = item(page, "Remove Workspace…");
     await heading(page, "empty").click({ button: "right" });
-    await expect(menu(page, "empty").getByRole("menuitem")).toHaveText(["New Session", "Remove Workspace…"]);
+    const emptyMenu = menu(page, "empty");
+    await expect(emptyMenu.getByRole("menuitem")).toHaveCount(3);
+    for (const name of ["New Session", "Rename…", "Remove Workspace…"]) {
+      await expect(emptyMenu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+    }
     await expect(remove).toBeEnabled();
     await page.keyboard.press("Escape");
     for (const name of ["attic", "cobalt"]) {
@@ -687,12 +752,80 @@ test.describe("menu dialogs", () => {
 
     await heading(page, "spare").click({ button: "right" });
     await remove.click();
-    await oxd.stop();
+    await page.route("**/rpc?*", (route) =>
+      route.request().postDataJSON().method === "workspace/remove" ? route.abort() : route.continue(),
+    );
     await page.getByRole("alertdialog", { name: "Remove “spare”?" }).getByRole("button", { name: "Remove" }).click();
     const failed = page.getByRole("alertdialog", { name: "Can’t Remove Workspace" });
     await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
     await failed.getByRole("button", { name: "OK" }).click();
     await expect(failed).toHaveCount(0);
+  });
+
+  test("the workspace heading's menu renames a workspace", async ({ page }, info) => {
+    await page.goto("/");
+    const renames = recorded(page, "workspace/rename");
+    const dialog = page.getByRole("dialog", { name: "Rename Workspace" });
+    const field = dialog.getByRole("textbox", { name: "Name" });
+    const rename = dialog.getByRole("button", { name: "Rename", exact: true });
+    const open = async (name: string) => {
+      await heading(page, name).click({ button: "right" });
+      await menu(page, name).getByRole("menuitem", { name: "Rename…" }).click();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(name);
+    };
+    await open("cobalt");
+    await expect(dialog).toHaveAccessibleDescription("Leave the name empty to use the folder name, “cobalt”.");
+    await page.keyboard.type("Copper");
+    await expect(field).toHaveValue("Copper");
+    const long = "0123456789".repeat(5);
+    await field.fill("");
+    await page.keyboard.type(long.slice(0, 49));
+    await expect(field).toHaveValue(long.slice(0, 48));
+    await field.fill("Copper");
+    await field.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(heading(page, "Copper")).toBeVisible();
+    await expect(heading(page, "cobalt")).toHaveCount(0);
+    expect(renames).toEqual([{ workspace_id: "ws-cobalt", name: "Copper" }]);
+
+    await heading(page, "Copper").click({ button: "right" });
+    await expect(menu(page, "Copper")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu(page, "Copper")).toHaveCount(0);
+    await newSessionIn(page, "Copper").click();
+    await expect(button(page, "Workspace")).toHaveText("Copper");
+    if (info.project.name === "phone") await button(page, "Back").click();
+    await page.reload();
+    await expect(heading(page, "Copper")).toBeVisible();
+
+    await open("Copper");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await open("Copper");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(renames).toHaveLength(1);
+
+    await open("Copper");
+    await field.fill("");
+    await expect(rename).toBeEnabled();
+    await rename.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(heading(page, "cobalt")).toBeVisible();
+    expect(renames.at(-1)).toEqual({ workspace_id: "ws-cobalt", name: "" });
+
+    await open("cobalt");
+    await page.route("**/rpc?*", (route) =>
+      route.request().postDataJSON().method === "workspace/rename" ? route.abort() : route.continue(),
+    );
+    await page.keyboard.type("Copper");
+    await rename.click();
+    const failed = page.getByRole("alertdialog", { name: "Can’t Rename Workspace" });
+    await expect(failed.getByRole("button", { name: "OK" })).toBeFocused();
+    await failed.getByRole("button", { name: "OK" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(heading(page, "cobalt")).toBeVisible();
   });
 });
 
@@ -710,36 +843,36 @@ test.describe("marks", () => {
             { id: "Mk4Bga00aaa", label: "Background alone", state: "background", ago: 20 },
             { id: "Mk5Par00aaa", label: "Parked", state: "parked", ago: 400 },
             { id: "Mk6Idl00aaa", label: "Idle", state: "idle", ago: 0 },
-            { id: "Mk7She00aaa", label: "Shelved and unread", state: "running", archived: true, unread: 4, ago: 60 },
-            { id: "Mk8She00aaa", label: "Shelved waiting", state: "requires_action", archived: true, ago: 3000 },
+            { id: "Mk7She00aaa", label: "Shelved and unread", state: "parked", archived: true, unread: 4, ago: 60 },
+            { id: "Mk8She00aaa", label: "Shelved two days ago", state: "parked", archived: true, ago: 3000 },
           ],
         },
       ],
     },
   });
 
-  test("shows one trailing mark per row", async ({ page }) => {
+  test("shows one status dot and the age on each row", async ({ page }) => {
     await page.goto("/");
-    const marks = {
-      "Approve the migration": "Waiting",
-      "Running and unread": "Running",
-      "Background and unread": "Unread",
-      "Background alone": "Background Work",
-      Parked: "6h",
-      Idle: "now",
+    const descriptions = {
+      "Approve the migration": "Waiting 50m",
+      "Running and unread": "Running 40m",
+      "Background and unread": "Unread 30m",
+      "Background alone": "Background Work 20m",
+      Parked: "Idle 6h",
+      Idle: "Idle now",
     };
-    for (const [title, mark] of Object.entries(marks)) {
-      await expect(button(page, title)).toHaveAccessibleDescription(mark);
+    for (const [title, description] of Object.entries(descriptions)) {
+      await expect(button(page, title)).toHaveAccessibleDescription(description);
     }
-    await section(page, "Archived").check();
-    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread");
-    await expect(button(page, "Shelved waiting")).toHaveAccessibleDescription("2d");
+    await showArchived(page);
+    await expect(button(page, "Shelved and unread")).toHaveAccessibleDescription("Unread 1h");
+    await expect(button(page, "Shelved two days ago")).toHaveAccessibleDescription("Archived 2d");
 
-    await section(page, "Workspaces").check();
-    const spinner = page.getByRole("img", { name: "Running", exact: true });
-    await expect(spinner).toBeVisible();
-    // A click over the mark belongs to the row, not the mark itself.
-    await spinner.click({ force: true });
+    await showArchived(page, false);
+    const dot = page.getByRole("img", { name: "Running", exact: true });
+    await expect(dot).toBeVisible();
+    // A click over the dot belongs to the row, not the dot itself.
+    await dot.click({ force: true });
     await expect(page).toHaveURL(/#Mk2Run00aaa$/);
   });
 
@@ -747,8 +880,8 @@ test.describe("marks", () => {
     await page.clock.install();
     await page.goto("/");
     const idle = button(page, "Idle");
-    await expect(idle).toHaveAccessibleDescription("now");
+    await expect(idle).toHaveAccessibleDescription("Idle now");
     await page.clock.fastForward("01:00");
-    await expect(idle).toHaveAccessibleDescription("1m");
+    await expect(idle).toHaveAccessibleDescription("Idle 1m");
   });
 });
