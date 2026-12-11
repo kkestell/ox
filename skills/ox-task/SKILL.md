@@ -27,13 +27,13 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle.
+Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For optional user assistance, follow `AGENTS.md` ("Working with the user").
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
 
 Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration; the waiting line and final task report suffice.
 
-After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization; ask the user with the AskUserQuestion tool only when progress requires their decision or an external change.
+After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
 
 ## Start
 
@@ -67,11 +67,11 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Check the facts
 
-9. Check what the stages report, without reviewing the code or reading the captures yourself:
+9. Check what the stages report, without reviewing the code yourself. Never view images unless the user explicitly asks:
     - Run the applicable checks yourself under the checkout's `AGENTS.md` (Tests), rather than relying on a stage's report. Preserve a failing Playwright trace for its permitted rerun. Use Fix for a confirmed flake when its fix leaves product behavior unchanged; otherwise give the user the trace and ask for their decision.
     - `git diff --cached --name-only` lists code changes.
     - The plan, the work log, and the review exist at the paths the stages reported.
-    - When the task changed the phone layout, the work log records the check in Safari in the iOS Simulator.
+    - When the task changed the web client, the work log records the nonvisual checks and any visual verification left to the user.
 
 ## Fix
 

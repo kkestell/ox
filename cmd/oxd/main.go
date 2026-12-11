@@ -40,6 +40,11 @@ func main() {
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Show Ox and Quit; make install passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
+	var initialWorkspaces []string
+	flag.Func("initial-workspace", "workspace to register when the database has no workspaces; repeatable, make run-dev passes it", func(path string) error {
+		initialWorkspaces = append(initialWorkspaces, path)
+		return nil
+	})
 	flag.Parse()
 	key := openRouterKey(*keyFromEnv)
 	// Reading the key now raises any Keychain prompt as Ox starts, not at the
@@ -122,7 +127,7 @@ func main() {
 		log.Fatal(err)
 	}
 	serve := func() error {
-		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key)
+		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key, initialWorkspaces)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve, cfg.WebAddress)
@@ -162,7 +167,7 @@ func listenRemote(port *uint16, path string) (*remoteListener, error) {
 // run holds the listeners, remote's when it is not nil, until every session
 // has stopped and every child process has exited. The database lock protects
 // the history repair that loading the server does.
-func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key) error {
+func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key, initialWorkspaces []string) error {
 	defer listener.Close()
 	var paired *pairing.File
 	if remote != nil {
@@ -177,6 +182,9 @@ func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *conf
 	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, paired, key)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
+	}
+	if err := s.SeedWorkspaces(initialWorkspaces); err != nil {
+		return fmt.Errorf("seed workspaces: %w", err)
 	}
 
 	signals := make(chan os.Signal, 2)

@@ -1052,6 +1052,61 @@ func TestQueuedPromptRunsSpecialCommands(t *testing.T) {
 	}
 }
 
+// Development defaults populate only an empty workspace listing, and survive a
+// restart along with any changes the user has made to the listing.
+func TestSeedWorkspaces(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 0)
+	if err := s.SeedWorkspaces(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := workspaceCount(t, connect(t, s)); got != 0 {
+		t.Fatalf("without defaults, listed %d workspaces", got)
+	}
+	first, second, custom := t.TempDir(), t.TempDir(), t.TempDir()
+	defaults := []string{first, second}
+	if err := s.SeedWorkspaces(defaults); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, s)
+	type entry struct {
+		ID   string `json:"workspace_id"`
+		Path string `json:"path"`
+	}
+	list := func(c *client) []entry {
+		t.Helper()
+		var result struct{ Workspaces []entry }
+		if err := json.Unmarshal(c.call("workspace/list", struct{}{}), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Workspaces
+	}
+	seeded := list(c)
+	if len(seeded) != 2 || seeded[0].Path != first || seeded[1].Path != second {
+		t.Fatalf("initial workspaces: %+v", seeded)
+	}
+	if sessions := allListed(t, c); len(sessions) != 0 {
+		t.Fatalf("seeding started sessions: %+v", sessions)
+	}
+	c.call("workspace/remove", map[string]string{"workspace_id": seeded[1].ID})
+	customID := addWorkspace(t, c, custom)
+	id := createFake(t, c, customID, "hello", nil)
+	c.idle(id)
+	s.Close()
+
+	restarted := fakeServer(t, st, 0)
+	if err := restarted.SeedWorkspaces(defaults); err != nil {
+		t.Fatal(err)
+	}
+	c = connect(t, restarted)
+	if got, want := list(c), []entry{seeded[0], {ID: customID, Path: custom}}; !slices.Equal(got, want) {
+		t.Fatalf("restart listed %+v, want %+v", got, want)
+	}
+	if entry := listed(t, c, id); entry.WorkspaceID != customID || entry.State != "parked" {
+		t.Fatalf("restart changed the user session: %+v", entry)
+	}
+}
+
 // A workspace with a session is not removed. An empty one is removed, stays
 // removed through a restart, and takes no new session.
 func TestWorkspaceRemove(t *testing.T) {
