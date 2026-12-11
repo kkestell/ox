@@ -10,7 +10,7 @@
       },
       {
         "type": "text",
-        "text": "# Quickstart rewrite\n\nThe new quickstart gets a reader from `git clone` to a **running server** in under five minutes, with *no* account. See [the draft](https://example.com/quickstart) for the full text.\n\n## What changed\n\n- Install is one command\n  - Homebrew on macOS\n    - Apple silicon and Intel\n  - A static binary everywhere else\n- Configuration moved to `field-guide.toml`\n\n1. Clone the repository\n2. Run `make dev`\n3. Open the printed URL\n\n### Notes from review\n\n> Readers skipped the prerequisites table, so it is now a checklist.\n>\n> > The old table stays in the reference page.\n\n---\n\nEverything builds with `-race`."
+        "text": "# Quickstart rewrite\n\nThe new quickstart gets a reader from `git clone` to a **running server** in under five minutes, with *no* account.\n\n## What changed\n\n- Install is one command\n  - Homebrew on macOS\n    - Apple silicon and Intel\n  - A static binary everywhere else\n- Configuration moved to `field-guide.toml`\n\n1. Clone the repository\n2. Run `make dev`\n3. Open the printed URL\n\n### Notes from review\n\n> Readers skipped the prerequisites table, so it is now a checklist.\n>\n> > The old table stays in the reference page.\n\n---\n\nEverything builds with `-race`. See https://example.com/quickstart for the full text."
       },
       {
         "type": "done"

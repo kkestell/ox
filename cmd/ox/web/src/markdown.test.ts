@@ -41,6 +41,16 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
 
+it("automatically links bare URLs outside code in completed and streaming messages", () => {
+  const url = "http://100.110.111.81:62495";
+  const text = `Preview: ${url}.\n\n\`${url}\`\n\n\`\`\`\n${url}\n\`\`\``;
+  for (const kind of ["prompt", "reply", "reasoning"] as const) {
+    const links = documentOf(renderRow({ kind, text }).__html).querySelectorAll("a");
+    expect(Array.from(links, (a) => [a.textContent, a.getAttribute("href")])).toEqual([[url, url]]);
+  }
+  expect(visible(previewMarkdown(text)).querySelector("a")?.getAttribute("href")).toBe(url);
+});
+
 it("shows opening file frontmatter as highlighted YAML and leaves the body as Markdown", () => {
   const yaml = "---\ncovers: >-\n  This file.\nitems:\n  - >-\n    <example>\n---\n";
   const text = `${yaml}\n# Guide\n\n---\n\n[Setup](setup.md)`;
