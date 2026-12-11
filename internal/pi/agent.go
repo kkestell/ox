@@ -88,7 +88,7 @@ type Agent struct {
 	running    bool   // Pi is in a run, from agent_start to agent_settled
 	turn       string // the ID of the input whose run is running
 	last       message
-	headings   map[int]*strings.Builder // possible GPT headings by content index, cleared at block or message end
+	boldLabels map[int]*strings.Builder // possible GPT bold labels by content index, cleared at block or message end
 	approvals  *agent.Approvals         // each request ID is its dialog's ID
 	calls      map[string]func(record)
 	nextID     int
@@ -229,7 +229,7 @@ func (a *Agent) record(r record) {
 			a.take()
 		}
 	case "message_end":
-		a.flushHeadings()
+		a.flushPendingReasoning()
 		a.messageEnd(r.message())
 	case "message_update":
 		if e := r.AssistantMessageEvent; e != nil {
@@ -241,10 +241,10 @@ func (a *Agent) record(r record) {
 			case "thinking_start":
 				provider, model, _ := strings.Cut(a.settings.Model, "/")
 				if (provider == "openai" || provider == "openai-codex") && strings.HasPrefix(model, "gpt-") {
-					if a.headings == nil {
-						a.headings = make(map[int]*strings.Builder)
+					if a.boldLabels == nil {
+						a.boldLabels = make(map[int]*strings.Builder)
 					}
-					a.headings[e.ContentIndex] = new(strings.Builder)
+					a.boldLabels[e.ContentIndex] = new(strings.Builder)
 				}
 			case "thinking_delta":
 				a.thinkingDelta(e.ContentIndex, e.Delta)
@@ -278,35 +278,39 @@ func (a *Agent) record(r record) {
 	}
 }
 
-// reasoningHeading strips a level-two heading marker from a single line.
-// Trailing blank separators do not make it a multiline block.
-func reasoningHeading(text string) (string, bool) {
-	body, ok := strings.CutPrefix(text, "##")
-	line := strings.TrimLeft(body, " \t")
-	return line, ok && line != body && !strings.ContainsAny(strings.TrimRight(line, " \t\r\n"), "\r\n")
+const boldMarker = "**"
+
+func reasoningLabel(text string) (string, bool) {
+	line := strings.TrimRight(text, " \t\r\n")
+	body, open := strings.CutPrefix(line, boldMarker)
+	label, closed := strings.CutSuffix(body, boldMarker)
+	if !open || !closed || label == "" || strings.TrimSpace(label) != label || strings.ContainsAny(label, "*\r\n") {
+		return "", false
+	}
+	return label + text[len(line):], true
 }
 
 func (a *Agent) thinkingDelta(index int, text string) {
-	if pending := a.headings[index]; pending != nil {
+	if pending := a.boldLabels[index]; pending != nil {
 		pending.WriteString(text)
 		text = pending.String()
-		if _, heading := reasoningHeading(text); heading || strings.HasPrefix("##", text) {
+		if strings.HasPrefix(boldMarker, text) || (strings.HasPrefix(text, boldMarker) && !strings.ContainsAny(strings.TrimRight(text, " \t\r\n"), "\r\n")) {
 			return
 		}
-		delete(a.headings, index)
+		delete(a.boldLabels, index)
 	}
 	a.publishReasoning(text)
 }
 
 func (a *Agent) thinkingEnd(index int, text string) {
-	if pending := a.headings[index]; pending != nil {
-		delete(a.headings, index)
+	if pending := a.boldLabels[index]; pending != nil {
+		delete(a.boldLabels, index)
 		// Pi's final block can omit the separators it streamed between blocks.
 		if suffix, ok := strings.CutPrefix(pending.String(), text); ok && strings.TrimSpace(suffix) == "" {
 			text += suffix
 		}
-		if line, heading := reasoningHeading(text); heading {
-			text = line
+		if label, bold := reasoningLabel(text); bold {
+			text = label
 		} else if pending.Len() == 0 {
 			return
 		}
@@ -314,11 +318,11 @@ func (a *Agent) thinkingEnd(index int, text string) {
 	}
 }
 
-func (a *Agent) flushHeadings() {
-	for _, index := range slices.Sorted(maps.Keys(a.headings)) {
-		a.publishReasoning(a.headings[index].String())
+func (a *Agent) flushPendingReasoning() {
+	for _, index := range slices.Sorted(maps.Keys(a.boldLabels)) {
+		a.publishReasoning(a.boldLabels[index].String())
 	}
-	clear(a.headings)
+	clear(a.boldLabels)
 }
 
 func (a *Agent) publishReasoning(text string) {
@@ -877,7 +881,7 @@ func (a *Agent) exit(e process.Exit) {
 // nonempty reason is published as exited, naming the running turn's input, or
 // else the latest untaken input.
 func (a *Agent) end(reason string) {
-	a.flushHeadings()
+	a.flushPendingReasoning()
 	final := a.tracker.End(reason, a.turn)
 	a.approvals.Withdraw()
 	if reason != "" {
