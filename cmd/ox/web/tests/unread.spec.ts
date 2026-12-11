@@ -187,7 +187,7 @@ test.describe("notifications", () => {
     await stub(page, { visible: true, focused: true, permission: "default" });
     const marks = recorded(page, "session/mark_read");
     await page.goto("/");
-    await page.getByRole("radio", { name: "Active", exact: true }).click();
+    await page.getByRole("radio", { name: "Archived", exact: true }).click();
     await expect.poll(() => asks(page)).toBe(1);
     await page.keyboard.press("Escape");
     await page.getByRole("radio", { name: "Workspaces", exact: true }).click();

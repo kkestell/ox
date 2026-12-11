@@ -231,6 +231,8 @@ class Fixture:
                                   queued=copy.deepcopy(spec.get("queued", [])), follow_ups=copy.deepcopy(spec.get("follow_ups", [])),
                                   processes=copy.deepcopy(spec.get("processes", [])),
                                   approvals=approvals)
+            if "last_user_message" in spec:
+                self.live[sid]["last_user_message"] = spec["last_user_message"]
             if spec["state"] in ("running", "requires_action"):
                 self.live[sid]["turn_started_at"] = stamp(self.now, spec["ago"])
 
@@ -259,8 +261,9 @@ class Fixture:
                 spec = self.sessions[sid]
                 entry = dict(session_id=sid, label=self.live[sid]["label"], harness=spec["harness"],
                              created_at=stamp(self.now, spec["ago"]), directory=spec["directory"], state=self.live[sid]["state"])
-                if "turn_started_at" in self.live[sid]:
-                    entry["turn_started_at"] = self.live[sid]["turn_started_at"]
+                for key in ("turn_started_at", "last_user_message"):
+                    if key in self.live[sid]:
+                        entry[key] = self.live[sid][key]
                 if spec["parent"]:
                     entry["child"] = dict(parent_id=spec["parent"], name=sid.lower(), title=spec["label"])
                 if self.live[sid]["unread"]:
@@ -576,7 +579,7 @@ class Fixture:
                 elif live is not None and notified == "session/update":
                     kind = notified_params.get("type")
                     if kind in ("prompt", "result"):
-                        live.setdefault("events", []).append({k: v for k, v in notified_params.items() if k != "session_id"})
+                        live.setdefault("events", []).append({k: v for k, v in notified_params.items() if k not in ("session_id", "turn_started_at", "last_user_message")})
                     if kind in ("state", "parked"):
                         live["state"] = notified_params["state"] if kind == "state" else "parked"
                         live.pop("turn_started_at", None)
@@ -596,8 +599,8 @@ class Fixture:
                             del live["replacement"]
                             if kind == "prompt":
                                 self.flag(self.sessions[notified_params["session_id"]], "paused", False, "session/resumed")
-                        if kind == "prompt" and "turn_started_at" in notified_params:
-                            live["turn_started_at"] = notified_params["turn_started_at"]
+                        if kind == "prompt":
+                            live.update({k: notified_params[k] for k in ("turn_started_at", "last_user_message") if k in notified_params})
                         live["queued"] = [q for q in live["queued"] if q["message_id"] != notified_params.get("message_id")]
                 self.notify(notified, notified_params)
                 return {}

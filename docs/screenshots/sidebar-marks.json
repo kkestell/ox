@@ -1,0 +1,6 @@
+{
+  "base": "parity-sidebar-marks.json",
+  "docs": true,
+  "platforms": ["desktop"],
+  "desktop_capture": ["navigation", "Sessions"]
+}

@@ -21,7 +21,8 @@
                 {
                   "id": "Fa3Gkid0aaa",
                   "label": "Bazel rules for protobuf generation in every service",
-                  "state": "running",
+                  "state": "idle",
+                  "unread": 4,
                   "ago": 100
                 }
               ]
@@ -44,6 +45,7 @@
           "id": "Fb1Root0aaa",
           "label": "Wire up the GraphQL gateway",
           "state": "idle",
+          "last_user_message": 12,
           "ago": 300,
           "children": [
             {
@@ -78,6 +80,7 @@
           "id": "Fb6Solo0aaa",
           "label": "Update the README",
           "state": "idle",
+          "last_user_message": 3,
           "ago": 60
         }
       ]

@@ -3204,6 +3204,10 @@ func TestUnread(t *testing.T) {
 
 	sendTurn(c, kid, "direct question")
 	unread := unreadNotice(c, kid)
+	lastUserMessage := listed(t, c, kid).LastUserMessage
+	if lastUserMessage <= 0 {
+		t.Fatal("child's direct prompt has no listed position")
+	}
 	if unread <= 0 || unreadIn(c, kid) != unread {
 		t.Fatalf("the user's child turn lists unread at %d, want %d", unreadIn(c, kid), unread)
 	}
@@ -3219,6 +3223,9 @@ func TestUnread(t *testing.T) {
 		t.Fatalf("parent result with notify_user was quiet: %+v", result)
 	}
 	reportsTaken(t, c, p, map[string]int{kid: 1})
+	if got := listed(t, c, kid).LastUserMessage; got != lastUserMessage {
+		t.Fatalf("parent-only turn moved last user message from %d to %d", lastUserMessage, got)
+	}
 	if got := unreadIn(c, kid); got != unread {
 		t.Fatalf("parent-only non-quiet turn moved child unread from %d to %d", unread, got)
 	}
@@ -3289,6 +3296,9 @@ func TestUnread(t *testing.T) {
 	}
 	if got := unreadIn(c2, p); got != parentTurn {
 		t.Fatalf("after a restart the parent's unread position is %d, want %d", got, parentTurn)
+	}
+	if got := listed(t, c2, kid).LastUserMessage; got != lastUserMessage {
+		t.Fatalf("after a restart the child's last user message is %d, want %d", got, lastUserMessage)
 	}
 	if got := unreadIn(c2, kid); got != unread {
 		t.Fatalf("after a restart the child is unread at %d, want %d", got, unread)

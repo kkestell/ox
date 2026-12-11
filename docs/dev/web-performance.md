@@ -34,13 +34,13 @@ the Safari window visible.
 It drives the client at a desktop viewport three times in each browser for each
 interaction:
 
-| Scenario | Interaction                                                          |
-| -------- | -------------------------------------------------------------------- |
-| Session  | Open a long session from a short chat.                               |
-| Stream   | Follow a fast streamed Markdown reply.                               |
-| Scroll   | Scroll up through the long history until an unmounted passage shows. |
-| Sidebar  | Show many parked sessions in Workspaces from an empty Active.        |
-| Files    | Expand a large folder.                                               |
+| Scenario | Interaction                                                             |
+| -------- | ----------------------------------------------------------------------- |
+| Session  | Open a long session from a short chat.                                  |
+| Stream   | Follow a fast streamed Markdown reply.                                  |
+| Scroll   | Scroll up through the long history until an unmounted passage shows.    |
+| Sidebar  | Show many parked sessions in Workspaces from an empty Archived section. |
+| Files    | Expand a large folder.                                                  |
 
 Chromium measures the main thread's CPU time, per interaction or per fragment
 and scroll step; Safari measures time to the content's second frame, and the
