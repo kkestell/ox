@@ -90,8 +90,7 @@
     ["wait-text", "legacy"]
   ],
   "phone_actions": [
-    ["click", "button", "Session Actions"],
-    ["click", "menuitem", "Files"],
+    ["click", "button", "Files"],
     ["click-text", "internal"],
     ["click-text", "ratelimit"],
     ["click-text", "http"],

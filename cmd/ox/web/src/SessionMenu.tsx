@@ -2,7 +2,7 @@ import { Archive, ArchiveRestore, Ellipsis, type LucideIcon, Pencil, Pin, PinOff
 import { useCallback, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import type { Layout } from "./layout.ts";
-import { Menu, type MenuEntry, type MenuItem } from "./Menu.tsx";
+import { Menu, type MenuItem } from "./Menu.tsx";
 import type { ListedSession } from "./protocol.ts";
 import type { SessionAction, SessionMenuItem } from "./sidebar.ts";
 
@@ -27,7 +27,7 @@ export function sessionMenuItems(
   }));
 }
 
-export function SessionMenu({ layout, items }: { layout: Layout; items: readonly MenuEntry[] }) {
+export function SessionMenu({ layout, items }: { layout: Layout; items: readonly MenuItem[] }) {
   const [at, setAt] = useState<HTMLElement>();
   const close = useCallback(() => setAt(undefined), []);
   return (
@@ -41,7 +41,7 @@ export function SessionMenu({ layout, items }: { layout: Layout; items: readonly
       />
       {at &&
         (layout === "phone" ? (
-          <Menu label="Session Actions" items={items} at={at} layout="phone" titleHidden onClose={close} />
+          <Menu label="Session Actions" items={items} at={at} layout="phone" onClose={close} />
         ) : (
           <Menu label="Session Actions" items={items} at={{ element: at, align: "end" }} onClose={close} />
         ))}

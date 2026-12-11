@@ -54,11 +54,10 @@ Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 
 On a phone, Ox shows one level at a time: the session list, a session, its
 files, a file or image, and processes. The session's header holds its title,
-**Back**, and the ellipsis **Session Actions** menu, which lists **Processes**
-and **Files** under **View** and the session's actions under **Actions**.
-Choosing a session, **Files**, a file, or **Processes** opens the next level;
-**Back** returns to the one before. The session list's top row holds **Add
-Workspace**, **Show Archived**, and **Settings**.
+**Back**, the ellipsis **Session Actions** menu, and buttons for **Processes**
+and **Files**. Choosing a session, **Files**, a file, or **Processes** opens the
+next level; **Back** returns to the one before. The session list's top row holds
+**Add Workspace**, **Show Archived**, and **Settings**.
 
 The session moves with the on-screen keyboard in Safari and in the Home Screen
 app; its header can slide out of view while typing.
@@ -142,10 +141,11 @@ not clear that mark.
 
 ## Processes
 
-On the desktop, choose the **Processes** terminal icon to open the inspector,
-replacing the file tree if it is open; choose it again to close the inspector.
-On a phone, **Processes** in the **Session Actions** menu opens its own screen.
-Its label counts the running commands, such as **Processes · 2 running**.
+Choose the **Processes** terminal icon in the header. On desktop it opens the
+inspector in place of the file tree, and choosing it again closes the inspector.
+On a phone it opens its own screen. The green badge counts commands that are
+still running after five seconds. Short commands never show a badge, and the
+badge disappears when no command qualifies. The list shows commands immediately.
 
 The list holds the session's shell commands, running ones first, then finished
 ones, the latest to finish first. Each row is one line: a status icon, the
@@ -173,7 +173,7 @@ you can read the last inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open in the desktop inspector, each row with a status icon, a description, and its time"
+    alt="Processes open in the desktop inspector, with a green badge showing 2 running commands on the terminal icon and a status icon, description, and time on each row"
   >
 </picture>
 
@@ -184,7 +184,7 @@ you can read the last inventory but cannot stop a command.
   >
   <img
     src="images/processes-phone-light.png"
-    alt="Processes on a phone, with Back in its header and a status icon, description, and time on each row"
+    alt="Session on a phone with Processes and Files in the header, and a green badge showing 2 running commands"
   >
 </picture>
 

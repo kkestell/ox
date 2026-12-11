@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { advance, claudeScript } from "./claude.ts";
 import { disconnect, expect, reconnect, test } from "./oxd.ts";
-import { expectProcesses, openProcesses } from "./sessionMenu.ts";
+import { expectProcesses, openProcesses } from "./processes.ts";
 
 test.use({
   scene: {
@@ -71,19 +71,18 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     const toggle = page.getByRole("button", { name: /Processes · \d+ running/ });
     await page.goto("/#b");
     await expect(page.getByRole("heading", { name: "Other", exact: true })).toBeVisible();
-    await expectProcesses(page, phone(), 0);
-    await openProcesses(page, phone(), 0);
+    await openProcesses(page, 0);
     await expect(page.getByRole("heading", { name: "No Processes" })).toBeVisible();
     await page.goto("/#a");
     await expect(page.getByRole("heading", { name: "Preview", exact: true })).toBeVisible();
-    await expectProcesses(page, phone(), 0);
+    await expectProcesses(page, 0);
     await oxd.rpc("session/send", { session_id: "a", text: "Collect logs." });
     await expect(page.getByText("Logs ready.", { exact: true })).toBeVisible();
     const { processes } = await oxd.rpc("session/get", { session_id: "a" });
     const service = processes.find((p) => p.description === "Collect service logs")!;
     const worker = processes.find((p) => p.command === "cat")!;
     await expect(panel(page)).toBeHidden();
-    await openProcesses(page, phone(), 2);
+    await openProcesses(page, 2);
     if (phone()) {
       await expect(page).toHaveURL(/#a\/processes$/);
       await expect(page.getByRole("heading", { name: "Processes" })).toBeVisible();
@@ -140,12 +139,12 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
       await page.getByRole("button", { name: "Back" }).click();
       await expect(page).toHaveURL(/#a$/);
     } else {
-      await expect(toggle).toHaveAccessibleName("Processes · 1 running");
+      await expectProcesses(page, 1);
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
     }
     await expect(panel(page)).toBeHidden();
-    await openProcesses(page, phone(), 1);
+    await openProcesses(page, 1);
     await expect(status(page, "cat", "Running")).toBeVisible();
     await oxd.rpc("session/stop_process", { session_id: "a", process_id: worker.process_id });
     await expect(status(page, "cat", "Stopped")).toBeVisible();
@@ -160,15 +159,15 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
       await idle.click();
       await expect(page.getByRole("complementary", { name: "Processes" })).toHaveCount(0);
     }
-    await expectProcesses(page, phone(), 0);
+    await expectProcesses(page, 0);
     await advance(info);
-    await expectProcesses(page, phone(), 1);
+    await expectProcesses(page, 1);
     await expect(panel(page)).toHaveCount(0);
   });
 });
 test("retains the last inventory and disables Stop until reconnected", async ({ page, oxd }) => {
   await page.goto("/#a");
-  await openProcesses(page, phone(), 2);
+  await openProcesses(page, 2);
   const menu = await processMenu(page, "Collect service logs");
   const stop = menu.getByRole("menuitem", { name: "Stop", exact: true });
   await expect(stop).toBeEnabled();
@@ -187,7 +186,7 @@ test("retains the last inventory and disables Stop until reconnected", async ({ 
 
 test("reports a refused stop without changing the process", async ({ page }) => {
   await page.goto("/#a");
-  await openProcesses(page, phone(), 2);
+  await openProcesses(page, 2);
   await page.route(
     (url) => url.pathname === "/rpc",
     (route) => {
@@ -205,20 +204,36 @@ test("reports a refused stop without changing the process", async ({ page }) => 
   await expect(menu.getByRole("menuitem", { name: "Stop", exact: true })).toBeEnabled();
 });
 
-test("dismisses processes without losing the chat draft", async ({ page }) => {
+test("opens Processes immediately, delays the badge, and preserves the chat draft", async ({ page, oxd }) => {
+  const { processes } = await oxd.rpc("session/get", { session_id: "a" });
+  const starts = processes.filter((p) => p.state === "background").map((p) => Date.parse(p.started_at));
+  const first = Math.min(...starts);
+  const last = Math.max(...starts);
+  await page.clock.install({ time: first - 60_000 });
   await page.goto("/#a");
   const editor = page.getByRole("textbox", { name: "Message" });
   const toggle = page.getByRole("button", { name: "Processes · 2 running" });
   await editor.fill("next prompt");
-  await openProcesses(page, phone(), 2);
+  await openProcesses(page, 0);
+  await expect(status(page, "Collect service logs", "Running")).toBeVisible();
+  await expect(status(page, "Collect worker logs", "Running")).toBeVisible();
+  await expect(status(page, "Check readiness", "Exited")).toBeVisible();
   const panel = page.getByRole("region", { name: "Shell processes" });
-  await expect(panel).toBeVisible();
   if (phone()) {
     await page.reload();
     await expect(panel).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/#a$/);
-  } else {
+  }
+  await page.clock.pauseAt(first);
+  await page.clock.runFor(4_999);
+  await expectProcesses(page, 0);
+  await page.clock.runFor(1);
+  await expectProcesses(page, starts.filter((start) => start === first).length);
+  if (last > first) await page.clock.runFor(last - first);
+  await expectProcesses(page, 2);
+  await page.clock.resume();
+  if (!phone()) {
     const files = page.getByRole("button", { name: "Files", exact: true });
     const filePane = page.getByRole("complementary", { name: "Files" });
     await files.click();

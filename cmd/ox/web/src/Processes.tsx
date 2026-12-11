@@ -1,5 +1,5 @@
 import { Check, ChevronDown, ChevronRight, type LucideIcon, Square, Terminal, TriangleAlert, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { stopProcess } from "./calls.ts";
 import { classNames } from "./classNames.ts";
@@ -8,65 +8,39 @@ import { EmptyState } from "./EmptyState.tsx";
 import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Processes.module.css";
+import { finished, processBadge, processOrder, processStatus, type Status } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 import { Spinner } from "./Spinner.ts";
 import { useOx } from "./store.ts";
-
-const finished = (p: ShellProcess) => p.state === "exited" || p.state === "signaled";
 
 function useProcesses(id?: string) {
   return useOx((s) => (s.load && s.load.id === id && "processes" in s.load ? s.load.processes : undefined));
 }
 
-export function useActiveProcesses(id?: string) {
-  return useProcesses(id)?.filter((p) => !finished(p));
+function useProcessBadge(id?: string) {
+  const processes = useProcesses(id);
+  const [, refresh] = useReducer((tick: number) => tick + 1, 0);
+  const { count, nextAt } = processBadge(processes ?? [], Date.now());
+  useEffect(() => {
+    if (nextAt === undefined) return;
+    const timer = setTimeout(refresh, Math.max(0, nextAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextAt]);
+  return count;
 }
 
-export const processesLabel = (count: number) => (count ? `Processes · ${count} running` : "Processes");
-
-export function ProcessesControl({
-  count,
-  pressed,
-  disabled,
-  onClick,
-}: {
-  count: number;
-  pressed?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
+export function ProcessesControl({ id, pressed, onClick }: { id?: string; pressed?: boolean; onClick: () => void }) {
+  const count = useProcessBadge(id);
   return (
     <IconButton
       icon={Terminal}
-      label={processesLabel(count)}
+      label={count ? `Processes · ${count} running` : "Processes"}
+      badge={count}
       aria-pressed={pressed}
-      disabled={disabled}
+      disabled={!id}
       onClick={onClick}
     />
   );
-}
-
-// processOrder puts running processes first, in the order oxd gives, then
-// finished ones, the latest to finish first.
-export function processOrder(processes: readonly ShellProcess[]): ShellProcess[] {
-  const ended = (p: ShellProcess) => ("finished_at" in p ? Date.parse(p.finished_at) : 0);
-  return [...processes.filter((p) => !finished(p)), ...processes.filter(finished).sort((a, b) => ended(b) - ended(a))];
-}
-
-type Status = "running" | "stopping" | "exited" | "failed" | "stopped";
-
-export function processStatus(p: ShellProcess): Status {
-  switch (p.state) {
-    case "waiting":
-    case "background":
-      return "running";
-    case "stopping":
-      return "stopping";
-    case "exited":
-      return p.stopped ? "stopped" : p.exit_code === 0 ? "exited" : "failed";
-    case "signaled":
-      return p.stopped ? "stopped" : "failed";
-  }
 }
 
 // Each status has an icon: the spinner while the process runs or stops, then

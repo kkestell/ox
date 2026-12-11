@@ -22,6 +22,31 @@
   padding: 0;
 }
 
+.iconButton:has(.badge) {
+  position: relative;
+}
+
+.badge {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  min-width: var(--badge-size);
+  min-height: var(--badge-size);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-full);
+  color: var(--color-on-success);
+  background: var(--color-success);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-layout="phone"]) .badge {
+  inset-block-start: var(--space-2);
+}
+
 .prominent {
   color: var(--color-on-accent);
   background: var(--color-accent);

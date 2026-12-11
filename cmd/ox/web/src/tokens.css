@@ -33,6 +33,7 @@
   --color-shell: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 5%));
   --color-code: color-mix(in srgb, var(--color-fill-subtle) 50%, transparent);
   --color-row-selected: light-dark(#d7d7d7, #3a3a3a);
+  --color-session-guide: light-dark(#797979, #858585);
 
   --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
   /* The current color at full opacity, resolved where it is used. */
@@ -51,6 +52,7 @@
   --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-success: light-dark(#34c759, #30d158);
+  --color-on-success: light-dark(#000, #000);
   --color-idle: light-dark(#aeaeb2, #636366);
   --color-destructive: light-dark(#ff3b30, #ff453a);
 
@@ -162,8 +164,12 @@
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
+  --badge-size: 16px;
   --header-control-size: 32px;
   --icon-size: 18px;
+  --session-dot-icon-size: 16px;
+  /* CircleSmall's radius plus half its stroke in a 24-unit box. */
+  --session-dot-radius: calc(var(--session-dot-icon-size) * 7 / 24);
   /* An icon beside text sits in a slot one line of that text tall and
      centers in it, so it centers on the text's first line. */
   --icon-slot: 1lh;
@@ -210,4 +216,5 @@
   --icon-button-size: 44px;
   --header-control-size: 36px;
   --icon-size: 24px;
+  --session-dot-icon-size: 20px;
 }

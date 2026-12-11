@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
-import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
+import { sessionActions } from "./sessionMenu.ts";
 import { showArchived } from "./sidebar.ts";
 
 const alphaNotes = [
@@ -169,10 +169,7 @@ test("archiving the open session closes its file viewer and inspector", async ({
   await showArchived(page);
   await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(heading(page, "Alpha notes")).toBeVisible();
-  if (isPhone()) {
-    await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
-    await button(page, "Close").click();
-  } else await expect(button(page, "Files")).toBeDisabled();
+  await expect(button(page, "Files")).toBeDisabled();
   await page.goto("/#Aa1/files/docs/README.md");
   await expect(page).toHaveURL(/#Aa1$/);
   await expect(heading(page, "Alpha notes")).toBeVisible();
@@ -285,10 +282,7 @@ test.describe("archived file links", () => {
     await page.goto("/#Aa1/files/docs/README.md");
     await expect(page).toHaveURL(/#Aa1$/);
     await expect(heading(page, "Alpha notes")).toBeVisible();
-    if (isPhone()) {
-      await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
-      await button(page, "Close").click();
-    } else await expect(button(page, "Files")).toBeDisabled();
+    await expect(button(page, "Files")).toBeDisabled();
     expect(
       methods.filter((method) => ["session/list_folder", "session/list_changes", "session/read_file"].includes(method)),
     ).toEqual([]);
@@ -398,7 +392,7 @@ test.describe("phone", () => {
     await expect(heading(page, "Alpha notes")).toBeInViewport();
     const jump = button(page, "Scroll to Bottom");
     await expect(jump).toBeInViewport();
-    await (await openSessionMenu(page)).getByRole("menuitem", { name: "Files" }).click();
+    await button(page, "Files").click();
     await expect(heading(page, "Files")).toBeVisible();
     await expect(page).toHaveURL(/#Aa1\/files$/);
 

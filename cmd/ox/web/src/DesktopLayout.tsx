@@ -9,7 +9,7 @@ import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
 import type { MenuItem } from "./Menu.tsx";
 import { replace, select } from "./navigation.ts";
-import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
+import { ProcessesControl, ProcessScreen } from "./Processes.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { type Route, routeHash } from "./route.ts";
 import { SessionMenu } from "./SessionMenu.tsx";
@@ -60,8 +60,6 @@ export function DesktopLayout({
         : undefined;
   const link = linked && routeHash(route);
   const id = session?.id;
-  const active = useActiveProcesses(id);
-  const count = active?.length ?? 0;
   const [inspectors, setInspectors] = useState<ReadonlyMap<string, Inspector | "none">>(
     () => new Map(linked && id ? [[id, linked]] : []),
   );
@@ -115,9 +113,8 @@ export function DesktopLayout({
             {sessionItems && <SessionMenu key={id} layout="desktop" items={sessionItems} />}
             <div className={styles.inspectorToggles}>
               <ProcessesControl
-                count={count}
+                id={id}
                 pressed={shown === "processes"}
-                disabled={!id}
                 onClick={() => id && showInspector(id, shown === "processes" ? undefined : "processes")}
               />
               <IconButton

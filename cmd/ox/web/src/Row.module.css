@@ -134,8 +134,7 @@
 
 /* A guide is a 1px line centered on the lead slot of the row at --level:
    past the row's inline padding, the indent of each level, the gap after an
-   indent, and half the slot. A dot's edge lies a quarter slot from its
-   center. */
+   indent, and half the slot. */
 .guides {
   position: absolute;
   inset: 0;
@@ -150,16 +149,18 @@
     var(--space-4) + var(--level) * var(--row-indent, var(--space-6)) + min(var(--level), 1) * var(--space-3) +
       var(--icon-size) / 2 - var(--border-width-hairline)
   );
-  border-inline-start: 1px solid var(--color-separator);
+  border-inline-start: 1px solid var(--color-session-guide);
 }
 
-/* An elbow turns from its parent's line to the edge of the row's dot. */
+/* The elbow turns from its parent's line to the row's dot. Its width
+   includes the vertical border, leaving half a pixel under the dot. */
 .elbow {
   bottom: calc(50% - var(--border-width-hairline));
   width: calc(
-    var(--row-indent, var(--space-6)) + (1 - min(var(--level), 1)) * var(--space-3) - var(--icon-size) / 4
+    var(--row-indent, var(--space-6)) + (1 - min(var(--level), 1)) * var(--space-3) - var(--session-dot-radius) +
+      2 * var(--border-width-hairline)
   );
-  border-bottom: 1px solid var(--color-separator);
+  border-bottom: 1px solid var(--color-session-guide);
 }
 
 .last {
@@ -167,7 +168,7 @@
 }
 
 .stem {
-  top: calc(50% + var(--icon-size) / 4);
+  top: calc(50% + var(--session-dot-radius) - var(--border-width-hairline));
 }
 
 .icon {

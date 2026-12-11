@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { processOrder, processStatus } from "./Processes.tsx";
+import { processBadge, processOrder, processStatus } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 
 const base = { command: "sleep 1", started_at: "2026-01-01T00:00:00Z" };
@@ -10,6 +10,24 @@ const ended = (process_id: string, finished_at: string): ShellProcess => ({
   state: "exited",
   finished_at,
   exit_code: 0,
+});
+
+it("counts each process only after five seconds and ignores finished processes", () => {
+  const start = Date.parse(base.started_at);
+  const foreground: ShellProcess = {
+    ...base,
+    process_id: "foreground",
+    state: "waiting",
+    started_at: new Date(start + 1_000).toISOString(),
+  };
+  const processes = [foreground, running("background"), ended("quick", "2026-01-01T00:00:01Z")];
+  expect(processBadge(processes, start + 4_999)).toEqual({ count: 0, nextAt: start + 5_000 });
+  expect(processBadge(processes, start + 5_000)).toEqual({ count: 1, nextAt: start + 6_000 });
+  expect(processBadge(processes, start + 6_000)).toEqual({ count: 2, nextAt: undefined });
+  expect(processBadge([ended("background", "2026-01-01T00:00:07Z")], start + 7_000)).toEqual({
+    count: 0,
+    nextAt: undefined,
+  });
 });
 
 it("lists running processes first in the given order, then finished ones latest first", () => {
