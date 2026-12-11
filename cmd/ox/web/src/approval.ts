@@ -80,7 +80,10 @@ export function approvalCard({ request_id, request }: Approval): ApprovalCard {
 export type PermissionField = { key: string; label: string; value: string | PermissionField[] };
 
 function fieldLabel(key: string): string {
-  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+  const words = key
+    .replace(/([a-z0-9])([A-Z])(?![A-Z])/g, (_, before: string, word: string) => `${before} ${word.toLowerCase()}`)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ");
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "(Empty key)";
 }
 

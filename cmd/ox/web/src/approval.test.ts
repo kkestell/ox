@@ -91,6 +91,7 @@ it("displays empty values, false, exact text, and other parameter names", () => 
     description: false,
     file_path: "dir/file",
     maxLength: 0,
+    fileURL: "https://example.com",
     text: "line one\n  line two",
     empty: "",
     list: [],
@@ -102,7 +103,8 @@ it("displays empty values, false, exact text, and other parameter names", () => 
   expect(permissionDetails(card).fields.map(({ label, value }) => [label, value])).toEqual([
     ["Description", "No"],
     ["File path", "dir/file"],
-    ["Max Length", "0"],
+    ["Max length", "0"],
+    ["File URL", "https://example.com"],
     ["Text", "line one\n  line two"],
     ["Empty", "Empty text"],
     ["List", "Empty list"],

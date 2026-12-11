@@ -38,8 +38,7 @@ Ask for child sessions in plain words:
 Each child appears beneath its parent in the sidebar, under the title the agent
 gave it. In the parent's transcript, **To:** rows show the agent's messages to
 children, including each child's opening task, and **From:** rows show reports.
-The rows identify children by their short names rather than their sidebar
-titles.
+These rows name each child by the short name its parent gave it.
 
 <picture>
   <source

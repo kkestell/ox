@@ -4,6 +4,7 @@ import type { ListedSession, Workspace } from "./protocol.ts";
 import {
   canUnarchive,
   emptyText,
+  headerMenu,
   noneCollapsed,
   type Section,
   type SidebarRow,
@@ -222,6 +223,10 @@ it("lists a session's menu", () => {
     "delete",
   ]);
   expect(menu("root", { ...root, paused: true })).toContain("resume");
+  expect(
+    headerMenu([workspace("/a", [{ ...root, paused: true, pinned: true }])], "root")?.items.map((i) => i.action),
+  ).toEqual(["rename", "archive", "delete"]);
+  expect(headerMenu([workspace("/a", [root])], "missing")).toBeUndefined();
   expect(menu("kid", root, { ...kid, paused: true })).toContain("resume");
   expect(menu("kid", root, { ...archived, paused: true })).not.toContain("resume");
   expect(menu("root", root, archived)).toContain("delete");

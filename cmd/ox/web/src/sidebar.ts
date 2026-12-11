@@ -122,6 +122,18 @@ export function sessionMenu(listing: readonly Workspace[], id: string) {
   return undefined;
 }
 
+// headerMenu is the open session's header menu: its sidebar menu without Pin,
+// Unpin, and Resume.
+export function headerMenu(listing: readonly Workspace[], id: string) {
+  const menu = sessionMenu(listing, id);
+  return (
+    menu && {
+      session: menu.session,
+      items: menu.items.filter(({ action }) => action !== "pin" && action !== "unpin" && action !== "resume"),
+    }
+  );
+}
+
 // workspaceMenu is id's workspace and whether its menu's Remove Workspace… is
 // enabled: only for a workspace with no sessions, archived ones included. It is
 // absent while the listing does not hold id.
