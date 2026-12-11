@@ -463,15 +463,16 @@ func TestClaudeRunsAsAnOxSession(t *testing.T) {
 		}
 		var config struct {
 			MCPServers map[string]struct {
-				Command string            `json:"command"`
-				Env     map[string]string `json:"env"`
+				Command    string            `json:"command"`
+				Env        map[string]string `json:"env"`
+				AlwaysLoad bool              `json:"alwaysLoad"`
 			} `json:"mcpServers"`
 		}
 		if err := json.Unmarshal([]byte(args[i+1]), &config); err != nil {
 			t.Fatalf("resume %v: --mcp-config %q: %v", resume, args[i+1], err)
 		}
 		ox := config.MCPServers["ox"]
-		if ox.Command != mcp.Command || !maps.Equal(ox.Env, mcp.Env) {
+		if ox.Command != mcp.Command || !maps.Equal(ox.Env, mcp.Env) || !ox.AlwaysLoad {
 			t.Errorf("resume %v: --mcp-config %s", resume, args[i+1])
 		}
 		if !slices.Contains(args, "--plugin-dir=/x/plugin") {
