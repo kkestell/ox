@@ -97,6 +97,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listWorkspaces(reply, id)
 	case "workspace/remove":
 		s.removeWorkspace(reply, id, params)
+	case "workspace/rename":
+		s.renameWorkspace(reply, id, params)
 	case "workspace/get":
 		s.getWorkspace(reply, id, params)
 	case "harness/list":
@@ -460,6 +462,7 @@ func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
 	type workspaceInfo struct {
 		WorkspaceID string        `json:"workspace_id"`
 		Path        string        `json:"path"`
+		Name        string        `json:"name,omitempty"`
 		CreatedAt   time.Time     `json:"created_at"`
 		Sessions    []sessionInfo `json:"sessions"`
 	}
@@ -468,7 +471,7 @@ func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
 	defer s.mu.Unlock()
 	workspaces := make([]workspaceInfo, len(s.workspaces))
 	for i, w := range s.workspaces {
-		workspaces[i] = workspaceInfo{WorkspaceID: w.id, Path: w.path, CreatedAt: w.createdAt, Sessions: make([]sessionInfo, len(w.sessions))}
+		workspaces[i] = workspaceInfo{WorkspaceID: w.id, Path: w.path, Name: w.name, CreatedAt: w.createdAt, Sessions: make([]sessionInfo, len(w.sessions))}
 		for j, sess := range w.sessions {
 			workspaces[i].Sessions[j] = sess.infoLocked()
 		}
@@ -490,6 +493,52 @@ func (s *Server) removeWorkspace(reply replyFunc, id, params json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	replyEmpty(reply, id)(s.removeWorkspaceLocked(input.WorkspaceID))
+}
+
+func (s *Server) renameWorkspace(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		WorkspaceID string  `json:"workspace_id"`
+		Name        *string `json:"name"`
+	}
+	if err := json.Unmarshal(params, &input); len(params) != 0 && err != nil {
+		reply(invalidParams(id, "workspace_id and name must be strings"))
+		return
+	}
+	if input.WorkspaceID == "" {
+		reply(invalidParams(id, "workspace_id is required"))
+		return
+	}
+	if input.Name == nil {
+		reply(invalidParams(id, "name is required"))
+		return
+	}
+	name, err := checkWorkspaceName(*input.Name)
+	if err != nil {
+		reply(invalidParams(id, err.Error()))
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		reply(failure(id, errShuttingDown))
+		return
+	}
+	w := s.workspace(input.WorkspaceID)
+	if w == nil {
+		reply(failure(id, errWorkspaceNotFound))
+		return
+	}
+	if err := s.store.SetWorkspaceName(w.id, name); err != nil {
+		reply(failure(id, err))
+		return
+	}
+	w.name = name
+	s.broadcast("workspace/renamed", struct {
+		WorkspaceID string `json:"workspace_id"`
+		Name        string `json:"name,omitempty"`
+	}{w.id, name})
+	reply(jsonrpc.Success(id, struct{}{}))
 }
 
 // getWorkspace reports whether a workspace can have a worktree session, by

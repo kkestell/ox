@@ -36,6 +36,10 @@ const shown = (store: ReturnType<typeof createStore>) => {
   return load.transcript;
 };
 const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
+const renamed = (workspace_id: string, name?: string): Notification => ({
+  method: "workspace/renamed",
+  params: name === undefined ? { workspace_id } : { workspace_id, name },
+});
 
 const settings = {
   processes: [] as import("./protocol.ts").ShellProcess[],
@@ -111,18 +115,20 @@ describe("store", () => {
     expect(store.get().drafts.size).toBe(0);
     expect(store.get().composers.get("same")?.text).toBe("session");
   });
-  it("appends a created workspace, with no sessions, to a loaded listing", () => {
+  it("adds, renames, and removes a workspace in a loaded listing", () => {
     const store = createStore();
     store.setListing([workspace("a")]);
     store.apply([created("b")]);
     expect(store.get().listing).toEqual([workspace("a"), workspace("b")]);
-  });
-
-  it("drops a removed workspace", () => {
-    const store = createStore();
-    store.setListing([workspace("a"), workspace("b")]);
-    store.apply([removed("a")]);
-    expect(store.get().listing).toEqual([workspace("b")]);
+    store.apply([renamed("b", "Copper")]);
+    expect(store.get().listing).toEqual([workspace("a"), { ...workspace("b"), name: "Copper" }]);
+    const named = store.get();
+    store.apply([renamed("missing", "Other"), renamed("b", "Copper")]);
+    expect(store.get()).toBe(named);
+    store.apply([renamed("b")]);
+    expect(store.get().listing).toStrictEqual([workspace("a"), workspace("b")]);
+    store.apply([removed("b")]);
+    expect(store.get().listing).toEqual([workspace("a")]);
   });
 
   it("ignores workspace and session notifications before the listing loads", () => {

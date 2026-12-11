@@ -27,6 +27,7 @@ export type Dialog =
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
   | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
+  | { readonly kind: "renameWorkspace"; readonly workspace_id: string; readonly name: string; readonly folder: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string }
   | { readonly kind: "settings"; readonly openrouter: OpenRouterReading; readonly pairing: PairingReading };
 
@@ -515,6 +516,13 @@ function reduce(state: State, notification: Notification): State {
       const { workspace_id } = notification.params;
       if (!listing.some((w) => w.workspace_id === workspace_id)) return state;
       return { ...state, listing: listing.filter((w) => w.workspace_id !== workspace_id) };
+    }
+    case "workspace/renamed": {
+      const { workspace_id, name } = notification.params;
+      const i = listing.findIndex((w) => w.workspace_id === workspace_id);
+      if (i < 0 || listing[i].name === name) return state;
+      const { name: _, ...workspace } = listing[i];
+      return { ...state, listing: listing.with(i, name === undefined ? workspace : { ...workspace, name }) };
     }
     case "session/created": {
       const { workspace_id, ...session } = notification.params;

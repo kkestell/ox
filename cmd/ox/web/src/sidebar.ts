@@ -46,13 +46,13 @@ export type SidebarGroup = {
   collapsed: boolean;
   toggles: boolean;
 };
-export const workspaceName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
+export const folderName = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
+export const workspaceName = ({ path, name }: Pick<Workspace, "path" | "name">) => name ?? folderName(path);
 const finder = new Intl.Collator(undefined, { numeric: true });
 
 export const sortedWorkspaces = (listing: readonly Workspace[]) =>
   listing.toSorted(
-    (a, b) =>
-      finder.compare(workspaceName(a.path), workspaceName(b.path)) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+    (a, b) => finder.compare(workspaceName(a), workspaceName(b)) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   );
 export function sidebarGroups(
   listing: readonly Workspace[],
@@ -66,7 +66,8 @@ export function sidebarGroups(
     section === "archived" ? [] : Array.from(drafts.values()).filter(nonblank).reverse(),
     (d) => d.form.workspace_id,
   );
-  return ordered.flatMap(({ workspace_id, path, sessions }) => {
+  return ordered.flatMap((workspace) => {
+    const { workspace_id, sessions } = workspace;
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
     const recency = (a: ListedSession, b: ListedSession) =>
       section === "workspaces" ? (b.sidebar_recency ?? 0) - (a.sidebar_recency ?? 0) : 0;
@@ -107,7 +108,7 @@ export function sidebarGroups(
     return [
       {
         id: workspace_id,
-        name: workspaceName(path),
+        name: workspaceName(workspace),
         drafts: closed ? [] : local,
         rows,
         collapsed: closed,

@@ -45,7 +45,13 @@ export type ListedSession = {
   unread?: number;
 };
 
-export type Workspace = { workspace_id: string; path: string; created_at: string; sessions: ListedSession[] };
+export type Workspace = {
+  workspace_id: string;
+  path: string;
+  name?: string;
+  created_at: string;
+  sessions: ListedSession[];
+};
 
 type Empty = Record<string, never>;
 
@@ -148,12 +154,14 @@ export type Methods = {
   "session/mark_read": [{ session_id: string; through: number }, Empty];
   "workspace/create": [{ path: string }, { workspace_id: string }];
   "workspace/remove": [{ workspace_id: string }, Empty];
+  "workspace/rename": [{ workspace_id: string; name: string }, Empty];
 };
 
 // Notifications maps each notification the client handles to its params.
 export type Notifications = {
-  "workspace/created": Omit<Workspace, "sessions">;
+  "workspace/created": Omit<Workspace, "sessions" | "name">;
   "workspace/removed": { workspace_id: string };
+  "workspace/renamed": { workspace_id: string; name?: string };
   "session/created": ListedSession & { workspace_id: string };
   "session/destroyed": { session_id: string };
   "session/archived": { session_id: string };
@@ -177,6 +185,7 @@ export type WireNotification = { method: string; params: unknown };
 const knownMethods = {
   "workspace/created": true,
   "workspace/removed": true,
+  "workspace/renamed": true,
   "session/created": true,
   "session/destroyed": true,
   "session/archived": true,

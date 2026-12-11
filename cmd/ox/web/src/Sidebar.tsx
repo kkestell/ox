@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CircleSmall, File, FolderMinus, SquarePen, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleSmall, File, FolderMinus, Pencil, SquarePen, Trash2 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { classNames } from "./classNames.ts";
 import { type Drafts, draftTitle } from "./drafts.ts";
@@ -53,6 +53,7 @@ function shownMenu(
   onDiscard: (id: string) => void,
   onNew: ((id: string) => void) | undefined,
   onAction: (action: SessionAction, session: ListedSession) => void,
+  onRenameWorkspace: (workspace: Workspace) => void,
   onRemoveWorkspace: (workspace: Workspace) => void,
 ): { label: string; items: MenuItem[] } | undefined {
   if (menu.kind === "draft") {
@@ -71,9 +72,10 @@ function shownMenu(
     if (!found) return undefined;
     const { workspace, removable } = found;
     return {
-      label: workspaceName(workspace.path),
+      label: workspaceName(workspace),
       items: [
         { label: "New Session", icon: SquarePen, onSelect: onNew && (() => onNew(workspace.workspace_id)) },
+        { label: "Rename…", icon: Pencil, onSelect: () => onRenameWorkspace(workspace) },
         {
           label: "Remove Workspace…",
           icon: FolderMinus,
@@ -194,6 +196,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleFamily,
   onSelect,
   onAction,
+  onRenameWorkspace,
   onRemoveWorkspace,
 }: {
   listing: readonly Workspace[];
@@ -212,13 +215,15 @@ export const Sidebar = memo(function Sidebar({
   onToggleFamily: (sessionId: string) => void;
   onSelect: (id: string) => void;
   onAction: (action: SessionAction, session: ListedSession) => void;
+  onRenameWorkspace: (workspace: Workspace) => void;
   onRemoveWorkspace: (workspace: Workspace) => void;
 }) {
   const [menu, setMenu] = useState<{ kind: "session" | "workspace" | "draft"; id: string; at: Point }>();
   const openSessionMenu = useCallback((id: string, at: Point) => setMenu({ kind: "session", id, at }), []);
   const openWorkspaceMenu = useCallback((id: string, at: Point) => setMenu({ kind: "workspace", id, at }), []);
   const closeMenu = useCallback(() => setMenu(undefined), []);
-  const shown = menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRemoveWorkspace);
+  const shown =
+    menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRenameWorkspace, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
     () => sidebarGroups(listing, section, collapsed, closedFamilies, drafts),

@@ -16,6 +16,7 @@ import {
   toggleCollapsed,
   toggleFamily,
   workspaceMenu,
+  workspaceName,
 } from "./sidebar.ts";
 
 const workspace = (path: string, sessions: ListedSession[] = []): Workspace => ({
@@ -45,8 +46,10 @@ const rows = (listing: Workspace[], section: Section, closedFamilies: ReadonlySe
 
 it("sorts workspaces like Finder, breaking equal names by full path", () => {
   const list = ["/w", "/Beta", "/alpha/", "/a10", "/a9", "/z/app", "/a/app/"].map((path) => workspace(path));
+  list.push({ ...workspace("/zebra"), name: "Copper" });
+  expect(workspaceName(workspace("/alpha/"))).toBe("alpha");
   const groups = sidebarGroups(list, "workspaces", noneCollapsed, none);
-  expect(groups.map((g) => g.name)).toEqual(["a9", "a10", "alpha", "app", "app", "Beta", "w"]);
+  expect(groups.map((g) => g.name)).toEqual(["a9", "a10", "alpha", "app", "app", "Beta", "Copper", "w"]);
   expect(groups.filter((g) => g.name === "app").map((g) => g.id)).toEqual(["/a/app/", "/z/app"]);
 });
 

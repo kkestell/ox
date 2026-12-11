@@ -48,6 +48,12 @@ To remove a workspace, right-click its name or long-press it, choose **Remove
 Workspace…**, then **Remove**. The item is available once the workspace has no
 sessions, archived ones included. The folder stays on disk.
 
+To rename a workspace, right-click or long-press its name and choose
+**Rename…**. The current name is selected. Type a name of up to 48 characters
+and choose **Rename**. The sidebar and draft workspace picker use the new name;
+renaming does not move or rename the folder. Leave the name empty to show the
+folder name again.
+
 ## Start a session
 
 1. Choose **New Session**, the pencil at the end of a workspace's name, or
@@ -55,7 +61,8 @@ sessions, archived ones included. The folder stays on disk.
    workspace.
 
 2. Above the message box, check **Workspace**. Choose it to pick another
-   workspace, or **Add Workspace…** to add one for this draft.
+   workspace, or **Add Workspace…** to add one for this draft. If workspaces
+   share a name, the picker shows their full paths.
 3. In a Git repository with at least one commit, choose where the session works
    from the menu below it: **New Worktree**, the default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
@@ -282,7 +289,7 @@ Right-click or long-press a session in the sidebar for its menu. The ellipsis
 | Item          | Does                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
-| **Rename…**   | Sets a top-level session's title, up to 48 characters.                                                                                    |
+| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                               |
 | **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
 | **Archive**   | Stops the session and every session beneath it and moves them to **Archived**. Available while none of them is running or waiting on you. |
 | **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |

@@ -1149,6 +1149,104 @@ func TestWorkspaceRemove(t *testing.T) {
 	}
 }
 
+func TestWorkspaceRename(t *testing.T) {
+	st := openStore(t)
+	s := fakeServer(t, st, 0)
+	c := connect(t, s)
+	path := t.TempDir()
+	workspaceID := addWorkspace(t, c, path)
+	type workspaceName struct {
+		WorkspaceID string          `json:"workspace_id"`
+		Name        json.RawMessage `json:"name"`
+	}
+	checkName := func(got workspaceName, want string) {
+		t.Helper()
+		if got.WorkspaceID != workspaceID {
+			t.Fatalf("workspace ID = %q, want %q", got.WorkspaceID, workspaceID)
+		}
+		if want == "" {
+			if got.Name != nil {
+				t.Fatalf("name = %s, want field omitted", got.Name)
+			}
+			return
+		}
+		var name string
+		if err := json.Unmarshal(got.Name, &name); err != nil || name != want {
+			t.Fatalf("name = %s, want %q", got.Name, want)
+		}
+	}
+	listedName := func(want string) {
+		t.Helper()
+		var result struct {
+			Workspaces []struct {
+				workspaceName
+				Path string `json:"path"`
+			} `json:"workspaces"`
+		}
+		if err := json.Unmarshal(c.call("workspace/list", struct{}{}), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Workspaces) != 1 || result.Workspaces[0].Path != path {
+			t.Fatalf("workspace/list = %+v, want one workspace at %q", result.Workspaces, path)
+		}
+		checkName(result.Workspaces[0].workspaceName, want)
+	}
+	const method = "workspace/rename"
+	const renamed = "workspace/renamed"
+	rename := func(input, want string) {
+		t.Helper()
+		id := c.send(method, map[string]string{"workspace_id": workspaceID, "name": input})
+		m := c.next(func(m message) bool { return m.Method == renamed || string(m.ID) == id })
+		if m.Method != renamed {
+			t.Fatalf("wanted %s before the reply, got %+v", renamed, m)
+		}
+		var params workspaceName
+		if err := json.Unmarshal(m.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		checkName(params, want)
+		if reply := c.response(id); reply.Error != nil || string(reply.Result) != "{}" {
+			t.Fatalf("rename response = %+v", reply)
+		}
+		listedName(want)
+	}
+	refuse := func(params map[string]any, code int, message string) {
+		t.Helper()
+		err := c.request(method, params).Error
+		if err == nil || err.Code != code || (message != "" && err.Message != message) {
+			t.Fatalf("rename %+v: error = %+v, want %d %q", params, err, code, message)
+		}
+		listedName("Copper")
+		for _, m := range c.backlog {
+			if m.Method == renamed {
+				t.Fatalf("refused rename sent %s: %s", renamed, m.Params)
+			}
+		}
+	}
+
+	rename("  Copper \t", "Copper")
+	for _, name := range []string{strings.Repeat("é", titleRunes+1), "two\nlines"} {
+		refuse(map[string]any{"workspace_id": workspaceID, "name": name}, jsonrpc.InvalidParams, "name must be one line of at most 48 characters")
+	}
+	refuse(map[string]any{"workspace_id": workspaceID}, jsonrpc.InvalidParams, "name is required")
+	refuse(map[string]any{"workspace_id": workspaceID, "name": nil}, jsonrpc.InvalidParams, "name is required")
+	refuse(map[string]any{"workspace_id": workspaceID, "name": 42}, jsonrpc.InvalidParams, "workspace_id and name must be strings")
+	refuse(map[string]any{"name": "New name"}, jsonrpc.InvalidParams, "workspace_id is required")
+	refuse(map[string]any{"workspace_id": "missing", "name": "New name"}, notFound, "workspace not found")
+	rename("  \t", "")
+	rename("Copper", "Copper")
+
+	s.Close()
+	c = connect(t, fakeServer(t, st, 0))
+	listedName("Copper")
+	c.call("workspace/remove", map[string]string{"workspace_id": workspaceID})
+	workspaceID = addWorkspace(t, c, path)
+	listedName("")
+	rename("Copper", "Copper")
+	st.Close()
+	refuse(map[string]any{"workspace_id": workspaceID, "name": "Unsaved"}, operationFailed, "")
+}
+
 // Settings taken are kept even when storing them fails: every client is told
 // what the session now uses, and the session's next process starts with them.
 func TestConfigurationTakenButNotStored(t *testing.T) {

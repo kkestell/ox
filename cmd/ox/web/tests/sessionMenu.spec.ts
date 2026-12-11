@@ -70,8 +70,9 @@ test("header actions rename, archive and delete the selected session", async ({ 
   await menu.getByRole("menuitem", { name: "Rename…" }).click();
   const rename = page.getByRole("dialog", { name: "Rename Session" });
   const title = rename.getByRole("textbox", { name: "Title" });
+  await expect(title).toBeFocused();
   await expect(title).toHaveValue("Root");
-  await title.fill("Renamed root");
+  await page.keyboard.type("Renamed root");
   const renamed = request(page, "session/rename");
   await rename.getByRole("button", { name: "Rename" }).click();
   expect((await renamed).postDataJSON().params).toEqual({ session_id: "root", title: "Renamed root" });
