@@ -31,6 +31,11 @@
   user-select: text;
 }
 
+.rendered img {
+  max-width: 100%;
+  height: auto;
+}
+
 .imageSurface {
   flex: 1;
   position: relative;

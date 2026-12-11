@@ -180,6 +180,8 @@ function refreshFiles(force = false) {
   );
 }
 
+export const readFile = (session_id: string, path: string) => call("session/read_file", { session_id, path });
+
 function readPreview(target: PreviewTarget, force: boolean) {
   if (target.view.kind === "file" && !canBrowseFiles(listedSession(store.get(), target.id))) return store.setPreview();
   const old = store.get().preview;
@@ -197,7 +199,7 @@ function readPreview(target: PreviewTarget, force: boolean) {
   const { id: session_id, view } = target;
   const fetch =
     view.kind === "file"
-      ? call("session/read_file", { session_id, path: view.path })
+      ? readFile(session_id, view.path)
       : call("session/image", { session_id, image_id: view.image_id }).then((image) => ({ image }));
   const settle = (reading: Reading<FileContent>) => {
     if (store.get().preview?.reading !== request) return;

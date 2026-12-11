@@ -1,13 +1,13 @@
 import GithubSlugger from "github-slugger";
 import MarkdownIt, { type Env } from "markdown-it";
-import { type FileLinks, linkTarget } from "./files.ts";
-import { routeHash } from "./route.ts";
+import { type FileLinks, linkAttributes } from "./files.ts";
 import { highlightCode } from "./syntax.ts";
 
-function parser(breaks: boolean) {
-  const md = new MarkdownIt({ html: false, breaks, highlight: highlightCode });
-  md.renderer.rules.image = (tokens, i, options, env, renderer) =>
-    md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
+export function parser(breaks: boolean, html = false) {
+  const md = new MarkdownIt({ html, breaks, highlight: highlightCode });
+  if (!html)
+    md.renderer.rules.image = (tokens, i, options, env, renderer) =>
+      md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
   md.renderer.rules.table_open = () => '<div class="markdown-table"><table>';
   md.renderer.rules.table_close = () => "</table></div>";
   // Table alignment is a property of the transcript, not the source delimiter row.
@@ -21,13 +21,9 @@ function parser(breaks: boolean) {
       token.children = token.children.filter((child) => {
         if (child.type === "link_close") return !dropping;
         if (child.type !== "link_open") return true;
-        const target = linkTarget(String(child.attrGet("href")), links);
-        dropping = target.kind === "unavailable";
-        if (target.kind === "fragment") child.attrSet("data-ox-fragment", target.id);
-        if (links && target.kind === "file") {
-          child.attrSet("href", routeHash({ kind: "session", id: links.session, view: target }));
-          child.attrSet("data-ox-file", "");
-        }
+        const attrs = linkAttributes(String(child.attrGet("href")), links);
+        dropping = !attrs;
+        if (attrs) for (const [name, value] of Object.entries(attrs)) child.attrSet(name, value);
         return !dropping;
       });
     }

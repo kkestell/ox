@@ -98,10 +98,11 @@ pointer. Drag the zoomed image to see parts outside the pane.
 
 ## Read a Markdown file
 
-A Markdown file, ending in `.md` or `.markdown`, opens rendered. Choose **Show
-Source**, the code button in the file's header, to read its text, and **Show
-Preview**, the eye button, to render it again. Each file keeps its choice until
-you reload the page.
+A Markdown file, ending in `.md` or `.markdown`, opens rendered. If it starts
+with YAML frontmatter between two `---` lines, the preview shows that block as
+highlighted YAML above the document. Choose **Show Source**, the code button in
+the file's header, to read its text, and **Show Preview**, the eye button, to
+render it again. Each file keeps its choice until you reload the page.
 
 <picture>
   <source
@@ -117,8 +118,13 @@ you reload the page.
 A local link in a rendered file starts in the file's folder and opens the linked
 file in the same preview. A link to a heading in the same file, such as
 `[Install](#install)`, scrolls to that heading. Headings have the IDs GitHub
-gives them: `## Getting Started` is `#getting-started`. Images show as their alt
-text.
+gives them: `## Getting Started` is `#getting-started`.
+
+The preview renders HTML formatting and links, but removes scripts, event
+handlers, and other active content. A Markdown image or HTML `<img>` loads from
+a path relative to the Markdown file, inside the session’s working directory. A
+`<picture>` can supply different images for light and dark mode. Remote images,
+missing files, and files that cannot be displayed show their alt text.
 
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,
