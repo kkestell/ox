@@ -24,6 +24,10 @@ import { presentTool, toolInput } from "./toolInput.ts";
 const catalog = {
   server: "other_ox",
   names: [
+    "shell",
+    "shell_process",
+    "report_to_parent",
+    "notify_user",
     "send_message",
     "read_session",
     "list_sessions",
@@ -47,7 +51,7 @@ it.each([
   ["find", "Glob"],
   ["ls", "LS"],
   ["view_image", "View"],
-])("maps native %s to %s", (name, label) => expect(present(name).label).toBe(label));
+])("maps native %s to %s", (name, label) => expect(presentTool(toolInput(name, {})).label).toBe(label));
 
 it.each([
   ["Bash", Terminal],
@@ -88,7 +92,7 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
       message: undefined,
     });
     expect(presentTool(input, catalog)).toMatchObject({
-      label: "SendMessage",
+      label: "Send message",
       summary: text.slice(0, 120),
       icon: Send,
       message: { kind: "send", to: "recipient", text },
@@ -101,8 +105,25 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
     message: undefined,
   });
   expect(present("mcp__foreign__read").label).toBe("read");
-  expect(present("new_tool").label).toBe("NewTool");
+  expect(present("new_tool").label).toBe("New tool");
   expect(toolInput("mcp__foreign__Bash", { command: "cmd" }).command).toBeUndefined();
+});
+
+it.each([
+  ["shell", "Shell", Terminal],
+  ["shell_process", "Shell process", Terminal],
+  ["list_models", "List models", List],
+  ["list_sessions", "List sessions", List],
+  ["notify_user", "Notify user", Wrench],
+  ["send_message", "Send message", Send],
+  ["report_to_parent", "Report to parent", Reply],
+  ["read_session", "Read session", MessageSquareText],
+  ["archive_session", "Archive session", Archive],
+  ["unarchive_session", "Unarchive session", Archive],
+  ["create_session", "Create session", MessageSquarePlus],
+  ["create_top_level_session", "Create top level session", MessageSquarePlus],
+] as const)("shows the Ox tool %s as %s with its icon", (name, label, icon) => {
+  expect(present(`mcp__other_ox__${name}`)).toMatchObject({ label, icon });
 });
 
 it("renders only Ox shell calls with a literal command and a shell summary", () => {
@@ -183,13 +204,14 @@ it("caps a summary at 120 graphemes while keeping literal shell commands", () =>
 
 it("retains only message-bearing calls with usable input", () => {
   const message = "  First line\nSecond line\n";
-  expect(present("create_session", { title: "Child title", message }).message).toEqual({
+  expect(present("create_session", { name: "worker", title: "Child title", message }).message).toEqual({
     kind: "create",
-    title: "Child title",
+    name: "worker",
     text: message,
   });
   for (const [name, input] of [
-    ["create_session", { title: "title", prompt: message }],
+    ["create_session", { name: "worker", title: "title", prompt: message }],
+    ["create_session", { title: "title", message }],
     ["create_session", { message }],
     ["send_message", { to: "recipient", text: " " }],
     ["send_message", { text: message }],

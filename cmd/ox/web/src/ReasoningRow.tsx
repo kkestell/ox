@@ -31,7 +31,7 @@ export function ReasoningRow({
       </span>
       <Disclosure
         icon={<Brain aria-hidden="true" />}
-        summary={expanded ? "Reasoning" : summary}
+        summary={expanded ? null : summary}
         contentRef={column}
         toggle={
           expandable

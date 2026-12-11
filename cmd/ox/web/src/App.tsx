@@ -38,9 +38,10 @@ import { back, open, openSession, replace, selectSession, useRoute } from "./nav
 import { PhoneLayout } from "./PhoneLayout.tsx";
 import { selectedSession } from "./route.ts";
 import { SessionDetail } from "./SessionDetail.tsx";
+import { sessionMenuItems } from "./SessionMenu.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 import { SectionControl, Sidebar } from "./Sidebar.tsx";
-import { sortedWorkspaces } from "./sidebar.ts";
+import { headerMenu, sortedWorkspaces } from "./sidebar.ts";
 import { type Dialog, listedSession, store, useOx } from "./store.ts";
 
 export function App() {
@@ -165,6 +166,8 @@ export function App() {
       />
     ));
 
+  const menu = id === undefined ? undefined : headerMenu(listing ?? [], id);
+  const sessionItems = menu && sessionMenuItems(menu.session, menu.items, sessionAction);
   const screen =
     layout === "desktop" ? (
       <DesktopLayout
@@ -174,6 +177,7 @@ export function App() {
         title={title}
         route={route}
         filesAvailable={canBrowseFiles(session)}
+        sessionItems={sessionItems}
         heading={heading}
         viewer={viewer}
         viewToggle={viewToggle}
@@ -191,6 +195,7 @@ export function App() {
         sessions={sessions}
         route={route}
         filesAvailable={canBrowseFiles(session)}
+        sessionItems={sessionItems}
         heading={heading}
         viewer={viewer}
         viewToggle={viewToggle}

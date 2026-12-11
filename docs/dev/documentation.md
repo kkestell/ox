@@ -22,7 +22,8 @@ drafts, and skills. Each scene inherits shared defaults from
 `docs/screenshots/_base.json` through `base`. Scenes named `parity-*` cover the
 states of the interface the other scenes leave out. A session's `ago` sets its
 creation time in minutes before the capture; `history_ago` sets the start of its
-transcript when different.
+transcript when different. A child may set its short `name` separately from its
+sidebar `label`.
 
 A scene's `images`, and the images in a session's `directories`, are drawn by
 ImageMagick from the specification the scene gives. A session's `directories`

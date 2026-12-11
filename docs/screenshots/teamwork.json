@@ -19,7 +19,7 @@
         "input": {
           "title": "Survey existing middleware",
           "name": "survey",
-          "prompt": "Map the middleware chain on the public router."
+          "message": "Map the middleware chain on the public router."
         },
         "result": "Started."
       },
@@ -29,7 +29,7 @@
         "input": {
           "title": "Implement token bucket store",
           "name": "bucket",
-          "prompt": "Implement a Redis-backed token bucket keyed by tenant."
+          "message": "Implement a Redis-backed token bucket keyed by tenant."
         },
         "result": "Started."
       },
@@ -63,7 +63,7 @@
           "name": "review",
           "harness": "pi",
           "model": "openai/gpt-6.2-sol",
-          "prompt": "Review the rate limiting diff on this branch."
+          "message": "Review the rate limiting diff on this branch."
         },
         "result": "Started."
       },

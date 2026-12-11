@@ -5,6 +5,7 @@ import { advance, claudeScript } from "./claude.ts";
 import { fileDirectory } from "./fileDirectory.ts";
 import { gif, png } from "./imageFiles.ts";
 import { expect, type Ox, test } from "./oxd.ts";
+import { expectProcesses } from "./sessionMenu.ts";
 
 const session = { session_id: "Aa1" };
 const send = (oxd: Ox, text: string) => oxd.rpc("session/send", { ...session, text });
@@ -659,9 +660,8 @@ step(); text(${JSON.stringify(paragraphs("After"))})`,
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(reasoning(summary).getByText("Expanded detail.")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("reasoning-closed.png") });
-    const preview = reasoning(summary).getByText(summary, { exact: true });
-    if (phone) await preview.tap();
-    else await preview.click();
+    await toggle.focus();
+    await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(reasoning(summary).getByRole("link", { name: "Continuing link" })).toHaveAttribute(
       "href",
@@ -687,7 +687,7 @@ step(); text(${JSON.stringify(paragraphs("After"))})`,
     await expect(button(wide)).toHaveCount(0);
     await page.setViewportSize({ ...original, width: phone ? 402 : 760 });
     await expect(button(wide)).toHaveAttribute("aria-expanded", "false");
-    await reasoning(wide).getByText(wide, { exact: true }).click();
+    await button(wide).click();
     await expect(button(wide)).toHaveAttribute("aria-expanded", "true");
     await expect(reasoning(wide).getByText(wide, { exact: true })).toBeVisible();
     await button(wide).click();
@@ -748,7 +748,8 @@ test.describe("tools", () => {
         Aa1: [
           { type: "prompt", text: "Inspect the notes." },
           { type: "call", tool: "view_image", input: { path: "notes.png" }, result: "Done", images: ["wide"] },
-          { type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "not displayed" },
+          { type: "call", tool: "Glob", input: { pattern: "*.txt" }, result: "" },
+          { type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "<notes>\n  Read result" },
         ],
       },
       images: { wide: { size: "480x300", fill: "gradient:#5ac8fa-#007aff" } },
@@ -789,7 +790,17 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await expect(read.getByText("Read", { exact: true })).toBeVisible();
     await expect(read.getByText("notes.md")).toBeVisible();
     await expect(read.getByRole("img", { name: "done" })).toBeVisible();
-    await expect(read.getByRole("button")).toHaveCount(0);
+    const readToggle = read.getByRole("button", { name: "Read: notes.md (done)" });
+    const readOutput = read.getByRole("region", { name: "Tool output" });
+    await expect(readToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(readOutput).toHaveCount(0);
+    await readToggle.click();
+    await expect(readToggle).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(() => readOutput.textContent()).toBe("<notes>\n  Read result");
+    await readToggle.click();
+    await expect(readOutput).toHaveCount(0);
+    const glob = transcript.getByRole("article", { name: "Glob: *.txt" });
+    await expect(glob.getByRole("button")).toHaveCount(0);
     const shell = transcript.getByRole("article", { name: "Bash: Inspect command" });
     const toggle = shell.getByRole("button");
     const working = transcript.getByRole("progressbar", { name: "Working" });
@@ -799,7 +810,11 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await expect(page.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const selectionStart = (await shell.getByText("Inspect command").boundingBox())!;
-    const selectionEnd = (await read.getByText("Read", { exact: true }).boundingBox())!;
+    // Mobile WebKit's mouse emulation cannot start selection inside a native button.
+    const start =
+      info.project.name === "phone" ? glob.getByText("Glob", { exact: true }) : read.getByText("Read", { exact: true });
+    await expect(start).toBeInViewport();
+    const selectionEnd = (await start.boundingBox())!;
     await page.mouse.move(selectionEnd.x + 1, selectionEnd.y + selectionEnd.height / 2);
     await page.mouse.down();
     await page.mouse.move(selectionStart.x + selectionStart.width - 1, selectionStart.y + selectionStart.height / 2, {
@@ -809,9 +824,10 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await expect
       .poll(() => page.evaluate(() => window.getSelection()?.toString()))
       .toMatch(/Read.*notes\.md.*Bash.*Inspect command/s);
+    await expect(readToggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     if (info.project.name === "desktop") {
-      await read.getByText("Read", { exact: true }).click();
+      await page.getByRole("heading", { name: "Run a command?" }).click();
       const box = selectionStart;
       await page.mouse.move(box.x + 1, box.y + box.height / 2);
       await page.mouse.down();
@@ -976,7 +992,7 @@ emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})`),
     await page.goto("/#Aa1");
     const transcript = page.getByRole("region", { name: "Transcript" });
     await send(oxd, "Start collecting logs.");
-    await expect(page.getByRole("button", { name: "Processes · 1 running" })).toBeVisible();
+    await expectProcesses(page, info.project.name === "phone", 1);
     const processId = (await oxd.rpc("session/get", session)).processes[0].process_id;
     await send(oxd, "Keep watching");
     const command = "cat";
@@ -995,7 +1011,7 @@ emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})`),
     await expect(taken.getByRole("button")).toHaveAttribute("aria-expanded", "true");
     await expect.poll(() => taken.getByRole("region", { name: "Command output" }).textContent()).toBe(output);
     await expect(queue).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Processes · 1 running" })).toBeVisible();
+    await expectProcesses(page, info.project.name === "phone", 1);
     const { processes } = await oxd.rpc("session/get", session);
     await oxd.rpc("session/stop_process", {
       ...session,
@@ -1041,6 +1057,7 @@ test.describe("messages", () => {
       histories: {
         Aa1: [
           { type: "message", from: "parent-id", from_label: "Parent", text: wrapped },
+          { type: "message", from: "Bb2", from_label: "Recipient", text: "Recorded without a sender name" },
           {
             type: "reports",
             reports: [
@@ -1056,7 +1073,7 @@ test.describe("messages", () => {
           {
             type: "call",
             tool: "mcp__ox__create_session",
-            input: { title: "New child", message: "Hello child" },
+            input: { name: "new-child", title: "New child", message: "Hello child" },
             result: "accepted",
           },
         ],
@@ -1107,7 +1124,13 @@ else:
     await expect(reportToggle).toHaveAttribute("aria-expanded", "false");
     await expect(report.getByRole("listitem")).toHaveCount(0);
     await expect(article("From: other").getByText("Turn failed: Interrupted")).toBeVisible();
-    await expect(article("To: New child").getByText("Hello child")).toBeVisible();
+    await expect(article("From: bb2").getByText("Recorded without a sender name")).toBeVisible();
+    const created = article("To: new-child");
+    await expect(created.getByText("Hello child")).toBeVisible();
+    await expect(created.getByRole("region", { name: "Tool output" })).toHaveCount(0);
+    await created.getByRole("button").click();
+    await expect(created.getByRole("region", { name: "Tool output" })).toHaveText("accepted");
+    await created.getByRole("button").click();
     await page.screenshot({ path: info.outputPath("messages-closed.png") });
     await reportToggle.click();
     await expect(reportToggle).toHaveAttribute("aria-expanded", "true");
@@ -1141,16 +1164,17 @@ else:
     await expect(pending).toBeVisible();
     await advance(info);
     await expect(transcript.getByText("Pending parent message", { exact: true })).toHaveCount(0);
-    const running = article("SendMessage: Outbound summary");
+    const running = article("Send message: Outbound summary");
     await expect(running.getByRole("img", { name: "running" })).toBeVisible();
-    await expect(article("To: Recipient")).toHaveCount(0);
+    await expect(article("To: bb2")).toHaveCount(0);
     await advance(info);
-    const sent = article("To: Recipient");
+    const sent = article("To: bb2");
     await expect(sent.getByText("Outbound summary")).toBeVisible();
     await expect(running).toHaveCount(0);
     await expect(sent.getByText("Full message")).toHaveCount(0);
     await sent.getByRole("button").click();
     await expect(sent.getByRole("strong")).toHaveText("Full message");
+    await expect(sent.getByRole("region", { name: "Tool output" })).toHaveText(/^Accepted \S+ for Bb2\.$/);
     await expect.poll(async () => (await oxd.rpc("session/get", { session_id: "Bb2" })).state).toBe("idle");
     await advance(info);
     const queuedReport = queue.getByRole("article", { name: "From: bb2" }).filter({ hasText: "Queued summary" });
@@ -1169,11 +1193,14 @@ else:
     await expect(unnamed.getByRole("button")).toHaveAttribute("aria-expanded", "true");
     await expect(unnamed.getByRole("strong")).toHaveText("Full message");
     await advance(info);
-    const failed = article("SendMessage: Failed send");
+    const failed = article("Send message: Failed send");
     await expect(failed.getByRole("img", { name: "failed" })).toBeVisible();
-    await expect(failed.getByRole("button")).toHaveCount(0);
+    const failedToggle = failed.getByRole("button");
+    await expect(failedToggle).toHaveAttribute("aria-expanded", "false");
+    await failedToggle.click();
+    await expect(failed.getByRole("region", { name: "Tool output" })).toHaveText("session not found");
     await advance(info);
-    const stopped = article("SendMessage: Stopped send");
+    const stopped = article("Send message: Stopped send");
     await expect(stopped.getByRole("img", { name: "running" })).toBeVisible();
     await advance(info);
     await expect(stopped.getByRole("img", { name: "stopped" })).toBeVisible();

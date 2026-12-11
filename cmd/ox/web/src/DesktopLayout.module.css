@@ -62,11 +62,11 @@
 .detail > :last-child > .header::after {
   content: "";
   flex: none;
-  width: var(--icon-button-size);
+  width: calc(2 * var(--icon-button-size) + var(--space-4));
 }
 
-.detail:has(.inspectorToggles > button + button) > :last-child > .header::after {
-  width: calc(2 * var(--icon-button-size) + var(--space-4));
+.detail:has(.inspectorToggles > button + button + button) > :last-child > .header::after {
+  width: calc(3 * var(--icon-button-size) + 2 * var(--space-4));
 }
 
 /* The file's name lines up with the session title's. */

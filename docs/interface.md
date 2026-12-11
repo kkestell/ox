@@ -33,8 +33,8 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
   Workspace** and **Settings**.
 - The session's top row holds its title. With the sidebar hidden, **Show
   Sidebar** leads it. An open file's top row holds its name, its folder, and
-  **Close File**. **Files** and, when commands are running, **Processes** sit at
-  the window's top right.
+  **Close File**. **Processes**, **Files**, and the ellipsis **Session Actions**
+  menu sit at the window's top right.
 - Drag the edge between any two columns to resize them.
 
 Below the transcript, numbered follow-ups appear in the order they will run.
@@ -51,10 +51,12 @@ Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 ### On a phone
 
 On a phone, Ox shows one level at a time: the session list, a session, its
-files, a file or image, and processes. Choosing a session, **Files**, a file, or
-**Processes** opens the next level, and **Back**, at the top left, returns to
-the one before. The session list's top row holds the sections and **New
-Session**, and its bottom row **Add Workspace** and **Settings**.
+files, a file or image, and processes. The session's header holds its title,
+**Back**, and the ellipsis **Session Actions** menu, which includes **Files**
+and, while commands run, **Processes**. Choosing a session, **Files**, a file,
+or **Processes** opens the next level; **Back** returns to the one before. The
+session list's top row holds the sections and **New Session**, and its bottom
+row **Add Workspace** and **Settings**.
 
 The session moves with the on-screen keyboard in Safari and in the Home Screen
 app; its header can slide out of view while typing.
@@ -99,19 +101,19 @@ the desktop send shortcuts.
 | Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
 | Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
 | Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
-| Shell output in the transcript             | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
+| Tool output in the transcript              | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
 
 Each session row ends in one mark, the first of these that applies:
 
-| Mark                    | Meaning                                                                                                           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Orange exclamation mark | **Waiting:** a permission request or question waits for you.                                                      |
-| Spinner                 | **Running:** the agent is working on a turn.                                                                      |
-| Blue speech bubble      | **Unread:** a turn ended that you have not read.                                                                  |
-| Clock                   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
-| Age                     | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
+| Mark       | Meaning                                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------- |
+| Orange dot | **Waiting:** a permission request or question waits for you.                                                      |
+| Spinner    | **Running:** the agent is working on a turn.                                                                      |
+| Blue dot   | **Unread:** a turn ended that you have not read.                                                                  |
+| Gray dot   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
+| Age        | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
 
 A draft ends in a document mark. An archived session shows only the unread mark
 or its age.
@@ -123,29 +125,30 @@ or its age.
   >
   <img
     src="images/sidebar-marks-desktop-light.png"
-    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange dot, a session with background work and a gray dot, an unread session with a blue dot, and sessions showing their ages"
   >
 </picture>
 
-The title of a waiting or unread session is bold with a moving shimmer; a pinned
-session's title is bold. A session becomes read when you view it with Ox's
-window in front. A child session is unread after a turn you prompted; a later
-turn answering only its parent does not clear that mark.
+A running session's title shimmers. Only pinned sessions have bold titles. A
+session becomes read when you view it with Ox's window in front. A child session
+is unread after a turn you prompted; a later turn answering only its parent does
+not clear that mark.
 
 ## Processes
 
-While a session has shell commands running, the header shows the **Processes**
-terminal icon. On the desktop, choose it to open the inspector, replacing the
-file tree if it is open. Choose it again to close the inspector. On a phone, it
-opens its own screen.
+On the desktop, the **Processes** terminal icon is disabled unless shell
+commands are running. Choose it to open the inspector, replacing the file tree
+if it is open; choose it again to close the inspector. On a phone, **Processes**
+in the **Session Actions** menu opens its own screen.
 
 Each row shows the process's description, when provided, above its command. Long
 commands are truncated; hover over the command on desktop to read it in full.
 The square **Stop** icon stops only that process group, even if the session is
 paused or parked; a spinner appears while stopping. When a command ends, it
-leaves the list. When none remain, the icon and desktop Processes pane
-disappear; an open phone screen shows that no processes are running. While
-disconnected you can read the last inventory but cannot stop a command.
+leaves the list. When none remain, the desktop Processes pane closes and its
+icon is disabled; the phone menu item disappears, and an open phone screen shows
+that no processes are running. While disconnected you can read the last
+inventory but cannot stop a command.
 
 <picture>
   <source
@@ -172,15 +175,17 @@ disconnected you can read the last inventory but cannot stop a command.
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
-  reasoning on a single line. Choose an expandable row to read all of it; choose
-  its **Reasoning** header to collapse it again.
+  reasoning on a single line. Choose the brain or chevron on an expandable row
+  to read all of it or collapse it again.
 - A tool call row shows the tool and what it works on. A spinner marks a running
   call, an orange icon a call waiting for your permission, and a warning
-  triangle a failed one. A shell call that returns while the command is still
-  running shows **Background**; one that finishes shows its exit or signal
-  status. Choose a shell call to show its command and plain-text output.
-- Messages to and from other sessions show the other session's title; choose one
-  to read it.
+  triangle a failed one. Choose an expandable tool call to see its returned
+  text, if any. A shell call also shows its command; one that returns while the
+  command is still running shows **Background**, and one that finishes shows its
+  exit or signal status.
+- Messages to and from child sessions show the other session's name; messages
+  from top-level sessions show their title. Choose an expandable message to read
+  all of it, including any returned tool output.
 - Choose an attached or returned image to open it in the
   [file preview](files.md#preview-a-file). On the desktop, the preview opens
   beside the chat; **Close File** closes it. On a phone, **Back** closes the

@@ -1,16 +1,17 @@
-import { Folder } from "lucide-react";
 import { type ReactNode, useLayoutEffect } from "react";
-import { BackButton, IconButton } from "./Button.tsx";
+import { BackButton } from "./Button.tsx";
 import { Connecting } from "./Connecting.tsx";
 import { demandFiles } from "./calls.ts";
 import { classNames } from "./classNames.ts";
 import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
+import type { MenuItem } from "./Menu.tsx";
 import { open } from "./navigation.ts";
 import styles from "./PhoneLayout.module.css";
-import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
+import { ProcessScreen, processesLabel, useActiveProcesses } from "./Processes.tsx";
 import { depth, type Route } from "./route.ts";
+import { SessionMenu } from "./SessionMenu.tsx";
 
 // PhoneLayout is the phone's stack: the sidebar, the session titled title and
 // holding children, its files, and a file, or an image or processes directly
@@ -25,6 +26,7 @@ export function PhoneLayout({
   sessions,
   route,
   filesAvailable,
+  sessionItems,
   heading,
   viewToggle,
   viewer,
@@ -42,6 +44,7 @@ export function PhoneLayout({
   sessions: ReactNode;
   route: Route;
   filesAvailable: boolean;
+  sessionItems?: readonly MenuItem[];
   heading?: PreviewHeading;
   viewToggle?: ReactNode;
   viewer?: ReactNode;
@@ -56,6 +59,7 @@ export function PhoneLayout({
 }) {
   const top = depth(route);
   const active = useActiveProcesses(route.kind === "session" ? route.id : undefined);
+  const count = active?.length ?? 0;
   const files = route.kind === "session" && (route.view.kind === "files" || route.view.kind === "file");
   const wanted = !failure && files && filesAvailable ? route.id : undefined;
   const path = route.kind === "session" && route.view.kind === "file" ? route.view.path : undefined;
@@ -79,14 +83,23 @@ export function PhoneLayout({
           <header className={styles.pushedHeader}>
             <BackButton onClick={onBack} />
             <h1 className={styles.title}>{title}</h1>
-            {route.kind === "session" && (
-              <>
-                <ProcessesControl
-                  count={active?.length ?? 0}
-                  onClick={() => open({ ...route, view: { kind: "processes" } })}
-                />
-                <IconButton icon={Folder} label="Files" disabled={!filesAvailable} onClick={onFiles} />
-              </>
+            {top === 1 && route.kind === "session" && sessionItems && (
+              <SessionMenu
+                key={route.id}
+                layout="phone"
+                items={[
+                  ...(count
+                    ? [
+                        {
+                          label: processesLabel(count),
+                          onSelect: () => open({ ...route, view: { kind: "processes" } }),
+                        },
+                      ]
+                    : []),
+                  { label: "Files", onSelect: filesAvailable ? onFiles : undefined },
+                  ...sessionItems,
+                ]}
+              />
             )}
           </header>
           <div className={styles.body}>{children}</div>

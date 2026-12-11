@@ -23,7 +23,8 @@ without leaving Ox.
 ## Open the file pane
 
 1. Select a session.
-2. Choose **Files**, the folder button at the top right.
+2. Choose **Files**: the folder button at the top right on desktop, or the item
+   in the ellipsis **Session Actions** menu on a phone.
    - On the desktop, the file tree opens in a pane beside the transcript. Drag
      its edge to resize it, and choose **Files** again to close it. Choosing
      [Processes](interface.md#processes) replaces the file tree in the same

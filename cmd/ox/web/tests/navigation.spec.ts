@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Page, Request } from "@playwright/test";
 import { fileDirectory } from "./fileDirectory.ts";
 import { expect, test } from "./oxd.ts";
+import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
 
 const alphaNotes = [
   { type: "prompt", text: "Show the notes." },
@@ -89,7 +90,9 @@ test("a missing session's file link shows the session load error", async ({ page
   await expect(page).toHaveURL(/#Zz9missing0$/);
   await expect(heading(page, "Can’t Load Session")).toBeVisible();
   await expect(page.getByText("session not found")).toBeVisible();
-  await expect(button(page, "Files")).toBeDisabled();
+  await expect(sessionActions(page)).toHaveCount(0);
+  if (isPhone()) await expect(button(page, "Files")).toHaveCount(0);
+  else await expect(button(page, "Files")).toBeDisabled();
 });
 
 test("shows busy, empty folders and local errors without blocking other files", async ({ page, oxd }) => {
@@ -163,7 +166,10 @@ test("archiving the open session closes its file viewer and inspector", async ({
   await page.getByRole("radio", { name: "Archived" }).check();
   await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(heading(page, "Alpha notes")).toBeVisible();
-  await expect(button(page, "Files")).toBeDisabled();
+  if (isPhone()) {
+    await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
+    await button(page, "Close").click();
+  } else await expect(button(page, "Files")).toBeDisabled();
   await page.goto("/#Aa1/files/docs/README.md");
   await expect(page).toHaveURL(/#Aa1$/);
   await expect(heading(page, "Alpha notes")).toBeVisible();
@@ -276,7 +282,10 @@ test.describe("archived file links", () => {
     await page.goto("/#Aa1/files/docs/README.md");
     await expect(page).toHaveURL(/#Aa1$/);
     await expect(heading(page, "Alpha notes")).toBeVisible();
-    await expect(button(page, "Files")).toBeDisabled();
+    if (isPhone()) {
+      await expect((await openSessionMenu(page)).getByRole("menuitem", { name: "Files" })).toBeDisabled();
+      await button(page, "Close").click();
+    } else await expect(button(page, "Files")).toBeDisabled();
     expect(
       methods.filter((method) => ["session/list_folder", "session/list_changes", "session/read_file"].includes(method)),
     ).toEqual([]);
@@ -385,7 +394,7 @@ test.describe("phone", () => {
     await expect(heading(page, "Alpha notes")).toBeInViewport();
     const jump = button(page, "Scroll to Bottom");
     await expect(jump).toBeInViewport();
-    await button(page, "Files").click();
+    await (await openSessionMenu(page)).getByRole("menuitem", { name: "Files" }).click();
     await expect(heading(page, "Files")).toBeVisible();
     await expect(page).toHaveURL(/#Aa1\/files$/);
 

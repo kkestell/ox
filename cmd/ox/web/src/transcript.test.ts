@@ -114,7 +114,7 @@ it("projects compact history and fragmented batches into the same rows and conti
     [15, "reply", "g"],
     [16, "reply", "autonomous"],
   ]);
-  expect(history.rows[8]).toMatchObject({ call: { kind: "done", images: ["x"] } });
+  expect(history.rows[8]).toMatchObject({ call: { kind: "done", output: "notes", images: ["x"] } });
   expect(history.tail).toMatchObject({ key: 17, kind: "reasoning", text: "Tail thought" });
   expect(history.rows.slice(12, 15)).toEqual([
     { key: "input:p2:0", kind: "received", from: "parent", from_label: "Parent", text: "foreign\nfull" },
@@ -151,10 +151,19 @@ it("projects compact history and fragmented batches into the same rows and conti
   );
   const refreshed = project(
     emptyTranscript,
-    changed.map((u) => (u.type === "tool_result" ? { ...u, images: ["y"] } : u)),
+    changed.map((u) =>
+      u.type === "tool_result" ? { ...u, images: ["y"], result: { ...u.result, text: "updated notes" } } : u,
+    ),
     history.rows,
   );
-  expect(refreshed.rows[8]).toMatchObject({ call: { images: ["y"] } });
+  expect(refreshed.rows[8]).toMatchObject({ call: { output: "updated notes", images: ["y"] } });
+  const changedOutput = project(
+    emptyTranscript,
+    input.map((u) => (u.type === "tool_result" ? { ...u, result: { ...u.result, text: "only output changed" } } : u)),
+    history.rows,
+  );
+  expect(changedOutput.rows[8]).not.toBe(history.rows[8]);
+  expect(changedOutput.rows[8]).toMatchObject({ call: { output: "only output changed" } });
   expect(refreshed.rows[0]).not.toBe(history.rows[0]);
   expect(refreshed.rows[0]).toMatchObject({ images: ["b", "a"] });
   expect(refreshed.rows[12]).not.toBe(history.rows[12]);
@@ -243,6 +252,7 @@ it.each<{ boundary: Update; error?: string }>([
   expect(outcomes.rows[2]).toBe(initial.rows[2]);
   expect(workingSince(outcomes, running)).toBeUndefined();
   const resolved = project(outcomes, [result("c", false)]);
+  expect(resolved.rows[2]).toMatchObject({ call: { kind: "done", output: "  <text>\n next\n" } });
   expect(workingSince(resolved, running)).toBe(running.turn_started_at);
   const partial = project(outcomes, [delta("Partial reply")]);
   const stopped = project(partial, [boundary]);

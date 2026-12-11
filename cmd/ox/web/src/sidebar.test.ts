@@ -4,6 +4,7 @@ import type { ListedSession, Workspace } from "./protocol.ts";
 import {
   canUnarchive,
   emptyText,
+  headerMenu,
   noneCollapsed,
   type Section,
   type SidebarRow,
@@ -87,19 +88,20 @@ it("puts nonblank drafts newest first in Workspaces and omits them from Archived
   ]);
 });
 
-it("orders siblings by their own messages, retaining creation order without one", () => {
+it("orders siblings newest first regardless of their own messages", () => {
   const listing = [
     workspace("/a", [
       session("p"),
-      session("c1", { child: child("p") }),
-      session("g", { child: child("c1") }),
+      session("c1", { child: child("p"), sidebar_recency: 5 }),
+      session("g", { child: child("c1"), sidebar_recency: 6 }),
+      session("g2", { child: child("c1") }),
       session("c2", { child: child("p"), sidebar_recency: 4 }),
       session("c3", { archived: true, child: child("p") }),
     ]),
   ];
   expect(rows(listing, "workspaces")).toEqual([["a", ["p+"]]]);
-  expect(rows(listing, "workspaces", opened("p"))).toEqual([["a", ["p-", ".c2", ".c1+", ".c3"]]]);
-  expect(rows(listing, "workspaces", opened("p", "c1"))).toEqual([["a", ["p-", ".c2", ".c1-", "..g", ".c3"]]]);
+  expect(rows(listing, "workspaces", opened("p"))).toEqual([["a", ["p-", ".c3", ".c2", ".c1+"]]]);
+  expect(rows(listing, "workspaces", opened("p", "c1"))).toEqual([["a", ["p-", ".c3", ".c2", ".c1-", "..g2", "..g"]]]);
 });
 
 it("shows only the paths to unread and waiting descendants through closed families", () => {
@@ -117,9 +119,9 @@ it("shows only the paths to unread and waiting descendants through closed famili
       session("asks", { archived: true, state: "requires_action", child: child("q") }),
     ]),
   ];
-  expect(rows(listing, "workspaces")).toEqual([["a", ["q+", ".archived", "p+", ".c+", "..g", ".s+", "..unread"]]]);
+  expect(rows(listing, "workspaces")).toEqual([["a", ["q+", ".archived", "p+", ".s+", "..unread", ".c+", "..g"]]]);
   expect(rows(listing, "workspaces", opened("c"))).toEqual([
-    ["a", ["q+", ".archived", "p+", ".c-", "..g", "..g2", ".s+", "..unread"]],
+    ["a", ["q+", ".archived", "p+", ".s+", "..unread", ".c-", "..g2", "..g"]],
   ]);
 });
 
@@ -162,9 +164,9 @@ it("collapses the whole workspace independently in Workspaces and Archived", () 
   expect(group("workspaces").rows.map(row)).toEqual([
     "pin",
     "p-",
-    ".running",
-    ".waiting",
     ".idle child",
+    ".waiting",
+    ".running",
     "unread",
     "idle",
   ]);
@@ -187,18 +189,21 @@ it("marks a row with the first of waiting, running, unread, background, and age"
   expect(mark({ archived: true, state: "background" })).toBe("age");
 });
 
-it("bolds pinned, waiting, and unread titles, and shimmers only waiting and unread ones", () => {
+it("bolds only pinned titles and shimmers only with the running marker", () => {
   const emphasis = (fields: Partial<ListedSession>) => titleEmphasis(session("s", fields));
-  expect(emphasis({ state: "requires_action" })).toBe("shimmer");
-  expect(emphasis({ state: "idle", unread: 4 })).toBe("shimmer");
-  expect(emphasis({ archived: true, state: "parked", unread: 4 })).toBe("shimmer");
-  expect(emphasis({ pinned: true, state: "idle" })).toBe("bold");
-  expect(emphasis({ pinned: true, state: "running", unread: 4 })).toBe("bold");
-  expect(emphasis({ pinned: true, state: "requires_action" })).toBe("shimmer");
-  expect(emphasis({ state: "running", unread: 4 })).toBeUndefined();
-  expect(emphasis({ state: "background" })).toBeUndefined();
-  expect(emphasis({ state: "parked" })).toBeUndefined();
-  expect(emphasis({ archived: true, state: "requires_action" })).toBeUndefined();
+  for (const fields of [
+    { state: "requires_action" },
+    { state: "idle", unread: 4 },
+    { archived: true, state: "parked", unread: 4 },
+    { state: "background" },
+    { state: "parked" },
+    { archived: true, state: "running" },
+  ] as const) {
+    expect(emphasis(fields)).toEqual({ bold: false, shimmer: false });
+    expect(emphasis({ ...fields, pinned: true })).toEqual({ bold: true, shimmer: false });
+  }
+  expect(emphasis({ state: "running", unread: 4 })).toEqual({ bold: false, shimmer: true });
+  expect(emphasis({ pinned: true, state: "running", unread: 4 })).toEqual({ bold: true, shimmer: true });
 });
 
 it("lists a session's menu", () => {
@@ -218,6 +223,10 @@ it("lists a session's menu", () => {
     "delete",
   ]);
   expect(menu("root", { ...root, paused: true })).toContain("resume");
+  expect(
+    headerMenu([workspace("/a", [{ ...root, paused: true, pinned: true }])], "root")?.items.map((i) => i.action),
+  ).toEqual(["rename", "archive", "delete"]);
+  expect(headerMenu([workspace("/a", [root])], "missing")).toBeUndefined();
   expect(menu("kid", root, { ...kid, paused: true })).toContain("resume");
   expect(menu("kid", root, { ...archived, paused: true })).not.toContain("resume");
   expect(menu("root", root, archived)).toContain("delete");

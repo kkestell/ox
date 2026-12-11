@@ -7,10 +7,12 @@ import styles from "./DesktopLayout.module.css";
 import { FileHeading } from "./FileHeading.tsx";
 import { FileTree } from "./FileTree.tsx";
 import type { PreviewHeading } from "./files.ts";
+import type { MenuItem } from "./Menu.tsx";
 import { replace, select } from "./navigation.ts";
 import { ProcessesControl, ProcessScreen, useActiveProcesses } from "./Processes.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import { type Route, routeHash } from "./route.ts";
+import { SessionMenu } from "./SessionMenu.tsx";
 import { useColumnWidth } from "./useColumnWidth.ts";
 
 type Inspector = "files" | "processes";
@@ -24,6 +26,7 @@ export function DesktopLayout({
   title,
   route,
   filesAvailable,
+  sessionItems,
   heading,
   viewToggle,
   viewer,
@@ -39,6 +42,7 @@ export function DesktopLayout({
   title: string;
   route: Route;
   filesAvailable: boolean;
+  sessionItems?: readonly MenuItem[];
   heading?: PreviewHeading;
   viewToggle?: ReactNode;
   viewer?: ReactNode;
@@ -133,6 +137,7 @@ export function DesktopLayout({
                 aria-pressed={shown === "files"}
                 onClick={() => id && showInspector(id, shown === "files" ? undefined : "files")}
               />
+              {sessionItems && <SessionMenu key={id} layout="desktop" items={sessionItems} />}
             </div>
           </header>
           <main className={styles.body}>{children}</main>

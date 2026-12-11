@@ -1,14 +1,4 @@
-import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  createLucideIcon,
-  File,
-  Folder,
-  type LucideIcon,
-  MessageSquare,
-} from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, CircleSmall, File, Folder, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { type Drafts, draftTitle } from "./drafts.ts";
 import { Menu, type MenuItem } from "./Menu.tsx";
@@ -16,6 +6,7 @@ import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
+import { sessionMenuItems } from "./SessionMenu.tsx";
 import styles from "./Sidebar.module.css";
 import { Spinner } from "./Spinner.ts";
 import {
@@ -24,7 +15,6 @@ import {
   type Section,
   type SessionAction,
   type SessionMark,
-  type SessionMenuItem,
   type SidebarRow,
   sessionMark,
   sessionMenu,
@@ -44,26 +34,11 @@ export function SectionControl({ section, onChange }: { section: Section; onChan
   return <SegmentedControl label="Sections" options={sections} value={section} onChange={onChange} />;
 }
 
-// CircleAlertFilled is Lucide's CircleAlert as a filled disc with the
-// exclamation cut out, so the row behind it shows through in every state.
-const CircleAlertFilled = createLucideIcon("circle-alert-filled", [
-  [
-    "path",
-    {
-      d: "M12 1a11 11 0 1 0 0 22a11 11 0 1 0 0-22ZM12 7a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0V8a1 1 0 0 0-1-1ZM12 15a1 1 0 1 0 0 2a1 1 0 1 0 0-2Z",
-      fill: "currentColor",
-      fillRule: "evenodd",
-      stroke: "none",
-      key: "disc",
-    },
-  ],
-]);
-
 const markIcons: Record<Exclude<SessionMark, "age">, { icon: LucideIcon; label: string; className: string }> = {
-  waiting: { icon: CircleAlertFilled, label: "Waiting", className: styles.waiting },
+  waiting: { icon: CircleSmall, label: "Waiting", className: styles.waiting },
   running: { icon: Spinner, label: "Running", className: styles.running },
-  unread: { icon: MessageSquare, label: "Unread", className: styles.unread },
-  background: { icon: Clock, label: "Background Work", className: styles.background },
+  unread: { icon: CircleSmall, label: "Unread", className: styles.unread },
+  background: { icon: CircleSmall, label: "Background Work", className: styles.background },
 };
 
 // Mark is a session row's trailing mark: an icon for its state, or its age.
@@ -77,16 +52,6 @@ function Mark({ session, now }: { session: ListedSession; now: number }) {
     </span>
   );
 }
-
-const actionLabels: Record<SessionMenuItem["action"], string> = {
-  pin: "Pin",
-  unpin: "Unpin",
-  rename: "Rename…",
-  resume: "Resume",
-  archive: "Archive",
-  unarchive: "Unarchive",
-  delete: "Delete…",
-};
 
 // shownMenu is the open menu's label and items, absent once the listing no
 // longer holds its session or workspace.
@@ -125,10 +90,7 @@ function shownMenu(
   const { session, items } = found;
   return {
     label: session.label,
-    items: items.map(({ action, disabled }) => ({
-      label: actionLabels[action],
-      onSelect: disabled ? undefined : () => onAction(action, session),
-    })),
+    items: sessionMenuItems(session, items, onAction),
   };
 }
 
@@ -190,7 +152,7 @@ const SessionRow = memo(function SessionRow({
       title={session.label}
       selected={selected}
       depth={depth}
-      emphasis={titleEmphasis(session)}
+      {...titleEmphasis(session)}
       disclosure={
         family && {
           open: family === "open",

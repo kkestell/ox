@@ -267,7 +267,7 @@ def seed(scene, root, env):
             if spec.get('missing_directory'):
                 directory = directory / 'removed'
             if parent:
-                record['Child'] = dict(parent_id=parent, name=sid.lower(), title=record.pop('Title'))
+                record['Child'] = dict(parent_id=parent, name=spec.get('name', sid.lower()), title=record.pop('Title'))
             files(directory, folder)
             settings = default_settings(harness) | spec
             record.update(Directory=str(directory), Model=settings['model'], Effort=settings['effort'],

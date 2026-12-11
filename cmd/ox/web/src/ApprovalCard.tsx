@@ -8,6 +8,7 @@ import {
   decline,
   denial,
   nextQuestion,
+  type PermissionField,
   permissionDetails,
   permissionKey,
   pick,
@@ -97,6 +98,18 @@ function plainKey(event: KeyboardEvent<HTMLElement>) {
   );
 }
 
+function PermissionFields({ fields }: { fields: PermissionField[] }) {
+  return (
+    <dl className={styles.arguments}>
+      {fields.map(({ key, label, value }) => (
+        <div key={key}>
+          <dt>{label}:</dt> <dd>{Array.isArray(value) ? <PermissionFields fields={value} /> : value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function PermissionCard({
   card,
   catalog,
@@ -156,7 +169,7 @@ function PermissionCard({
             <div className={styles.detail}>
               {details.summary && <p>{details.summary}</p>}
               {details.command && <pre>{details.command}</pre>}
-              {details.arguments && <pre>{details.arguments}</pre>}
+              {details.fields.length > 0 && <PermissionFields fields={details.fields} />}
             </div>
           )}
         </div>
