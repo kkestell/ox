@@ -6,6 +6,7 @@ import { type Point, useMenuTrigger } from "./menu.ts";
 import type { ListedSession, Workspace } from "./protocol.ts";
 import { Row } from "./Row.tsx";
 import { SegmentedControl } from "./SegmentedControl.tsx";
+import { sessionMenuItems } from "./SessionMenu.tsx";
 import styles from "./Sidebar.module.css";
 import { Spinner } from "./Spinner.ts";
 import {
@@ -14,7 +15,6 @@ import {
   type Section,
   type SessionAction,
   type SessionMark,
-  type SessionMenuItem,
   type SidebarRow,
   sessionMark,
   sessionMenu,
@@ -53,16 +53,6 @@ function Mark({ session, now }: { session: ListedSession; now: number }) {
   );
 }
 
-const actionLabels: Record<SessionMenuItem["action"], string> = {
-  pin: "Pin",
-  unpin: "Unpin",
-  rename: "Rename…",
-  resume: "Resume",
-  archive: "Archive",
-  unarchive: "Unarchive",
-  delete: "Delete…",
-};
-
 // shownMenu is the open menu's label and items, absent once the listing no
 // longer holds its session or workspace.
 function shownMenu(
@@ -100,10 +90,7 @@ function shownMenu(
   const { session, items } = found;
   return {
     label: session.label,
-    items: items.map(({ action, disabled }) => ({
-      label: actionLabels[action],
-      onSelect: disabled ? undefined : () => onAction(action, session),
-    })),
+    items: sessionMenuItems(session, items, onAction),
   };
 }
 

@@ -276,7 +276,9 @@ showing and hiding a session's children, and
 
 ## Session menu
 
-Right-click or long-press a session in the sidebar for its menu:
+Right-click or long-press a session in the sidebar for its menu. The ellipsis
+**Session Actions** menu in the open session's header also offers **Rename…**,
+**Archive** (or **Unarchive**), and **Delete…** where applicable:
 
 | Item          | Does                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -287,8 +289,9 @@ Right-click or long-press a session in the sidebar for its menu:
 | **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
 | **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
 
-An archived session's transcript stays readable. An **Archived** bar with
-**Unarchive** takes the place of its box and strip.
+Archiving or deleting the open session closes it on the desktop and returns to
+the session list on a phone. An archived session's transcript stays readable. An
+**Archived** bar with **Unarchive** takes the place of its box and strip.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
 archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on

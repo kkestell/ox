@@ -14,6 +14,8 @@ export function useActiveProcesses(id?: string) {
   return rows?.filter((p) => p.state !== "exited" && p.state !== "signaled");
 }
 
+export const processesLabel = (count: number) => (count ? `Processes · ${count} running` : "Processes");
+
 export function ProcessesControl({
   count,
   pressed,
@@ -23,8 +25,15 @@ export function ProcessesControl({
   pressed?: boolean;
   onClick: () => void;
 }) {
-  if (!count) return null;
-  return <IconButton icon={Terminal} label={`Processes · ${count} running`} aria-pressed={pressed} onClick={onClick} />;
+  return (
+    <IconButton
+      icon={Terminal}
+      label={processesLabel(count)}
+      disabled={!count}
+      aria-pressed={pressed}
+      onClick={onClick}
+    />
+  );
 }
 
 export function ProcessScreen({ id }: { id: string }) {

@@ -5,6 +5,7 @@ import { advance, claudeScript } from "./claude.ts";
 import { fileDirectory } from "./fileDirectory.ts";
 import { gif, png } from "./imageFiles.ts";
 import { expect, type Ox, test } from "./oxd.ts";
+import { expectProcesses } from "./sessionMenu.ts";
 
 const session = { session_id: "Aa1" };
 const send = (oxd: Ox, text: string) => oxd.rpc("session/send", { ...session, text });
@@ -991,7 +992,7 @@ emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})`),
     await page.goto("/#Aa1");
     const transcript = page.getByRole("region", { name: "Transcript" });
     await send(oxd, "Start collecting logs.");
-    await expect(page.getByRole("button", { name: "Processes · 1 running" })).toBeVisible();
+    await expectProcesses(page, info.project.name === "phone", 1);
     const processId = (await oxd.rpc("session/get", session)).processes[0].process_id;
     await send(oxd, "Keep watching");
     const command = "cat";
@@ -1010,7 +1011,7 @@ emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})`),
     await expect(taken.getByRole("button")).toHaveAttribute("aria-expanded", "true");
     await expect.poll(() => taken.getByRole("region", { name: "Command output" }).textContent()).toBe(output);
     await expect(queue).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Processes · 1 running" })).toBeVisible();
+    await expectProcesses(page, info.project.name === "phone", 1);
     const { processes } = await oxd.rpc("session/get", session);
     await oxd.rpc("session/stop_process", {
       ...session,

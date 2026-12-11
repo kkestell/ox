@@ -147,7 +147,10 @@ test.describe(() => {
     await expect(heading(page, "Alpha")).toBeVisible();
     if (isPhone()) {
       await expect(button(page, "Back")).toBeVisible();
-      await expect(button(page, "Files")).toBeVisible();
+      await expect(button(page, "Session Actions")).toBeVisible();
+      await button(page, "Session Actions").click();
+      await expect(page.getByRole("menuitem", { name: "Files" })).toBeEnabled();
+      await button(page, "Close").click();
     } else {
       await expect(page.getByRole("radio", { name: "Archived" })).toBeChecked();
       await page.getByRole("radio", { name: "Workspaces" }).check();

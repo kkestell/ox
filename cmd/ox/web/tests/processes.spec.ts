@@ -1,5 +1,6 @@
 import { advance, claudeScript } from "./claude.ts";
 import { disconnect, expect, reconnect, test } from "./oxd.ts";
+import { expectProcesses, openProcesses } from "./sessionMenu.ts";
 
 test.use({
   scene: {
@@ -53,10 +54,10 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     const toggle = page.getByRole("button", { name: /Processes · \d+ running/ });
     await page.goto("/#b");
     await expect(page.getByRole("heading", { name: "Other", exact: true })).toBeVisible();
-    await expect(toggle).toHaveCount(0);
+    await expectProcesses(page, phone(), 0);
     await page.goto("/#a");
     await expect(page.getByRole("heading", { name: "Preview", exact: true })).toBeVisible();
-    await expect(toggle).toHaveCount(0);
+    await expectProcesses(page, phone(), 0);
     const panel = page.getByRole("region", { name: "Shell processes" });
     await oxd.rpc("session/send", { session_id: "a", text: "Collect logs." });
     await expect(page.getByText("Logs ready.", { exact: true })).toBeVisible();
@@ -64,8 +65,7 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     const service = processes.find((p) => p.description === "Collect service logs")!;
     const worker = processes.find((p) => p.command === "cat")!;
     await expect(panel).toBeHidden();
-    await expect(toggle).toHaveAccessibleName("Processes · 2 running");
-    await toggle.click();
+    await openProcesses(page, phone(), 2);
     if (phone()) {
       await expect(page).toHaveURL(/#a\/processes$/);
       await expect(page.getByRole("heading", { name: "Processes" })).toBeVisible();
@@ -105,8 +105,7 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
     }
     await expect(other).toBeHidden();
-    await expect(toggle).toHaveAccessibleName("Processes · 1 running");
-    await toggle.click();
+    await openProcesses(page, phone(), 1);
     await expect(other).toBeVisible();
     await oxd.rpc("session/stop_process", { session_id: "a", process_id: worker.process_id });
     await expect(panel).toHaveCount(0);
@@ -117,15 +116,15 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     } else {
       await expect(page.getByRole("complementary", { name: "Processes" })).toHaveCount(0);
     }
-    await expect(toggle).toHaveCount(0);
+    await expectProcesses(page, phone(), 0);
     await advance(info);
-    await expect(toggle).toHaveAccessibleName("Processes · 1 running");
+    await expectProcesses(page, phone(), 1);
     await expect(panel).toHaveCount(0);
   });
 });
 test("retains the last inventory without offering Stop until reconnected", async ({ page, oxd }) => {
   await page.goto("/#a");
-  await page.getByRole("button", { name: "Processes · 2 running" }).click();
+  await openProcesses(page, phone(), 2);
   const stop = page.getByRole("button", { name: "Stop process: Collect service logs" });
   await expect(stop).toBeEnabled();
   await disconnect(page);
@@ -143,7 +142,7 @@ test("retains the last inventory without offering Stop until reconnected", async
 
 test("reports a refused stop without changing the process", async ({ page }) => {
   await page.goto("/#a");
-  await page.getByRole("button", { name: "Processes · 2 running" }).click();
+  await openProcesses(page, phone(), 2);
   const stop = page.getByRole("button", { name: "Stop process: Collect service logs" });
   await page.route(
     (url) => url.pathname === "/rpc",
@@ -165,7 +164,7 @@ test("dismisses processes without losing the chat draft", async ({ page }) => {
   const editor = page.getByRole("textbox", { name: "Message" });
   const toggle = page.getByRole("button", { name: "Processes · 2 running" });
   await editor.fill("next prompt");
-  await toggle.click();
+  await openProcesses(page, phone(), 2);
   const panel = page.getByRole("region", { name: "Shell processes" });
   await expect(panel).toBeVisible();
   if (phone()) {

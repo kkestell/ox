@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { advance, claudeScript } from "./claude.ts";
 import { gif, imageFile, pasteImage, png } from "./imageFiles.ts";
 import { expect, test } from "./oxd.ts";
+import { expectProcesses } from "./sessionMenu.ts";
 
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -434,7 +435,7 @@ ${ending === "take" ? "replacement = receive()\nstep()\ntake(replacement)" : ""}
       const editor = message(page),
         later = page.getByRole("region", { name: "Queued for later" }),
         pending = page.getByRole("group", { name: "Queued input" });
-      await expect(button(page, "Processes · 1 running")).toBeVisible();
+      await expectProcesses(page, phone(), 1);
       await expect(pending).toHaveText("old steer");
       await expect(later.getByRole("listitem")).toHaveCount(2);
       await editor.fill("Stop the check.");
@@ -476,7 +477,7 @@ ${ending === "take" ? "replacement = receive()\nstep()\ntake(replacement)" : ""}
       const transcript = page.getByRole("region", { name: "Transcript" });
       await expect(transcript.getByRole("img", { name: "running", exact: true })).toBeVisible();
       if (!phone()) await expect(button(page, "Scripted check")).toHaveAccessibleDescription("Running");
-      await expect(button(page, "Processes · 1 running")).toHaveCount(0);
+      await expectProcesses(page, phone(), 0);
       await expect(pending).toHaveText(/Stop the check/);
       await advance(info);
       await expect(transcript.getByRole("img", { name: "stopped", exact: true })).toBeVisible();
