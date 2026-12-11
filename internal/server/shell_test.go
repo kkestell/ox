@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck/autochecktest"
@@ -73,6 +74,9 @@ func TestManagedShell(t *testing.T) {
 	if row["state"] != "background" || row["description"] != description {
 		t.Fatal(row)
 	}
+	if starts := listed(t, c, id).ProcessStarts; len(starts) != 1 || starts[0].Format(time.RFC3339Nano) != row["started_at"] {
+		t.Fatalf("listed process starts %v, want [%v]", starts, row["started_at"])
+	}
 	pid := row["process_id"].(string)
 	if text, err := m.tool("shell_process", map[string]any{"action": "list"}); err || !strings.Contains(text, pid) || !strings.Contains(text, `"description":"Read input"`) {
 		t.Fatal(text)
@@ -81,6 +85,9 @@ func TestManagedShell(t *testing.T) {
 	u := c.updateWhere(id, func(u agent.Update) bool { return u.Type == "prompt_queued" && u.ShellCompletion != nil })
 	if u.MessageID == "" || u.ShellCompletion.ProcessID != pid || u.ShellCompletion.Output != "hello" || *u.ShellCompletion.ExitCode != 3 {
 		t.Fatal(u)
+	}
+	if starts := listed(t, c, id).ProcessStarts; starts != nil {
+		t.Fatalf("listed process starts after exit: %v", starts)
 	}
 	for range 2 {
 		got := shellResult(t, m, "shell_process", map[string]any{"action": "read", "process_id": pid}, false)

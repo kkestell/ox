@@ -289,11 +289,14 @@ child session its `child` object, an archived session `"archived": true`, a
 pinned session `"pinned": true`, a paused session `"paused": true`, and an
 unread session `unread`, the history position of its latest turn end that marked
 the session unread (see [`session/unread`](#workspace-and-session-events)). The
-list follows every `state` and `parked` update it reflects and precedes every
-one it does not. A session's settings come from `session/get`. While `running`
-or `requires_action`, a session has `turn_started_at`, the RFC 3339 time when it
-entered either state from a non-working state or last took a prompt, whichever
-is later. Waiting for approval does not reset it.
+list follows every `state`, `parked`, and `processes` update it reflects and
+precedes every one it does not. A session's settings come from `session/get`.
+While `running` or `requires_action`, a session has `turn_started_at`, the RFC
+3339 time when it entered either state from a non-working state or last took a
+prompt, whichever is later. Waiting for approval does not reset it.
+
+`process_starts` lists the RFC 3339 start time of each unfinished managed shell
+command, including commands that are stopping. It is absent when none remain.
 
 `sidebar_recency` is a sorting key in microseconds since the Unix epoch. It is
 set to `created_at` at top-level session creation and is absent on a child

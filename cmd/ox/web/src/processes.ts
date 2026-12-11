@@ -1,20 +1,34 @@
+import { useEffect, useReducer } from "react";
 import type { ShellProcess } from "./protocol.ts";
 
 export const finished = (p: ShellProcess) => p.state === "exited" || p.state === "signaled";
 
-// Wait long enough for transient commands to finish before putting them in the header.
+export const unfinishedStarts = (processes: readonly ShellProcess[]) =>
+  processes.filter((p) => !finished(p)).map((p) => p.started_at);
+
+// Keep transient commands out of both the header badge and the sidebar.
 const badgeDelay = 5_000;
 
-export function processBadge(processes: readonly ShellProcess[], now: number) {
+export function processBadge(starts: readonly string[] | undefined, now: number) {
   let count = 0;
   let nextAt: number | undefined;
-  for (const process of processes) {
-    if (finished(process)) continue;
-    const at = Date.parse(process.started_at) + badgeDelay;
+  for (const start of starts ?? []) {
+    const at = Date.parse(start) + badgeDelay;
     if (at <= now) count++;
     else if (nextAt === undefined || at < nextAt) nextAt = at;
   }
   return { count, nextAt };
+}
+
+export function useProcessBadge(starts?: readonly string[]) {
+  const [, refresh] = useReducer((tick: number) => tick + 1, 0);
+  const { count, nextAt } = processBadge(starts, Date.now());
+  useEffect(() => {
+    if (nextAt === undefined) return;
+    const timer = setTimeout(refresh, Math.max(0, nextAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextAt]);
+  return count;
 }
 
 // Running processes come first, in the order oxd gives; finished ones are latest first.

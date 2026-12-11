@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { processBadge, processOrder, processStatus } from "./processes.ts";
+import { processBadge, processOrder, processStatus, unfinishedStarts } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 
 const base = { command: "sleep 1", started_at: "2026-01-01T00:00:00Z" };
@@ -20,11 +20,16 @@ it("counts each process only after five seconds and ignores finished processes",
     state: "waiting",
     started_at: new Date(start + 1_000).toISOString(),
   };
-  const processes = [foreground, running("background"), ended("quick", "2026-01-01T00:00:01Z")];
-  expect(processBadge(processes, start + 4_999)).toEqual({ count: 0, nextAt: start + 5_000 });
-  expect(processBadge(processes, start + 5_000)).toEqual({ count: 1, nextAt: start + 6_000 });
-  expect(processBadge(processes, start + 6_000)).toEqual({ count: 2, nextAt: undefined });
-  expect(processBadge([ended("background", "2026-01-01T00:00:07Z")], start + 7_000)).toEqual({
+  const starts = unfinishedStarts([
+    foreground,
+    running("background"),
+    { ...base, process_id: "stopping", state: "stopping" },
+    ended("quick", "2026-01-01T00:00:01Z"),
+  ]);
+  expect(processBadge(starts, start + 4_999)).toEqual({ count: 0, nextAt: start + 5_000 });
+  expect(processBadge(starts, start + 5_000)).toEqual({ count: 2, nextAt: start + 6_000 });
+  expect(processBadge(starts, start + 6_000)).toEqual({ count: 3, nextAt: undefined });
+  expect(processBadge(unfinishedStarts([ended("background", "2026-01-01T00:00:07Z")]), start + 7_000)).toEqual({
     count: 0,
     nextAt: undefined,
   });

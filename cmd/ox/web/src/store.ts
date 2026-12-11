@@ -14,6 +14,7 @@ import {
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
 import { type Files, type Preview, sessionFileLinks } from "./files.ts";
+import { unfinishedStarts } from "./processes.ts";
 import type { Catalog, FollowUp, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
 import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
@@ -586,6 +587,10 @@ function reduce(state: State, notification: Notification): State {
       return state;
     case "session/update": {
       const update = notification.params;
+      if (update.type === "processes") {
+        const starts = unfinishedStarts(update.processes);
+        return changeSession(state, update.session_id, (s) => ({ ...s, process_starts: starts }));
+      }
       if (update.type === "prompt") {
         const { turn_started_at, sidebar_recency } = update;
         if (turn_started_at === undefined && sidebar_recency === undefined) return state;

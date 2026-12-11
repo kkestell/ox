@@ -143,7 +143,17 @@ func (s *session) processes() []processRow {
 	return rows
 }
 func (s *session) publishProcesses() {
-	s.server.broadcast("session/update", map[string]any{"session_id": s.id, "type": "processes", "processes": s.processes()})
+	rows := s.processes()
+	var starts []time.Time
+	for _, p := range rows {
+		if p.Finished.IsZero() {
+			starts = append(starts, p.Started)
+		}
+	}
+	s.server.mu.Lock()
+	defer s.server.mu.Unlock()
+	s.processStarts = starts
+	s.server.broadcast("session/update", map[string]any{"session_id": s.id, "type": "processes", "processes": rows})
 }
 func (s *session) findProcess(id string) *invocation {
 	for _, p := range s.shells.entries {

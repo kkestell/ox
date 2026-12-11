@@ -475,7 +475,7 @@ ${ending === "take" ? "replacement = receive()\nstep()\ntake(replacement)" : ""}
       await expect(pending).toHaveText(/Stop the check/);
       const transcript = page.getByRole("region", { name: "Transcript" });
       await expect(transcript.getByRole("img", { name: "running", exact: true })).toBeVisible();
-      if (!phone()) await expect(button(page, "Scripted check")).toHaveAccessibleDescription(/^Running /);
+      if (!phone()) await expect(button(page, "Scripted check")).toHaveAccessibleDescription("Running");
       await expect(pending).toHaveText(/Stop the check/);
       await advance(info);
       await expect(transcript.getByRole("img", { name: "stopped", exact: true })).toBeVisible();

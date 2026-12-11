@@ -136,7 +136,8 @@
   color: var(--color-idle);
 }
 
-.age {
-  font-size: var(--text-subheading);
-  font-variant-numeric: tabular-nums;
+.processMark {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-success);
 }

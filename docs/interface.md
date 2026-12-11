@@ -120,7 +120,9 @@ Each session row begins with a status dot, the first of these that applies:
 A draft begins with a document mark instead. Guide lines run from a parent's dot
 to its child sessions' dots.
 
-Each session row ends in its age, the time since the session was created: `now`,
+A green terminal icon at the end of a row means that session's
+[Processes](#processes) badge has a count. The icon is independent of the status
+dot. Hover over the session title to see the time since it was created: `now`,
 then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
 
 <picture>
@@ -130,7 +132,7 @@ then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
   >
   <img
     src="images/sidebar-marks-desktop-light.png"
-    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a green dot, a waiting session with an orange dot, a session with background work and a hollow green ring whose waiting and unread child sessions hang from it on guide lines, an unread session with a blue dot, idle sessions with gray dots, and every session's age"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a green dot, a waiting session with an orange dot, a session with background work and a hollow green ring whose waiting and unread child sessions hang from it on guide lines, an unread session with a blue dot, idle sessions with gray dots, and a green terminal icon beside the latency investigation"
   >
 </picture>
 

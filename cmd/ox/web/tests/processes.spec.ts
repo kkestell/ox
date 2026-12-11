@@ -165,6 +165,48 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     await expect(panel(page)).toHaveCount(0);
   });
 });
+for (const mode of ["live", "on reconnect"]) {
+  test(`marks an unopened session at five seconds and clears it ${mode}`, async ({ page, oxd }) => {
+    const { processes } = await oxd.rpc("session/get", { session_id: "a" });
+    const active = processes.filter((p) => p.state === "background");
+    const first = Math.min(...active.map((p) => Date.parse(p.started_at)));
+    const gets: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.postDataJSON()?.method === "session/get")
+        gets.push(r.postDataJSON().params.session_id);
+    });
+    await page.clock.install({ time: first - 60_000 });
+    await page.goto("/");
+    const row = page.getByRole("button", { name: "Preview", exact: true });
+    const mark = page.getByRole("img", { name: "Has active shell commands" });
+    await expect(row).toBeVisible();
+    await page.clock.pauseAt(first);
+    await page.clock.runFor(4_999);
+    await expect(mark).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(mark).toBeVisible();
+    await expect(row).toHaveAccessibleDescription("Running Has active shell commands");
+    await page.clock.resume();
+    if (mode === "on reconnect") {
+      await disconnect(page);
+      await expect(page.getByRole("status").filter({ hasText: "Connecting…" })).toBeVisible();
+    }
+    for (const p of active) await oxd.rpc("session/stop_process", { session_id: "a", process_id: p.process_id });
+    if (mode === "on reconnect") {
+      await expect
+        .poll(async () =>
+          (await oxd.rpc("session/get", { session_id: "a" })).processes.every((p) => "finished_at" in p),
+        )
+        .toBe(true);
+      await expect(mark).toBeVisible();
+      await reconnect(page);
+    }
+    await expect(mark).toHaveCount(0);
+    await expect(row).toBeVisible();
+    expect(gets).toEqual([]);
+  });
+}
+
 test("retains the last inventory and disables Stop until reconnected", async ({ page, oxd }) => {
   await page.goto("/#a");
   await openProcesses(page, 2);
@@ -182,6 +224,8 @@ test("retains the last inventory and disables Stop until reconnected", async ({ 
   await reconnect(page);
   await expect(stop).toBeEnabled();
   await expect(status(page, "Collect worker logs", "Stopped")).toBeVisible();
+  if (phone()) await page.getByRole("button", { name: "Back" }).click();
+  await expectProcesses(page, 1);
 });
 
 test("reports a refused stop without changing the process", async ({ page }) => {

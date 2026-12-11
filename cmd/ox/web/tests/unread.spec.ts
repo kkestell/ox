@@ -131,8 +131,8 @@ test.describe("marking read", () => {
     await attend(page, true, true);
     await expect.poll(() => marks).toEqual([first]);
     if (isPhone()) await button(page, "Back").click();
-    await expect(button(page, "Unread one")).not.toHaveAccessibleDescription(/^Unread /);
-    await expect(button(page, "Unread two")).toHaveAccessibleDescription(/^Unread /);
+    await expect(button(page, "Unread one")).not.toHaveAccessibleDescription("Unread");
+    await expect(button(page, "Unread two")).toHaveAccessibleDescription("Unread");
 
     await button(page, "Unread two").click();
     await expect.poll(() => marks).toEqual([first, second]);
@@ -163,7 +163,7 @@ test.describe("marking read", () => {
     await expect(page.getByRole("heading", { name: "Can’t Load Session" })).toBeVisible();
     expect(marks).toEqual([first]);
     if (isPhone()) await button(page, "Back").click();
-    await expect(button(page, "Unread one")).toHaveAccessibleDescription(/^Unread /);
+    await expect(button(page, "Unread one")).toHaveAccessibleDescription("Unread");
   });
 });
 

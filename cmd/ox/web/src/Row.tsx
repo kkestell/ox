@@ -58,6 +58,7 @@ export function Row({
   tree,
   description,
   titleClassName,
+  titleTooltip,
   mark,
   onClick,
   onMenu,
@@ -73,6 +74,7 @@ export function Row({
   tree?: Tree;
   description?: string;
   titleClassName?: string;
+  titleTooltip?: string;
   expanded?: boolean;
   disclosure?: { open: boolean; label: string; onToggle: () => void };
   mark?: ReactNode;
@@ -99,6 +101,7 @@ export function Row({
       <button
         className={styles.select}
         type="button"
+        title={titleTooltip}
         aria-description={description}
         aria-expanded={expanded}
         aria-current={selected ? "page" : undefined}
