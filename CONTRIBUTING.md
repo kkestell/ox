@@ -14,7 +14,7 @@ the main checkout.
 1. Clone the repository, enter it, and install the pre-commit hook:
 
    ```sh
-   git clone https://github.com/kkestell/ox.git
+   git clone --branch dev https://github.com/kkestell/ox.git
    cd ox
    make install-hooks
    ```
@@ -55,9 +55,35 @@ On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in
 `~/.local/state/ox/test.lock` that `scripts/one-at-a-time.sh` holds.
 
-On every pull request, CI checks the documentation's formatting and runs
-`make test-go`, `make lint-web`, and `make test-web-unit` on Linux. On macOS,
-CI builds, vets, and tests the Go code.
+## Branches and releases
+
+`dev` is the development branch and the default base for pull requests.
+Branch from `dev` and squash-merge into it after its Linux CI check passes:
+formatting, `make lint-go`, `make lint-web`, and `make test-web-unit`.
+The check does not require a rebase after unrelated changes land.
+
+`main` is the stable installation branch. Release pull requests come from
+`dev`. Release CI runs the development checks and `make test-go` on Linux,
+and builds, vets, and race-tests the Go code on macOS. Both jobs must pass.
+
+To release, choose a version and open a pull request:
+
+```sh
+gh pr create --base main --head dev --title 'Release vX.Y.Z'
+```
+
+After release CI passes, merge with a merge commit, not a squash, so the
+next release contains only changes since the last one. Tag the resulting
+commit on `main` with the chosen version:
+
+```sh
+gh pr merge --merge
+git fetch origin main
+git tag -a vX.Y.Z origin/main -m 'Release vX.Y.Z'
+git push origin vX.Y.Z
+```
+
+Continue developing on `dev`.
 
 ## Make targets
 

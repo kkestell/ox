@@ -1,16 +1,18 @@
-name: CI
+name: Development CI
 
 on:
   pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, edited]
   push:
-    branches: [main]
+    branches: [dev]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,10 +31,8 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: cmd/ox/web/package-lock.json
-      # Go's modules, build and test results, golangci-lint's results, and
-      # golangci-lint itself. Each run starts from main's newest, so a
-      # package whose code and tests are unchanged reuses its last test
-      # result. Only main saves, and its older entry is then deleted.
+      # Keep the default branch's newest Go build and lint caches warm for
+      # development and release pull requests.
       - id: cache
         uses: actions/cache/restore@v6
         with:
@@ -44,8 +44,8 @@ jobs:
           key: go-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: go-${{ hashFiles('go.sum') }}-
       - uses: dprint/check@v2.6
-      - run: make test-go lint-web test-web-unit
-      - if: github.ref == 'refs/heads/main'
+      - run: make lint-go lint-web test-web-unit
+      - if: github.ref == 'refs/heads/dev'
         uses: actions/cache/save@v6
         with:
           path: |
@@ -54,36 +54,5 @@ jobs:
             ~/.cache/golangci-lint
             bin
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/dev'
         run: .github/prune-caches.sh go- ${{ steps.cache.outputs.cache-primary-key }}
-
-  # Ox ships for macOS; its darwin-only files don't compile into the Linux build.
-  macos:
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      # setup-go's cache keeps compiled dependencies warm between runs.
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: cmd/ox/web/package-lock.json
-      - run: make build-web
-      - run: go build ./...
-      - run: go vet ./...
-      - run: go test -race ./...
-
-  # check is the status branch protection requires. It runs whatever the jobs
-  # it needs did, because GitHub counts a skipped required check as passing.
-  check:
-    if: always()
-    needs: [test, macos]
-    runs-on: ubuntu-latest
-    steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
