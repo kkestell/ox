@@ -10,6 +10,11 @@
   background: var(--color-background);
 }
 
+/* A focused editor raises the keyboard over the home indicator. */
+.level:has(:is(textarea, input):focus:read-write) {
+  padding-bottom: 0;
+}
+
 .level[hidden] {
   display: none;
 }
