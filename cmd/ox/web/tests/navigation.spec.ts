@@ -158,12 +158,20 @@ test.describe("Markdown files", () => {
       directories: {
         Aa1: {
           file_contents: {
+            "docs/metadata.md": "---\ncovers: >-\n  Setup steps\n---\n\n# Setup",
             "docs/guide.md": "# Guide\n\nSee [setup](setup.txt).",
             "docs/setup.txt": "Setup steps",
           },
         },
       },
     },
+  });
+  test("shows opening frontmatter as code above the Markdown body", async ({ page }) => {
+    await page.goto("/#Aa1/files/docs/metadata.md");
+    const preview = page.getByRole("region", { name: "File preview" });
+    await expect(preview.getByRole("code")).toHaveText("---\ncovers: >-\n  Setup steps\n---");
+    await expect(preview.getByRole("heading", { name: "Setup" })).toBeVisible();
+    await expect(preview.getByRole("separator")).toHaveCount(0);
   });
   test("render, switch to source and back, and open relative links", async ({ page }, info) => {
     await page.goto("/#Aa1/files/docs/guide.md");

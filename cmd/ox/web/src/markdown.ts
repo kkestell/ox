@@ -54,6 +54,21 @@ function parser(breaks: boolean) {
 }
 const reply = parser(false);
 const prompt = parser(true);
+const file = parser(false);
+file.block.ruler.before("hr", "frontmatter", (state, start, end, silent) => {
+  if (start !== 0 || !state.src.startsWith("---\n")) return false;
+  for (let line = start + 1; line < end; line++) {
+    if (state.src.slice(state.bMarks[line], state.eMarks[line]) !== "---") continue;
+    if (!silent) {
+      const token = state.push("fence", "code", 0);
+      token.info = "yaml";
+      token.content = state.getLines(start, line + 1, 0, true);
+      state.line = line + 1;
+    }
+    return true;
+  }
+  return false;
+});
 
 // This object goes directly to React's HTML sink. Only the parser constructs it.
 export type Html = { readonly __html: string };
@@ -77,6 +92,10 @@ export function renderRow(row: MarkdownSource, links?: FileLinks): Html {
 
 export function renderReply(text: string, links?: FileLinks): Html {
   return { __html: reply.render(text, { links }) };
+}
+
+export function renderMarkdownFile(text: string, links?: FileLinks): Html {
+  return { __html: file.render(text, { links }) };
 }
 
 export type Block = { readonly start: number; readonly html: Html };

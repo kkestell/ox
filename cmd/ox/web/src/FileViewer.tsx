@@ -5,7 +5,7 @@ import styles from "./FileViewer.module.css";
 import { type FileLinks, fileLanguage, type PreviewTarget } from "./files.ts";
 import { useLayout } from "./layout.ts";
 import { Markdown } from "./Markdown.tsx";
-import { renderReply } from "./markdown.ts";
+import { renderMarkdownFile } from "./markdown.ts";
 import { followLink } from "./navigation.ts";
 import type { ImageData } from "./protocol.ts";
 import { useOx } from "./store.ts";
@@ -30,7 +30,7 @@ function Source({ text, language }: { text: string; language?: string }) {
 }
 
 function Rendered({ text, links }: { text: string; links?: FileLinks }) {
-  const html = useMemo(() => renderReply(text, links), [text, links]);
+  const html = useMemo(() => renderMarkdownFile(text, links), [text, links]);
   return <Markdown className={styles.rendered} html={html} />;
 }
 

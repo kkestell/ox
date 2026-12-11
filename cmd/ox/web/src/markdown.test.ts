@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import hljs from "highlight.js/lib/core";
 import { afterEach, expect, it, vi } from "vitest";
-import { type Preview, previewMarkdown, renderRow } from "./markdown.ts";
+import { type Preview, previewMarkdown, renderMarkdownFile, renderReply, renderRow } from "./markdown.ts";
 
 const links = { session: "Aa1", directory: "/work", base: "/work" };
 
@@ -38,6 +38,22 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(documentOf(renderRow(row).__html).querySelectorAll("a")).toHaveLength(1);
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
+
+it("shows opening file frontmatter as highlighted YAML and leaves the body as Markdown", () => {
+  const yaml = "---\ncovers: >-\n  This file.\nitems:\n  - >-\n    <example>\n---\n";
+  const text = `${yaml}\n# Guide\n\n---\n\n[Setup](setup.md)`;
+  const body = documentOf(renderMarkdownFile(text.replaceAll("\n", "\r\n"), links).__html);
+  expect(Array.from(body.children, (el) => el.tagName)).toEqual(["PRE", "H1", "HR", "P"]);
+  expect(body.querySelector("pre code")?.textContent).toBe(yaml);
+  expect(body.querySelector("code .hljs-attr")?.textContent).toBe("covers:");
+  expect(body.querySelector("a")?.getAttribute("href")).toBe("#Aa1/files/setup.md");
+  expect(documentOf(renderReply(text).__html).querySelector("pre")).toBeNull();
+});
+
+it.each(["# No frontmatter", "---\nunclosed: true", "# Later\n\n---\nmetadata: false\n---"])(
+  "keeps ordinary Markdown rendering for %j",
+  (text) => expect(renderMarkdownFile(text)).toEqual(renderReply(text)),
+);
 
 it("gives headings GitHub's fragment IDs and marks links to them", () => {
   const text = "# Getting Started\n\n## Install\n\n## Install\n\n## `make` targets\n\n[Install](#install) [Empty](#)";

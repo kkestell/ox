@@ -98,10 +98,11 @@ pointer. Drag the zoomed image to see parts outside the pane.
 
 ## Read a Markdown file
 
-A Markdown file, ending in `.md` or `.markdown`, opens rendered. Choose **Show
-Source**, the code button in the file's header, to read its text, and **Show
-Preview**, the eye button, to render it again. Each file keeps its choice until
-you reload the page.
+A Markdown file, ending in `.md` or `.markdown`, opens rendered. If it starts
+with YAML frontmatter between two `---` lines, the preview shows that block as
+highlighted YAML above the document. Choose **Show Source**, the code button in
+the file's header, to read its text, and **Show Preview**, the eye button, to
+render it again. Each file keeps its choice until you reload the page.
 
 <picture>
   <source
