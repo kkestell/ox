@@ -65,10 +65,19 @@ sessions, archived ones included. The folder stays on disk.
 4. Below the message box, choose the model, effort, and permission mode; see
    [Choose a model and effort](#choose-a-model-and-effort) and
    [Permissions](permissions.md).
-5. Type the first prompt, attach images, or both, and press **Return** or choose
-   **Send**.
+5. Type the first prompt, attach images, or both, and choose **Send**. The box
+   shows **Starting…** on a phone or **Starting session…** on desktop and stays
+   locked until the session opens.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/new-session-phone-dark.png"
+  >
+  <source
+    media="(max-width: 700px)"
+    srcset="images/new-session-phone-light.png"
+  >
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/new-session-desktop-dark.png"
@@ -96,23 +105,32 @@ them.
 ## Choose a model and effort
 
 The model button below the message box shows the harness's icon, the model, and
-its effort. Choose it to open the model picker.
+its effort. Click or tap the model name, or Tab to it and press Return or Space,
+to open the picker.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/usage-model-phone-dark.png"
+  >
+  <source
+    media="(max-width: 700px)"
+    srcset="images/usage-model-phone-light.png"
+  >
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/usage-model-desktop-dark.png"
   >
   <img
     src="images/usage-model-desktop-light.png"
-    alt="The model picker open over a new-session draft: a Search models field, Claude Code, Pi, and Ur models with Opus 5.5 checked, and an Effort slider from Low to Max set to High"
+    alt="The model picker for a new session, with search, models grouped by harness, Opus 5.5 checked, and High selected in the effort choices"
   >
 </picture>
 
 - **Search models** filters the list by model or harness name. **Up** and
   **Down** move through the matches and **Return** chooses one.
-- **Effort** is a slider over the efforts the model offers. It appears when the
-  model offers more than one.
+- Choose an **Effort** at the foot of the picker. The choices stay there while
+  you scroll the models, and appear only when the model offers more than one.
 
 In a draft, the picker lists every configured harness's models, so choosing a
 model also chooses the harness. Choosing a model keeps the effort when the new
@@ -120,10 +138,10 @@ model offers it, and otherwise takes the model's first effort. A session keeps
 its harness: its picker lists only that harness's models.
 
 You can change a session's model or effort even while it is working. A change
-made during a turn waits until the turn ends, and a spinner replaces the chevron
-on the model button until it applies. Anything you send meanwhile waits for the
-change. If the harness refuses it, Ox releases the message on the settings that
-took effect. The models come from [`config.json`](configuration.md).
+made during a turn waits until the turn ends, and a spinner beside the model
+marks the pending change. Anything you send meanwhile waits for the change. If
+the harness refuses it, Ox releases the message on the settings that took
+effect. The models come from [`config.json`](configuration.md).
 
 ## Attach images
 
@@ -132,16 +150,19 @@ without text.
 
 - Choose **Attach Images**, the **+** button in the message box, and select
   files.
-- Paste an image into the message box.
+- Paste an image into the message box or drop files onto the box.
 
-Attached images appear above the text. Choose **Remove Image** on a thumbnail to
-take it off. After sending, you can open the image from the
-[transcript](interface.md#transcript).
+Attached images appear above the text. Choose a thumbnail to view it full size
+or its **×** to remove it. Ox checks each file in order: one that cannot attach
+gets a tile with its name and reason, and files that fit still attach. Dismiss a
+rejection with its **×** or leave it; only accepted images are sent. After
+sending, you can open the image from the [transcript](interface.md#transcript).
 
 ## Run slash commands and skills
 
-Type `/` at the start of an empty message box. A menu above the message box
-lists the commands whose names start with what follows the slash:
+Type `/` at the start of the message, or choose the **/** button beside **+**.
+The list above the box groups commands and skills separately. Type part of a
+name to filter it; the match can be anywhere in the name:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
 - **`/compact`** compacts the conversation on
@@ -152,17 +173,24 @@ lists the commands whose names start with what follows the slash:
   description.
 
 **Up** and **Down** move the highlight, **Return** or **Tab** inserts the
-highlighted command, and **Escape** closes the menu. Type the arguments after
-the command and send it.
+highlighted name, and **Escape** closes the list. The inserted name is marked in
+the box but edits like ordinary text. If you already have a draft, open the list
+with the **/** button: the choice goes before your text, which becomes its
+arguments. Send the message to run it.
 
 <picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/skills-phone-dark.png"
+  >
+  <source media="(max-width: 700px)" srcset="images/skills-phone-light.png">
   <source
     media="(prefers-color-scheme: dark)"
     srcset="images/skills-desktop-dark.png"
   >
   <img
     src="images/skills-desktop-light.png"
-    alt="The command menu above the message box after typing a slash, listing /clear, /compact, and skills such as /ox-plan and /ox-review with their argument hints and descriptions"
+    alt="The list above the draft groups /clear and /compact under Commands and installed skills under Skills, with argument hints and descriptions"
   >
 </picture>
 
@@ -173,31 +201,54 @@ command or installed skill is refused. The skills Ox installs are described in
 
 ## Steer or stop a turn
 
-- **Send a message while the agent works.** You don't need to stop the turn. The
+If the agent is working, **Queue** (the list with a plus) saves your draft for
+later. To act on the current turn instead, open the send menu: click the arrow
+beside **Queue** or right-click **Queue** on desktop; touch and hold **Queue**
+on a phone.
+
+<picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/follow-ups-phone-dark.png"
+  >
+  <source media="(max-width: 700px)" srcset="images/follow-ups-phone-light.png">
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/follow-ups-desktop-dark.png"
+  >
+  <img
+    src="images/follow-ups-desktop-light.png"
+    alt="Two numbered follow-ups above a working draft, with Stop and Queue beside the text"
+  >
+</picture>
+
+- **Guide the current work.** Choose **Steer now** from the send menu. The
   message waits for the agent's next opportunity to take input: a tool call or
   approval can hold it up, and if the turn ends first, it can start the next
   turn. It shows dimmed above the working timer until taken, then appears as an
   ordinary transcript entry. Ox refuses another send while an input is waiting.
-- **Save a separate task for later.** While the agent works, choose **Queue**
-  instead of **Send**. Each task gets its own later turn, oldest first. Choose a
-  row in **Queued for later** to edit its text or images, or remove it. It
-  remains editable until Ox hands it to the harness, even while a permission
-  request or question waits. Sending a correction skips ahead of these tasks.
-  Closing the page leaves them queued on your Mac; quitting Ox does not.
+- **Save a separate task for later.** Choose **Queue** or press **Return** on
+  desktop. Each task gets its own turn, oldest first. Above three rows, choose
+  **Queued** to expand the list. To edit a row, choose its pencil on desktop or
+  tap its text on a phone. **Save** applies text and image changes; **Cancel**
+  discards them. On the phone, either brings back your own draft. The row's
+  **×** removes it. Once Ox hands the task to the harness, it leaves the queue
+  and is no longer editable. Closing the page leaves follow-ups queued on your
+  Mac; quitting Ox does not.
 - **Replace the current work.** Type the new instruction or attach images and
-  choose **Stop and send**. Ox accepts the replacement before stopping the
-  current turn. It drops untaken messages and queued tasks, not completed work.
-  The replacement stays dimmed until the agent takes it. Closing the page does
-  not cancel it. To discard it before handoff, choose **Stop** instead.
+  choose **Stop and send** from the send menu. Ox accepts the replacement before
+  stopping the current turn. It drops untaken messages and queued tasks, not
+  completed work. The replacement stays dimmed until the agent takes it. Closing
+  the page does not cancel it. To discard it before handoff, choose **Stop**
+  instead.
 - **Stop the turn.** Press **Escape**, or choose **Stop**, the square button in
-  an empty message box while the agent works. Right-clicking or long-pressing
-  the send button also offers **Stop** when you have text in the box. Stop
-  pauses this session, clears its follow-ups, drops messages the agent has not
-  taken, and stops commands the interrupted turn launched. A command from an
-  earlier turn keeps running; if the agent has not yet taken its result, the
-  result waits for you to resume. To stop just one command without interrupting
-  the turn, use [Processes](interface.md#processes). The turn's output stays in
-  the transcript, and its changes stay on disk in [Files](files.md).
+  the box while the agent works, even if it holds a draft. Stop pauses this
+  session, clears its follow-ups, drops messages the agent has not taken, and
+  stops commands the interrupted turn launched. A command from an earlier turn
+  keeps running; if the agent has not yet taken its result, the result waits for
+  you to resume. To stop just one command without interrupting the turn, use
+  [Processes](interface.md#processes). The turn's output stays in the
+  transcript, and its changes stay on disk in [Files](files.md).
 - **Give a new instruction after Stop.** Type it in the message box and send it.
   Sending resumes the session with your instruction ahead of waiting child
   reports and shell completions. To resume without sending anything, choose
@@ -234,8 +285,8 @@ Right-click or long-press a session in the sidebar for its menu:
 | **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
 | **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
 
-An archived session's transcript stays readable, with an **Unarchive** button
-over its message box.
+An archived session's transcript stays readable. An **Archived** bar with
+**Unarchive** takes the place of its box and strip.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
 archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on

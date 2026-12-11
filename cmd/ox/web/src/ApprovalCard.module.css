@@ -1,22 +1,17 @@
-.card {
-  --color-fill: var(--color-composer-control);
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
+form.card {
+  padding-block: var(--space-5);
   overflow: auto;
   overflow-wrap: anywhere;
 }
 
-/* The fields shrink to the card, so a long command scrolls in its own box. */
 .fields {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
   min-height: 0;
   min-inline-size: 0;
   margin: 0;
-  border: 0;
   padding: 0;
+  border: 0;
   gap: var(--space-4);
 }
 
@@ -25,184 +20,240 @@
   margin: 0;
   font-size: var(--text-body);
 }
-
-.fields h2,
-.question {
+.fields h2 {
   font-weight: var(--weight-semibold);
 }
 
-.detail,
-.option {
-  background: var(--color-composer-panel);
-  border-radius: var(--radius-sm);
-  padding: var(--space-4);
-}
-
-.detail {
+.title,
+.steps,
+.mark,
+.actions {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-3);
 }
 
-/* Only a long command or the options scroll; the question and buttons stay. */
+.steps,
+.actions {
+  flex-wrap: wrap;
+}
+.title span,
+.count {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.title span,
+.steps span,
+.permissionHint,
+.chooseAny,
+.description {
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+}
+
+.title > svg,
+.steps > svg {
+  flex: none;
+  width: var(--text-body);
+  height: var(--text-body);
+  color: var(--color-label-secondary);
+}
+.mark svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* Only the command or options scroll; the question and actions stay in view. */
 .detail,
 .options {
-  flex: 0 1 auto;
   min-height: 0;
+  max-height: calc(8 * var(--row-height));
   overflow: auto;
 }
-
-.fields > :not(.detail, .options),
-.options > * {
+.fields > :not(.detail, .options) {
   flex: none;
 }
 
 .card pre {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-callout);
+  font: var(--text-callout) / var(--leading-body) var(--font-mono);
   color: var(--color-label-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* The actions sit as far below the fields as the card's padding below them. */
-.permissionActions,
-.questionActions {
-  margin-block-start: calc(var(--space-5) - var(--space-4));
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
+.detail p + pre {
+  margin-block-start: var(--space-2);
 }
 
-.text {
-  flex: 1;
-  min-width: 0;
+.reply,
+.otherText {
   width: 100%;
-  border: 1px solid var(--color-separator);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-4);
-  background: var(--color-fill);
-  color: var(--color-label);
-  font: inherit;
-  font-size: var(--text-body);
-}
-
-.card button {
-  border-radius: var(--radius-full);
-  padding: var(--space-3) var(--space-5);
-}
-
-.legend {
   padding: 0;
-  margin-bottom: var(--space-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--composer-line);
 }
 
-.header {
-  display: block;
-  margin-bottom: var(--space-2);
-  font-size: var(--text-subheading);
+.reply {
+  field-sizing: content;
+  min-height: var(--row-height);
+  max-height: calc(var(--visible-height) * 0.4);
+  padding-block: var(--space-3);
+  resize: none;
+}
+
+:global([data-layout="phone"]) .reply {
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-fill);
+}
+
+.reply::placeholder,
+.otherText::placeholder {
   color: var(--color-label-secondary);
-  text-transform: uppercase;
 }
 
-.question {
-  display: block;
-}
-
-.options {
+.option,
+.other {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-4);
+  align-items: center;
+  min-height: var(--row-height);
+  padding-block: var(--space-2);
 }
 
-.option {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
+.option,
+.otherChoice {
   cursor: pointer;
 }
-
-.option input,
-.option svg {
-  grid-area: 1 / 2;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+.option {
+  display: grid;
+  grid-template-columns: var(--text-body) minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: start;
+}
+.choice {
+  display: grid;
+  place-items: center;
+  height: var(--icon-slot);
+}
+.choice > * {
+  grid-area: 1 / 1;
+}
+.choice input {
+  width: var(--text-body);
+  height: var(--text-body);
   margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+/* iOS paints native selections cyan regardless of accent-color. */
+:global([data-layout="phone"]) .choice input:checked {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+}
+:global([data-layout="phone"]) .choice input[type="radio"]:checked {
+  border: var(--border-width-thick) solid var(--color-accent);
+  border-radius: var(--radius-full);
+  background: var(--color-on-accent);
+}
+.choice svg {
+  visibility: hidden;
+  pointer-events: none;
+  width: var(--text-body);
+  height: var(--text-body);
+  stroke-width: var(--icon-stroke-bold);
+  color: var(--color-on-accent);
+}
+:global([data-layout="phone"]) .choice input:checked + svg {
+  visibility: visible;
 }
 
-.option input { opacity: 0; }
-.option svg { height: var(--icon-slot); color: var(--color-label-tertiary); pointer-events: none; }
-.option input:checked + svg { color: var(--color-accent); stroke-width: var(--icon-stroke-heavy); }
-.option:has(input:focus-visible) {
+.option:has(:focus-visible),
+.otherChoice:has(:focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: calc(-1 * var(--focus-ring-width));
+  border-radius: var(--radius-sm);
 }
 
+.option > span,
+.otherField {
+  flex: 1;
+  min-width: 0;
+}
+.otherChoice,
+.otherField {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+}
+/* Borrow the card inset for the selector without moving the visible markers. */
+:global([data-layout="phone"]) .options {
+  margin-inline-start: calc(-1 * var(--space-6));
+}
+:global([data-layout="phone"]) :is(.option, .other) {
+  display: grid;
+  grid-template-columns: var(--row-height) minmax(0, 1fr);
+  column-gap: 0;
+}
+:global([data-layout="phone"]) .other {
+  padding-block: 0;
+}
+:global([data-layout="phone"]) .choice {
+  padding-inline-start: var(--space-6);
+  justify-content: start;
+}
+:global([data-layout="phone"]) .otherText {
+  min-height: var(--row-height);
+}
 .description {
   display: block;
+}
+
+.actions {
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+.actions .decline {
+  margin-inline: calc(-1 * var(--space-5)) auto;
+  background: transparent;
   color: var(--color-label-secondary);
 }
-
-/* A description sits a little below its option's label. */
-.option span .description {
-  margin-top: var(--space-2);
+.card kbd {
+  font: inherit;
+  font-size: var(--text-subheading);
 }
-
-/* Decline sits at the start, the navigation at the end, and the count
-   centered between them. */
-.count {
-  flex: 1;
+.option kbd,
+.other kbd {
   color: var(--color-label-secondary);
-  text-align: center;
-  white-space: nowrap;
 }
-
-.card button:disabled {
-  color: var(--color-label);
-  opacity: var(--opacity-muted);
-}
-
 .labels {
   display: inline-grid;
 }
-
 .labels > * {
   grid-area: 1 / 1;
 }
-
 .unseen {
   visibility: hidden;
 }
 
-.card .advance:disabled {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+:global([data-layout="phone"]) .permissionActions {
+  flex-direction: column;
+  align-items: stretch;
 }
-
-:global([data-layout="phone"]) .card button {
-  border: 1px solid transparent;
+:global([data-layout="phone"]) .actions button {
   min-height: var(--row-height);
-}
-
-:global([data-layout="phone"]) .card button:not(.advance) {
-  border-color: var(--color-composer-border);
-  background: var(--color-composer-control);
-  color: var(--color-label);
-}
-
-:global([data-layout="phone"]) .permissionActions .text {
-  border-radius: var(--radius-full);
-  background: var(--color-composer-panel);
-  border-color: var(--color-composer-border);
-  min-height: var(--row-height);
-}
-
-/* An option is at least a row tall, a single line centered in it. */
-:global([data-layout="phone"]) .option {
-  box-sizing: border-box;
-  min-height: var(--row-height);
-  align-content: center;
 }

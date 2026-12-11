@@ -90,7 +90,7 @@ Indices are zero-based and default to zero:
 | ------------------------------- | ------------------------------------------------------- |
 | `["click", role, name, index?]` | Clicks by exact ARIA role and name.                     |
 | `["click-text", text]`          | Clicks the first exact text match.                      |
-| `["context-menu", role, name]`  | Dispatches a context-menu event.                        |
+| `["context-menu", role, name]`  | Right-clicks the named control.                         |
 | `["type", role, name, text]`    | Clicks and types, using Shift+Enter for line breaks.    |
 | `["type-label", name, text]`    | Clicks and types into a field found by its exact label. |
 | `["scroll", points]`            | Scrolls at the window's middle; positive scrolls up.    |

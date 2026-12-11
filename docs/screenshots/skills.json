@@ -1,10 +1,14 @@
 {
   "base": "_base.json",
   "docs": true,
-  "platforms": ["desktop"],
+  "platforms": ["desktop", "phone"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
     ["type", "textbox", "Message", "/"],
-    ["wait-text", "/ox-review [review scope]"]
+    ["wait", "heading", "Skills"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Commands and skills"],
+    ["wait", "heading", "Skills"]
   ]
 }

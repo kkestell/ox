@@ -1,0 +1,6 @@
+{
+  "base": "parity-usage.json",
+  "docs": true,
+  "desktop_actions": [["click", "button", "Context and usage"]],
+  "phone_actions": [["click", "button", "Context and usage"]]
+}

@@ -349,7 +349,11 @@ test.describe("following", () => {
     await scroll(false);
     await expect(start).toBeInViewport();
     await page.getByRole("textbox", { name: "Message" }).fill("Local question");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    if (info.project.name === "desktop") await page.keyboard.press("Meta+Enter");
+    else {
+      await page.getByRole("button", { name: "Queue", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: /Steer now/ }).click();
+    }
     await expect(line("Local question")).toBeInViewport();
     await expect(jump).toHaveCount(0);
     await notify("text_delta", `\n\n${paragraphs("Final note")}`);
@@ -699,7 +703,7 @@ test.describe("tools", () => {
     await expect(working).not.toBeAttached();
     await expect(shell.getByText("Bash", { exact: true })).toBeVisible();
     await expect(shell.getByRole("img", { name: "waiting" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Allow Bash?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Run a command?" })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     const selectionStart = (await shell.getByText("Inspect command").boundingBox())!;
     const selectionEnd = (await read.getByText("Read", { exact: true }).boundingBox())!;

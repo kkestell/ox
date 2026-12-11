@@ -1,0 +1,48 @@
+.sheet {
+  --menu-item-height: var(--row-height);
+  position: fixed;
+  inset: auto 0 var(--visible-inset-bottom);
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  max-height: var(--visible-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
+  border: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  color: var(--color-label);
+  background: var(--color-popover);
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sheet::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: var(--space-8);
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-fill);
+}
+.sheet::backdrop {
+  background: var(--color-overlay);
+}
+.sheet header {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: var(--space-4);
+}
+.sheet header button {
+  margin-inline-end: calc((var(--icon-size) - var(--icon-button-size)) / 2 - var(--icon-size) / 4);
+}
+.sheet h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}

@@ -2,6 +2,8 @@
   "base": "_base.json",
   "platforms": ["desktop", "phone"],
   "select": "Oi6bJ5eRn9h",
+  "desktop_actions": [["click", "button", "Context and usage"]],
+  "phone_actions": [["click", "button", "Context and usage"]],
   "histories": {
     "Oi6bJ5eRn9h": [
       {
@@ -27,7 +29,7 @@
           },
           {
             "interval_seconds": 604800,
-            "used_percent": 41,
+            "used_percent": 95,
             "resets_in_minutes": 3000
           }
         ]

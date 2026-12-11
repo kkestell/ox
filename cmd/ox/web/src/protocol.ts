@@ -84,7 +84,7 @@ type Input = { message_id: string; text?: string } & (
   | { from?: never; reports?: never; images?: never; shell_completion: ShellCompletion }
 );
 
-export type Update =
+export type Update = { time?: string } & (
   | ({ type: "prompt"; turn_started_at?: string } & Input)
   | ({ type: "prompt_queued" } & Input)
   | ({ type: "prompt_cancelled"; error?: string } & Input)
@@ -99,7 +99,8 @@ export type Update =
   | { type: "usage"; usage: readonly UsageWindow[] }
   | { type: "context"; context?: ContextUsage }
   | { type: "processes"; processes: ShellProcess[] }
-  | { type: "parked" };
+  | { type: "parked" }
+);
 
 export type ImageData = { mime_type: string; data: string };
 export type FileContent = { text: string; image?: never } | { image: ImageData; text?: never };

@@ -82,7 +82,9 @@ chooses the layout on the first render.
 In a Safari tab the chat lets the browser scroll with the keyboard; the Home
 Screen app fits the chat to the visible viewport. Dialogs stay within that
 viewport so their controls remain reachable. Files and transcript images share
-the preview, with zoom and pan confined to the image.
+the preview, with zoom and pan confined to the image. Session settings and
+readings open beside their control on desktop and in a sheet above the keyboard
+on phone.
 
 ## Connection and state
 
@@ -90,7 +92,9 @@ The daemon confirms session creation, sends, and approval answers. The store
 keeps a refused prompt for its author;
 [browser storage](../storage.md#browser-storage) preserves unsent drafts across
 reloads. Editable follow-ups belong to the daemon, so a reload reads the current
-list rather than resending a browser copy.
+list rather than resending a browser copy. A waiting request takes the message
+box's place because only the answer moves the request forward. The store keeps
+the draft and its images until the box returns.
 
 Only the current request can replace a reading in the store. After a disconnect
 the client fails outstanding calls, opens a fresh stream, and reloads what is

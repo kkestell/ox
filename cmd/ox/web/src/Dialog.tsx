@@ -1,5 +1,6 @@
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "./Button.tsx";
+import { X } from "lucide-react";
+import { type DragEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button, IconButton } from "./Button.tsx";
 import { classNames } from "./classNames.ts";
 import styles from "./Dialog.module.css";
 
@@ -15,7 +16,7 @@ export function Modal({
   onConfirm,
   children,
 }: {
-  kind: "alert" | "confirmation" | "prompt" | "settings";
+  kind: "alert" | "confirmation" | "prompt" | "settings" | "image";
   title: string;
   message?: string;
   onClose: () => void;
@@ -28,21 +29,54 @@ export function Modal({
   useLayoutEffect(() => {
     ref.current!.showModal();
   }, []);
+  const closeImage = () => {
+    ref.current!.close();
+    onClose();
+  };
+  const blockImageDrop =
+    kind === "image"
+      ? (event: DragEvent) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.stopPropagation();
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "none";
+        }
+      : undefined;
   return (
     <dialog
       ref={ref}
       role={kind === "alert" || kind === "confirmation" ? "alertdialog" : undefined}
       aria-labelledby={heading}
       aria-describedby={message === undefined ? undefined : description}
-      className={classNames(styles.modal, kind === "confirmation" && styles.confirmation)}
+      className={classNames(
+        styles.modal,
+        kind === "confirmation" && styles.confirmation,
+        kind === "image" && styles.image,
+      )}
+      onDragEnter={blockImageDrop}
+      onDragOver={blockImageDrop}
+      onDrop={blockImageDrop}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+      }}
+      onCancel={
+        kind === "image"
+          ? (event) => {
+              event.preventDefault();
+              closeImage();
+            }
+          : undefined
+      }
       onClose={(event) => {
+        if (kind === "image") return;
         if (event.currentTarget.returnValue === "confirm") onConfirm?.();
         onClose();
       }}
     >
       <h2 id={heading}>{title}</h2>
+      {kind === "image" && <IconButton icon={X} label="Close image" onClick={closeImage} />}
       {message !== undefined && <p id={description}>{message}</p>}
-      {kind === "settings" ? (
+      {kind === "settings" || kind === "image" ? (
         children
       ) : (
         <form className={styles.closingForm} method="dialog">

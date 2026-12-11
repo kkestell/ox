@@ -4,7 +4,7 @@ export function useComposerKeys(active: boolean, canStop: boolean, onStop: () =>
   useEffect(() => {
     if (!active || (!canStop && !dismissCommands)) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
       event.preventDefault();
       if (dismissCommands) dismissCommands();
       else onStop();

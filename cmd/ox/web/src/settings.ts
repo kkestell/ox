@@ -33,14 +33,18 @@ export function harnessLabel(harness: string): string {
   }
 }
 
-// matchingModels keeps the model choices whose name or harness contains the
-// query, ignoring case.
-export function matchingModels(choices: readonly Choice<ModelSelection>[], query: string): Choice<ModelSelection>[] {
+// Filtering keeps harness and catalog order, omitting groups with no matches.
+export function matchingModels(choices: readonly Choice<ModelSelection>[], query: string) {
   const needle = query.trim().toLowerCase();
-  return choices.filter(
-    ({ name, selection }) =>
-      name.toLowerCase().includes(needle) || harnessLabel(selection.harness).toLowerCase().includes(needle),
-  );
+  const groups = new Map<string, Choice<ModelSelection>[]>();
+  for (const choice of choices) {
+    const harness = choice.selection.harness;
+    if (!choice.name.toLowerCase().includes(needle) && !harnessLabel(harness).toLowerCase().includes(needle)) continue;
+    const group = groups.get(harness);
+    if (group) group.push(choice);
+    else groups.set(harness, [choice]);
+  }
+  return Array.from(groups, ([harness, models]) => ({ harness, models }));
 }
 
 function sameSelection(a: Selection, b: Selection): boolean {

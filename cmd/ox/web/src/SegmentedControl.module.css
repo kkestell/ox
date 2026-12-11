@@ -18,6 +18,18 @@
   border-radius: var(--radius-full);
 }
 
+.segment[data-text] {
+  flex: 1;
+  width: auto;
+  padding-inline: var(--space-2);
+  font-size: var(--text-subheading);
+}
+
+.segment[data-text]:has(:checked) {
+  background: var(--color-fill);
+  font-weight: var(--weight-semibold);
+}
+
 /* Each segment's tap target is as tall as a button's, beyond the track. */
 .segment input {
   position: absolute;

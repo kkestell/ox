@@ -48,9 +48,9 @@ groups the sessions for one project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
    reads the folder itself.
-4. Below the message box, choose a model you have set up. Use the permission
-   button beside it to select **Manual** for this walkthrough: Ox asks before
-   the agent runs a shell command.
+4. Below the message box, choose a model you have set up. Use the named
+   permission mode to its left to select **Manual** for this walkthrough: Ox
+   asks before the agent runs a shell command.
 
 ## 3. Ask about the project
 
@@ -62,8 +62,8 @@ Type this prompt and choose **Send**:
 
 The session appears in the sidebar, named for your prompt, and the agent's tool
 calls stream into the transcript, followed by its answer. When the agent asks
-permission, a card above the message box reads **Allow …?** with the command or
-file. Read it, then choose **Allow** or **Deny**.
+permission, a card takes the message box's place and shows the command or file.
+Read it, then choose **Allow** or **Deny**.
 
 <picture>
   <source

@@ -1,7 +1,7 @@
 ---
 covers: >-
   Reference for the web client: its desktop and phone layouts, keyboard keys,
-  sidebar marks, the transcript's rows, the status line below the message box,
+  sidebar marks, the transcript's rows, the session strip below the message box,
   connection notices, and notifications.
 does_not_belong:
   - >-
@@ -35,8 +35,15 @@ On the desktop, the window holds the sidebar, the session, and, when open, a
   **Close File**. **Files** sits at the window's top right.
 - Drag the edge between any two columns to resize them.
 
-Right-click a sidebar row, a workspace's name, or a session's send button to
-open its menu.
+Below the transcript, **Queued** lists follow-ups in the order they will run.
+The box below it holds the current draft's images, text, and controls. The
+rightmost action sends the draft when idle and queues it while the agent works;
+the square stops the turn. The arrow beside **Queue** opens the send menu. A
+[request card](permissions.md#answer-a-permission-request) takes the box's place
+while the agent waits for an answer. The [session strip](#session-strip) sits
+below either one.
+
+Right-click a sidebar row, a workspace's name, or **Queue** to open its menu.
 
 ### On a phone
 
@@ -46,40 +53,46 @@ next level, and **Back**, at the top left, returns to the one before. The
 session list's top row holds the sections and **New Session**, and its bottom
 row **Add Workspace** and **Settings**.
 
-Touch and hold a sidebar row, a workspace's name, or a session's send button to
-open the same menu right-clicking opens. The message box's **Return** starts a
-new line, and the status line leaves out the usage windows.
-
-On the phone, **Queue** and **Stop and send** share a line below the text. See
+Return adds a line. Tap **Send** or **Queue** to submit the draft, or touch and
+hold **Queue** for the send menu. Touch and hold a sidebar row or workspace name
+for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
+brings back the draft you were writing. The strip's controls open as sheets,
+including the meter with its context and usage details. See
 [Steer or stop a turn](usage.md#steer-or-stop-a-turn) for working with queued
 and replacement messages.
 
 ## Keys
 
-Each key works where the focus is.
+Each key works where the focus is. Control also works in place of Command for
+the desktop send shortcuts.
 
-| Where                          | Key                          | Does                                                       |
-| ------------------------------ | ---------------------------- | ---------------------------------------------------------- |
-| Message box, desktop           | **Return**                   | Sends the message.                                         |
-| Message box, desktop           | **Shift+Return**             | Starts a new line.                                         |
-| Message box, phone             | **Return**                   | Starts a new line. **Send** sends.                         |
-| Message box, desktop           | **Option/Alt+Return**        | Queues a separate task while the agent works.              |
-| Follow-up editor, desktop      | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                    |
-| Follow-up editor, phone        | **Return**                   | Starts a new line. **Save** applies the edit.              |
-| Follow-up editor               | **Escape**                   | Cancels the edit without stopping the turn.                |
-| Elsewhere in a session         | **Escape**                   | Closes the command menu; otherwise stops the running turn. |
-| Command menu                   | **Up**, **Down**             | Moves the highlight.                                       |
-| Command menu                   | **Return**, **Tab**          | Inserts the highlighted command.                           |
-| Model picker                   | **Up**, **Down**             | Moves through the models.                                  |
-| Model picker                   | **Return**                   | Chooses the highlighted model.                             |
-| Effort slider                  | **Left**, **Right**          | Moves the effort, chosen when you release the key.         |
-| Menus                          | **Up**, **Down**             | Moves through the items.                                   |
-| Menus                          | **Home**, **End**            | Moves to the first or last item.                           |
-| Menus, pickers, and dialogs    | **Escape**                   | Closes them.                                               |
-| Permission request reply       | **Return**                   | Denies the call, with the typed text as the reason.        |
-| Question                       | **Return**                   | Moves to the next question, or submits on the last.        |
-| Column edges                   | **Left**, **Right**          | Resizes the sidebar, an open file, or the file pane.       |
-| Shell output in the transcript | **Left**, **Right**          | Scrolls the output sideways.                               |
+| Where                                      | Key                          | Does                                                                                                   |
+| ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Message box, desktop                       | **Return**                   | Queues a follow-up during a running, unpaused turn; otherwise sends.                                   |
+| Message box, desktop                       | **Command+Return**           | Sends now, steering a running turn.                                                                    |
+| Message box, desktop                       | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
+| Message box, desktop                       | **Shift+Return**             | Starts a new line.                                                                                     |
+| Message box, phone                         | **Return**                   | Starts a new line.                                                                                     |
+| Empty message box                          | **Up**                       | Edits the last queued message when the command list is closed.                                         |
+| Follow-up editor, desktop                  | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                                                                |
+| Follow-up editor, phone                    | **Return**                   | Starts a new line. **Save** applies the edit.                                                          |
+| Follow-up editor                           | **Escape**                   | Cancels the edit without stopping the turn.                                                            |
+| Session                                    | **Escape**                   | Closes an open menu or picker first, otherwise cancels a queued edit, otherwise stops the turn.        |
+| Command menu                               | **Up**, **Down**             | Moves the highlight.                                                                                   |
+| Command menu                               | **Return**, **Tab**          | Inserts the highlighted command.                                                                       |
+| Model picker                               | **Up**, **Down**             | Moves through the models.                                                                              |
+| Model picker                               | **Return**                   | Chooses the highlighted model.                                                                         |
+| Effort choices                             | **Left**, **Right**          | Chooses the adjacent effort level.                                                                     |
+| Menus                                      | **Up**, **Down**             | Moves through the items.                                                                               |
+| Menus                                      | **Home**, **End**            | Moves to the first or last item.                                                                       |
+| Menus                                      | A letter                     | Moves to the next item beginning with that letter.                                                     |
+| Menus, pickers, and dialogs                | **Escape**                   | Closes them.                                                                                           |
+| Permission request, outside an empty reply | **1**, **2**                 | Allows or denies the call.                                                                             |
+| Permission request reply                   | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
+| Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
+| Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
+| Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the file pane.                                                   |
+| Shell output in the transcript             | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
 
@@ -157,33 +170,47 @@ inventory but cannot stop a command.
 - When you scroll up, **Scroll to Bottom**, a down arrow, returns to the latest
   output, and the transcript follows new output again.
 
-## Status line
+## Session strip
 
-Below the message box, from left to right:
+The strip leads with the
+[permission mode](permissions.md#change-a-sessions-mode) by name. Next are the
+harness icon, [model and effort](usage.md#choose-a-model-and-effort), and the
+meter when the harness reports context or usage. A spinner beside the model
+marks a setting waiting to take effect. A narrow strip hides the effort first,
+then the context percentage; both stay available in their pickers. An archived
+session shows an **Unarchive** bar instead of the box and strip.
 
-- **Model button:** the harness's icon, the model, and the effort. A spinner
-  replaces its chevron while a model or effort change waits for the turn to end.
-- **Permission mode button:** the mode's icon;
-  [Change a session's mode](permissions.md#change-a-sessions-mode) shows each.
-- **Usage windows**, on the desktop: each subscription window the harness
-  reports, such as `5h 28% 2h 22m`, gives the window's length, the share used,
-  and the time until it resets, or `reset` once it has. The share's color
-  compares it with the share of the window that has passed: blue when it is 25
-  points or more behind, cyan when 10 or more behind, orange when 10 or more
-  ahead, and red when 25 or more ahead.
+### Context and usage meter
 
-Usage windows appear once the harness reports them. They are hidden while the
-session is archived.
+The ring shows how much of the session's context window is full. At 85% or more,
+its colors invert. If the harness reports only subscription usage, the meter
+shows a gauge instead. A chip such as **5h 94%** marks a usage window at 90% or
+more, or at least 25 percentage points ahead of even pace.
 
-When the chat is too narrow for the whole line, it drops the time until each
-window resets first, then the effort, and then shortens the model's name.
+Choose the meter to see token counts, usage windows, reset times, and the age of
+the latest usage reading. Each bar's fill shows the share used; its tick shows
+the share of the window's time already elapsed. Fill beyond the tick means usage
+is ahead of pace. A window past its reset time reads **reset** until a fresh
+reading arrives.
 
-## Context ring
-
-A ring around the send and stop button fills as the session's context window
-fills. Hover over the button to read the percentage used and the window's size
-in tokens. The ring appears once the harness reports context usage, and is
-hidden while the session is archived.
+<picture>
+  <source
+    media="(max-width: 700px) and (prefers-color-scheme: dark)"
+    srcset="images/context-and-usage-phone-dark.png"
+  >
+  <source
+    media="(max-width: 700px)"
+    srcset="images/context-and-usage-phone-light.png"
+  >
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/context-and-usage-desktop-dark.png"
+  >
+  <img
+    src="images/context-and-usage-desktop-light.png"
+    alt="Context at 92%, a nearly full five-hour usage window ahead of its pace tick, and a weekly window behind pace"
+  >
+</picture>
 
 ## Connection notices
 
