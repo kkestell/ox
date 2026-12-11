@@ -68,11 +68,13 @@
   },
   "desktop_actions": [
     [
-      "click-text",
+      "click",
+      "button",
       "src"
     ],
     [
-      "wait-text",
+      "wait",
+      "button",
       "build.test.ts"
     ]
   ],

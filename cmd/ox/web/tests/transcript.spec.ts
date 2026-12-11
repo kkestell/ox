@@ -792,7 +792,7 @@ test.describe("tools", () => {
         Aa1: [
           { type: "prompt", text: "Inspect the notes." },
           { type: "call", tool: "view_image", input: { path: "notes.png" }, result: "Done", images: ["wide"] },
-          { type: "call", tool: "Glob", input: { pattern: "*.txt" }, result: "" },
+          { type: "call", tool: "Glob", input: { path: ".", pattern: "*.txt" }, result: "" },
           { type: "call", tool: "Read", input: { file_path: "notes.md" }, result: "<notes>\n  Read result" },
         ],
       },
@@ -806,7 +806,10 @@ emit({"type":"control_request", "request_id":"inspect", "request":{"subtype":"ca
 receive()
 emit({"type":"system", "subtype":"session_state_changed", "state":"running"})
 step(); result("shell", ${JSON.stringify(output)}, True)
-step(); tool_use("edit", "Edit", {"file_path":"notes.md"})
+step()
+tool_use("absolute-read", "Read", {"file_path":os.path.join(os.getcwd(), "src/deep/notes.md")})
+result("absolute-read", "Read from the session folder")
+tool_use("edit", "Edit", {"file_path":"notes.md"})
 stop = receive()
 assert stop["request"]["subtype"] == "interrupt"
 emit({"type":"result", "subtype":"error_during_execution", "is_error":True, "terminal_reason":"aborted_streaming"})
@@ -844,6 +847,7 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await readToggle.click();
     await expect(readOutput).toHaveCount(0);
     const glob = transcript.getByRole("article", { name: "Glob: *.txt" });
+    await expect(glob).toBeVisible();
     await expect(glob.getByRole("button")).toHaveCount(0);
     const shell = transcript.getByRole("article", { name: "Bash: Inspect command" });
     const toggle = shell.getByRole("button");
@@ -905,6 +909,26 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await expect.poll(() => region.textContent()).toBe(output);
     await expect(region.getByRole("strong")).toHaveCount(0);
     await advance(info);
+    const path = "src/deep/notes.md";
+    const absoluteRead = transcript.getByRole("article", { name: `Read: ${path}` });
+    await expect(absoluteRead).toBeVisible();
+    await expect
+      .poll(() =>
+        absoluteRead.getByText(path, { exact: true }).evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const selection = window.getSelection()!;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const clipboardData = new DataTransfer();
+          range.startContainer.dispatchEvent(
+            new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }),
+          );
+          selection.removeAllRanges();
+          return clipboardData.getData("text/plain");
+        }),
+      )
+      .toBe(path);
     const edit = transcript.getByRole("article", { name: "Edit: notes.md" });
     await expect(edit.getByRole("img", { name: "running" })).toBeVisible();
     await expect(working).not.toBeAttached();

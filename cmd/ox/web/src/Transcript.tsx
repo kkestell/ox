@@ -41,6 +41,7 @@ const Row = memo(function Row({
   catalog,
   counterpart,
   links: viewer,
+  sessionDirectory,
   base,
   session,
   waiting = false,
@@ -53,6 +54,7 @@ const Row = memo(function Row({
   catalog?: Catalog["ox_tools"];
   counterpart?: string;
   links?: FileLinks;
+  sessionDirectory?: string;
   base?: string;
 }) {
   const links = viewer && { ...viewer, base };
@@ -70,7 +72,7 @@ const Row = memo(function Row({
       />
     );
   if (row.kind === "tool") {
-    const presentation = presentTool(row.input, catalog);
+    const presentation = presentTool(row.input, catalog, sessionDirectory);
     const message = presentation.message;
     if (row.call.kind === "done" && message)
       return (
@@ -110,6 +112,7 @@ const Finished = memo(function Finished({
   catalog,
   listing,
   links,
+  sessionDirectory,
   session,
   waiting,
 }: {
@@ -119,6 +122,7 @@ const Finished = memo(function Finished({
   session: string;
   listing: State["listing"];
   links?: FileLinks;
+  sessionDirectory?: string;
   catalog?: Catalog["ox_tools"];
   open: ReadonlySet<RowKey>;
   onToggle: Toggle;
@@ -130,6 +134,7 @@ const Finished = memo(function Finished({
         key={row.key}
         row={row}
         links={links}
+        sessionDirectory={row.kind === "tool" ? sessionDirectory : undefined}
         base={authorBase(row, links?.base, listing)}
         session={session}
         open={open.has(row.key)}
@@ -168,6 +173,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
   const listing = useOx((s) => s.listing);
   const layout = useLayout();
   const links = sessionFileLinks(listing, id);
+  const session = listedSession({ listing }, id);
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
   const toggle = useCallback(
     (key: RowKey) =>
@@ -192,7 +198,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
       jump.current = undefined;
     };
   }, [jump, follow.jump]);
-  const since = workingSince(transcript, listedSession({ listing }, id));
+  const since = workingSince(transcript, session);
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>
@@ -214,6 +220,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             catalog={catalog}
             listing={listing}
             links={links}
+            sessionDirectory={session?.directory}
             session={id}
             waiting={waiting}
           />
