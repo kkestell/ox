@@ -80,9 +80,8 @@ In both Safari tabs and the Home Screen app, the browser moves the chat with the
 keyboard. The client uses the visible viewport to place overlays or limit
 content height, so it does not compete with the keyboard animation. Desktop
 pickers open beside their controls; phone pickers use sheets so they remain
-reachable above the keyboard. A compact phone model control leaves the meter
-visible. See the [interface reference](../interface.md#layout) for the controls
-in each layout.
+reachable above the keyboard. See the
+[interface reference](../interface.md#layout) for the controls in each layout.
 
 ## Transcript and lists
 

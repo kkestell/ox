@@ -70,13 +70,15 @@ test.describe("desktop", () => {
     const width = String(start + 40);
     await expect(handle).toHaveAttribute("aria-valuenow", width);
 
-    await page.getByRole("button", { name: "Hide Sidebar" }).click();
+    const hide = page.getByRole("button", { name: "Hide Sidebar", expanded: true });
+    await hide.click();
     await expect(sessions(page)).toBeHidden();
     await expect(handle).toHaveCount(0);
     const show = page.getByRole("button", { name: "Show Sidebar" });
-    await expect(show).toBeVisible();
+    await expect(show).toHaveAttribute("aria-expanded", "false");
 
     await show.click();
+    await expect(hide).toBeVisible();
     await expect(sessions(page)).toBeVisible();
     await expect(handle).toHaveAttribute("aria-valuenow", width);
     await expect(show).toHaveCount(0);

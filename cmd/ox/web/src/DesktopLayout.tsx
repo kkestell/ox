@@ -1,5 +1,5 @@
 import { Folder, PanelLeft, X } from "lucide-react";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { Connecting } from "./Connecting.tsx";
 import { demandFiles } from "./calls.ts";
@@ -50,6 +50,7 @@ export function DesktopLayout({
   children: ReactNode;
 }) {
   const [sidebarShown, setSidebarShown] = useState(true);
+  const sidebarId = useId();
   const session = route.kind === "session" ? route : undefined;
   const path = session?.view.kind === "file" ? session.view.path : undefined;
   const linked =
@@ -84,17 +85,27 @@ export function DesktopLayout({
   const sidebar = useColumnWidth("end", detail);
   const preview = useColumnWidth("start", detail, id);
   const inspector = useColumnWidth("start", detail, id);
+  const sidebarToggle = (
+    <IconButton
+      icon={PanelLeft}
+      label={sidebarShown ? "Hide Sidebar" : "Show Sidebar"}
+      aria-controls={sidebarId}
+      aria-expanded={sidebarShown}
+      onClick={() => setSidebarShown((shown) => !shown)}
+    />
+  );
   return (
     <div className={styles.window}>
       <aside
+        id={sidebarId}
         aria-label="Sidebar"
         hidden={!sidebarShown}
         ref={sidebar.ref}
         className={styles.sidebar}
         style={{ width: sidebar.width }}
       >
-        <header className={styles.sidebarHeader}>
-          <IconButton icon={PanelLeft} label="Hide Sidebar" onClick={() => setSidebarShown(false)} />
+        <header data-app-header className={styles.sidebarHeader}>
+          {sidebarShown && sidebarToggle}
           <div className={styles.sidebarActions}>{sidebarActions}</div>
         </header>
         <nav aria-label="Sessions" aria-busy={loading} className={styles.sessions}>
@@ -105,10 +116,8 @@ export function DesktopLayout({
       <div className={styles.detail}>
         {connecting && <Connecting className={styles.connecting} />}
         <div ref={detail} className={styles.chat}>
-          <header className={styles.header}>
-            {!sidebarShown && (
-              <IconButton icon={PanelLeft} label="Show Sidebar" onClick={() => setSidebarShown(true)} />
-            )}
+          <header data-app-header className={styles.header}>
+            {!sidebarShown && sidebarToggle}
             <h1 className={styles.title}>{title}</h1>
             {sessionItems && <SessionMenu key={id} layout="desktop" items={sessionItems} />}
             <div className={styles.inspectorToggles}>
@@ -137,7 +146,7 @@ export function DesktopLayout({
               className={styles.preview}
               style={{ width: preview.width }}
             >
-              <header className={styles.header}>
+              <header data-app-header className={styles.header}>
                 <FileHeading {...heading} />
                 {viewToggle}
                 <IconButton icon={X} label="Close File" onClick={() => select(session?.id)} />

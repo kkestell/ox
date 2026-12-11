@@ -9,8 +9,7 @@
   gap: var(--space-3);
   min-width: 0;
   min-height: var(--icon-button-size);
-  padding: var(--space-4);
-  white-space: nowrap;
+  padding: var(--space-4) 0;
   color: var(--color-label-secondary);
   background: transparent;
 }
@@ -19,11 +18,14 @@ button.mode:enabled {
   color: var(--color-label-secondary);
 }
 
+.summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
 .model {
   font-weight: var(--weight-semibold);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--color-label);
 }
 

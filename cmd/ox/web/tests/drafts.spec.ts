@@ -178,8 +178,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(settings).toHaveAccessibleName("Model: GLM 5.3 Flash, High");
-  if (info.project.name === "phone") await expect(settings).toHaveText("");
-  else await expect(settings).toContainText("GLM 5.3 Flash");
+  await expect(settings).toHaveText("GLM 5.3 Flash High", { useInnerText: true });
   await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
   await editor(page).fill("/");
   await expect(page.getByRole("option")).toHaveCount(2);

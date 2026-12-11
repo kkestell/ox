@@ -69,7 +69,7 @@ test.describe("session settings", () => {
   test("selects one catalog setting at a time on a parked session", async ({ page, oxd }, info) => {
     await page.goto("/#a");
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
-    await expect(settings(page)).toHaveAccessibleName(/Opus 5.5/);
+    await expect(settings(page)).toHaveText("Opus 5.5 High", { useInnerText: true });
     await expect(meter(page).getByText("42%")).toBeVisible();
     await page.screenshot({ path: info.outputPath("strip.png") });
     if (phone()) {
@@ -113,6 +113,7 @@ test.describe("session settings", () => {
     await expect(efforts(page)).toHaveAttribute("aria-valuetext", "Low");
     await page.keyboard.press("Escape");
     await expect(picker(page)).toHaveCount(0);
+    await expect(settings(page)).toHaveText("Sonnet 5.5 Low", { useInnerText: true });
     if (!phone()) await expect(settings(page)).toBeFocused();
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
     await permissionMode(page).click();
@@ -566,7 +567,6 @@ test.describe("context and usage", () => {
     await readings(oxd, { type: "context", context: { tokens: 420, window: 1000 } });
     await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, High");
     if (phone()) {
-      await expect(settings(page)).toHaveText("");
       await page.setViewportSize({ width: 320, height: 778 });
     } else {
       await page.setViewportSize({ width: 701, height: 800 });
@@ -577,6 +577,7 @@ test.describe("context and usage", () => {
     }
     await expect(permissionMode(page)).toBeInViewport();
     await expect(settings(page)).toBeInViewport();
+    await expect(settings(page)).toHaveText("Opus 5.5 · Extended context High", { useInnerText: true });
     await expect(meter(page).getByText("42%")).toBeVisible();
     await expect(meter(page)).toBeInViewport();
     await settings(page).click();

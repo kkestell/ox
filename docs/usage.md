@@ -108,8 +108,8 @@ them.
 
 ## Choose a model and effort
 
-Choose the model button below the message box. On a phone, tap the harness icon.
-The picker opens with the keyboard hidden; tap the search field to raise it.
+Choose the model button below the message box. On a phone, the picker opens with
+the keyboard hidden; tap the search field to raise it.
 
 <picture>
   <source
