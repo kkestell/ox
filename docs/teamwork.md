@@ -52,9 +52,9 @@ agent started, and each **From:** row is a child's report.
 
 - **Families:** a parent with children shows a chevron after its title. Click it
   (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
-  family. Families start collapsed. A child waiting for your approval or answer
-  shows beneath its parent even then, and in **Active**, so does a running or
-  unread child and the one you are viewing.
+  family. Families start collapsed. If a child has an unread turn or is waiting
+  for your approval or answer, it and its parents stay visible in an expanded
+  workspace. Other children stay hidden until you expand their families.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Waiting reports arrive together when the parent is

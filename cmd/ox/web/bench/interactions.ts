@@ -94,8 +94,8 @@ export async function arrange({ scenario, tail }: { scenario: Scenario; tail: st
   const { until, region, text, button, paints, visible } = window.profile;
   await until("loaded sessions", () => document.querySelector('nav[aria-label="Sessions"][aria-busy="false"]'));
   if (scenario === "sidebar") {
-    region("Active")!.click();
-    await until("empty Active", () => text(region("Sessions"), "p", "No Active Sessions"));
+    region("Archived")!.click();
+    await until("empty Archived", () => text(region("Sessions"), "p", "No Archived Sessions"));
   } else if (scenario === "files") {
     await until("closed src with Git status", () =>
       button(region("File tree"), "src")?.matches('[aria-expanded="false"][aria-description="modified"]'),

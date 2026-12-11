@@ -27,8 +27,8 @@ Look up controls, keys, marks, and figures here. For tasks, see
 On the desktop, the window holds the sidebar, the session, and, when open, a
 [file](files.md#preview-a-file) and the [file pane](files.md):
 
-- The sidebar's top row holds **Hide Sidebar**, the **Active**, **Workspaces**,
-  and **Archived** sections, and **New Session**. Its bottom row holds **Add
+- The sidebar's top row holds **Hide Sidebar**, the **Workspaces** and
+  **Archived** sections, and **New Session**. Its bottom row holds **Add
   Workspace** and **Settings**.
 - The session's top row holds its title. With the sidebar hidden, **Show
   Sidebar** leads it. An open file's top row holds its name, its folder, and
@@ -113,11 +113,11 @@ or its age.
 <picture>
   <source
     media="(prefers-color-scheme: dark)"
-    srcset="images/usage-active-desktop-dark.png"
+    srcset="images/sidebar-marks-desktop-dark.png"
   >
   <img
-    src="images/usage-active-desktop-light.png"
-    alt="The Active section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
+    src="images/sidebar-marks-desktop-light.png"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
   >
 </picture>
 

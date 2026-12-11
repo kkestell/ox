@@ -2,11 +2,9 @@ import { nonblank } from "./composer.ts";
 import type { Draft, Drafts } from "./drafts.ts";
 import { type ListedSession, type Workspace, working } from "./protocol.ts";
 
-export type Section = "active" | "workspaces" | "archived";
-export type Collapsed = Readonly<Record<"workspaces" | "archived", ReadonlySet<string>>>;
+export type Section = "workspaces" | "archived";
+export type Collapsed = Readonly<Record<Section, ReadonlySet<string>>>;
 export const noneCollapsed: Collapsed = { workspaces: new Set(), archived: new Set() };
-
-const collapseSection = (section: Section) => (section === "archived" ? "archived" : "workspaces");
 
 const toggled = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => {
   const next = new Set(set);
@@ -15,8 +13,7 @@ const toggled = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => 
 };
 
 export function toggleCollapsed(collapsed: Collapsed, section: Section, workspaceId: string): Collapsed {
-  const key = collapseSection(section);
-  return { ...collapsed, [key]: toggled(collapsed[key], workspaceId) };
+  return { ...collapsed, [section]: toggled(collapsed[section], workspaceId) };
 }
 
 // toggleFamily opens sessionId's family when it is closed and closes it when
@@ -24,7 +21,7 @@ export function toggleCollapsed(collapsed: Collapsed, section: Section, workspac
 export const toggleFamily = (openFamilies: ReadonlySet<string>, sessionId: string) => toggled(openFamilies, sessionId);
 
 export function emptyText(section: Section): string {
-  return { active: "No Active Sessions", workspaces: "No Workspaces", archived: "No Archived Sessions" }[section];
+  return { workspaces: "No Workspaces", archived: "No Archived Sessions" }[section];
 }
 
 // SidebarRow is a session's row: its depth below its top-level session, and,
@@ -53,7 +50,6 @@ export function sidebarGroups(
   collapsed: Collapsed,
   openFamilies: ReadonlySet<string>,
   drafts: Drafts = new Map(),
-  selected?: string,
 ): SidebarGroup[] {
   const ordered = sortedWorkspaces(listing);
   const byWorkspace = Map.groupBy(
@@ -62,48 +58,29 @@ export function sidebarGroups(
   );
   return ordered.flatMap(({ workspace_id, path, sessions }) => {
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
-    const kids = (s: ListedSession) => children.get(s.session_id) ?? [];
-    // The viewed session stays listed in Active after it is read or parked,
-    // until the user leaves it.
-    const viewed = (s: ListedSession) => s.session_id === selected;
-    const active = (s: ListedSession): boolean =>
-      !s.archived && (s.state !== "parked" || s.unread !== undefined || viewed(s) || kids(s).some(active));
-    const priority = (s: ListedSession): boolean =>
-      !s.archived && (s.state === "running" || s.unread !== undefined || viewed(s) || kids(s).some(priority));
-    const listed = (s: ListedSession) => (section === "active" ? kids(s).filter(active) : kids(s));
-    const waiting = (s: ListedSession): boolean =>
-      !s.archived && (s.state === "requires_action" || kids(s).some(waiting));
-    // oxd lists oldest first. Partition in reverse listing order, not by timestamp.
-    const pinned: ListedSession[] = [];
-    const others: ListedSession[] = [];
-    for (let i = sessions.length - 1; i >= 0; i--) {
-      const s = sessions[i];
-      if (s.child || !!s.archived !== (section === "archived")) continue;
-      if (section === "active" && !s.pinned && !active(s)) continue;
-      (s.pinned ? pinned : others).push(s);
-    }
+    const recency = (a: ListedSession, b: ListedSession) =>
+      section === "workspaces" ? (b.last_user_message ?? 0) - (a.last_user_message ?? 0) : 0;
+    // oxd lists oldest first. On ties keep roots newest first and children oldest first.
+    const roots = (children.get(undefined) ?? []).filter((s) => !!s.archived === (section === "archived")).reverse();
+    roots.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || recency(a, b));
     const local = byWorkspace.get(workspace_id) ?? [];
-    const toggles = pinned.length + others.length + local.length > 0;
+    const toggles = roots.length + local.length > 0;
     if (section !== "workspaces" && !toggles) return [];
-    const closed = collapsed[collapseSection(section)].has(workspace_id);
+    const closed = collapsed[section].has(workspace_id);
     const rows: SidebarRow[] = [];
+    const needsAttention = (session: ListedSession): boolean =>
+      session.unread !== undefined ||
+      (!session.archived && session.state === "requires_action") ||
+      !!children.get(session.session_id)?.some(needsAttention);
     const add = (session: ListedSession, depth: number) => {
-      const beneath = listed(session);
-      if (!beneath.length) {
-        rows.push({ session, depth });
-        return;
-      }
+      const beneath = children.get(session.session_id);
       const open = openFamilies.has(session.session_id);
-      rows.push({ session, depth, family: open ? "open" : "closed" });
-      for (const child of beneath) {
-        if (closed ? priority(child) : open || waiting(child) || (section === "active" && priority(child))) {
-          add(child, depth + 1);
-        }
+      rows.push({ session, depth, family: beneath ? (open ? "open" : "closed") : undefined });
+      for (const child of beneath?.sort(recency) ?? []) {
+        if (open || needsAttention(child)) add(child, depth + 1);
       }
     };
-    for (const s of pinned.concat(others)) {
-      if (!closed || (section === "active" && priority(s))) add(s, 0);
-    }
+    if (!closed) for (const root of roots) add(root, 0);
     return [
       {
         id: workspace_id,

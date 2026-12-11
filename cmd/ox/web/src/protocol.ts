@@ -40,6 +40,7 @@ export type ListedSession = {
   paused?: boolean;
   state: SessionState;
   turn_started_at?: string;
+  last_user_message?: number;
   // unread is the history position of the latest turn the user has not read.
   unread?: number;
 };
@@ -85,7 +86,7 @@ type Input = { message_id: string; text?: string } & (
 );
 
 export type Update = { time?: string } & (
-  | ({ type: "prompt"; turn_started_at?: string } & Input)
+  | ({ type: "prompt"; turn_started_at?: string; last_user_message?: number } & Input)
   | ({ type: "prompt_queued" } & Input)
   | ({ type: "prompt_cancelled"; error?: string } & Input)
   | { type: "text_delta" | "reasoning_delta"; text: string; message_id?: string }

@@ -131,11 +131,11 @@ export function createStore(composers: Composers = new Map()) {
     if (drafts.delete(id)) set({ ...state, drafts });
   }
   function reveal(workspace_id: string) {
-    const section = state.section === "archived" ? "workspaces" : state.section;
     const collapsed = state.collapsed.workspaces.has(workspace_id)
-      ? toggleCollapsed(state.collapsed, section, workspace_id)
+      ? toggleCollapsed(state.collapsed, "workspaces", workspace_id)
       : state.collapsed;
-    if (collapsed !== state.collapsed || section !== state.section) set({ ...state, collapsed, section });
+    if (collapsed !== state.collapsed || state.section !== "workspaces")
+      set({ ...state, collapsed, section: "workspaces" });
   }
   function editPrompt(target: Target, change: (editor: Editor) => Partial<Editor>) {
     if (target.kind === "draft") {
@@ -578,8 +578,15 @@ function reduce(state: State, notification: Notification): State {
       return state;
     case "session/update": {
       const update = notification.params;
-      if (update.type === "prompt" && update.turn_started_at !== undefined)
-        return changeSession(state, update.session_id, (s) => ({ ...s, turn_started_at: update.turn_started_at }));
+      if (update.type === "prompt") {
+        const { turn_started_at, last_user_message } = update;
+        if (turn_started_at === undefined && last_user_message === undefined) return state;
+        return changeSession(state, update.session_id, (s) => ({
+          ...s,
+          turn_started_at: turn_started_at ?? s.turn_started_at,
+          last_user_message: last_user_message ?? s.last_user_message,
+        }));
+      }
       if (update.type !== "state" && update.type !== "parked") return state;
       const next = update.type === "state" ? update.state : "parked";
       const since = update.type === "state" ? update.turn_started_at : undefined;

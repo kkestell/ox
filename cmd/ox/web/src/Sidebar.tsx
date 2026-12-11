@@ -8,7 +8,6 @@ import {
   Folder,
   type LucideIcon,
   MessageSquare,
-  Zap,
 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { type Drafts, draftTitle } from "./drafts.ts";
@@ -37,7 +36,6 @@ import {
 } from "./sidebar.ts";
 
 const sections = [
-  { value: "active", label: "Active", icon: Zap },
   { value: "workspaces", label: "Workspaces", icon: Folder },
   { value: "archived", label: "Archived", icon: Archive },
 ] as const;
@@ -250,8 +248,8 @@ export const Sidebar = memo(function Sidebar({
   const shown = menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
   const groups = useMemo(
-    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts, selected),
-    [listing, section, collapsed, openFamilies, drafts, selected],
+    () => sidebarGroups(listing, section, collapsed, openFamilies, drafts),
+    [listing, section, collapsed, openFamilies, drafts],
   );
   if (!groups.length) return <p className={styles.empty}>{emptyText(section)}</p>;
   return (

@@ -57,6 +57,8 @@ type Session struct {
 	// Finished is the history position of the latest turn end that marked the
 	// session unread, 0 before any.
 	Finished int64
+	// LastUserMessage is the history position of the latest direct user prompt.
+	LastUserMessage int64
 }
 
 // Child is what makes a session a child: its parent, its name among the
@@ -178,13 +180,17 @@ func (s *Store) Workspaces() ([]*Workspace, error) {
 	return workspaces, rows.Err()
 }
 
+const directPrompt = `json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
+	AND json_extract(data, '$.reports') IS NULL AND json_extract(data, '$.shell_completion') IS NULL`
+
 // sessionsQuery selects each session with its facts from the side tables, in
 // creation order, in the columns scanSession reads.
 const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
 		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
 		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
 		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id
-			AND e.marks_unread), 0)
+			AND e.marks_unread), 0),
+		coalesce((SELECT max(id) FROM events WHERE session_id = s.id AND ` + directPrompt + `), 0)
 	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
 		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
 		LEFT JOIN paused pause ON pause.session_id = s.id
@@ -199,7 +205,7 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 	var parentID, name, title sql.NullString
 	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
 		&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
-		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished); err != nil {
+		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished, &r.LastUserMessage); err != nil {
 		return "", nil, err
 	}
 	if parentID.Valid {
@@ -399,8 +405,7 @@ func (s *Store) LastEvent(sessionID string) ([]byte, error) {
 func (s *Store) UserPrompts(sessionID string) iter.Seq2[string, error] {
 	scan := func(rows *sql.Rows, text *string) error { return rows.Scan(text) }
 	return queryEach(s.db, scan, `SELECT coalesce(json_extract(data, '$.text'), '') FROM events
-		WHERE session_id = ? AND json_extract(data, '$.type') = 'prompt' AND json_extract(data, '$.from') IS NULL
-		AND json_extract(data, '$.reports') IS NULL AND json_extract(data, '$.shell_completion') IS NULL ORDER BY id`, sessionID)
+		WHERE session_id = ? AND `+directPrompt+` ORDER BY id`, sessionID)
 }
 
 // LatestEvents yields the data of the session's events of eventType, newest

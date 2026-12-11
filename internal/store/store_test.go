@@ -198,6 +198,11 @@ func TestSessionsReadBack(t *testing.T) {
 		}
 		return position
 	}
+	add(`{"type":"prompt","text":"first"}`, false)
+	latest := add(`{"type":"prompt","images":["image"]}`, false)
+	add(`{"type":"prompt","from":"parent"}`, false)
+	add(`{"type":"prompt","reports":[{"from":"child"}]}`, false)
+	add(`{"type":"prompt","shell_completion":{}}`, false)
 	finished := add(`{"type":"result"}`, true)
 	read := add(`{"type":"parked"}`, false)
 	for _, err := range []error{
@@ -216,6 +221,7 @@ func TestSessionsReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFull := *full
+	wantFull.LastUserMessage = latest
 	wantFull.WorktreeBranch, wantFull.Archived, wantFull.Read, wantFull.Finished = "ox/x", true, read, finished
 	wantTitled := *titled
 	wantTitled.Title, wantTitled.Pinned = "Generated", true

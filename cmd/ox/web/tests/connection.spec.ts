@@ -95,9 +95,9 @@ test.describe(() => {
     const resize = page.getByRole("separator", { name: "Resize Inspector" });
     let width = "";
     if (!isPhone()) {
-      await page.getByRole("radio", { name: "Active" }).check();
       await button(page, "atlas").click();
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
+      await page.getByRole("radio", { name: "Archived" }).check();
       await button(page, "Files").click();
       await button(page, "src").click();
       await expect(button(page, "rate #1.ts")).toBeVisible();
@@ -147,7 +147,8 @@ test.describe(() => {
       await expect(button(page, "Back")).toBeVisible();
       await expect(button(page, "Files")).toBeVisible();
     } else {
-      await expect(page.getByRole("radio", { name: "Active" })).toBeChecked();
+      await expect(page.getByRole("radio", { name: "Archived" })).toBeChecked();
+      await page.getByRole("radio", { name: "Workspaces" }).check();
       await expect(button(page, "atlas")).toHaveAttribute("aria-expanded", "false");
       await expect(button(page, "Files")).toHaveAttribute("aria-pressed", "true");
       await expect(resize).toHaveAttribute("aria-valuenow", width);

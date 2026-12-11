@@ -256,19 +256,19 @@ desktop; touch and hold **Steer** on a phone.
 
 ## Organize the sidebar
 
-The three buttons at the top of the sidebar switch its section:
+**Workspaces**, the section Ox opens on, lists every workspace alphabetically.
+Within a workspace, drafts come first, newest first, then pinned sessions, then
+other sessions. Within each tier and among children of the same parent, the
+session you most recently messaged comes first. A message counts when the agent
+takes it, not while it is queued. Sessions you have not messaged come last:
+newest first for top-level sessions, oldest first for children.
 
-- **Active** lists drafts and every session that is not parked or archived,
-  along with parked sessions that are pinned or unread. The session you are
-  viewing stays listed until you leave it.
-- **Workspaces**, the section Ox opens on, lists every workspace alphabetically,
-  each with its drafts, then pinned sessions, then the rest, newest first.
-- **Archived** lists archived sessions by workspace.
+**Archived** lists archived top-level sessions by workspace, pinned first, then
+newest first within each tier.
 
-Choose a workspace's name to collapse or expand it. A collapsed workspace in
-**Active** still shows its running and unread sessions and the one you are
-viewing. [Delegate to child sessions](teamwork.md#delegate-to-child-sessions)
-covers showing and hiding a session's children, and
+Choose a workspace's name to hide or show all of its rows in that section.
+[Delegate to child sessions](teamwork.md#delegate-to-child-sessions) covers
+showing and hiding a session's children, and
 [Sidebar marks](interface.md#sidebar-marks) explains each row's mark.
 
 ## Session menu
@@ -277,7 +277,7 @@ Right-click or long-press a session in the sidebar for its menu:
 
 | Item          | Does                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **Pin**       | Keeps a top-level session bold at the top of its workspace and in **Active**. **Unpin** reverses it.                                      |
+| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
 | **Rename…**   | Sets a top-level session's title, up to 48 characters.                                                                                    |
 | **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
 | **Archive**   | Stops the session and every session beneath it and moves them to **Archived**. Available while none of them is running or waiting on you. |

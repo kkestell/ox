@@ -230,24 +230,30 @@ describe("store", () => {
     expect(a.sessions[0].state).toBe("idle");
     expect(changed.sessions[1]).toBe(a.sessions[1]);
     expect(untouched).toBe(b);
-    apply({ type: "prompt", message_id: "next", turn_started_at: "2026-12-09T01:00:05Z" });
-    expect(current().turn_started_at).toBe("2026-12-09T01:00:05Z");
+    const nextStart = "2026-12-09T01:00:05Z";
+    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, last_user_message: 9 });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 9 });
+    apply({ type: "prompt", message_id: "steer", last_user_message: 11 });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, last_user_message: 11 });
+    apply({ type: "prompt", message_id: "notice", from: "parent", from_label: "Parent", turn_started_at: nextStart });
+    expect(current().last_user_message).toBe(11);
     apply({ type: "state", state: "idle" });
     expect(current()).not.toHaveProperty("turn_started_at");
     apply(running);
     apply({ type: "parked" });
     expect(current()).not.toHaveProperty("turn_started_at");
+    expect(current().last_user_message).toBe(11);
   });
 
   it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
     const store = createStore();
     expect(store.get().section).toBe("workspaces");
-    store.setSection("active");
-    store.toggleCollapsed("active", "a");
+    store.setSection("archived");
+    store.toggleCollapsed("archived", "a");
     store.toggleFamily("s");
     store.setListing([workspace("a")]);
-    expect(store.get().section).toBe("active");
-    expect(store.get().collapsed.workspaces.has("a")).toBe(true);
+    expect(store.get().section).toBe("archived");
+    expect(store.get().collapsed.archived.has("a")).toBe(true);
     expect(store.get().openFamilies.has("s")).toBe(true);
     store.toggleFamily("s");
     expect(store.get().openFamilies.has("s")).toBe(false);
