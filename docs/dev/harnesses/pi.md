@@ -24,16 +24,15 @@ for how Ox uses this protocol.
 Launch a persistent RPC process in the session's directory:
 
 ```sh
-pi --mode rpc --provider P --model M --thinking L -e <Ox's extension> \
-  --append-system-prompt <Ox's instructions> [--session | --fork <session file>]
+pi --mode rpc --provider P --model M --thinking L -e <extension> \
+  --append-system-prompt <instructions> [--session <file> | --fork <file>]
 ```
 
-The model ID `P/M` is split at its first `/`, so `openrouter/z-ai/glm-5.3-flash`
-selects provider `openrouter` and model `z-ai/glm-5.3-flash`. Pi loads the
-user's providers and logins, settings, extensions and packages, MCP servers,
-skills, and context files beside Ox's extension. A provider or model Pi does not
-know ends the process at once with exit status 1 and its reason on stderr, such
-as `Error: Unknown provider "nope". Use --list-models to see available
+`--provider` names the provider and `--model` its model. Pi loads the user's
+providers and logins, settings, extensions and packages, MCP servers, skills,
+and context files alongside the supplied extension. A provider or model Pi does
+not know ends the process at once with exit status 1 and its reason on stderr,
+such as `Error: Unknown provider "nope". Use --list-models to see available
 providers/models.`
 
 Each line of stdout is one JSON record: a `response` to a command, a session

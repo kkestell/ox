@@ -257,6 +257,39 @@ test.describe("file links", () => {
 const paragraphs = (label: string, count = 50) =>
   Array.from({ length: count }, (_, i) => `${label} ${i + 1}.`).join("\n\n");
 
+test.describe("reply fragments", () => {
+  test.use({
+    scene: {
+      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "Aa1", label: "Alpha", state: "idle", ago: 10 }] }],
+      histories: {
+        Aa1: [
+          { type: "text", text: `## Install\n\n${paragraphs("Note")}\n\n[install](#install) [missing](#missing)` },
+          { type: "done" },
+        ],
+      },
+    },
+  });
+  test("a fragment link in a reply scrolls to its heading without leaving the session", async ({ page }) => {
+    await page.goto("/#Aa1");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const link = transcript.getByRole("link", { name: "install" });
+    const install = transcript.getByRole("heading", { name: "Install" });
+    const title = page.getByRole("heading", { name: "Alpha", exact: true });
+    await expect(link).toBeInViewport();
+    await expect(install).not.toBeInViewport();
+    const length = await page.evaluate(() => history.length);
+    await transcript.getByRole("link", { name: "missing" }).click();
+    await expect(page).toHaveURL(/#Aa1$/);
+    await expect(title).toBeVisible();
+    await expect(install).not.toBeInViewport();
+    await link.click();
+    await expect(install).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(/#Aa1$/);
+    await expect(title).toBeVisible();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+});
+
 test.describe("following", () => {
   test.use({
     scene: {

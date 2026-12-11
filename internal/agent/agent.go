@@ -71,9 +71,11 @@ type Agent interface {
 	// Interrupt stops the running turn and drops every input the harness has
 	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
 	// arrives as updates; an idle agent has no turn to stop. Interrupt calls
-	// done, now or from a later Handle, once the stopped turn has ended and its
-	// updates are published, or at once when there is nothing to stop.
-	Interrupt(done func(error))
+	// endCalls once, when it is safe to answer the stopped turn's pending tool
+	// calls without releasing queued input. Each harness documents when. It
+	// then calls done once the turn's updates are published, or at once when
+	// there is nothing to stop. Either callback may run from a later Handle.
+	Interrupt(endCalls func(), done func(error))
 	// Idle reports that the agent has no turn, untaken input, approval, or
 	// configuration in progress, though background tasks may run. The session
 	// is free to be archived only while its agent is idle.
@@ -169,10 +171,9 @@ type MCPServer struct {
 	// Instructions tell the model how to work with Ox's other sessions
 	// through the server's tools.
 	Instructions string
-	// Approved are the Ox tools that run without an approval prompt. Every
-	// harness asks the user about an Ox tool missing from it, in either
-	// permission mode.
-	Approved []string
+	// Tools lists every tool on the server. The harness passes these calls
+	// without a user prompt; oxd decides their permissions.
+	Tools []string
 }
 
 // ToolPrefix begins the name Claude Code and Pi give each of the server's

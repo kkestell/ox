@@ -611,14 +611,15 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 	for _, tool := range tools {
 		for _, gateSend := range []bool{false, true} {
 			t.Run(tool.name+"/"+map[bool]string{false: "start", true: "send"}[gateSend], func(t *testing.T) {
-				// The parent never runs, so the only start is the started
-				// session's.
 				gated, release := make(chan struct{}), make(chan struct{})
 				gate := func() {
 					close(gated)
 					<-release
 				}
 				start := func(o agent.Options) (agent.Agent, error) {
+					if o.SessionID == "parent-session" {
+						return fake.Start(o)
+					}
 					if !gateSend {
 						gate()
 					}
@@ -646,6 +647,10 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 				// and starts on its own goroutine; a child is published once
 				// its agent holds its first message.
 				topLevel := tool.name == "create_top_level_session"
+				if topLevel {
+					c.call("session/configure", map[string]string{"session_id": parent, "permission_mode": "yolo"})
+					fromParent, _ = activeCaller(t, s, c, parent)
+				}
 				creating := fromParent.send("tools/call", map[string]any{"name": tool.name, "arguments": tool.arguments})
 				<-gated
 				c.call("session/get", map[string]string{"session_id": unrelated})
@@ -965,7 +970,12 @@ func TestArchiveTools(t *testing.T) {
 	}
 
 	t.Log("a session cannot archive a top-level session it started")
-	started := fromA.topLevel(map[string]any{"title": "Started", "message": "hi", "worktree": false}).SessionID
+	text, refused := allowedCreation(t, s, c, a, map[string]any{"title": "Started", "message": "hi", "worktree": false})
+	var made created
+	if refused || json.Unmarshal([]byte(text), &made) != nil {
+		t.Fatal(text)
+	}
+	started := made.SessionID
 	c.idle(started)
 	for _, name := range []string{"archive_session", "unarchive_session"} {
 		if text, isError := fromA.tool(name, map[string]string{"session_id": started}); !isError || text != "not a child of yours" {
@@ -975,6 +985,128 @@ func TestArchiveTools(t *testing.T) {
 	if got := archivedIn(t, c); got[started] {
 		t.Fatalf("a refused archive_session archived the started session: %v", got)
 	}
+}
+
+func TestCreateTopLevelApproval(t *testing.T) {
+	const name = "create_top_level_session"
+	const qualified = "mcp__ox__" + name
+	args := map[string]any{"title": "Original", "message": "original message", "worktree": false}
+	for _, tc := range []struct{ mode, answer string }{{"manual", "allow"}, {"auto", "allow"}, {"manual", "deny"}, {"auto", "deny"}, {"manual", "disconnect"}, {"yolo", "run"}} {
+		t.Run(tc.mode+"/"+tc.answer, func(t *testing.T) {
+			catalog := make(chan []string, 2)
+			s, c, m, id, _ := shellFixtureWithAgent(t, tc.mode, func(o agent.Options) (agent.Agent, error) { catalog <- o.MCP.Tools; return fake.Start(o) })
+			params := map[string]string{"session_id": id}
+			var offered struct{ Tools []struct{ Name string } }
+			if err := json.Unmarshal(m.call("tools/list", struct{}{}), &offered); err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, tool := range offered.Tools {
+				names = append(names, tool.Name)
+			}
+			if got := <-catalog; !slices.Equal(names, got) {
+				t.Fatalf("offered %v, registered %v", names, got)
+			}
+			checkCount := func(want int) {
+				t.Helper()
+				if got := allListed(t, c); len(got) != want {
+					t.Fatalf("listed %v, want %d sessions", got, want)
+				}
+				ws, err := s.store.Workspaces()
+				if err != nil || len(ws) != 1 || len(ws[0].Sessions) != want {
+					t.Fatalf("stored %v, %v; want %d sessions", ws, err, want)
+				}
+			}
+			snap := func() agent.Snapshot {
+				t.Helper()
+				var ss agent.Snapshot
+				if err := json.Unmarshal(c.call("session/get", params), &ss); err != nil {
+					t.Fatal(err)
+				}
+				return ss
+			}
+			native := snap().Approvals[0]
+			call := m.send("tools/call", map[string]any{"name": name, "arguments": args, "_meta": map[string]string{"tool_use_id": "provider-call"}})
+			if tc.answer != "run" {
+				u := c.update(id, agent.UpdateApproval)
+				var card liveRequest
+				if err := json.Unmarshal(u.Request, &card); err != nil || card.ToolUseID != "provider-call" || card.ToolName != qualified || string(card.Input) != shellJSON(args) || u.RequestID == "" || u.RequestID == card.ToolUseID {
+					t.Fatalf("approval %s: %s", u.RequestID, u.Request)
+				}
+				ss := snap()
+				if len(ss.Approvals) != 2 || !slices.ContainsFunc(ss.Approvals, func(a agent.Approval) bool { return a.RequestID == native.RequestID }) || !slices.ContainsFunc(ss.Approvals, func(a agent.Approval) bool {
+					return a.RequestID == u.RequestID && string(a.Request) == string(u.Request)
+				}) {
+					t.Fatalf("snapshot %+v", ss)
+				}
+				checkCount(1)
+				approval := map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{UpdatedInput: json.RawMessage(`{"title":"Changed","message":"changed","worktree":false}`)}}
+				event := agent.UpdateApprovalAnswered
+				if tc.answer == "disconnect" {
+					m.conn.Close()
+					event = agent.UpdateApprovalCancelled
+				} else {
+					if tc.answer == "deny" {
+						approval["response"] = agent.Deny{Message: "not now"}
+					}
+					c.call("session/approve", approval)
+				}
+				if got := c.update(id, event); got.RequestID != u.RequestID {
+					t.Fatalf("%s: %s", event, got.RequestID)
+				}
+				if r := c.request("session/approve", approval); r.Error == nil || r.Error.Code != approvalNotPending {
+					t.Fatalf("late answer %+v", r)
+				}
+				if ss := snap(); len(ss.Approvals) != 1 || ss.Approvals[0].RequestID != native.RequestID {
+					t.Fatal(ss)
+				}
+				if tc.answer == "disconnect" {
+					checkCount(1)
+					return
+				}
+			}
+			text, refused := m.toolResult(name, m.response(call).Result)
+			if tc.answer == "deny" {
+				if !refused || !strings.Contains(text, "not now") {
+					t.Fatal(text)
+				}
+				checkCount(1)
+				return
+			}
+			var made created
+			if refused || json.Unmarshal([]byte(text), &made) != nil {
+				t.Fatal(text)
+			}
+			if u := c.update(made.SessionID, agent.UpdatePrompt); u.Text != "original message" || listed(t, c, made.SessionID).Label != "Original" {
+				t.Fatalf("created with changed input: %+v", u)
+			}
+			checkCount(2)
+			if slices.ContainsFunc(c.updates(id), func(u agent.Update) bool { return u.Type == agent.UpdateApproval }) {
+				t.Fatal("extra approval")
+			}
+		})
+	}
+	t.Run("missing or non-object arguments", func(t *testing.T) {
+		_, c, m, id, _ := shellFixture(t, "manual")
+		for _, params := range []map[string]any{{"name": name}, {"name": name, "arguments": nil}, {"name": name, "arguments": []string{"wrong"}}} {
+			if text, refused := m.toolResult(name, m.call("tools/call", params)); !refused || text != "invalid arguments" {
+				t.Fatalf("%v: %q", params, text)
+			}
+		}
+		if slices.ContainsFunc(c.updates(id), func(u agent.Update) bool { return u.Type == agent.UpdateApproval }) {
+			t.Fatal("invalid arguments prompted")
+		}
+	})
+	t.Run("stale or stopped run", func(t *testing.T) {
+		s, c, m, id, _ := shellFixture(t, "yolo")
+		if text, refused := attach(t, s, id).tool(name, args); !refused || !strings.Contains(text, "running harness") {
+			t.Fatal(text)
+		}
+		c.call("session/interrupt", map[string]string{"session_id": id})
+		if text, refused := m.tool(name, args); !refused || text != errPaused.Error() {
+			t.Fatal(text)
+		}
+	})
 }
 
 // A session the user created starts a top-level session in a workspace, in a
@@ -1020,15 +1152,24 @@ func TestCreateTopLevelSession(t *testing.T) {
 
 	// create_top_level_session answers at admission; start also waits for
 	// the session's agent to take its first message.
-	start := func(from *client, arguments map[string]any) created {
+	admit := func(from string, arguments map[string]any) created {
 		t.Helper()
-		started := from.topLevel(arguments)
+		text, refused := allowedCreation(t, s, c, from, arguments)
+		var started created
+		if refused || json.Unmarshal([]byte(text), &started) != nil {
+			t.Fatal(text)
+		}
+		return started
+	}
+	start := func(from string, arguments map[string]any) created {
+		t.Helper()
+		started := admit(from, arguments)
 		c.update(started.SessionID, agent.UpdatePromptQueued)
 		return started
 	}
 
 	t.Log("a workspace that is not a git repository refuses with git's reason and leaves nothing")
-	if text, refused := fromCreator.tool("create_top_level_session", map[string]any{"title": "T", "message": "hi", "workspace": plain}); !refused ||
+	if text, refused := allowedCreation(t, s, c, creator, map[string]any{"title": "T", "message": "hi", "workspace": plain}); !refused ||
 		!strings.HasPrefix(text, "check repository: ") {
 		t.Fatalf("a worktree of a plain folder returned %q, %v", text, refused)
 	}
@@ -1037,17 +1178,12 @@ func TestCreateTopLevelSession(t *testing.T) {
 		t.Fatalf("the refused creation was published: %v", created)
 	}
 
-	t.Log("create_top_level_session asks the user first")
-	if slices.Contains(approvedTools(), "create_top_level_session") || !slices.Contains(approvedTools(), "create_session") {
-		t.Fatalf("approved tools %v", approvedTools())
-	}
-
 	t.Log("a harness that cannot launch leaves the session listed and parked, its message dropped and its creator told")
 	for _, arguments := range []map[string]any{
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m"},
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m", "worktree": false},
 	} {
-		broken := fromCreator.topLevel(arguments)
+		broken := admit(creator, arguments)
 		if dropped := c.update(broken.SessionID, agent.UpdatePromptCancelled); dropped.From != creator || dropped.Text != "hi" {
 			t.Fatalf("session %s dropped %+v", broken.SessionID, dropped)
 		}
@@ -1061,7 +1197,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("by default the session runs in a new worktree, with the creator's permission mode, and hears from it first")
-	first := start(fromCreator, map[string]any{"title": " Fix the retry ", "message": "go fix", "model": "n"})
+	first := start(creator, map[string]any{"title": " Fix the retry ", "message": "go fix", "model": "n"})
 	if first.Worktree == "" || first.Directory != first.Worktree || !strings.HasPrefix(first.Worktree, mustEval(t, worktrees)) {
 		t.Fatalf("create_top_level_session returned %+v", first)
 	}
@@ -1105,15 +1241,15 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("worktree false runs it in the workspace directory")
-	if local := start(fromCreator, map[string]any{"title": "Local", "message": "hi", "worktree": false}); local.Directory != repo || local.Worktree != "" {
+	if local := start(creator, map[string]any{"title": "Local", "message": "hi", "worktree": false}); local.Directory != repo || local.Worktree != "" {
 		t.Fatalf("a session without a worktree got %+v", local)
 	}
 
 	t.Log("workspace names another workspace by its path or a symlink to it")
-	if there := start(fromCreator, map[string]any{"title": "There", "message": "hi"}); there.Worktree == "" {
+	if there := start(creator, map[string]any{"title": "There", "message": "hi"}); there.Worktree == "" {
 		t.Fatalf("a session in the creator's workspace got %+v", there)
 	}
-	elsewhere := start(fromCreator, map[string]any{"title": "Elsewhere", "message": "hi", "workspace": other})
+	elsewhere := start(creator, map[string]any{"title": "Elsewhere", "message": "hi", "workspace": other})
 	if w := listed(t, c, elsewhere.SessionID).WorkspaceID; w != inOther || elsewhere.Worktree == "" {
 		t.Fatalf("a session in the other workspace got %+v in %s", elsewhere, w)
 	}
@@ -1124,14 +1260,14 @@ func TestCreateTopLevelSession(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	linked := start(fromCreator, map[string]any{"title": "Linked", "message": "hi", "workspace": link, "worktree": false})
+	linked := start(creator, map[string]any{"title": "Linked", "message": "hi", "workspace": link, "worktree": false})
 	if w := listed(t, c, linked.SessionID).WorkspaceID; w != inOther || linked.Directory != other {
 		t.Fatalf("a session through a symlink got %+v in %s", linked, w)
 	}
 
 	t.Log("refusals")
 	kid := fromCreator.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"}).SessionID
-	if text, refused := attach(t, s, kid).tool("create_top_level_session", map[string]any{"title": "T", "message": "hi"}); !refused ||
+	if text, refused := allowedCreation(t, s, c, kid, map[string]any{"title": "T", "message": "hi"}); !refused ||
 		text != "a child session cannot start top-level sessions" {
 		t.Fatalf("create_top_level_session from a child returned %q, %v", text, refused)
 	}
@@ -1146,7 +1282,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 		{map[string]any{"title": "two\nlines", "message": "hi"}, "title must be one line of 1 to 48 characters"},
 		{map[string]any{"message": "hi"}, "title must be one line of 1 to 48 characters"},
 	} {
-		if text, refused := fromCreator.tool("create_top_level_session", refusal.arguments); !refused || text != refusal.want {
+		if text, refused := allowedCreation(t, s, c, creator, refusal.arguments); !refused || text != refusal.want {
 			t.Fatalf("create_top_level_session %v returned %q, %v, not the refusal %q", refusal.arguments, text, refused, refusal.want)
 		}
 	}
@@ -1169,7 +1305,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("a started session can start a top-level session of its own")
-	start(attach(t, s, first.SessionID), map[string]any{"title": "Grandchild", "message": "hi", "worktree": false})
+	start(first.SessionID, map[string]any{"title": "Grandchild", "message": "hi", "worktree": false})
 
 	t.Log("after a restart the started session keeps its title")
 	s.Close()

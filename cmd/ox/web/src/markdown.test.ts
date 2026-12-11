@@ -39,6 +39,24 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
 
+it("gives headings GitHub's fragment IDs and marks links to them", () => {
+  const text = "# Getting Started\n\n## Install\n\n## Install\n\n## `make` targets\n\n[Install](#install) [Empty](#)";
+  const body = documentOf(renderRow({ kind: "reply", text }).__html);
+  expect(Array.from(body.querySelectorAll("h1, h2"), (el) => el.getAttribute("data-ox-heading"))).toEqual([
+    "getting-started",
+    "install",
+    "install-1",
+    "make-targets",
+  ]);
+  expect(body.querySelector("[id]")).toBeNull();
+  expect(
+    Array.from(body.querySelectorAll("a"), (a) => [a.getAttribute("href"), a.getAttribute("data-ox-fragment")]),
+  ).toEqual([
+    ["#install", "install"],
+    ["#", ""],
+  ]);
+});
+
 it("separates the reasoning summary without breaking cross-line link definitions", () => {
   const text = "See [notes].\nThe detail continues\non the next line.\n\n[notes]: https://example.org";
   const body = documentOf(renderRow({ kind: "reasoning", text }).__html);

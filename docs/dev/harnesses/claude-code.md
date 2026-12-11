@@ -46,10 +46,7 @@ claude -p \
 - `--include-partial-messages` adds `stream_event` lines carrying raw Anthropic
   SSE events (text and thinking deltas).
 - `--thinking-display summarized` streams Claude's summary of its thinking in
-  `thinking_delta`. It is accepted though absent from `--help` (2.1.330). Opus
-  5.5 with it ends more of its turns after thinking with no text: 5.6% of 549
-  top-level Ox turns, against 1.8% of 437 without it. Haiku 5.5 showed no
-  difference across 32 runs (2.1.332).
+  `thinking_delta`. It is accepted though absent from `--help` (2.1.330).
 - `--replay-user-messages` echoes each prompt back as a `user` line with
   `isReplay: true` and the prompt's `uuid` once Claude takes it into a turn.
 - `--permission-prompt-tool stdio` routes permission prompts to the host as
@@ -122,7 +119,6 @@ claude -p \
   transcript was written in (2.1.327; the `system` `init` line's
   `permissionMode` and its approval requests both follow the flag).
 - `--session-id` must be a UUID.
-- Set the process's working directory to the session's directory.
 - Claude loads instruction files into an `instructions` attachment in its
   transcript, in this order: `$CLAUDE_CONFIG_DIR/CLAUDE.md` (or
   `~/.claude/CLAUDE.md`), then for each directory from `/` down to the working
@@ -151,7 +147,7 @@ claude -p \
   - `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` and their siblings, and the
     `ANTHROPIC_*` endpoint and model variables, route Claude to another provider
     or model (from the 2.1.331 binary's strings, not observed live).
-  - `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login, so the child keeps it.
+  - `CLAUDE_CODE_OAUTH_TOKEN` supplies a subscription login.
 - A user, project, or local settings file's `env` block and `apiKeyHelper` set
   the same overrides. `--settings` outranks them; in it, `"apiKeyHelper": ""`
   and an `env` block mapping a variable to `""` unset each one. An `env` block
@@ -164,10 +160,6 @@ claude -p \
 - Retry and timeout knobs: `API_TIMEOUT_MS` (default 600000),
   `CLAUDE_CODE_MAX_RETRIES` (default 10, max 15),
   `CLAUDE_ENABLE_STREAM_WATCHDOG=0`.
-- To simulate a dead network: `HTTPS_PROXY=http://127.0.0.1:1
-  ALL_PROXY=http://127.0.0.1:1 CLAUDE_CODE_MAX_RETRIES=0 API_TIMEOUT_MS=5000`.
-- `claude` is typically installed in `~/.local/bin`. A GUI app or service has to
-  take `PATH` from the login shell (`$SHELL -ilc`) to find it.
 
 ### Behavior of `-p`
 
@@ -360,8 +352,7 @@ Stdout carries JSON lines and can carry plain text on
   `estimated_tokens`), and the final thinking block is
   `{"type":"thinking","thinking":""}`. With it, `thinking_delta` streams
   summarized text, and the final block carries that text with a `signature`.
-  `showThinkingSummaries` in `--settings` changes neither (2.1.330). Drop empty
-  thinking and whitespace-only text.
+  `showThinkingSummaries` in `--settings` changes neither (2.1.330).
 - `index` is the block's position in the whole API message. Key streamed items
   by `api_message_id:index`.
 - Subagent lines arrive as complete messages, without `stream_event`s.
@@ -428,8 +419,8 @@ this shape:
 ```
 
 - `terminal_reason` values seen: `completed`, `aborted_tools`,
-  `aborted_streaming`, `model_error`, `api_error`. A reason starting with
-  `aborted` is a user interrupt, not an error.
+  `aborted_streaming`, `model_error`, `api_error`. An `aborted` reason marks an
+  interrupted turn; the reason alone does not identify who stopped it.
 - `subtype` values: `success`, `error_during_execution`, `error_max_turns`.
 - `is_error: true` can occur with `subtype: "success"`, e.g. `"result":"API
   Error: 529 overloaded","terminal_reason":"model_error"`; `api_error` also
@@ -572,9 +563,6 @@ request, and asks for `touch`, `rm`, `rm -f`, and `Write` (Haiku, 2.1.332).
 Order on stdout: the assistant `tool_use`, `session_state_changed
 requires_action`, the `control_request`, then `running` again after the answer.
 
-Answer asynchronously so output keeps flowing while the user decides; keep an
-abort handle per `request_id` for `control_cancel_request` and for turn end.
-
 Allow:
 
 ```json
@@ -583,14 +571,11 @@ Allow:
   "toolUseID":"toolu_...","decisionClassification":"user_temporary"}}}
 ```
 
-- Echo `input` unchanged. Hold it as raw JSON rather than decoding and
-  re-encoding it. Send `{}` if it is not an object.
 - "Allow always": `"decisionClassification":"user_permanent"` plus
   `"updatedPermissions": <permission_suggestions>`. Offer it only when
   suggestions exist and `suppress_always_allow_rule` is false. The suggestions'
   `destination` is typically `localSettings`, so this writes
-  `.claude/settings.local.json`. To keep grants out of the project, store them
-  in the host and answer `allow` per call.
+  `.claude/settings.local.json`.
 
 Deny:
 
@@ -679,8 +664,6 @@ text, all questions in one response:
   `result`.
 - The `Agent` tool can return immediately ("Async agent launched successfully…
   agentId… output_file…"); its findings arrive later in an automatic main turn.
-- Exclude subagent messages from context-size calculations and from the
-  session's current model.
 - A subagent tool requiring permission arrives as an ordinary `can_use_tool`.
 - `--forward-subagent-text` forwards subagent text, which is otherwise not
   streamed.
@@ -755,9 +738,7 @@ text, all questions in one response:
 
 ## 10. Transcripts on disk
 
-- Path: `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/<uuid>.jsonl`. To find a
-  session, scan every project directory for `<id>.jsonl` whose first `cwd` entry
-  equals the directory; reading the first 1 MiB is enough.
+- Path: `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/<uuid>.jsonl`.
 - Subagents: `<uuid>/subagents/agent-<id>.jsonl` beside `agent-<id>.meta.json`
   holding `{"toolUseId": ...}`. In the main file, subagent entries have
   `isSidechain: true`.
@@ -815,7 +796,6 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
   --system-prompt 'Reply with only what the request asks for.' --model haiku --effort low
 ```
 
-- Run it in a fresh empty temp directory and delete it afterwards.
 - Send the prompt, read `result`, and close stdin. See
   [Initialize first](#initialize-first) for model and effort validation.
 - Decide success from `result.subtype` and `is_error`, not the exit code.
@@ -831,8 +811,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - `--output-format json` with the prompt on stdin, in place of stream-json,
   prints one `result` object. An unknown model gives a `result` with `is_error:
   true` and its reason in `result`, and exits 1 (2.1.331).
-- A cold call takes about 2 s; a 100 KB prompt about 5 s; concurrent calls do
-  not serialize.
+- Concurrent one-shot calls can run in parallel.
 
 ## 13. Built-in tool names (2.1.319)
 

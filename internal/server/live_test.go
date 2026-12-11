@@ -58,8 +58,9 @@ type live struct {
 
 // liveRequest is the part of a Claude approval request the sections read.
 type liveRequest struct {
-	ToolName string          `json:"tool_name"`
-	Input    json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"`
+	Input     json.RawMessage `json:"input"`
 }
 
 func allow(r liveRequest) any {
@@ -483,7 +484,7 @@ func liveResumeAfterStop(l *live) {
 		Workspace: l.dir, Settings: agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"},
 		MCP: agent.MCPServer{
 			Name: mcpServerName, Command: l.mcp.Forwarder, Env: map[string]string{"OX_SOCKET": l.mcp.Socket, "OX_SESSION_ID": "direct"},
-			Instructions: sessionInstructions, Approved: approvedTools(),
+			Instructions: sessionInstructions, Tools: toolNames(),
 		},
 		OnUpdate:     func(u agent.Update) { direct = append(direct, u) },
 		Called:       func(string) (bool, error) { return false, nil },
@@ -1076,20 +1077,39 @@ func liveTopLevelSessionAsks(l *live) {
 	// In Auto, Ox asks once before Claude starts a top-level session, and
 	// the started session's turn sends its starter no report.
 	starter := l.create("auto")
-	asked := 0
-	tools := l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
+	const name = "mcp__ox__create_top_level_session"
+	cards := map[string]int{}
+	l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
 		`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
-		if r.ToolName != "mcp__ox__create_top_level_session" {
+		if r.ToolName != name {
 			return l.refuse(r)
 		}
-		asked++
+		first := len(cards) == 0
+		cards[r.ToolUseID]++
+		if !first {
+			return agent.Deny{Message: "one session is enough"}
+		}
 		return allow(r)
 	})
-	if !slices.Contains(tools, "mcp__ox__create_top_level_session") {
-		l.t.Fatalf("Haiku did not call create_top_level_session (%v); run again: %s", tools, describe(l.c.received(starter)))
+	var history struct {
+		History []agent.Update `json:"history"`
 	}
-	if asked != 1 {
-		l.t.Errorf("Ox asked %d times about create_top_level_session", asked)
+	json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
+	calls := 0
+	for _, u := range history.History {
+		if u.Type != agent.UpdateToolUse || u.ToolName != name {
+			continue
+		}
+		calls++
+		if u.ToolUseID == "" || cards[u.ToolUseID] != 1 {
+			l.t.Fatalf("creation tool use %q has %d approval cards", u.ToolUseID, cards[u.ToolUseID])
+		}
+	}
+	if len(cards) != calls {
+		l.t.Fatalf("%d creation tool uses, %d approval IDs", calls, len(cards))
+	}
+	if calls == 0 {
+		l.t.Skip("no top-level creation call to observe")
 	}
 	var started string
 	for _, m := range l.c.created() {
@@ -1098,6 +1118,9 @@ func liveTopLevelSessionAsks(l *live) {
 		}
 		json.Unmarshal(m.Params, &created)
 		if created.Child == nil && m.sessionID() != starter {
+			if started != "" {
+				l.t.Fatal("one Allow published multiple sessions")
+			}
 			started = m.sessionID()
 		}
 	}
@@ -1108,9 +1131,6 @@ func liveTopLevelSessionAsks(l *live) {
 		l.t.Errorf("the started session's turn failed: %s", u.Result.Text)
 	}
 	l.turn(starter, "Reply with just ok, without calling any tool.", l.refuse)
-	var history struct {
-		History []agent.Update `json:"history"`
-	}
 	json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
 	for _, u := range history.History {
 		if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == started }) {
@@ -1506,8 +1526,8 @@ func TestLiveUr(t *testing.T) {
 }
 
 // TestLivePi drives the user's real pi with Haiku through opencode-go, which
-// must be logged in to Pi: Manual approvals that allow and deny, Ox's tools
-// without approval, an interrupt that drops a queued prompt, park and resume,
+// must be logged in to Pi: native and daemon Manual approvals, Ox's read-only
+// tools without approval, an interrupt that drops a queued prompt, park and resume,
 // a lost conversation, and titling.
 func TestLivePi(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
@@ -1668,7 +1688,7 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("no AskUserQuestion result %q: %+v", expected, updates)
 	}
 
-	// Ox's tools run without asking, even in Manual.
+	// The catalog's read-only tools run without asking, even in Manual.
 	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", respond(`{"behavior":"deny","message":"no"}`))
 	calledList := false
 	for _, u := range updates {
@@ -1685,6 +1705,49 @@ func TestLivePi(t *testing.T) {
 	if len(asked) > 0 {
 		t.Errorf("Ox's tool asked for approval: %v", asked)
 	}
+
+	// Pi doesn't supply a tool-use ID to MCP. Give each creation card a
+	// distinct reason and match its daemon error to the actual call's result.
+	const create = "mcp__ox__create_top_level_session"
+	before := len(allListed(t, c))
+	denials := map[string]bool{}
+	_, updates = turn("Use mcp__ox__create_top_level_session to start a separate top-level session, title Started, message hello, worktree false. If denied, do not retry.", func(raw json.RawMessage) string {
+		var r liveRequest
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatal(err)
+		}
+		if r.ToolName != create {
+			return `{"behavior":"deny","message":"not needed"}`
+		}
+		reason := "creation declined " + strconv.Itoa(len(denials)+1)
+		denials["the user denied this call: "+reason] = true
+		response, _ := json.Marshal(agent.Deny{Message: reason})
+		return string(response)
+	})
+	after := len(allListed(t, c))
+	t.Run("top-level creation denial", func(t *testing.T) {
+		pending := map[string]bool{}
+		calls := 0
+		for _, u := range updates {
+			switch {
+			case u.Type == agent.UpdateToolUse && u.ToolName == create:
+				calls++
+				pending[u.ToolUseID] = true
+			case u.Type == agent.UpdateToolResult && pending[u.ToolUseID]:
+				if !u.Result.IsError || !denials[u.Result.Text] {
+					t.Fatalf("call %s did not return its own MCP denial: %q", u.ToolUseID, u.Result.Text)
+				}
+				delete(denials, u.Result.Text)
+				delete(pending, u.ToolUseID)
+			}
+		}
+		if len(pending) != 0 || len(denials) != 0 || after != before {
+			t.Fatalf("%d unanswered creation calls, %d unmatched cards, %d new sessions", len(pending), len(denials), after-before)
+		}
+		if calls == 0 {
+			t.Skip("no top-level creation call to observe")
+		}
+	})
 
 	// Stop drops a prompt Pi holds queued and ends the turn, and Pi never
 	// takes it.

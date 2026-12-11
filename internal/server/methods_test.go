@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -2065,6 +2066,44 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 	}
 }
 
+// Shutdown stops the current agent even when a parked agent is still exiting.
+func TestShutdownStopsAgentBeforeWaitingForReaping(t *testing.T) {
+	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
+		Models: []config.Model{{ID: "m"}},
+	}}}
+	gate := make(chan struct{})
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return gatedReap{a, gate}, err
+	}
+	s, err := newServer(openStore(t), cfg, 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	reap := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(reap)
+	c := connect(t, s)
+	id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "hi", nil)
+	c.update(id, "parked")
+	sendUserPrompt(t, c, id, "approve Read {}")
+	c.update(id, "approval")
+
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	c.update(id, "parked")
+	select {
+	case <-closed:
+		t.Fatal("shutdown returned before the agents were reaped")
+	default:
+	}
+	reap()
+	<-closed
+}
+
 // An archive or another delete of a family is refused while a member's delete
 // waits for its processes to exit.
 func TestFamilyRefusedWhileMemberDeletes(t *testing.T) {
@@ -2643,21 +2682,57 @@ func TestSendMessageRefusals(t *testing.T) {
 	}
 }
 
-// Messages waiting when Claude exits by itself are dropped, each sender is
-// told, and Claude is not started again to deliver them.
-func TestExitDropsWaitingMessages(t *testing.T) {
-	dir := t.TempDir()
-	args := filepath.Join(dir, "args")
-	exit := filepath.Join(dir, "exit")
-	// A stand-in for Claude that reads one message and exits once told to,
-	// without taking the message.
+// A stand-in for Claude that exits on command without taking its first input.
+func exitBeforeUptake(t *testing.T, dir, args, exit string) {
+	t.Helper()
 	script := logStarts(args) +
 		"read line\n" +
 		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
 		"read message\n" +
 		"while [ ! -e " + exit + " ]; do sleep 0.05; done\necho 'tool runtime failed' >&2\nexit 1\n"
 	standIn(t, dir, "claude", script)
+}
 
+func TestStopDropsUntakenNotice(t *testing.T) {
+	dir := t.TempDir()
+	exit := filepath.Join(dir, "exit")
+	exitBeforeUptake(t, dir, filepath.Join(dir, "args"), exit)
+	cfg := fakeConfig(1)
+	cfg.Harnesses["claude"] = config.Harness{Models: []config.Model{{ID: "m"}}}
+	s, err := newServer(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}, "claude": claude.Harness("claude", false, "")}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	c := connect(t, s)
+	id := createFake(t, c, addWorkspace(t, c, dir), "approve Read {}", map[string]any{"permission_mode": "yolo"})
+	c.update(id, "approval")
+	other := attachRunning(t, s, id).topLevel(map[string]any{"title": "Recipient", "message": "first", "harness": "claude", "model": "m", "worktree": false})
+	if err := os.WriteFile(exit, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	notice := c.updateWhere(id, func(u agent.Update) bool {
+		return u.Type == "prompt_queued" && len(u.Reports) == 1 && u.Reports[0].From == other.SessionID
+	})
+	params := map[string]string{"session_id": id}
+	c.call("session/interrupt", params)
+	if u := c.update(id, "prompt_cancelled"); u.MessageID != notice.MessageID {
+		t.Fatal(u)
+	}
+	c.call("session/resume", params)
+	q := readQueues(t, c, id)
+	if len(q.Queued) != 0 || slices.ContainsFunc(q.History, func(u agent.Update) bool { return u.Type == "prompt" && len(u.Reports) != 0 }) {
+		t.Fatalf("replayed drop notice: %+v", q)
+	}
+}
+
+// Messages waiting when Claude exits by itself are dropped, each sender is
+// told, and Claude is not started again to deliver them.
+func TestExitDropsWaitingMessages(t *testing.T) {
+	dir := t.TempDir()
+	args := filepath.Join(dir, "args")
+	exit := filepath.Join(dir, "exit")
+	exitBeforeUptake(t, dir, args, exit)
 	st := openStore(t)
 	const sender, recipient = "sender-session", "recipient-session"
 	storeParked(t, st, dir,
@@ -3101,9 +3176,12 @@ func TestUnread(t *testing.T) {
 	}
 
 	t.Log("a message-started turn ends quietly; a later user prompt notifies")
+	starter := createFake(t, c, workspace, "approve Caller {}", map[string]any{"permission_mode": "yolo"})
+	c.update(starter, agent.UpdateApproval)
+	fromStarter := attachRunning(t, s, starter)
 	startMessage := func(text string) string {
 		t.Helper()
-		return fromP.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
+		return fromStarter.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
 	}
 	started := startMessage("hi")
 	if result := c.update(started, agent.UpdateResult).Result; !result.Quiet {

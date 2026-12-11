@@ -419,6 +419,34 @@ func TestWorktreeFilesDuringCheckout(t *testing.T) {
 	})
 }
 
+// Reading a finished worktree and answering an approval do not wait for
+// another session's checkout to release worktreeGit.
+func TestWorktreeFilesDuringAnotherCheckout(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
+	a := worktreeSession(t, c, workspace)
+	c.call("session/send", map[string]string{"session_id": a.SessionID, "text": `approve Bash {"command":"ls"}`})
+	asked := c.update(a.SessionID, "approval")
+
+	open, waiting := gitGate(t, "worktree add")
+	var b created
+	if err := json.Unmarshal(c.call("session/create", createParams(workspace)), &b); err != nil {
+		t.Fatal(err)
+	}
+	waiting(1)
+	params := map[string]string{"session_id": a.SessionID}
+	c.call("session/list_folder", params)
+	if got := c.call("session/read_file", map[string]string{"session_id": a.SessionID, "path": "file.txt"}); string(got) != `{"text":"committed\n"}` {
+		t.Fatalf("read_file returned %s", got)
+	}
+	c.call("session/list_changes", params)
+	c.call("session/approve", map[string]any{"session_id": a.SessionID, "request_id": asked.RequestID, "response": map[string]string{"behavior": "allow"}})
+	c.idle(a.SessionID)
+	open()
+	c.idle(b.SessionID)
+}
+
 // A creation in a workspace that cannot have a worktree is refused and makes
 // nothing. A session whose first start cannot make its worktree leaves no
 // worktree or branch, stays listed and parked, drops its first prompt, and
@@ -949,6 +977,54 @@ func TestWorktreeFilesRestoreMissingDirectory(t *testing.T) {
 		if got := listed(t, c, sess.SessionID); got.Archived || got.State != agent.StateParked {
 			t.Fatalf("%s changed the session state: %+v", method, got)
 		}
+	}
+}
+
+// A parent and child acquiring the same missing worktree both see the
+// included files, even if one reads after git has made the folder.
+func TestWorktreeFilesDuringRestore(t *testing.T) {
+	repo := gitRepo(t)
+	for name, text := range map[string]string{"sub/local.log": "log\n", ".worktreeinclude": "sub/*.log\n"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := worktreeServer(t, openStore(t), t.TempDir())
+	c := connect(t, s)
+	parent := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	kid := attach(t, s, parent.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	c.idle(kid)
+	reportsTaken(t, c, parent.SessionID, map[string]int{kid: 1})
+	if err := os.RemoveAll(parent.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, "-C", repo, "worktree", "prune")
+
+	open, waiting := gitGate(t, "--ignored")
+	restoreID := c.send("session/list_folder", map[string]string{"session_id": parent.SessionID})
+	waiting(1)
+	if !exists(filepath.Join(parent.Directory, "file.txt")) || exists(filepath.Join(parent.Directory, "local.log")) {
+		t.Fatal("expected the committed file but not the included file during checkout")
+	}
+	if worktreeMade(parent.Worktree) {
+		t.Fatal("worktree reported made before copying the included file")
+	}
+	kidID := c.send("session/list_folder", map[string]string{"session_id": kid})
+	open()
+	for _, id := range []string{restoreID, kidID} {
+		r := c.response(id)
+		var listed struct{ Entries []folderEntry }
+		if r.Error != nil || json.Unmarshal(r.Result, &listed) != nil {
+			t.Fatalf("list_folder returned %s, %+v", r.Result, r.Error)
+		}
+		// Entries come in directory order, which only some file systems sort.
+		slices.SortFunc(listed.Entries, func(a, b folderEntry) int { return strings.Compare(a.Name, b.Name) })
+		if want := []folderEntry{{"file.txt", false}, {"local.log", false}}; !slices.Equal(listed.Entries, want) {
+			t.Fatalf("list_folder returned %s", r.Result)
+		}
+	}
+	if !worktreeMade(parent.Worktree) {
+		t.Fatal("restored worktree not reported made")
 	}
 }
 

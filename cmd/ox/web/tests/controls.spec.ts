@@ -429,12 +429,13 @@ test.describe("context and usage", () => {
   });
   const now = Date.parse("2026-12-07T12:00:00Z");
   const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-  test.beforeEach(async ({ page }) => {
-    await page.clock.install({ time: now });
+  async function open(page: Page) {
     await page.goto("/#a");
     await expect(editor(page)).toBeEditable();
-  });
+  }
   test("shows and clears live readings and updates the open picker on a minute tick", async ({ page, oxd }, info) => {
+    await page.clock.install({ time: now });
+    await open(page);
     await expect(meter(page)).toHaveCount(0);
     await oxd.notify("session/update", {
       session_id: "a",
@@ -484,6 +485,8 @@ test.describe("context and usage", () => {
     await expect(meter(page)).toHaveCount(0);
   });
   test("warns without opening", async ({ page, oxd }, info) => {
+    await page.clock.setFixedTime(now);
+    await open(page);
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 920, window: 1000 } });
     await oxd.notify("session/update", {
       session_id: "a",
@@ -501,6 +504,8 @@ test.describe("context and usage", () => {
     page,
     oxd,
   }, info) => {
+    await page.clock.setFixedTime(now);
+    await open(page);
     await oxd.notify("session/configured", { session_id: "a", ...model, model: "Opus 5.5 · Extended context" });
     await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
     const percent = meter(page).getByText("42%");

@@ -43,9 +43,8 @@ and pairing credentials in standard XDG directories on your Mac.
   secret created when `remote_port` is first configured.
 - **Logs:** the launch agents `make install` loads append each run's output to
   `oxd.log` and `ox.log`.
-- **Installed binaries and launch agents:** `make install` writes them,
-  replacing the binaries and restarting both agents on each run. `make run`
-  starts the installed agents that are not running.
+- **Installed binaries and launch agents:** see
+  [Install Ox](installation.md#install) to install or update them.
 - **Generated plugin and extension:** regenerated on `oxd` startup from your
   installed skills and Ox's built-in Pi extension.
 
@@ -72,7 +71,7 @@ outputs, and metadata. Each harness also keeps its native conversation state on
 disk so parked sessions resume cleanly:
 
 - **Claude Code:** Claude's native session transcripts.
-- **Ur:** JSONL files under `~/.local/state/ox/ur/`.
+- **Ur:** JSONL files in the [Ur conversations directory](#ox-files).
 - **Pi:** Pi's native session files.
 
 ## Session cleanup

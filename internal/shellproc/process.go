@@ -29,25 +29,36 @@ type Process struct {
 	status             syscall.WaitStatus // published by closing done
 }
 
-func Start(dir, command string) (*Process, error) {
+func Start(dir, command string, stdin bool) (*Process, error) {
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	in, stdin, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	defer in.Close()
 	out, writer, err := os.Pipe()
 	if err != nil {
-		stdin.Close()
 		return nil, err
 	}
 	defer writer.Close()
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, writer, writer
-	p := &Process{stdin: stdin, stop: make(chan struct{}), kill: make(chan struct{}), done: make(chan struct{})}
-	if err := children.Start(cmd, p.Kill); err != nil {
-		stdin.Close()
+	cmd.Stdout, cmd.Stderr = writer, writer
+	p := &Process{stop: make(chan struct{}), kill: make(chan struct{}), done: make(chan struct{})}
+	if stdin {
+		in, feed, err := os.Pipe()
+		if err != nil {
+			out.Close()
+			return nil, err
+		}
+		defer in.Close()
+		cmd.Stdin, p.stdin = in, feed
+	}
+	// oxd exits as soon as KillAll returns, so it cannot wait for supervise
+	// to send the group's SIGKILL.
+	kill := func() {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		p.Kill()
+	}
+	if err := children.Start(cmd, kill); err != nil {
+		if p.stdin != nil {
+			p.stdin.Close()
+		}
 		out.Close()
 		return nil, err
 	}
@@ -85,7 +96,9 @@ func (p *Process) supervise(cmd *exec.Cmd, out *os.File) {
 		syscall.Kill(group, syscall.SIGKILL)
 	}
 	<-exited
-	p.stdin.Close()
+	if p.stdin != nil {
+		p.stdin.Close()
+	}
 	select {
 	case <-drained:
 	case <-time.After(time.Second):
@@ -103,7 +116,11 @@ func (p *Process) Reaped() <-chan struct{}  { return p.done }
 func (p *Process) Wait() syscall.WaitStatus { <-p.done; return p.status }
 func (p *Process) Output() string           { return p.output.text() }
 
-// Write never queues behind another write. n includes bytes delivered before an error.
+// Stdin reports whether the command was started with a stdin that Write feeds.
+func (p *Process) Stdin() bool { return p.stdin != nil }
+
+// Write requires a process started with stdin and never queues behind another write.
+// n includes bytes delivered before an error.
 func (p *Process) Write(ctx context.Context, text string, eof bool) (n int, err error) {
 	if len(text) > MaxWrite || (text == "" && !eof) {
 		return 0, errors.New("write requires up to 16 KiB of text or close_stdin")

@@ -139,8 +139,9 @@ its harness: its picker lists only that harness's models.
 
 You can change a session's model or effort even while it is working. A change
 made during a turn waits until the turn ends, and a spinner beside the model
-marks the change until it applies. Anything you send meanwhile runs on the new
-settings. The models come from [`config.json`](configuration.md).
+marks the pending change. Anything you send meanwhile waits for the change. If
+the harness refuses it, Ox releases the message on the settings that took
+effect. The models come from [`config.json`](configuration.md).
 
 ## Attach images
 
@@ -164,8 +165,9 @@ The list above the box groups commands and skills separately. Type part of a
 name to filter it; the match can be anywhere in the name:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
-- **`/compact`** compacts the conversation, with any text after it as
-  instructions for the summary.
+- **`/compact`** compacts the conversation on
+  [supported harnesses](harness-support.md#in-a-session), with any text after it
+  as instructions for the summary.
 - On Claude Code and Pi, each skill installed in
   [Ox's skills folder](storage.md#ox-files), with its argument hint and
   description.
@@ -243,14 +245,15 @@ on a phone.
   the box while the agent works, even if it holds a draft. Stop pauses this
   session, clears its follow-ups, drops messages the agent has not taken, and
   stops commands the interrupted turn launched. A command from an earlier turn
-  stays up. To stop just one command without interrupting the turn, use
+  keeps running; if the agent has not yet taken its result, the result waits for
+  you to resume. To stop just one command without interrupting the turn, use
   [Processes](interface.md#processes). The turn's output stays in the
   transcript, and its changes stay on disk in [Files](files.md).
 - **Give a new instruction after Stop.** Type it in the message box and send it.
   Sending resumes the session with your instruction ahead of waiting child
   reports and shell completions. To resume without sending anything, choose
-  **Resume** in the [session menu](#session-menu). A waiting report can then
-  start a turn. Neither action replays the stopped turn.
+  **Resume** in the [session menu](#session-menu). A waiting report or shell
+  completion can then start a turn. Neither action replays the stopped turn.
 
 ## Organize the sidebar
 

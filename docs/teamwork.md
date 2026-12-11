@@ -29,8 +29,7 @@ sessions, context, and working copies relate, see
 
 ## Delegate to child sessions
 
-Every session's agent has Ox's tools, in an MCP server named `ox`. Ask for child
-sessions in plain words:
+Ask for child sessions in plain words:
 
 > Split this change across child sessions: one to survey the existing
 > middleware, one to implement the Redis token bucket. Once both report, start a
@@ -58,12 +57,10 @@ agent started, and each **From:** row is a child's report.
   unread child and the one you are viewing.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
-  without ending its turn. Reports wait until the parent's own turn ends, then
-  arrive together as one input, starting a parked parent. If you stopped the
-  parent, reports wait until you [resume it](usage.md#steer-or-stop-a-turn). An
-  interrupted turn that took input from another session reports a notice from Ox
-  instead of a final reply: it says you stopped the turn only if you requested
-  the stop; otherwise it says the cause is unknown.
+  without ending its turn. Waiting reports arrive together when the parent is
+  idle or parked. If you stopped the parent, they wait until you
+  [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
+  interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
   The parent gets a message ID when Ox accepts it and can check the child's
   transcript to see whether the harness took it. That does not mean the child
@@ -127,8 +124,8 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 - **Work Locally** runs the session in the workspace folder itself, sharing its
   files and branch with every other session there.
 
-A family started in a worktree works inside that worktree. When the work is
-done, have the agent commit it and merge or push its branch, then archive the
+Children share the worktree unless you ask for another directory. When the work
+is done, have the agent commit it and merge or push its branch, then archive the
 session from its menu. Archiving removes the worktree folder and keeps the
 branch. When the worktree holds uncommitted changes, unpushed submodule commits,
 or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
@@ -178,4 +175,6 @@ plans, work logs, reviews, and audits in the
 | `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
 | `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
 
-Each runs only when you invoke it, or when a skill you invoked runs it.
+Before using `/ox-task`, check that the Pi models named in its
+[stage table](../skills/ox-task/SKILL.md#child-sessions) are available in your
+[model picker](usage.md#choose-a-model-and-effort).

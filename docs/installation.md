@@ -36,17 +36,9 @@ open it in your browser.
 - **An `Apple Development` code-signing identity** in your login Keychain, or
   another identity named by `OX_SIGNING_IDENTITY`; see
   [Code signing](#code-signing).
-- **Claude Code:** `claude` on your login shell's `PATH`, signed in to your
-  Claude account. The built-in configuration offers Claude, and `oxd` starts
-  only when it can run it. To run Ox without Claude Code, change the
-  configuration as
-  [Claude Code stops Ox from starting](troubleshooting.md#claude-code-stops-ox-from-starting)
-  describes.
-- **Optionally, Ur and Pi**, set up as
-  [Harness differences](harness-support.md#requirements) describes:
-  - **Ur:** built and installed with Ox; it needs an
-    [OpenRouter key](#save-the-openrouter-key).
-  - **Pi:** `pi` on your login shell's `PATH`, with your providers set up in Pi.
+- **A configured harness.** The built-in configuration requires Claude Code. See
+  [Harness requirements](harness-support.md#requirements) for setup or
+  [run Ox without Claude](troubleshooting.md#claude-code-stops-ox-from-starting).
 
 ## Code signing
 
@@ -185,9 +177,6 @@ make run
 
 `make run` starts whichever of `ox` and `oxd` is not running, and prints
 `running org.kestell.ox` and `running org.kestell.oxd`.
-
-Closing the browser tab stops nothing; see
-[What keeps running when you leave](lifecycle.md).
 
 ## Update Ox
 

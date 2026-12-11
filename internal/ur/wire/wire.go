@@ -7,16 +7,15 @@ import "github.com/kkestell/ox/internal/agent"
 // Command types, which oxd writes.
 const (
 	CommandInput     = "input"     // queue Input, and start a turn with it when none runs
-	CommandApprove   = "approve"   // answer the pending call named by RequestID
 	CommandInterrupt = "interrupt" // drop every untaken input and end the turn
-	CommandConfigure = "configure" // use Settings from the next tool call and request
+	CommandConfigure = "configure" // use Settings from the next request
 )
 
 // Event types, which ur writes.
 const (
 	EventTaken       = "taken"       // the oldest untaken input, MessageID, entered the running turn
 	EventDropped     = "dropped"     // the oldest untaken input, MessageID, was dropped by an interrupt
-	EventState       = "state"       // ur's state: running, requires_action, or idle
+	EventState       = "state"       // ur's state: running or idle
 	EventUpdate      = "update"      // an Update for the transcript, without its time or message ID
 	EventResumable   = "resumable"   // the conversation's token, or empty when it could not be resumed
 	EventInterrupted = "interrupted" // one interrupt has been carried out
@@ -25,12 +24,9 @@ const (
 
 // Command is a line oxd writes to ur.
 type Command struct {
-	Type      string          `json:"type"`
-	*Input                    // input
-	RequestID string          `json:"request_id,omitempty"` // approve
-	Behavior  string          `json:"behavior,omitempty"`   // approve: allow or deny
-	Message   string          `json:"message,omitempty"`    // approve: a denial's message for the model
-	Settings  *agent.Settings `json:"settings,omitempty"`   // configure
+	Type     string          `json:"type"`
+	*Input                   // input
+	Settings *agent.Settings `json:"settings,omitempty"` // configure
 }
 
 // Input is model input or a resolved Ox command.

@@ -64,8 +64,8 @@ stays in the child.
 
 A session's context is its harness's conversation: the prompts, replies, and
 tool results the model has seen. Sessions share none of it. **`/clear`** starts
-fresh model context in the same session, and **`/compact`** compacts the
-conversation; Ox keeps the full transcript either way.
+fresh model context in the same session. Ox keeps the transcript even when you
+[clear or compact the conversation](usage.md#run-slash-commands-and-skills).
 
 A child starts with fresh context. The message its parent writes is all it knows
 of the parent's conversation. That keeps a long task from filling one context
@@ -87,8 +87,8 @@ session working there. A new worktree starts from the workspace's current
 commit, so a task that depends on uncommitted edits needs those edits committed
 first, or the shared folder.
 
-Children run in their parent's directory, so a family started in a worktree
-works together inside that worktree.
+By default, children run in their parent's directory, sharing its changes even
+when the parent works in a worktree.
 
 A worktree separates a session's edits. Every agent runs as your user, with your
 credentials and your whole file system; [permission modes](permissions.md)

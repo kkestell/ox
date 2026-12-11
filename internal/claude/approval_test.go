@@ -98,9 +98,7 @@ func TestYOLOApproval(t *testing.T) {
 }
 
 // In auto, the agent answers each request Claude makes itself, echoing its
-// input, except a question for the user, a shell command the rules send to the
-// user, and a shell command the decision model scores risky or cannot judge,
-// which reach the user as in manual.
+// input, except a question for the user, which reaches the user as in manual.
 func TestAutoApproval(t *testing.T) {
 	a, input, updates := testAgent()
 	a.settings.PermissionMode = agent.Auto
@@ -134,22 +132,11 @@ func TestAutoApproval(t *testing.T) {
 		}
 		input.Reset()
 	}
-	for _, request := range []string{
-		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
-		// --allowedTools pre-approves the Ox tools that do not ask.
-		`{"subtype":"can_use_tool","tool_name":"mcp__ox__create_top_level_session","input":{"title":"T","message":"m"}}`,
-	} {
-		state(t, a, "requires_action")
-		output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)
-		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
-			t.Fatalf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
-		}
-		if err := a.Approve("asks", agent.Deny{Message: "no"}); err != nil {
-			t.Fatal(err)
-		}
-		state(t, a, "running")
-		input.Reset()
-		*updates = nil
+	request := `{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`
+	state(t, a, "requires_action")
+	output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)
+	if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
+		t.Fatalf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
 	}
 
 }

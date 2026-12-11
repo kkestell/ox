@@ -10,7 +10,7 @@ import (
 )
 
 // life is a session's agent, where the session is between creation and its
-// end, and the processes of the agents it has dropped. A session is built
+// end, and the agent and shell processes it has stopped. A session is built
 // parked, and after that only this file reads or writes it.
 type life struct {
 	// phase is written only by the session's owner, its builder until run
@@ -18,8 +18,8 @@ type life struct {
 	// owner reads it without the lock. Any other goroutine holds Server.mu and
 	// reads only which phase it is, never the agent or timer inside.
 	phase phase
-	// retired holds the Reaped channels of dropped agents whose processes may
-	// still be running. Read and written only by the session's owner.
+	// retired holds the Reaped channels of dropped agents and killed shell
+	// commands. Only teardown and retire write it.
 	retired []<-chan struct{}
 }
 
@@ -44,17 +44,7 @@ type phaseRunning struct {
 	// inflight is the model and effort handed to the agent's Configure, until
 	// it calls done, or nil.
 	inflight *agent.ModelEffort
-	// held is the input sent while a choice or a configuration waits, oldest
-	// first, which the agent gets once neither does, so it runs on the new
-	// settings.
-	held        []agent.Input
-	followUps   []agent.Input // editable user tasks not yet handed to the agent
-	replacement *replacement
-}
-
-type replacement struct {
-	input agent.Input
-	ready bool // this process acknowledged the interrupt
+	inputs   runInputs
 }
 
 // A Stop targets at most one result, even if the harness publishes another
@@ -69,10 +59,10 @@ func (r *phaseRunning) waiting() bool {
 // shown is the state the session publishes for the agent's state: running
 // while the session holds input, as for input the agent has not taken.
 func (sess *session) shown(r *phaseRunning, state string) string {
-	if sess.shells.asks() {
+	if sess.asksPermission() {
 		return agent.StateRequiresAction
 	}
-	if (len(r.held) > 0 || r.replacement != nil) && (state == agent.StateIdle || state == agent.StateBackground) {
+	if len(r.inputs.queued()) > 0 && (state == agent.StateIdle || state == agent.StateBackground) {
 		return agent.StateRunning
 	}
 	return state
@@ -133,16 +123,10 @@ func (sess *session) free() bool {
 	case phaseParked:
 		return true
 	case *phaseRunning:
-		return p.agent.Idle() && p.replacement == nil && len(p.held) == 0 && len(p.followUps) == 0
+		return p.agent.Idle() && p.inputs.empty()
 	default:
 		return false
 	}
-}
-
-// retiredProcesses is a copy of the Reaped channels of the session's dropped
-// agents whose processes may still be running.
-func (sess *session) retiredProcesses() []<-chan struct{} {
-	return slices.Clone(sess.life.retired)
 }
 
 func (sess *session) run() {
@@ -179,72 +163,20 @@ func (sess *session) run() {
 // idle and no configuration is in flight, and passes the agent the held input
 // once neither waits. It is the only caller of the agent's Configure.
 func (sess *session) settle() {
-	r, ok := sess.life.phase.(*phaseRunning)
-	if !ok {
-		return
-	}
-	// Some adapters finish Stop callbacks during teardown, before Exited is set.
-	if r.agent.Exited() {
-		sess.park(r)
-		return
-	}
-	if r.choice != nil && r.inflight == nil && r.agent.Idle() {
-		sess.configureAgent(r)
-	}
-	if !r.waiting() {
-		if p := r.replacement; p != nil && p.ready {
-			if err := r.agent.Send(p.input); err != nil {
-				sess.dropReplacement(r, false, err)
-			} else {
-				r.replacement = nil
-				sess.setPaused(false)
+	if r, ok := sess.life.phase.(*phaseRunning); ok {
+		// Some adapters finish Stop callbacks during teardown, before Exited is set.
+		if r.agent.Exited() {
+			sess.park(r)
+		} else {
+			if r.choice != nil && r.inflight == nil && r.agent.Idle() {
+				sess.configureAgent(r)
 			}
-			sess.showState(r, p.input.MessageID)
-		}
-		sess.release(r)
-		if len(r.followUps) > 0 && r.agent.Idle() {
-			sess.handOff(r)
+			if !r.waiting() {
+				sess.release(r)
+			}
 		}
 	}
-}
-
-// release passes the held input to the agent in order. A failed send means
-// the process is exiting, so the rest is dropped.
-func (sess *session) release(r *phaseRunning) {
-	for len(r.held) > 0 {
-		if err := r.agent.Send(r.held[0]); err != nil {
-			log.Printf("session %s: send held input: %v", sess.id, err)
-			sess.dropHeld(r, false)
-			return
-		}
-		r.held = r.held[1:]
-	}
-}
-
-// dropHeld drops the held input with prompt_cancelled, marked Interrupted for
-// an interrupt.
-func (sess *session) dropHeld(r *phaseRunning, interrupted bool) {
-	held := r.held
-	r.held = nil
-	for _, input := range held {
-		dropped := input.Update(agent.UpdatePromptCancelled)
-		dropped.Interrupted = interrupted
-		dropped.Time = time.Now()
-		sess.update(dropped)
-	}
-}
-
-func (sess *session) dropReplacement(r *phaseRunning, interrupted bool, err error) {
-	if p := r.replacement; p != nil {
-		r.replacement = nil
-		u := p.input.Update(agent.UpdatePromptCancelled)
-		u.Interrupted = interrupted
-		if err != nil {
-			u.Error = err.Error()
-		}
-		u.Time = time.Now()
-		sess.update(u)
-	}
+	sess.offerOwed()
 }
 
 // showState publishes the session's state when it changes, naming messageID.
@@ -260,7 +192,7 @@ func (sess *session) fromAgent(update agent.Update) {
 	if r, ok := sess.life.phase.(*phaseRunning); ok {
 		switch update.Type {
 		case agent.UpdatePromptQueued:
-			if (r.replacement != nil && r.replacement.input.MessageID == update.MessageID) || slices.ContainsFunc(r.held, func(in agent.Input) bool { return in.MessageID == update.MessageID }) {
+			if r.inputs.announced(update.MessageID) {
 				return
 			}
 		case agent.UpdateState:
@@ -340,15 +272,12 @@ func (sess *session) snapshot() agent.Snapshot {
 	}
 	snapshot := r.agent.Snapshot()
 	snapshot.State = sess.shown(r, snapshot.State)
-	for _, p := range sess.shells.pending {
+	for _, p := range sess.permissions {
 		if p.asking {
 			snapshot.Approvals = append(snapshot.Approvals, p.approval)
 		}
 	}
-	snapshot.Queued = append(snapshot.Queued, r.held...)
-	if r.replacement != nil {
-		snapshot.Queued = append(snapshot.Queued, r.replacement.input)
-	}
+	snapshot.Queued = append(snapshot.Queued, r.inputs.queued()...)
 	return snapshot
 }
 
@@ -359,7 +288,7 @@ func (sess *session) armPark() {
 	if !ok {
 		return
 	}
-	parkable := sess.server.parkAfter > 0 && r.replacement == nil && len(r.followUps) == 0 && len(sess.shells.pending) == 0 && r.agent.Parkable()
+	parkable := sess.server.parkAfter > 0 && r.inputs.empty() && len(sess.permissions) == 0 && r.agent.Parkable()
 	switch {
 	case !parkable && r.parkTimer != nil:
 		r.parkTimer.Stop()
@@ -400,7 +329,7 @@ func (sess *session) start() error {
 			Command:      sess.server.mcp.Forwarder,
 			Env:          map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id, "OX_RUN_ID": runID},
 			Instructions: sessionInstructions,
-			Approved:     approvedTools(),
+			Tools:        toolNames(),
 		},
 		OnUpdate:     sess.fromAgent,
 		OnIdle:       sess.endTurn,
@@ -423,14 +352,15 @@ func (sess *session) stop() {
 	}
 }
 
-// park parks the session, whose agent has ended. The user's choice goes into
-// the stored settings, which the next process starts with, and the held input
-// is dropped.
+// park drops the ended agent and its held input, and stores the user's
+// choice for the next process. A session being deleted stays deleting.
 func (sess *session) park(r *phaseRunning) {
 	if r.parkTimer != nil {
 		r.parkTimer.Stop()
 	}
-	sess.enter(phaseParked{})
+	if !sess.deleting() {
+		sess.enter(phaseParked{})
+	}
 	sess.settleEnded(r)
 	sess.retire(r.agent)
 }
@@ -441,9 +371,7 @@ func (sess *session) settleEnded(r *phaseRunning) {
 	if r.choice != nil {
 		sess.adopt(sess.settings.With(*r.choice))
 	}
-	sess.dropHeld(r, false)
-	sess.dropReplacement(r, false, agent.ErrExited)
-	sess.clearFollowUps(r)
+	sess.dropForExit(r)
 }
 
 // retire drops the agent that has ended, keeping what tells when its
@@ -486,7 +414,7 @@ func (sess *session) destroy(reply func(error)) {
 			return
 		}
 	}
-	retired := family.apply((*session).beginDelete)
+	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(true) })
 	go func() {
 		for _, reaped := range retired {
 			<-reaped
@@ -511,21 +439,21 @@ func (sess *session) destroy(reply func(error)) {
 	}()
 }
 
-// beginDelete enters deleting before stopping, so the stop sends no report
-// and delivers none to this session.
-func (sess *session) beginDelete() {
-	running, _ := sess.life.phase.(*phaseRunning)
-	if running != nil && running.parkTimer != nil {
-		running.parkTimer.Stop()
+// teardown stops the shells and agent and returns the Reaped channels of
+// their processes, including any stopped earlier. A delete enters deleting
+// first so the stop sends no report and delivers none to this session.
+func (sess *session) teardown(deleting bool) []<-chan struct{} {
+	r, _ := sess.life.phase.(*phaseRunning)
+	if deleting {
+		sess.enter(phaseDeleting{})
 	}
-	sess.enter(phaseDeleting{})
-	sess.closeShells()
-	// The process stops first, so it records nothing after the events are gone.
-	if running != nil {
-		running.agent.Stop()
-		sess.settleEnded(running)
-		sess.retire(running.agent)
+	sess.withdrawPermissions()()
+	sess.life.retired = append(sess.life.retired, sess.closeShells()...)
+	if r != nil {
+		r.agent.Stop()
+		sess.park(r)
 	}
+	return slices.Clone(sess.life.retired)
 }
 
 // finishDelete ends the delete in progress: it deletes the session and
@@ -556,13 +484,12 @@ func (sess *session) finishDelete(err error) error {
 	return nil
 }
 
-// end stops the agent and ends the session's goroutine.
+// end stops the session's processes, then waits for them before its
+// goroutine exits.
 func (sess *session) end() {
-	sess.closeShells()
-	for _, reaped := range sess.life.retired {
+	for _, reaped := range sess.teardown(false) {
 		<-reaped
 	}
-	sess.stop()
 	sess.enter(phaseEnded{})
 }
 
@@ -571,11 +498,7 @@ func (sess *session) end() {
 // it, so work it started, such as titling, stops, and a post to it reports
 // false.
 func (sess *session) discard() {
-	if r, ok := sess.life.phase.(*phaseRunning); ok {
-		r.agent.Stop()
-		<-r.agent.Reaped()
-	}
-	sess.enter(phaseEnded{})
+	sess.end()
 	sess.cancel()
 	close(sess.done)
 }

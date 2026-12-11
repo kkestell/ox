@@ -76,17 +76,13 @@ type oxTools struct {
 var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}, {ID: string(agent.YOLO), Name: "YOLO"}}
 
 func (s *Server) catalog() catalog {
-	names := make([]string, len(tools))
-	for i, t := range tools {
-		names[i] = t.name
-	}
 	harnesses := make(map[string]servedHarness, len(s.config.Harnesses))
 	for name, h := range s.config.Harnesses {
 		harnesses[name] = servedHarness{Models: h.Models, Skills: s.harnesses[name].Skills}
 	}
 	return catalog{
 		Harnesses: harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
-		OxTools: oxTools{Server: mcpServerName, Names: names}, Commands: builtinCommands,
+		OxTools: oxTools{Server: mcpServerName, Names: toolNames()}, Commands: builtinCommands,
 	}
 }
 

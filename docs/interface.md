@@ -57,7 +57,9 @@ Return adds a line. Tap **Send** or **Queue** to submit the draft, or touch and
 hold **Queue** for the send menu. Touch and hold a sidebar row or workspace name
 for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
 brings back the draft you were writing. The strip's controls open as sheets,
-including the meter with its context and usage details.
+including the meter with its context and usage details. See
+[Steer or stop a turn](usage.md#steer-or-stop-a-turn) for working with queued
+and replacement messages.
 
 ## Keys
 
@@ -158,6 +160,7 @@ inventory but cannot stop a command.
   image screen.
 - Local file links
   [open in the file preview](files.md#open-a-file-from-the-transcript).
+- A link to a heading in the same message scrolls to that heading.
 - A waiting message shows dimmed. When the agent takes it, it appears as an
   ordinary transcript entry; this does not mean the agent followed it.
 - A **Shell process** row is a completion from Ox, with the command, status, and

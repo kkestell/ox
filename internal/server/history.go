@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"iter"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -67,6 +68,14 @@ func (h *history) entries() ([]agent.Update, error) {
 		return nil, err
 	}
 	updates := make([]agent.Update, 0, len(events))
+	var fragments []string
+	join := func() {
+		if len(fragments) > 0 {
+			updates[len(updates)-1].Text = strings.Join(fragments, "")
+			clear(fragments)
+			fragments = fragments[:0]
+		}
+	}
 	for _, e := range events {
 		var update agent.Update
 		if err := json.Unmarshal(e.Data, &update); err != nil {
@@ -75,12 +84,17 @@ func (h *history) entries() ([]agent.Update, error) {
 		update.Time = e.CreatedAt
 		if n := len(updates); n > 0 && (update.Type == agent.UpdateTextDelta || update.Type == agent.UpdateReasoningDelta) {
 			if last := &updates[n-1]; last.Type == update.Type && last.MessageID == update.MessageID {
-				last.Text += update.Text
+				if len(fragments) == 0 {
+					fragments = append(fragments, last.Text)
+				}
+				fragments = append(fragments, update.Text)
 				continue
 			}
 		}
+		join()
 		updates = append(updates, update)
 	}
+	join()
 	return updates, nil
 }
 
@@ -93,6 +107,7 @@ func (h *history) called(toolName string) (bool, error) {
 // message from another session under its heading, and the latest actions
 // before the tool call toolUseID, as autocheck.Recent selects them. A call the
 // history does not record, such as a subagent's, takes the latest actions.
+// With no toolUseID, Recent looks back only a bounded number of calls.
 func (h *history) recent(toolUseID string) (messages, actions []string, err error) {
 	return autocheck.Recent(
 		latest(h, agent.UpdatePrompt, func(u agent.Update) string {

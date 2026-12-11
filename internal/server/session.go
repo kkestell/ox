@@ -73,14 +73,15 @@ type session struct {
 	reports []agent.Report
 
 	// Owned by run.
-	shells        shellSession
-	settings      agent.Settings
-	resumeToken   string
-	history       history
-	pausedNotices []agent.Input // machine notices received during a pause, in arrival order
-	notify        bool          // the running turn took a user prompt or called notify_user
-	taken         inputSources
-	audience      audience // retained for harness-initiated turns with no new input
+	shells      shellSession
+	permissions []*toolPermission
+	settings    agent.Settings
+	resumeToken string
+	history     history
+	owed        []agent.Input // machine notices not yet handed to the agent, oldest first
+	notify      bool          // the running turn took a user prompt or called notify_user
+	taken       inputSources
+	audience    audience // who a turn with no user or session input replies to; endTurn sets it from taken
 
 	// The session's agent and where the session is between creation and its
 	// end, read and written through the methods in lifecycle.go.
@@ -139,21 +140,6 @@ func (sess *session) deliver(input agent.Input) error {
 	return nil
 }
 
-// send passes input to the running agent, or holds it while a model and
-// effort choice or configuration waits.
-func (sess *session) send(input agent.Input) error {
-	r := sess.life.phase.(*phaseRunning)
-	if !r.waiting() {
-		return r.agent.Send(input)
-	}
-	r.held = append(r.held, input)
-	queued := input.Update(agent.UpdatePromptQueued)
-	queued.Time = time.Now()
-	sess.update(queued)
-	sess.showState(r, input.MessageID)
-	return nil
-}
-
 // storeImages gives each image an ID and stores them with the session, so
 // session/image serves them before any update names them.
 func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
@@ -176,51 +162,14 @@ func (sess *session) storeImages(images []agent.Image) ([]agent.Image, error) {
 
 // approve answers a pending approval. A parked session has none.
 func (sess *session) approve(requestID string, response agent.ApprovalResponse) error {
-	if p := sess.shells.waiting(requestID); p != nil {
-		return sess.answerShell(p, response)
+	if p := sess.waitingPermission(requestID); p != nil {
+		return sess.answerPermission(p, response)
 	}
 	a := sess.agent()
 	if a == nil {
 		return agent.ErrApprovalNotFound
 	}
 	return a.Approve(requestID, response)
-}
-
-// stopAndSend reserves input on this process before interrupting anything.
-// Its acknowledgement belongs to the user; handoff belongs to settle.
-func (sess *session) stopAndSend(input agent.Input) (string, error) {
-	r, err := sess.workingSession()
-	if err != nil {
-		return "", err
-	}
-	if input.Images, err = sess.storeImages(input.Images); err != nil {
-		return "", err
-	}
-	p := &replacement{input: input}
-	r.replacement = p
-	queued := input.Update(agent.UpdatePromptQueued)
-	queued.Time = time.Now()
-	sess.update(queued)
-	sess.interruptTurn(r, true, func(err error) {
-		if r.replacement != p {
-			return
-		}
-		if err != nil {
-			sess.dropReplacement(r, false, err)
-			sess.showState(r, input.MessageID)
-			return
-		}
-		p.ready = true
-	})
-	return input.MessageID, nil
-}
-
-func (sess *session) resume() error {
-	if r, ok := sess.life.phase.(*phaseRunning); ok && r.replacement != nil {
-		return agent.ErrBusy
-	}
-	sess.setPaused(false)
-	return nil
 }
 
 // interrupt drops any replacement even if the agent already settled.
@@ -230,13 +179,8 @@ func (sess *session) interrupt(done func(error)) {
 		done(nil)
 		return
 	}
-	replacing := r.replacement != nil
-	if replacing {
-		id := r.replacement.input.MessageID
-		sess.dropReplacement(r, true, nil)
-		sess.showState(r, id)
-	}
-	if !working(sess.state) && len(r.followUps) == 0 {
+	replacing := sess.cancelReplacement(r)
+	if !working(sess.state) && r.inputs.empty() {
 		done(nil)
 		return
 	}
@@ -245,23 +189,19 @@ func (sess *session) interrupt(done func(error)) {
 
 func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
 	sess.setPaused(true)
-	sess.clearFollowUps(r)
+	endCalls := sess.withdrawPermissions()
 	sess.interruptShells()
-	if len(r.held) > 0 {
-		last := r.held[len(r.held)-1].MessageID
-		sess.dropHeld(r, true)
-		sess.showState(r, last)
-	}
+	sess.dropForStop(r)
 	if r.stop == nil {
 		if !openWindow {
-			r.agent.Interrupt(done)
+			r.agent.Interrupt(endCalls, done)
 			return
 		}
 		r.stop = &stopWindow{}
 	}
 	window := r.stop
 	window.requests++
-	r.agent.Interrupt(func(err error) {
+	r.agent.Interrupt(endCalls, func(err error) {
 		window.requests--
 		if window.requests == 0 && r.stop == window {
 			r.stop = nil
@@ -348,12 +288,6 @@ func (sess *session) setPaused(paused bool) {
 		s.familyChangedLocked(sess)
 	}
 	s.mu.Unlock()
-	if !paused {
-		for _, notice := range sess.pausedNotices {
-			sess.acceptNotice(notice)
-		}
-		sess.pausedNotices = nil
-	}
 }
 
 // acceptMessage sends a message, which queues it behind every input the
@@ -517,11 +451,7 @@ func (sess *session) update(update agent.Update) {
 	s.mu.Unlock()
 	switch {
 	case update.Type == agent.UpdatePromptCancelled:
-		sess.deleteImages(update.Images)
-		delete(sess.shells.origins, update.MessageID)
-		if update.From != "" {
-			sess.tellDropped(update)
-		}
+		sess.dropped(update)
 	case update.Type == agent.UpdatePromptQueued && fromUser(update) && sess.child == nil:
 		sess.labelFrom(update.Text)
 	}
@@ -600,24 +530,7 @@ func (sess *session) tellDropped(update agent.Update) {
 	}
 	notice := droppedInput(sess, sess.labelLocked(), text)
 	s.mu.Unlock()
-	go sender.post(func() { sender.acceptNotice(notice) })
-}
-
-func (sess *session) acceptNotice(notice agent.Input) {
-	sess.server.mu.Lock()
-	closed := sess.server.closed
-	sess.server.mu.Unlock()
-	if closed {
-		return
-	}
-	if sess.paused {
-		sess.pausedNotices = append(sess.pausedNotices, notice)
-		return
-	}
-	if err := sess.acceptMessage(notice); err != nil {
-		delete(sess.shells.origins, notice.MessageID)
-		log.Printf("session %s: deliver notice %s: %v", sess.id, notice.MessageID, err)
-	}
+	go sender.post(func() { sender.owe(notice) })
 }
 
 // save stores the session's settings and resume token.

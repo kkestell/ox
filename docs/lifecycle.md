@@ -52,12 +52,11 @@ them. Restarting Ox does not clear a pause or unarchive a session.
 
 ## Parking
 
-A session that sits unused does not need a harness process. Once its harness has
-been unused for [`auto_park_minutes`](configuration.md#fields), five by default,
-`oxd` stops the process and the session is **parked**. Unused means no turn is
-running and nothing is waiting for you;
-[Parking and resuming](harness-support.md#parking-and-resuming) lists what else
-keeps a Claude Code session from parking. A value of `0` turns parking off.
+A session that sits unused does not need a harness process. After the
+[configured idle time](configuration.md#fields), `oxd` stops the harness and the
+session is **parked**. Unused means no turn is running and nothing is waiting
+for you; [Parking and resuming](harness-support.md#parking-and-resuming) lists
+what else keeps a Claude Code session from parking.
 
 A parked session keeps its transcript, settings, and working copy. The next
 prompt starts the harness again and resumes its conversation. A message from its
@@ -66,23 +65,22 @@ archived.
 
 ## Shell commands
 
-Each shell call starts a fresh Bash in the session's directory. Commands that
-finish within five seconds return their result to the agent. Longer commands,
-and commands started explicitly in the background, return a process ID. This
-means the command started, not that a server is ready.
+Each shell call starts a fresh Bash in the session's directory. Commands read
+end-of-file instead of waiting for input unless the agent starts them with input
+open so it can send text. Short commands return their result directly. A longer
+or background command can return a process ID while it is still running.
 
 A shell command belongs to the session, not the harness. It can keep running
 while the harness is parked. When a background command finishes, Ox sends the
-session its exit status and the start and end of its combined output (up to 16
-KiB). The completion can wake a parked harness; if the session is paused it
-waits for you to resume. A turn taking only a completion does not notify you on
-success unless the agent requests it.
+session its status and output. The completion can wake a parked harness. If you
+stop a later turn before the agent takes that result, it waits for you to
+resume, even if the command had already finished. A turn taking only a
+completion does not notify you on success unless the agent requests it.
 
-[Processes](interface.md#processes) keeps the latest 16 shell calls. A new call
-replaces the oldest finished command; when all 16 are running, another cannot
-start. Archiving or deleting a session stops its commands and its children's
-commands. Quitting Ox stops them all. The inventory does not survive a daemon
-restart; the transcript does.
+[Processes](interface.md#processes) shows the session's commands and lets you
+stop one independently. Archiving or deleting a session stops its commands and
+its children's commands. Quitting Ox stops them all. The inventory does not
+survive a daemon restart; the transcript does.
 
 ## Paused, parked, archived, and deleted
 
@@ -92,9 +90,7 @@ restart; the transcript does.
 - **Parked:** the harness process has stopped. The session stays under
   **Workspaces** unless archived.
 - **Archived:** the session and its children move to **Archived**. Their
-  transcripts stay readable, and they take no prompts until unarchived. A
-  top-level worktree session's folder is removed and its branch kept.
-- **Deleted:** the session and its children are gone from Ox, with their history
-  and images. The harness's own conversation files stay on disk.
+  transcripts stay readable, and they take no prompts until unarchived.
+- **Deleted:** the session and its children are gone from Ox.
 
 [Session cleanup](storage.md#session-cleanup) lists exactly what each leaves.

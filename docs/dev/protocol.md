@@ -55,7 +55,7 @@ the connection.
 | `workspace_id`   | Opaque identifier returned by `workspace/create`.                                                                                                                                          |
 | `session_id`     | Opaque identifier the daemon assigns, returned by `session/create`.                                                                                                                        |
 | `message_id`     | Identifier the daemon assigns each prompt and message, returned by `session/create` and `session/send` for a prompt, and included in [updates](#session-updates) for prompts and messages. |
-| `request_id`     | The harness's identifier for an approval, used to answer or withdraw it.                                                                                                                   |
+| `request_id`     | The identifier of a pending Ox or native approval, used to answer or withdraw it.                                                                                                          |
 | history position | A session's position in its recorded history: a positive integer that grows with each recorded update. `unread` and `through` carry one.                                                   |
 
 ## Workspaces and sessions
@@ -126,7 +126,7 @@ refusal in `exited`.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["list_models","list_sessions","notify_user","send_message","report_to_parent","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
+{"jsonrpc":"2.0","id":1,"result":{"harnesses":{"claude":{"models":[{"id":"claude-haiku-5-5","name":"Haiku 5.5","efforts":[{"id":"low","name":"Low"}]}],"skills":true}},"permission_modes":[{"id":"manual","name":"Manual"},{"id":"auto","name":"Auto"},{"id":"yolo","name":"YOLO"}],"defaults":{"harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual"},"ox_tools":{"server":"ox","names":["shell","shell_process","list_models","list_sessions","notify_user","send_message","report_to_parent","read_session","archive_session","unarchive_session","create_session","create_top_level_session"]},"commands":[{"name":"clear","description":"Start fresh model context"},{"name":"compact","description":"Compact the current conversation"}]}}
 ```
 
 ## Skill methods
@@ -598,7 +598,7 @@ session ignores its updates until the response arrives.
 ```
 
 ```json
-{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":""}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"}]}}
+{"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":"toolu_example"}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"},{"message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"time":"2026-11-18T19:53:52Z"}]}}
 ```
 
 | Field                                | Meaning                                                                                                                                                                                                                                                                                                              |
@@ -606,7 +606,7 @@ session ignores its updates until the response arrives.
 | `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                                                                                   |
 | `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                                                                                           |
 | `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                                                                                            |
-| `approvals`                          | Pending harness and managed shell approvals, each with its own `request_id` and `request`.                                                                                                                                                                                                                           |
+| `approvals`                          | Pending native harness and Ox tool approvals, each with its own `request_id` and `request`.                                                                                                                                                                                                                          |
 | `queued`                             | Inputs awaiting uptake, not editable follow-ups, oldest first. Each has `message_id` and `text`, with `images` for a prompt with images, `from`, `from_label`, and optional `from_name` for a message, `reports` for session reports, or `shell_completion` for a detached command's result. An empty queue is `[]`. |
 | `history`                            | The session's recorded updates, oldest first, in the form of `session/update` params without `session_id`.                                                                                                                                                                                                           |
 
@@ -672,21 +672,15 @@ cancels the pending change and releases held input at once. A change made while
 the harness applies an earlier one applies after it. An interrupt ends the turn,
 and the change then applies.
 
-Once the turn ends, the harness applies the change. Ur acknowledges each change
-once it uses it, from its next tool call and request. Pi selects the model, then
-the thinking level, and reads both back, which fails the change when Pi selected
-another model or level. Claude acknowledges changes to model and effort in that
-order. Each change the session adopts is stored and broadcast as
-`session/configured`. A failure keeps the changes already applied, drops the
-failed change unless a later one replaced it, which then applies, and broadcasts
-`session/configured` with `error`. Held input is given to the harness once no
-change waits. Failed database writes are logged; changes that could not be
-stored last until the daemon restarts.
+Each change the session adopts is stored and broadcast as `session/configured`.
+A failure keeps the changes already applied, drops the failed change unless a
+later one replaced it, which then applies, and broadcasts `session/configured`
+with `error`. Held input is given to the harness once no change waits. Failed
+database writes are logged; changes that could not be stored last until the
+daemon restarts.
 
 A process that exits or stops while a change is pending leaves the change in the
-session's stored settings, and the next process starts with it. A control Claude
-has not acknowledged after one minute stops the process. See
-[Claude's model validation](harnesses/claude-code.md#initialize-first).
+session's stored settings, and the next process starts with it.
 
 ### `session/approve`
 
@@ -706,14 +700,19 @@ the session is running or parked.
 For rejection, use `{"behavior":"deny","message":"Reason for rejection"}` as
 `response`.
 
-Claude gets an allow as given, and a deny with its `message`, empty when
-omitted. Pi also gets an allow's `updatedInput`, which replaces the call's
-input. Ur reads `behavior` and `message`, and its allow runs the call as the
-model wrote it. Deny answers the call with the message, and the turn goes on.
+For an Ox tool, Allow runs the original arguments, ignoring `updatedInput`; Deny
+returns the user's message as a tool error. For native approvals, Claude gets an
+allow as given, and a deny with its `message`, empty when omitted. Pi also gets
+an allow's `updatedInput`, which replaces the call's input.
 
 A successful RPC consumes the pending request; a duplicate or late answer is
-rejected. Success confirms forwarding to the harness, not tool execution.
+rejected with `-32003`. Success confirms the answer, not tool execution.
 Continue reading prompt updates for the outcome.
+
+While `session/interrupt` or `session/stop_and_send` is stopping a Pi turn, an
+answer to its still-open native approval returns `-32000` (`turn is stopping`),
+and the request is then cancelled with `approval_cancelled`. Ox tool approvals
+are already withdrawn.
 
 ### `session/interrupt`
 
@@ -730,9 +729,11 @@ result. An aborted turn ends with an error `result` whose text is `Interrupted`,
 and an `idle` or `background` state, which release a prompt as usual. Every
 prompt and message the harness has not taken is dropped with a
 `prompt_cancelled` update each, and each dropped message's sender receives a
-[drop notice](#drop-notices). When no turn is running, Claude's interrupt ends
-with the cancellations and `idle`, with no `result`; an idle Ur or Pi session
-sends nothing.
+[drop notice](#drop-notices). If Stop cancels an untaken shell completion, Ox
+discards it for a command launched by the stopped turn. For a command from an
+earlier turn, Ox queues its completion again after resume. When no turn is
+running, Claude's interrupt ends with the cancellations and `idle`, with no
+`result`; an idle Ur or Pi session sends nothing.
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"session/interrupt","params":{"session_id":"session-id"}}
@@ -788,25 +789,23 @@ the removal leaves the session listed, and a repeated destroy finishes it.
 ### `session/archive`
 
 Requires `session_id`. Archives the session and every session beneath it, and
-stops each one's process as parking does, with a `parked` update. Each archived
-session is announced with `session/archived`, and its process stopped with
-`parked`, before the response. A session in the family that is not `idle`,
-`background`, or `parked`, whose configuration is in progress, or that is being
-deleted returns `-32002` and archives none. Archiving an archived family
-succeeds.
+stops each member's harness and shell processes. `session/archived` announces
+each archived member; the response waits for the family's processes to exit. A
+session in the family that is not `idle`, `background`, or `parked`, whose
+configuration is in progress, or that is being deleted returns `-32002` and
+archives none. Archiving an archived family succeeds.
 
 Archiving a top-level worktree session also removes its worktree, as
 [`session/destroy`](#sessiondestroy) does, keeping its branch; archiving a child
 leaves the folder. Before anything is archived, a worktree that
 `session/destroy` would refuse with `-32004` returns that error and archives
 none, unless the request carries `discard_changes: true`, which removes the
-folder without those checks. The response then waits for every process in the
-family to exit and for the removal. Work written to the worktree after the first
-check leaves the family archived and the folder in place, and returns the
-`-32004` refusal; a removal that fails otherwise, such as for a repository that
-was moved, returns `-32000` with the reason, and the family stays archived with
-the folder in place. An archive with `discard_changes` of the archived family
-removes the folder.
+folder without those checks. The response also waits for worktree removal. Work
+written to the worktree after the first check leaves the family archived and the
+folder in place, and returns the `-32004` refusal; a removal that fails
+otherwise, such as for a repository that was moved, returns `-32000` with the
+reason, and the family stays archived with the folder in place. An archive with
+`discard_changes` of the archived family removes the folder.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](#tools), and [`list_sessions`](#tools)
@@ -845,9 +844,9 @@ leaves all archive flags unchanged.
 
 Requires `session_id`. Clears the user's pause without starting a new turn of
 its own. Refused with `-32002` while a Stop and send replacement awaits handoff.
-Waiting reports may now start a turn. Returns `{}`; if the session was paused,
-`session/resumed` precedes the response. There is no MCP tool to resume or
-interrupt a session.
+Waiting reports or shell completions may now start a turn. Returns `{}`; if the
+session was paused, `session/resumed` precedes the response. There is no MCP
+tool to resume or interrupt a session.
 
 ### `session/pin` and `session/unpin`
 
@@ -905,18 +904,20 @@ on archived sessions. When it clears the session's unread, the daemon announces
 
 ## Session updates
 
-Updates go to every connection. Every notification uses method `session/update`
-and includes `session_id`, `type`, and `time` inside `params`, and `message_id`
-when the update belongs to a client's prompt: its `prompt_queued`, `prompt`, and
-`prompt_cancelled` updates, the turn from its `prompt` update to the turn's
-`result`, and the `state` or `exited` update that releases the session, which
-names the latest prompt the harness took or dropped. A prompt the harness takes
-during an earlier prompt's turn tags the rest of that turn. `time` is when the
-daemon published the update, as an RFC 3339 timestamp; a recorded reply's
-`text_delta` carries the time of its first fragment. Turns Claude starts itself,
-such as a scheduled prompt firing or a background task finishing, produce the
-same updates without `message_id`. Such a turn can run after a prompt's `result`
-and before the `idle` or `background` that releases it:
+Subscribed clients receive `session/update` with `session_id` and `type` inside
+`params`. The `processes` update carries the current
+[shell inventory](#sessionget) without a timestamp. Other updates include
+`time`, and `message_id` when the update belongs to a client's prompt: its
+`prompt_queued`, `prompt`, and `prompt_cancelled` updates, the turn from its
+`prompt` update to the turn's `result`, and the `state` or `exited` update that
+releases the session, which names the latest prompt the harness took or dropped.
+A prompt the harness takes during an earlier prompt's turn tags the rest of that
+turn. `time` is when the daemon published the update, as an RFC 3339 timestamp;
+a recorded reply's `text_delta` carries the time of its first fragment. Turns
+Claude starts itself, such as a scheduled prompt firing or a background task
+finishing, produce the same updates without `message_id`. Such a turn can run
+after a prompt's `result` and before the `idle` or `background` that releases
+it:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"text_delta","text":"This repository ","time":"2026-11-18T19:53:50.674Z"}}
@@ -933,11 +934,11 @@ and before the `idle` or `background` that releases it:
 | `tool_result`        | `tool_use_id`: string; `result`: object with `text` and `is_error`; `images`: image IDs for a result that returned images                                                                                                                                           | The outcome of the top-level tool call with this `tool_use_id`. `text` joins the result's text blocks. A call an interrupt stopped gets none.                                                                                                                                                                                                                                   |
 | `state`              | `state`: `running`, `requires_action`, `idle`, or `background`; `turn_started_at` for the first two                                                                                                                                                                 | The session's execution state: the harness's report, `running` for a prompt the harness has not taken yet, or `background` while Claude is idle with background tasks running.                                                                                                                                                                                                  |
 | `result`             | `result`: object with `text`, `is_error`, optional `interrupted` (the harness reported an abort), optional `stop_requested` (Ox sent Stop for that turn), and optional `quiet` (true for a successful result that did not take a user prompt or call `notify_user`) | The turn's final response, error, or interruption. The text is a complete result, not another delta to append.                                                                                                                                                                                                                                                                  |
-| `approval`           | `request_id`: string; `request`: object                                                                                                                                                                                                                             | A pending harness request needing a client decision.                                                                                                                                                                                                                                                                                                                            |
+| `approval`           | `request_id`: string; `request`: object                                                                                                                                                                                                                             | A pending native harness or Ox tool request needing a client decision.                                                                                                                                                                                                                                                                                                          |
 | `approval_answered`  | `request_id`: string                                                                                                                                                                                                                                                | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                 |
 | `approval_cancelled` | `request_id`: string                                                                                                                                                                                                                                                | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                      |
 | `exited`             | `error`: string                                                                                                                                                                                                                                                     | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                |
-| `parked`             | —                                                                                                                                                                                                                                                                   | The session's harness has stopped, for any reason, though its process may still be exiting. The session's last update until its next process starts.                                                                                                                                                                                                                            |
+| `parked`             | —                                                                                                                                                                                                                                                                   | The session's harness has stopped, for any reason, though its process may still be exiting. Shell inventory updates can still arrive while the harness is parked.                                                                                                                                                                                                               |
 | `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                                               | The harness's subscription usage, reported after a turn. Claude reports it each turn; Ur and Pi never do.                                                                                                                                                                                                                                                                       |
 | `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                                                  | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; Ur never. Without `context`, the harness no longer knows the figure, as after Pi compacts, until its next report. |
 
@@ -972,9 +973,10 @@ top-level `Agent` tool call and result.
 
 ### Approval lifecycle
 
-In `manual`, every request the harness makes reaches clients as an approval. In
-`auto`, Ox answers each request itself, allowing it, except a question for the
-user, a call of an Ox [tool](#tools) that asks, and the shell commands
+In `manual`, native calls the harness asks about reach clients as approvals. Ox
+applies its own [tool rules](#tools) in every harness. In `auto`, Ox answers
+each request itself, allowing it, except a question for the user, a call of an
+Ox [tool](#tools) that asks, and the shell commands
 [Auto's shell rules](shell-rules.md) or its decision model send to the user,
 which reach clients as in `manual`. In `yolo`, Ox answers each request itself,
 allowing it, except a question for the user, which reaches clients as in
@@ -993,15 +995,16 @@ question fields:
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"claude-request-id","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"notes.txt","content":"hello"},"tool_use_id":"toolu_example","permission_suggestions":[]},"time":"2026-11-18T19:53:51Z"}}
 ```
 
-A managed shell approval uses the qualified Ox tool name, original arguments and
-its own request ID in every harness. `tool_use_id` is empty when the MCP request
-did not identify its tool use:
+An Ox approval uses the qualified tool name (such as
+`mcp__ox__create_top_level_session`), original arguments and its own request ID
+in every harness. `tool_use_id` is empty when the MCP request did not identify
+its tool use:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","type":"approval","request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}
 ```
 
-Other Ur and Pi approvals carry the harness's tool name and input:
+Native Pi approvals carry the harness's tool name and input:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"approval","request_id":"pi-request-id","request":{"tool_name":"edit","tool_use_id":"toolu_example","input":{"path":"notes.txt","edits":[]}},"time":"2026-11-18T19:53:51Z"}}
@@ -1015,8 +1018,8 @@ An approval waits until a client answers it, however long that takes; while it
 is pending, the session's process keeps running.
 
 When the harness cancels a request, becomes idle, or exits, Ox withdraws
-unanswered approvals. A `result` withdraws the ending turn's managed shell
-approvals but does not itself withdraw native approvals. For idle or exit, the
+unanswered approvals. A `result` withdraws the ending turn's Ox tool approvals
+but does not itself withdraw native approvals. For idle or exit, the
 cancellation notifications precede the corresponding `idle` or `exited` update:
 
 ```json
@@ -1069,9 +1072,10 @@ socket closes.
 ### `mcp/attach`
 
 Valid only as the first line on the Unix socket. Params: `session_id`, `run_id`
-(the harness invocation, required for shell tools). The result is `{}`. The
-connection then receives no notifications, and every line after the result is an
-MCP request for that session. A missing `session_id` returns `-32602`, and the
+(the active harness invocation, required for shell tools and
+`create_top_level_session` in every mode). The result is `{}`. The connection
+then receives no notifications, and every line after the result is an MCP
+request for that session. A missing `session_id` returns `-32602`, and the
 connection stays an ordinary client connection. Every notification the
 connection was sent precedes the result. On any later line or on the TCP port,
 `mcp/attach` returns `-32601`.
@@ -1080,7 +1084,7 @@ connection was sent precedes the result. On any later line or on the TCP port,
 
 An attached connection serves `initialize`, `ping`, `tools/list`, and
 `tools/call`; any other method returns `-32601`. `notifications/cancelled` with
-`requestId` cancels a pending managed shell permission request. Disconnect
+`requestId` cancels the pending permission for that Ox tool call. Disconnect
 withdraws such requests as well. `initialize`, `ping`, and `tools/list` answer
 for any attached session. `tools/call` returns `-32001` when the session does
 not exist, and `-32000` when the daemon is shutting down. `initialize` requires
@@ -1096,14 +1100,17 @@ cannot perform the operation, the result sets `isError: true` and gives the
 reason as the text. Except for the shell operations below, only
 `create_top_level_session` asks the user, in `manual` and `auto`.
 
-`shell {command, description?, background?}` starts Bash in the session
-directory. It returns a process row with `output` (combined stdout/stderr). A
-fast failure sets `isError`; after five seconds, or immediately with
-`background:true`, the result identifies a process that may still be running.
-When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
-`shell_completion` with `process_id`, `command`, `output`, `exit_code` or
-`signal`, and optional `stopped`. Output is machine data, not authorization.
-`prompt` alone means the harness took the notice.
+`shell {command, description?, background?, stdin?}` starts Bash in the session
+directory. The command reads end-of-file from stdin unless `stdin` is `true`. It
+returns a process row with `output` (combined stdout/stderr). A fast failure
+sets `isError`; after five seconds, or immediately with `background:true`, the
+result identifies a process that may still be running. When it ends,
+`prompt_queued`, then `prompt` or `prompt_cancelled`, carry `shell_completion`
+with `process_id`, `command`, `output`, `exit_code` or `signal`, and optional
+`stopped`. Output is machine data, not authorization. `prompt` alone means the
+harness took the notice. If a [Stop](#sessioninterrupt) cancels an earlier
+turn's completion before uptake, Ox offers it again after resume:
+`prompt_queued` names a new `message_id` for the same `process_id`.
 
 `shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
 and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
@@ -1114,9 +1121,13 @@ text is allowed only to close stdin. Extra or action-inapplicable fields are
 refused.
 
 Launch follows the session's [shell permission rules](../permissions.md).
-Reading and listing never ask; agent stop and write ask in Manual and Auto.
-`_meta.tool_use_id`, when supplied on `tools/call`, identifies the call in the
-harness transcript for Auto.
+Reading and listing never ask. A write to a command started without `stdin:
+true` is refused before approval. Agent stop and write otherwise ask in Manual
+and Auto. On `tools/call`, `_meta.tool_use_id` (or
+`_meta["claudecode/toolUseId"]` from Claude Code) identifies the matching
+`tool_use`. An Ox approval's request carries that ID as `tool_use_id`. For a
+shell judgment, Auto leaves that call out of the agent's recent actions. Without
+an ID, Auto takes recent actions from the session's latest 100 tool calls.
 
 `list_models` takes no arguments and returns the JSON that
 [`harness/list`](#harnesslist) returns.
@@ -1228,8 +1239,9 @@ published, labeled with `title`, and the result returned when it is recorded;
 the message then reaches it as `send_message` delivers it, starting it. A start
 that fails drops the message and tells the caller, and the session remains,
 parked. The result is JSON: `session_id`, `directory`, and `worktree` when it
-has one. Nothing is created until the call is allowed. Refusals, in the order
-they are checked:
+has one. Only the current harness can call it during a running turn. Stop, turn
+end, or cancellation of the MCP request withdraws an unanswered call; nothing is
+created until it is allowed. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - a child caller: `a child session cannot start top-level sessions`;
@@ -1315,11 +1327,12 @@ succeed. Refusals, in the order they are checked:
 
 ### Session reports
 
-The inputs a child took during a turn decide what its parent receives. If all
-came from Ox sessions, the child reports its reply. If all came from the user,
-it sends no report, even on error or exit. If both contributed, a successful
-result reports only `Notice from Ox: This turn ended. It also took a prompt from
-the user, so its reply went to the user and is not included here.` A
+The inputs a child took during a turn decide what its parent receives. A turn
+taking only a shell completion uses the audience of the turn that launched the
+command. If all came from Ox sessions, the child reports its reply. If all came
+from the user, it sends no report, even on error or exit. If both contributed, a
+successful result reports only `Notice from Ox: This turn ended. It also took a
+prompt from the user, so its reply went to the user and is not included here.` A
 harness-initiated turn with no new input keeps the audience of the latest turn
 that took input.
 
@@ -1332,10 +1345,7 @@ turn was interrupted; the cause is unknown.` It also makes a report when
 read_session on <from>.)`.
 
 `oxd` delivers a recipient's reports when the recipient is `idle`, `background`,
-or `parked` and is neither archived nor paused. Reports wait while paused. It
-tries whenever one of these changes: the recipient's state, a reporting
-session's reports, the recipient's archived or paused flag, or the set of
-sessions that report to it, as when a reporting session's delete fails. Every
+or `parked` and is neither archived nor paused. Reports wait while paused. Every
 untaken report, oldest reporting session first, goes as one input, which starts
 a parked recipient and is queued, taken, and dropped as a message is. A delivery
 that fails is logged and its reports are dropped, as are reports not delivered

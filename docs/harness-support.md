@@ -44,8 +44,8 @@ on the harnesses at startup.
 
 ## Models and effort
 
-The model picker groups the configured models by harness. Effort means something
-different to each harness:
+The model picker lists each configured model with its harness's icon. Effort
+means something different to each harness:
 
 | Harness     | Model ID                                          | Effort                                                                    |
 | ----------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -55,19 +55,20 @@ different to each harness:
 
 ## In a session
 
-| Capability                                      | Claude Code                      | Ur                     | Pi                                   |
-| ----------------------------------------------- | -------------------------------- | ---------------------- | ------------------------------------ |
-| Other tools                                     | Claude Code's tools              | `view_image`           | Pi's tools and your Pi extensions    |
-| Tools that run without asking                   | Claude's read-only tools         | `view_image`           | `read`, `grep`, `find`, and `ls`     |
-| Shell tools                                     | Ox's `shell` and `shell_process` | Same                   | Same                                 |
-| Questions to you                                | Yes                              | No                     | Yes                                  |
-| Ox's tools for other sessions                   | Yes                              | Yes                    | Yes                                  |
-| Skills in Ox's skills directory                 | Yes                              | No                     | Yes                                  |
-| Reasoning in the transcript                     | When `thinking_summaries` is on  | When the model reasons | When the thinking level is not `off` |
-| Image attachments                               | Yes                              | Yes                    | Yes                                  |
-| Context-window reading in the meter             | Yes                              | No                     | Yes                                  |
-| Subscription usage                              | Five-hour and seven-day windows  | No                     | No                                   |
-| Harness-native background tasks keep it working | Yes                              | No                     | No                                   |
+| Capability                                      | Claude Code                      | Ur                                   | Pi                                   |
+| ----------------------------------------------- | -------------------------------- | ------------------------------------ | ------------------------------------ |
+| Other tools                                     | Claude Code's tools              | `view_image`                         | Pi's tools and your Pi extensions    |
+| Native tools that run without asking in Manual  | Claude's read-only tools         | `view_image`                         | `read`, `grep`, `find`, and `ls`     |
+| Shell tools                                     | Ox's `shell` and `shell_process` | Same                                 | Same                                 |
+| `/compact`                                      | Compacts the conversation        | Returns an unsupported-command error | Compacts the conversation            |
+| Questions to you                                | Yes                              | No                                   | Yes                                  |
+| Ox's tools for other sessions                   | Yes                              | Yes                                  | Yes                                  |
+| Skills in Ox's skills directory                 | Yes                              | No                                   | Yes                                  |
+| Reasoning in the transcript                     | When `thinking_summaries` is on  | When the model reasons               | When the thinking level is not `off` |
+| Image attachments                               | Yes                              | Yes                                  | Yes                                  |
+| Context-window reading in the meter             | Yes                              | No                                   | Yes                                  |
+| Subscription usage                              | Five-hour and seven-day windows  | No                                   | No                                   |
+| Harness-native background tasks keep it working | Yes                              | No                                   | No                                   |
 
 Claude Code's own subagent, worktree, and plan-mode tools are turned off in Ox,
 so delegation goes through [Ox's child sessions](teamwork.md).
