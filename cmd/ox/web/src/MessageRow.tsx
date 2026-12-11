@@ -34,11 +34,7 @@ export function MessageRow({
         icon={<Icon className={styles.messageIcon} aria-hidden="true" />}
         summary={heading}
         preview={<Body links={links} text={expandable ? lines[0] : text} />}
-        toggle={
-          expandable
-            ? { label: heading, summaryButton: true, open, onToggle, body: <Body links={links} text={text} /> }
-            : undefined
-        }
+        toggle={expandable ? { label: heading, open, onToggle, body: <Body links={links} text={text} /> } : undefined}
       />
     </article>
   );

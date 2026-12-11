@@ -172,7 +172,8 @@ disconnected you can read the last inventory but cannot stop a command.
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
-  reasoning; choose one to read all of it.
+  reasoning on a single line. Choose an expandable row to read all of it; choose
+  its **Reasoning** header to collapse it again.
 - A tool call row shows the tool and what it works on. A spinner marks a running
   call, an orange icon a call waiting for your permission, and a warning
   triangle a failed one. A shell call that returns while the command is still
