@@ -3,7 +3,37 @@ import { classNames } from "./classNames.ts";
 import { menuPosition, type Point } from "./menu.ts";
 import styles from "./Popover.module.css";
 
-// Popover floats its content at a point, or at an element's top-left corner
+export type ElementAnchor = { element: HTMLElement; align: "start" | "end" };
+
+function followPoint(popover: HTMLElement, point: Point) {
+  const viewport = visualViewport!;
+  // Safari scrolls client coordinates with the keyboard; the popover's fixed
+  // origin converts the press into visual viewport coordinates.
+  const position = () => {
+    popover.style.maxHeight = `${viewport.height}px`;
+    popover.style.left = "0px";
+    popover.style.top = "0px";
+    const origin = popover.getBoundingClientRect();
+    const { x, y } = menuPosition({ x: point.x - origin.x, y: point.y - origin.y }, origin, viewport);
+    popover.style.left = `${x}px`;
+    popover.style.top = `${y}px`;
+  };
+  position();
+  const resize = new ResizeObserver(position);
+  resize.observe(popover);
+  viewport.addEventListener("resize", position);
+  viewport.addEventListener("scroll", position);
+  return () => {
+    resize.disconnect();
+    viewport.removeEventListener("resize", position);
+    viewport.removeEventListener("scroll", position);
+    popover.style.removeProperty("max-height");
+    popover.style.removeProperty("left");
+    popover.style.removeProperty("top");
+  };
+}
+
+// Popover floats its content at a point, or at an element's top edge
 // wherever the element moves, kept inside the visual viewport. It closes on
 // Escape or a press outside it, returning focus to whatever held it before, and
 // when focus moves outside it, leaving focus there. It first focuses the
@@ -20,7 +50,7 @@ export function Popover({
 }: {
   label: string;
   role: "menu" | "dialog";
-  at: Point | Element;
+  at: Point | ElementAnchor;
   initialFocus?: string;
   className?: string;
   onClose: () => void;
@@ -29,31 +59,12 @@ export function Popover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const focus = useRef(initialFocus);
+  const anchor = "element" in at ? at.element : at;
   useLayoutEffect(() => {
     const popover = ref.current!;
     const previous = document.activeElement;
-    popover.showPopover();
-    const viewport = visualViewport!;
-    // The anchor is in client coordinates, which iOS Safari scrolls with the
-    // page while the keyboard is up; fixed positions and the visual viewport's
-    // offsets do not move. The popover's own origin relates the two.
-    const position = () => {
-      popover.style.maxHeight = `${viewport.height}px`;
-      popover.style.left = "0px";
-      popover.style.top = "0px";
-      const origin = popover.getBoundingClientRect();
-      const anchor = at instanceof Element ? at.getBoundingClientRect() : at;
-      const { x, y } = menuPosition({ x: anchor.x - origin.x, y: anchor.y - origin.y }, origin, viewport);
-      popover.style.left = `${x}px`;
-      popover.style.top = `${y}px`;
-    };
-    position();
-    const resize = new ResizeObserver(position);
-    resize.observe(popover);
-    // The anchor moves when the content beside it changes size.
-    if (at instanceof Element && at.parentElement) resize.observe(at.parentElement);
-    viewport.addEventListener("resize", position);
-    viewport.addEventListener("scroll", position);
+    popover.showPopover(anchor instanceof HTMLElement ? { source: anchor } : undefined);
+    const stop = anchor instanceof HTMLElement ? undefined : followPoint(popover, anchor);
     const first = focus.current ? popover.querySelector<HTMLElement>(focus.current) : null;
     (first ?? popover).focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
@@ -77,18 +88,17 @@ export function Popover({
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", keydown);
       popover.removeEventListener("focusout", focusout);
-      viewport.removeEventListener("resize", position);
-      viewport.removeEventListener("scroll", position);
-      resize.disconnect();
+      stop?.();
       popover.hidePopover();
       if (restore && previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
-  }, [at, onClose]);
+  }, [anchor, onClose]);
   return (
     // biome-ignore lint/a11y: the role, menu or dialog, takes a label and key handling.
     <div
       ref={ref}
       popover="manual"
+      data-anchor={"align" in at ? at.align : undefined}
       role={role}
       aria-label={label}
       tabIndex={-1}

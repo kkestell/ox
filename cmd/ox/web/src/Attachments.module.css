@@ -1,28 +1,82 @@
 .strip {
   display: flex;
+  align-items: stretch;
   flex: none;
   gap: var(--space-4);
   overflow-x: auto;
 }
+.tile {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--color-fill-subtle);
+}
+.tile > button {
+  color: var(--color-label-secondary);
+  --icon-size: var(--icon-sm);
+}
 .thumb {
-  position: relative;
   flex: none;
   width: var(--attachment-size);
   height: var(--attachment-size);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-fill);
+  padding: 0;
 }
 .thumb img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: var(--radius-sm);
 }
-.thumb button {
+.tile > button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+.warning {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-inline: var(--space-4);
+  color: var(--color-composer-error);
+}
+.reason {
+  min-width: 0;
+  padding-block: var(--space-2);
+  font-size: var(--text-subheading);
+  overflow-wrap: anywhere;
+}
+.reason strong {
+  display: block;
+  font-weight: var(--weight-semibold);
+}
+.reason span {
+  color: var(--color-label-secondary);
+}
+.drop {
   position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  --icon-button-size: var(--text-xl);
-  --icon-size: var(--text-xs);
-  background: var(--color-overlay);
-  color: var(--color-on-accent);
-  border-radius: var(--radius-full);
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  border: 1px dashed var(--color-accent);
+  border-radius: inherit;
+  background: var(--color-accent-selection);
+  color: var(--color-label);
+  font-weight: var(--weight-semibold);
+  pointer-events: none;
+}
+.drop svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+:global([data-layout="phone"]) .thumb {
+  width: var(--row-height);
+  height: var(--row-height);
 }

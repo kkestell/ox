@@ -1,5 +1,5 @@
-import { Check } from "lucide-react";
-import { type KeyboardEvent, useId, useState } from "react";
+import { Check, Circle, CircleHelp, ShieldAlert } from "lucide-react";
+import { type ComponentProps, type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
 import styles from "./ApprovalCard.module.css";
 import {
   allow,
@@ -9,10 +9,13 @@ import {
   denial,
   nextQuestion,
   permissionDetails,
+  permissionKey,
   pick,
+  pickDigit,
   previousQuestion,
   type Questionnaire,
   questionDraft,
+  questionMarks,
   questionResponse,
   questionStep,
 } from "./approval.ts";
@@ -20,12 +23,25 @@ import { Button } from "./Button.tsx";
 import composerStyles from "./Composer.module.css";
 import { approveSession } from "./calls.ts";
 import { classNames } from "./classNames.ts";
+import type { Layout } from "./layout.ts";
 import type { ApprovalResponse, Catalog } from "./protocol.ts";
 import { canAnswerApproval, frontApproval, useOx } from "./store.ts";
 
 type Answer = (response: ApprovalResponse) => void;
 
-export function SessionApproval({ id, onAnswered }: { id: string; onAnswered: () => void }) {
+export function SessionApproval({
+  id,
+  count,
+  layout,
+  active,
+  onAnswered,
+}: {
+  id: string;
+  count: number;
+  layout: Layout;
+  active: boolean;
+  onAnswered: () => void;
+}) {
   const card = useOx((s) => frontApproval(s, id));
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const ready = useOx((s) => !!card && canAnswerApproval(s, id, card.request_id));
@@ -35,9 +51,18 @@ export function SessionApproval({ id, onAnswered }: { id: string; onAnswered: ()
   };
   const key = JSON.stringify([id, card.request_id]);
   return card.kind === "question" ? (
-    <QuestionCard key={key} card={card} disabled={!ready} onAnswer={onAnswer} />
+    <QuestionCard key={key} card={card} layout={layout} active={active} disabled={!ready} onAnswer={onAnswer} />
   ) : (
-    <PermissionCard key={key} card={card} catalog={catalog} disabled={!ready} onAnswer={onAnswer} />
+    <PermissionCard
+      key={key}
+      card={card}
+      catalog={catalog}
+      count={count}
+      layout={layout}
+      active={active}
+      disabled={!ready}
+      onAnswer={onAnswer}
+    />
   );
 }
 
@@ -50,63 +75,135 @@ function returnAction(event: KeyboardEvent<HTMLElement>, action: () => void) {
   action();
 }
 
+function useCardFocus(active: boolean) {
+  return useCallback(
+    (form: HTMLFormElement | null) => {
+      // Removing a focused box or card leaves focus on body. A surviving control keeps it.
+      if (active && document.activeElement === document.body) form?.focus({ preventScroll: true });
+    },
+    [active],
+  );
+}
+
+function plainKey(event: KeyboardEvent<HTMLElement>) {
+  return (
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    !event.repeat &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey
+  );
+}
+
 function PermissionCard({
   card,
   catalog,
+  count,
+  layout,
+  active,
   disabled,
   onAnswer,
 }: {
   card: Exclude<Card, Questionnaire>;
+  count: number;
+  layout: Layout;
+  active: boolean;
   catalog?: Catalog["ox_tools"];
   disabled: boolean;
   onAnswer: Answer;
 }) {
   const [reply, setReply] = useState("");
+  const focus = useCardFocus(active);
+  const desktop = layout === "desktop";
   const details = card.kind === "permission" ? permissionDetails(card, catalog) : undefined;
   const deny = () => {
     if (!disabled) onAnswer(denial(reply));
   };
+  const allowButton = card.kind === "permission" && (
+    <Button variant="prominent" disabled={!!reply} onClick={() => onAnswer(allow(card))}>
+      Allow{desktop && <kbd aria-hidden>1</kbd>}
+    </Button>
+  );
   return (
     <form
-      className={classNames(composerStyles.backCard, styles.card)}
+      ref={focus}
+      tabIndex={-1}
+      className={classNames(composerStyles.box, styles.card)}
       aria-label="Permission request"
+      onKeyDown={(event) => {
+        if (!active || disabled || !plainKey(event)) return;
+        const key = permissionKey(event.key, reply, event.target instanceof HTMLTextAreaElement);
+        if (!key) return;
+        event.preventDefault();
+        if (key === "deny") deny();
+        else if (card.kind === "permission") onAnswer(allow(card));
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         deny();
       }}
     >
       <fieldset disabled={disabled} className={styles.fields}>
-        <h2>{details ? `Allow ${details.label}?` : "Unsupported approval request"}</h2>
-        {details?.summary && <p>{details.summary}</p>}
-        {(details?.command || details?.arguments) && (
+        <div className={styles.title}>
+          <ShieldAlert aria-hidden />
+          <h2>{details?.title ?? "Unsupported approval request"}</h2>
+          {count > 1 && <span>1 of {count}</span>}
+        </div>
+        {details && (
           <div className={styles.detail}>
+            {details.summary && <p>{details.summary}</p>}
             {details.command && <pre>{details.command}</pre>}
             {details.arguments && <pre>{details.arguments}</pre>}
           </div>
         )}
         {!details && <p>This request cannot be displayed safely. You can deny it.</p>}
-        <div className={styles.permissionActions}>
-          <input
-            className={styles.text}
-            aria-label="Reply"
-            placeholder="Tell the agent what to do instead"
-            value={reply}
-            onChange={(event) => setReply(event.target.value)}
-            onKeyDown={(event) => returnAction(event, deny)}
-          />
-          <Button type="submit">Deny</Button>
-          {card.kind === "permission" && (
-            <Button variant="prominent" className={styles.advance} onClick={() => onAnswer(allow(card))}>
-              Allow
-            </Button>
-          )}
+        <textarea
+          rows={1}
+          className={styles.reply}
+          aria-label="Reply"
+          placeholder="Tell the agent what to do instead"
+          value={reply}
+          onChange={(event) => setReply(event.target.value)}
+          onKeyDown={(event) => returnAction(event, deny)}
+        />
+        <div className={classNames(styles.actions, styles.permissionActions)}>
+          {!desktop && allowButton}
+          <Button type="submit">Deny{desktop && <kbd aria-hidden>2</kbd>}</Button>
+          {desktop && allowButton}
         </div>
+        {desktop && <small className={styles.permissionHint}>↵ in the reply denies with it · draft kept</small>}
       </fieldset>
     </form>
   );
 }
 
-function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disabled: boolean; onAnswer: Answer }) {
+function Choice(props: ComponentProps<"input">) {
+  return (
+    <span className={styles.choice}>
+      <input {...props} />
+      {props.type === "checkbox" && <Check aria-hidden />}
+    </span>
+  );
+}
+
+function QuestionCard({
+  card,
+  layout,
+  active,
+  disabled,
+  onAnswer,
+}: {
+  card: Questionnaire;
+  layout: Layout;
+  active: boolean;
+  disabled: boolean;
+  onAnswer: Answer;
+}) {
+  const focus = useCardFocus(active);
+  const other = useRef<HTMLInputElement>(null);
+  const desktop = layout === "desktop";
   const [draft, setDraft] = useState(() => questionDraft(card));
   const id = useId();
   const q = card.questions[draft.page];
@@ -121,29 +218,78 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
     }
   };
   const type = q.multiSelect ? "checkbox" : "radio";
+  const marks = questionMarks(draft, card);
+  const shortcut = (n: number) => desktop && n <= 9 && <kbd aria-hidden>{n}</kbd>;
   return (
     <form
-      className={classNames(composerStyles.backCard, styles.card)}
+      key={draft.page}
+      ref={focus}
+      tabIndex={-1}
+      className={classNames(composerStyles.box, styles.card)}
       aria-label="Question form"
       onKeyDown={(event) => {
-        if (event.target instanceof HTMLInputElement) returnAction(event, advance);
+        if (!active || disabled) return;
+        if (event.key === "Enter" && event.repeat) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) return returnAction(event, advance);
+        if (event.target === other.current || !plainKey(event)) return;
+        const picked = pickDigit(draft, card, event.key);
+        if (!picked) return;
+        event.preventDefault();
+        if (picked === "other") other.current?.focus();
+        else {
+          if (picked.page === draft.page) document.getElementById(`${id}-choice-${event.key}`)?.focus();
+          setDraft(picked);
+        }
       }}
       onSubmit={(event) => {
         event.preventDefault();
         advance();
       }}
     >
-      <fieldset className={styles.fields} disabled={disabled}>
-        <legend className={styles.legend}>
-          {q.header && <span className={styles.header}>{q.header}</span>}
-          <span className={styles.question}>{q.question}</span>
-        </legend>
+      <fieldset className={styles.fields} disabled={disabled} aria-labelledby={id}>
+        <div className={styles.steps}>
+          <CircleHelp aria-hidden />
+          <h2>{q.header || `Question ${draft.page + 1}`}</h2>
+          {card.questions.map((question, index) => {
+            if (index === draft.page) return null;
+            const Mark = marks[index] ? Check : Circle;
+            return (
+              <span className={styles.mark} key={question.question}>
+                <Mark role="img" aria-label={marks[index] ? "Answered" : "Unanswered"} />
+                {question.header || `Question ${index + 1}`}
+              </span>
+            );
+          })}
+          {step.paged && (
+            <span className={styles.count}>
+              {draft.page + 1} of {card.questions.length}
+            </span>
+          )}
+        </div>
+        <p id={id}>
+          {q.question}
+          {q.multiSelect && <small className={styles.chooseAny}> choose any</small>}
+        </p>
         <div className={styles.options}>
           {q.options.map((option, index) => {
+            const choice = `${id}-choice-${index + 1}`;
             const description = option.description ? `${id}-${index}-description` : undefined;
             const preview = option.preview ? `${id}-${index}-preview` : undefined;
             return (
-              <label className={styles.option} key={option.label}>
+              <label htmlFor={choice} className={styles.option} key={option.label}>
+                <Choice
+                  id={choice}
+                  type={type}
+                  name="choice"
+                  aria-label={option.label}
+                  aria-describedby={[description, preview].filter(Boolean).join(" ") || undefined}
+                  checked={a.labels.includes(option.label)}
+                  onChange={(event) => setDraft(pick(draft, q, option.label, event.target.checked))}
+                />
                 <span>
                   {option.label}
                   {description && (
@@ -153,52 +299,50 @@ function QuestionCard({ card, disabled, onAnswer }: { card: Questionnaire; disab
                   )}
                   {preview && <pre id={preview}>{option.preview}</pre>}
                 </span>
-                <input
-                  type={type}
-                  name="choice"
-                  aria-label={option.label}
-                  aria-describedby={[description, preview].filter(Boolean).join(" ") || undefined}
-                  checked={a.labels.includes(option.label)}
-                  onChange={(event) => setDraft((d) => pick(d, q, option.label, event.target.checked))}
-                />
-                <Check aria-hidden />
+                {shortcut(index + 1)}
               </label>
             );
           })}
-          <label className={styles.option}>
-            <span className={styles.description}>Other</span>
-            <input
-              type={type}
-              name="choice"
-              checked={a.other}
-              onChange={(event) => setDraft((d) => chooseOther(d, q, event.target.checked))}
-            />
-            <Check aria-hidden />
-          </label>
-          {a.other && (
-            <input
-              className={styles.text}
-              aria-label="Other answer"
-              placeholder="Other answer"
-              value={a.text}
-              onChange={(event) => setDraft((d) => chooseOther(d, q, true, event.target.value))}
-            />
-          )}
+          <div className={styles.other}>
+            <label htmlFor={`${id}-other`} className={styles.otherChoice}>
+              <Choice
+                id={`${id}-other`}
+                type={type}
+                name="choice"
+                aria-label="Other"
+                checked={a.other}
+                onChange={(event) => setDraft(chooseOther(draft, q, event.target.checked))}
+              />
+            </label>
+            <label className={styles.otherField}>
+              <input
+                ref={other}
+                className={styles.otherText}
+                aria-label="Other answer"
+                placeholder="Other…"
+                value={a.text}
+                onChange={(event) => setDraft(chooseOther(draft, q, event.target.value))}
+              />
+            </label>
+            {shortcut(q.options.length + 1)}
+          </div>
         </div>
-        <div className={styles.questionActions}>
-          <Button onClick={() => onAnswer(decline)}>Decline</Button>
-          <span className={styles.count}>{step.paged && `${draft.page + 1} of ${card.questions.length}`}</span>
+        <div className={styles.actions}>
+          <Button className={styles.decline} onClick={() => onAnswer(decline)}>
+            Decline
+          </Button>
           {step.paged && (
             <Button disabled={!step.back} onClick={() => setDraft(previousQuestion)}>
               Back
             </Button>
           )}
-          <Button type="submit" variant="prominent" className={styles.advance} disabled={!step.enabled}>
+          <Button type="submit" variant="prominent" disabled={!step.enabled}>
             {/* Both labels take space, so the button keeps its width as its label changes. */}
             <span className={styles.labels}>
               <span className={step.last ? undefined : styles.unseen}>Submit</span>
               <span className={step.last ? styles.unseen : undefined}>Next</span>
             </span>
+            {desktop && <kbd aria-hidden>↵</kbd>}
           </Button>
         </div>
       </fieldset>

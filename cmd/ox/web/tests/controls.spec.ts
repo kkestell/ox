@@ -5,7 +5,7 @@ const phone = () => test.info().project.name !== "desktop";
 const settings = (page: Page) => page.getByRole("button", { name: /^Model:/ });
 const permissionMode = (page: Page) => page.getByRole("button", { name: /^Permission Mode:/ });
 const picker = (page: Page) => page.getByRole("dialog", { name: "Model" });
-const effortSlider = (page: Page) => picker(page).getByRole("slider", { name: "Effort" });
+const efforts = (page: Page) => picker(page).getByRole("radiogroup", { name: /^Effort · / });
 const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const sent = (page: Page, method: string) =>
   page.waitForRequest(
@@ -22,6 +22,7 @@ const model = { model: "claude-opus-5-5", effort: "high", permission_mode: "auto
 
 test.describe("session settings", () => {
   test.use({
+    colorScheme: "dark",
     scene: {
       workspaces: [
         {
@@ -29,89 +30,81 @@ test.describe("session settings", () => {
           ago: 60,
           sessions: [
             { id: "a", label: "Alpha", state: "parked", ago: 1, ...model, accept_prompts: true },
-            { id: "b", label: "Beta", state: "requires_action", ago: 2, ...model, accept_prompts: true },
+            { id: "b", label: "Beta", state: "running", ago: 2, ...model, accept_prompts: true },
           ],
         },
       ],
-      approvals: { b: { tool: "Read", input: { file_path: "/notes" } } },
     },
   });
 
   test("selects one catalog setting at a time on a parked session", async ({ page, oxd }, info) => {
     await page.goto("/#a");
+    await expect(permissionMode(page)).toHaveText("Auto");
     await expect(settings(page)).toHaveText(/Opus 5.5/);
-    await settings(page).click();
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
+    await expect(meter(page).getByText("42%")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("strip.png") });
+    if (phone()) {
+      await settings(page).tap();
+    } else {
+      await permissionMode(page).focus();
+      await page.keyboard.press("Tab");
+      await expect(settings(page)).toBeFocused();
+      await page.keyboard.press("Enter");
+    }
+    await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
+    if (phone()) await expect(picker(page).getByRole("button", { name: "Close" })).toBeVisible();
     const options = picker(page).getByRole("option");
     await expect(options).toHaveText(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
     await expect(picker(page).getByRole("option", { name: "Opus 5.5, Claude Code" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "High");
+    await expect(efforts(page)).toHaveAccessibleName("Effort · Opus 5.5");
+    await expect(efforts(page).getByRole("radio", { name: "High", exact: true })).toBeChecked();
+    if (!phone()) {
+      await oxd.notify("session/update", {
+        session_id: "a",
+        type: "usage",
+        usage: [
+          { interval_seconds: 18000, used_percent: 94, resets_at: new Date(Date.now() + 1_800_000).toISOString() },
+        ],
+      });
+      await expect(meter(page).getByText("5h 94%")).toBeVisible();
+      await expect(picker(page).getByRole("combobox", { name: "Search models" })).toBeFocused();
+    }
     await page.screenshot({ path: info.outputPath("model-picker.png") });
     const request = sent(page, "session/configure");
     await picker(page).getByRole("option", { name: "Sonnet 5.5, Claude Code" }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", model: "claude-sonnet-5-5" });
     await expect(settings(page)).toHaveText(/Sonnet 5.5/);
     await expect(picker(page)).toBeVisible();
-    const configures: unknown[] = [];
-    page.on("request", (r) => {
-      if (
-        r.method() === "POST" &&
-        new URL(r.url()).pathname === "/rpc" &&
-        r.postDataJSON().method === "session/configure"
-      )
-        configures.push(r.postDataJSON().params);
-    });
-    // Effort steps sit where the thumb's centre lands: a half thumb inside each
-    // end of the track.
-    const box = (await effortSlider(page).boundingBox())!;
-    const thumb = 16;
-    const step = (index: number) => ({
-      x: box.x + thumb / 2 + ((box.width - thumb) * index) / 4,
-      y: box.y + box.height / 2,
-    });
-    await page.mouse.move(step(2).x, step(2).y);
-    await page.mouse.down();
-    await page.mouse.move(step(0).x, step(0).y, { steps: 5 });
-    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Medium");
-    expect(configures).toEqual([]);
+    const radio = (name: string) => efforts(page).getByRole("radio", { name, exact: true });
     const effort = sent(page, "session/configure");
-    await page.mouse.up();
+    await radio("Medium").click();
     expect((await effort).postDataJSON().params).toEqual({ session_id: "a", effort: "medium" });
-    await expect(settings(page)).toHaveText(/Medium/);
-    await page.mouse.move(step(1).x, step(1).y);
-    await page.mouse.down();
-    await page.mouse.move(step(4).x, step(4).y, { steps: 5 });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Max");
-    await page.mouse.move(step(1).x, step(1).y, { steps: 5 });
-    await page.mouse.up();
-    await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Low");
-    expect(configures).toEqual([{ session_id: "a", effort: "medium" }]);
-    await page.mouse.move(step(0).x, step(0).y);
-    await page.mouse.down();
-    await page.mouse.move(step(2).x, step(2).y, { steps: 5 });
-    const outside = sent(page, "session/configure");
-    await page.mouse.move(step(2).x, box.y - 4 * thumb, { steps: 5 });
-    await page.mouse.up();
-    expect((await outside).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
-    await expect(settings(page)).toHaveText(/High/);
+    await expect(radio("Medium")).toBeChecked();
     const key = sent(page, "session/configure");
-    await effortSlider(page).focus();
-    await page.keyboard.press("End");
-    expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "max" });
-    await expect(settings(page)).toHaveText(/Max/);
+    await radio("Medium").press("ArrowRight");
+    expect((await key).postDataJSON().params).toEqual({ session_id: "a", effort: "high" });
+    await expect(radio("High")).toBeChecked();
+    await oxd.notify("session/configured", { session_id: "a", ...model, model: "claude-sonnet-5-5", effort: "low" });
+    await expect(radio("Low")).toBeChecked();
     await page.keyboard.press("Escape");
     await expect(picker(page)).toHaveCount(0);
     if (!phone()) await expect(settings(page)).toBeFocused();
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Auto");
     await permissionMode(page).click();
     await expect(page.getByRole("menuitemradio", { name: "Auto" })).toBeChecked();
-    await page.screenshot({ path: info.outputPath("permission-menu.png") });
+    const modes = page.getByRole("dialog", { name: "When does the agent ask first?" });
+    await expect(modes.getByRole("heading", { name: "When does the agent ask first?" })).toBeVisible();
+    if (phone()) await expect(modes.getByRole("button", { name: "Close" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("mode-list.png") });
+    await page.keyboard.press("m");
+    const manual = modes.getByRole("menuitemradio", { name: "Manual" });
+    await expect(manual).toBeFocused();
     const mode = sent(page, "session/configure");
-    await page.getByRole("menuitemradio", { name: "Manual" }).click();
+    await manual.press("Enter");
     expect((await mode).postDataJSON().params).toEqual({ session_id: "a", permission_mode: "manual" });
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(permissionMode(page)).toHaveAccessibleName("Permission Mode: Manual");
@@ -135,8 +128,8 @@ test.describe("session settings", () => {
     await chooseModel(page, "Sonnet 5.5");
     await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
     await expect(settings(page)).toBeEnabled();
-    const request = sent(page, "session/send");
-    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const request = sent(page, "session/queue_follow_up");
+    await page.getByRole("button", { name: "Queue", exact: true }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "keep this" });
     await oxd.notify("session/configured", { session_id: "b", ...model, model: "claude-sonnet-5-5" });
     await expect(page.getByRole("img", { name: "Settings pending" })).toHaveCount(0);
@@ -145,7 +138,7 @@ test.describe("session settings", () => {
     await page.getByRole("button", { name: "OK" }).click();
     await expect(settings(page)).toHaveText(/Opus 5.5/);
     await editor(page).fill("another message");
-    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Queue", exact: true })).toBeEnabled();
   });
 
   test("a refused configure leaves the prompt and applied settings intact", async ({ page }) => {
@@ -211,7 +204,7 @@ test.describe("restricted catalog", () => {
       ],
     },
   });
-  test("missing models remain displayed; the effort slider shows only for a choice of efforts", async ({
+  test("missing models remain displayed; the effort segments show only for a choice of efforts", async ({
     page,
     oxd,
   }, info) => {
@@ -230,28 +223,28 @@ test.describe("restricted catalog", () => {
     await expect(permissionMode(page)).toBeInViewport();
     await page.screenshot({ path: info.outputPath("long-model.png") });
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "None");
     await expect(settings(page)).toHaveText(/None/);
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await chooseModel(page, "Many");
     await expect(settings(page)).toHaveText(/Many/);
     await settings(page).click();
-    await expect(effortSlider(page)).toHaveAttribute("aria-valuetext", "Low");
+    await expect(efforts(page).getByRole("radio", { name: "Low" })).toBeChecked();
     await oxd.notify("session/configured", { session_id: "a", model: "none", effort: "", permission_mode: "auto" });
     await expect(settings(page)).toHaveText(/None/);
-    await expect(effortSlider(page)).toHaveCount(0);
+    await expect(efforts(page)).toHaveCount(0);
     await expect(picker(page)).toBeVisible();
   });
 });
 
 test.describe("command completion", () => {
   const skills = Array.from({ length: 8 }, (_, i) => ({
-    name: `skill-${i}`,
-    description: `Skill ${i}`,
+    name: i === 0 ? "code-cleanup" : `skill-${i}`,
+    description: i === 0 ? "Clean up the selected files" : `Skill ${i}`,
     argument_hint: "<file>",
   }));
   test.use({
@@ -268,11 +261,40 @@ test.describe("command completion", () => {
       ],
       skills,
     },
+    colorScheme: "dark",
   });
   test("filters, navigates and completes without sending", async ({ page }, info) => {
     await page.goto("/#a");
     const input = editor(page);
     const options = page.getByRole("option");
+    const button = page.getByRole("button", { name: "Commands and skills" });
+    const pressButton = () => (phone() ? button.tap() : button.click());
+    const list = page.getByRole("listbox", { name: "Commands" });
+    await pressButton();
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(options).toHaveCount(10);
+    await input.pressSequentially("ea");
+    await expect(input).toHaveValue("ea");
+    await expect(options).toHaveCount(2);
+    const clear = list.getByRole("option", { name: /^\/clear/ });
+    if (phone()) await clear.tap();
+    else await clear.click();
+    await expect(input).toHaveValue("/clear ");
+    await expect(list).toHaveCount(0);
+    await input.fill("");
+    await pressButton();
+    await expect(options).toHaveCount(10);
+    await input.press("Escape");
+    await expect(list).toHaveCount(0);
+    await input.fill("/EA");
+    await expect(options).toHaveCount(2);
+    for (const group of ["Commands", "Skills"]) {
+      await expect(list.getByRole("heading", { name: group })).toBeVisible();
+      await expect(list.getByRole("group", { name: group }).getByText("ea", { exact: true })).toBeVisible();
+    }
+    await expect(page.getByText("↑↓ choose · ↵ or tab insert · esc close")).toHaveCount(phone() ? 0 : 1);
+    await page.screenshot({ path: info.outputPath("commands.png") });
     await input.fill("/");
     await expect(options).toHaveCount(10);
     const last = page.getByRole("option", { name: /^\/skill-7/ });
@@ -280,21 +302,44 @@ test.describe("command completion", () => {
     await input.press("ArrowUp");
     await expect(last).toHaveAttribute("aria-selected", "true");
     await expect(last).toBeInViewport();
-    await page.screenshot({ path: info.outputPath("commands.png") });
     await input.press("Tab");
     await expect(input).toHaveValue("/skill-7 ");
     await expect(input).toBeFocused();
     await input.fill("/CO");
     await expect(options).toHaveCount(1);
-    await input.press("Enter");
+    await page.keyboard.down("Enter");
     await expect(input).toHaveValue("/compact ");
-    await input.fill("/skill-1");
-    await page.getByRole("option", { name: /^\/skill-1/ }).click();
-    await expect(input).toHaveValue("/skill-1 ");
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/compact ");
+    await page.keyboard.up("Enter");
+    await input.press("Shift+Enter");
+    await expect(input).toHaveValue("/compact \n");
+    await input.fill("notes.md");
+    // Undo a pick against a saved draft, not an engine-specific group of earlier typing.
+    await page.reload();
+    await expect(input).toHaveValue("notes.md");
+    await pressButton();
+    await expect(options).toHaveCount(10);
+    const pick = page.getByRole("option", { name: /^\/code-cleanup/ });
+    const pickSkill = () => (phone() ? pick.tap() : pick.click());
+    await pickSkill();
+    await expect(input).toHaveValue("/code-cleanup notes.md");
     await expect(input).toBeFocused();
+    const chip = page.getByText("/code-cleanup", { exact: true });
+    await expect(chip).toBeVisible();
+    await page.screenshot({ path: info.outputPath("command-token.png") });
+    await input.press("Meta+z");
+    await expect(input).toHaveValue("notes.md");
+    await expect(chip).toHaveCount(0);
+    await pressButton();
+    await pickSkill();
+    await page.reload();
+    await expect(chip).toBeVisible();
+    await expect(list).toHaveCount(0);
     const request = sent(page, "session/send");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/skill-1 " });
+    expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/code-cleanup notes.md" });
   });
   test("Ur offers only built-ins and does not request skills", async ({ page }) => {
     const calls: string[] = [];
@@ -307,8 +352,26 @@ test.describe("command completion", () => {
     await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
     await expect(page.getByRole("option", { name: /^\/compact/ })).toBeVisible();
     expect(calls).not.toContain("skill/list");
-    await editor(page).fill("/unknown");
+    const input = editor(page);
+    await input.fill("/unknown");
     await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
+    await input.fill("/cle");
+    await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/clear ");
+    await page.keyboard.down("Enter");
+    await expect(input).toHaveValue("/clear ");
+    await page.keyboard.up("Enter");
+    expect(calls).not.toContain("session/send");
+    if (phone()) {
+      await input.press("Enter");
+      await expect(input).toHaveValue("/clear \n");
+      expect(calls).not.toContain("session/send");
+    } else {
+      const request = sent(page, "session/send");
+      await input.press("Enter");
+      expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "/clear " });
+    }
   });
   test("a skill read failure leaves built-ins usable and Tab dismisses an error-only menu", async ({ page }) => {
     await page.route("**/rpc?*", async (route) => {
@@ -352,94 +415,121 @@ test.describe("command completion", () => {
   });
 });
 
-test.describe("status readings", () => {
-  test.use({
-    scene: {
-      workspaces: [{ name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1 }] }],
-    },
-  });
-  test("shows and clears live readings, resetting the countdown on a minute tick, with no subscription windows on the phone", async ({
-    page,
-    oxd,
-  }, info) => {
-    const now = Date.parse("2026-12-09T12:00:00Z");
-    await page.clock.install({ time: now });
-    await page.goto("/#a");
-    await expect(editor(page)).toBeEditable();
-    const status = page.getByRole("group", { name: "Session Status" });
-    await expect(status).toHaveCount(0);
-    await oxd.notify("session/update", {
-      session_id: "a",
-      type: "usage",
-      usage: [{ interval_seconds: 18000, used_percent: 28.4, resets_at: new Date(now + 30_000).toISOString() }],
-    });
-    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 2000, window: 8000 } });
-    const send = page.getByRole("button", { name: "Send", exact: true });
-    await expect(send).toHaveAccessibleDescription("25% of 8,000 tokens used");
-    if (phone()) {
-      await expect(status).toHaveCount(0);
-      await page.screenshot({ path: info.outputPath("usage.png") });
-    } else {
-      await expect(status).toContainText("5h 28%");
-      await expect(status).toContainText("1m");
-      await page.screenshot({ path: info.outputPath("usage.png") });
-      await page.clock.fastForward(60_000);
-      await expect(status).toHaveText("5h reset");
-    }
-    await oxd.notify("session/update", { session_id: "a", type: "context" });
-    await expect(send).not.toHaveAccessibleDescription(/tokens used$/);
-  });
-});
+const meter = (page: Page) => page.getByRole("button", { name: "Context and usage" });
 
-test.describe("status row fit", () => {
+test.describe("context and usage", () => {
   test.use({
+    colorScheme: "dark",
+    timezoneId: "UTC",
     scene: {
       workspaces: [
         { name: "atlas", ago: 60, sessions: [{ id: "a", label: "Alpha", state: "parked", ago: 1, ...model }] },
       ],
     },
   });
-  test("a narrow chat drops reset times, then the effort level, and restores them when it widens", async ({
-    page,
-    oxd,
-  }) => {
-    test.skip(phone(), "the phone shows no subscription windows");
-    const now = Date.parse("2026-12-09T12:00:00Z");
-    await page.clock.setFixedTime(now);
-    await page.setViewportSize({ width: 900, height: 800 });
+  const now = Date.parse("2026-12-07T12:00:00Z");
+  const iso = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  async function open(page: Page) {
     await page.goto("/#a");
     await expect(editor(page)).toBeEditable();
+  }
+  test("shows and clears live readings and updates the open picker on a minute tick", async ({ page, oxd }, info) => {
+    await page.clock.install({ time: now });
+    await open(page);
+    await expect(meter(page)).toHaveCount(0);
     await oxd.notify("session/update", {
       session_id: "a",
       type: "usage",
+      time: iso(-1),
       usage: [
-        { interval_seconds: 18000, used_percent: 28, resets_at: new Date(now + 9_000_000).toISOString() },
-        { interval_seconds: 604800, used_percent: 34, resets_at: new Date(now + 288_000_000).toISOString() },
+        { interval_seconds: 18000, used_percent: 62, resets_at: iso(134.5) },
+        { interval_seconds: 604800, used_percent: 31, resets_at: "2026-12-10T09:00:00Z" },
       ],
     });
-    const status = page.getByRole("group", { name: "Session Status" });
-    const resets = [status.getByText("2h 30m"), status.getByText("3d 8h")];
-    const effort = settings(page).getByText("High", { exact: true });
-    for (const reset of resets) await expect(reset).toBeVisible();
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "context",
+      context: { tokens: 84200, window: 200000 },
+    });
+    await expect(meter(page)).toHaveText("42%");
+    await page.screenshot({ path: info.outputPath("meter.png") });
+    await meter(page).click();
+    const dialog = page.getByRole("dialog", { name: phone() ? "Session" : "Context and usage" });
+    for (const text of [
+      "42%",
+      "84.2k / 200k tokens",
+      "5-hour",
+      "62%",
+      "ahead of pace · resets in 2h 14m",
+      "Weekly",
+      "31%",
+      "behind pace · resets Thu 09:00",
+      "│ = even pace · updated 1 min ago",
+    ]) {
+      await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+    }
+    await page.screenshot({ path: info.outputPath("meter-open.png") });
+    await page.clock.fastForward(60_000);
+    await expect(dialog).toContainText("resets in 2h 13m");
+    await expect(dialog).toContainText("updated 2 min ago");
+    if (phone()) await dialog.getByRole("button", { name: "Close" }).click();
+    else await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await oxd.notify("session/update", { session_id: "a", type: "context" });
+    await expect(meter(page)).toHaveAccessibleDescription("Usage only");
+    await expect(meter(page)).toHaveText("");
+    await meter(page).click();
+    await expect(dialog.getByText("Weekly")).toBeVisible();
+    await oxd.notify("session/update", { session_id: "a", type: "usage", usage: [] });
+    await expect(dialog).toHaveCount(0);
+    await expect(meter(page)).toHaveCount(0);
+  });
+  test("warns without opening", async ({ page, oxd }, info) => {
+    await page.clock.setFixedTime(now);
+    await open(page);
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 920, window: 1000 } });
+    await oxd.notify("session/update", {
+      session_id: "a",
+      type: "usage",
+      time: iso(0),
+      usage: [{ interval_seconds: 18000, used_percent: 94, resets_at: iso(30) }],
+    });
+    await expect(meter(page).getByText("92%")).toBeVisible();
+    await expect(meter(page).getByText("5h 94%")).toBeVisible();
+    await expect(meter(page)).toHaveAccessibleDescription(/nearly full/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("meter-warning.png") });
+  });
+  test("a narrow chat drops the effort, then the percent, and restores them when it widens", async ({
+    page,
+    oxd,
+  }, info) => {
+    await page.clock.setFixedTime(now);
+    await open(page);
+    await oxd.notify("session/configured", { session_id: "a", ...model, model: "Opus 5.5 · Extended context" });
+    await oxd.notify("session/update", { session_id: "a", type: "context", context: { tokens: 420, window: 1000 } });
+    const percent = meter(page).getByText("42%");
+    await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, high");
+    const effort = settings(page).getByText("high", { exact: true });
+    if (phone()) await page.setViewportSize({ width: 500, height: 778 });
     await expect(effort).toBeVisible();
-
-    const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
-    const widenSidebar = async (to: number) => {
+    await expect(percent).toBeVisible();
+    if (phone()) {
+      await page.setViewportSize({ width: 320, height: 778 });
+    } else {
+      await page.setViewportSize({ width: 701, height: 800 });
+      const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
+      await expect(effort).toBeHidden();
+      await expect(percent).toBeVisible();
       await sidebar.focus();
-      while (Number(await sidebar.getAttribute("aria-valuenow")) < to) await page.keyboard.press("ArrowRight");
-    };
-    await page.setViewportSize({ width: 701, height: 800 });
-    await widenSidebar(310);
-    for (const reset of resets) await expect(reset).toBeHidden();
-    await expect(status).toContainText("5h 28%");
-    await expect(effort).toBeVisible();
-
-    await widenSidebar(400);
+      while (Number(await sidebar.getAttribute("aria-valuenow")) < 400) await page.keyboard.press("ArrowRight");
+    }
     await expect(effort).toBeHidden();
-    await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5, High");
-
-    await page.setViewportSize({ width: 1440, height: 800 });
-    for (const reset of resets) await expect(reset).toBeVisible();
+    await expect(percent).toBeHidden();
+    await expect(meter(page)).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("strip-narrow.png") });
+    await page.setViewportSize({ width: phone() ? 500 : 1440, height: 800 });
     await expect(effort).toBeVisible();
+    await expect(percent).toBeVisible();
   });
 });

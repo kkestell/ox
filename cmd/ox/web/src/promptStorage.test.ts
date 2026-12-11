@@ -72,7 +72,7 @@ it("drops a late file read when its originating editor was archived and reopened
   ]);
   gate.resolve(new Uint8Array([255, 216, 255]).buffer);
   await read;
-  expect(composer(store.get(), "s").images).toBeUndefined();
+  expect(composer(store.get(), "s").items).toBeUndefined();
   store.editComposer("s", "ready");
   expect(store.beginComposer("s", "send")?.kind).toBe("send");
 });

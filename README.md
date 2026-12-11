@@ -48,7 +48,7 @@ give independent changes their own Git worktrees.
 - [Harness differences](docs/harness-support.md) — what each harness needs and
   supports.
 - [Interface reference](docs/interface.md) — shortcuts, sidebar marks, the
-  status line, and notifications.
+  session strip, and notifications.
 - [Files and storage](docs/storage.md) — XDG paths, Keychain items, and what
   archiving or deleting a session leaves behind.
 

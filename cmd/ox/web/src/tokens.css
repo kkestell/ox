@@ -12,9 +12,6 @@
   --color-floating: light-dark(#fff, #3a3a3c);
   --color-composer: light-dark(#fff, #353535);
   --color-composer-border: light-dark(#e7e7e7, #494949);
-  --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
-  --color-composer-control: light-dark(#e9e9eb, #4b4b4d);
-  --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
@@ -42,7 +39,6 @@
   /* Components */
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
   --color-menu-label-disabled: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
-  --color-slider-thumb: light-dark(#fff, #fff);
 
   /* Accents */
   --color-accent: light-dark(#007aff, #0a84ff);
@@ -52,8 +48,6 @@
   --color-claude: #d97757;
   --color-warning: light-dark(#ff9500, #ff9f0a);
   --color-destructive: light-dark(#ff3b30, #ff453a);
-  --color-usage-blue: var(--color-accent);
-  --color-usage-cyan: light-dark(#32ade6, #64d2ff);
 
   /* Git status text */
   --color-git-added: light-dark(#075b20, #8ce394);
@@ -150,6 +144,8 @@
   --preview-width: 50%;
   --preview-min-width: 240px;
 
+  --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
+  --safe-bottom: calc(env(safe-area-inset-bottom) * (1 - sign(var(--visible-inset-bottom, 0px))));
   --detail-column-width: 832px;
   --attachment-size: 56px;
   --thumbnail-width: 240px;
@@ -161,8 +157,6 @@
   --pairing-code-size: 200px;
   --menu-min-width: 176px;
   --popover-width: 320px;
-  --slider-track-height: 4px;
-  --slider-thumb-size: 16px;
   --menu-item-height: var(--row-height);
   --row-height: 32px;
   --icon-button-size: 32px;
@@ -177,18 +171,11 @@
   --icon-sm: 14px;
   --icon-stroke-bold: 3;
   --icon-stroke-heavy: 4;
-  --command-row-height: 44px;
   --context-ring-width: 2px;
 
-  /* The transcript's edges line up with the composer's outermost icons: the
-     plus in its add button on the left, which Lucide draws 5 of 24 units
-     inside its box, and its send disc on the right. */
-  --transcript-inset-start: calc(
-    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--icon-size)) / 2 + var(--icon-size) * 5 / 24
-  );
-  --transcript-inset-end: calc(
-    var(--space-6) + 1px + var(--space-4) + (var(--icon-button-size) - var(--composer-action-disc)) / 2
-  );
+  /* Align the transcript with the content inside the composer box. */
+  --transcript-inset-start: calc(var(--space-6) + 1px + var(--space-6));
+  --transcript-inset-end: var(--transcript-inset-start);
 }
 
 /* The tokens whose value differs in the phone layout, which App marks on
@@ -204,11 +191,7 @@
   --color-table-rule: var(--color-transcript-rule);
   --color-composer: light-dark(#fff, #202020);
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
-  --color-composer-panel: light-dark(#ededee, #303031);
-  --color-composer-control: light-dark(#e9e9eb, #3d3d3f);
-  --color-approval: light-dark(#e3e3e5, #171718);
   --composer-action-disc: 30px;
-  --command-row-height: 48px;
   --color-shell: light-dark(#ededee, #131314);
   --color-row-selected: var(--color-fill);
   --text-title: var(--text-2xl);
@@ -224,7 +207,4 @@
   --icon-button-size: 44px;
   --header-control-size: 36px;
   --icon-size: 24px;
-  /* The transcript sits halfway into the composer's corners. */
-  --transcript-inset-start: calc(var(--space-6) + var(--radius-lg) / 2);
-  --transcript-inset-end: calc(var(--space-6) + var(--radius-lg) / 2);
 }

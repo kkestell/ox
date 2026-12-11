@@ -1,7 +1,7 @@
 {
   "base": "_base.json",
   "platforms": ["desktop", "phone"],
-  "select": "Wq7vN2kLx4a",
+  "select": "Oi6bJ5eRn9h",
   "desktop_actions": [
     ["type", "textbox", "Message", "Ship it."],
     ["click", "button", "Send"],

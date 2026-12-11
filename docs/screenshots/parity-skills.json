@@ -1,8 +1,9 @@
 {
   "base": "skills.json",
   "platforms": ["phone"],
+  "docs": false,
   "phone_actions": [
     ["type", "textbox", "Message", "/"],
-    ["wait-text", "/ox-review [review scope]"]
+    ["wait", "heading", "Skills"]
   ]
 }

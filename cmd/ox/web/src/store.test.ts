@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
-import { createStore, frontApproval, readThrough } from "./store.ts";
+import { approvalCount, createStore, frontApproval, readThrough } from "./store.ts";
 
 const workspace = (id: string): Workspace => ({
   workspace_id: id,
@@ -310,6 +310,12 @@ describe("store", () => {
     store.apply([update("other", { type: "approval_answered", request_id: "r1" })]);
     expect(frontApproval(store.get(), "a")?.request_id).toBe("r1");
     expect(frontApproval(store.get(), "other")).toBeUndefined();
+    expect(approvalCount(store.get(), "other")).toBe(0);
+    expect(approvalCount(store.get(), "a")).toBe(1);
+    store.apply([update("a", { ...approval, type: "approval", request_id: "another" })]);
+    expect(approvalCount(store.get(), "a")).toBe(2);
+    store.apply([update("a", { type: "approval_cancelled", request_id: "another" })]);
+    expect(approvalCount(store.get(), "a")).toBe(1);
     store.apply([delta("a", " two")]);
     expect(shown(store).tail?.text).toBe("one two");
     const take = { type: "prompt", ...queued[0] } as const;
@@ -349,6 +355,7 @@ describe("store", () => {
     ]);
     expect(shown(store).rows[1]).toBe(before.rows[1]);
     expect(frontApproval(store.get(), "a")).toBeUndefined();
+    expect(approvalCount(store.get(), "a")).toBe(0);
     store.apply([
       {
         method: "session/update",
@@ -380,7 +387,7 @@ describe("store", () => {
       follow_ups: [{ message_id: "first", text: "original" }],
       pending,
       history: [
-        { type: "usage", usage },
+        { type: "usage", usage, time: "2026-12-09T09:00:00Z" },
         { type: "context", context },
       ],
     });
@@ -395,7 +402,7 @@ describe("store", () => {
     store.apply([replace("a", "kept"), replace("b")]);
     expect(loaded().follow_ups).toEqual([{ message_id: "first", text: "kept" }]);
     expect(initial.configuration).toMatchObject({ model: "m", pending });
-    expect(initial.usageStatus).toEqual({ usage, context });
+    expect(initial.usageStatus).toEqual({ usage, context, usageAt: "2026-12-09T09:00:00Z" });
     store.apply([delta("a", "text")]);
     expect(loaded().configuration).toBe(initial.configuration);
     expect(loaded().usageStatus).toBe(initial.usageStatus);
@@ -410,10 +417,10 @@ describe("store", () => {
     store.apply([
       configured("a"),
       { method: "session/update", params: { session_id: "a", type: "context" } },
-      { method: "session/update", params: { session_id: "a", type: "usage", usage: [] } },
+      { method: "session/update", params: { session_id: "a", type: "usage", usage: [], time: "2026-12-09T09:05:00Z" } },
     ]);
     expect(loaded().configuration.pending).toBeUndefined();
-    expect(loaded().usageStatus).toEqual({ usage: [], context: undefined });
+    expect(loaded().usageStatus).toEqual({ usage: [], context: undefined, usageAt: "2026-12-09T09:05:00Z" });
     const refresh = store.loading("a");
     store.apply([
       configured("a", pending),

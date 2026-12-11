@@ -11,3 +11,23 @@
   outline: none;
   overflow-y: auto;
 }
+
+.popover[data-anchor] {
+  position-anchor: auto;
+  position-area: top span-all;
+  position-try-order: most-height;
+  position-try-fallbacks: flip-block;
+  max-height: 100%;
+  align-self: end;
+}
+.popover[data-anchor="start"] {
+  left: anchor(left);
+  right: 0;
+  justify-self: start;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+}
+.popover[data-anchor="end"] {
+  left: 0;
+  right: max(0%, anchor(right));
+  justify-self: safe end;
+}

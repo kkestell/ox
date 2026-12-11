@@ -83,7 +83,7 @@ export function permissionDetails(card: Permission, catalog?: Catalog["ox_tools"
   if (parsed.command !== undefined) {
     const { command: _, description, ...rest } = card.input;
     return {
-      label,
+      title: "Run a command?",
       summary: typeof description === "string" ? description : undefined,
       command: parsed.command,
       arguments:
@@ -96,7 +96,13 @@ export function permissionDetails(card: Permission, catalog?: Catalog["ox_tools"
           : undefined,
     };
   }
-  return { label, summary, command: undefined, arguments: stringify(card.input, null, 2) };
+  return { title: `Allow ${label}?`, summary, command: undefined, arguments: stringify(card.input, null, 2) };
+}
+
+export function permissionKey(digit: string, reply: string, inField: boolean) {
+  if (inField || reply) return;
+  if (digit === "1") return "allow";
+  return digit === "2" ? "deny" : undefined;
 }
 
 export const allow = (card: Permission): ApprovalResponse => ({ behavior: "allow", updatedInput: card.input });
@@ -119,16 +125,38 @@ export function pick(draft: QuestionDraft, question: Question, label: string, ch
   return edit(draft, (a) =>
     question.multiSelect
       ? { ...a, labels: checked ? [...new Set([...a.labels, label])] : a.labels.filter((l) => l !== label) }
-      : { ...a, labels: [label], other: false },
+      : { labels: [label], other: false, text: "" },
   );
 }
-export function chooseOther(draft: QuestionDraft, question: Question, other: boolean, text?: string): QuestionDraft {
-  return edit(draft, (a) => ({ ...a, labels: question.multiSelect ? a.labels : [], other, text: text ?? a.text }));
+export function chooseOther(draft: QuestionDraft, question: Question, value: boolean | string): QuestionDraft {
+  const other = typeof value === "string" ? !!value.trim() : value;
+  return edit(draft, (a) => ({
+    labels: other && !question.multiSelect ? [] : a.labels,
+    other,
+    text: typeof value === "string" ? value : "",
+  }));
+}
+export function pickDigit(
+  draft: QuestionDraft,
+  card: Questionnaire,
+  digit: string,
+): QuestionDraft | "other" | undefined {
+  if (!/^[1-9]$/.test(digit)) return;
+  const q = card.questions[draft.page];
+  const index = Number(digit) - 1;
+  if (index === q.options.length) return "other";
+  const option = q.options[index];
+  if (!option) return;
+  const picked = pick(draft, q, option.label, !draft.answers[draft.page].labels.includes(option.label));
+  return q.multiSelect ? picked : nextQuestion(picked, card);
 }
 function answer(question: Question, a: Answer): string {
   const chosen = question.options.filter((option) => a.labels.includes(option.label)).map((option) => option.label);
   const typed = a.other ? a.text.trim() : "";
   return (typed ? [...chosen, typed] : chosen).join(", ");
+}
+export function questionMarks(draft: QuestionDraft, card: Questionnaire) {
+  return card.questions.map((q, i) => !!answer(q, draft.answers[i]));
 }
 export function questionResponse(draft: QuestionDraft, card: Questionnaire): ApprovalResponse | undefined {
   const answers = card.questions.map((q, i) => [q.question, answer(q, draft.answers[i])] as const);

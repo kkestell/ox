@@ -1,5 +1,6 @@
 {
   "base": "parity-working.json",
+  "docs": true,
   "session_overrides": {
     "Wq7vN2kLx4a": {
       "accept_prompts": true,

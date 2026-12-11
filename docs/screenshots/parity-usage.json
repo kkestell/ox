@@ -10,30 +10,20 @@
       },
       {
         "type": "text",
-        "text": "Each window's percentage is colored by its pace: blue well under, cyan under, orange over, red well over."
+        "text": "The five-hour window is almost used up. The weekly window is still behind pace."
       },
       {
         "type": "context",
-        "tokens": 151000,
+        "tokens": 184000,
         "window": 200000
       },
       {
         "type": "usage",
         "windows": [
           {
-            "interval_seconds": 3600,
-            "used_percent": 70,
-            "resets_in_minutes": 30
-          },
-          {
             "interval_seconds": 18000,
-            "used_percent": 10,
+            "used_percent": 94,
             "resets_in_minutes": 120
-          },
-          {
-            "interval_seconds": 86400,
-            "used_percent": 90,
-            "resets_in_minutes": 720
           },
           {
             "interval_seconds": 604800,

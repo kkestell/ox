@@ -5,6 +5,14 @@
     {"type": "prompt", "text": "Run the foreground check and report back."},
     {"type": "call", "tool": "mcp__ox__shell", "input": {"command": "sh check.sh"}}
   ]},
-  "desktop_actions": [["type", "textbox", "Message", "Stop the check and summarize the results so far."]],
-  "phone_actions": [["type", "textbox", "Message", "Stop the check and summarize the results so far."]]
+  "desktop_actions": [
+    ["type", "textbox", "Message", "Stop the check and summarize the results so far."],
+    ["click", "button", "Send menu"],
+    ["wait", "menu", "Send menu"]
+  ],
+  "phone_actions": [
+    ["type", "textbox", "Message", "Stop the check and summarize the results so far."],
+    ["context-menu", "button", "Queue"],
+    ["wait", "menu", "Send menu"]
+  ]
 }

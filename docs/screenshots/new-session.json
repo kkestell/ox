@@ -1,9 +1,14 @@
 {
   "base": "_base.json",
   "docs": true,
-  "platforms": ["desktop"],
+  "platforms": ["desktop", "phone"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
+    ["click", "button", "New Session"],
+    ["wait", "button", "Worktree"]
+  ],
+  "phone_actions": [
+    ["click", "button", "Back"],
     ["click", "button", "New Session"],
     ["wait", "button", "Worktree"]
   ]
