@@ -267,6 +267,7 @@ func worktreeSession(t *testing.T, c *client, workspaceID string) listedEntry {
 // branch, holding only committed files.
 func TestWorktreeSession(t *testing.T) {
 	repo := gitRepo(t)
+	runGit(t, "-C", repo, "config", "worktree.useRelativePaths", "true")
 	if err := os.WriteFile(filepath.Join(repo, "sub", "untracked.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -357,6 +358,13 @@ func TestWorktreeSession(t *testing.T) {
 	}
 	if reply := c.update(kid.SessionID, "result").Result.Text; !strings.Contains(reply, "hello") || !strings.Contains(reply, " in "+sess.Directory+":\n") {
 		t.Fatalf("the message reached the model as %q, without its sender's directory %s", reply, sess.Directory)
+	}
+
+	if err := os.Rename(filepath.Join(repo, "sub"), filepath.Join(repo, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.call("session/read_file", map[string]string{"session_id": sess.SessionID, "path": "file.txt"}); string(got) != `{"text":"committed\n"}` {
+		t.Fatalf("reading the worktree after moving its source subfolder returned %s", got)
 	}
 }
 
@@ -927,6 +935,77 @@ func TestWorktreeUnarchiveDuringDestroy(t *testing.T) {
 	}
 }
 
+func requireWorktreeRefusal(t *testing.T, response message, root string) {
+	t.Helper()
+	if response.Error == nil || response.Error.Code != operationFailed || !strings.Contains(response.Error.Message, root) {
+		t.Fatalf("expected an operation failure naming %s, got result %s, error %+v", root, response.Result, response.Error)
+	}
+}
+
+// Unarchive preserves the old files if they return after their registration
+// and branch are gone. Moving them aside makes a fresh checkout possible.
+func TestWorktreeUnarchiveStaleDirectory(t *testing.T) {
+	repo := gitRepo(t)
+	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	sess := worktreeSession(t, c, addWorkspace(t, c, repo))
+	root, branch := sess.Worktree, "ox/"+sess.SessionID
+	admin := runGit(t, "-C", root, "rev-parse", "--absolute-git-dir")
+	pointer, err := os.ReadFile(filepath.Join(root, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"sub/file.txt": "local edits\n", "untracked.txt": "only copy\n"}
+	writeFiles(t, root, files)
+	files[".git"] = string(pointer)
+	saved := filepath.Join(t.TempDir(), "saved")
+	if err := os.Rename(root, saved); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]string{"session_id": sess.SessionID}
+	c.call("session/archive", params)
+	runGit(t, "-C", repo, "branch", "-D", branch)
+	if err := os.Rename(saved, root); err != nil {
+		t.Fatal(err)
+	}
+	unregistered := func() {
+		t.Helper()
+		if _, err := os.Stat(admin); !errors.Is(err, fs.ErrNotExist) || len(registered(t, repo)) != 1 || len(oxBranches(t, repo)) != 0 {
+			t.Fatal("expected no admin directory, registration, or branch for the stale checkout")
+		}
+	}
+	unregistered()
+	if err := exec.Command("git", "-C", root, "status", "--porcelain").Run(); err == nil {
+		t.Fatal("git status succeeded in the stale directory")
+	}
+	requireWorktreeRefusal(t, c.request("session/unarchive", params), root)
+	if !listed(t, c, sess.SessionID).Archived {
+		t.Fatal("the stale checkout was made available")
+	}
+	unregistered()
+	for name, want := range files {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Fatalf("stale %s holds %q, %v; want %q", name, got, err, want)
+		}
+	}
+
+	if err := os.Rename(root, saved); err != nil {
+		t.Fatal(err)
+	}
+	c.call("session/unarchive", params)
+	if !slices.Contains(registered(t, repo), root) || listed(t, c, sess.SessionID).Archived {
+		t.Fatal("retry did not restore and unarchive the session")
+	}
+	if got := runGit(t, "-C", root, "symbolic-ref", "--short", "HEAD"); got != branch {
+		t.Fatalf("restored branch %s, want %s", got, branch)
+	}
+	if runGit(t, "-C", root, "rev-parse", "HEAD") != runGit(t, "-C", repo, "rev-parse", "HEAD") || runGit(t, "-C", root, "status", "--porcelain") != "" {
+		t.Fatal("retry did not make a clean checkout at workspace HEAD")
+	}
+	if got, err := os.ReadFile(filepath.Join(saved, "untracked.txt")); err != nil || string(got) != files["untracked.txt"] {
+		t.Fatalf("saved untracked file holds %q, %v", got, err)
+	}
+}
+
 // A child-only unarchive must restore its containing worktree before it
 // publishes success, even when an old unarchive left the parent's root absent.
 func TestWorktreeChildUnarchiveRestoreFails(t *testing.T) {
@@ -978,6 +1057,51 @@ func TestWorktreeFilesRestoreMissingDirectory(t *testing.T) {
 			t.Fatalf("%s changed the session state: %+v", method, got)
 		}
 	}
+
+	other := worktreeSession(t, c, addWorkspace(t, c, repo))
+	pointer, err := os.ReadFile(filepath.Join(other.Worktree, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, branches := registered(t, repo), oxBranches(t, repo)
+	refused := func() {
+		t.Helper()
+		requireWorktreeRefusal(t, c.request("session/read_file", map[string]string{"session_id": sess.SessionID, "path": "file.txt"}), sess.Worktree)
+		if got := listed(t, c, sess.SessionID); got.Archived || got.State != agent.StateParked {
+			t.Fatalf("read_file changed the session state: %+v", got)
+		}
+		if !slices.Equal(registered(t, repo), paths) || !slices.Equal(oxBranches(t, repo), branches) {
+			t.Fatal("read_file changed a registration or branch")
+		}
+	}
+	if err := os.Remove(filepath.Join(sess.Worktree, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	refused()
+	writeFiles(t, sess.Worktree, map[string]string{".git": string(pointer)})
+	runGit(t, "-C", sess.Worktree, "rev-parse", "--absolute-git-dir") // recognizable, but registered elsewhere
+	refused()
+
+	if err := os.Rename(sess.Worktree, filepath.Join(t.TempDir(), "saved")); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	if err := os.Symlink(missing, sess.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	refused()
+	if target, err := os.Readlink(sess.Worktree); err != nil || target != missing {
+		t.Fatalf("dangling link changed: %q, %v", target, err)
+	}
+	if err := os.Remove(sess.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	foreign := newGitRepo(t)
+	runGit(t, "-C", foreign, "worktree", "add", "--detach", sess.Worktree)
+	refused()
+	if !slices.Contains(registered(t, foreign), sess.Worktree) {
+		t.Fatal("read_file removed another repository's checkout")
+	}
 }
 
 // A parent and child acquiring the same missing worktree both see the
@@ -1006,8 +1130,8 @@ func TestWorktreeFilesDuringRestore(t *testing.T) {
 	if !exists(filepath.Join(parent.Directory, "file.txt")) || exists(filepath.Join(parent.Directory, "local.log")) {
 		t.Fatal("expected the committed file but not the included file during checkout")
 	}
-	if worktreeMade(parent.Worktree) {
-		t.Fatal("worktree reported made before copying the included file")
+	if ready, err := worktreeMade(repo, parent.Worktree); ready || err != nil {
+		t.Fatalf("partial checkout reported ready=%t, err=%v", ready, err)
 	}
 	kidID := c.send("session/list_folder", map[string]string{"session_id": kid})
 	open()
@@ -1023,8 +1147,8 @@ func TestWorktreeFilesDuringRestore(t *testing.T) {
 			t.Fatalf("list_folder returned %s", r.Result)
 		}
 	}
-	if !worktreeMade(parent.Worktree) {
-		t.Fatal("restored worktree not reported made")
+	if ready, err := worktreeMade(repo, parent.Worktree); !ready || err != nil {
+		t.Fatalf("restored checkout reported ready=%t, err=%v", ready, err)
 	}
 }
 
@@ -1252,8 +1376,11 @@ func TestWorktreeRestoreCopyFails(t *testing.T) {
 // worktree folder, and replies with the reason the removal failed.
 func TestWorktreeArchiveMovedRepository(t *testing.T) {
 	repo := gitRepo(t)
-	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	s := worktreeServer(t, openStore(t), t.TempDir())
+	c := connect(t, s)
 	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	kid := attach(t, s, sess.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
+	reportsTaken(t, c, sess.SessionID, map[string]int{kid: 1})
 	if err := os.Rename(repo, filepath.Join(filepath.Dir(repo), "moved")); err != nil {
 		t.Fatal(err)
 	}
@@ -1266,6 +1393,10 @@ func TestWorktreeArchiveMovedRepository(t *testing.T) {
 	}
 	if !exists(sess.Worktree) {
 		t.Fatal("the worktree folder was removed")
+	}
+	requireWorktreeRefusal(t, c.request("session/unarchive", map[string]string{"session_id": sess.SessionID}), sess.Worktree)
+	if !listed(t, c, sess.SessionID).Archived || !listed(t, c, kid).Archived {
+		t.Fatal("unarchive made the family available in a broken checkout")
 	}
 }
 

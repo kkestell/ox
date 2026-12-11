@@ -43,7 +43,8 @@ var updateFixtures = flag.Bool("update", false, "rewrite the client fixtures fro
 // permission mode change and its reversal, then an effort change pending and
 // applied. tools.jsonl is the reply to the MCP server's tools/list.
 func TestFixtures(t *testing.T) {
-	workspace, worktree := t.TempDir(), t.TempDir()
+	workspace, worktree := gitRepo(t), t.TempDir()
+	runGit(t, "-C", workspace, "worktree", "add", "-b", "ox/top", worktree)
 	// A top-level session with a child and a grandchild in its worktree,
 	// stored parked, since a child's reports run its parent's turns at times
 	// of their own.

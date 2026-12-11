@@ -132,7 +132,10 @@ or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
 worktree with that work. **Delete…** on such a session fails with **Can’t Delete
 Session**; commit the work, or archive the session first. Unarchiving the
 session restores its working directory before it becomes available; if Ox cannot
-restore it, the family stays archived.
+restore it, the family stays archived. If a folder remains at the session path
+but Git no longer recognizes it as the session's worktree, Ox leaves it
+untouched. To get a fresh checkout, move the entire folder, including hidden
+files, to a safe location outside the session path, then unarchive again.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
