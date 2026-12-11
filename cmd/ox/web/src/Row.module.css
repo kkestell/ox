@@ -25,6 +25,10 @@
   background: var(--color-row-selected);
 }
 
+.treeSelected {
+  background: var(--color-session-row-selected);
+}
+
 /* The select button's ::after covers the whole row, so a click anywhere on it
    but the chevron selects the row, and its focus ring outlines the row. */
 .select {
