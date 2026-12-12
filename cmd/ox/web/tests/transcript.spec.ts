@@ -1174,7 +1174,11 @@ else:
     step(); sent = tool("send_message", args); result("send", sent["content"][0]["text"], sent["isError"])
     step(); emit({"type":"result", "subtype":"success", "result":"Sent"})
     emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})
-    step(); take()
+    step()
+    # Ox may batch Bb2's reports into fewer inputs; its final reply comes last.
+    while True:
+        prompt = receive(); take(prompt)
+        if "Delivered" in json.dumps(prompt): break
     step(); args = {"to":"Bb2", "text":"Failed send\\nNot delivered"}
     tool_use("failed", "mcp__ox__send_message", args)
     failed = tool("send_message", args); result("failed", failed["content"][0]["text"], failed["isError"])
