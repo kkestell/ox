@@ -200,8 +200,10 @@ you can read the last inventory but cannot stop a command.
   to read all of it or collapse it again. When a Pi GPT reasoning block is a
   single bold label such as `**Searching files**`, the transcript shows it as
   plain text.
-- A tool call row shows the tool and what it works on. A spinner marks a running
-  call, an orange icon a call waiting for your permission, and a warning
+- A tool call row shows the tool and what it works on. Paths inside the
+  session's folder appear relative to it, and narrow rows shorten the folder
+  part before the file name. Search rows show the pattern. A spinner marks a
+  running call, an orange icon a call waiting for your permission, and a warning
   triangle a failed one. Choose an expandable tool call to see its returned
   text, if any. A shell call also shows its command; one that returns while the
   command is still running shows **Background**, and one that finishes shows its

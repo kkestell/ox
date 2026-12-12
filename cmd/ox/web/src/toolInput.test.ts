@@ -87,20 +87,20 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
     const input = toolInput(name, { command: "command", to: "recipient", text });
     expect(presentTool(input)).toMatchObject({
       label: "send_message",
-      summary: "command",
+      summary: { kind: "text", text: "command" },
       icon: Wrench,
       message: undefined,
     });
     expect(presentTool(input, catalog)).toMatchObject({
       label: "Send message",
-      summary: text.slice(0, 120),
+      summary: { kind: "text", text: text.slice(0, 120) },
       icon: Send,
       message: { kind: "send", to: "recipient", text },
     });
   }
   expect(present("mcp__foreign__send_message", { command: "command", to: "recipient", text })).toMatchObject({
     label: "send_message",
-    summary: "command",
+    summary: { kind: "text", text: "command" },
     icon: Wrench,
     message: undefined,
   });
@@ -134,7 +134,7 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   expect(presentTool(managed, ox)).toMatchObject({
     label: "Shell",
     icon: Terminal,
-    summary: args.description,
+    summary: { kind: "text", text: args.description },
     oxShell: true,
   });
   const foreign = toolInput("mcp__foreign__shell", args);
@@ -142,17 +142,20 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   expect(presentTool(foreign, ox)).toMatchObject({
     label: "shell",
     icon: Wrench,
-    summary: args.command,
+    summary: { kind: "text", text: args.command },
     oxShell: false,
   });
 });
+
+const textSummary = (text: string) => ({ kind: "text", text });
+const pathSummary = (folder: string, name: string) => ({ kind: "path", folder, name });
 
 it("chooses the first usable string in the stated order", () => {
   const keys = [
     "command",
     "file_path",
-    "path",
     "pattern",
+    "path",
     "url",
     "query",
     "prompt",
@@ -169,17 +172,24 @@ it("chooses the first usable string in the stated order", () => {
         .reverse()
         .map((k) => [k, k]),
     );
-    expect(present("Unknown", input).summary).toBe(key);
+    expect(present("Unknown", input).summary).toEqual(
+      key === "file_path" || key === "path" ? pathSummary("", key) : textSummary(key),
+    );
   }
+  expect(present("Grep", { path: "/repo/src", pattern: "*/*.ts" }).summary).toEqual(textSummary("*/*.ts"));
   for (const name of ["Bash", "shell", "bash"]) {
-    expect(present(name, { command: "cmd", description: "describe" }).summary).toBe("describe");
-    expect(present(name, { command: "cmd", description: "\nignored" }).summary).toBe("cmd");
+    expect(present(name, { command: "cmd", description: "describe" }).summary).toEqual(textSummary("describe"));
+    expect(present(name, { command: "cmd", description: "\nignored" }).summary).toEqual(textSummary("cmd"));
   }
-  expect(present("send_message", { text: "message", recipient: "recipient", prompt: "prompt" }).summary).toBe(
-    "message",
+  expect(present("send_message", { text: "message", recipient: "recipient", prompt: "prompt" }).summary).toEqual(
+    textSummary("message"),
   );
-  expect(present("create_session", { title: "title", name: "name", prompt: "prompt" }).summary).toBe("title");
-  expect(present("create_top_level_session", { title: "title", prompt: "prompt" }).summary).toBe("prompt");
+  expect(present("create_session", { title: "title", name: "name", prompt: "prompt" }).summary).toEqual(
+    textSummary("title"),
+  );
+  expect(present("create_top_level_session", { title: "title", prompt: "prompt" }).summary).toEqual(
+    textSummary("prompt"),
+  );
   expect(
     present("Read", {
       command: {},
@@ -188,16 +198,38 @@ it("chooses the first usable string in the stated order", () => {
       pattern: " \t\r\nunused",
       url: "  https://example.com \rsecond",
     }).summary,
-  ).toBe("https://example.com");
+  ).toEqual(textSummary("https://example.com"));
   expect(present("Read", { path: false, name: " \nnext" }).summary).toBeUndefined();
-  expect(present("Read", { path: " first\nsecond" }).summary).toBe("first");
+  expect(present("Read", { path: " first\nsecond" }).summary).toEqual(pathSummary("", "first"));
+});
+
+it("shows paths relative to the session's directory", () => {
+  const longDirectory = `/${"a".repeat(125)}`;
+  for (const [path, directory, folder, name] of [
+    ["/repo/src/deep/notes.md", "/repo", "src/deep/", "notes.md"],
+    ["/repo", "/repo", "", "."],
+    ["/repo/", "/repo", "", "."],
+    ["/repo/sub/", "/repo/", "", "sub/"],
+    ["/repo-other/x", "/repo", "/repo-other/", "x"],
+    ["/elsewhere/x", "/repo", "/elsewhere/", "x"],
+    ["sub/notes.md", "/repo", "sub/", "notes.md"],
+    ["notes.md", "/repo", "", "notes.md"],
+    ["/repo/notes.md", undefined, "/repo/", "notes.md"],
+    ["/repo/notes.md", "/", "repo/", "notes.md"],
+    [`${longDirectory}/src/notes.md`, longDirectory, "src/", "notes.md"],
+  ] as const) {
+    const input = toolInput("Read", { file_path: path });
+    expect(presentTool(input, undefined, directory).summary, path).toEqual(pathSummary(folder, name));
+  }
 });
 
 it("caps a summary at 120 graphemes while keeping literal shell commands", () => {
   const prefix = `${"a".repeat(118)}e\u0301👨‍👩‍👧‍👦`;
   const command = `${prefix}b\r\n  echo hi\n`;
   const input = toolInput("Bash", { command });
-  expect(presentTool(input).summary).toBe(prefix);
+  expect(presentTool(input).summary).toEqual(textSummary(prefix));
+  const read = toolInput("Read", { file_path: `/repo/${prefix}b` });
+  expect(presentTool(read, undefined, "/repo").summary).toEqual(pathSummary("", prefix));
   expect(input.command).toBe(command);
   expect(toolInput("Edit", { body: command }).candidates.body).toBe(prefix);
 });

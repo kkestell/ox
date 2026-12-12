@@ -37,7 +37,7 @@ it.each([
   for (const name of ["mcp__ox__shell", "shell"])
     expect(view(name, text, status === "failed")).toMatchObject({
       label: "Shell",
-      summary: "Print text",
+      summary: { kind: "text", text: "Print text" },
       command,
       detail,
       status,
@@ -60,7 +60,7 @@ it.each([
   const completion: ShellCompletion = { ...result, ...termination, command: "first line\nsecond line" };
   expect(completionView(completion)).toMatchObject({
     label: "Shell completed",
-    summary: "first line",
+    summary: { kind: "text", text: "first line" },
     command: completion.command,
     status,
     detail,

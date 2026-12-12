@@ -81,6 +81,20 @@
   font-family: var(--font-mono);
 }
 
+.toolPath {
+  display: flex;
+}
+
+.toolPath > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolPath > :last-child {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
 .toolStatus {
   flex: none;
   color: var(--color-label-secondary);

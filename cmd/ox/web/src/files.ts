@@ -9,6 +9,14 @@ import type {
 } from "./protocol.ts";
 import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
 
+export function relativePath(path: string, directory?: string): string {
+  if (!directory || !path.startsWith("/")) return path;
+  const base = directory.replace(/\/+$/, "");
+  if (path === base) return ".";
+  const prefix = `${base}/`;
+  return path.startsWith(prefix) ? path.slice(prefix.length) || "." : path;
+}
+
 export const canBrowseFiles = (session?: ListedSession) => !!session && !session.archived;
 
 // Relative links start at the author's base and open in the viewing session.
