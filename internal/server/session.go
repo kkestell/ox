@@ -68,11 +68,10 @@ type session struct {
 	sidebarRecency int64       // guarded with state
 	processStarts  []time.Time // start times of unfinished shells, published with their update under Server.mu
 
-	// reports are this session's reports and notices that its
-	// recipient has not taken, oldest first. Guarded by Server.mu, beside the
-	// session's published state, so its recipient reads both in one critical
-	// section.
-	reports []agent.Report
+	// reports are this session's reports and notices waiting to be offered to
+	// its recipient. Guarded by Server.mu.
+	reports         []keptReport
+	incomingReports reportQueue
 
 	// Owned by run.
 	shells      shellSession
@@ -292,6 +291,7 @@ func (sess *session) setPaused(paused bool) {
 		SessionID string `json:"session_id"`
 	}{sess.id})
 	if !paused {
+		sess.incomingReports.awaitingDrops = len(sess.incomingReports.offered) > 0
 		s.familyChangedLocked(sess)
 	}
 	s.mu.Unlock()
@@ -385,13 +385,15 @@ func (sess *session) showLocked(state string, at time.Time) {
 // update records an update and, for a member session, broadcasts it under
 // Server.mu, where membership is decided. A state or parked update sets the
 // published state in the same critical section, so it and workspace/list
-// reach every connection in one order, and the session's readiness to take
-// the reports sent to it is decided there too.
+// reach every connection in one order.
 func (sess *session) update(update agent.Update) {
 	// An accepted notification holds even if later input changed the turn's audience.
 	notified := sess.notify
 	switch update.Type {
 	case agent.UpdatePrompt:
+		if len(update.Reports) > 0 {
+			sess.finishReportInput(update.MessageID, false)
+		}
 		sess.beginShellTurn()
 		if update.ShellCompletion != nil {
 			sess.takeShellNotice(update)
@@ -461,9 +463,6 @@ func (sess *session) update(update agent.Update) {
 	// accepted the first input; publication then reports its state.
 	if s.sessions[sess.id] == sess {
 		s.broadcast("session/update", notification)
-		if update.Type == agent.UpdateState || update.Type == agent.UpdateParked {
-			s.familyChangedLocked(sess)
-		}
 		sess.unreadChangedLocked(unread)
 	}
 	s.mu.Unlock()

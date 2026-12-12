@@ -548,7 +548,7 @@ func TestLiveStopContract(t *testing.T) {
 		}
 		c.idle(child)
 		wait(parent, agent.UpdateParked)
-		checkReplacementBeforeReport(t, c, parent, child, "queued message")
+		checkReplacementBeforeReport(t, c, parent, child, stopDropNotice+"queued message")
 		if name == "pi" {
 			t.Log("A Pi extension aborts a real streaming run without an Ox Stop")
 			c.forget(parent)
