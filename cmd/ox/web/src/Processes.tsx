@@ -73,6 +73,15 @@ function ProcessList({ id, processes, ready }: { id: string; processes: ShellPro
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const shown = menu && processes.find((p) => p.process_id === menu.process_id);
   if (menu && !shown) setMenu(undefined);
+  // The list holds which rows are open, so a row stays open when its process
+  // finishes and moves under the heading.
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (processId: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(processId)) next.add(processId);
+      return next;
+    });
   const groups = processGroups(processes);
   // A running process's time counts by the second; finished ones are fixed.
   const now = useClock(groups.running.length ? 1_000 : 3_600_000);
@@ -83,6 +92,8 @@ function ProcessList({ id, processes, ready }: { id: string; processes: ShellPro
           key={p.process_id}
           process={p}
           now={now}
+          open={open.has(p.process_id)}
+          onToggle={() => toggle(p.process_id)}
           onMenu={(at) => setMenu({ process_id: p.process_id, at })}
         />
       ))}
@@ -121,9 +132,20 @@ function ProcessList({ id, processes, ready }: { id: string; processes: ShellPro
 // ProcessRow shows the process's description on one line; clicking it shows
 // the whole command beneath. A process with no description is titled by its
 // command, which a click unwraps.
-function ProcessRow({ process: p, now, onMenu }: { process: ShellProcess; now: number; onMenu?: (at: Point) => void }) {
+function ProcessRow({
+  process: p,
+  now,
+  open,
+  onToggle,
+  onMenu,
+}: {
+  process: ShellProcess;
+  now: number;
+  open: boolean;
+  onToggle: () => void;
+  onMenu?: (at: Point) => void;
+}) {
   const trigger = useMenuTrigger(onMenu);
-  const [open, setOpen] = useState(false);
   const description = p.description?.trim();
   const status = processStatus(p);
   const { label, icon: Icon } = statusIcons[status];
@@ -135,7 +157,7 @@ function ProcessRow({ process: p, now, onMenu }: { process: ShellProcess; now: n
         <span role="img" aria-label={label} className={classNames(styles.status, styles[status])}>
           <Icon aria-hidden className={Icon === Spinner ? "spin" : undefined} />
         </span>
-        <button type="button" className={styles.line} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className={styles.line} aria-expanded={open} onClick={onToggle}>
           <span
             className={classNames(
               styles.title,
