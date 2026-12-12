@@ -173,7 +173,7 @@ function PermissionCard({
             </div>
           )}
         </div>
-        <div className={classNames(composerStyles.surface, styles.actions, styles.permissionActions)}>
+        <div className={classNames(composerStyles.surface, styles.actions)}>
           <textarea
             rows={1}
             className={styles.reply}

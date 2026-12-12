@@ -49,7 +49,7 @@ export function ToolRow({
             <span>{label}</span>
             {summary?.kind === "path" ? (
               <span className={`${styles.toolSummary} ${styles.toolPath}`} onCopy={copyPath}>
-                <span>{summary.folder.slice(0, -1)}</span>
+                {summary.folder && <span>{summary.folder.slice(0, -1)}</span>}
                 <span>
                   {summary.folder && "/"}
                   {summary.name}
