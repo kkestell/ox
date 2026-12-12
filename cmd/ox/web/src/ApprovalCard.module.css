@@ -93,7 +93,8 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.detail > * {
+.detail > *,
+.options > * {
   flex: none;
 }
 .arguments {
@@ -270,9 +271,6 @@
   visibility: hidden;
 }
 
-:global([data-layout="phone"]) .permissionActions .reply {
-  flex-basis: 100%;
-}
 :global([data-layout="phone"]) .actions button {
   min-height: var(--row-height);
 }
