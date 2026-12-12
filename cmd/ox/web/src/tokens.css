@@ -132,6 +132,8 @@
   --duration-loop: 1s;
   --duration-shimmer: 2.6s;
   --easing: ease-in-out;
+  /* How far a phone screen moves while another slides over it. */
+  --slide-under: -30%;
 
   /* Masks; a mask reads only alpha, so it has no dark value. */
   --mask-fade-end: linear-gradient(to right, #000 calc(100% - var(--space-7)), transparent);

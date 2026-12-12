@@ -12,6 +12,7 @@ import {
   sessionStatus,
   shortAge,
   sidebarGroups,
+  sidebarRuns,
   titleEmphasis,
   toggleCollapsed,
   toggleFamily,
@@ -126,6 +127,90 @@ it("runs each guide down to its level's last shown row and stems a row from its 
   expect(guides(none)).toEqual(["q", "p*", "|c2*", "| g", " c1"]);
   expect(guides(closed("c2"))).toEqual(["q", "p*", "|c2", " c1"]);
   expect(guides(closed("p"))).toEqual(["q", "p"]);
+});
+
+it("opens and closes runs of rows, and whole workspace lists, as the layout changes", () => {
+  const listing = [
+    workspace("/a", [
+      session("p"),
+      session("c1", { child: child("p") }),
+      session("w", { state: "running", child: child("p") }),
+      session("c2", { child: child("p") }),
+      session("q"),
+    ]),
+    workspace("/b", [session("r")]),
+  ];
+  const layout = (closedFamilies: ReadonlySet<string>, ...collapsedIds: string[]) => ({
+    closedFamilies,
+    collapsed: collapsedIds.reduce((c, id) => toggleCollapsed(c, "workspaces", id), noneCollapsed),
+  });
+  const open = layout(none);
+  // groups writes each group as its name, "+" or "-" when its whole list opens
+  // or closes, and its runs: row IDs, after "+" when the run opens or "-" when
+  // it closes, with "*" for an open family and "/" for a closed one.
+  const groups = (from: ReturnType<typeof layout>, to: ReturnType<typeof layout>) => {
+    const { groups, moving } = sidebarRuns(listing, "workspaces", from, to);
+    const sign = (motion?: string) => (motion === "opening" ? "+" : motion === "closing" ? "-" : "");
+    return {
+      moving,
+      groups: groups.map(({ name, motion, collapsed, runs }) => [
+        name + sign(motion) + (collapsed ? " collapsed" : ""),
+        ...runs.map(
+          (run) =>
+            sign(run.motion) +
+            run.rows
+              .map((r) => r.session.session_id + (r.family === "open" ? "*" : r.family === "closed" ? "/" : ""))
+              .join(),
+        ),
+      ]),
+    };
+  };
+  expect(groups(open, open)).toEqual({
+    moving: false,
+    groups: [
+      ["a", "q,p*,c2,w,c1"],
+      ["b", "r"],
+    ],
+  });
+  expect(groups(layout(closed("p")), open)).toEqual({
+    moving: true,
+    groups: [
+      ["a", "q,p*", "+c2", "w", "+c1"],
+      ["b", "r"],
+    ],
+  });
+  expect(groups(open, layout(closed("p")))).toEqual({
+    moving: true,
+    groups: [
+      ["a", "q,p/", "-c2", "w", "-c1"],
+      ["b", "r"],
+    ],
+  });
+  expect(groups(open, layout(closed("q")))).toEqual({
+    moving: false,
+    groups: [
+      ["a", "q,p*,c2,w,c1"],
+      ["b", "r"],
+    ],
+  });
+  expect(groups(open, layout(none, "/b"))).toEqual({
+    moving: true,
+    groups: [
+      ["a", "q,p*,c2,w,c1"],
+      ["b- collapsed", "r"],
+    ],
+  });
+  expect(groups(layout(none, "/b"), open)).toEqual({
+    moving: true,
+    groups: [
+      ["a", "q,p*,c2,w,c1"],
+      ["b+", "r"],
+    ],
+  });
+  expect(groups(layout(none, "/b"), layout(none, "/b"))).toEqual({
+    moving: false,
+    groups: [["a", "q,p*,c2,w,c1"], ["b collapsed"]],
+  });
 });
 
 it("shows only the paths to unread, waiting, and running descendants through closed families", () => {

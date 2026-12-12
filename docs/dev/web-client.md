@@ -77,7 +77,9 @@ widths. Selecting a session replaces the history entry and restores its preview.
 Phone uses the same routes as successive screens: opening a view adds a history
 entry and keeps its ancestors mounted for Back. A direct link has no preceding
 screen, so Back leads to the enclosing view: file to tree, tree, image, or
-Processes to chat, and chat to list.
+Processes to chat, and chat to list. Opening a screen and the Back button slide
+the whole page in a view transition. Safari's back swipe pops history without
+the client, so its own animation plays alone.
 
 In both Safari tabs and the Home Screen app, the browser moves the chat with the
 keyboard. The client uses the visible viewport to place overlays or limit

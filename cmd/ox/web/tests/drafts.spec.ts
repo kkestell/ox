@@ -11,7 +11,9 @@ const editor = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const phone = () => test.info().project.name !== "desktop";
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "Sessions" });
 const goSidebar = async (page: Page) => {
-  if (phone()) await button(page, "Back").click();
+  if (!phone()) return;
+  await button(page, "Back").click();
+  await expect(sidebar(page)).toBeVisible();
 };
 const openFromHeading = async (page: Page, name: string) => {
   await sidebar(page).getByRole("heading", { name }).click({ button: "right" });
@@ -68,6 +70,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
   await expect(list.getByRole("button")).toHaveText(["Second draft", "First draft", "Pinned session"]);
   await expect(button(page, "First draft")).toHaveAccessibleDescription("Draft");
   await button(page, "First draft").click();
+  await expect(page).toHaveURL(/#new\//);
   await page.reload();
   await expect(editor(page)).toHaveValue("\n  First draft \nbody");
   if (phone()) {

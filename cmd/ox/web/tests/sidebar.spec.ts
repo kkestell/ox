@@ -341,6 +341,25 @@ test.describe("families", () => {
     await expect(aurora).toHaveText(auroraOpen);
   });
 
+  test("keeps focus on a child row focused while its family opens", async ({ page }) => {
+    await page.goto("/");
+    const root = family(page, "Root");
+    await root.click();
+    await expect(titles(page, "aurora")).toHaveText(["Root", "Port services", "Bazel rules"]);
+    await root.click();
+    const child = button(page, "Cache builds");
+    await child.focus();
+    await expect(child).toBeFocused();
+    // Wait for the opening to finish and the sidebar to settle on its layout.
+    await page.evaluate(async () => {
+      const timed = document.getAnimations().filter((a) => a.timeline === document.timeline);
+      const ending = timed.filter((a) => a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY);
+      await Promise.all(ending.map((a) => a.finished.catch(() => undefined)));
+      for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+    });
+    await expect(child).toBeFocused();
+  });
+
   test("closed families show just the path to a running, waiting, or unread child", async ({ page, oxd }) => {
     await page.goto("/");
     const aurora = titles(page, "aurora");

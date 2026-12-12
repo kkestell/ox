@@ -52,6 +52,51 @@ svg.lucide > * {
   }
 }
 
+/* Phone navigation slides like a native stack: a pushed screen slides in from
+   the right over the one beneath, and a popped screen slides back off it. Under
+   reduced motion the browser's cross-fade plays instead. */
+@media (prefers-reduced-motion: no-preference) {
+  :active-view-transition-type(push, pop)::view-transition-old(root),
+  :active-view-transition-type(push, pop)::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation-duration: var(--duration-medium);
+    animation-timing-function: var(--easing);
+  }
+
+  :active-view-transition-type(push)::view-transition-old(root) {
+    animation-name: slide-under;
+  }
+
+  :active-view-transition-type(push)::view-transition-new(root) {
+    animation-name: slide-over;
+    box-shadow: var(--shadow-lg);
+  }
+
+  :active-view-transition-type(pop)::view-transition-old(root) {
+    z-index: 1;
+    animation-name: slide-over;
+    animation-direction: reverse;
+    box-shadow: var(--shadow-lg);
+  }
+
+  :active-view-transition-type(pop)::view-transition-new(root) {
+    animation-name: slide-under;
+    animation-direction: reverse;
+  }
+}
+
+@keyframes slide-over {
+  from {
+    translate: 100%;
+  }
+}
+
+@keyframes slide-under {
+  to {
+    translate: var(--slide-under);
+  }
+}
+
 pre code {
   background: none;
   color: var(--syntax-foreground);

@@ -118,6 +118,68 @@ export function sidebarGroups(
   });
 }
 
+// SidebarLayout is what the user has opened and closed in the sidebar.
+export type SidebarLayout = { collapsed: Collapsed; closedFamilies: ReadonlySet<string> };
+export type Motion = "opening" | "closing";
+
+// SidebarRun is a stretch of a group's rows, which a family is opening or
+// closing when motion is set.
+export type SidebarRun = { motion?: Motion; rows: SidebarRow[] };
+// RunGroup is a group with its rows in runs. motion is set while the group's
+// whole list opens or closes.
+export type RunGroup = SidebarGroup & { runs: SidebarRun[]; motion?: Motion };
+
+// sidebarRuns lays out the groups while the layout changes from `from` to
+// `to`. It lists the rows of workspaces and families open in either: a
+// workspace that expands or collapses opens or closes its whole list, and
+// elsewhere rows only `to` shows open and rows only `from` shows close. The
+// headings and chevrons show `to`. moving is set when something opens or
+// closes.
+export function sidebarRuns(
+  listing: readonly Workspace[],
+  section: Section,
+  from: SidebarLayout,
+  to: SidebarLayout,
+  drafts?: Drafts,
+): { groups: RunGroup[]; moving: boolean } {
+  const groups = ({ collapsed, closedFamilies }: SidebarLayout) =>
+    sidebarGroups(listing, section, collapsed, closedFamilies, drafts);
+  const ids = (shown: SidebarGroup[]) => new Set(shown.flatMap((g) => g.rows.map((r) => r.session.session_id)));
+  const before = groups(from);
+  const after = groups(to);
+  const shownBefore = ids(before);
+  const shownAfter = ids(after);
+  const wasCollapsed = new Map(before.map((g) => [g.id, g.collapsed]));
+  const target = new Map(after.map((g) => [g.id, g]));
+  const families = new Map(after.flatMap((g) => g.rows.map((r) => [r.session.session_id, r.family])));
+  const either = {
+    collapsed: { ...to.collapsed, [section]: from.collapsed[section].intersection(to.collapsed[section]) },
+    closedFamilies: from.closedFamilies.intersection(to.closedFamilies),
+  };
+  let moving = false;
+  const laidOut = groups(either).map((group): RunGroup => {
+    const collapsed = target.get(group.id)?.collapsed ?? group.collapsed;
+    const rows = group.rows.map((row) => ({ ...row, family: families.get(row.session.session_id) ?? row.family }));
+    const listed = rows.length + group.drafts.length > 0;
+    const motion = !listed || collapsed === wasCollapsed.get(group.id) ? undefined : collapsed ? "closing" : "opening";
+    if (motion) {
+      moving = true;
+      return { ...group, collapsed, rows, runs: [{ rows }], motion };
+    }
+    const runs: SidebarRun[] = [];
+    for (const row of rows) {
+      const id = row.session.session_id;
+      const motion = !shownBefore.has(id) ? "opening" : !shownAfter.has(id) ? "closing" : undefined;
+      if (motion) moving = true;
+      const last = runs.at(-1);
+      if (last && last.motion === motion) last.rows.push(row);
+      else runs.push({ motion, rows: [row] });
+    }
+    return { ...group, collapsed, rows, runs };
+  });
+  return { groups: laidOut, moving };
+}
+
 export type SessionAction = "pin" | "unpin" | "rename" | "archive" | "unarchive" | "delete" | "resume";
 export type SessionMenuItem = { action: SessionAction; disabled?: boolean };
 

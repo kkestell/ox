@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import type { Layout } from "./layout.ts";
 import {
   none,
@@ -68,10 +69,40 @@ export function selectSession(id: string) {
   replace({ kind: "session", id, view: openPreviews.get(id) ?? { kind: "detail" } });
 }
 
+// Safari before 18.2 has no view transition types; it changes screens without
+// sliding.
+const slides = typeof ViewTransition !== "undefined" && "types" in ViewTransition.prototype;
+
+// sliding is set from a slide's start until its update runs, while the old
+// screen still shows; a tap in that time would act on a screen already left.
+let sliding = false;
+
+// slide moves through the phone stack in a view transition of the given type,
+// which base.css animates as a push or a pop. update changes the route and
+// renders it. Safari's back swipe pops without one, so its own animation plays
+// alone.
+function slide(type: "push" | "pop", update: () => void | Promise<void>) {
+  if (!slides) {
+    void update();
+    return;
+  }
+  if (sliding) return;
+  sliding = true;
+  document.startViewTransition({
+    update: () => {
+      sliding = false;
+      return update();
+    },
+    types: [type],
+  });
+}
+
 // A pushed entry returns to the route it was opened from.
 export function open(route: Route) {
-  history.pushState({ pushed: true }, "", url(route));
-  changed();
+  slide("push", () => {
+    history.pushState({ pushed: true }, "", url(route));
+    flushSync(changed);
+  });
 }
 
 // A file link opens its preview; a fragment scrolls only its own document, without navigating.
@@ -101,10 +132,16 @@ export const openSession = (id: string) => open(sessionRoute(id));
 // back leaves the top level: it pops an entry open pushed, and otherwise, for
 // a level reached by a link or a typed URL, replaces the entry with the parent.
 export function back() {
-  if (history.state?.pushed) {
+  slide("pop", () => (history.state?.pushed ? pop() : replaceWithParent()));
+}
+
+const pop = () =>
+  new Promise<void>((resolve) => {
+    window.addEventListener("popstate", () => resolve(flushSync(changed)), { once: true });
     history.back();
-    return;
-  }
+  });
+
+function replaceWithParent() {
   history.replaceState(null, "", url(parent(currentRoute())));
-  changed();
+  flushSync(changed);
 }

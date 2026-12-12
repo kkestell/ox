@@ -9,7 +9,7 @@ import {
   SquareTerminal,
   Trash2,
 } from "lucide-react";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { classNames } from "./classNames.ts";
 import { type Drafts, draftTitle } from "./drafts.ts";
 import { Menu, type MenuItem } from "./Menu.tsx";
@@ -22,6 +22,7 @@ import styles from "./Sidebar.module.css";
 import {
   type Collapsed,
   emptyText,
+  type Motion,
   type Section,
   type SessionAction,
   type SessionStatus,
@@ -29,11 +30,11 @@ import {
   sessionMenu,
   sessionStatus,
   shortAge,
-  sidebarGroups,
   titleEmphasis,
   workspaceMenu,
   workspaceName,
 } from "./sidebar.ts";
+import { useSidebarMotion } from "./useSidebarMotion.ts";
 
 const statusDots: Record<SessionStatus, { label: string; className: string }> = {
   waiting: { label: "Waiting", className: styles.waiting },
@@ -240,14 +241,62 @@ export const Sidebar = memo(function Sidebar({
   const shown =
     menu && shownMenu(listing, menu, drafts, onDiscard, onNew, onAction, onRenameWorkspace, onRemoveWorkspace);
   if (menu && !shown) setMenu(undefined);
-  const groups = useMemo(
-    () => sidebarGroups(listing, section, collapsed, closedFamilies, drafts),
-    [listing, section, collapsed, closedFamilies, drafts],
-  );
+  const { groups, container, ended } = useSidebarMotion(listing, section, collapsed, closedFamilies, drafts);
+  // A list or run that opens or closes unfolds or folds as one block.
+  const motionProps = (motion: Motion) => ({
+    className: styles[motion],
+    inert: motion === "closing",
+    "aria-hidden": motion === "closing" || undefined,
+    onAnimationEnd: ended,
+    onAnimationCancel: ended,
+  });
   if (!groups.length) return <p className={styles.empty}>{emptyText(section)}</p>;
+  const sessionItem = (row: SidebarRow) => (
+    <li key={row.session.session_id} data-row={row.session.session_id}>
+      <SessionRow
+        row={row}
+        selected={selected === row.session.session_id}
+        now={now}
+        onSelect={onSelect}
+        onMenu={openSessionMenu}
+        onToggleFamily={onToggleFamily}
+      />
+    </li>
+  );
   return (
-    <div className={styles.groups}>
+    <div ref={container} className={styles.groups}>
       {groups.map((group) => {
+        const list = group.rows.length + group.drafts.length > 0 && (
+          <ul className={styles.list}>
+            {group.drafts.map((draft) => (
+              <li key={`draft:${draft.id}`} data-row={`draft:${draft.id}`}>
+                <Row
+                  title={draftTitle(draft)}
+                  selected={selectedDraft === draft.id}
+                  lead={
+                    <span role="img" aria-label="Draft" className={styles.draft}>
+                      <File aria-hidden />
+                    </span>
+                  }
+                  onClick={() => onDraft(draft.id)}
+                  onMenu={(at) => setMenu({ kind: "draft", id: draft.id, at })}
+                />
+              </li>
+            ))}
+            {group.runs.flatMap(({ motion, rows }) =>
+              motion ? (
+                // The wrappers leave the rows' list items in the group's list.
+                <li key={`${motion}:${rows[0].session.session_id}`} role="none" {...motionProps(motion)}>
+                  <ul role="none" className={styles.list}>
+                    {rows.map(sessionItem)}
+                  </ul>
+                </li>
+              ) : (
+                rows.map(sessionItem)
+              ),
+            )}
+          </ul>
+        );
         return (
           <section key={group.id} aria-label={group.name}>
             <WorkspaceHeading
@@ -259,37 +308,7 @@ export const Sidebar = memo(function Sidebar({
               onNew={section === "workspaces" && onNew ? () => onNew(group.id) : undefined}
               onMenu={openWorkspaceMenu}
             />
-            {group.rows.length + group.drafts.length > 0 && (
-              <ul className={styles.list}>
-                {group.drafts.map((draft) => (
-                  <li key={`draft:${draft.id}`}>
-                    <Row
-                      title={draftTitle(draft)}
-                      selected={selectedDraft === draft.id}
-                      lead={
-                        <span role="img" aria-label="Draft" className={styles.draft}>
-                          <File aria-hidden />
-                        </span>
-                      }
-                      onClick={() => onDraft(draft.id)}
-                      onMenu={(at) => setMenu({ kind: "draft", id: draft.id, at })}
-                    />
-                  </li>
-                ))}
-                {group.rows.map((row) => (
-                  <li key={row.session.session_id}>
-                    <SessionRow
-                      row={row}
-                      selected={selected === row.session.session_id}
-                      now={now}
-                      onSelect={onSelect}
-                      onMenu={openSessionMenu}
-                      onToggleFamily={onToggleFamily}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+            {group.motion && list ? <div {...motionProps(group.motion)}>{list}</div> : list}
           </section>
         );
       })}
