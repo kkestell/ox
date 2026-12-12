@@ -46,6 +46,11 @@
   overflow-wrap: anywhere;
 }
 
+/* On the phone, the transcript's insets match the side panels'. */
+:root[data-layout="phone"] .content {
+  padding-inline: var(--space-7);
+}
+
 :is(.content, .queued) > * + * {
   margin-block-start: var(--space-6);
 }

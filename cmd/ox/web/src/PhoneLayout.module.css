@@ -34,7 +34,10 @@
   justify-content: flex-end;
 }
 
+/* A pushed header leads with Back, whose arrow lines up with the content
+   beneath the header. */
 .pushedHeader {
+  padding-inline-start: var(--space-4);
   border-bottom: var(--border-width-hairline) solid var(--color-pane-separator);
   background: var(--color-header);
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { processBadge, processOrder, processStatus, unfinishedStarts } from "./processes.ts";
+import { processBadge, processGroups, processStatus, unfinishedStarts } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 
 const base = { command: "sleep 1", started_at: "2026-01-01T00:00:00Z" };
@@ -35,7 +35,9 @@ it("counts each process only after five seconds and ignores finished processes",
   });
 });
 
-it("lists running processes first in the given order, then finished ones latest first", () => {
+const ids = (processes: ShellProcess[]) => processes.map((p) => p.process_id);
+
+it("groups running processes in the given order and finished ones latest first", () => {
   const processes = [
     ended("early", "2026-01-01T00:01:00Z"),
     running("a"),
@@ -44,17 +46,19 @@ it("lists running processes first in the given order, then finished ones latest 
     { ...base, process_id: "c", state: "stopping" },
     { ...base, process_id: "killed", state: "signaled", finished_at: "2026-01-01T00:02:00Z", signal: 9 },
   ] satisfies ShellProcess[];
-  expect(processOrder(processes).map((p) => p.process_id)).toEqual(["a", "b", "c", "late", "killed", "early"]);
+  const groups = processGroups(processes);
+  expect(ids(groups.running)).toEqual(["a", "b", "c"]);
+  expect(ids(groups.finished)).toEqual(["late", "killed", "early"]);
 });
 
 it("orders finishes within one second by their fractional seconds", () => {
   const processes = [ended("tenth", "2026-01-01T00:00:00.1Z"), ended("eleven", "2026-01-01T00:00:00.11Z")];
-  expect(processOrder(processes).map((p) => p.process_id)).toEqual(["eleven", "tenth"]);
+  expect(ids(processGroups(processes).finished)).toEqual(["eleven", "tenth"]);
 });
 
 it("leaves its input unchanged", () => {
   const processes = [ended("early", "2026-01-01T00:01:00Z"), ended("late", "2026-01-01T00:03:00Z")];
-  processOrder(processes);
+  processGroups(processes);
   expect(processes.map((p) => p.process_id)).toEqual(["early", "late"]);
 });
 

@@ -1,4 +1,13 @@
-import { Check, ChevronDown, ChevronRight, type LucideIcon, Square, Terminal, TriangleAlert, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  type LucideIcon,
+  Square,
+  SquareTerminal,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { useCallback, useState } from "react";
 import { IconButton } from "./Button.tsx";
 import { stopProcess } from "./calls.ts";
@@ -8,7 +17,7 @@ import { EmptyState } from "./EmptyState.tsx";
 import { Menu } from "./Menu.tsx";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Processes.module.css";
-import { finished, processOrder, processStatus, type Status, useProcessBadge } from "./processes.ts";
+import { finished, processGroups, processStatus, type Status, useProcessBadge } from "./processes.ts";
 import type { ShellProcess } from "./protocol.ts";
 import { Spinner } from "./Spinner.ts";
 import { listedSession, useOx } from "./store.ts";
@@ -22,7 +31,7 @@ export function ProcessesControl({ id, pressed, onClick }: { id?: string; presse
   const count = useProcessBadge(starts);
   return (
     <IconButton
-      icon={Terminal}
+      icon={SquareTerminal}
       label={count ? `Processes · ${count} running` : "Processes"}
       badge={count}
       aria-pressed={pressed}
@@ -49,34 +58,45 @@ export function ProcessScreen({ id }: { id: string }) {
   if (failed !== undefined) return <EmptyState icon={TriangleAlert} title="Can’t Load Session" description={failed} />;
   if (!processes) return null;
   return processes.length ? (
-    <ProcessList id={id} processes={processOrder(processes)} ready={ready} />
+    <ProcessList id={id} processes={processes} ready={ready} />
   ) : (
-    <EmptyState icon={Terminal} title="No Processes" />
+    <EmptyState icon={SquareTerminal} title="No Processes" />
   );
 }
 
-// ProcessList lists a session's processes, each led by a status icon and
-// ending with how long it has run, or ran. Right click or long press on a
-// process opens its menu, whose Stop is enabled while the process runs.
+// ProcessList lists a session's running processes, then its finished ones
+// under a heading, each led by a status icon and ending with how long it has
+// run, or ran. Right click or long press on a process opens its menu, whose
+// Stop is enabled while the process runs.
 function ProcessList({ id, processes, ready }: { id: string; processes: ShellProcess[]; ready: boolean }) {
   const [menu, setMenu] = useState<{ process_id: string; at: Point }>();
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const shown = menu && processes.find((p) => p.process_id === menu.process_id);
   if (menu && !shown) setMenu(undefined);
+  const groups = processGroups(processes);
   // A running process's time counts by the second; finished ones are fixed.
-  const now = useClock(processes.some((p) => !finished(p)) ? 1_000 : 3_600_000);
+  const now = useClock(groups.running.length ? 1_000 : 3_600_000);
+  const rows = (list: ShellProcess[]) => (
+    <ul>
+      {list.map((p) => (
+        <ProcessRow
+          key={p.process_id}
+          process={p}
+          now={now}
+          onMenu={(at) => setMenu({ process_id: p.process_id, at })}
+        />
+      ))}
+    </ul>
+  );
   return (
     <section aria-label="Shell processes" className={styles.panel}>
-      <ul>
-        {processes.map((p) => (
-          <ProcessRow
-            key={p.process_id}
-            process={p}
-            now={now}
-            onMenu={(at) => setMenu({ process_id: p.process_id, at })}
-          />
-        ))}
-      </ul>
+      {groups.running.length > 0 && rows(groups.running)}
+      {groups.finished.length > 0 && (
+        <>
+          <h2 className={styles.heading}>Finished</h2>
+          {rows(groups.finished)}
+        </>
+      )}
       {menu && shown && (
         <Menu
           label={shown.description?.trim() || shown.command}
@@ -110,18 +130,27 @@ function ProcessRow({ process: p, now, onMenu }: { process: ShellProcess; now: n
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <li {...trigger}>
-      <span role="img" aria-label={label} className={classNames(styles.status, styles[status])}>
-        <Icon aria-hidden className={Icon === Spinner ? "spin" : undefined} />
-      </span>
-      <button type="button" className={styles.line} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={classNames(styles.title, !description && styles.mono, !description && open && styles.full)}>
-          {description || p.command}
-        </span>
+      <div className={styles.head}>
         <Chevron aria-hidden className={styles.chevron} />
-      </button>
-      <span className={styles.time} title={`Started ${new Date(p.started_at).toLocaleString()}`}>
-        {formatElapsed(("finished_at" in p ? Date.parse(p.finished_at) : now) - Date.parse(p.started_at))}
-      </span>
+        <span role="img" aria-label={label} className={classNames(styles.status, styles[status])}>
+          <Icon aria-hidden className={Icon === Spinner ? "spin" : undefined} />
+        </span>
+        <button type="button" className={styles.line} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span
+            className={classNames(
+              styles.title,
+              finished(p) && styles.done,
+              !description && styles.mono,
+              !description && open && styles.full,
+            )}
+          >
+            {description || p.command}
+          </span>
+        </button>
+        <span className={styles.time} title={`Started ${new Date(p.started_at).toLocaleString()}`}>
+          {formatElapsed(("finished_at" in p ? Date.parse(p.finished_at) : now) - Date.parse(p.started_at))}
+        </span>
+      </div>
       {description && open && <code className={classNames(styles.command, styles.full)}>{p.command}</code>}
     </li>
   );

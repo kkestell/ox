@@ -1,4 +1,4 @@
-import { ChevronLeft, type LucideIcon } from "lucide-react";
+import { ArrowLeft, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes } from "react";
 import styles from "./Button.module.css";
 import { classNames } from "./classNames.ts";
@@ -44,5 +44,5 @@ export function IconButton({
 
 // BackButton leads a header.
 export function BackButton({ onClick }: { onClick: () => void }) {
-  return <IconButton icon={ChevronLeft} label="Back" onClick={onClick} />;
+  return <IconButton icon={ArrowLeft} label="Back" onClick={onClick} />;
 }

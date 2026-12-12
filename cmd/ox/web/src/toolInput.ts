@@ -16,7 +16,7 @@ import {
   Send,
   Sparkles,
   SquarePen,
-  Terminal,
+  SquareTerminal,
   Wrench,
 } from "lucide-react";
 import { relativePath } from "./files.ts";
@@ -45,9 +45,9 @@ const aliases: Readonly<Record<string, string>> = {
   view_image: "View",
 };
 const icons: Readonly<Record<string, LucideIcon>> = {
-  Bash: Terminal,
-  Shell: Terminal,
-  ShellProcess: Terminal,
+  Bash: SquareTerminal,
+  Shell: SquareTerminal,
+  ShellProcess: SquareTerminal,
   Read: FileText,
   Edit: Pencil,
   Write: SquarePen,

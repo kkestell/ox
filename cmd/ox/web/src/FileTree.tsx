@@ -40,7 +40,7 @@ export function FileTree({ id, selected, onFile }: { id: string; selected?: stri
             description={status}
             titleClassName={status && styles[status]}
             icon={folder ? <Folder /> : <File />}
-            expanded={folder ? expanded : undefined}
+            outline={folder ? (expanded ? "open" : "closed") : "leaf"}
             onClick={() => (folder ? toggleFolder(child) : onFile(child))}
           />
           {expanded && rows(child, depth + 1)}

@@ -197,13 +197,15 @@
   height: var(--icon-size);
 }
 
-.inlineChevron {
+.outline {
+  display: flex;
   flex: none;
+  width: var(--text-subheading);
   color: var(--color-label-secondary);
 }
 
 .disclosure svg,
-.inlineChevron {
+.outline svg {
   width: var(--text-subheading);
   height: var(--text-subheading);
 }

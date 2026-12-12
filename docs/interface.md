@@ -152,12 +152,13 @@ On a phone it opens its own screen. The green badge counts commands that are
 still running after five seconds. Short commands never show a badge, and the
 badge disappears when no command qualifies. The list shows commands immediately.
 
-The list holds the session's shell commands, running ones first, then finished
-ones, the latest to finish first. Each row is one line: a status icon, the
-command's description, or the command itself when it has none, and how long it
-has run or ran, such as `8s` or `4m 12s`. Click the line to show the whole
-command beneath it; hover over the time on desktop to read when it started. With
-no commands, the list shows **No Processes**.
+The list holds the session's shell commands: running ones first, then finished
+ones under a **Finished** heading, the latest to finish first, with dimmed
+titles. Each row is one line: a chevron, a status icon, the command's
+description, or the command itself when it has none, and how long it has run or
+ran, such as `8s` or `4m 12s`. Click the line to show the whole command beneath
+it; hover over the time on desktop to read when it started. With no commands,
+the list shows **No Processes**.
 
 | Icon           | Meaning                                             |
 | -------------- | --------------------------------------------------- |
@@ -178,7 +179,7 @@ you can read the last inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open in the desktop inspector, with a green badge showing 2 running commands on the terminal icon and a status icon, description, and time on each row"
+    alt="Processes open in the desktop inspector, with a green badge showing 2 running commands on the terminal icon, finished commands under a Finished heading, and a chevron, status icon, description, and time on each row"
   >
 </picture>
 
@@ -196,7 +197,7 @@ you can read the last inventory but cannot stop a command.
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
-  reasoning on a single line. Choose the brain or chevron on an expandable row
+  reasoning on a single line. Choose the chevron or brain on an expandable row
   to read all of it or collapse it again. When a Pi GPT reasoning block is a
   single bold label such as `**Searching files**`, the transcript shows it as
   plain text.

@@ -73,7 +73,7 @@ The tree and colors refresh as the agent's tool calls finish.
      session's file is still open, at the width you left it.
    - On a phone, the file opens as its own screen.
 2. Close the file. On the desktop, choose **Close File**, the X in the file's
-   header. On a phone, choose **Back**, the chevron before the file's name, to
+   header. On a phone, choose **Back**, the arrow before the file's name, to
    return to the tree.
 
 <picture>
