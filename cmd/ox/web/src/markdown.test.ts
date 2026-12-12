@@ -5,7 +5,7 @@ import { type Preview, previewMarkdown, renderReply, renderRow } from "./markdow
 
 import { renderMarkdownFile } from "./markdownFile.ts";
 
-const links = { session: "Aa1", directory: "/work", base: "/work" };
+const links = { session: "Aa1", directory: "/work", base: "/work", checkouts: ["/repo"] };
 
 function documentOf(html: string) {
   return new DOMParser().parseFromString(html, "text/html").body;
@@ -41,14 +41,38 @@ it("keeps prompt breaks, escapes markup, image alt text and code, and preserves 
   expect(documentOf(renderRow({ ...row, kind: "reply" }).__html).querySelector("br")).toBeNull();
 });
 
-it("automatically links bare URLs outside code in completed and streaming messages", () => {
+it("links bare URLs, absolute paths, and file URLs outside code in completed and streaming messages", () => {
   const url = "http://100.110.111.81:62495";
-  const text = `Preview: ${url}.\n\n\`${url}\`\n\n\`\`\`\n${url}\n\`\`\``;
+  const path = "/repo/docs/notes.md";
+  const file = `file://${path}`;
+  const text = `Preview: ${url}. Read ${path}:12. Also (/repo/docs/a%#?.ts) and [notes](${file}) or <${file}>.
+Unlinked: \`${path}\`, /etc/hosts, a/b, //repo/docs/notes.md, /repo/docs/report(draft).md, /repo/docs/report[draft].md, [${path}](https://example.org).
+
+\`\`\`
+${path}
+\`\`\``;
+  const href = `#Aa1/files/${path}`;
+  const anchors = (body: HTMLElement) =>
+    Array.from(body.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")]);
+  const expected = [
+    [url, url],
+    [`${path}:12`, href],
+    ["/repo/docs/a%#?.ts", "#Aa1/files//repo/docs/a%25%23%3F.ts"],
+    ["notes", href],
+    [file, href],
+    [path, "https://example.org"],
+  ];
   for (const kind of ["prompt", "reply", "reasoning"] as const) {
-    const links = documentOf(renderRow({ kind, text }).__html).querySelectorAll("a");
-    expect(Array.from(links, (a) => [a.textContent, a.getAttribute("href")])).toEqual([[url, url]]);
+    const row = { kind, text } as const;
+    const html = renderRow(row, links);
+    expect(anchors(documentOf(html.__html))).toEqual(expected);
+    expect(renderRow(row, { ...links, checkouts: ["/repo"] })).toBe(html);
+    expect(anchors(documentOf(renderRow(row, { ...links, checkouts: [] }).__html))).toEqual([
+      [url, url],
+      [path, "https://example.org"],
+    ]);
   }
-  expect(visible(previewMarkdown(text)).querySelector("a")?.getAttribute("href")).toBe(url);
+  expect(anchors(visible(previewMarkdown(text, links)))).toEqual(expected);
 });
 
 it("shows opening file frontmatter as highlighted YAML and leaves the body as Markdown", () => {

@@ -254,7 +254,7 @@ test.describe("file links", () => {
     await expect(page.getByRole("heading", { name: "Preview" })).toBeVisible();
   });
 
-  test("opens files from the transcript without leaving the session directory", async ({ page, oxd }, info) => {
+  test("opens files from the transcript in the viewing directory and a peer checkout", async ({ page, oxd }, info) => {
     const file = join(oxd.dir, "absolute-link.jsonl");
     writeFileSync(
       file,
@@ -269,14 +269,14 @@ test.describe("file links", () => {
     await expect(link("absolute rate")).toHaveAttribute("href", "#Aa1/files/src/rate%20%231.ts");
     await expect(link("site")).toHaveJSProperty("href", "https://example.org/");
     await expect(link("shared notes")).toHaveAttribute("href", "#Aa1/files/docs/README.md");
-    for (const name of ["hosts", "mine"]) {
-      await expect(transcript.getByText(name, { exact: false })).toBeVisible();
-      await expect(link(name)).toHaveCount(0);
-    }
+    await expect(link("mine")).toHaveAttribute("href", `#Aa1/files/${oxd.dir}/worktrees/Bb2/docs/README.md`);
+    await expect(transcript.getByText("hosts", { exact: false })).toBeVisible();
+    await expect(link("hosts")).toHaveCount(0);
     const originalLength = await page.evaluate(() => history.length);
     const preview = page.getByRole("region", { name: "File preview" });
-    await link("notes").click();
+    await link("mine").click();
     await expect(preview.getByText("Linked notes")).toBeVisible();
+    await expect(page.getByText(`${oxd.dir}/worktrees/Bb2/docs`, { exact: true })).toBeVisible();
     if (info.project.name === "desktop") {
       await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
       await expect(link("rate")).toBeVisible();
@@ -285,6 +285,51 @@ test.describe("file links", () => {
     await expect(page).toHaveURL(/#Aa1$/);
     await link("rate").click();
     await expect(preview).toContainText("const firstRate = 1;");
+  });
+
+  test("opens the original checkout's files from a worktree session", async ({ page, oxd }, info) => {
+    const repo = join(oxd.dir, "Developer", "atlas");
+    const notes = join(repo, "docs", "README.md");
+    const root = join(repo, "README.md");
+    const replay = join(oxd.dir, "workspace-links.jsonl");
+    writeFileSync(
+      replay,
+      JSON.stringify({
+        type: "text_delta",
+        text: `See [notes](file://${notes}) or ${root}. Code: \`${root}\`. Outside: /etc/hosts.`,
+      }),
+    );
+    await oxd.rpc("session/send", { session_id: "Bb2", text: `play 0 ${replay}` });
+    await page.goto("/#Bb2");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    const notesLink = transcript.getByRole("link", { name: "notes", exact: true });
+    const rootLink = transcript.getByRole("link", { name: root, exact: true });
+    await expect(notesLink).toHaveAttribute("href", `#Bb2/files/${notes}`);
+    await expect(rootLink).toHaveAttribute("href", `#Bb2/files/${root}`);
+    const code = transcript.getByRole("code");
+    await expect(code).toHaveText(root);
+    await expect(code.getByRole("link")).toHaveCount(0);
+    await expect(transcript.getByText("Outside: /etc/hosts.", { exact: false })).toBeVisible();
+    await expect(transcript.getByRole("link", { name: "/etc/hosts" })).toHaveCount(0);
+
+    const originalLength = await page.evaluate(() => history.length);
+    const preview = page.getByRole("region", { name: "File preview" });
+    const read = page.waitForRequest(
+      (request) => request.method() === "POST" && request.postDataJSON()?.method === "session/read_file",
+    );
+    await notesLink.click();
+    expect((await read).postDataJSON().params).toEqual({ session_id: "Bb2", path: notes });
+    await expect(preview.getByText("Linked notes")).toBeVisible();
+    await expect(page.getByText(join(repo, "docs"), { exact: true })).toBeVisible();
+    if (info.project.name === "desktop") {
+      await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
+      await expect(notesLink).toBeVisible();
+      await page.getByRole("button", { name: "Close File", exact: true }).click();
+    } else await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/#Bb2$/);
+    await expect(transcript).toBeVisible();
+    await rootLink.click();
+    await expect(preview.getByText("Root notes")).toBeVisible();
   });
 });
 

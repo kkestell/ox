@@ -39,12 +39,11 @@ function subscribeTheme(change: () => void) {
 function Rendered({ file, links }: { file: { text: string }; links?: FileLinks }) {
   const isDark = useSyncExternalStore(subscribeTheme, () => dark.matches);
   const root = useRef<HTMLDivElement>(null);
-  const { session, directory, base } = links ?? {};
   useLayoutEffect(() => {
-    const scope = session && directory ? { session, directory, base } : undefined;
-    const { content, images } = renderMarkdownFile(file.text, scope, isDark);
+    const { content, images } = renderMarkdownFile(file.text, links, isDark);
     root.current!.replaceChildren(content);
-    if (session) {
+    if (links) {
+      const { session } = links;
       const reads = new Map<string, Promise<string | undefined>>();
       for (const [img, path] of images) {
         const read = reads.get(path) ?? readFile(session, path).then(({ image }) => image && rasterSource(image));
@@ -58,7 +57,7 @@ function Rendered({ file, links }: { file: { text: string }; links?: FileLinks }
         }, showAlt);
       }
     }
-  }, [file, session, directory, base, isDark]);
+  }, [file, links, isDark]);
   return <Markdown ref={root} className={styles.rendered} />;
 }
 

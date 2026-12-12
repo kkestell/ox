@@ -1,10 +1,14 @@
 import GithubSlugger from "github-slugger";
 import MarkdownIt, { type Env } from "markdown-it";
-import { type FileLinks, linkAttributes } from "./files.ts";
+import { type FileLinks, fileURL, linkAttributes, sameFileLinks } from "./files.ts";
 import { highlightCode } from "./syntax.ts";
+
+const barePath = /(?<=^|[\s([<"'])\/(?!\/)[^\s"'`()[\]<>]+/g;
 
 export function parser(breaks: boolean, html = false) {
   const md = new MarkdownIt({ html, breaks, linkify: true, highlight: highlightCode });
+  const validateLink = md.validateLink;
+  md.validateLink = (href) => fileURL(href) || validateLink(href);
   if (!html)
     md.renderer.rules.image = (tokens, i, options, env, renderer) =>
       md.utils.escapeHtml(renderer.renderInlineAsText(tokens[i].children ?? [], options, env));
@@ -13,7 +17,48 @@ export function parser(breaks: boolean, html = false) {
   // Table alignment is a property of the transcript, not the source delimiter row.
   md.renderer.rules.th_open = () => "<th>";
   md.renderer.rules.td_open = () => "<td>";
-  md.core.ruler.after("linkify", "links", ({ env, tokens }) => {
+  md.core.ruler.after("text_join", "paths", ({ env, tokens, Token }) => {
+    if (!env.links) return;
+    for (const token of tokens) {
+      let linked = false;
+      if (!token.children) continue;
+      token.children = token.children.flatMap((child) => {
+        if (child.type === "link_open") linked = true;
+        if (child.type === "link_close") linked = false;
+        if (linked || child.type !== "text") return [child];
+        const parts: (typeof child)[] = [];
+        let start = 0;
+        function appendText(text: string, level: number) {
+          if (!text) return;
+          const part = new Token("text", "", 0);
+          part.content = text;
+          part.level = level;
+          parts.push(part);
+        }
+        for (const match of child.content.matchAll(barePath)) {
+          const next = child.content[match.index + match[0].length];
+          // Do not turn the prefix of a name such as report(draft).md into a link.
+          if (next === "(" || next === "[") continue;
+          const path = match[0].replace(/[.,;:!?]+$/, "");
+          if (path.endsWith("/") || !path.includes("/", 1)) continue;
+          appendText(child.content.slice(start, match.index), child.level);
+          const open = new Token("link_open", "a", 1);
+          open.level = child.level;
+          open.attrSet("href", path.replace(/[%#?]/g, encodeURIComponent));
+          parts.push(open);
+          appendText(path, child.level + 1);
+          const close = new Token("link_close", "a", -1);
+          close.level = child.level;
+          parts.push(close);
+          start = match.index + path.length;
+        }
+        if (!parts.length) return [child];
+        appendText(child.content.slice(start), child.level);
+        return parts;
+      });
+    }
+  });
+  md.core.ruler.after("paths", "links", ({ env, tokens }) => {
     const links = env.links as FileLinks | undefined;
     for (const token of tokens) {
       if (!token.children) continue;
@@ -57,13 +102,7 @@ type MarkdownSource = { readonly kind: "prompt" | "reply" | "reasoning"; readonl
 const finished = new WeakMap<MarkdownSource, { links?: FileLinks; html: Html }>();
 export function renderRow(row: MarkdownSource, links?: FileLinks): Html {
   const cached = finished.get(row);
-  if (
-    cached &&
-    cached.links?.session === links?.session &&
-    cached.links?.directory === links?.directory &&
-    cached.links?.base === links?.base
-  )
-    return cached.html;
+  if (cached && sameFileLinks(cached.links, links)) return cached.html;
   const rendered = {
     __html: (row.kind === "prompt" ? prompt : reply).render(row.text, { links, reasoning: row.kind === "reasoning" }),
   };

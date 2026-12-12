@@ -279,7 +279,7 @@ describe("store", () => {
     const store = createStore();
     store.loaded(store.loading("a"), {
       ...settings,
-      history: [{ type: "text_delta", text: "[notes](notes.md)\n\nStill writing\n" }],
+      history: [{ type: "text_delta", text: "[notes](notes.md) [theirs](/b/notes.md)\n\nStill writing\n" }],
       approvals: [],
       queued: [],
     });
@@ -287,11 +287,18 @@ describe("store", () => {
       const tail = shown(store).tail;
       return tail?.kind === "reply" && tail.preview.stable[0].html.__html;
     };
-    expect(firstBlock()).toContain("<p>notes</p>");
+    expect(firstBlock()).toContain("<p>notes theirs</p>");
     store.setListing([{ ...workspace("a"), sessions: [session("a")] }]);
     expect(firstBlock()).toContain('href="#a/files/notes.md"');
+    expect(firstBlock()).not.toContain('href="#a/files//b/notes.md"');
+    store.apply([
+      { method: "session/created", params: { workspace_id: "a", ...session("b"), directory: "/b", worktree: "/b" } },
+    ]);
+    expect(firstBlock()).toContain('href="#a/files//b/notes.md"');
+    store.apply([{ method: "session/archived", params: { session_id: "b" } }]);
+    expect(firstBlock()).not.toContain('href="#a/files//b/notes.md"');
     store.apply([{ method: "session/archived", params: { session_id: "a" } }]);
-    expect(firstBlock()).toContain("<p>notes</p>");
+    expect(firstBlock()).toContain("<p>notes theirs</p>");
   });
 
   it("records the selected session's load and its answer", () => {

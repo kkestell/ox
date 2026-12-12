@@ -40,7 +40,7 @@ const Row = memo(function Row({
   onToggle,
   catalog,
   counterpart,
-  directory,
+  links: viewer,
   base,
   session,
   waiting = false,
@@ -52,10 +52,10 @@ const Row = memo(function Row({
   onToggle: Toggle;
   catalog?: Catalog["ox_tools"];
   counterpart?: string;
-  directory?: string;
+  links?: FileLinks;
   base?: string;
 }) {
-  const links: FileLinks | undefined = directory === undefined ? undefined : { session, directory, base };
+  const links = viewer && { ...viewer, base };
   const disclosure = { open, onToggle: () => onToggle(row.key) };
   if (row.kind === "completion")
     return <ToolRow view={completionView(row.completion)} session={session} {...disclosure} />;
@@ -109,7 +109,7 @@ const Finished = memo(function Finished({
   onToggle,
   catalog,
   listing,
-  directory,
+  links,
   session,
   waiting,
 }: {
@@ -118,7 +118,7 @@ const Finished = memo(function Finished({
   first: number;
   session: string;
   listing: State["listing"];
-  directory?: string;
+  links?: FileLinks;
   catalog?: Catalog["ox_tools"];
   open: ReadonlySet<RowKey>;
   onToggle: Toggle;
@@ -129,8 +129,8 @@ const Finished = memo(function Finished({
       <Row
         key={row.key}
         row={row}
-        directory={directory}
-        base={authorBase(row, directory, listing)}
+        links={links}
+        base={authorBase(row, links?.base, listing)}
         session={session}
         open={open.has(row.key)}
         onToggle={onToggle}
@@ -167,7 +167,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
   const layout = useLayout();
-  const directory = sessionFileLinks(listedSession({ listing }, id))?.directory;
+  const links = sessionFileLinks(listing, id);
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
   const toggle = useCallback(
     (key: RowKey) =>
@@ -213,7 +213,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             onToggle={toggle}
             catalog={catalog}
             listing={listing}
-            directory={directory}
+            links={links}
             session={id}
             waiting={waiting}
           />
@@ -221,8 +221,8 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             <Row
               key={tail.key}
               row={tail}
-              directory={directory}
-              base={directory}
+              links={links}
+              base={links?.base}
               session={id}
               open={open.has(tail.key)}
               onToggle={toggle}
@@ -241,8 +241,8 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
                 <Row
                   key={row.key}
                   row={row}
-                  directory={directory}
-                  base={authorBase(row, directory, listing)}
+                  links={links}
+                  base={authorBase(row, links?.base, listing)}
                   counterpart={counterpartName(row, listing)}
                   session={id}
                   open={open.has(row.key)}

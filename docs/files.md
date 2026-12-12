@@ -119,23 +119,25 @@ file in the same preview. A link to a heading in the same file, such as
 gives them: `## Getting Started` is `#getting-started`.
 
 The preview renders HTML formatting and links, but removes scripts, event
-handlers, and other active content. A Markdown image or HTML `<img>` loads from
-a path relative to the Markdown file, inside the session’s working directory. A
-`<picture>` can supply different images for light and dark mode. Remote images,
-missing files, and files that cannot be displayed show their alt text.
+handlers, and other active content. A Markdown image or HTML `<img>` uses a
+relative path. When you read a file in another checkout, its relative links and
+images start in that checkout's file folder, not your session's. A `<picture>`
+can supply different images for light and dark mode. Remote images, missing
+files, and files that cannot be displayed show their alt text.
 
 Ox shows **Can’t Open File**, with the reason, for a file larger than 1 MiB, a
 binary file, a file that is not UTF-8 text, anything that is not a regular file,
-and a link that leads outside the working directory.
+and a file reached through a symlink that leads outside its checkout.
 
 ## Open a file from the transcript
 
-Choose a Markdown link to a local file to open its preview directly: beside the
-transcript on the desktop, or on its own screen on a phone. **Close File** on
-the desktop, or **Back** on a phone, returns to the transcript. A link such as
-`src/main.ts:42` opens the file, not the numbered line.
+Choose a Markdown link, a local `file://` link, or a bare absolute path without
+spaces to open the file beside the transcript on the desktop or on its own
+screen on a phone. **Close File** on the desktop, or **Back** on a phone,
+returns to the transcript. A link such as `src/main.ts:42` opens the file, not
+the numbered line.
 
-Relative paths start in the working directory of the session that wrote the
-link. The file must be inside the working directory of the session you are
-viewing: a child's link to a file in a separate worktree appears as plain text.
-Local file links also appear as plain text in archived transcripts.
+Relative links start in the directory of the session that wrote them. A file can
+open from the viewing session's directory, the workspace's original folder, or
+one of that workspace's unarchived worktree checkouts. Other paths, paths in
+code, and local file links in archived transcripts stay as text.
