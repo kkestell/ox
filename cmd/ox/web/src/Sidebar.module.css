@@ -83,6 +83,49 @@
   list-style: none;
 }
 
+/* A workspace's list or a family's run of rows that opens unfolds its height
+   as its rows fade in, and one that closes folds as they fade out. */
+.opening,
+.closing {
+  display: grid;
+  animation: unfold var(--duration-medium) var(--easing) both;
+}
+
+.closing {
+  animation-direction: reverse;
+}
+
+.opening > .list,
+.closing > .list {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opening,
+  .closing {
+    animation-name: fade;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 .empty {
   display: grid;
   place-items: center;

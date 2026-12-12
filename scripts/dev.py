@@ -8,8 +8,10 @@ restart-dev sends, rebuilds the Go services and restarts oxd and ox. When a
 service exits, the stack stops the others and exits.
 """
 
+import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import socket
 import subprocess
@@ -41,6 +43,8 @@ OXD_ARGS = [
     # make run-dev takes the OpenRouter API key from .env, not the Keychain.
     "-openrouter-key-env",
 ]
+# Tailscale's Mac app carries its command-line interface inside the bundle.
+TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 BUILD = ["make", "build-dev"]
 WEB = "cmd/ox/web"
 STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -70,11 +74,42 @@ def busy(*_):
     print("the stack is starting or rebuilding; nothing more rebuilt")
 
 
-def free_port():
-    """A loopback port no process listens on now."""
+def free_port(host="127.0.0.1"):
+    """A port no process listens on now at host."""
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
+        s.bind((host, 0))
         return s.getsockname()[1]
+
+
+def tailnet_ip():
+    """This Mac's Tailscale IPv4 address as Tailscale reports it, or None
+    while Tailscale is not connected or not installed."""
+    cli = shutil.which("tailscale") or TAILSCALE_APP_CLI
+    try:
+        result = subprocess.run([cli, "ip", "-4"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    return result.stdout.split()[0]
+
+
+def serve_tailnet():
+    """Set the configuration's Tailscale address to this Mac's, keeping the
+    checkout's port, so the phone URL stays put across restarts."""
+    ip = tailnet_ip()
+    if ip is None:
+        print("Tailscale is not connected; Ox serves this Mac alone")
+        return
+    config = json.loads(CONFIG.read_text())
+    port = config.get("tailscale_port") or free_port(ip)
+    if config.get("tailscale_ip") == ip and config.get("tailscale_port") == port:
+        return
+    config |= {"tailscale_ip": ip, "tailscale_port": port}
+    temp = CONFIG.with_name(".config.json.tmp")
+    temp.write_text(json.dumps(config, indent=2) + "\n")
+    os.chmod(temp, CONFIG.stat().st_mode)
+    os.replace(temp, CONFIG)
 
 
 def listening(port):
@@ -104,10 +139,28 @@ def stop(name):
         print(f"{name} exited with status {code}")
 
 
+def wait_until(ready):
+    """Wait until ready() holds, and return None, or the stack's code when a
+    service exits first."""
+    while not ready():
+        pid, status = os.waitpid(-1, os.WNOHANG)
+        if pid:
+            return exited(pid, status)
+        time.sleep(0.1)
+    return None
+
+
 def start_go(vite_port, port):
+    """Start oxd and ox, and return None, or the stack's code when oxd exits
+    before it writes the configuration it starts without."""
     start("oxd", ".state/bin/oxd", *OXD_ARGS)
+    code = wait_until(CONFIG.exists)
+    if code is not None:
+        return code
+    serve_tailnet()
     start("ox", ".state/bin/ox", f"-socket={SOCKET}", f"-config={CONFIG}",
           f"-web-address=127.0.0.1:{port}", f"-vite-port={vite_port}")
+    return None
 
 
 def rebuild(vite_port, port):
@@ -132,12 +185,11 @@ def run():
     start("vite", f"{WEB}/node_modules/.bin/vite", WEB, "--host", "127.0.0.1",
           "--port", str(vite_port), "--strictPort", "--logLevel", "warn")
     # Only the relay advertises URLs, once its upstream can serve the page.
-    while not listening(vite_port):
-        pid, status = os.waitpid(-1, os.WNOHANG)
-        if pid:
-            return exited(pid, status)
-        time.sleep(0.1)
-    start_go(vite_port, port)
+    code = wait_until(lambda: listening(vite_port))
+    if code is None:
+        code = start_go(vite_port, port)
+    if code is not None:
+        return code
     print("UI edits apply live. Run make restart-dev to rebuild Go changes.")
     signal.signal(signal.SIGUSR2, rebuild_requested)
     while True:

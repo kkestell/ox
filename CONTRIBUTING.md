@@ -37,10 +37,12 @@ the main checkout.
    preserves component state when Fast Refresh can, and otherwise reloads the
    page. Other checkouts and the installed Ox are unaffected.
 
-   For a phone preview, set [`tailscale_ip` and `tailscale_port`](docs/configuration.md#fields)
-   in this checkout's `.state/config.json` and start `make run-dev` again. Give
-   each concurrent checkout a different free Tailscale port. Open the printed
-   Tailscale URL on the phone; it serves both the UI and its live updates.
+   While Tailscale is connected, `make run-dev` also serves Ox on this Mac's
+   Tailscale address. It sets [`tailscale_ip` and `tailscale_port`](docs/configuration.md#fields)
+   in this checkout's `.state/config.json`, choosing a free port the first time
+   and keeping it, so each checkout's phone URL stays the same across restarts.
+   Open the printed Tailscale URL on the phone; it serves both the UI and its
+   live updates.
 
 4. After a Go change, run `make restart-dev` to rebuild and restart `oxd` and
    `ox`.
