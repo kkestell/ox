@@ -1,4 +1,4 @@
-import { type LucideIcon, Terminal } from "lucide-react";
+import { type LucideIcon, SquareTerminal } from "lucide-react";
 import type { ShellCompletion } from "./protocol.ts";
 import { firstLine, type presentTool, type Summary } from "./toolInput.ts";
 import type { ToolRow } from "./transcript.ts";
@@ -61,7 +61,7 @@ export function completionView(completion: ShellCompletion): ToolView {
   const { signal, exit_code, command, output, stopped } = completion;
   return {
     label: "Shell completed",
-    icon: Terminal,
+    icon: SquareTerminal,
     summary: { kind: "text", text: firstLine(command) },
     command,
     output,

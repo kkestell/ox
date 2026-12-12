@@ -15,7 +15,7 @@ import {
   Send,
   Sparkles,
   SquarePen,
-  Terminal,
+  SquareTerminal,
   Wrench,
 } from "lucide-react";
 import { expect, it } from "vitest";
@@ -54,7 +54,7 @@ it.each([
 ])("maps native %s to %s", (name, label) => expect(presentTool(toolInput(name, {})).label).toBe(label));
 
 it.each([
-  ["Bash", Terminal],
+  ["Bash", SquareTerminal],
   ["Read", FileText],
   ["Edit", Pencil],
   ["Write", SquarePen],
@@ -110,8 +110,8 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
 });
 
 it.each([
-  ["shell", "Shell", Terminal],
-  ["shell_process", "Shell process", Terminal],
+  ["shell", "Shell", SquareTerminal],
+  ["shell_process", "Shell process", SquareTerminal],
   ["list_models", "List models", List],
   ["list_sessions", "List sessions", List],
   ["notify_user", "Notify user", Wrench],
@@ -133,7 +133,7 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   expect(managed.command).toBe(args.command);
   expect(presentTool(managed, ox)).toMatchObject({
     label: "Shell",
-    icon: Terminal,
+    icon: SquareTerminal,
     summary: { kind: "text", text: args.description },
     oxShell: true,
   });

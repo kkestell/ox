@@ -100,7 +100,7 @@ files in `harbor`; your project will give you a different file to check.
 </picture>
 
 3. Close the file. On the desktop, choose **Close File** (the X in the file's
-   header). On a phone, choose **Back** (the chevron before the file's name) to
+   header). On a phone, choose **Back** (the arrow before the file's name) to
    return to the tree, and **Back** again to reach the transcript.
 4. Ask a follow-up in the same session:
 

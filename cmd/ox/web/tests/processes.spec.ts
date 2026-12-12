@@ -97,6 +97,7 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     await expect(status(page, "Collect service logs", "Running")).toBeVisible();
     await expect(status(page, "cat", "Running")).toBeVisible();
     await expect(status(page, "Check readiness", "Exited")).toBeVisible();
+    await expect(panel(page).getByRole("heading", { name: "Finished", exact: true })).toBeVisible();
     await expect(panel(page).getByText("Running in background", { exact: true })).toHaveCount(0);
     await expect(panel(page).getByText("Running", { exact: true })).toHaveCount(0);
 
@@ -117,6 +118,9 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     await page.keyboard.press("Escape");
     await expect(finished).toHaveCount(0);
 
+    // An open row stays open when its process finishes and moves under Finished.
+    await serviceTitle.click();
+    await expect(fullCommand).toBeVisible();
     const request = page.waitForRequest(
       (r) => r.method() === "POST" && r.postDataJSON()?.method === "session/stop_process",
     );
@@ -132,6 +136,8 @@ step(); tool("shell", {"command":"cat", "stdin":True, "background":True})`,
     await expect(menu.getByRole("menuitem", { name: "Stop", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(titles).toHaveText(["cat", "Collect service logs", "Check readiness"]);
+    await expect(serviceTitle).toHaveAttribute("aria-expanded", "true");
+    await expect(fullCommand).toBeVisible();
     const other = await processMenu(page, "cat");
     await expect(other.getByRole("menuitem", { name: "Stop", exact: true })).toBeEnabled();
     await page.keyboard.press("Escape");

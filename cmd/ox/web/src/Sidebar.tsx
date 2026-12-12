@@ -6,7 +6,7 @@ import {
   FolderMinus,
   Pencil,
   SquarePen,
-  Terminal,
+  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
@@ -186,7 +186,9 @@ const SessionRow = memo(function SessionRow({
         }
       }
       titleTooltip={shortAge(session.created_at, now)}
-      mark={count > 0 && <Terminal role="img" aria-label="Has active shell commands" className={styles.processMark} />}
+      mark={
+        count > 0 && <SquareTerminal role="img" aria-label="Has active shell commands" className={styles.processMark} />
+      }
       onClick={() => onSelect(id)}
       onMenu={(at) => onMenu(id, at)}
     />

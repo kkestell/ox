@@ -40,8 +40,8 @@ function Guides({ tree: { guides, stem } }: { tree: Tree }) {
 // top level. An optional lead sits in a fixed slot before its title, and a
 // tree row draws guides between the leads of parents and children. Its title
 // is one line that fades over its end when cut short, with an optional chevron
-// after it that opens and closes the rows beneath it, and an optional mark at
-// the row's trailing edge.
+// button after it that opens and closes the rows beneath it, and an optional
+// mark at the row's trailing edge.
 export function Row({
   title,
   selected,
@@ -49,7 +49,7 @@ export function Row({
   bold,
   shimmer,
   disclosure,
-  expanded,
+  outline,
   icon,
   lead,
   tree,
@@ -72,7 +72,9 @@ export function Row({
   description?: string;
   titleClassName?: string;
   titleTooltip?: string;
-  expanded?: boolean;
+  // An outline row leads with a chevron slot: open or closed for a folder,
+  // empty for a leaf, so icons align at each depth.
+  outline?: "open" | "closed" | "leaf";
   disclosure?: { open: boolean; label: string; onToggle: () => void };
   mark?: ReactNode;
   onClick: () => void;
@@ -81,7 +83,7 @@ export function Row({
   const trigger = useMenuTrigger(onMenu);
   const leadId = useId();
   const markId = useId();
-  const Chevron = (expanded ?? disclosure?.open) ? ChevronDown : ChevronRight;
+  const Chevron = disclosure?.open ? ChevronDown : ChevronRight;
   const describedBy = [lead && leadId, mark && markId].filter(Boolean).join(" ");
   return (
     <div
@@ -104,11 +106,17 @@ export function Row({
         type="button"
         title={titleTooltip}
         aria-description={description}
-        aria-expanded={expanded}
+        aria-expanded={outline === undefined || outline === "leaf" ? undefined : outline === "open"}
         aria-current={selected ? "page" : undefined}
         aria-describedby={describedBy || undefined}
         onClick={onClick}
       >
+        {outline && (
+          <span aria-hidden className={styles.outline}>
+            {outline === "open" && <ChevronDown />}
+            {outline === "closed" && <ChevronRight />}
+          </span>
+        )}
         {icon && (
           <span aria-hidden className={styles.icon}>
             {icon}
@@ -119,7 +127,6 @@ export function Row({
             {title}
           </span>
         </span>
-        {expanded !== undefined && <Chevron aria-hidden className={styles.inlineChevron} />}
       </button>
       {disclosure && (
         <button

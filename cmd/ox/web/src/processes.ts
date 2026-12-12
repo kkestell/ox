@@ -31,10 +31,16 @@ export function useProcessBadge(starts?: readonly string[]) {
   return count;
 }
 
-// Running processes come first, in the order oxd gives; finished ones are latest first.
-export function processOrder(processes: readonly ShellProcess[]): ShellProcess[] {
+// Running processes keep the order oxd gives; finished ones are latest first.
+export function processGroups(processes: readonly ShellProcess[]): {
+  running: ShellProcess[];
+  finished: ShellProcess[];
+} {
   const ended = (p: ShellProcess) => ("finished_at" in p ? Date.parse(p.finished_at) : 0);
-  return [...processes.filter((p) => !finished(p)), ...processes.filter(finished).sort((a, b) => ended(b) - ended(a))];
+  return {
+    running: processes.filter((p) => !finished(p)),
+    finished: processes.filter(finished).sort((a, b) => ended(b) - ended(a)),
+  };
 }
 
 export type Status = "running" | "stopping" | "exited" | "failed" | "stopped";
