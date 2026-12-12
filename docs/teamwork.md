@@ -59,8 +59,8 @@ These rows name each child by the short name its parent gave it.
   Other children stay hidden until you expand their families again.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
-  without ending its turn. Waiting reports arrive together when the parent is
-  idle or parked. If you stopped the parent, they wait until you
+  without ending its turn. Reports reach the parent after its current step, even
+  during a long turn. If you stopped the parent, they wait until you
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.

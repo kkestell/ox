@@ -146,7 +146,7 @@ const sessionInstructions = "Ox creates the worktrees its sessions run in, and i
 	"If you are a child session, Ox sends your final reply to your parent when a turn that took input only from Ox sessions ends: " +
 	"to answer your parent or ask it something, end your turn. When the user prompts you, your reply goes to the user, " +
 	"and your parent hears at most that the turn ended; to tell your parent something it needs from such a turn, " +
-	"call `report_to_parent`, which reaches it once it is idle.\n\n" +
+	"call `report_to_parent`, which reaches it after its current step.\n\n" +
 	"`send_message` returns the accepted message ID. If you need to check uptake, `read_session` marks that ID taken when the harness takes the message. " +
 	"Reports arrive later as new input, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
@@ -215,7 +215,7 @@ func init() {
 		},
 		{
 			name:        "report_to_parent",
-			description: "Send your parent an explicit update from this child session. Ox queues the report until your parent is idle; it does not end your turn.",
+			description: "Send your parent an explicit update from this child session. Ox delivers it after your parent's current step; it does not end your turn.",
 			inputSchema: map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"text": map[string]any{"type": "string", "maxLength": reportRunes}},

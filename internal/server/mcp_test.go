@@ -1283,6 +1283,8 @@ func TestCreateTopLevelSession(t *testing.T) {
 		text != "a child session cannot start top-level sessions" {
 		t.Fatalf("create_top_level_session from a child returned %q, %v", text, refused)
 	}
+	// The child's first reply can be queued on the creator before its next prompt.
+	reportsTaken(t, c, creator, map[string]int{kid: 1})
 	for _, refusal := range []struct {
 		arguments map[string]any
 		want      string
@@ -1332,7 +1334,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("a started session's turn reports to no one: the creator's child's report arrives alone")
-	// Reports to the busy creator wait, including while Stop has it paused.
+	// The creator cannot take reports during this wait or while stopped.
 	c.call("session/send", map[string]string{"session_id": creator, "text": "wait 60000"})
 	c.update(creator, agent.UpdatePrompt)
 	c.call("session/send", map[string]string{"session_id": first.SessionID, "text": "short"})

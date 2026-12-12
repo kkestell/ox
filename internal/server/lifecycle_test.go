@@ -46,9 +46,8 @@ func TestLifecycle(t *testing.T) {
 			for _, action := range lifecycleActions {
 				for _, state := range []roleState{holding, running, idle} {
 					if action.dirty && !role.worktree || action.method == "session/unarchive" && state == running ||
-						state == holding && !role.reports ||
-						role.name == "parent" && action.method == "session/unarchive" && state == holding {
-						continue // a session without a worktree is never dirty, an archived one runs nothing, only a child and its parent hold reports, and an archived parent's only reporter is archived with it
+						state == holding && !role.reports {
+						continue // a session without a worktree is never dirty, an archived one runs nothing, and only a child and its parent hold reports
 					}
 					t.Run(role.name+"/"+action.name+"/"+state.String(), func(t *testing.T) {
 						t.Parallel()
@@ -447,27 +446,28 @@ func (s roleState) String() string {
 // nothing. Then every running turn is interrupted, and every report must
 // have been delivered once, unless its sender or recipient was deleted.
 //
-// In holding, a reporter's report waits for its recipient's running turn,
-// and a session that others report to waits for one of their reports the same
-// way, or, when it is unarchived, because it is archived.
+// In holding, the report waits because its recipient is paused.
 func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleState) {
 	t := l.t
 	t.Helper()
 	f := l.family()
 	target := role.pick(f)
 	unarchive := action.method == "session/unarchive"
-	switch {
-	case state == running:
+	switch state {
+	case running:
 		l.startLong(target)
-	case state == holding && target.recipient == "" && unarchive:
-		l.predicted("session/archive", target)
-		l.send(l.reporterOf(target), "held")
-	case state == holding && target.recipient == "":
-		l.startLong(target)
-		l.send(l.reporterOf(target), "held")
-	case state == holding:
-		l.startLong(l.sessions[target.recipient])
-		l.send(target, "held")
+	case holding:
+		reporter := target
+		if target.recipient == "" {
+			reporter = l.reporterOf(target)
+		}
+		recipient := l.sessions[reporter.recipient]
+		l.startLong(recipient)
+		if response := l.request("session/interrupt", map[string]string{"session_id": recipient.id}); response.Error != nil {
+			t.Fatalf("session/interrupt: %+v", response.Error)
+		}
+		l.send(reporter, "held")
+	case idle:
 	}
 	l.check(l.settle(), l.git())
 	if state == holding && l.pendingReports() == 0 {
@@ -490,7 +490,9 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 			if response := l.request("session/interrupt", map[string]string{"session_id": sess.id}); response.Error != nil {
 				t.Fatalf("session/interrupt: %+v", response.Error)
 			}
-			// Release the user's pause so this family can drain its reports.
+		}
+		// Release the user's pause so this family can drain its reports.
+		if sess.paused && !sess.archived {
 			if response := l.request("session/resume", map[string]string{"session_id": sess.id}); response.Error != nil {
 				t.Fatalf("session/resume: %+v", response.Error)
 			}
@@ -561,6 +563,7 @@ type lifecycleSession struct {
 	// hears only that the session dropped its first message.
 	starter  string
 	archived bool
+	paused   bool
 	state    string
 	open     int  // inputs accepted whose turn has not ended
 	long     bool // a long turn the case left running
@@ -684,6 +687,8 @@ func (l *lifecycle) apply(m message) {
 		if sess := l.sessions[m.sessionID()]; sess != nil {
 			sess.archived = m.Method == "session/archived"
 		}
+	case "session/paused", "session/resumed":
+		l.sessions[m.sessionID()].paused = m.Method == "session/paused"
 	case "session/destroyed":
 		id := m.sessionID()
 		if sess := l.sessions[id]; sess != nil && sess.open != 0 {
@@ -1087,8 +1092,7 @@ func (l *lifecycle) settledLocally() bool {
 	}
 	for sender, n := range l.pending {
 		recipient := l.sessions[l.notified(l.sessions[sender])]
-		if n > 0 && recipient != nil && !recipient.archived &&
-			slices.Contains([]string{agent.StateIdle, agent.StateBackground, agent.StateParked}, recipient.state) {
+		if n > 0 && recipient != nil && !recipient.archived && !recipient.paused {
 			return false
 		}
 	}
