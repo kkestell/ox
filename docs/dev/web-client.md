@@ -83,7 +83,9 @@ the client, so its own animation plays alone.
 
 In both Safari tabs and the Home Screen app, the browser moves the chat with the
 keyboard. The client uses the visible viewport to place overlays or limit
-content height, so it does not compete with the keyboard animation. Desktop
+content height, so it does not compete with the keyboard animation. Once no
+field holds the keyboard, the client scrolls the page back to the top: iOS can
+leave it scrolled, and then taps miss the fixed controls they land on. Desktop
 pickers open beside their controls; phone pickers use sheets so they remain
 reachable above the keyboard. See the
 [interface reference](../interface.md#layout) for the controls in each layout.

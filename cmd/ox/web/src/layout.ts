@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 
 // Layout is the arrangement the viewport's width calls for.
 export type Layout = "desktop" | "phone";
@@ -38,6 +38,39 @@ export function useVisibleInsets() {
     return () => {
       viewport.removeEventListener("resize", update);
       viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+}
+
+// useUnscrolledPage returns the page to the top once no field holds the
+// keyboard. Every level is fixed, so only iOS scrolls the page, to pan a
+// focused field above the keyboard. iOS 26 can leave it scrolled after the
+// keyboard closes, then hit-tests taps at that offset while drawing the
+// controls in place, so taps miss them until the page scrolls back.
+export function useUnscrolledPage() {
+  useEffect(() => {
+    const viewport = visualViewport!;
+    let frame = 0;
+    // iOS can settle the scroll after the frame that blurs the field, so each
+    // viewport and scroll event checks again.
+    const settle = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const editing = document.activeElement?.matches(":is(textarea, input):read-write");
+        if (editing || viewport.scale !== 1) return;
+        if (scrollY !== 0 || viewport.offsetTop !== 0) scrollTo(0, 0);
+      });
+    };
+    document.addEventListener("focusout", settle);
+    viewport.addEventListener("resize", settle);
+    viewport.addEventListener("scroll", settle);
+    addEventListener("scroll", settle);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("focusout", settle);
+      viewport.removeEventListener("resize", settle);
+      viewport.removeEventListener("scroll", settle);
+      removeEventListener("scroll", settle);
     };
   }, []);
 }

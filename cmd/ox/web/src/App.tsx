@@ -31,7 +31,7 @@ import {
   renderedFileLinks,
   sessionFileLinks,
 } from "./files.ts";
-import { useLayout, useVisibleInsets } from "./layout.ts";
+import { useLayout, useUnscrolledPage, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, selectSession, useRoute } from "./navigation.ts";
 import { PhoneLayout } from "./PhoneLayout.tsx";
@@ -59,6 +59,7 @@ export function App() {
   const now = useClock(60_000);
   const layout = useLayout();
   useVisibleInsets();
+  useUnscrolledPage();
   const route = useRoute();
   const id = selectedSession(route);
   // title is the selected session's label, or "Ox" with none selected or one
