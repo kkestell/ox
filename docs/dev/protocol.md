@@ -430,8 +430,15 @@ the daemon takes from its bytes; any other data, or more than 10,485,760 bytes
 of images in total after decoding, returns `-32602`. The daemon stores each
 image with the session under an image ID, which the prompt's updates carry and
 [`session/image`](#sessionimage) serves, as it stores each image a tool result
-returns; the harness receives the images before the text. A parked session first
-starts a process; a process that cannot be launched returns an operation error.
+returns; the harness receives the images before the text.
+
+A parked session first starts a process; a process that cannot be launched
+returns an operation error. If shutdown begins before the daemon attempts the
+launch, the send returns `-32000` `daemon is shutting down`. If storing the
+images or sending the prompt fails, the daemon stops a process started for that
+send, leaving the session parked. It does not stop a process that was already
+running.
+
 A session whose directory is in its top-level session's worktree, when the
 worktree's folder is gone, first has the worktree made again at the same path
 from its branch, the one it was on when an archive removed it or when it was

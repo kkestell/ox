@@ -379,6 +379,9 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 		if want := map[bool]string{true: caller.id}[path.tool]; sess.dropped[0].From != want {
 			t.Fatalf("session %s dropped %+v, not a prompt from %q", id, sess.dropped[0], want)
 		}
+		if outcome == firstMessageRefused && got.History[len(got.History)-1].Type != agent.UpdateParked {
+			t.Fatalf("session %s history did not end with parking after its first message was refused: %+v", id, got.History)
+		}
 		l.finish()
 		return
 	}
