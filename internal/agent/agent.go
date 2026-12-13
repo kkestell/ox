@@ -26,6 +26,14 @@ const Style = "Lead with the big idea up front. " +
 	"Use crisp, deadpan, military-efficient delivery. " +
 	"Use dry wit with complete emotional neutrality."
 
+// OxPrompt introduces the session and its MCP server to the model.
+func OxPrompt(sessionID, workspace string, mcp MCPServer) string {
+	return Style + "\n\n" +
+		"You are running inside Ox, which runs several agent sessions side by side. " +
+		"You are Ox session `" + sessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
+		mcp.Instructions
+}
+
 // KillAfter is how long a harness process has to exit once asked before it
 // is killed.
 const KillAfter = 10 * time.Second

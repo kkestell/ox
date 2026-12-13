@@ -75,6 +75,9 @@ UUID `sessionId`, `models`, `modes`, `configOptions` and tier metadata.
 - `session/resume` with `sessionId`, absolute `cwd`, `mcpServers` and a new
   `_meta.antigravity.systemPrompt.append` returned without replaying history.
   The next reply used both the earlier conversation and the new appended text.
+  With a different `cwd`, `session/resume` kept the conversation's recorded
+  directory. It did so after that directory was deleted: the resume succeeded,
+  and the next turn's commands targeted the deleted path.
 - A session created with `session/new` and never prompted, in a process whose
   stdin was then closed, resumed in a new process. A session ended with
   `session/close` (response `{}`) also resumed in a new process. In the process
@@ -106,7 +109,8 @@ family (`model`) from its `thought_level` choices; Hydrogen offered `low`,
 {"jsonrpc":"2.0","id":4,"method":"session/set_config_option","params":{"sessionId":"9bc8145b-a0f9-4e31-8942-5763fa75ca9a","configId":"thought_level","value":"low"}}
 ```
 
-Each response carries the new `configOptions`. An unoffered value fails:
+Each response carries the new `configOptions`. Setting `model` reset
+`thought_level`: Hydrogen came back at `high`. An unoffered value fails:
 
 ```json
 {"jsonrpc":"2.0","error":{"code":-32602,"message":"Thinking level \"bogus\" is not offered for model \"Gemini 4 Hydrogen\""},"id":5}
@@ -458,6 +462,10 @@ created unprompted in one process and resumed in another:
 
 A `session/fork` of a session created with `--agent ox-wide`, in a process
 without `--agent`, also kept the agent's instructions and had no command tool.
+
+An agent file with no body after the frontmatter ran. Its `tools` listed
+`read_file`, `write_file`, `edit_file` and `search_web`; the agent named those
+four tools and `manage_task`.
 
 An agent with `tools: []` also ran. Naming `call_mcp_tool` in `tools` failed at
 the first prompt:

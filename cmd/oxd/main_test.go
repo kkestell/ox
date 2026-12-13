@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/agy"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
@@ -213,16 +214,20 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	harnesses := map[string]agent.Harness{
 		"claude":   claude.Harness("claude", false, ""),
 		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil),
+		"agy":      agy.Harness(filepath.Join(t.TempDir(), "no-agy"), ""),
 		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
 		"plain":    {Start: fake.Start},
 	}
-	// Without a pi to run, oxd serves the built-in configuration without Pi.
+	// Optional harnesses drop out when their commands are missing.
 	if err := checkConfig(builtIn, harnesses); err != nil {
 		t.Fatalf("the built-in configuration was refused: %v", err)
 	}
 	if _, ok := builtIn.Harnesses["pi"]; ok {
 		t.Error("oxd offered Pi without a pi to run")
+	}
+	if _, ok := builtIn.Harnesses["agy"]; ok {
+		t.Error("oxd offered agy without an agy to run")
 	}
 	// An optional harness is served without the models it refuses, and left
 	// out when it refuses every one.
@@ -314,7 +319,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, plugin, "", "")["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, plugin, "", "", "")["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {
@@ -380,7 +385,7 @@ func TestRefusesToStartWithoutBinaries(t *testing.T) {
 			// the deadline started without the binary, and is killed.
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-openrouter-key-env")
+			oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-agy="+filepath.Join(dir, "agy"), "-openrouter-key-env")
 			oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
 			out, err := oxd.CombinedOutput()
 			if ctx.Err() != nil {
@@ -428,9 +433,9 @@ hold
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standIn), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Claude never starts the forwarder. The nonfunctional pi keeps Pi
-	// out of the configuration oxd serves.
-	for _, name := range []string{"ox-mcp", "pi"} {
+	// Claude never starts the forwarder. Nonfunctional optional harnesses
+	// stay out of the configuration oxd serves.
+	for _, name := range []string{"ox-mcp", "pi", "agy"} {
 		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -446,7 +451,7 @@ hold
 	// Every file oxd keeps is placed by a flag, as make run-dev places them in a
 	// linked worktree.
 	command := func(ctx context.Context, socket string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-openrouter-key-env")
+		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-agy="+filepath.Join(dir, "agy"), "-openrouter-key-env")
 		cmd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return cmd
 	}

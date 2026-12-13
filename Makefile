@@ -121,7 +121,8 @@ screenshots: $(WEB)/node_modules
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
 
-# test-live drives Claude Code and Pi with Haiku and checks Auto's decision model.
+# test-live drives Claude Code and Pi with Haiku and agy with Gemini 4 Hydrogen,
+# and checks Auto's decision model.
 test-live:
 	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
 

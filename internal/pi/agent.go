@@ -152,10 +152,7 @@ func (a *Agent) begin() {
 // in workspace with the MCP server mcp.
 func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer, catalog []skills.Entry) string {
 	var prompt strings.Builder
-	prompt.WriteString(agent.Style + "\n\n" +
-		"You are running inside Ox, which runs several agent sessions side by side. " +
-		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		mcp.Instructions)
+	prompt.WriteString(agent.OxPrompt(oxSessionID, workspace, mcp))
 	if len(catalog) > 0 {
 		prompt.WriteString("\n\nUse these installed Ox skill files for Ox workflows, including delegated requests. Read the selected file before following its instructions:\n")
 		for _, entry := range catalog {

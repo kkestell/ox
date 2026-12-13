@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/agy"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
@@ -34,6 +35,7 @@ func main() {
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
+	agyDir := flag.String("agy", "", "override the directory oxd adds to agy sessions in the user data directory")
 	pairingPath := flag.String("pairing", "", "override the pairing in the user state directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Show Ox and Quit; make install passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
@@ -57,6 +59,7 @@ func main() {
 	defaultPath(worktreesDir, paths.Worktrees)
 	defaultPath(pluginDir, paths.Plugin)
 	defaultPath(piPath, paths.Pi)
+	defaultPath(agyDir, paths.Agy)
 	defaultPath(pairingPath, paths.Pairing)
 	// The forwarder runs in a session's workspace, so it needs an absolute
 	// socket path.
@@ -102,7 +105,16 @@ func main() {
 			log.Fatalf("write Pi's ox extension: %v", err)
 		}
 	}
-	harnesses := newHarnesses(cfg, plugin, extension, skills)
+	root, err := absolute(*agyDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, ok := cfg.Harnesses["agy"]; ok {
+		if err := agy.WriteAgent(root); err != nil {
+			log.Fatalf("write agy's ox agent: %v", err)
+		}
+	}
+	harnesses := newHarnesses(cfg, plugin, extension, skills, root)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -230,8 +242,8 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 	return openrouter.Keychain{Service: "com.kkestell.ox", Account: "openrouter", Label: "Ox OpenRouter API key"}
 }
 
-// newHarnesses sets up Claude with its plugin and Pi with its extension.
-func newHarnesses(cfg *config.Config, plugin, extension, skills string) map[string]agent.Harness {
+// newHarnesses sets up Claude's plugin, Pi's extension and agy's custom agent.
+func newHarnesses(cfg *config.Config, plugin, extension, skills, agyDir string) map[string]agent.Harness {
 	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
 	models := make([]string, len(p.Models))
 	for i, m := range p.Models {
@@ -240,6 +252,7 @@ func newHarnesses(cfg *config.Config, plugin, extension, skills string) map[stri
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
 		"pi":     pi.Harness(p.Command, extension, skills, models),
+		"agy":    agy.Harness(cfg.Harnesses["agy"].Command, agyDir),
 	}
 }
 
