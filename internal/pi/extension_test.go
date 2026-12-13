@@ -9,20 +9,24 @@ import (
 )
 
 // driver loads the extension at its first argument with a stand-in for Pi's
-// API, runs fn with the registered tool and event handlers, and prints fn's
-// result as JSON.
+// API, runs fn with the registered tool, event handlers, and a function that
+// emits on the event bus, and prints fn's result as JSON.
 const driver = `
 import { pathToFileURL } from "node:url"
 const { default: extension } = await import(pathToFileURL(process.argv[1]))
 let tool
 const handlers = {}
-extension({ registerMcpServer() {}, registerTool: (t) => (tool = t), on: (name, h) => (handlers[name] = h) })
+const listeners = {}
+const events = { on: (name, h) => (listeners[name] = h) }
+extension({ registerMcpServer() {}, registerTool: (t) => (tool = t), on: (name, h) => (handlers[name] = h), events })
+const emit = (name, data) => listeners[name]?.(data)
 const fn = %s
-console.log(JSON.stringify(await fn(tool, handlers.tool_call)))
+console.log(JSON.stringify(await fn(tool, handlers.tool_call, handlers, emit)))
 `
 
-// runExtension runs fn, a JavaScript async function of the extension's tool
-// and event handlers, in Node, and decodes its result into v.
+// runExtension runs fn, a JavaScript async function of the extension's tool,
+// tool_call handler, event handlers, and emit function, in Node, and decodes
+// its result into v.
 func runExtension(t *testing.T, fn string, v any) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ox.js")
@@ -97,5 +101,23 @@ func TestToolCallAnswers(t *testing.T) {
 	}
 	if got[2].Result["block"] != true || got[2].Result["reason"] != "The user denied this tool call: no" {
 		t.Errorf("deny: %+v", got[2])
+	}
+}
+
+// A ready status event of pi-subscription-usage reaches the current session's
+// status entry ox:usage as JSON; an unavailable one is dropped.
+func TestUsageForwarded(t *testing.T) {
+	var got [][2]string
+	runExtension(t, `async (_, __, handlers, emit) => {
+		const got = []
+		const ui = { setStatus: (key, text) => got.push([key, text]) }
+		handlers.session_start({}, { ui })
+		emit("subscription-usage/status/v1", { v: 1, status: "unavailable" })
+		emit("subscription-usage/status/v1", { v: 1, status: "ready", windows: [] })
+		return got
+	}`, &got)
+	want := [][2]string{{"ox:usage", `{"v":1,"status":"ready","windows":[]}`}}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

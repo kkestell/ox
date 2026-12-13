@@ -3,6 +3,7 @@ package pi
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 )
@@ -37,6 +38,8 @@ type record struct {
 	Title         string `json:"title"`
 	Placeholder   string `json:"placeholder"`
 	NotifyType    string `json:"notifyType"`
+	StatusKey     string `json:"statusKey"`
+	StatusText    string `json:"statusText"`
 	ExtensionPath string `json:"extensionPath"`
 	Event         string `json:"event"`
 }
@@ -152,6 +155,27 @@ func (s stats) context() *agent.ContextUsage {
 		return nil
 	}
 	return &agent.ContextUsage{Tokens: *u.Tokens, Window: u.ContextWindow}
+}
+
+// usageStatus is a ready status event of the pi-subscription-usage package,
+// which Ox's extension forwards. resetsAt is in seconds since the epoch.
+type usageStatus struct {
+	Windows []struct {
+		UsedPercent   float64  `json:"usedPercent"`
+		WindowMinutes *float64 `json:"windowMinutes"`
+		ResetsAt      *int64   `json:"resetsAt"`
+	} `json:"windows"`
+}
+
+// windows are the status's windows whose length and reset time are known.
+func (s usageStatus) windows() []agent.UsageWindow {
+	var windows []agent.UsageWindow
+	for _, w := range s.Windows {
+		if w.WindowMinutes != nil && *w.WindowMinutes > 0 && w.ResetsAt != nil {
+			windows = append(windows, agent.UsageWindow{IntervalSeconds: int64(*w.WindowMinutes * 60), UsedPercent: w.UsedPercent, ResetsAt: time.Unix(*w.ResetsAt, 0)})
+		}
+	}
+	return windows
 }
 
 // model is the state's model as Ox names it, provider/id.

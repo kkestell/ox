@@ -101,6 +101,7 @@ type Agent struct {
 	// until its first. The first is published even when unknown, so it
 	// clears a figure an earlier process left in the history.
 	published *agent.Update
+	usage     []agent.UsageWindow // the subscription usage this process last published
 
 	workspace    string
 	approved     map[string]bool // tools that run without asking

@@ -3,8 +3,20 @@
 // titled ox:tool_call. oxd decides; the extension only forwards its answer.
 // An allow's updatedInput replaces the call's input. The extension also
 // registers AskUserQuestion, whose result reports the answers an allow's
-// updatedInput carries.
+// updatedInput carries. It forwards each ready status event of the
+// pi-subscription-usage package to oxd as the status entry ox:usage.
 export default function (pi) {
+  // A session's context is stale once Pi replaces the session. This handler
+  // runs before the package's, which emits only after its own.
+  let ui
+  pi.on("session_start", (_event, ctx) => {
+    ui = ctx.ui
+  })
+  pi.events.on("subscription-usage/status/v1", (event) => {
+    if (event.status === "ready") {
+      ui.setStatus("ox:usage", JSON.stringify(event))
+    }
+  })
   const mcp = process.env.OX_PI_MCP
   // Tool commands do not inherit the forwarder's description.
   delete process.env.OX_PI_MCP
