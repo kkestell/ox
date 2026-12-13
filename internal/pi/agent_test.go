@@ -574,6 +574,50 @@ func TestFirstUnknownContextIsPublished(t *testing.T) {
 	}
 }
 
+// The subscription usage Ox's extension forwards is published shortest window
+// first, leaving out windows without a length or reset time, and only when it
+// changes. The package's own status entry is ignored.
+func TestUsageIsPublished(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	status := func(key, text string) {
+		f.t.Helper()
+		r, _ := json.Marshal(map[string]string{"type": "extension_ui_request", "id": "u", "method": "setStatus", "statusKey": key, "statusText": text})
+		f.feed(string(r))
+	}
+	usage := func() [][]agent.UsageWindow {
+		var u [][]agent.UsageWindow
+		for _, update := range f.updates {
+			if update.Type == agent.UpdateUsage {
+				u = append(u, update.Usage)
+			}
+		}
+		f.updates = nil
+		return u
+	}
+	ready := `{"v":1,"status":"ready","providerId":"opencode-go","capturedAt":1,"displayMode":"remaining","windows":[` +
+		`{"kind":"weekly","label":"1w","remainingPercent":94,"usedPercent":6,"displayPercent":94,"windowMinutes":10080,"resetsAt":1800000000},` +
+		`{"kind":"rolling","label":"5h","remainingPercent":99.5,"usedPercent":0.5,"displayPercent":99.5,"windowMinutes":300,"resetsAt":1700000000},` +
+		`{"kind":"quota","label":"quota","remainingPercent":50,"usedPercent":50,"displayPercent":50}]}`
+	status("subscription-usage", "5h 100% ↻4h1m")
+	status("ox:usage", ready)
+	want := []agent.UsageWindow{
+		{IntervalSeconds: 18000, UsedPercent: 0.5, ResetsAt: time.Unix(1700000000, 0)},
+		{IntervalSeconds: 604800, UsedPercent: 6, ResetsAt: time.Unix(1800000000, 0)},
+	}
+	if u := usage(); len(u) != 1 || !slices.Equal(u[0], want) {
+		t.Fatalf("the status published %+v, not %+v", u, want)
+	}
+	status("ox:usage", ready)
+	if u := usage(); len(u) != 0 {
+		t.Fatalf("unchanged usage was published: %+v", u)
+	}
+	status("ox:usage", `{"v":1,"status":"ready","windows":[{"kind":"quota","usedPercent":50}]}`)
+	if u := usage(); len(u) != 0 || len(f.errs) != 0 {
+		t.Fatalf("usage without a window Ox can show: published %+v, errors %v", u, f.errs)
+	}
+}
+
 // An interrupt of an idle agent, or one whose inputs Pi has not been sent,
 // ends at once.
 func TestInterruptWithNothingSent(t *testing.T) {

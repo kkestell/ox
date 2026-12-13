@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -16,9 +17,13 @@ import (
 // tool call.
 const toolCallTitle = "ox:tool_call"
 
+// usageStatusKey keys the status entry in which Ox's extension forwards
+// subscription usage.
+const usageStatusKey = "ox:usage"
+
 // dialog handles an extension UI request. Ox's extension asks about each tool
-// call; any other dialog comes from the user's own extensions and is
-// declined, since Ox has no place to show it.
+// call and forwards subscription usage; any other dialog comes from the
+// user's own extensions and is declined, since Ox has no place to show it.
 func (a *Agent) dialog(r record) {
 	switch r.Method {
 	case "input", "select", "confirm", "editor":
@@ -34,12 +39,36 @@ func (a *Agent) dialog(r record) {
 		}
 		a.cancelDialog(r.ID)
 		a.onError(fmt.Errorf("declined a %s dialog from a Pi extension: %s", r.Method, r.Title))
+	case "setStatus":
+		if r.StatusKey == usageStatusKey {
+			a.usageStatus(r.StatusText)
+		}
 	case "notify":
 		var text string
 		if r.NotifyType == "error" && json.Unmarshal(r.Message, &text) == nil {
 			a.onError(fmt.Errorf("Pi extension: %s", text))
 		}
 	}
+}
+
+// usageStatus publishes the subscription usage Ox's extension forwards when
+// it has windows Ox can show and differs from the usage last published.
+func (a *Agent) usageStatus(text string) {
+	var status usageStatus
+	if err := json.Unmarshal([]byte(text), &status); err != nil {
+		a.onError(fmt.Errorf("read Pi subscription usage %q: %w", text, err))
+		return
+	}
+	windows := status.windows()
+	if len(windows) == 0 {
+		return
+	}
+	update := agent.UsageUpdate(windows)
+	if slices.Equal(update.Usage, a.usage) {
+		return
+	}
+	a.usage = update.Usage
+	a.publish(update)
 }
 
 // toolCall routes the call Ox's extension asks about in the dialog id with

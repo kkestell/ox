@@ -134,6 +134,20 @@ handler that returns `{block: true, reason}` makes the call's
 `tool_execution_end` an error whose text is the reason, and the run goes on.
 Fire-and-forget requests such as `setStatus` and `notify` expect no answer.
 
+## Status entries and the event bus
+
+In Pi 1.10.0, `ctx.ui.setStatus(key, text)` reaches the RPC client as
+`{"type":"extension_ui_request","id":"…","method":"setStatus","statusKey":"<key>","statusText":"<text>"}`,
+without `statusText` when the entry is cleared. `pi.events` is one bus shared by
+every extension of the process: a handler registered with `pi.events.on(name)`
+receives each `pi.events.emit(name, data)`, without a context.
+
+`@specode/pi-subscription-usage` 2.0.0 emits `subscription-usage/status/v1` in
+RPC mode at session start, after each run, and every five minutes, with `status:
+"ready"` and `windows`, each with `usedPercent`, and with `windowMinutes` and
+`resetsAt`, in seconds since the epoch, when known; or with `status:
+"unavailable"` on a model change, a failed query, and shutdown.
+
 ## Tools
 
 `pi.registerTool` takes `parameters` as plain JSON Schema. Pi validates a call's

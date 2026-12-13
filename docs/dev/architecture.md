@@ -139,8 +139,10 @@ decision model and passes it to Ur over a pipe.
 
 The adapter drives [Pi's RPC interface](harnesses/pi.md). Ox's extension
 connects Pi to the MCP tools, provides agent questions, and forwards tool calls
-to the adapter for routing. The session file is Pi's resume token; the adapter
-forks the conversation when necessary to run it in the session's directory.
+to the adapter for routing. It also forwards the `pi-subscription-usage`
+package's status events as a status entry, which the adapter publishes as
+subscription usage. The session file is Pi's resume token; the adapter forks the
+conversation when necessary to run it in the session's directory.
 
 ## Web relay
 
