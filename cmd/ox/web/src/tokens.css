@@ -13,8 +13,8 @@
   --color-composer: light-dark(#fff, #171717);
   --color-composer-border: light-dark(#e7e7e7, #494949);
   --color-composer-surface-border: light-dark(oklch(0.922 0 0), rgb(255 255 255 / 10%));
+  --color-composer-card: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
   --color-composer-panel: light-dark(#f2f2f2, #3f3f3f);
-  --color-approval: light-dark(#ebebeb, #2b2b2b);
 
   /* Text */
   --color-label: light-dark(#000, #fff);
@@ -125,6 +125,7 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+  --shadow-composer-overlap: 0 -4px 8px -4px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 40%));
 
   /* Motion */
   --duration-short: 150ms;
@@ -204,7 +205,6 @@
   --color-composer-border: light-dark(#f5f5f5, #2d2d2d);
   --color-composer-surface-border: var(--color-composer-border);
   --color-composer-panel: light-dark(#ededee, #303031);
-  --color-approval: light-dark(#e3e3e5, #171718);
   --command-row-height: 48px;
   --composer-action-disc: 30px;
   --color-shell: light-dark(#ededee, #131314);
