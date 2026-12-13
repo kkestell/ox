@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Situation is what the decision model sees about a command: the session's
@@ -286,17 +288,20 @@ func ActionText(tool string, input json.RawMessage) (string, bool) {
 	var shell struct {
 		Command *string `json:"command"`
 	}
-	what := string(input)
 	if json.Unmarshal(input, &shell) == nil && shell.Command != nil {
-		what = *shell.Command
+		return clip(tool+": "+*shell.Command, maxAction), true
 	}
-	return clip(tool+": "+what, maxAction), true
+	formatted, _ := jsontext.AppendFormat(nil, input, jsontext.AllowDuplicateNames(true))
+	return clip(tool+": "+string(formatted), maxAction), true
 }
 
-// clip cuts s to n bytes, marking the cut.
+// clip cuts s to at most n bytes on a UTF-8 boundary, marking the cut.
 func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + " …[truncated]"
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + " …[truncated]"
 }
