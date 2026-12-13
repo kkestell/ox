@@ -3,13 +3,15 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
-	"github.com/kkestell/ox/internal/agent"
-	"github.com/kkestell/ox/internal/store"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/store"
 )
 
 func queueLater(t *testing.T, c *client, id, text string, images ...string) string {
@@ -45,9 +47,16 @@ func checkFollowUpTurns(t *testing.T, c *client, wire *tape, id, original, reque
 	b := queueLater(t, c, id, gate)
 	third := queueLater(t, c, id, "discard")
 	patch := func(msg, text string) map[string]string {
-		return map[string]string{"session_id": id, "message_id": msg, "text": text}
+		p := map[string]string{"session_id": id, "message_id": msg}
+		if text != "" {
+			p["text"] = text
+		}
+		return p
 	}
 	c.call("session/edit_follow_up", patch(b, "second"))
+	if r := c.request("session/remove_follow_up", patch(third, "edit")); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
+		t.Fatalf("removal with an edit: %+v", r.Error)
+	}
 	c.call("session/remove_follow_up", patch(third, ""))
 	params := map[string]string{"session_id": id}
 	wire.call("session/get", params)
@@ -71,8 +80,8 @@ func checkFollowUpTurns(t *testing.T, c *client, wire *tape, id, original, reque
 		t.Fatalf("during A: %+v", rows)
 	}
 	for _, msg := range []string{a, third} {
-		for _, op := range []string{"edit", "remove"} {
-			if r := c.request("session/"+op+"_follow_up", patch(msg, "stale")); r.Error == nil || r.Error.Code != notFound {
+		for op, text := range map[string]string{"edit": "stale", "remove": ""} {
+			if r := c.request("session/"+op+"_follow_up", patch(msg, text)); r.Error == nil || r.Error.Code != notFound {
 				t.Fatalf("%s %s: %+v", op, msg, r.Error)
 			}
 		}
@@ -105,7 +114,7 @@ func checkFollowUpTurns(t *testing.T, c *client, wire *tape, id, original, reque
 	if !slices.Equal(prompts, []string{original, a, b}) {
 		t.Fatal(prompts)
 	}
-	if r := c.request("session/queue_follow_up", patch("", "late")); r.Error == nil || r.Error.Message != "session is not working" {
+	if r := c.request("session/queue_follow_up", map[string]string{"session_id": id, "text": "late"}); r.Error == nil || r.Error.Message != "session is not working" {
 		t.Fatalf("queue after last turn: %+v", r.Error)
 	}
 }

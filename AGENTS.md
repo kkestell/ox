@@ -4,6 +4,21 @@ Optimize for learning and code that is cheap to change. See the
 [overview](README.md) for what Ox does and the
 [architecture](docs/dev/architecture.md) for its boundaries.
 
+## Source layout
+
+- `cmd/oxd`: the daemon. `cmd/ox`: the relay that serves the web client, whose
+  source is in `cmd/ox/web/src` and Playwright tests in `cmd/ox/web/tests`.
+- `cmd/ox-mcp`: connects a harness's MCP client to `oxd`. `cmd/autoeval`:
+  measures Auto's shell-command checks.
+- `internal/server`: sessions, workspaces, protocol methods, and MCP tools.
+- `internal/agent`: the harness interface, implemented by `internal/claude`,
+  `internal/pi`, `internal/agy`, and the test harness `internal/fake`.
+- `internal/acp`: the Agent Client Protocol client that ACP harnesses such as
+  `internal/agy` build on.
+- `internal/store`: the SQLite store. `internal/paths`: where files live.
+- `skills/`: the skills `make install-skills` installs. `docs/`: user guides.
+  `docs/dev/`: developer docs.
+
 ## Working with the user
 
 - An agent never views or inspects an image, including a screenshot, unless

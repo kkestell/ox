@@ -32,7 +32,6 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		`{"harness":"h","model":"x","effort":"low","permission_mode":"auto"}`:        false,
 		`{"harness":"h","model":"m","effort":"","permission_mode":"auto"}`:           false,
 		`{"harness":"h","model":"plain","effort":"low","permission_mode":"auto"}`:    false,
-		`{"harness":"h","model":"m","effort":"low","permission_mode":"x"}`:           false,
 		`{"harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`: false,
 		`{"harness":"h","model":"m","effort":"low"}`:                                 false,
 	} {
@@ -69,6 +68,9 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 
 	complete := harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5`
+	if _, err := load(t, strings.Replace(complete, `"auto"`, `"x"`, 1)); err == nil || !strings.HasSuffix(err.Error(), `permission mode "x" is not manual, auto, or yolo`) {
+		t.Errorf("unknown permission mode: got %v", err)
+	}
 	for field, fields := range map[string]string{
 		"providers":        strings.Replace(complete, `"id":"m"`, `"id":"m","providers":["provider"]`, 1),
 		"permission_modes": strings.Replace(complete, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),

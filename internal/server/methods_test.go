@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -501,7 +502,7 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	}
 }
 
-func TestSettingsValidation(t *testing.T) {
+func TestSessionParams(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"h": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
 	}}}
@@ -512,14 +513,31 @@ func TestSettingsValidation(t *testing.T) {
 	request := func(method, params string) string {
 		return `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":` + params + `}`
 	}
-	for _, params := range []string{
-		`{}`,
-		`{"session_id":"missing"}`,
-		`{"session_id":"missing","model":42}`,
+	for _, tc := range []struct{ method, params, want string }{
+		{"get", `{}`, "session_id is required"},
+		{"get", `[]`, "params must be an object"},
+		{"get", `{"session_id":42}`, "invalid parameter session_id"},
+		{"pin", `{"SESSION_ID":"missing"}`, "unknown parameter SESSION_ID"},
+		{"interrupt", `{"session_id":"missing","extra":0}`, "unknown parameter extra"},
+		{"create", `{"workTree":true}`, "unknown parameter workTree"},
+		{"configure", `{"session_id":"missing"}`, "at least one of model, effort, and permission_mode is required"},
+		{"configure", `{"session_id":"missing","model":42}`, "invalid parameter model"},
+		{"configure", `{"session_id":"missing","model":null,"effort":"low"}`, "invalid parameter model"},
+		{"send", `{"session_id":"missing","text":false}`, "invalid parameter text"},
+		{"send", `{"session_id":"missing","images":[42]}`, "invalid parameter images/0"},
+		{"list_folder", `{"session_id":"missing","path":false}`, "invalid parameter path"},
+		{"archive", `{"session_id":"missing","discard_changes":null}`, "invalid parameter discard_changes"},
+		{"rename", `{"session_id":"missing","title":1}`, "invalid parameter title"},
+		{"stop_process", `{"session_id":"missing","process_id":1}`, "invalid parameter process_id"},
+		{"mark_read", `{"session_id":"missing","through":0}`, "through must be positive"},
 	} {
-		if response := answer(s, request("session/configure", params)); response.Error == nil || response.Error.Code != -32602 {
-			t.Errorf("invalid configuration %s: %+v", params, response.Error)
+		response := answer(s, request("session/"+tc.method, tc.params))
+		if response.Error == nil || response.Error.Code != jsonrpc.InvalidParams || response.Error.Message != tc.want {
+			t.Errorf("%s %s: got %+v, want invalid params: %s", tc.method, tc.params, response.Error, tc.want)
 		}
+	}
+	if response := answer(s, request("session/send", `{"session_id":"missing","text":"one","text":"two"}`)); response.Error == nil || response.Error.Code != jsonrpc.InvalidParams || !strings.Contains(response.Error.Message, "text") {
+		t.Errorf("duplicate text: %+v", response.Error)
 	}
 	for _, params := range []string{
 		`{"workspace_id":"missing"}`,
@@ -541,7 +559,7 @@ func TestSettingsValidation(t *testing.T) {
 		"session/create":    `{"workspace_id":"missing","harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`,
 		"session/configure": `{"session_id":"missing","permission_mode":"acceptEdits"}`,
 	} {
-		if response := answer(s, request(method, params)); response.Error == nil || response.Error.Code != -32602 || !strings.Contains(response.Error.Message, "acceptEdits") {
+		if response := answer(s, request(method, params)); response.Error == nil || response.Error.Code != -32602 || response.Error.Message != `invalid parameter permission_mode: permission mode "acceptEdits" is not manual, auto, or yolo` {
 			t.Errorf("%s in acceptEdits: %+v", method, response.Error)
 		}
 	}
@@ -944,13 +962,17 @@ func TestSessionLifecycle(t *testing.T) {
 	// The reply outlasts the park period, which starts only once the agent
 	// is parkable.
 	prompt := "one two three four five six seven eight"
-	messageID := "1AfUXwLfh7d"
-	json.Unmarshal(c.call("session/create", map[string]string{
+	params := map[string]string{
 		"workspace_id": workspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
-		"message_id": messageID, "text": prompt,
-	}), &created)
-	if created.MessageID == "" || created.MessageID == messageID {
-		t.Fatalf("session/create returned message ID %q instead of assigning one", created.MessageID)
+		"message_id": "1AfUXwLfh7d", "text": prompt,
+	}
+	if r := c.request("session/create", params); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
+		t.Fatalf("session/create with a client-supplied message ID: %+v", r.Error)
+	}
+	delete(params, "message_id")
+	json.Unmarshal(c.call("session/create", params), &created)
+	if created.MessageID == "" {
+		t.Fatal("session/create assigned no message ID")
 	}
 	id := created.SessionID
 	var announced struct {
@@ -1020,24 +1042,32 @@ func TestSessionLifecycle(t *testing.T) {
 // A background task that outlasts the park period keeps the session from
 // parking until it ends.
 func TestBackgroundTaskDelaysParking(t *testing.T) {
-	s, err := newServer(openStore(t), fakeConfig(0), 300*time.Millisecond, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "background 800", nil)
-	var states []string
-	for len(states) == 0 || states[len(states)-1] != "idle" {
-		u := c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "state" || u.Type == "parked" })
-		if u.Type == "parked" {
-			t.Fatalf("a session parked with a background task running, after %v", states)
+	st := openStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		const parkAfter = 300 * time.Millisecond
+		s, err := newServer(st, fakeConfig(0), parkAfter, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		states = append(states, u.State)
-	}
-	if !slices.Equal(states, []string{"running", "background", "idle"}) {
-		t.Fatalf("a background task published %v", states)
-	}
+		t.Cleanup(s.Close)
+		c := bubbleClient(t, s)
+		worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "background 800", nil)
+		wantState := func(want string) {
+			t.Helper()
+			u := c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "state" || u.Type == "parked" })
+			if u.Type != "state" || u.State != want {
+				t.Fatalf("got %s %q, want state %q", u.Type, u.State, want)
+			}
+		}
+		wantState("running")
+		wantState("background")
+		synctest.Sleep(parkAfter)
+		if state := listed(t, c, worker).State; state != "background" {
+			t.Fatalf("after a park period with a task running, the session was %q", state)
+		}
+		wantState("idle")
+		c.update(worker, "parked")
+	})
 }
 
 // A prompt queued during a turn runs its special commands when taken.
@@ -1388,7 +1418,7 @@ func TestSessionLabel(t *testing.T) {
 
 	// A no-break space is blank to Go and not to SQLite's trim.
 	b, label := create("\u00a0", pngBase64(16))
-	if label != b[:8] {
+	if label != "New Session" {
 		t.Fatalf("an image-only prompt labeled B %q", label)
 	}
 	idle(c, b)
@@ -1397,7 +1427,7 @@ func TestSessionLabel(t *testing.T) {
 	}
 
 	t.Log("the first prompt labels A with its first line at creation, then its title from the prompt")
-	first := "\u0085\nActual title\nmore"
+	first := "\u0085\nActual title \r\nmore"
 	a, label := create(first)
 	if label != "Actual title" {
 		t.Fatalf("session/created labeled A %q", label)
@@ -1788,15 +1818,16 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 	}
 	c.call("session/send", map[string]string{"session_id": "session-b", "text": "hi"})
 	c.idle("session-b")
-	configure := c.send("session/configure", map[string]string{"session_id": "session-b", "effort": "high"})
-	for {
-		if _, err := os.Stat(configuring); err == nil {
-			break
+	c.call("session/configure", map[string]string{"session_id": "session-b", "effort": "high"})
+	expired := expiry(t)
+	for !exists(configuring) {
+		select {
+		case <-expired:
+			t.Fatal("Claude did not read the configuration")
+		case <-time.After(20 * time.Millisecond):
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	c.call("session/destroy", map[string]string{"session_id": "session-b"})
-	c.response(configure)
 	endsDestroyed("session-b")
 }
 
@@ -1804,32 +1835,39 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 // transcript Claude deleted, drops one prompt with a notice in the
 // transcript; the next send starts a new conversation.
 func TestUnresumableConversationStartsAnew(t *testing.T) {
-	st, _, c, args := unresumableSession(t, "")
+	for name, afterInitialize := range map[string]bool{"before initialize": false, "after initialize": true} {
+		t.Run(name, func(t *testing.T) {
+			st, _, c, args := unresumableSession(t, "", afterInitialize)
 
-	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
-	var got struct {
-		History []agent.Update `json:"history"`
-	}
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
-	if len(got.History) != 2 || !strings.Contains(got.History[0].Error, lostNotice) || got.History[1].Type != "parked" {
-		t.Fatalf("the notice was not recorded: %+v", got.History)
-	}
+			lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
+			var got struct {
+				History []agent.Update `json:"history"`
+			}
+			json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
+			if len(got.History) != 2 || got.History[0].Type != "exited" || !strings.Contains(got.History[0].Error, lostNotice) || got.History[1].Type != "parked" {
+				t.Fatalf("the notice was not recorded: %+v", got.History)
+			}
+			workspaces, err := st.Workspaces()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if token := workspaces[0].Sessions[0].ResumeToken; token != "" {
+				t.Fatalf("the stored token was kept: %q", token)
+			}
 
-	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
-	c.update(unresumable, "prompt")
-	if lines := starts(t, args); len(lines) != 2 || strings.Contains(lines[1], "--resume") || !strings.Contains(lines[1], "--session-id=") {
-		t.Fatalf("the next send did not start a new conversation: %q", lines)
-	}
-	workspaces, err := st.Workspaces()
-	if err != nil || workspaces[0].Sessions[0].ResumeToken != "" {
-		t.Fatalf("the stored token was kept: %v", err)
+			c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
+			c.update(unresumable, "prompt")
+			if lines := starts(t, args); len(lines) != 2 || !strings.Contains(lines[0], "--resume=gone") || strings.Contains(lines[1], "--resume") || !strings.Contains(lines[1], "--session-id=") {
+				t.Fatalf("the next send did not start a new conversation: %q", lines)
+			}
+		})
 	}
 }
 
 // A session forgets a conversation Claude no longer has even when storing
 // that fails, so the next send starts a new one instead of failing again.
 func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
-	st, _, c, args := unresumableSession(t, "")
+	st, _, c, args := unresumableSession(t, "", false)
 	st.Close()
 	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
 	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
@@ -1840,7 +1878,7 @@ func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
 }
 
 func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
-	_, s, c, args := unresumableSession(t, "sender-session")
+	_, s, c, args := unresumableSession(t, "sender-session", false)
 	sender := attach(t, s, "sender-session")
 	if text, refused := sender.tool("send_message", map[string]string{"to": unresumable, "text": "hi"}); refused {
 		t.Fatal(text)
@@ -1915,20 +1953,21 @@ const unresumable = "unresumable-session"
 
 // unresumableSession serves a stored session whose resume token Claude no
 // longer has, the child of the session parent when parent is not empty. It
-// returns the store, a client, and the file where the stand-in Claude records
-// its arguments.
-func unresumableSession(t *testing.T, parent string) (*store.Store, *Server, *client, string) {
+// returns the store, server, client, and the file where the stand-in Claude
+// records its arguments.
+func unresumableSession(t *testing.T, parent string, afterInitialize bool) (*store.Store, *Server, *client, string) {
 	t.Helper()
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
-	// A stand-in for Claude, which fails a resume as Claude does when it has
-	// no transcript for the ID.
-	script := logStarts(args) +
-		`case "$*" in *--resume=*) echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: gone"]}'; exit 1;; esac` + "\n" +
-		"read line\n" +
-		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
-		takePrompt +
-		"exec cat >/dev/null\n"
+	initialize := "read line\n" +
+		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n"
+	refuse := `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: gone"]}'; exit 1`
+	if afterInitialize {
+		// Wait for Ox to handle initialize and write the prompt, without taking it.
+		refuse = initialize + "read prompt || exit 2\n" + refuse
+	}
+	script := logStarts(args) + "case \"$*\" in *--resume=*)\n" + refuse + ";; esac\n" +
+		initialize + takePrompt + "exec cat >/dev/null\n"
 	standIn(t, dir, "claude", script)
 
 	st := openStore(t)
@@ -1980,6 +2019,20 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[1], "--resume=") {
 		t.Fatalf("the next process did not resume the conversation: %q", lines)
 	}
+}
+
+func TestClaudeApprovalRequiresInput(t *testing.T) {
+	_, c, _ := claudeReporting(t, takePrompt+`echo '{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[]}}}'
+exec cat >/dev/null
+`)
+	c.call("session/send", map[string]string{"session_id": "child", "text": "ask"})
+	asked := c.update("child", agent.UpdateApproval)
+	params := map[string]any{"session_id": "child", "request_id": asked.RequestID, "response": agent.Allow{}}
+	if r := c.request("session/approve", params); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams || !strings.Contains(r.Error.Message, "updatedInput") {
+		t.Fatalf("allow without input: %+v", r.Error)
+	}
+	params["response"] = agent.Deny{}
+	c.call("session/approve", params)
 }
 
 // An approval reaches every client and a reloaded snapshot, refuses an answer
@@ -2192,31 +2245,38 @@ func (a gatedReap) Reaped() <-chan struct{} {
 
 // A delete waits for the processes of an agent that parked earlier to exit.
 func TestDestroyWaitsForParkedProcesses(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	gate := make(chan struct{})
-	start := func(o agent.Options) (agent.Agent, error) {
-		a, err := fake.Start(o)
-		return gatedReap{a, gate}, err
-	}
-	s, err := newServer(openStore(t), cfg, 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	workspaceID := addWorkspace(t, c, t.TempDir())
-	id := createFake(t, c, workspaceID, "hi", map[string]any{"permission_mode": "auto"})
-	c.update(id, "parked")
+	st := openStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		start := func(o agent.Options) (agent.Agent, error) {
+			a, err := fake.Start(o)
+			return gatedReap{a, gate}, err
+		}
+		s, err := newServer(st, fakeConfig(0), 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		reap := sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(reap)
+		c := bubbleClient(t, s)
+		id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "hi", nil)
+		c.update(id, "parked")
 
-	const held = 300 * time.Millisecond
-	time.AfterFunc(held, func() { close(gate) })
-	began := time.Now()
-	c.call("session/destroy", map[string]string{"session_id": id})
-	if waited := time.Since(began); waited < held {
-		t.Fatalf("session/destroy replied after %v, before the parked agent's processes were reaped", waited)
-	}
+		destroy := c.send("session/destroy", map[string]string{"session_id": id})
+		synctest.Wait()
+		c.drain()
+		for _, m := range c.backlog {
+			if string(m.ID) == destroy || m.Method == "session/destroyed" {
+				t.Fatalf("session/destroy completed before the parked agent was reaped: %+v", m)
+			}
+		}
+		reap()
+		if response := c.response(destroy); response.Error != nil {
+			t.Fatalf("session/destroy failed: %+v", response.Error)
+		}
+		c.next(func(m message) bool { return m.Method == "session/destroyed" && m.sessionID() == id })
+	})
 }
 
 // Shutdown stops the current agent even when a parked agent is still exiting.
@@ -2542,7 +2602,7 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 	if got := sessions[b]; got.Label != "B" || got.State != "idle" {
 		t.Fatalf("B is listed as %+v", got)
 	}
-	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
+	if got := sessions[cs]; got.Label != "New Session" || got.State != "parked" {
 		t.Fatalf("C is listed as %+v", got)
 	}
 }
@@ -3825,6 +3885,9 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	t.Log("a later choice replaces the one in flight, and a permission mode applies at once")
 	runTurn("n")
 	inflight := outstanding(agent.ModelEffort{Model: "n", Effort: "low"})
+	if got := listed(t, c, id); got.State != "idle" || got.Pending == nil || *got.Pending != inflight.change {
+		t.Fatalf("listing during configuration: %+v", got)
+	}
 	configure("effort", "high")
 	chosen := &agent.ModelEffort{Model: "n", Effort: "high"}
 	want(c.configured(id), agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.Manual}, chosen)
@@ -3840,12 +3903,16 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	finish(outstanding(*chosen), func() {})
 	applied := agent.Settings{Model: "n", Effort: "high", PermissionMode: agent.YOLO}
 	appliedThenTaken(applied, held)
+	if got := listed(t, c, id).Pending; got != nil {
+		t.Fatalf("listing still has pending settings after configuration: %+v", got)
+	}
 
 	t.Log("a change back to the applied settings undoes the one in flight")
 	runTurn("o")
 	inflight = outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
 	configure("model", "n")
-	want(c.configured(id), applied, nil)
+	undo := applied.ModelEffort()
+	want(c.configured(id), applied, &undo)
 	held = hold("back")
 	finish(inflight, func() {})
 	want(c.configured(id), agent.Settings{Model: "o", Effort: "high", PermissionMode: agent.YOLO}, &agent.ModelEffort{Model: "n", Effort: "high"})
@@ -3866,5 +3933,18 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	}
 	want(refused, applied, newer)
 	finish(outstanding(*newer), func() {})
-	appliedThenTaken(agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.YOLO}, held)
+	applied = agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.YOLO}
+	appliedThenTaken(applied, held)
+
+	t.Log("an exit while a change back is pending clears it")
+	runTurn("o")
+	outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
+	configure("model", "m")
+	undo = applied.ModelEffort()
+	want(c.configured(id), applied, &undo)
+	sess.post(sess.stop)
+	want(c.configured(id), applied, nil)
+	if got := listed(t, c, id).Pending; got != nil {
+		t.Fatalf("listing still has pending settings after the exit: %+v", got)
+	}
 }

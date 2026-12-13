@@ -33,6 +33,16 @@ With `XDG_STATE_HOME` set, the logs are in `$XDG_STATE_HOME/ox/`; see
 line of `oxd.log` names the reason. `launchd` starts a failed `oxd` or `ox`
 again, so once the cause is fixed, it starts on its own.
 
+`ox.log` records each load of the page and each page's event stream: the address
+it came from, its connection ID, and how long it lasted and why it closed. A
+request the relay cannot deliver names its connection.
+
+The page logs its side to the browser console, in lines that start with `ox:`:
+each load and how it happened, each change of visibility, and each stream it
+opens, connects, or drops, with the reason. To read them from an iPhone, enable
+**Web Inspector** under Settings → Apps → Safari → Advanced, connect the phone
+to the Mac, and choose the page under Safari's **Develop** menu on the Mac.
+
 ## `make install` stops at `codesign`
 
 **Symptom:** `make install` ends with an error from `codesign`, such as `Apple
@@ -116,6 +126,18 @@ did not answer in time.
    `config.json`, and make sure `defaults` and `titling` name remaining models;
    see [Configuration](configuration.md).
 
+## Claude could not resume the earlier conversation
+
+**Symptom:** the transcript shows **Claude could not resume the earlier
+conversation**.
+
+**Cause:** Claude no longer has the saved conversation. Claude did not take the
+prompt that triggered the notice, and Ox keeps the earlier transcript visible.
+
+**Fix:** send the prompt again if you want to start a fresh Claude conversation.
+Include any context you need from the earlier transcript; Claude does not
+receive it automatically.
+
 ## Pi models are missing from the model picker
 
 **Symptom:** the model picker lists fewer Pi models than `config.json`, or none.
@@ -139,13 +161,37 @@ thinking levels. Pi lists models for providers with a login or key.
 4. Restart Ox so `oxd` asks Pi again: choose **Quit** in the menu bar, then run
    `make run`.
 
+## Antigravity CLI models are missing from the model picker
+
+**Symptom:** the model picker lists fewer Antigravity CLI models than
+`config.json`, or none.
+
+**Cause:** at startup, `oxd` leaves out a model if `agy models` does not list it
+at every configured thinking level.
+
+**Fix:**
+
+1. Find the reason for each model in `oxd.log`, on lines starting with `left out
+   agy model`.
+2. Check that your login shell finds `agy`:
+
+   ```sh
+   "$SHELL" -l -i -c 'command -v agy'
+   ```
+
+3. Run `agy models` in Terminal. Sign in if asked. Compare the models and
+   thinking levels it lists with your
+   [`config.json`](configuration.md#harnesses).
+4. Restart Ox so `oxd` asks again: choose **Quit** in the menu bar, then run
+   `make run`.
+
 ## A saved session's harness is no longer available
 
 **Symptom:** sending a prompt returns `harness "ur" is no longer available`.
 
 **Cause:** Ox can display the saved transcript, but cannot restart its harness.
 
-**Fix:** start a new session with Claude Code or Pi and copy over the context
+**Fix:** start a new session with an available harness and copy over the context
 you need from the saved transcript.
 
 ## macOS asks whether `oxd` may use the OpenRouter key

@@ -30,6 +30,12 @@ func Pi() (string, error) {
 	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("pi", "ox.js"))
 }
 
+// Agy is the directory oxd adds to agy sessions, beneath $XDG_DATA_HOME or
+// ~/.local/share.
+func Agy() (string, error) {
+	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "agy")
+}
+
 // Database is the database file, beneath $XDG_STATE_HOME or ~/.local/state.
 func Database() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ox.db")

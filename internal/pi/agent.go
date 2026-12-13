@@ -151,18 +151,7 @@ func (a *Agent) begin() {
 // style, then what Pi needs to know about running as Ox session oxSessionID
 // in workspace with the MCP server mcp.
 func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer, catalog []skills.Entry) string {
-	var prompt strings.Builder
-	prompt.WriteString(agent.Style + "\n\n" +
-		"You are running inside Ox, which runs several agent sessions side by side. " +
-		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		mcp.Instructions)
-	if len(catalog) > 0 {
-		prompt.WriteString("\n\nUse these installed Ox skill files for Ox workflows, including delegated requests. Read the selected file before following its instructions:\n")
-		for _, entry := range catalog {
-			fmt.Fprintf(&prompt, "- %s: %s (%s)\n", entry.Name, entry.Description, entry.Path)
-		}
-	}
-	return prompt.String()
+	return agent.OxPrompt(oxSessionID, workspace, mcp) + skills.Prompt(catalog)
 }
 
 func (a *Agent) Events() <-chan agent.Event {
@@ -195,7 +184,7 @@ func (a *Agent) Handle(event agent.Event) {
 	case record:
 		a.record(e)
 	case plainText:
-		a.onError(fmt.Errorf("Pi wrote a line that is not JSON: %s", e))
+		a.onError(fmt.Errorf("pi wrote a line that is not JSON: %s", e))
 	case startupTimeout:
 		if s, ok := a.phase.(*starting); ok && !s.timedOut {
 			s.timedOut = true
@@ -212,7 +201,7 @@ func (a *Agent) record(r record) {
 		reply, ok := a.calls[r.ID]
 		if !ok {
 			if !r.Success {
-				a.onError(fmt.Errorf("Pi refused %s: %s", r.Command, r.Error))
+				a.onError(refusal{r.Command, r.Error})
 			}
 			return
 		}
@@ -240,7 +229,7 @@ func (a *Agent) record(r record) {
 					a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: e.Delta})
 				}
 			case "thinking_start":
-				provider, model, _ := strings.Cut(a.settings.Model, "/")
+				provider, model, _ := parseModel(a.settings.Model)
 				if (provider == "openai" || provider == "openai-codex") && strings.HasPrefix(model, "gpt-") {
 					if a.boldLabels == nil {
 						a.boldLabels = make(map[int]*strings.Builder)
@@ -275,7 +264,7 @@ func (a *Agent) record(r record) {
 	case "extension_ui_request":
 		a.dialog(r)
 	case "extension_error":
-		a.onError(fmt.Errorf("Pi extension %s failed in %s: %s", r.ExtensionPath, r.Event, r.Error))
+		a.onError(fmt.Errorf("pi extension %s failed in %s: %s", r.ExtensionPath, r.Event, r.Error))
 	}
 }
 
@@ -340,7 +329,7 @@ func (a *Agent) started(r record) {
 		return
 	}
 	if !r.Success {
-		a.giveUp("Pi refused get_state: " + r.Error)
+		a.giveUp(refusal{"get_state", r.Error}.Error())
 		return
 	}
 	var st state
@@ -352,7 +341,7 @@ func (a *Agent) started(r record) {
 	if a.resumed != "" && st.MessageCount == 0 {
 		a.onError(fmt.Errorf("resume conversation: %s holds no messages", a.resumed))
 		a.onResumable("")
-		a.giveUp(agent.LostConversation("Pi"))
+		a.giveUp(agent.LostConversation("pi"))
 		return
 	}
 	// A fork's conversation continues under its own file.
@@ -366,10 +355,10 @@ func (a *Agent) started(r record) {
 // check reports how Pi's state differs from the settings asked for.
 func check(st state, want agent.Settings) error {
 	if st.model() != want.Model {
-		return fmt.Errorf("Pi selected model %s instead of %s", cmp.Or(st.model(), "none"), want.Model)
+		return fmt.Errorf("pi selected model %s instead of %s", cmp.Or(st.model(), "none"), want.Model)
 	}
 	if st.ThinkingLevel != level(want.Effort) {
-		return fmt.Errorf("Pi selected thinking level %s instead of %s", st.ThinkingLevel, level(want.Effort))
+		return fmt.Errorf("pi selected thinking level %s instead of %s", st.ThinkingLevel, level(want.Effort))
 	}
 	return nil
 }
@@ -382,7 +371,7 @@ func (a *Agent) giveUp(reason string) {
 
 // broke stops Pi, which has broken Ox's expectations of its protocol.
 func (a *Agent) broke(detail string) {
-	a.giveUp("Pi broke its protocol: " + detail)
+	a.giveUp("pi broke its protocol: " + detail)
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
@@ -451,7 +440,7 @@ func (a *Agent) runBuiltin(input agent.Input) {
 				return
 			}
 			if *data.Cancelled {
-				a.finishBuiltin(p, "Pi cancelled the new session", true)
+				a.finishBuiltin(p, "pi cancelled the new session", true)
 				return
 			}
 			a.onResumable("")
@@ -477,7 +466,7 @@ func (a *Agent) runBuiltin(input agent.Input) {
 // the process's original launch settings during replacement.
 func (a *Agent) cleared(p *commanding, r record, restored bool) {
 	if !r.Success {
-		a.giveUp("Pi refused get_state after /clear: " + r.Error)
+		a.giveUp("pi refused get_state after /clear: " + r.Error)
 		return
 	}
 	var st state
@@ -570,9 +559,9 @@ func (a *Agent) promptAnswered(r record) {
 	}
 	json.Unmarshal(r.Data, &data)
 	if !r.Success || data.Disposition == "handled" {
-		reason := "Pi handled this input without adding it to the conversation"
+		reason := "pi handled this input without adding it to the conversation"
 		if !r.Success {
-			reason = "Pi refused the input: " + r.Error
+			reason = "pi refused the input: " + r.Error
 		}
 		a.sent--
 		a.tracker.Refuse(a.sent, reason)
@@ -610,7 +599,7 @@ func (a *Agent) stats() {
 // the last one this process published, or is the process's first.
 func (a *Agent) statsAnswered(r record) {
 	if !r.Success {
-		a.onError(fmt.Errorf("Pi refused get_session_stats: %s", r.Error))
+		a.onError(refusal{"get_session_stats", r.Error})
 		return
 	}
 	var st stats
@@ -638,7 +627,7 @@ func (a *Agent) settled(aborted bool) {
 	case aborted || a.last.StopReason == "aborted":
 		result = agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}
 	case a.last.StopReason == "error":
-		result = agent.Result{Text: cmp.Or(a.last.ErrorMessage, "Pi's request failed"), IsError: true}
+		result = agent.Result{Text: cmp.Or(a.last.ErrorMessage, "pi's request failed"), IsError: true}
 	}
 	a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
 	a.last = message{}
@@ -727,7 +716,7 @@ func (a *Agent) abort(p *interrupting) {
 func (a *Agent) stopControl(command string, success func()) {
 	_, err := a.call(map[string]any{"type": command}, func(r record) {
 		if !r.Success {
-			a.giveUp("Pi refused " + command + ": " + r.Error)
+			a.giveUp(refusal{command, r.Error}.Error())
 			return
 		}
 		success()
@@ -778,10 +767,6 @@ func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 		done(nil)
 		return
 	}
-	if _, _, ok := strings.Cut(want.Model, "/"); !ok {
-		done(fmt.Errorf("Pi model %q is not provider/model", want.Model))
-		return
-	}
 	p := &configuring{want: want, done: done}
 	a.phase = p
 	a.selectSettings(a.settings.Model, want, func(r record, err error) { a.configured(p, r, err) })
@@ -790,13 +775,18 @@ func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 // selectSettings selects the model, then its thinking level, then reads
 // back Pi's actual settings, even if a change was refused.
 func (a *Agent) selectSettings(current string, want agent.Settings, done func(record, error)) {
+	provider, model, err := parseModel(want.Model)
+	if err != nil {
+		done(record{}, err)
+		return
+	}
 	readBack := func(err error) {
 		a.call(map[string]any{"type": "get_state"}, func(r record) { done(r, err) })
 	}
 	step := func(next func()) func(record) {
 		return func(r record) {
 			if !r.Success {
-				readBack(fmt.Errorf("Pi refused %s: %s", r.Command, r.Error))
+				readBack(refusal{r.Command, r.Error})
 				return
 			}
 			next()
@@ -807,7 +797,6 @@ func (a *Agent) selectSettings(current string, want agent.Settings, done func(re
 		a.call(map[string]any{"type": "set_thinking_level", "level": level(want.Effort)}, step(func() { readBack(nil) }))
 	}
 	if want.Model != current {
-		provider, model, _ := strings.Cut(want.Model, "/")
 		a.call(map[string]any{"type": "set_model", "provider": provider, "modelId": model}, step(thinking))
 	} else {
 		thinking()
@@ -832,7 +821,7 @@ func (a *Agent) configured(p *configuring, r record, err error) {
 			}
 		}
 	} else if err == nil {
-		err = fmt.Errorf("Pi refused get_state: %s", r.Error)
+		err = refusal{"get_state", r.Error}
 	}
 	a.phase = ready{}
 	p.done(err)
@@ -851,20 +840,20 @@ func (a *Agent) Stop() {
 	a.terminate()
 	reason := ""
 	if a.tracker.State() != agent.StateIdle {
-		reason = "Pi was stopped"
+		reason = "pi was stopped"
 	}
 	a.end(reason)
 }
 
 func (a *Agent) exit(e process.Exit) {
-	reason := "Pi exited"
+	reason := "pi exited"
 	if e.Err != nil {
 		reason += ": " + e.Err.Error()
 	}
 	if s, ok := a.phase.(*starting); ok {
 		switch {
 		case s.timedOut:
-			reason = "Pi did not answer within one minute"
+			reason = "pi did not answer within one minute"
 		case e.Stderr != "":
 			// A failed start shows why, in Pi's words.
 			a.end(e.Stderr)

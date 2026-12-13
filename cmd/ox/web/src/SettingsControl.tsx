@@ -59,7 +59,7 @@ export function SettingsControl({
           <HarnessIcon harness={view.harness} />
           <span className={styles.summary}>
             <span className={styles.model}>{model.label}</span>
-            {effort.label && ` ${effort.label}`}
+            {effort.label && <span className={styles.effortLabel}> {effort.label}</span>}
           </span>
           {view.pending ? (
             <Spinner role="img" aria-label="Settings pending" className="spin" />

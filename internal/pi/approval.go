@@ -46,7 +46,7 @@ func (a *Agent) dialog(r record) {
 	case "notify":
 		var text string
 		if r.NotifyType == "error" && json.Unmarshal(r.Message, &text) == nil {
-			a.onError(fmt.Errorf("Pi extension: %s", text))
+			a.onError(fmt.Errorf("pi extension: %s", text))
 		}
 	}
 }
@@ -85,7 +85,7 @@ func (a *Agent) toolCall(id, request string) {
 	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
 	route := autocheck.Other
 	switch {
-	case call.ToolName == "AskUserQuestion":
+	case call.ToolName == agent.AskUserQuestion:
 		route = autocheck.Question
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved

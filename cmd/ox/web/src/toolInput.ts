@@ -43,6 +43,10 @@ const aliases: Readonly<Record<string, string>> = {
   find: "Glob",
   ls: "LS",
   view_image: "View",
+  read_file: "Read",
+  write_file: "Write",
+  edit_file: "Edit",
+  search_web: "WebSearch",
 };
 const icons: Readonly<Record<string, LucideIcon>> = {
   Bash: SquareTerminal,
@@ -70,7 +74,19 @@ const icons: Readonly<Record<string, LucideIcon>> = {
   ArchiveSession: Archive,
   UnarchiveSession: Archive,
 };
-const fields = ["command", "file_path", "pattern", "path", "url", "query", "prompt", "description", "skill", "name"];
+const fields = [
+  "command",
+  "file_path",
+  "pattern",
+  "path",
+  "Path",
+  "url",
+  "query",
+  "prompt",
+  "description",
+  "skill",
+  "name",
+];
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function isShell(name: string): boolean {
@@ -78,7 +94,7 @@ export function isShell(name: string): boolean {
 }
 
 const line = (value: string) => value.split(/\r\n|[\r\n]/, 1)[0].trim();
-const pathField = (key: string) => key === "file_path" || key === "path";
+const pathField = (key: string) => key === "file_path" || key === "path" || key === "Path";
 
 function cap(text: string): string {
   let count = 0;

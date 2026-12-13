@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { advance, claudeScript } from "./claude.ts";
 import { expect, test } from "./oxd.ts";
 import { openSessionMenu, sessionActions } from "./sessionMenu.ts";
 import { showArchived } from "./sidebar.ts";
@@ -97,6 +98,46 @@ test("header actions rename, archive and delete the selected session", async ({ 
   expect((await destroyed).postDataJSON().params).toEqual({ session_id: "root" });
   await expectClosed(page);
   await expect(sessions(page).getByRole("button", { name: "Renamed root" })).toHaveCount(0);
+});
+
+test.describe("configuring a session", () => {
+  test.use({
+    scene: {
+      workspaces: [
+        { name: "atlas", ago: 60, sessions: [{ id: "a", label: "Release notes", state: "parked", ago: 3 }] },
+      ],
+    },
+    claude: async ({ scene: _scene }, use, info) =>
+      use(
+        claudeScript(
+          info,
+          `take()
+emit({"type":"result", "subtype":"success", "result":"Done."})
+emit({"type":"system", "subtype":"session_state_changed", "state":"idle"})
+change = receive()
+step()
+emit({"type":"control_response", "response":{"subtype":"success", "request_id":change["request_id"]}})`,
+        ),
+      ),
+  });
+
+  test("Archive waits for an idle session's effort change, including after reload", async ({ page, oxd }, info) => {
+    await oxd.rpc("session/send", { session_id: "a", text: "Review the release notes." });
+    await expect.poll(async () => (await oxd.rpc("session/get", { session_id: "a" })).state).toBe("idle");
+    await page.goto("/#a");
+    const archive = page.getByRole("menuitem", { name: "Archive", exact: true });
+    await openSessionMenu(page);
+    await expect(archive).toBeEnabled();
+    await oxd.rpc("session/configure", { session_id: "a", effort: "low" });
+    await expect(archive).toBeDisabled();
+    await page.reload();
+    await expect(page.getByRole("img", { name: "Settings pending" })).toBeVisible();
+    if (phone()) await button(page, "Back").click();
+    await sessions(page).getByRole("button", { name: "Release notes", exact: true }).click({ button: "right" });
+    await expect(archive).toBeDisabled();
+    await advance(info);
+    await expect(archive).toBeEnabled();
+  });
 });
 
 test("header uses the existing action eligibility for running and child sessions", async ({ page }) => {

@@ -86,8 +86,8 @@ It prints `started org.kestell.ox` and `started org.kestell.oxd`. Both agents
 run through your login shell, so `oxd` and the harnesses it starts see your
 `PATH` and environment. Both start again at each login.
 
-On its first start, `oxd` writes the built-in configuration, which offers Claude
-Code and Pi. [Configuration](configuration.md) describes each field, and
+On its first start, `oxd` writes the built-in configuration.
+[Configuration](configuration.md) describes each field, and
 [Files and storage](storage.md#ox-files) lists where the binaries, launch
 agents, configuration, and logs live.
 

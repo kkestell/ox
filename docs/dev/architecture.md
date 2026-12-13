@@ -21,7 +21,7 @@ does_not_belong:
     Methods, fields, error strings, and other details of the protocol, which
     docs/dev/protocol.md and docs/dev/mcp-tools.md cover.
   - >-
-    How Claude Code and Pi behave, which docs/dev/harnesses/ covers.
+    How each harness behaves, which docs/dev/harnesses/ covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.
@@ -40,7 +40,7 @@ flowchart LR
   relay -->|Unix socket| daemon[oxd]
   native[Paired native client] -->|TLS| daemon
   daemon --> db[(SQLite)]
-  daemon -->|stdio| harness[Claude Code or Pi]
+  daemon -->|stdio| harness[Claude Code, Pi, or agy]
   harness -->|MCP| forwarder[ox-mcp]
   forwarder -->|Unix socket| daemon
 ```
@@ -112,7 +112,7 @@ An Ox approval belongs to the turn that requested it. Stop withdraws the
 approval, and the adapter coordinates the reply with interruption so the harness
 cannot mistake it for permission to continue.
 
-Both harnesses run shell commands through Ox. The session owns each command
+Every harness runs shell commands through Ox. The session owns each command
 independently of its harness: parking can stop the harness while a command runs,
 and completion can start a new turn. On shutdown `oxd` stops its harnesses and
 shell commands and waits for cleanup; a forced quit signals remaining processes
@@ -137,6 +137,18 @@ package's status events as a status entry, which the adapter publishes as
 subscription usage. The session file is Pi's resume token; the adapter forks the
 conversation when necessary to run it in the session's directory.
 
+### The Antigravity agent
+
+The adapter drives [`agy acp`](harnesses/antigravity.md) through the shared ACP
+client, one process per session. Ox's custom agent leaves `agy` only its file
+and web search tools. The adapter holds the permission request for Ox's
+`AskUserQuestion` tool until the user answers.
+
+Each process gets an empty private `TMPDIR`, removed when it exits, and Ox's
+skills directory as a workspace root. The appended instructions list the skills.
+The ACP session ID is the resume token. `/clear` starts a new ACP session.
+Subscription usage comes from `agy usage --json` after each turn.
+
 ## Web relay
 
 The browser uses one relay address for the UI and its connection to `oxd`,
@@ -146,7 +158,9 @@ requests to the checkout’s Vite server.
 
 `ox` gives each page its own daemon connection. Requests go from the page to the
 relay; replies and updates share one ordered stream back to the page. Images are
-fetched separately so a large image does not hold up conversation events.
+fetched separately so a large image does not hold up conversation events. The
+relay writes a heartbeat to each stream, so a write to a page that has gone ends
+its stream and the page can tell a live stream from a dead one.
 
 The relay listens on loopback and, when configured, the Mac's Tailscale address.
 Access to a listener grants access to Ox. The relay checks the host and origin,

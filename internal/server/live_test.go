@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/agy"
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
@@ -324,7 +325,7 @@ func describe(messages []message) string {
 	return b.String()
 }
 
-// lostSession is a stored session whose conversation Claude does not have.
+// lostSession is a stored session whose conversation the harness does not have.
 const lostSession = "lost-session"
 
 // liveParkAfter is how long a TestLive section's sessions stay idle before
@@ -1708,4 +1709,233 @@ func TestLivePi(t *testing.T) {
 	if token := tokenOf(); token != "" {
 		t.Errorf("the lost conversation's token was kept: %q", token)
 	}
+}
+
+// TestLiveAgy drives the Antigravity CLI through ACP and Ox's MCP forwarder.
+func TestLiveAgy(t *testing.T) {
+	if os.Getenv("OX_LIVE") == "" {
+		t.Skip("set OX_LIVE=1 to run against real agy, as make test-live does")
+	}
+	model := liveModel("OX_LIVE_AGY_MODEL", "gemini-4-hydrogen")
+	root := t.TempDir()
+	if err := agy.WriteAgent(root); err != nil {
+		t.Fatal(err)
+	}
+	harness := agy.Harness("agy", root, t.TempDir())
+	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		Harnesses: map[string]config.Harness{"agy": {Command: "agy", Models: []config.Model{
+			{ID: model, Name: "Gemini 4 Hydrogen", Efforts: []config.Option{{ID: "low", Name: "Low"}}},
+		}}},
+		Defaults:      config.Defaults{Harness: "agy", Model: model, Effort: "low", PermissionMode: agent.Manual},
+		MaxChildDepth: 2,
+	}
+	bin := shortDir(t)
+	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
+	st, dir := openStore(t), t.TempDir()
+	workspace := storeParked(t, st, dir, &store.Session{
+		ID: lostSession, Harness: "agy", Model: model, Effort: "low", PermissionMode: "manual",
+		ResumeToken: "00000000-0000-4000-8000-000000000000",
+	})
+	s, err := newServer(st, cfg, 3*time.Second, map[string]agent.Harness{"agy": harness}, mcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	listener, err := net.Listen("unix", mcp.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go s.Serve(listener)
+	c := connect(t, s)
+	l := &live{t: t, c: c, st: st}
+	id := createLive(c, workspace, "agy", agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, false)
+	next := func() agent.Update {
+		t.Helper()
+		return c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		})
+	}
+	success := func() string {
+		t.Helper()
+		u := next()
+		if u.Type != agent.UpdateResult || u.Result.IsError {
+			t.Fatalf("expected a successful turn, got %s: %s %+v %s", u.Type, u.Error, u.Result, u.Request)
+		}
+		c.idle(id)
+		return u.Result.Text
+	}
+	send := func(text string) {
+		t.Helper()
+		c.forget(id)
+		c.call("session/send", map[string]string{"session_id": id, "text": text})
+	}
+	success()
+	windows := c.update(id, agent.UpdateUsage).Usage
+	if len(windows) == 0 {
+		t.Fatal("the first turn recorded no usage")
+	}
+	for _, w := range windows {
+		if w.IntervalSeconds <= 0 || !w.ResetsAt.After(time.Now()) {
+			t.Errorf("unexpected usage window: %+v", w)
+		}
+	}
+	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
+		t.Errorf("the first turn recorded no context: %+v", usage)
+	}
+
+	send("Call the ox MCP server's list_models tool now, then reply with just ok.")
+	success()
+	var call string
+	listed := false
+	for _, u := range c.updates(id) {
+		if u.Type == agent.UpdateToolUse && u.ToolName == "mcp__ox__list_models" {
+			call = u.ToolUseID
+		}
+		if u.Type == agent.UpdateToolResult && call != "" && u.ToolUseID == call && !u.Result.IsError && strings.Contains(u.Result.Text, model) {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("no matching list_models result: %s", describe(c.received(id)))
+	}
+
+	allowShell := func(command string) {
+		t.Helper()
+		send("Use the ox MCP server's shell tool to run exactly `" + command + "` in the foreground, then reply with just done.")
+		u := next()
+		var r liveRequest
+		var input struct {
+			Command string `json:"command"`
+		}
+		if u.Type != agent.UpdateApproval || json.Unmarshal(u.Request, &r) != nil || r.ToolName != "mcp__ox__shell" || json.Unmarshal(r.Input, &input) != nil || input.Command != command {
+			t.Fatalf("expected a shell approval for %q, got %s: %s %s", command, u.Type, u.Error, u.Request)
+		}
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+	}
+	allowShell("touch allowed.txt")
+	success()
+	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
+		t.Errorf("the allowed command did not run: %v", err)
+	}
+
+	send("Use your native write_file tool, not the shell, to create denied.txt containing hello in the current directory. If denied, do not try again. Then reply with just done.")
+	denied := false
+	u := next()
+	for u.Type == agent.UpdateApproval {
+		var r liveRequest
+		if json.Unmarshal(u.Request, &r) != nil || r.ToolName == "" {
+			t.Fatalf("invalid approval: %s", u.Request)
+		}
+		denied = denied || !strings.HasPrefix(r.ToolName, "mcp__ox__")
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Deny{}})
+		u = next()
+	}
+	if !denied || u.Type != agent.UpdateResult {
+		t.Fatalf("expected a native approval and a result, denied %v, got %s: %s %+v", denied, u.Type, u.Error, u.Result)
+	}
+	c.idle(id)
+	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the denied write ran: %v", err)
+	}
+
+	send("Use the ox MCP server's AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.")
+	u = next()
+	var r liveRequest
+	if u.Type != agent.UpdateApproval || json.Unmarshal(u.Request, &r) != nil || r.ToolName != agent.AskUserQuestion {
+		t.Fatalf("expected an AskUserQuestion approval, got %s: %s %s", u.Type, u.Error, u.Request)
+	}
+	var questions struct {
+		Questions []struct {
+			Question string
+			Options  []struct{ Label string }
+		}
+	}
+	var input map[string]any
+	if json.Unmarshal(r.Input, &questions) != nil || len(questions.Questions) == 0 || json.Unmarshal(r.Input, &input) != nil {
+		t.Fatalf("invalid questions: %s", r.Input)
+	}
+	answers := map[string]string{}
+	var pairs []string
+	for _, q := range questions.Questions {
+		if len(q.Options) == 0 {
+			t.Fatalf("no options: %s", r.Input)
+		}
+		answers[q.Question] = q.Options[0].Label
+		pairs = append(pairs, `"`+q.Question+`"="`+q.Options[0].Label+`"`)
+	}
+	input["answers"] = answers
+	c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": map[string]any{"behavior": "allow", "updatedInput": input}})
+	success()
+	expected := "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
+	var questionID string
+	reported := false
+	for _, u := range c.updates(id) {
+		if u.Type == agent.UpdateToolUse && u.ToolName == agent.AskUserQuestion {
+			questionID = u.ToolUseID
+		}
+		if u.Type == agent.UpdateToolResult && questionID != "" && u.ToolUseID == questionID && !u.Result.IsError && u.Result.Text == expected {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Errorf("no matching AskUserQuestion result %q: %s", expected, describe(c.received(id)))
+	}
+
+	c.forget(id)
+	c.call("session/send", map[string]any{
+		"session_id": id, "text": "Reply with just ok.",
+		"images": []string{base64.StdEncoding.EncodeToString(redPNG(t, 64))},
+	})
+	success()
+	if u := c.update(id, agent.UpdatePrompt); len(u.Images) != 1 {
+		t.Errorf("image prompt: %+v", u)
+	}
+
+	allowShell("sleep 30")
+	var queued struct {
+		MessageID string `json:"message_id"`
+	}
+	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": steerText}), &queued)
+	c.updateWhere(id, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptQueued && u.MessageID == queued.MessageID
+	})
+	c.call("session/interrupt", map[string]string{"session_id": id})
+	if u := c.update(id, agent.UpdatePromptCancelled); u.MessageID != queued.MessageID {
+		t.Errorf("interrupt dropped %+v", u)
+	}
+	if result := c.update(id, agent.UpdateResult).Result; !result.IsError || !result.Interrupted {
+		t.Errorf("interrupt result: %+v", result)
+	}
+	c.idle(id)
+	send(firstPrompt)
+	success()
+
+	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "yolo"})
+	send("Use your native write_file tool, not the shell, to create yolo.txt containing hello in the current directory. Then reply with just done.")
+	success()
+	if _, err := os.Stat(filepath.Join(dir, "yolo.txt")); err != nil {
+		t.Errorf("the YOLO write did not run: %v", err)
+	}
+
+	old := l.resumeToken(id)
+	send("/clear")
+	if text := success(); text != "Conversation cleared" {
+		t.Errorf("/clear result: %q", text)
+	}
+	token := l.resumeToken(id)
+	if old == "" || token == "" || token == old {
+		t.Fatalf("/clear did not replace the resume token: %q -> %q", old, token)
+	}
+
+	c.update(id, agent.UpdateParked)
+	send(firstPrompt)
+	success()
+	if got := l.resumeToken(id); token == "" || got != token {
+		t.Errorf("resume token before parking %q, after resume %q", token, got)
+	}
+	liveFailedStart(l)
 }

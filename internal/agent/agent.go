@@ -1,29 +1,38 @@
 package agent
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
 var (
-	ErrExited           = errors.New("agent has exited")
-	ErrBusy             = errors.New("agent is busy")
-	ErrApprovalNotFound = errors.New("approval request is no longer pending")
+	ErrExited                = errors.New("agent has exited")
+	ErrBusy                  = errors.New("agent is busy")
+	ErrApprovalNotFound      = errors.New("approval request is no longer pending")
+	ErrApprovalInputRequired = errors.New("updatedInput is required to allow this request")
 )
 
 // Style is Ox's instruction on how every harness's model writes.
 const Style = "Lead with the big idea up front. " +
 	"Use crisp, deadpan, military-efficient delivery. " +
 	"Use dry wit with complete emotional neutrality."
+
+// OxPrompt introduces the session and its MCP server to the model.
+func OxPrompt(sessionID, workspace string, mcp MCPServer) string {
+	return Style + "\n\n" +
+		"You are running inside Ox, which runs several agent sessions side by side. " +
+		"You are Ox session `" + sessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
+		mcp.Instructions
+}
 
 // KillAfter is how long a harness process has to exit once asked before it
 // is killed.
@@ -66,7 +75,8 @@ type Agent interface {
 	// a failed write, and then publishes and keeps nothing. Each harness
 	// documents when it writes the input to its process.
 	Send(input Input) error
-	// Approve answers a pending approval, or returns ErrApprovalNotFound.
+	// Approve answers a pending approval, or returns ErrApprovalNotFound
+	// for a stale answer or ErrApprovalInputRequired for a missing input.
 	Approve(requestID string, response ApprovalResponse) error
 	// Interrupt stops the running turn and drops every input the harness has
 	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
@@ -106,6 +116,19 @@ type Agent interface {
 	Reaped() <-chan struct{}
 }
 
+// AskUserQuestion is the tool through which a model asks the user questions,
+// with Claude Code's schema. An approval of it is a question; an allow's
+// UpdatedInput is its input with the user's answers.
+const AskUserQuestion = "AskUserQuestion"
+
+// Questioner is an agent of a harness with OxQuestions. It keeps the input the
+// user's answer allowed until Ox's AskUserQuestion tool takes it.
+type Questioner interface {
+	// TakeAnswers returns and forgets the allowed input of the running turn's
+	// earliest answered question asked with arguments.
+	TakeAnswers(arguments json.RawMessage) (json.RawMessage, bool)
+}
+
 // Event is a harness's own input, opaque to the server.
 type Event any
 
@@ -122,6 +145,9 @@ type Harness struct {
 	CheckEfforts           func(model string, efforts []string) error
 	TakesThinkingSummaries bool // whether the configuration may turn thinking_summaries on
 	Skills                 bool // whether its sessions run the user's skills
+	// OxQuestions is whether the harness's model asks the user through Ox's
+	// AskUserQuestion tool. Its agents implement Questioner.
+	OxQuestions bool
 	// Optional is whether oxd leaves out a model CheckEfforts refuses, and
 	// the harness when it refuses every model, instead of refusing to start.
 	Optional bool
@@ -207,11 +233,8 @@ type SettingsPatch struct {
 	PermissionMode *PermissionMode `json:"permission_mode"`
 }
 
-// PermissionMode is how a session's tool calls are approved, the same for
-// every harness: in Manual the user answers each call the harness asks
-// about, in Auto Ox answers each call except a question for the user and a
-// shell command internal/autocheck does not clear, and in YOLO Ox answers
-// every call except a question for the user.
+// PermissionMode controls how internal/autocheck routes a session's tool
+// calls, the same for every harness.
 type PermissionMode string
 
 const (
@@ -220,14 +243,28 @@ const (
 	YOLO   PermissionMode = "yolo"
 )
 
-// ParsePermissionMode returns s as a PermissionMode, or an error unless it is
-// manual, auto, or yolo.
+type PermissionModeOption struct {
+	ID   PermissionMode `json:"id"`
+	Name string         `json:"name"`
+}
+
+// PermissionModes lists the modes every harness accepts, in display order.
+func PermissionModes() []PermissionModeOption {
+	return []PermissionModeOption{{Manual, "Manual"}, {Auto, "Auto"}, {YOLO, "YOLO"}}
+}
+
+// ParsePermissionMode returns the mode with ID s.
 func ParsePermissionMode(s string) (PermissionMode, error) {
-	switch m := PermissionMode(s); m {
-	case Manual, Auto, YOLO:
-		return m, nil
+	modes := PermissionModes()
+	ids := make([]string, len(modes))
+	for i, mode := range modes {
+		if string(mode.ID) == s {
+			return mode.ID, nil
+		}
+		ids[i] = string(mode.ID)
 	}
-	return "", fmt.Errorf("permission mode %q is not manual, auto, or yolo", s)
+	ids[len(ids)-1] = "or " + ids[len(ids)-1]
+	return "", fmt.Errorf("permission mode %q is not %s", s, strings.Join(ids, ", "))
 }
 
 func (m *PermissionMode) UnmarshalJSON(data []byte) error {
@@ -454,8 +491,8 @@ type Approval struct {
 // encodes as the protocol's response.
 type ApprovalResponse interface{ approvalResponse() }
 
-// Allow runs the call with UpdatedInput, a JSON object, or with the input as
-// the model wrote it when UpdatedInput is nil.
+// Allow runs the call with UpdatedInput, a JSON object. Harnesses that
+// accept nil use the input as the model wrote it.
 type Allow struct{ UpdatedInput json.RawMessage }
 
 // Deny answers the call with the user's message.
@@ -488,12 +525,7 @@ func ParseApprovalResponse(raw json.RawMessage) (ApprovalResponse, error) {
 		UpdatedInput json.RawMessage `json:"updatedInput"`
 		Message      json.RawMessage `json:"message"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&response) != nil {
-		return nil, invalid
-	}
-	if _, err := dec.Token(); err != io.EOF {
+	if jsonv2.Unmarshal(raw, &response, jsonv2.RejectUnknownMembers(true)) != nil {
 		return nil, invalid
 	}
 	switch {
