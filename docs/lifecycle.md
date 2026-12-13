@@ -55,9 +55,12 @@ See [Session cleanup](storage.md#session-cleanup) for what stays on disk.
 
 ## Quit
 
-**Quit** in the Mac menu bar stops both services and waits for the sessions’
-harnesses and shell processes to exit. A second **Quit** tells the remaining
-processes to stop and exits without waiting.
+**Quit** in the Mac menu bar stops both services. Ox asks all sessions to stop
+in parallel and waits for their harnesses and shell processes to exit. If Ox is
+still preparing a new session’s worktree, it finishes the checkout and keeps the
+session, but drops the first prompt with the message `daemon is shutting down`.
+A second **Quit** tells the remaining processes to stop and exits without
+waiting.
 
 After a [restart](installation.md#stop-and-start-ox), sessions are parked. Their
 transcripts, pauses and archive status survive. Queued follow-ups and a **Stop

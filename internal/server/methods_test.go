@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -907,6 +908,92 @@ func TestPromptImages(t *testing.T) {
 	}
 	if response := image(dropped.Images[0].ID); response.Error == nil || response.Error.Code != notFound {
 		t.Fatalf("a dropped prompt's image answered %+v", response.Error)
+	}
+}
+
+// A synchronous delivery failure leaves a parked session parked and an
+// already running harness available to take the next prompt.
+func TestFailedDeliveryOnlyStopsNewHarness(t *testing.T) {
+	for _, failure := range []struct {
+		name, reason string
+	}{
+		{"image storage", "image refused"},
+		{"send", "send input: broken pipe"},
+	} {
+		t.Run(failure.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ox.db")
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			const id = "session"
+			storeParked(t, st, t.TempDir(), fakeSession(id))
+			if failure.name == "image storage" {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err = db.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON images BEGIN SELECT RAISE(ABORT,'image refused'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			launches := make(chan struct{}, 4)
+			refusedImages := make(chan string, 2)
+			start := func(o agent.Options) (agent.Agent, error) {
+				launches <- struct{}{}
+				a, err := fake.Start(o)
+				return sendGateAgent{a, func(in agent.Input) error {
+					if in.Text != "refuse" {
+						return nil
+					}
+					if len(in.Images) != 1 || in.Images[0].ID == "" {
+						return errors.New("send did not receive one stored image")
+					}
+					refusedImages <- in.Images[0].ID
+					return errors.New("send input: broken pipe")
+				}}, err
+			}
+			s, err := newServer(st, fakeConfig(0), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			c := connect(t, s)
+			params := map[string]string{"session_id": id}
+			refuse := func(wantState string) {
+				t.Helper()
+				response := c.request("session/send", map[string]any{"session_id": id, "text": "refuse", "images": []string{pngBase64(16)}})
+				if response.Error == nil || response.Error.Code != operationFailed || !strings.Contains(response.Error.Message, failure.reason) {
+					t.Fatalf("send returned %+v, want %q", response.Error, failure.reason)
+				}
+				var snapshot agent.Snapshot
+				json.Unmarshal(c.call("session/get", params), &snapshot)
+				if snapshot.State != wantState || len(snapshot.Queued) != 0 {
+					t.Fatalf("failed delivery left %+v, want %s with nothing queued", snapshot, wantState)
+				}
+				if failure.name == "send" {
+					imageID := <-refusedImages
+					if response := c.request("session/image", map[string]string{"session_id": id, "image_id": imageID}); response.Error == nil || response.Error.Code != notFound {
+						t.Fatalf("failed delivery left its image: %+v", response)
+					}
+				}
+			}
+			refuse(agent.StateParked)
+			attempts := len(launches)
+			sendUserPrompt(t, c, id, "retry")
+			c.idle(id)
+			if got := len(launches); got != attempts+1 {
+				t.Fatalf("retry did not launch a new harness: %d launches after %d", got, attempts)
+			}
+			refuse(agent.StateIdle)
+			sendUserPrompt(t, c, id, "again")
+			c.idle(id)
+			if got := len(launches); got != attempts+1 {
+				t.Fatalf("send after failure did not reuse the existing harness: %d launches", got)
+			}
+		})
 	}
 }
 

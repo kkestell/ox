@@ -309,12 +309,14 @@ func (s *Server) Close() {
 		sessions = append(sessions, sess)
 	}
 	s.mu.Unlock()
+	var stopping sync.WaitGroup
 	for _, sess := range sessions {
-		sess.post(sess.end)
+		stopping.Go(func() {
+			sess.post(sess.end)
+			<-sess.done
+		})
 	}
-	for _, sess := range sessions {
-		<-sess.done
-	}
+	stopping.Wait()
 }
 
 // workspace returns the workspace with id. The caller holds s.mu.

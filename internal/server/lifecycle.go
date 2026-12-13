@@ -310,10 +310,10 @@ var (
 	errDeleting = errors.New("session is being deleted")
 )
 
-// start starts a parked session for an input, unless it is archived or being
-// deleted. The sender receives the error of a harness that cannot be
-// launched; a start that fails later ends the agent, which drops its inputs
-// and reports why.
+// start starts a parked session for an input, unless it is archived, being
+// deleted, or shutdown has begun. The sender receives the error of a harness
+// that cannot be launched; a start that fails later ends the agent, which
+// drops its inputs and reports why.
 func (sess *session) start() error {
 	if sess.agent() != nil {
 		return nil
@@ -322,13 +322,14 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
+	s := sess.server
 	// A stored session outlives its harness. Its transcript is still readable.
-	start := sess.server.harnesses[sess.harness].Start
+	start := s.harnesses[sess.harness].Start
 	if start == nil {
 		return fmt.Errorf("harness %q is no longer available", sess.harness)
 	}
 	runID := newID()
-	a, err := start(agent.Options{
+	options := agent.Options{
 		SessionID: sess.id,
 		Workspace: directory,
 		Resume:    sess.resumeToken,
@@ -337,8 +338,8 @@ func (sess *session) start() error {
 		Settings: sess.settings,
 		MCP: agent.MCPServer{
 			Name:         mcpServerName,
-			Command:      sess.server.mcp.Forwarder,
-			Env:          map[string]string{"OX_SOCKET": sess.server.mcp.Socket, "OX_SESSION_ID": sess.id, "OX_RUN_ID": runID},
+			Command:      s.mcp.Forwarder,
+			Env:          map[string]string{"OX_SOCKET": s.mcp.Socket, "OX_SESSION_ID": sess.id, "OX_RUN_ID": runID},
 			Instructions: sessionInstructions,
 			Tools:        toolNames(),
 		},
@@ -347,7 +348,16 @@ func (sess *session) start() error {
 		OnResumable:  sess.markResumable,
 		OnConfigured: sess.adopt,
 		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },
-	})
+	}
+	// Commit the launch against Close only after preparing the directory.
+	// The session owns the launch from here; Close waits for it to end.
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errShuttingDown
+	}
+	a, err := start(options)
 	if err != nil {
 		return err
 	}

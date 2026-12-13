@@ -68,21 +68,16 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	go sess.run()
 	// Posted under s.mu, so the first operation runs before the end Close
 	// posts.
-	sess.post(func() { sess.deliverFirst(first(sess)) })
+	sess.post(func() { _ = sess.deliver(first(sess), sess.reportFirstFailure) })
 	if sess.firstLine != "" {
 		go sess.generateTitle(prompt)
 	}
 	return nil
 }
 
-// deliverFirst hands a new session its first input, starting it. No request
-// waits on the input, so one the session cannot take is recorded as dropped,
-// with the reason as the session's exit, and the session stays parked.
-func (sess *session) deliverFirst(input agent.Input) {
-	err := sess.deliver(input)
-	if err == nil {
-		return
-	}
+// reportFirstFailure drops a new session's opening input and records the
+// reason as its exit. No request is waiting for the delivery outcome.
+func (sess *session) reportFirstFailure(input agent.Input, err error) {
 	log.Printf("session %s: first input: %v", sess.id, err)
 	dropped := input.Update(agent.UpdatePromptCancelled)
 	// A failed delivery leaves no image stored for the drop to name.
@@ -90,7 +85,6 @@ func (sess *session) deliverFirst(input agent.Input) {
 	dropped.Time = time.Now()
 	sess.update(dropped)
 	sess.update(agent.Update{Type: agent.UpdateExited, Error: err.Error(), Time: dropped.Time})
-	sess.stop()
 }
 
 // admitSessionLocked checks a top-level session's creation and returns its

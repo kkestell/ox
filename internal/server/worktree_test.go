@@ -633,20 +633,27 @@ func TestWorkspaceWithAStartingSessionIsNotRemoved(t *testing.T) {
 	}
 }
 
-// Stopping oxd during a session's first checkout waits for it, and the
-// session stays stored with its worktree.
+// Shutdown waits for an admitted session's checkout without starting its
+// harness or holding up the stop of an unrelated session.
 func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
 	worktrees := t.TempDir()
 	st := openStore(t)
-	s := worktreeServer(t, st, worktrees)
+	s, launches := recordingServer(t, st, worktrees)
 	c := connect(t, s)
 	open, waiting := gitGate(t, "worktree add")
 	var created struct {
 		SessionID string `json:"session_id"`
+		MessageID string `json:"message_id"`
 	}
-	json.Unmarshal(c.call("session/create", createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))), &created)
+	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
+	json.Unmarshal(c.call("session/create", createParams(workspace)), &created)
 	waiting(1)
+	ready := createFake(t, c, workspace, "approve Read {}", nil)
+	c.update(ready, agent.UpdateApproval)
+	if launched := <-launches; launched[0] != ready {
+		t.Fatalf("unexpected launch while checkout was held: %v", launched)
+	}
 	s.mu.Lock()
 	done := s.sessions[created.SessionID].done
 	s.mu.Unlock()
@@ -661,26 +668,33 @@ func TestWorktreeCloseDuringCheckout(t *testing.T) {
 		close(closed)
 	}()
 	expired := expiry(t)
-	for {
-		s.mu.Lock()
-		closing := s.closed
-		s.mu.Unlock()
-		if closing {
-			break
-		}
-		select {
-		case <-closed:
-			t.Fatal("Close returned during a checkout")
-		case <-expired:
-			t.Fatal("shutdown did not start during checkout")
-		case <-time.After(10 * time.Millisecond):
-		}
+	c.update(ready, agent.UpdateParked)
+	select {
+	case <-closed:
+		t.Fatal("Close returned during a checkout")
+	default:
 	}
 	open()
+	terminal := func() agent.Update {
+		return c.updateWhere(created.SessionID, func(u agent.Update) bool {
+			return u.Type == agent.UpdatePromptCancelled || u.Type == agent.UpdateExited || u.Type == agent.UpdatePromptQueued
+		})
+	}
+	if dropped := terminal(); dropped.Type != agent.UpdatePromptCancelled || dropped.MessageID != created.MessageID {
+		t.Fatalf("shutdown did not drop the opening prompt: %+v", dropped)
+	}
+	if exited := terminal(); exited.Type != agent.UpdateExited || exited.Error != "daemon is shutting down" {
+		t.Fatalf("shutdown did not report the refused launch: %+v", exited)
+	}
 	select {
 	case <-closed:
 	case <-expired:
 		t.Fatal("Close did not return once the checkout ended")
+	}
+	select {
+	case launched := <-launches:
+		t.Fatalf("shutdown allowed an uncommitted launch: %v", launched)
+	default:
 	}
 	sess := listed(t, connect(t, worktreeServer(t, st, worktrees)), created.SessionID)
 	if !exists(sess.Worktree) || !slices.Contains(oxBranches(t, repo), worktreeBranch(sess.Worktree)) {
