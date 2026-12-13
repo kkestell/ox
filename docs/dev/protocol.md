@@ -958,14 +958,15 @@ Subscribed clients receive `session/update` with `session_id` and `type` inside
 `time`, and `message_id` when the update belongs to a client's prompt: its
 `prompt_queued`, `prompt`, and `prompt_cancelled` updates, the turn from its
 `prompt` update to the turn's `result`, and the `state` or `exited` update that
-releases the session, which names the latest prompt the harness took or dropped.
-A prompt the harness takes during an earlier prompt's turn tags the rest of that
-turn. `time` is when the daemon published the update, as an RFC 3339 timestamp;
-a recorded reply's `text_delta` carries the time of its first fragment. Turns
-Claude starts itself, such as a scheduled prompt firing or a background task
-finishing, produce the same updates without `message_id`. Such a turn can run
-after a prompt's `result` and before the `idle` or `background` that releases
-it:
+releases the session. A releasing `state` update names the latest prompt the
+harness took or dropped. An `exited` update names the prompt whose turn it cut
+short, or else the latest prompt it dropped. A prompt the harness takes during
+an earlier prompt's turn tags the rest of that turn. `time` is when the daemon
+published the update, as an RFC 3339 timestamp; a recorded reply's `text_delta`
+carries the time of its first fragment. Turns Claude starts itself, such as a
+scheduled prompt firing or a background task finishing, produce the same updates
+without `message_id`. Such a turn can run after a prompt's `result` and before
+the `idle` or `background` that releases it:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"text_delta","text":"This repository ","time":"2026-11-18T19:53:50.674Z"}}

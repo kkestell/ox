@@ -53,7 +53,7 @@ func TestModelOutputMakesConversationResumable(t *testing.T) {
 // failingStart returns a starting agent holding a prompt, with its ID and
 // what the agent reports after the prompt's acceptance. Its process waits to
 // be stopped, which the test's cleanup does.
-func failingStart(t *testing.T) (*Agent, string, *startLog) {
+func failingStart(t *testing.T, resume string) (*Agent, string, *startLog) {
 	t.Helper()
 	cmd := exec.Command("sleep", "60")
 	events, done := make(chan agent.Event), make(chan struct{})
@@ -63,7 +63,10 @@ func failingStart(t *testing.T) (*Agent, string, *startLog) {
 	}
 	t.Cleanup(func() { cmd.Process.Kill() })
 	log := new(startLog)
-	a := newAgent(newWriter(io.Discard), events, done, proc, log.options(), testKill)
+	options := log.options()
+	options.Resume = resume
+	options.Called = func(string) (bool, error) { return false, nil }
+	a := newAgent(newWriter(io.Discard), events, done, proc, options, testKill)
 	id, err := sendTestPrompt(a, "hello")
 	if err != nil {
 		t.Fatal(err)
@@ -104,35 +107,50 @@ func handleUntilEnded(t *testing.T, a agent.Agent, within time.Duration) {
 // conversation, and the agent gives up the conversation.
 func TestStartupFailureKeepsClaudesReason(t *testing.T) {
 	const missing = "No conversation found with session ID: 1111"
-	gone := message{Type: "result", Subtype: "error_during_execution", IsError: true, Errors: []string{missing}}
+	gone := message{Type: "result", SessionID: "1111", Subtype: "error_during_execution", IsError: true, Errors: []string{missing}}
+	failure := message{Type: "result", Subtype: "error_during_execution", IsError: true, Errors: []string{"API Error: Connection refused"}}
 	exit := process.Exit{Err: errors.New("exit status 1")}
 	// The process exits on the SIGTERM a startup timeout sends.
+	timeout := startupTimeout{time.Minute}
 	terminated := process.Exit{Err: errors.New("exit status 143"), Stderr: "stuck"}
+	lostReason := agent.LostConversation("Claude")
 	for name, c := range map[string]struct {
+		resume string
 		output []agent.Event
 		reason string
 	}{
-		"error result": {[]agent.Event{gone, exit}, agent.LostConversation("Claude")},
-		"error result before initialize response": {[]agent.Event{gone, initialized}, agent.LostConversation("Claude")},
-		"other error result": {[]agent.Event{
-			message{Type: "result", Subtype: "error_during_execution", IsError: true, Errors: []string{"API Error: Connection refused"}}, exit,
-		}, "API Error: Connection refused"},
-		"plain text":                    {[]agent.Event{plainText(missing), exit}, missing},
-		"plain text after error result": {[]agent.Event{gone, plainText("Not logged in"), exit}, "Not logged in"},
-		"startup timeout after plain text": {[]agent.Event{plainText("Not logged in · Please run /login"), startupTimeout{time.Minute}, terminated},
+		"missing conversation before initialize":     {"1111", []agent.Event{gone}, lostReason},
+		"missing conversation after startup timeout": {"1111", []agent.Event{timeout, gone}, lostReason},
+		"missing conversation after initialize": {"1111", []agent.Event{
+			initialized, message{Type: "system", Subtype: "init", SessionID: "1111"}, gone,
+		}, lostReason},
+		"missing conversation result on a fresh launch": {"", []agent.Event{gone, exit}, missing},
+		"missing conversation result after resumed output": {"1111", []agent.Event{
+			message{Type: "assistant", SessionID: "1111"}, gone, exit,
+		}, missing},
+		"other error result":            {"", []agent.Event{failure, exit}, "API Error: Connection refused"},
+		"plain text":                    {"1111", []agent.Event{plainText(missing), exit}, missing},
+		"plain text after error result": {"", []agent.Event{failure, plainText("Not logged in"), exit}, "Not logged in"},
+		"startup timeout after plain text": {"", []agent.Event{plainText("Not logged in · Please run /login"), timeout, terminated},
 			"no startup response within 1m0s\nNot logged in · Please run /login\nstuck"},
-		"startup timeout after lost conversation": {[]agent.Event{gone, startupTimeout{time.Minute}, terminated}, agent.LostConversation("Claude")},
-		"initialize response after startup timeout": {[]agent.Event{startupTimeout{time.Minute}, initialized, terminated},
+		"error result after startup timeout": {"", []agent.Event{timeout, failure, terminated},
+			"no startup response within 1m0s\nAPI Error: Connection refused\nstuck"},
+		"plain text after startup timeout": {"", []agent.Event{timeout, plainText("Not logged in"), terminated},
+			"no startup response within 1m0s\nNot logged in\nstuck"},
+		"initialize response after startup timeout": {"", []agent.Event{timeout, initialized, terminated},
 			"no startup response within 1m0s\nstuck"},
-		"stderr":    {[]agent.Event{process.Exit{Err: exit.Err, Stderr: "error: bad option"}}, "error: bad option"},
-		"no reason": {[]agent.Event{exit}, "Claude exited: exit status 1"},
-		"refused initialize": {[]agent.Event{
+		"stderr":    {"", []agent.Event{process.Exit{Err: exit.Err, Stderr: "error: bad option"}}, "error: bad option"},
+		"no reason": {"", []agent.Event{exit}, "Claude exited: exit status 1"},
+		"refused initialize": {"", []agent.Event{
 			message{Type: "control_response", Response: controlReply{Subtype: "error", RequestID: "initialize", Error: "bad flags"}},
 		}, "Claude refused initialization (error): bad flags"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, id, log := failingStart(t)
+			a, id, log := failingStart(t, c.resume)
 			for _, e := range c.output {
+				if a.Exited() {
+					break
+				}
 				a.Handle(e)
 			}
 			log.dropped(t, a, id, c.reason)

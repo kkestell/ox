@@ -116,6 +116,18 @@ did not answer in time.
    `config.json`, and make sure `defaults` and `titling` name remaining models;
    see [Configuration](configuration.md).
 
+## Claude could not resume the earlier conversation
+
+**Symptom:** the transcript shows **Claude could not resume the earlier
+conversation**.
+
+**Cause:** Claude no longer has the saved conversation. Claude did not take the
+prompt that triggered the notice, and Ox keeps the earlier transcript visible.
+
+**Fix:** send the prompt again if you want to start a fresh Claude conversation.
+Include any context you need from the earlier transcript; Claude does not
+receive it automatically.
+
 ## Pi models are missing from the model picker
 
 **Symptom:** the model picker lists fewer Pi models than `config.json`, or none.
