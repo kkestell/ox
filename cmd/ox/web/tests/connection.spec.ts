@@ -50,6 +50,22 @@ test("a first connection that fails reads Can’t Connect to oxd until a reload 
   await expect(heading(page, "Can’t Connect to oxd")).toHaveCount(0);
 });
 
+test("a session load the relay cannot deliver reopens the stream and loads the session", async ({ page }) => {
+  await page.goto("/");
+  let refused = 0;
+  await page.route("**/rpc?*", async (route) => {
+    if (rpcMethod(route.request()) === "session/get" && !refused++)
+      return route.fulfill({ status: 503, body: "unknown connection" });
+    await route.continue();
+  });
+  const opened = page.waitForRequest((request) => new URL(request.url()).pathname === "/events");
+  await sessions(page).getByRole("button", { name: "Alpha", exact: true }).click();
+  await opened;
+  await expect(heading(page, "Alpha")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+  expect(refused).toBe(2);
+});
+
 test.describe(() => {
   test.use({
     scene: {

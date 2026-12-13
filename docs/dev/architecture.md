@@ -146,7 +146,9 @@ requests to the checkout’s Vite server.
 
 `ox` gives each page its own daemon connection. Requests go from the page to the
 relay; replies and updates share one ordered stream back to the page. Images are
-fetched separately so a large image does not hold up conversation events.
+fetched separately so a large image does not hold up conversation events. The
+relay writes a heartbeat to each stream, so a write to a page that has gone ends
+its stream and the page can tell a live stream from a dead one.
 
 The relay listens on loopback and, when configured, the Mac's Tailscale address.
 Access to a listener grants access to Ox. The relay checks the host and origin,
