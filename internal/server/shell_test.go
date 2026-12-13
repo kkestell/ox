@@ -263,6 +263,7 @@ func TestShellJudgment(t *testing.T) {
 	s.mu.Unlock()
 	const judged = "toolu_judged"
 	sess.post(func() {
+		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: "prior_edit", ToolName: "Edit", Input: json.RawMessage(`{"file_path":"a.go","old_string":"a < b && c > d"}`)}, false)
 		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: judged, ToolName: "mcp__ox__shell", Input: json.RawMessage(shellJSON(args))}, false)
 	})
 	raw := m.call("tools/call", map[string]any{"name": "shell", "arguments": args, "_meta": map[string]string{"claudecode/toolUseId": judged}})
@@ -271,8 +272,8 @@ func TestShellJudgment(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 	seen := model.Asked(t).State
-	if len(seen.RecentActions) != 0 {
-		t.Fatalf("prior actions include the call under judgment: %q", seen.RecentActions)
+	if want := []string{`Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`}; !slices.Equal(seen.RecentActions, want) {
+		t.Fatalf("prior actions = %q, want %q", seen.RecentActions, want)
 	}
 	if seen.Dir != dir || seen.Instructions != "Do not push." || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
 		t.Fatal(seen)

@@ -183,4 +183,23 @@ func TestHistoryRecent(t *testing.T) {
 	if _, actions, _ = h.recent("unrecorded"); !slices.Equal(actions, want) {
 		t.Fatalf("an unrecorded call's actions are not the latest: %q", actions)
 	}
+
+	// Tool inputs with <, >, and & survive storage and history preparation
+	// without Go's HTML escaping reaching Auto's recent actions.
+	h.record(agent.Update{Type: "tool_use", ToolUseID: "t9", ToolName: "Edit", Input: json.RawMessage(`{"file_path":"a.go","old_string":"a < b && c > d"}`)}, false)
+	h.record(agent.Update{Type: "tool_use", ToolUseID: "t10", ToolName: "Write", Input: json.RawMessage(`{"file_path":"b.go","content":"x \u003c y \u0026\u0026 z \u003e w"}`)}, false)
+	_, actions, err = h.recent("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		"Bash: echo seven",
+		"Bash: rm -rf build",
+		"Bash: echo eight",
+		`Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`,
+		`Write: {"file_path":"b.go","content":"x < y && z > w"}`,
+	}
+	if !slices.Equal(actions, want) {
+		t.Fatalf("actions with punctuation = %q, want %q", actions, want)
+	}
 }

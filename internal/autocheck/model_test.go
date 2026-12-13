@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/autocheck/autochecktest"
@@ -97,8 +98,15 @@ func TestActionText(t *testing.T) {
 		{"Read", `{"file_path":"x"}`, "", false},
 		{"view_image", `{"path":"x.png"}`, "", false},
 		{"Bash", `{"command":"go test ./...","description":"Run tests"}`, "Bash: go test ./...", true},
+		{"Bash", `{"command":"echo a \u003e b"}`, "Bash: echo a > b", true},
 		{"shell", `{"command":"echo hi"}`, "shell: echo hi", true},
 		{"Edit", `{"file_path":"x"}`, `Edit: {"file_path":"x"}`, true},
+		{"Edit", `{"file_path":"a.go","old_string":"a \u003c b \u0026\u0026 c \u003e d"}`, `Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`, true},
+		{"Edit", `{"a":"\u003e","b":"\\u003e"}`, `Edit: {"a":">","b":"\\u003e"}`, true},
+		{"Edit", `{"a":1,"a":2}`, `Edit: {"a":1,"a":2}`, true},
+		{"Write", "{\n  \"z\": [1.50, true, null, \"\\u003c\"],\n  \"a\": {\"k\\u003e\": \"v\\u0026\"}\n}", `Write: {"z":[1.50,true,null,"<"],"a":{"k>":"v&"}}`, true},
+		{"Edit", `not json`, `Edit: not json`, true},
+		{"Edit", `{"s":"` + strings.Repeat("x", 287) + `\u2014tail"}`, `Edit: {"s":"` + strings.Repeat("x", 287) + " …[truncated]", true},
 		{"Bash", fmt.Sprintf(`{"command":%q}`, long), "Bash: " + long[:294] + " …[truncated]", true},
 	} {
 		got, kept := autocheck.ActionText(c.tool, json.RawMessage(c.input))
@@ -198,5 +206,31 @@ func TestRecent(t *testing.T) {
 	}
 	if _, _, err := autocheck.Recent(messages, newestFirst(calls[:4], broken), "judged"); !errors.Is(err, broken) {
 		t.Errorf("a calls error before the window fills: %v, want %v", err, broken)
+	}
+}
+
+func TestDeciderPreservesUTF8AcrossClipAndRedaction(t *testing.T) {
+	// An escaped em dash straddles byte 300 in ActionText (298..300), and the
+	// appended ellipsis then straddles byte 300 in redacted()'s second clip.
+	action, kept := autocheck.ActionText("Edit", json.RawMessage(`{"s":"`+strings.Repeat("x", 286)+`\u2014tail"}`))
+	if !kept || !utf8.ValidString(action) || strings.ContainsRune(action, '\ufffd') {
+		t.Fatalf("ActionText produced invalid UTF-8: %q", action)
+	}
+	d := autochecktest.New(t, 0.01)
+	s := autocheck.Situation{
+		Dir:           "/w",
+		RecentActions: []string{action},
+		Action:        autocheck.Action{Tool: "Bash", Command: "echo ok"},
+	}
+	if _, err := d.Decider().Runs(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	got := d.Asked(t).State.RecentActions[0]
+	if !utf8.ValidString(got) || strings.ContainsRune(got, '\ufffd') {
+		t.Fatalf("decoded RecentActions contains invalid UTF-8: %q", got)
+	}
+	want := `Edit: {"s":"` + strings.Repeat("x", 286) + "  …[truncated]"
+	if got != want {
+		t.Fatalf("decoded RecentActions[0] = %q, want %q", got, want)
 	}
 }
