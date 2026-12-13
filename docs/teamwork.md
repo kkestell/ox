@@ -10,8 +10,8 @@ does_not_belong:
     Starting sessions and drafts, slash commands, and session menus in general,
     which docs/usage.md covers.
   - >-
-    Each Ox MCP tool's arguments, results, and refusals, which
-    docs/dev/mcp-tools.md covers.
+    The reference for Ox's MCP tools, which docs/tools.md covers, and their
+    full arguments, results, and refusals, which docs/dev/mcp-tools.md covers.
   - >-
     Configuration fields, which docs/configuration.md covers, and what
     archiving or deleting leaves on disk, which docs/storage.md covers.
@@ -64,10 +64,8 @@ These rows name each child by the short name its parent gave it.
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  The parent can check the child's transcript for delivery. A child you stopped
-  refuses messages until you resume it. A model receives messages and reports
-  marked as coming from another session, never from you, and they cannot grant
-  your approval.
+  See [`send_message`](tools.md#send_message) for how the parent checks delivery
+  and which sessions it can message.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice
@@ -78,8 +76,8 @@ These rows name each child by the short name its parent gave it.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
-A child's tool list and each tool's rules are in
-[Ox MCP tools](dev/mcp-tools.md#tools).
+[Ox tools](tools.md#delegating-work) names the tools agents use to start,
+message, report to, and archive sessions.
 
 ### Review with another model
 
@@ -93,11 +91,11 @@ The reviewer reads the code itself, not the parent's reasoning about it.
 
 ## Start a separate top-level session
 
-A top-level session's agent can start another top-level session for unrelated
-work, in the same or another workspace, in a new worktree unless told otherwise.
-In **Manual** and **Auto**, Ox asks you before it starts one; in **YOLO** it
-starts without asking. The new session is independent: it sends no reports back,
-and the session that started it cannot message or archive it.
+For independent changes rather than help with the current task, ask a top-level
+session's agent to start separate top-level sessions. They appear alongside the
+original session, not beneath it. See
+[`create_top_level_session`](tools.md#create_top_level_session) for working copy
+choices and the limits on what the originating agent can do.
 
 ## Run a session in a worktree
 

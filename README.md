@@ -47,6 +47,8 @@ changes their own Git worktrees.
   and startup checks.
 - [Harness differences](docs/harness-support.md) — what each harness needs and
   supports.
+- [Ox tools](docs/tools.md) — the MCP tools Ox gives agents, with example
+  prompts for using them.
 - [Interface reference](docs/interface.md) — shortcuts, sidebar marks, the
   session strip, and notifications.
 - [Files and storage](docs/storage.md) — XDG paths, Keychain items, and what
