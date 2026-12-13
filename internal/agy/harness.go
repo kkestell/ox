@@ -16,14 +16,13 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/skills"
 )
 
 const agentName = "ox-session"
 
-// Harness loads Ox's custom agent from dir. It asks agy once which model
-// and thinking level combinations the user's subscription offers.
-func Harness(command, dir string) agent.Harness {
-	models := sync.OnceValues(func() (map[string]bool, error) {
+func models(command string) func() (map[string]string, error) {
+	return sync.OnceValues(func() (map[string]string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), agent.StartupLimit)
 		defer cancel()
 		out, stderr, err := children.Run(exec.CommandContext(ctx, command, "models"))
@@ -33,19 +32,27 @@ func Harness(command, dir string) agent.Harness {
 			}
 			return nil, err
 		}
-		listed := map[string]bool{}
+		listed := map[string]string{}
 		for line := range strings.Lines(out) {
-			if id, _, ok := strings.Cut(line, "\t"); ok {
-				listed[id] = true
+			if id, name, ok := strings.Cut(line, "\t"); ok {
+				listed[id] = strings.TrimSpace(name)
 			}
 		}
 		return listed, nil
 	})
+}
+
+// Harness loads Ox's custom agent from dir. It asks agy once which model
+// and thinking level combinations the user's subscription offers.
+func Harness(command, dir, skillDir string) agent.Harness {
+	models := models(command)
 	return agent.Harness{
-		Optional:    true,
-		OxQuestions: true,
+		Optional:     true,
+		OxQuestions:  true,
+		Skills:       true,
+		Instructions: func(dir string) (string, error) { return instructions(dir), nil },
 		Start: func(options agent.Options) (agent.Agent, error) {
-			return start(command, dir, options)
+			return start(command, dir, skillDir, models, options)
 		},
 		CheckEfforts: func(model string, efforts []string) error {
 			if len(efforts) == 0 {
@@ -56,7 +63,7 @@ func Harness(command, dir string) agent.Harness {
 				return err
 			}
 			for _, effort := range efforts {
-				if !listed[model+"-"+effort] {
+				if _, ok := listed[model+"-"+effort]; !ok {
 					return fmt.Errorf("agy does not list model %q at thinking level %q", model, effort)
 				}
 			}
@@ -65,11 +72,40 @@ func Harness(command, dir string) agent.Harness {
 	}
 }
 
-func start(command, dir string, options agent.Options) (agent.Agent, error) {
-	cmd := exec.Command(command, "acp", "--agent", agentName, "--add-dir", dir)
+// running is an agy agent whose Reaped also waits for its temporary
+// directory's removal.
+type running struct {
+	*acp.Agent
+	reaped chan struct{}
+}
+
+func (r running) Reaped() <-chan struct{} { return r.reaped }
+
+func start(command, dir, skillDir string, models func() (map[string]string, error), options agent.Options) (agent.Agent, error) {
+	catalog, err := skills.Scan(skillDir, true)
+	if err != nil {
+		return nil, err
+	}
+	// agy writes under TMPDIR without asking permission.
+	tmp, err := os.MkdirTemp("", "ox-agy-")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(command, "acp", "--agent", agentName, "--add-dir", dir, "--add-dir", skillDir)
 	cmd.Dir = options.Workspace
-	cmd.Env = os.Environ()
-	return acp.Start(cmd, extensions(options), options)
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+	a, err := acp.Start(cmd, extensions(options, catalog, usage(command, models)), options)
+	if err != nil {
+		os.RemoveAll(tmp)
+		return nil, err
+	}
+	reaped := make(chan struct{})
+	go func() {
+		<-a.Reaped()
+		os.RemoveAll(tmp)
+		close(reaped)
+	}()
+	return running{a, reaped}, nil
 }
 
 type mcpCall struct {
@@ -84,11 +120,12 @@ func mcpTool(call acp.ToolCall) (mcpCall, bool) {
 	return m, ok
 }
 
-func extensions(options agent.Options) acp.Extensions {
-	prompt := agent.OxPrompt(options.SessionID, options.Workspace, options.MCP)
+func extensions(options agent.Options, catalog []skills.Entry, usage func(agent.ModelEffort) ([]agent.UsageWindow, error)) acp.Extensions {
+	prompt := agent.OxPrompt(options.SessionID, options.Workspace, options.MCP) + skills.Prompt(catalog)
 	return acp.Extensions{
-		Name: "agy",
-		Meta: map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]string{"append": prompt}}},
+		Name:  "agy",
+		Usage: usage,
+		Meta:  map[string]any{"antigravity": map[string]any{"systemPrompt": map[string]string{"append": prompt}}},
 		LostConversation: func(e jsonrpc.Error) bool {
 			return strings.HasPrefix(e.Message, "Failed to read session")
 		},

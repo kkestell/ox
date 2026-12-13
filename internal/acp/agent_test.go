@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
@@ -486,12 +487,95 @@ func TestBuiltinsWaitTheirTurn(t *testing.T) {
 	f.send("b")
 	f.updates = nil
 	f.reply(f.prompt("a"), `{"stopReason":"end_turn"}`)
-	f.prompt("b")
-	for i, id := range []string{"clear", "compact"} {
-		if u := f.updates[i+1]; u.Type != agent.UpdatePromptCancelled || u.MessageID != id || u.Error != "prog does not run /"+id {
-			t.Errorf("refusal: %+v", u)
-		}
+	id := f.request("session/new", `{`+sessionParams+`}`)
+	if q := f.a.Snapshot().Queued; len(q) != 2 || q[0].MessageID != "compact" || q[1].MessageID != "b" {
+		t.Fatalf("during clear: %+v", q)
 	}
+	f.updates = nil
+	f.reply(id, `{"sessionId":"s2",`+options("default", "high")+`}`)
+	if !slices.Equal(f.tokens, []string{"s", "s2"}) {
+		t.Fatalf("tokens: %q", f.tokens)
+	}
+	f.reply(f.request("session/set_config_option", `{"sessionId":"s2","configId":"family","value":"m"}`), `{`+options("m", "high")+`}`)
+	f.reply(f.request("session/set_config_option", `{"sessionId":"s2","configId":"level","value":"low"}`), `{`+options("m", "low")+`}`)
+	f.request("session/prompt", `{"sessionId":"s2","prompt":[{"type":"text","text":"b"}]}`)
+	if u := f.updates[0]; u.Type != agent.UpdateResult || u.MessageID != "clear" || *u.Result != (agent.Result{Text: "Conversation cleared"}) {
+		t.Errorf("clear: %+v", u)
+	}
+	if u := f.updates[1]; u.Type != agent.UpdatePromptCancelled || u.MessageID != "compact" || u.Error != "prog does not run /compact" {
+		t.Errorf("refusal: %+v", u)
+	}
+}
+
+func TestClearFailure(t *testing.T) {
+	f := newFixture(t, "")
+	f.ready()
+	f.send("a")
+	f.update(`{"sessionUpdate":"usage_update","used":12,"size":100}`)
+	f.reply(f.prompt("a"), `{"stopReason":"end_turn"}`)
+	clear := func() string {
+		t.Helper()
+		if err := f.a.Send(agent.Input{MessageID: "clear", Builtin: agent.Clear}); err != nil {
+			t.Fatal(err)
+		}
+		f.updates = nil
+		return f.request("session/new", `{`+sessionParams+`}`)
+	}
+	f.refuse(clear(), "busy")
+	want := []agent.Update{
+		{Type: agent.UpdateResult, MessageID: "clear", Result: &agent.Result{Text: "busy", IsError: true}},
+		{Type: agent.UpdateState, State: agent.StateIdle},
+	}
+	if !reflect.DeepEqual(f.updates, want) || !slices.Equal(f.tokens, []string{"s"}) {
+		t.Fatalf("refused clear: %+v, tokens %q", f.updates, f.tokens)
+	}
+	f.send("b")
+	f.reply(f.prompt("b"), `{"stopReason":"end_turn"}`)
+	f.reply(clear(), `{"sessionId":"s2",`+options("default", "high")+`}`)
+	f.reply(f.request("session/set_config_option", `{"sessionId":"s2","configId":"family","value":"m"}`), `{`+options("m", "high")+`}`)
+	f.reply(f.request("session/set_config_option", `{"sessionId":"s2","configId":"level","value":"low"}`), `{`+options("m", "low")+`}`)
+	if len(f.updates) != 3 || !reflect.DeepEqual(f.updates[1], agent.ContextUpdate(nil)) {
+		t.Errorf("after clear: %+v", f.updates)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, "")
+		windows := []agent.UsageWindow{{IntervalSeconds: 604800}, {IntervalSeconds: 18000}}
+		var calls []agent.ModelEffort
+		var err error
+		f.a.ext.Usage = func(s agent.ModelEffort) ([]agent.UsageWindow, error) {
+			calls = append(calls, s)
+			return windows, err
+		}
+		f.ready()
+		turn := func(id string) {
+			f.send(id)
+			f.reply(f.prompt(id), `{"stopReason":"end_turn"}`)
+			f.updates = nil
+		}
+		turn("a")
+		f.a.Handle(<-f.a.Events())
+		want := agent.Update{Type: agent.UpdateUsage, Usage: []agent.UsageWindow{windows[1], windows[0]}}
+		if !reflect.DeepEqual(f.updates, []agent.Update{want}) || !slices.Equal(calls, []agent.ModelEffort{{Model: "m", Effort: "low"}}) {
+			t.Fatalf("calls %+v, updates %+v", calls, f.updates)
+		}
+		turn("b")
+		synctest.Wait()
+		turn("c")
+		synctest.Wait()
+		f.a.Handle(<-f.a.Events())
+		if len(calls) != 2 || len(f.updates) != 0 {
+			t.Fatalf("overlap: calls %+v, updates %+v", calls, f.updates)
+		}
+		err = errors.New("offline")
+		turn("d")
+		f.a.Handle(<-f.a.Events())
+		if len(f.updates) != 0 || len(f.errs) != 1 || f.errs[0].Error() != "read prog usage: offline" {
+			t.Errorf("usage error: %v, updates %+v", f.errs, f.updates)
+		}
+	})
 }
 
 func TestConfigure(t *testing.T) {

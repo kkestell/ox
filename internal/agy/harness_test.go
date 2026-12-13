@@ -4,21 +4,25 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kkestell/ox/internal/acp"
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/jsonrpc"
+	"github.com/kkestell/ox/internal/skills"
 )
 
 func TestExtensions(t *testing.T) {
 	mcp := agent.MCPServer{Name: "ox", Tools: []string{"shell"}, Instructions: "Use shell."}
-	ext := extensions(agent.Options{SessionID: "s", Workspace: "/work", MCP: mcp})
+	catalog := []skills.Entry{{Name: "plan", Description: "Plan a change", Path: "/skills/plan/SKILL.md"}}
+	ext := extensions(agent.Options{SessionID: "s", Workspace: "/work", MCP: mcp}, catalog, nil)
 	meta, err := json.Marshal(ext.Meta)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prompt, _ := json.Marshal(agent.OxPrompt("s", "/work", mcp))
+	prompt, _ := json.Marshal(agent.OxPrompt("s", "/work", mcp) + skills.Prompt(catalog))
 	if string(meta) != `{"antigravity":{"systemPrompt":{"append":`+string(prompt)+`}}}` {
 		t.Errorf("meta: %s", meta)
 	}
@@ -81,6 +85,43 @@ tools:
 	}
 }
 
+func TestStart(t *testing.T) {
+	workspace, root, skills := t.TempDir(), t.TempDir(), t.TempDir()
+	command := filepath.Join(workspace, "agy")
+	const script = `#!/bin/sh
+set -e
+{
+  printf '%s\n' "$@" "$TMPDIR"
+  ls -A "$TMPDIR"
+  printf 'done\n'
+} > args
+`
+	if err := os.WriteFile(command, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Harness(command, root, skills).Start(agent.Options{
+		Workspace: workspace, OnUpdate: func(agent.Update) {}, OnError: func(error) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-a.Reaped()
+	a.Handle(<-a.Events())
+	data, err := os.ReadFile(filepath.Join(workspace, "args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	want := []string{"acp", "--agent", "ox-session", "--add-dir", root, "--add-dir", skills}
+	if len(lines) != len(want)+2 || !slices.Equal(lines[:len(want)], want) || lines[len(want)+1] != "done" {
+		t.Fatalf("arguments and TMPDIR contents: %q", lines)
+	}
+	tmp := lines[len(want)]
+	if _, err := os.Stat(tmp); tmp == "" || tmp == os.TempDir() || !os.IsNotExist(err) {
+		t.Errorf("TMPDIR %q after exit: %v", tmp, err)
+	}
+}
+
 func TestCheckEfforts(t *testing.T) {
 	command := filepath.Join(t.TempDir(), "agy")
 	const script = `#!/bin/sh
@@ -90,7 +131,7 @@ printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen Low\ngemini-4-hydrogen-high\n'
 	if err := os.WriteFile(command, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := Harness(command, "")
+	h := Harness(command, "", "")
 	const model = "gemini-4-hydrogen"
 	if err := h.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatal(err)

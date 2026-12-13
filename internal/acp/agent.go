@@ -1,5 +1,5 @@
 // Package acp drives an Agent Client Protocol program over stdio, one
-// process and one ACP session per Ox session.
+// process per Ox session.
 package acp
 
 import (
@@ -29,6 +29,9 @@ type Extensions struct {
 	Tool func(ToolCall) (name string, input json.RawMessage)
 	// OxTool identifies calls to Ox's MCP server, which oxd decides.
 	OxTool func(ToolCall) bool
+	// Usage reads subscription usage on a separate goroutine after a turn.
+	// nil means the program reports none.
+	Usage func(agent.ModelEffort) ([]agent.UsageWindow, error)
 }
 
 //sumtype:decl
@@ -36,6 +39,7 @@ type phase interface{ isPhase() }
 
 type starting struct{ timedOut bool }
 type ready struct{}
+type clearing struct{ inputID string }
 type configuring struct{ done func(error) }
 type interrupting struct {
 	endCalls []func()
@@ -45,11 +49,17 @@ type exited struct{}
 
 func (*starting) isPhase()     {}
 func (ready) isPhase()         {}
+func (*clearing) isPhase()     {}
 func (*configuring) isPhase()  {}
 func (*interrupting) isPhase() {}
 func (exited) isPhase()        {}
 
 type startupTimeout struct{}
+
+type usageRead struct {
+	windows []agent.UsageWindow
+	err     error
+}
 
 // turn lasts from writing a prompt through its reply. The reply itself
 // carries no text, so keep the message chunks with the latest message ID.
@@ -61,7 +71,7 @@ type turn struct {
 	answers   []answer
 }
 
-// Agent drives one ACP session. The session goroutine owns every field.
+// Agent drives one ACP process. The session goroutine owns every field.
 type Agent struct {
 	stdin             *json.Encoder
 	events            chan agent.Event
@@ -79,6 +89,8 @@ type Agent struct {
 	modelID, effortID string // option IDs assigned by the program
 	turn              *turn
 	published         *agent.ContextUsage
+	usage             []agent.UsageWindow
+	reading           bool
 }
 
 // Start runs cmd, an ACP program on stdio, and drives one session for options.
@@ -157,6 +169,17 @@ func (a *Agent) Handle(event agent.Event) {
 		}
 	case plainText:
 		a.options.OnError(fmt.Errorf("%s wrote a line that is not JSON: %s", a.ext.Name, e))
+	case usageRead:
+		a.reading = false
+		if e.err != nil {
+			a.options.OnError(fmt.Errorf("read %s usage: %w", a.ext.Name, e.err))
+		} else if len(e.windows) > 0 {
+			update := agent.UsageUpdate(e.windows)
+			if !slices.Equal(update.Usage, a.usage) {
+				a.usage = update.Usage
+				a.publish(update)
+			}
+		}
 	case startupTimeout:
 		if starting && !s.timedOut {
 			s.timedOut = true
@@ -192,21 +215,25 @@ func (a *Agent) initialized(r record) {
 		a.broke("expected protocol version 1")
 		return
 	}
-	mcp := a.options.MCP
-	env := []map[string]string{}
-	for _, name := range slices.Sorted(maps.Keys(mcp.Env)) {
-		env = append(env, map[string]string{"name": name, "value": mcp.Env[name]})
-	}
-	params := map[string]any{
-		"cwd": a.options.Workspace, "_meta": a.ext.Meta,
-		"mcpServers": []map[string]any{{"name": mcp.Name, "command": mcp.Command, "args": []string{}, "env": env}},
-	}
+	params := a.newSessionParams()
 	method := "session/new"
 	if a.options.Resume != "" {
 		method = "session/resume"
 		params["sessionId"] = a.options.Resume
 	}
 	a.call(method, params, a.started)
+}
+
+func (a *Agent) newSessionParams() map[string]any {
+	mcp := a.options.MCP
+	env := []map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(mcp.Env)) {
+		env = append(env, map[string]string{"name": name, "value": mcp.Env[name]})
+	}
+	return map[string]any{
+		"cwd": a.options.Workspace, "_meta": a.ext.Meta,
+		"mcpServers": []map[string]any{{"name": mcp.Name, "command": mcp.Command, "args": []string{}, "env": env}},
+	}
 }
 
 func (a *Agent) started(r record) {
@@ -220,12 +247,24 @@ func (a *Agent) started(r record) {
 		}
 		return
 	}
+	a.sessionConfigured(r, a.options.Resume, func() {
+		a.phase = ready{}
+		a.writeNext()
+	})
+}
+
+func (a *Agent) sessionConfigured(r record, resume string, done func()) {
 	var c configuration
 	if json.Unmarshal(r.Result, &c) != nil {
 		a.broke("invalid session configuration")
 		return
 	}
-	a.sessionID = a.options.Resume
+	a.modelID, a.effortID = c.option("model").ID, c.option("thought_level").ID
+	if a.modelID == "" || a.effortID == "" {
+		a.broke("expected model and thought_level config options")
+		return
+	}
+	a.sessionID = resume
 	if a.sessionID == "" {
 		if c.SessionID == "" {
 			a.broke("session/new returned no sessionId")
@@ -234,18 +273,12 @@ func (a *Agent) started(r record) {
 		a.sessionID = c.SessionID
 		a.options.OnResumable(a.sessionID)
 	}
-	a.modelID, a.effortID = c.option("model").ID, c.option("thought_level").ID
-	if a.modelID == "" || a.effortID == "" {
-		a.broke("expected model and thought_level config options")
-		return
-	}
 	a.selectSettings(true, a.options.Settings.ModelEffort(), func(_ agent.ModelEffort, err error) {
 		if err != nil {
 			a.giveUp(err.Error())
 			return
 		}
-		a.phase = ready{}
-		a.writeNext()
+		done()
 	})
 }
 
@@ -284,6 +317,10 @@ func (a *Agent) writeNext() {
 		return
 	}
 	for in, ok := a.tracker.First(); ok; in, ok = a.tracker.First() {
+		if in.Builtin == agent.Clear {
+			a.clear(in)
+			return
+		}
 		if in.Builtin != "" {
 			a.tracker.Refuse(0, a.ext.Name+" does not run /"+string(in.Builtin))
 			continue
@@ -293,6 +330,30 @@ func (a *Agent) writeNext() {
 		}
 		return
 	}
+}
+
+func (a *Agent) clear(in agent.Input) {
+	a.tracker.Take()
+	a.phase = &clearing{in.MessageID}
+	a.call("session/new", a.newSessionParams(), a.cleared)
+}
+
+func (a *Agent) cleared(r record) {
+	finish := func(result agent.Result) {
+		a.publish(agent.Update{Type: agent.UpdateResult, MessageID: a.phase.(*clearing).inputID, Result: &result})
+		if !result.IsError && a.published != nil {
+			a.published = nil
+			a.publish(agent.ContextUpdate(nil))
+		}
+		a.phase = ready{}
+		a.tracker.Report(agent.StateIdle, "")
+		a.writeNext()
+	}
+	if r.Error != nil {
+		finish(agent.Result{Text: r.Error.Message, IsError: true})
+		return
+	}
+	a.sessionConfigured(r, "", func() { finish(agent.Result{Text: "Conversation cleared"}) })
 }
 
 func (a *Agent) prompt(in agent.Input) error {
@@ -383,7 +444,24 @@ func (a *Agent) answered(r record) {
 		}
 		a.phase = ready{}
 	}
+	a.readUsage()
 	a.writeNext()
+}
+
+func (a *Agent) readUsage() {
+	read := a.ext.Usage
+	if read == nil || a.reading {
+		return
+	}
+	a.reading = true
+	settings := a.options.Settings.ModelEffort()
+	go func() {
+		windows, err := read(settings)
+		select {
+		case a.events <- usageRead{windows, err}:
+		case <-a.done:
+		}
+	}()
 }
 
 // Interrupt waits for the prompt's reply before ending the stopped turn's
@@ -515,6 +593,8 @@ func (a *Agent) end(reason string) {
 	var id string
 	if a.turn != nil {
 		id = a.turn.inputID
+	} else if p, ok := a.phase.(*clearing); ok {
+		id = p.inputID
 	}
 	final := a.tracker.End(reason, id)
 	if reason != "" {
@@ -530,7 +610,7 @@ func (a *Agent) end(reason string) {
 		for _, done := range p.stops {
 			done(nil)
 		}
-	case *starting, ready, exited:
+	case *starting, *clearing, ready, exited:
 	}
 	a.phase = exited{}
 	a.turn = nil

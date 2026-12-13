@@ -252,7 +252,7 @@ func newHarnesses(cfg *config.Config, plugin, extension, skills, agyDir string) 
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
 		"pi":     pi.Harness(p.Command, extension, skills, models),
-		"agy":    agy.Harness(cfg.Harnesses["agy"].Command, agyDir),
+		"agy":    agy.Harness(cfg.Harnesses["agy"].Command, agyDir, skills),
 	}
 }
 

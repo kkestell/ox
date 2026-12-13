@@ -170,10 +170,10 @@ installed copies:
 make install-skills
 ```
 
-They are copied to the [skills folder](storage.md#ox-files). Claude Code and Pi
-sessions run them; type **/** in the message box and choose one. They keep their
-plans, work logs, reviews, and audits in the
-[records folder](storage.md#ox-files), which every checkout shares.
+They are copied to the [skills folder](storage.md#ox-files). To run one, type
+**/** in the message box and choose it. They keep their plans, work logs,
+reviews, and audits in the [records folder](storage.md#ox-files), which every
+checkout shares.
 
 | Skill               | Does                                                                                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |

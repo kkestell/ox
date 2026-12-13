@@ -3,6 +3,7 @@ package skills
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +39,19 @@ func (s Entry) Expand(arguments string) string {
 		body += "\n\n" + arguments
 	}
 	return "Run the installed Ox skill at `" + s.Path + "` (directory `" + filepath.Dir(s.Path) + "`):\n\n" + body
+}
+
+// Prompt lists the installed skills to append to a harness's instructions.
+func Prompt(catalog []Entry) string {
+	if len(catalog) == 0 {
+		return ""
+	}
+	var prompt strings.Builder
+	prompt.WriteString("\n\nUse these installed Ox skill files for Ox workflows, including delegated requests. Read the selected file before following its instructions:\n")
+	for _, entry := range catalog {
+		fmt.Fprintf(&prompt, "- %s: %s (%s)\n", entry.Name, entry.Description, entry.Path)
+	}
+	return prompt.String()
 }
 
 // Read lists user-invocable skills, sorted by name.

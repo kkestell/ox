@@ -214,7 +214,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	harnesses := map[string]agent.Harness{
 		"claude":   claude.Harness("claude", false, ""),
 		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil),
-		"agy":      agy.Harness(filepath.Join(t.TempDir(), "no-agy"), ""),
+		"agy":      agy.Harness(filepath.Join(t.TempDir(), "no-agy"), "", ""),
 		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
 		"plain":    {Start: fake.Start},

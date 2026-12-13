@@ -1721,7 +1721,7 @@ func TestLiveAgy(t *testing.T) {
 	if err := agy.WriteAgent(root); err != nil {
 		t.Fatal(err)
 	}
-	harness := agy.Harness("agy", root)
+	harness := agy.Harness("agy", root, t.TempDir())
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1735,8 +1735,6 @@ func TestLiveAgy(t *testing.T) {
 	bin := shortDir(t)
 	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
 	st, dir := openStore(t), t.TempDir()
-	// agy writes files under TMPDIR without asking permission.
-	t.Setenv("TMPDIR", t.TempDir())
 	workspace := storeParked(t, st, dir, &store.Session{
 		ID: lostSession, Harness: "agy", Model: model, Effort: "low", PermissionMode: "manual",
 		ResumeToken: "00000000-0000-4000-8000-000000000000",
@@ -1761,13 +1759,14 @@ func TestLiveAgy(t *testing.T) {
 			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
 		})
 	}
-	success := func() {
+	success := func() string {
 		t.Helper()
 		u := next()
 		if u.Type != agent.UpdateResult || u.Result.IsError {
 			t.Fatalf("expected a successful turn, got %s: %s %+v %s", u.Type, u.Error, u.Result, u.Request)
 		}
 		c.idle(id)
+		return u.Result.Text
 	}
 	send := func(text string) {
 		t.Helper()
@@ -1775,6 +1774,15 @@ func TestLiveAgy(t *testing.T) {
 		c.call("session/send", map[string]string{"session_id": id, "text": text})
 	}
 	success()
+	windows := c.update(id, agent.UpdateUsage).Usage
+	if len(windows) == 0 {
+		t.Fatal("the first turn recorded no usage")
+	}
+	for _, w := range windows {
+		if w.IntervalSeconds <= 0 || !w.ResetsAt.After(time.Now()) {
+			t.Errorf("unexpected usage window: %+v", w)
+		}
+	}
 	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
 		t.Errorf("the first turn recorded no context: %+v", usage)
 	}
@@ -1913,8 +1921,17 @@ func TestLiveAgy(t *testing.T) {
 		t.Errorf("the YOLO write did not run: %v", err)
 	}
 
-	c.update(id, agent.UpdateParked)
+	old := l.resumeToken(id)
+	send("/clear")
+	if text := success(); text != "Conversation cleared" {
+		t.Errorf("/clear result: %q", text)
+	}
 	token := l.resumeToken(id)
+	if old == "" || token == "" || token == old {
+		t.Fatalf("/clear did not replace the resume token: %q -> %q", old, token)
+	}
+
+	c.update(id, agent.UpdateParked)
 	send(firstPrompt)
 	success()
 	if got := l.resumeToken(id); token == "" || got != token {

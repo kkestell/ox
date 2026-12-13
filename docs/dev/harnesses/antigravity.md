@@ -38,6 +38,9 @@ Error: flags provided but not defined: -settings
 Error: flags provided but not defined: -mode
 ```
 
+In `agy` 1.5.30, `--add-dir` accepted a nonexistent directory and `session/new`
+succeeded.
+
 `--include-default-customizations=false` left `available_commands_update`
 unchanged.
 
@@ -70,7 +73,9 @@ under `_meta.antigravity`:
 
 The reply to a later prompt for the marker was `zinnia`. The response holds a
 UUID `sessionId`, `models`, `modes`, `configOptions` and tier metadata.
-`available_commands_update` and `config_option_update` follow.
+`available_commands_update` and `config_option_update` follow. In `agy` 1.5.30,
+a `usage_update` with `"used":0,"size":1048576` also followed the `session/new`
+reply.
 
 - `session/resume` with `sessionId`, absolute `cwd`, `mcpServers` and a new
   `_meta.antigravity.systemPrompt.append` returned without replaying history.
@@ -196,11 +201,18 @@ The answer uses the request ID:
 
 - Requests for `call_mcp_tool`, `run_command` and `write_file` all offered
   exactly these two options. `write_file` (`kind` `edit`) carried a `diff`
-  content item; reading a workspace file asked nothing.
+  content item.
+- In `agy` 1.5.30, `read_file` (`rawInput` key `Path`) asked nothing inside a
+  workspace root, including one added with `--add-dir`. Reading outside all
+  roots raised `session/request_permission`. `write_file` (`Content`,
+  `Overwrite`, `Path`) and `edit_file` (`Path`, `Replacement`, `Target`) asked
+  permission for workspace files. `search_web` (`query`) did not ask.
 - `write_file` to a path under the directory `TMPDIR` names completed without a
   permission request, with `TMPDIR` the macOS default under `/var/folders` and
   with `TMPDIR=/tmp/`. The same call under `/tmp` with the default `TMPDIR`
-  asked.
+  asked. With `TMPDIR` set to a fresh directory, `agy` 1.5.30 wrote inside it
+  without asking, asked before writing under `/tmp`, and left nothing else in
+  the fresh directory.
 - The answer is an option selection or `cancelled`. ACP's
   [permission response](https://agentclientprotocol.com/protocol/tool-calls) has
   no field for changed tool input (documented only). An allow that also carried
@@ -485,6 +497,25 @@ take `tools` as an allowlist, plus `mcpServers`, `skills`, `model` and
 [Discovery](https://antigravity.google/docs/customization-discovery) covers
 workspace and personal customization folders and their precedence.
 
+## Instructions
+
+In `agy` 1.5.30, headless and ACP runs at Gemini 4 Hydrogen Low under `/tmp`
+with a custom agent whose `tools` was `[]` reported the same markers from these
+files:
+
+- `AGENTS.md`, `GEMINI.md`, `.agents/AGENTS.md`, `.agents/GEMINI.md`, and
+  `.agents/rules/*.md` with `trigger: always_on` in the frontmatter, in each
+  directory from the repository root down to the workspace. The root was the
+  nearest ancestor with a `.git` file or directory. Outside a repository only
+  the workspace contributed files.
+- `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`, and always-on rules in
+  `~/.gemini/config/rules/`.
+- An added workspace root's `AGENTS.md`.
+
+Neither run reported markers from `CLAUDE.md`, `AGENTS.override.md`, a
+workspace's `.gemini/GEMINI.md`, a subdirectory's `AGENTS.md`, files above the
+repository root, or rules without frontmatter or with `trigger: model_decision`.
+
 ## Skills and commands
 
 `available_commands_update` listed `goal`, `compact`, `schedule`, `browser`,
@@ -492,6 +523,10 @@ workspace and personal customization folders and their precedence.
 built-in guide skills, the user's personal skills and skills under each
 workspace root's `.agents/skills/`. A text prompt `/ox-probe` led to `read_file`
 of `.agents/skills/ox-probe/SKILL.md` and the skill's marker.
+
+In an added root, `agy` 1.5.30 listed skills in `available_commands_update` only
+with real directories. It skipped a symlinked `.agents/skills/` and a symlinked
+skill directory.
 
 A text prompt `/compact` after one short exchange returned `end_turn` with the
 reply `Compacted.` and no other record. `usage_update.used` went 5,928 before,
@@ -569,14 +604,18 @@ error; their effect was not tested. **Documented only:**
   MCP turn `used` was 12,298 while the response's `usage.totalTokens` was
   24,557, which counts every model call in the turn.
 - Headless `result.usage` accumulates across the process's turns.
-- `agy usage --json` returned `status: SUCCESS` with quota in
-  `command.data.groups[].buckets[]`. Two groups each had a five-hour and a
-  weekly bucket. Fragments:
+- In `agy` 1.5.30, `agy models` printed `Fetching available models...`, then a
+  model ID and name per line, separated by a tab, such as
+  `gemini-4-hydrogen-low` and `Gemini 4 Hydrogen (Low)`.
+- In `agy` 1.5.30, `agy usage --json` returned `status: SUCCESS` with two groups
+  in `command.data.groups[]`, each with `name`, `description` and `buckets`. The
+  Gemini group's description was `Models within this group: Gemini 4 Neon,
+  Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator
+  (Carbon), Orchestrator (Argon)`. Its `gemini-weekly` (`weekly`) and
+  `gemini-5h` (`5h`) buckets each carried `remaining_fraction` and `reset_time`.
+  Both full buckets of the second group omitted `reset_time`. Fragments:
 
 ```json
 {"id":"gemini-5h","name":"Five Hour Limit Remaining","description":"You have used some of your 5-hour limit, it will fully refresh in 4 hours, 55 minutes.","window":"5h","remaining_fraction":0.9770091772079468,"reset_time":"2026-12-13T19:26:20Z"}
 {"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1}
 ```
-
-Group descriptions name models in prose, not by ACP model ID. Both full buckets
-of the second group omitted `reset_time`.

@@ -39,7 +39,8 @@ const catalog = {
     "new_tool",
   ],
 };
-const present = (name: string, input: Record<string, unknown> = {}) => presentTool(toolInput(name, input), catalog);
+const present = (name: string, input: Record<string, unknown> = {}, directory?: string) =>
+  presentTool(toolInput(name, input), catalog, directory);
 
 it.each([
   ["shell", "Bash"],
@@ -51,6 +52,10 @@ it.each([
   ["find", "Glob"],
   ["ls", "LS"],
   ["view_image", "View"],
+  ["read_file", "Read"],
+  ["write_file", "Write"],
+  ["edit_file", "Edit"],
+  ["search_web", "WebSearch"],
 ])("maps native %s to %s", (name, label) => expect(presentTool(toolInput(name, {})).label).toBe(label));
 
 it.each([
@@ -156,6 +161,7 @@ it("chooses the first usable string in the stated order", () => {
     "file_path",
     "pattern",
     "path",
+    "Path",
     "url",
     "query",
     "prompt",
@@ -173,7 +179,7 @@ it("chooses the first usable string in the stated order", () => {
         .map((k) => [k, k]),
     );
     expect(present("Unknown", input).summary).toEqual(
-      key === "file_path" || key === "path" ? pathSummary("", key) : textSummary(key),
+      key === "file_path" || key === "path" || key === "Path" ? pathSummary("", key) : textSummary(key),
     );
   }
   expect(present("Grep", { path: "/repo/src", pattern: "*/*.ts" }).summary).toEqual(textSummary("*/*.ts"));
@@ -204,6 +210,9 @@ it("chooses the first usable string in the stated order", () => {
 });
 
 it("shows paths relative to the session's directory", () => {
+  expect(present("write_file", { Content: "x", Overwrite: true, Path: "/repo/b.txt" }, "/repo").summary).toEqual(
+    pathSummary("", "b.txt"),
+  );
   const longDirectory = `/${"a".repeat(125)}`;
   for (const [path, directory, folder, name] of [
     ["/repo/src/deep/notes.md", "/repo", "src/deep/", "notes.md"],
