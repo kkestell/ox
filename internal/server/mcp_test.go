@@ -557,7 +557,9 @@ func TestCreateTopLevelSessionByArchivedCaller(t *testing.T) {
 	if text, refused := attach(t, s, caller).tool("create_top_level_session", map[string]any{"title": "T", "message": "hi", "worktree": false}); !refused || text != "session is archived" {
 		t.Fatalf("create_top_level_session by an archived caller returned %q, %v", text, refused)
 	}
-	if created := c.created(); len(created) != 1 {
+	// Read past any creation queued on the observer before the MCP refusal.
+	c.call("workspace/list", struct{}{})
+	if created := c.created(); len(created) != 1 || created[0].sessionID() != caller {
 		t.Fatalf("an archived caller's session was published: %v", created)
 	}
 }
