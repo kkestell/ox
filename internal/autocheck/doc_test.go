@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,11 +26,14 @@ func TestShellRulesDocLists(t *testing.T) {
 		{"readOnly", "", "| Read-only and local |", "|", readOnly},
 		{"checkTools", "", "| Check and format tools |", "|", checkTools},
 		{"interpreters", "", "The interpreters are", ".", interpreters},
-		{"gitRead", "### git", "| Subcommand | Result |", "| runs |", gitRead},
-		{"gitLocal", "### git", "| runs |", "| judged under", gitLocal},
+		{"gitRead", "### git", "| Read forms |", "|", keys(gitRead)},
+		{"gitLocal", "### git", "| Local forms |", "|", keys(gitLocal)},
+		{"wrappers", "## Wrappers", "The wrappers are", ".", keys(wrappers)},
+		{"utilities", "### File utilities", "The option-checked utilities are", ".", keys(utilityOptions)},
 		{"ghRead", "### gh", "then", "| runs |", ghRead},
 		{"findActions", "### find", "one of", ", judged", findActions},
-		{"httpWrites", "### curl and wget", "sends a <flag>` |", "| judged, `<name> sends data`", httpWrites},
+		{"curl options", "### curl and wget", "| `curl` |", "|", set(downloads["curl"].flags + " " + downloads["curl"].values)},
+		{"wget options", "### curl and wget", "| `wget` |", "|", set(downloads["wget"].flags + " " + downloads["wget"].values)},
 		{"npxTools", "### npm, pnpm, yarn, bun, npx", "running", ", or `playwright", npxTools},
 		{"npmScripts", "### npm, pnpm, yarn, bun, npx", "`run-script` with", "|", npmScripts},
 		{"cargoRun", "### cargo and swift", "first argument of", ", and `swift`", cargoRun},
@@ -64,31 +68,42 @@ func TestShellRulesDocLists(t *testing.T) {
 }
 
 // TestShellRulesDocReasons checks that docs/dev/shell-rules.md quotes every
-// fixed reason autocheck.go reports.
+// fixed verdict reason the production rules report.
 func TestShellRulesDocReasons(t *testing.T) {
 	doc := collapse(readDoc(t))
-	file, err := parser.ParseFile(token.NewFileSet(), "autocheck.go", nil, 0)
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var reasons []ast.Expr
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.ReturnStmt:
-			if len(n.Results) == 2 {
-				reasons = append(reasons, n.Results[1])
-			}
-		case *ast.CallExpr:
-			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "raise" && len(n.Args) == 2 {
-				reasons = append(reasons, n.Args[1])
-			}
-		case *ast.CompositeLit:
-			if id, ok := n.Type.(*ast.Ident); ok && id.Name == "Result" && len(n.Elts) == 2 {
-				reasons = append(reasons, n.Elts[1])
-			}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
 		}
-		return true
-	})
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ReturnStmt:
+				if len(n.Results) == 2 {
+					if v, ok := n.Results[0].(*ast.Ident); ok && (v.Name == "Ask" || v.Name == "Judge" || v.Name == "Run") {
+						reasons = append(reasons, n.Results[1])
+					}
+				}
+			case *ast.CallExpr:
+				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "raise" && len(n.Args) == 2 {
+					reasons = append(reasons, n.Args[1])
+				}
+			case *ast.CompositeLit:
+				if id, ok := n.Type.(*ast.Ident); ok && id.Name == "Result" && len(n.Elts) == 2 {
+					reasons = append(reasons, n.Elts[1])
+				}
+			}
+			return true
+		})
+	}
 	for _, expr := range reasons {
 		lit, ok := expr.(*ast.BasicLit)
 		if !ok || lit.Kind != token.STRING {
@@ -102,6 +117,14 @@ func TestShellRulesDocReasons(t *testing.T) {
 			t.Errorf("%s does not quote reason %q", docPath, reason)
 		}
 	}
+}
+
+func keys[T any](m map[string]T) map[string]bool {
+	out := map[string]bool{}
+	for k := range m {
+		out[k] = true
+	}
+	return out
 }
 
 func readDoc(t *testing.T) string {
