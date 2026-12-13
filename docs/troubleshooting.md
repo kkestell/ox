@@ -167,7 +167,9 @@ thinking levels. Pi lists models for providers with a login or key.
 `config.json`, or none.
 
 **Cause:** at startup, `oxd` leaves out a model if `agy models` does not list it
-at every configured thinking level.
+at every configured thinking level. A model that `agy models` lists on its own
+takes no thinking levels, so configuring levels for it leaves it out, as does
+configuring no levels for a model `agy models` lists only with them.
 
 **Fix:**
 

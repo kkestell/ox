@@ -86,7 +86,7 @@ type Agent struct {
 	calls             map[string]func(record)
 	nextID            int
 	sessionID         string
-	modelID, effortID string // option IDs assigned by the program
+	modelID, effortID string // option IDs; effortID is empty while the model has no thinking level
 	turn              *turn
 	published         *agent.ContextUsage
 	usage             []agent.UsageWindow
@@ -260,8 +260,8 @@ func (a *Agent) sessionConfigured(r record, resume string, done func()) {
 		return
 	}
 	a.modelID, a.effortID = c.option("model").ID, c.option("thought_level").ID
-	if a.modelID == "" || a.effortID == "" {
-		a.broke("expected model and thought_level config options")
+	if a.modelID == "" {
+		a.broke("expected a model config option")
 		return
 	}
 	a.sessionID = resume
@@ -503,8 +503,9 @@ func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 	a.selectSettings(change.Model != a.options.Settings.Model, change, a.configured)
 }
 
-// The model can reset the thinking level. Set the level last, retaining the
-// last successful reply even if the program refuses the next step.
+// The model can reset the thinking level or, for a model without one, remove
+// it. Set the level last, and only when want has one, retaining the last
+// successful reply even if the program refuses the next step.
 func (a *Agent) selectSettings(setModel bool, want agent.ModelEffort, done func(agent.ModelEffort, error)) {
 	actual := a.options.Settings.ModelEffort()
 	set := func(id, value string, next func()) {
@@ -518,12 +519,21 @@ func (a *Agent) selectSettings(setModel bool, want agent.ModelEffort, done func(
 				a.broke("invalid session configuration")
 				return
 			}
-			actual = agent.ModelEffort{Model: c.option("model").CurrentValue, Effort: c.option("thought_level").CurrentValue}
+			level := c.option("thought_level")
+			actual = agent.ModelEffort{Model: c.option("model").CurrentValue, Effort: level.CurrentValue}
+			a.effortID = level.ID
 			next()
 		})
 	}
 	effort := func() {
-		set(a.effortID, want.Effort, func() { done(actual, a.check(actual, want)) })
+		switch {
+		case want.Effort == "":
+			done(actual, a.check(actual, want))
+		case a.effortID == "":
+			done(actual, fmt.Errorf("%s offers no thinking level for model %s", a.ext.Name, actual.Model))
+		default:
+			set(a.effortID, want.Effort, func() { done(actual, a.check(actual, want)) })
+		}
 	}
 	if setModel {
 		set(a.modelID, want.Model, effort)

@@ -46,11 +46,11 @@ on the harnesses at startup.
 
 Each harness interprets the selected model and effort differently:
 
-| Harness         | Model ID                                         | Effort                                                                    |
-| --------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
-| Claude Code     | A model Claude lists, such as `claude-haiku-5-5` | The effort levels Claude lists for that model                             |
-| Pi              | Pi's `provider/model`                            | Pi's thinking level: `off` through `max`; a model with none runs at `off` |
-| Antigravity CLI | `agy`'s model without the thinking level         | A thinking level `agy models` lists for that model                        |
+| Harness         | Model ID                                         | Effort                                                                                              |
+| --------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Claude Code     | A model Claude lists, such as `claude-haiku-5-5` | The effort levels Claude lists for that model                                                       |
+| Pi              | Pi's `provider/model`                            | Pi's thinking level: `off` through `max`; a model with none runs at `off`                           |
+| Antigravity CLI | `agy`'s model without the thinking level         | A thinking level `agy models` lists for that model; none for a model `agy models` lists without one |
 
 ## In a session
 

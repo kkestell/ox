@@ -121,6 +121,15 @@ Each response carries the new `configOptions`. Setting `model` reset
 {"jsonrpc":"2.0","error":{"code":-32602,"message":"Thinking level \"bogus\" is not offered for model \"Gemini 4 Hydrogen\""},"id":5}
 ```
 
+Orchestrator models have no thinking level. `agy models` lists them bare, such
+as `gemini-pro-orchestrator-argon` named `Orchestrator (Argon)`, and the `model`
+option offers the same ID. Selecting one returns `configOptions` without a
+`thought_level` entry, and setting `thought_level` then fails with `-32602`
+`Thinking level "high" is not offered for model "Orchestrator (Carbon)"`.
+Selecting a model with levels brings `thought_level` back at that model's
+default. `agy usage --json` names the model in its group as listed, with the
+parenthesis: `Orchestrator (Argon)`.
+
 ## Prompts
 
 ```json

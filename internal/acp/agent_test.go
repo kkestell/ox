@@ -192,13 +192,21 @@ func TestResume(t *testing.T) {
 }
 
 func TestStartupChecksSettings(t *testing.T) {
+	f := newFixture(t, "")
+	f.initialize()
+	f.reply(f.request("session/new", `{`+sessionParams+`}`), `{"sessionId":"s","configOptions":[{"id":"family","category":"model","currentValue":"flat"}]}`)
+	f.reply(f.setting("family", "m"), `{`+options("m", "high")+`}`)
+	f.reply(f.setting("level", "low"), `{`+options("m", "low")+`}`)
+	if !f.a.Idle() || f.terminated {
+		t.Errorf("startup on a model without a level: %+v", f.updates)
+	}
 	for _, missing := range []bool{false, true} {
 		f := newFixture(t, "")
 		f.initialize()
 		id := f.request("session/new", `{`+sessionParams+`}`)
 		want := "prog selected thinking level high instead of low"
 		if missing {
-			f.reply(id, `{"sessionId":"s","configOptions":[{"id":"family","category":"model","currentValue":"m"}]}`)
+			f.reply(id, `{"sessionId":"s","configOptions":[{"id":"level","category":"thought_level","currentValue":"high"}]}`)
 			want = "prog broke its protocol:"
 		} else {
 			f.reply(id, `{"sessionId":"s",`+options("m", "high")+`}`)
@@ -591,6 +599,19 @@ func TestConfigure(t *testing.T) {
 	want := []agent.Settings{{Model: "m", Effort: "medium", PermissionMode: agent.Manual}, {Model: "next", Effort: "high", PermissionMode: agent.Manual}}
 	if !slices.Equal(f.configured, want) || len(replies) != 2 || replies[0] != nil || replies[1] == nil || replies[1].Error() != "not offered" || !f.a.Idle() {
 		t.Errorf("configured: %+v, replies %v", f.configured, replies)
+	}
+	const flat = `{"configOptions":[{"id":"family","category":"model","currentValue":"flat"}]}`
+	f.configured, replies = nil, nil
+	f.a.Configure(agent.ModelEffort{Model: "flat"}, done)
+	f.reply(f.setting("family", "flat"), flat)
+	f.a.Configure(agent.ModelEffort{Model: "m", Effort: "low"}, done)
+	f.reply(f.setting("family", "m"), `{`+options("m", "high")+`}`)
+	f.reply(f.setting("level", "low"), `{`+options("m", "low")+`}`)
+	f.a.Configure(agent.ModelEffort{Model: "flat", Effort: "medium"}, done)
+	f.reply(f.setting("family", "flat"), flat)
+	want = []agent.Settings{{Model: "flat", PermissionMode: agent.Manual}, {Model: "m", Effort: "low", PermissionMode: agent.Manual}, {Model: "flat", PermissionMode: agent.Manual}}
+	if !slices.Equal(f.configured, want) || len(replies) != 3 || replies[0] != nil || replies[1] != nil || replies[2] == nil || replies[2].Error() != "prog offers no thinking level for model flat" || f.stdin.Len() != 0 || !f.a.Idle() {
+		t.Errorf("models without a level: %+v, replies %v, wrote %s", f.configured, replies, &f.stdin)
 	}
 }
 

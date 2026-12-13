@@ -42,8 +42,32 @@ func models(command string) func() (map[string]string, error) {
 	})
 }
 
-// Harness loads Ox's custom agent from dir. It asks agy once which model
-// and thinking level combinations the user's subscription offers.
+// label returns the name agy lists for model at effort: the ID model-effort,
+// or model alone for a model without a thinking level.
+func label(listed map[string]string, model, effort string) (string, error) {
+	if effort == "" {
+		name, ok := listed[model]
+		if !ok {
+			return "", fmt.Errorf("agy does not list model %q without a thinking level", model)
+		}
+		// agy models also lists full IDs like gemini-4-hydrogen-low.
+		// ACP takes the family and thinking level separately.
+		for _, level := range []string{"low", "medium", "high", "xhigh"} {
+			if family, ok := strings.CutSuffix(model, "-"+level); ok {
+				return "", fmt.Errorf("configure agy model %q with thinking level %q", family, level)
+			}
+		}
+		return name, nil
+	}
+	if name, ok := listed[model+"-"+effort]; ok {
+		return name, nil
+	}
+	return "", fmt.Errorf("agy does not list model %q at thinking level %q", model, effort)
+}
+
+// Harness loads Ox's custom agent from dir. It asks agy once which models
+// and thinking levels the user's subscription offers. A model agy lists on
+// its own takes no thinking level.
 func Harness(command, dir, skillDir string) agent.Harness {
 	models := models(command)
 	return agent.Harness{
@@ -55,16 +79,20 @@ func Harness(command, dir, skillDir string) agent.Harness {
 			return start(command, dir, skillDir, models, options)
 		},
 		CheckEfforts: func(model string, efforts []string) error {
-			if len(efforts) == 0 {
-				return fmt.Errorf("agy model %q needs effort levels", model)
-			}
 			listed, err := models()
 			if err != nil {
 				return err
 			}
+			if len(efforts) == 0 {
+				_, err := label(listed, model, "")
+				return err
+			}
+			if _, ok := listed[model]; ok {
+				return fmt.Errorf("agy model %q takes no thinking level", model)
+			}
 			for _, effort := range efforts {
-				if _, ok := listed[model+"-"+effort]; !ok {
-					return fmt.Errorf("agy does not list model %q at thinking level %q", model, effort)
+				if _, err := label(listed, model, effort); err != nil {
+					return err
 				}
 			}
 			return nil
