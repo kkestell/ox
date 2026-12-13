@@ -242,8 +242,15 @@ an **Unarchive** bar instead of the box and strip.
 
 The strip shows how much of the context window is full as a percentage and
 highlights it at 85% or more. If the harness reports only subscription usage,
-the meter shows a gauge instead. A reading such as **5h 94%** marks a usage
-window at 90% or more, or at least 25 percentage points ahead of even pace.
+the meter shows a gauge instead.
+
+On the desktop, the strip also shows a bar for each subscription usage window,
+with the window's length, the share used, and the time until it resets, or the
+day and time when the reset is at least a day away. Windows that do not fit
+beside the strip's controls are hidden; the meter lists them all. On the phone,
+a reading such as **5h 94%** beside the meter marks a window that needs
+attention. A window at 90% or more, or at least 25 percentage points ahead of
+even pace, shows in the warning color.
 
 Choose the meter to see token counts, usage windows, reset times, and the age of
 the latest usage reading. Each bar's fill shows the share used; its tick shows

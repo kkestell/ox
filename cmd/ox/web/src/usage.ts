@@ -28,6 +28,8 @@ export function reading(window: UsageWindow, now: number) {
   const tick = Math.max(0, (100 * (window.interval_seconds - left)) / window.interval_seconds);
   const ahead = window.used_percent - tick;
   const percent = Math.round(window.used_percent);
+  const soon = left < 86400;
+  const until = soon ? duration(Math.ceil(left)) : `${weekday.format(end)} ${hourMinute.format(end)}`;
   return {
     short,
     label,
@@ -35,10 +37,8 @@ export function reading(window: UsageWindow, now: number) {
     percent,
     tick,
     pace: ahead > 0 ? "ahead of pace" : ahead < 0 ? "behind pace" : "even pace",
-    reset:
-      left < 86400
-        ? `resets in ${duration(Math.ceil(left))}`
-        : `resets ${weekday.format(end)} ${hourMinute.format(end)}`,
+    until,
+    reset: soon ? `resets in ${until}` : `resets ${until}`,
     risk: percent >= 90 || ahead >= 25,
   } as const;
 }

@@ -90,3 +90,57 @@
   inset-block: calc(-1 * var(--space-1));
   border-left: 1px solid var(--color-label);
 }
+
+/* One line of windows; a window that does not fit wraps onto the clipped
+   second line, so the strip's controls keep their room. */
+.usage {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: end;
+  min-width: 0;
+  height: var(--icon-button-size);
+  overflow: hidden;
+  margin-inline-end: var(--space-6);
+  column-gap: var(--space-6);
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  white-space: nowrap;
+}
+
+/* Flex always keeps its first item on the line. Give the first window
+   something to wrap after, with the same gap as between windows. */
+.usage::before {
+  content: "";
+  height: 100%;
+}
+
+.inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--icon-button-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.inline .bar {
+  flex: none;
+  width: var(--usage-bar-width);
+}
+
+.percent {
+  color: var(--color-label);
+}
+
+.until {
+  color: var(--color-label-tertiary);
+}
+
+.inline[data-risk] .percent {
+  color: var(--color-warning);
+}
+
+.inline[data-risk] .bar span {
+  background: var(--color-warning);
+}

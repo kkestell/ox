@@ -30,9 +30,14 @@ it("places the tick within the window and describes both sides of even pace", ()
 });
 
 it("shows a countdown under a day, a local day and time further out, and reset after expiry", () => {
-  expect(reading(window, reset - 8040000)).toMatchObject({ short: "5h", reset: "resets in 2h 14m" });
+  expect(reading(window, reset - 8040000)).toMatchObject({
+    short: "5h",
+    until: "2h 14m",
+    reset: "resets in 2h 14m",
+  });
   expect(reading({ ...window, interval_seconds: 604800 }, reset - 86400000)).toMatchObject({
     label: "Weekly",
+    until: "Thu 09:00",
     reset: "resets Thu 09:00",
   });
   expect(reading(window, reset)).toMatchObject({ kind: "reset" });
