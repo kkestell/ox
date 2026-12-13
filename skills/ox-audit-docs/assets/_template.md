@@ -7,18 +7,23 @@ were already in the checkout.
 
 ## Rewritten
 
-One section per rewritten document: its reader and what they should come away
-with, how the document failed them, the structure it has now, and what was
-removed.
+For each rewrite, name the reader and the question or task the old structure
+failed to support. Explain how the new structure helps the reader answer it or
+complete it.
 
 ## Fixed
 
-One section per other document, with one bullet per fix: the passage, the rule
-it broke (owner, declarative, scope, or claim), and what replaced it, or the
-link that did.
+For each other document changed, name the reader. For each fix, give the
+passage, what was missing, misleading, or in the way, and what changed.
 
 ## Proposed documents
 
-One section per proposed document: its path, its reader, its `covers` and
-`does_not_belong`, the passages that would move into it, with their documents
-and headings, and why no existing document fits. `None.` when there are none.
+For each proposal, give the path, reader, `covers`, `does_not_belong`, the gap
+or passages to move (document and heading), and why no existing document fits.
+`None.` when there are none.
+
+## Needs attention
+
+Decisions, scope conflicts, changes outside the audit scope, and outstanding
+checks, including any screenshots the user needs to verify. `None.` when
+there are none.
