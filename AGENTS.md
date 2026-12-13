@@ -152,7 +152,9 @@ Optimize for learning and code that is cheap to change. See the
   `--base dev` and squash-merge them. The fast Linux development CI check
   does not replace the local checks under Tests. Work lands as a pull
   request unless the user asks otherwise.
-- Release only at the user's request, with the version they choose. Follow
+- Promote `dev` to `main` only at the user's request. Use a merge commit after
+  Release CI passes. Tag only a versioned release the user requests, with the
+  version they choose. Follow
   [Branches and releases](CONTRIBUTING.md#branches-and-releases).
 - A pull request that changes the web client carries screenshots of the change
   at desktop and phone widths, uploaded with `gh pr create --attach` or

@@ -82,30 +82,30 @@ on the machine: each waits for the lock in
 
 ## Branches and releases
 
-`dev` is the development branch and the default base for pull requests.
-Branch from `dev` and squash-merge into it after its Linux CI check passes:
-Go and documentation formatting, and the web client's Biome checks. The
-check does not build or run tests, and does not require a rebase after
-unrelated changes land.
+`main` is GitHub's default branch and the stable installation branch. `dev` is
+the development branch. Branch from `origin/dev` and explicitly target `dev`
+for development pull requests (`gh pr create --base dev`). Squash-merge after
+the Linux development CI check passes: Go and documentation formatting, and
+the web client's Biome checks. The check does not build or run tests, and does
+not require a rebase after unrelated changes land.
 
-`main` is the stable installation branch. Release pull requests come from
-`dev`. Release CI checks documentation formatting and runs `make test-go` on
-Linux. On macOS it builds, vets, and race-tests the Go code and runs the full
+To promote `dev` to `main`, open a pull request:
+
+```sh
+gh pr create --base main --head dev --title 'Merge dev into main'
+```
+
+Release CI checks documentation formatting and runs `make test-go` on Linux.
+On macOS it builds, vets, and race-tests the Go code and runs the full
 `make test-web` suite, including Playwright. Both jobs must pass. Live harness
 tests run separately.
 
-To release, choose a version and open a pull request:
+After Release CI passes, merge with a merge commit (`gh pr merge --merge`),
+not a squash, so the next promotion contains only changes since the last one.
+For a versioned release, title the pull request `Release vX.Y.Z` and tag the
+resulting commit on `main` with the chosen version after merging:
 
 ```sh
-gh pr create --base main --head dev --title 'Release vX.Y.Z'
-```
-
-After release CI passes, merge with a merge commit, not a squash, so the
-next release contains only changes since the last one. Tag the resulting
-commit on `main` with the chosen version:
-
-```sh
-gh pr merge --merge
 git fetch origin main
 git tag -a vX.Y.Z origin/main -m 'Release vX.Y.Z'
 git push origin vX.Y.Z
