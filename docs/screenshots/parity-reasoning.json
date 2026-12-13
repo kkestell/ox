@@ -30,7 +30,7 @@
       },
       {
         "type": "call",
-        "tool": "view_image",
+        "tool": "read",
         "input": {
           "path": "docs/arch.png"
         },

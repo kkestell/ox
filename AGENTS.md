@@ -90,8 +90,8 @@ Optimize for learning and code that is cheap to change. See the
 
 - Test each behavior a change adds or fixes at the cheapest layer that observes
   it, through public interfaces. Keep setup simple; no elaborate mocks.
-- Live tests (`make test-live`) drive real Claude Code with Haiku, Ur with
-  DeepSeek via `OPENROUTER_API_KEY` in `.env`, and Pi with Haiku. They assert
+- Live tests (`make test-live`) drive real Claude Code and Pi with Haiku and
+  check Auto's decision model via `OPENROUTER_API_KEY` in `.env`. They assert
   on what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.

@@ -28,7 +28,6 @@ and pairing credentials in standard XDG directories on your Mac.
 | Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |              |
 | Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`        |
 | Skill records             | `$XDG_STATE_HOME/ox/agents/` (`~/.local/state/ox/agents/`)                                                                      |              |
-| Ur conversations          | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                                                                              | `-ur`        |
 | Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
 | Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`    |
 | Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees` |
@@ -60,9 +59,9 @@ it.
 
 ## Keychain items
 
-| Platform | Service / Account                                       | Purpose                                                       |
-| -------- | ------------------------------------------------------- | ------------------------------------------------------------- |
-| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`) | OpenRouter API key used by Ur and Auto mode's decision model. |
+| Platform | Service / Account                                       | Purpose                                                |
+| -------- | ------------------------------------------------------- | ------------------------------------------------------ |
+| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`) | OpenRouter API key used by Auto mode's decision model. |
 
 ## Native conversations
 
@@ -71,7 +70,6 @@ outputs, and metadata. Each harness also keeps its native conversation state on
 disk so parked sessions resume cleanly:
 
 - **Claude Code:** Claude's native session transcripts.
-- **Ur:** JSONL files in the [Ur conversations directory](#ox-files).
 - **Pi:** Pi's native session files.
 
 ## Session cleanup

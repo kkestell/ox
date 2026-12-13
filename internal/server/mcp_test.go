@@ -726,7 +726,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 				return nil
 			}
 			refused, refusedID = true, o.SessionID
-			return errors.New("send input to Ur: broken pipe")
+			return errors.New("send input: broken pipe")
 		}}, nil
 	}
 	st := openStore(t)
@@ -741,7 +741,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	fromParent := attach(t, s, parent)
 	arguments := map[string]string{"name": "worker", "title": "Worker", "message": "hi"}
 
-	if text, isError := fromParent.tool("create_session", arguments); !isError || text != "send input to Ur: broken pipe" {
+	if text, isError := fromParent.tool("create_session", arguments); !isError || text != "send input: broken pipe" {
 		t.Fatalf("create_session with a refused first message returned %q, %v", text, isError)
 	}
 	listedIDs := func(c *client) []string {

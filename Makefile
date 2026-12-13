@@ -9,9 +9,8 @@
 GOLANGCI_LINT_VERSION := 2.15.0
 GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-# .env holds OPENROUTER_API_KEY, Ur's key under run-dev, test-live, and
-# tests. Only that key reaches oxd and tests. It lives in the main checkout,
-# which every worktree reads it from.
+# Auto's decision model uses OPENROUTER_API_KEY under run-dev and test-live.
+# Every worktree reads .env from the main checkout.
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
@@ -22,7 +21,7 @@ WEB := cmd/ox/web
 WEB_DIST := $(WEB)/dist/index.html
 WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
 WEB_FILES := .state/web-files
-GO_COMMANDS := ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+GO_COMMANDS := ./cmd/ox ./cmd/ox-mcp ./cmd/oxd
 
 # run-dev runs oxd and ox built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -122,8 +121,7 @@ screenshots: $(WEB)/node_modules
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
 
-# test-live drives real Claude Code with Haiku, Ur through OpenRouter, and Pi
-# with Haiku, through oxd.
+# test-live drives Claude Code and Pi with Haiku and checks Auto's decision model.
 test-live:
 	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
 

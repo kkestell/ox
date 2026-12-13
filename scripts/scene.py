@@ -140,7 +140,7 @@ def platforms_of(scene):
 
 
 def default_settings(harness):
-    model = {"claude": "claude-sonnet-5-5", "ur": "z-ai/glm-5.3-flash"}.get(harness, "openai/gpt-6.2-sol")
+    model = "claude-sonnet-5-5" if harness == "claude" else "openai/gpt-6.2-sol"
     return dict(model=model, effort="medium" if harness == "claude" else "high", permission_mode="auto")
 
 

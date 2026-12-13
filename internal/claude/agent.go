@@ -291,9 +291,7 @@ func (a *Agent) userMessage(m message) {
 		return
 	}
 	for _, r := range m.toolResults() {
-		// An interrupt answers each running tool with an error
-		// result. A call an interrupt stopped has no result, as for
-		// Ur, and the client shows it stopped.
+		// Omit an interrupted call's error result so the client shows it stopped.
 		if r.IsError && len(a.stops) > 0 {
 			continue
 		}

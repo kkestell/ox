@@ -7,9 +7,9 @@ This page is for people building or changing Ox. To use it, follow
 
 You need macOS, Git, the Go version in [go.mod](go.mod), Node 26, Python 3,
 [dprint](https://dprint.dev), which the pre-commit hook runs on every commit,
-and Claude Code signed in, which the built-in configuration requires. Live tests
-and Ur sessions under `make run-dev` read `OPENROUTER_API_KEY` from `.env` in
-the main checkout.
+and Claude Code signed in, which the built-in configuration requires. Auto's
+decision model reads `OPENROUTER_API_KEY` from `.env` in the main checkout
+under `make run-dev` and `make test-live`.
 
 1. Clone the repository, enter it, and install the pre-commit hook:
 
@@ -62,8 +62,8 @@ it. It signs the binaries with the identity
   captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
-- **Harnesses:** `make test-live` drives real Claude Code, Ur, and Pi through
-  `oxd`.
+- **Harnesses:** `make test-live` drives real Claude Code and Pi through
+  `oxd` and checks OpenRouter's Decisions API.
 
 On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in
@@ -115,7 +115,7 @@ make lint-web           # lint and type-check the web client with Biome and Type
 make test-web           # run the web client's lint, unit, and Playwright tests
 make test-web-unit      # run the web client's Vitest unit tests
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
-make test-live          # run live tests against Claude Code (Haiku), Ur (OpenRouter), and Pi (Haiku through opencode-go)
+make test-live          # run live tests against Claude Code (Haiku), Pi (Haiku through opencode-go), and OpenRouter Decisions
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
 make format-web         # format the web client with Biome

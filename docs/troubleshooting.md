@@ -79,7 +79,7 @@ Once `oxd` runs, choose **Reload**.
 | `oxd.log` line                                                      | Fix                                                                                                                                                       |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `another oxd is serving <socket>`                                   | Another daemon owns that socket. Use the running instance, or stop it before starting this one.                                                           |
-| `ox-mcp not found beside oxd` or `ur not found beside oxd`          | Run `make install` again.                                                                                                                                 |
+| `ox-mcp not found beside oxd`                                       | Run `make install` again.                                                                                                                                 |
 | `model "…": read Claude's models: …`                                | `oxd` cannot run Claude; see [Claude Code stops Ox from starting](#claude-code-stops-ox-from-starting).                                                   |
 | `Claude does not offer model …` or `Claude takes no effort level …` | Your installed Claude Code does not offer a configured model or effort. Update Claude Code, or change the model in `config.json`.                         |
 | `open the pairing: …` or a `listen tcp` error                       | Another program uses `remote_port`: choose another port in `config.json`. Or `oxd` cannot read the pairing file the message names: check its permissions. |
@@ -139,14 +139,14 @@ thinking levels. Pi lists models for providers with a login or key.
 4. Restart Ox so `oxd` asks Pi again: choose **Quit** in the menu bar, then run
    `make run`.
 
-## Ur says no OpenRouter API key is set
+## A saved session's harness is no longer available
 
-**Symptom:** an Ur session's transcript shows `no OpenRouter API key: set one in
-Ox's Settings`.
+**Symptom:** sending a prompt returns `harness "ur" is no longer available`.
 
-**Fix:** save your key in **Settings**, as
-[Save the OpenRouter key](installation.md#save-the-openrouter-key) describes,
-then send the prompt again.
+**Cause:** Ox can display the saved transcript, but cannot restart its harness.
+
+**Fix:** start a new session with Claude Code or Pi and copy over the context
+you need from the saved transcript.
 
 ## macOS asks whether `oxd` may use the OpenRouter key
 

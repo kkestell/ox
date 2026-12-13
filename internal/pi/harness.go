@@ -58,9 +58,8 @@ func Harness(command, extension, skillDir string, models []string) agent.Harness
 			}
 			return nil
 		},
-		TakesCommand: true,
-		Skills:       true,
-		Optional:     true,
+		Skills:   true,
+		Optional: true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
 		},
