@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "./oxd.ts";
 
 const markup = `<script>document.title = "Payload ran"</script>
@@ -36,6 +38,29 @@ test.use({
       },
     },
   },
+});
+
+test("keeps the loaded image visible until a tool changes the Markdown", async ({ page, oxd }) => {
+  await page.goto("/#Aa1/files/docs/guide.md");
+  const preview = page.getByRole("region", { name: "File preview" });
+  const diagram = preview.getByRole("img", { name: "Diagram" });
+  await expect.poll(() => diagram.evaluate((img: HTMLImageElement) => img.naturalWidth > 0)).toBe(true);
+  const loaded = (await diagram.elementHandle())!;
+
+  // Preview reads are serialized, so the next request proves the first reply was applied.
+  for (let i = 0; i < 2; i++) {
+    const read = page.waitForRequest((request) => {
+      const call = request.postDataJSON();
+      return call?.method === "session/read_file" && call.params.path === "docs/guide.md";
+    });
+    await oxd.rpc("session/send", { session_id: "Aa1", text: "read image" });
+    await read;
+  }
+  await expect.poll(() => loaded.isVisible()).toBe(true);
+
+  writeFileSync(join(oxd.dir, "Developer/atlas/docs/guide.md"), "# Updated guide");
+  await oxd.rpc("session/send", { session_id: "Aa1", text: "read image" });
+  await expect(preview.getByRole("heading", { name: "Updated guide" })).toBeVisible();
 });
 
 test("loads local Markdown and HTML images, follows the theme and preserves linked images", async ({ page }) => {

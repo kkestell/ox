@@ -57,7 +57,7 @@ function Rendered({ file, links }: { file: { text: string }; links?: FileLinks }
         }, showAlt);
       }
     }
-  }, [file, links, isDark]);
+  }, [file.text, links, isDark]);
   return <Markdown ref={root} className={styles.rendered} />;
 }
 
