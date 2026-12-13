@@ -112,7 +112,8 @@ func nothingLeft(t *testing.T, repo, worktrees string) {
 // gitGate puts a stand-in for git first on PATH that holds each git command
 // whose arguments contain command, such as "worktree add", until open is
 // called, and returns open and waiting, which returns once n such commands
-// are held. The test fails if two worktree adds ever run at once.
+// are held. The test fails if two worktree adds ever run at once. Call it
+// after creating the server, so cleanup opens the gate before Close waits.
 func gitGate(t *testing.T, command string) (open func(), waiting func(n int)) {
 	t.Helper()
 	real, err := exec.LookPath("git")
@@ -149,16 +150,17 @@ func gitGate(t *testing.T, command string) (open func(), waiting func(n int)) {
 	t.Cleanup(open)
 	waiting = func(n int) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		expired := expiry(t)
 		for {
 			held, _ := filepath.Glob(filepath.Join(dir, "waiting.*"))
 			if len(held) >= n {
 				return
 			}
-			if time.Now().After(deadline) {
+			select {
+			case <-expired:
 				t.Fatalf("%d git commands held, not %d", len(held), n)
+			case <-time.After(10 * time.Millisecond):
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}
 	return open, waiting
@@ -613,9 +615,9 @@ func TestWorktreeCreationFails(t *testing.T) {
 // removed, and the session then holds its prompt.
 func TestWorkspaceWithAStartingSessionIsNotRemoved(t *testing.T) {
 	repo := gitRepo(t)
-	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
 	c := connect(t, worktreeServer(t, openStore(t), worktrees))
+	open, waiting := gitGate(t, "worktree add")
 	sub := addWorkspace(t, c, filepath.Join(repo, "sub"))
 	var created struct {
 		SessionID string `json:"session_id"`
@@ -635,30 +637,49 @@ func TestWorkspaceWithAStartingSessionIsNotRemoved(t *testing.T) {
 // session stays stored with its worktree.
 func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
-	open, waiting := gitGate(t, "worktree add")
 	worktrees := t.TempDir()
 	st := openStore(t)
 	s := worktreeServer(t, st, worktrees)
 	c := connect(t, s)
+	open, waiting := gitGate(t, "worktree add")
 	var created struct {
 		SessionID string `json:"session_id"`
 	}
 	json.Unmarshal(c.call("session/create", createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))), &created)
 	waiting(1)
+	s.mu.Lock()
+	done := s.sessions[created.SessionID].done
+	s.mu.Unlock()
 	closed := make(chan struct{})
 	go func() {
 		s.Close()
+		select {
+		case <-done:
+		default:
+			t.Error("Close returned before the session doing the checkout ended")
+		}
 		close(closed)
 	}()
-	select {
-	case <-closed:
-		t.Fatal("Close returned during a checkout")
-	case <-time.After(200 * time.Millisecond):
+	expired := expiry(t)
+	for {
+		s.mu.Lock()
+		closing := s.closed
+		s.mu.Unlock()
+		if closing {
+			break
+		}
+		select {
+		case <-closed:
+			t.Fatal("Close returned during a checkout")
+		case <-expired:
+			t.Fatal("shutdown did not start during checkout")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 	open()
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-expired:
 		t.Fatal("Close did not return once the checkout ended")
 	}
 	sess := listed(t, connect(t, worktreeServer(t, st, worktrees)), created.SessionID)
@@ -1595,9 +1616,9 @@ func TestWorktreeDeleteRepeated(t *testing.T) {
 func TestWorktreeAfterRestart(t *testing.T) {
 	repo := gitRepo(t)
 	st := openStore(t)
-	open, waiting := gitGate(t, "worktree add")
 	s := worktreeServer(t, st, t.TempDir())
 	c := connect(t, s)
+	open, waiting := gitGate(t, "worktree add")
 	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
 	// A local session created during the worktree session's first checkout
 	// joins the list after it.

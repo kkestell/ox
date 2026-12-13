@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -1020,24 +1021,32 @@ func TestSessionLifecycle(t *testing.T) {
 // A background task that outlasts the park period keeps the session from
 // parking until it ends.
 func TestBackgroundTaskDelaysParking(t *testing.T) {
-	s, err := newServer(openStore(t), fakeConfig(0), 300*time.Millisecond, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "background 800", nil)
-	var states []string
-	for len(states) == 0 || states[len(states)-1] != "idle" {
-		u := c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "state" || u.Type == "parked" })
-		if u.Type == "parked" {
-			t.Fatalf("a session parked with a background task running, after %v", states)
+	st := openStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		const parkAfter = 300 * time.Millisecond
+		s, err := newServer(st, fakeConfig(0), parkAfter, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{})
+		if err != nil {
+			t.Fatal(err)
 		}
-		states = append(states, u.State)
-	}
-	if !slices.Equal(states, []string{"running", "background", "idle"}) {
-		t.Fatalf("a background task published %v", states)
-	}
+		t.Cleanup(s.Close)
+		c := bubbleClient(t, s)
+		worker := createFake(t, c, addWorkspace(t, c, t.TempDir()), "background 800", nil)
+		wantState := func(want string) {
+			t.Helper()
+			u := c.updateWhere(worker, func(u agent.Update) bool { return u.Type == "state" || u.Type == "parked" })
+			if u.Type != "state" || u.State != want {
+				t.Fatalf("got %s %q, want state %q", u.Type, u.State, want)
+			}
+		}
+		wantState("running")
+		wantState("background")
+		synctest.Sleep(parkAfter)
+		if state := listed(t, c, worker).State; state != "background" {
+			t.Fatalf("after a park period with a task running, the session was %q", state)
+		}
+		wantState("idle")
+		c.update(worker, "parked")
+	})
 }
 
 // A prompt queued during a turn runs its special commands when taken.
@@ -1788,15 +1797,16 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 	}
 	c.call("session/send", map[string]string{"session_id": "session-b", "text": "hi"})
 	c.idle("session-b")
-	configure := c.send("session/configure", map[string]string{"session_id": "session-b", "effort": "high"})
-	for {
-		if _, err := os.Stat(configuring); err == nil {
-			break
+	c.call("session/configure", map[string]string{"session_id": "session-b", "effort": "high"})
+	expired := expiry(t)
+	for !exists(configuring) {
+		select {
+		case <-expired:
+			t.Fatal("Claude did not read the configuration")
+		case <-time.After(20 * time.Millisecond):
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	c.call("session/destroy", map[string]string{"session_id": "session-b"})
-	c.response(configure)
 	endsDestroyed("session-b")
 }
 
@@ -2192,31 +2202,38 @@ func (a gatedReap) Reaped() <-chan struct{} {
 
 // A delete waits for the processes of an agent that parked earlier to exit.
 func TestDestroyWaitsForParkedProcesses(t *testing.T) {
-	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {
-		Models: []config.Model{{ID: "m"}},
-	}}}
-	gate := make(chan struct{})
-	start := func(o agent.Options) (agent.Agent, error) {
-		a, err := fake.Start(o)
-		return gatedReap{a, gate}, err
-	}
-	s, err := newServer(openStore(t), cfg, 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	c := connect(t, s)
-	workspaceID := addWorkspace(t, c, t.TempDir())
-	id := createFake(t, c, workspaceID, "hi", map[string]any{"permission_mode": "auto"})
-	c.update(id, "parked")
+	st := openStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		start := func(o agent.Options) (agent.Agent, error) {
+			a, err := fake.Start(o)
+			return gatedReap{a, gate}, err
+		}
+		s, err := newServer(st, fakeConfig(0), 50*time.Millisecond, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		reap := sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(reap)
+		c := bubbleClient(t, s)
+		id := createFake(t, c, addWorkspace(t, c, t.TempDir()), "hi", nil)
+		c.update(id, "parked")
 
-	const held = 300 * time.Millisecond
-	time.AfterFunc(held, func() { close(gate) })
-	began := time.Now()
-	c.call("session/destroy", map[string]string{"session_id": id})
-	if waited := time.Since(began); waited < held {
-		t.Fatalf("session/destroy replied after %v, before the parked agent's processes were reaped", waited)
-	}
+		destroy := c.send("session/destroy", map[string]string{"session_id": id})
+		synctest.Wait()
+		c.drain()
+		for _, m := range c.backlog {
+			if string(m.ID) == destroy || m.Method == "session/destroyed" {
+				t.Fatalf("session/destroy completed before the parked agent was reaped: %+v", m)
+			}
+		}
+		reap()
+		if response := c.response(destroy); response.Error != nil {
+			t.Fatalf("session/destroy failed: %+v", response.Error)
+		}
+		c.next(func(m message) bool { return m.Method == "session/destroyed" && m.sessionID() == id })
+	})
 }
 
 // Shutdown stops the current agent even when a parked agent is still exiting.
