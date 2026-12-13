@@ -23,7 +23,7 @@ does_not_belong:
 
 Ox decides which of an agent's tool calls run on their own and which wait for
 you, by the session's permission mode. The modes work the same way in Claude
-Code, Ur, and Pi.
+Code and Pi.
 
 ## Permission modes
 

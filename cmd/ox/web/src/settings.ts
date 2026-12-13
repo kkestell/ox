@@ -26,8 +26,6 @@ export function harnessLabel(harness: string): string {
       return "Claude Code";
     case "pi":
       return "Pi";
-    case "ur":
-      return "Ur";
     default:
       return harness;
   }

@@ -40,7 +40,7 @@ flowchart LR
   relay -->|Unix socket| daemon[oxd]
   native[Paired native client] -->|TLS| daemon
   daemon --> db[(SQLite)]
-  daemon -->|stdio| harness[Claude Code, Ur, or Pi]
+  daemon -->|stdio| harness[Claude Code or Pi]
   harness -->|MCP| forwarder[ox-mcp]
   forwarder -->|Unix socket| daemon
 ```
@@ -112,7 +112,7 @@ An Ox approval belongs to the turn that requested it. Stop withdraws the
 approval, and the adapter coordinates the reply with interruption so the harness
 cannot mistake it for permission to continue.
 
-All three harnesses run shell commands through Ox. The session owns each command
+Both harnesses run shell commands through Ox. The session owns each command
 independently of its harness: parking can stop the harness while a command runs,
 and completion can start a new turn. On shutdown `oxd` stops its harnesses and
 shell commands and waits for cleanup; a forced quit signals remaining processes
@@ -127,13 +127,6 @@ operations stay under Ox's control. The generated plugin makes installed Ox
 skills discoverable. Claude's native background tasks and schedules keep a
 session from parking; a schedule inferred from a tool call remains pending until
 a hook reports the schedule list.
-
-### The Ur agent
-
-`ur` is a separate program that streams turns from OpenRouter and keeps its own
-conversation file. Its adapter sends prompts and settings over stdio and
-receives turn events. `oxd` owns the OpenRouter key used by Ur and Auto's
-decision model and passes it to Ur over a pipe.
 
 ### The Pi agent
 

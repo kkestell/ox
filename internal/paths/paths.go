@@ -41,12 +41,6 @@ func Pairing() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "pairing.json")
 }
 
-// Ur is the directory of Ur's conversation files, beneath $XDG_STATE_HOME or
-// ~/.local/state.
-func Ur() (string, error) {
-	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ur")
-}
-
 // Worktrees is the directory of session worktrees, beneath $XDG_DATA_HOME or
 // ~/.local/share.
 func Worktrees() (string, error) {

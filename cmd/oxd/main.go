@@ -25,21 +25,18 @@ import (
 	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/server"
 	"github.com/kkestell/ox/internal/store"
-	"github.com/kkestell/ox/internal/ur"
 )
 
 func main() {
 	socketPath := flag.String("socket", "", "override the socket in the user runtime directory")
 	dbPath := flag.String("db", "", "override the database in the user state directory")
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
-	urDir := flag.String("ur", "", "override Ur's directory in the user state directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
 	pairingPath := flag.String("pairing", "", "override the pairing in the user state directory")
 	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Show Ox and Quit; make install passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
-	urEndpoint := flag.String("ur-endpoint", "", "override the chat completions endpoint Ur posts to, OpenRouter's; the Mac UI tests pass a stand-in")
 	var initialWorkspaces []string
 	flag.Func("initial-workspace", "workspace to register when the database has no workspaces; repeatable, make run-dev passes it", func(path string) error {
 		initialWorkspaces = append(initialWorkspaces, path)
@@ -57,7 +54,6 @@ func main() {
 	defaultPath(socketPath, paths.Socket)
 	defaultPath(dbPath, paths.Database)
 	defaultPath(configPath, paths.Config)
-	defaultPath(urDir, paths.Ur)
 	defaultPath(worktreesDir, paths.Worktrees)
 	defaultPath(pluginDir, paths.Plugin)
 	defaultPath(piPath, paths.Pi)
@@ -81,10 +77,6 @@ func main() {
 	forwarder, err := findBeside("ox-mcp")
 	if err != nil {
 		log.Fatalf("ox-mcp not found beside oxd: %v", err)
-	}
-	urPath, err := findBeside("ur")
-	if err != nil {
-		log.Fatalf("ur not found beside oxd: %v", err)
 	}
 	// Claude runs in a session's workspace, so it needs an absolute plugin
 	// directory.
@@ -110,7 +102,7 @@ func main() {
 			log.Fatalf("write Pi's ox extension: %v", err)
 		}
 	}
-	harnesses := newHarnesses(cfg, urPath, *urEndpoint, *urDir, plugin, extension, skills, key)
+	harnesses := newHarnesses(cfg, plugin, extension, skills)
 	if err := checkConfig(cfg, harnesses); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
@@ -238,14 +230,8 @@ func openRouterKey(fromEnv bool) openrouter.Key {
 	return openrouter.Keychain{Service: "com.kkestell.ox", Account: "openrouter", Label: "Ox OpenRouter API key"}
 }
 
-// newHarnesses is every harness oxd has, set up as cfg configures them, with
-// Claude loading the plugin directory plugin, Pi loading the extension file
-// extension, and Ur run from urPath posting to urEndpoint, OpenRouter's when
-// empty, and keeping its conversations in urDir, all reading the OpenRouter
-// API key from key: Ur for its requests, Claude and Pi for Auto's decision
-// model. A Claude or Pi cfg offers has its command, by checkConfig, and one it
-// does not offer is never started.
-func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extension, skills string, key openrouter.Key) map[string]agent.Harness {
+// newHarnesses sets up Claude with its plugin and Pi with its extension.
+func newHarnesses(cfg *config.Config, plugin, extension, skills string) map[string]agent.Harness {
 	c, p := cfg.Harnesses["claude"], cfg.Harnesses["pi"]
 	models := make([]string, len(p.Models))
 	for i, m := range p.Models {
@@ -253,7 +239,6 @@ func newHarnesses(cfg *config.Config, urPath, urEndpoint, urDir, plugin, extensi
 	}
 	return map[string]agent.Harness{
 		"claude": claude.Harness(c.Command, c.ThinkingSummaries, plugin),
-		"ur":     ur.Harness(urPath, urEndpoint, urDir, cfg.Harnesses["ur"].Providers(), key.Get),
 		"pi":     pi.Harness(p.Command, extension, skills, models),
 	}
 }
@@ -270,17 +255,12 @@ func checkConfig(cfg *config.Config, harnesses map[string]agent.Harness) error {
 			return fmt.Errorf("unknown harness %q", name)
 		}
 		switch {
-		case harness.TakesCommand && offered.Command == "":
+		case offered.Command == "":
 			return fmt.Errorf("harness %q needs command", name)
-		case !harness.TakesCommand && offered.Command != "":
-			return fmt.Errorf("harness %q takes no command", name)
 		case !harness.TakesThinkingSummaries && offered.ThinkingSummaries:
 			return fmt.Errorf("harness %q takes no thinking_summaries", name)
 		}
 		for _, model := range offered.Models {
-			if len(model.Providers) > 0 && !harness.TakesProviders {
-				return fmt.Errorf("model %q: harness %q takes no providers", model.ID, name)
-			}
 			if harness.CheckEfforts == nil {
 				continue
 			}

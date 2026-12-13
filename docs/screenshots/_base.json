@@ -39,10 +39,10 @@
         ],
         "skills": true
       },
-      "ur": {
+      "pi": {
         "models": [
           {
-            "id": "z-ai/glm-5.3-flash",
+            "id": "openrouter/z-ai/glm-5.3-flash",
             "name": "GLM 5.3 Flash",
             "efforts": [
               {"id": "low", "name": "Low"},
@@ -51,19 +51,14 @@
             ]
           },
           {
-            "id": "deepseek/deepseek-v4.1-flash-1017",
+            "id": "openrouter/deepseek/deepseek-v4.1-flash-1017",
             "name": "DeepSeek V4.1 Flash",
             "efforts": [
               {"id": "low", "name": "Low"},
               {"id": "high", "name": "High"},
               {"id": "max", "name": "Max"}
             ]
-          }
-        ],
-        "skills": false
-      },
-      "pi": {
-        "models": [
+          },
           {
             "id": "openai/gpt-6.2-sol",
             "name": "GPT-6.2 Sol",
@@ -273,16 +268,15 @@
           "label": "Move CI to arm64 runners",
           "state": "running",
           "ago": 15,
-          "harness": "ur",
-          "model": "z-ai/glm-5.3-flash",
+          "harness": "pi",
+          "model": "openrouter/z-ai/glm-5.3-flash",
           "children": [
             {
               "id": "Gs8wL3vXj1k",
               "label": "Update the build matrix",
               "state": "idle",
               "ago": 12,
-              "harness": "ur",
-              "model": "z-ai/glm-5.3-flash"
+              "model": "openrouter/z-ai/glm-5.3-flash"
             }
           ]
         }

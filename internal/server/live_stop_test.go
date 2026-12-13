@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,10 +13,8 @@ import (
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
-	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/store"
-	"github.com/kkestell/ox/internal/ur"
 )
 
 const liveParent, liveChild = "live-parent", "live-child"
@@ -32,7 +29,7 @@ func withLiveFamily(t *testing.T, check func(*testing.T, string, serveFamily)) {
 	}
 	bin := shortDir(t)
 	forwarder := buildForwarder(t, bin)
-	for _, name := range []string{"pi", "claude", "ur"} {
+	for _, name := range []string{"pi", "claude"} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := config.Load(filepath.Join(t.TempDir(), "none.json"))
 			if err != nil {
@@ -83,17 +80,6 @@ export default function(pi) {
 				}
 				h = pi.Harness("pi", extension, "", []string{model})
 				cfg.Harnesses["pi"] = config.Harness{Command: "pi", Models: []config.Model{{ID: model, Name: "Haiku", Efforts: []config.Option{{ID: "low", Name: "Low"}}}}}
-			case "ur":
-				model = "deepseek/deepseek-v4.1-flash-1017"
-				key := os.Getenv("OPENROUTER_API_KEY")
-				if key == "" {
-					t.Fatal("OPENROUTER_API_KEY is not set; make test-live loads it from .env")
-				}
-				command := filepath.Join(t.TempDir(), "ur")
-				if out, err := exec.Command("go", "build", "-race", "-o", command, "../../cmd/ur").CombinedOutput(); err != nil {
-					t.Fatalf("build ur: %v\n%s", err, out)
-				}
-				h = ur.Harness(command, "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)
 			}
 			cfg.Titling = config.Titling{Harness: name, Model: model, Effort: "low"}
 			st := openStore(t)

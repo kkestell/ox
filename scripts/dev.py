@@ -33,7 +33,6 @@ OXD_ARGS = [
     f"-config={CONFIG}",
     f"-socket={SOCKET}",
     f"-db={STATE / 'ox.db'}",
-    f"-ur={STATE / 'ur'}",
     f"-plugin={STATE / 'plugin'}",
     f"-pi={STATE / 'pi' / 'ox.js'}",
     f"-pairing={STATE / 'pairing.json'}",

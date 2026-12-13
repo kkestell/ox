@@ -76,11 +76,10 @@ func TestFixtures(t *testing.T) {
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{
 			"claude": {Models: models},
-			"pi":     {Models: models[2:]},
-			"ur": {Models: []config.Model{
-				{ID: "deepseek/deepseek-v4", Name: "DeepSeek V4", Efforts: options("low", "high")},
-				{ID: "moonshotai/kimi-k3", Name: "Kimi K3", Efforts: options()},
-				{ID: "z-ai/glm-5", Name: "GLM 5", Efforts: options("high")},
+			"pi": {Models: []config.Model{
+				models[2],
+				{ID: "openrouter/moonshotai/kimi-k3", Name: "Kimi K3", Efforts: options()},
+				{ID: "openrouter/z-ai/glm-5", Name: "GLM 5", Efforts: options("high")},
 			}},
 		},
 		Defaults: config.Defaults{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low", PermissionMode: agent.Manual},
@@ -97,7 +96,7 @@ func TestFixtures(t *testing.T) {
 		}
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "ur": {Start: fake.Start}, "titler": {Ask: titler},
+		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "titler": {Ask: titler},
 	}
 	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
@@ -157,7 +156,7 @@ func TestFixtures(t *testing.T) {
 	title(archived, "Tidy Notes")
 	c.call("session/archive", map[string]any{"session_id": archived})
 	c.await("session/archived", archived, nil)
-	destroyed, _ := create("destroyed", settings("ur", "z-ai/glm-5", "high", "manual", "Try something."))
+	destroyed, _ := create("destroyed", settings("pi", "openrouter/z-ai/glm-5", "high", "manual", "Try something."))
 	idle(destroyed)
 	title(destroyed, "Experiment")
 	c.call("session/destroy", map[string]string{"session_id": destroyed})

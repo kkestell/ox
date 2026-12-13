@@ -151,7 +151,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   } else {
     await expect(search).toBeFocused();
   }
-  for (const name of ["Claude Code", "Pi", "Ur"]) {
+  for (const name of ["Claude Code", "Pi"]) {
     await expect(picker.getByRole("heading", { name, exact: true })).toBeAttached();
     await expect(picker.getByRole("group", { name }).getByRole("option").first()).toHaveAccessibleName(
       new RegExp(`, ${name}$`),
@@ -160,19 +160,19 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   const option = (name: string) => picker.getByRole("option", { name, exact: true });
   await expect(option("Opus 5.5, Claude Code")).toHaveAttribute("aria-selected", "true");
   await expect(option("GPT-6.2 Sol, Pi")).toHaveAttribute("aria-selected", "false");
-  const ur = option("GLM 5.3 Flash, Ur");
-  await expect(ur).toHaveAttribute("aria-selected", "false");
+  const glm = option("GLM 5.3 Flash, Pi");
+  await expect(glm).toHaveAttribute("aria-selected", "false");
   await page.screenshot({ path: info.outputPath("model-picker.png") });
   await search.fill("flash");
-  const deepseek = option("DeepSeek V4.1 Flash, Ur");
+  const deepseek = option("DeepSeek V4.1 Flash, Pi");
   await expect(picker.getByRole("option")).toHaveText(["GLM 5.3 Flash", "DeepSeek V4.1 Flash"]);
-  await expect(search).toHaveAttribute("aria-activedescendant", (await ur.getAttribute("id"))!);
+  await expect(search).toHaveAttribute("aria-activedescendant", (await glm.getAttribute("id"))!);
   await search.press("ArrowDown");
   await expect(search).toHaveAttribute("aria-activedescendant", (await deepseek.getAttribute("id"))!);
   await search.press("ArrowUp");
-  await expect(search).toHaveAttribute("aria-activedescendant", (await ur.getAttribute("id"))!);
+  await expect(search).toHaveAttribute("aria-activedescendant", (await glm.getAttribute("id"))!);
   await search.press("Enter");
-  await expect(ur).toHaveAttribute("aria-selected", "true");
+  await expect(glm).toHaveAttribute("aria-selected", "true");
   await expect(picker).toBeVisible();
   await search.fill("absent");
   await expect(picker.getByRole("option")).toHaveCount(0);
@@ -194,7 +194,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await page.reload();
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   await openModels();
-  await expect(ur).toHaveAttribute("aria-selected", "true");
+  await expect(glm).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("ready-image-only.png") });
   const gate = Promise.withResolvers<void>();
@@ -238,8 +238,8 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await expect(page).toHaveURL(`${oxd.url}/#${created[0].session_id}`);
   const expected = {
     workspace_id: "ws-atlas",
-    harness: "ur",
-    model: "z-ai/glm-5.3-flash",
+    harness: "pi",
+    model: "openrouter/z-ai/glm-5.3-flash",
     effort: "high",
     permission_mode: "auto",
     worktree: true,
@@ -248,7 +248,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   };
   expect(creates).toEqual([expected, expected]);
   expect(requests).not.toContain("session/configure");
-  expect(requests).not.toContain("skill/list");
+  expect(requests).toContain("skill/list");
   if (phone()) {
     await goSidebar(page);
     await expect(sidebar(page)).toBeVisible();

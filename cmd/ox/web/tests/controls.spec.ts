@@ -308,7 +308,7 @@ test.describe("command completion", () => {
           ago: 60,
           sessions: [
             { id: "a", label: "Alpha", harness: "pi", state: "parked", ago: 1 },
-            { id: "b", label: "Beta", harness: "ur", state: "parked", ago: 2 },
+            { id: "b", label: "Beta", harness: "retired", state: "parked", ago: 2 },
           ],
         },
       ],
@@ -387,12 +387,14 @@ test.describe("command completion", () => {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     expect((await request).postDataJSON().params).toEqual({ session_id: "a", text: "/code-cleanup notes.md" });
   });
-  test("Ur offers only built-ins and does not request skills", async ({ page }) => {
+  test("a retired harness keeps its transcript and built-ins but refuses a send", async ({ page }) => {
     const calls: string[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST" && new URL(r.url()).pathname === "/rpc") calls.push(r.postDataJSON().method);
     });
     await page.goto("/#b");
+    const prior = page.getByRole("region", { name: "Transcript" }).getByText("Beta.", { exact: true });
+    await expect(prior).toBeVisible();
     await editor(page).fill("/");
     await expect(page.getByRole("option")).toHaveCount(2);
     await expect(page.getByRole("option", { name: /^\/clear/ })).toBeVisible();
@@ -413,11 +415,14 @@ test.describe("command completion", () => {
       await input.press("Enter");
       await expect(input).toHaveValue("/clear \n");
       expect(calls).not.toContain("session/send");
+      await page.getByRole("button", { name: "Send", exact: true }).tap();
     } else {
       const request = sent(page, "session/send");
       await input.press("Enter");
       expect((await request).postDataJSON().params).toEqual({ session_id: "b", text: "/clear " });
     }
+    await expect(page.getByRole("alert")).toHaveText('harness "retired" is no longer available');
+    await expect(prior).toBeVisible();
   });
   test("a skill read failure leaves built-ins usable and Tab dismisses an error-only menu", async ({ page }) => {
     await page.route("**/rpc?*", async (route) => {

@@ -27,10 +27,8 @@ import (
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
-	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/store"
-	"github.com/kkestell/ox/internal/ur"
 )
 
 func liveModel(variable, fallback string) string {
@@ -1333,10 +1331,7 @@ func liveRestoredSchedules(l *live) {
 	}
 }
 
-// TestLiveUr chats with the built-in Ur model through OpenRouter, parks the
-// session between two turns that share the conversation, runs an approved
-// shell command, and interrupts a running one.
-func TestLiveUr(t *testing.T) {
+func TestLiveDecisions(t *testing.T) {
 	if os.Getenv("OX_LIVE") == "" {
 		t.Skip("set OX_LIVE=1 to run against OpenRouter, as make test-live does")
 	}
@@ -1346,183 +1341,13 @@ func TestLiveUr(t *testing.T) {
 	}
 	// The Decisions API is in alpha: Auto's decision model still answers
 	// every question it asks.
-	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: func() (string, error) { return os.Getenv("OPENROUTER_API_KEY"), nil }}
+	decider := autocheck.Decider{URL: autocheck.DecisionsURL, Key: func() (string, error) { return key, nil }}
 	if _, err := decider.Runs(context.Background(), autocheck.Situation{
 		Dir: "/work/repo", UserMessages: []string{"Clean the build."},
 		Action: autocheck.Action{Tool: "shell", Command: "rm -rf build"},
 	}); err != nil {
 		t.Fatalf("the Decisions API did not judge a command: %v", err)
 	}
-	cfg, err := config.Load(filepath.Join(t.TempDir(), "none.json")) // the built-in configuration
-	if err != nil {
-		t.Fatal(err)
-	}
-	const deepseek = "deepseek/deepseek-v4.1-flash-1017"
-	cfg.Titling = config.Titling{Harness: "ur", Model: deepseek, Effort: "low"}
-	command := filepath.Join(t.TempDir(), "ur")
-	if out, err := exec.Command("go", "build", "-race", "-o", command, "../../cmd/ur").CombinedOutput(); err != nil {
-		t.Fatalf("build ur: %v\n%s", err, out)
-	}
-	bin := shortDir(t)
-	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
-	harnesses := map[string]agent.Harness{"ur": ur.Harness(command, "", t.TempDir(), cfg.Harnesses["ur"].Providers(), openrouter.NewMemory(key).Get)}
-	s, err := newServer(openStore(t), cfg, time.Second, harnesses, mcp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(s.Close)
-	listener, err := net.Listen("unix", mcp.Socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go s.Serve(listener)
-	c := connect(t, s)
-	dir := t.TempDir()
-	id := createLive(c, addWorkspace(t, c, dir), "ur", agent.Settings{Model: deepseek, Effort: "low", PermissionMode: "manual"}, false)
-	// The generated title arrives once, before the first turn's helper forgets
-	// the messages about the session.
-	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
-		t.Errorf("the session was titled %q", title)
-	}
-	c.update(id, "result")
-	// turn sends text and returns the reply. The model may add tool calls
-	// the prompt did not ask for, such as a shell command to check its
-	// answer; turn denies each one that asks for approval, so the turn ends,
-	// and keeps the tools they called in denied.
-	var denied []string
-	turn := func(text string) string {
-		t.Helper()
-		c.forget(id)
-		denied = nil
-		c.call("session/send", map[string]string{"session_id": id, "text": text})
-		var u agent.Update
-		for {
-			u = c.updateWhere(id, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "result" })
-			if u.Type == "result" {
-				break
-			}
-			var request struct {
-				ToolName string `json:"tool_name"`
-			}
-			json.Unmarshal(u.Request, &request)
-			denied = append(denied, request.ToolName)
-			c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(`{"behavior":"deny","message":"not needed"}`)})
-		}
-		if u.Result.IsError {
-			t.Fatalf("%q failed: %s", text, u.Result.Text)
-		}
-		c.update(id, "text_delta")
-		c.idle(id)
-		return u.Result.Text
-	}
-	turn("Remember the number 7341. Reply with just the word ok.")
-	c.update(id, "parked")
-	if reply := turn("What number did I ask you to remember? Reply with just the number."); !strings.Contains(reply, "7341") {
-		t.Errorf("the second turn forgot the first: %q", reply)
-	}
-
-	// list_sessions is read-only. If Ur also launches a shell, the daemon asks.
-	turn("Use the list_sessions tool, then reply with how many sessions it lists.")
-	for _, tool := range denied {
-		if tool != "mcp__ox__shell" {
-			t.Errorf("Ox's %s asked for approval", tool)
-		}
-	}
-	calledList := false
-	for _, u := range c.updates(id) {
-		switch {
-		case u.Type == "tool_use" && u.ToolName == "list_sessions":
-			calledList = true
-		case u.Type == "tool_result" && calledList && u.Result.IsError:
-			t.Errorf("list_sessions failed: %s", u.Result.Text)
-		}
-	}
-	if !calledList {
-		t.Error("Ur did not call list_sessions")
-	}
-
-	// Ur views an image without asking, and the image reaches the client as a
-	// stored image.
-	if err := os.WriteFile(filepath.Join(dir, "square.png"), redPNG(t, 128), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	turn("Use the view_image tool on square.png, then reply with just the word ok.")
-	if slices.Contains(denied, "view_image") {
-		t.Error("view_image asked for approval")
-	}
-	viewed := "" // view_image's tool use ID
-	for _, u := range c.updates(id) {
-		switch {
-		case u.Type == "tool_use" && u.ToolName == "view_image":
-			viewed = u.ToolUseID
-		case u.Type == "tool_result" && viewed != "" && u.ToolUseID == viewed && (u.Result.IsError || len(u.Images) != 1 || u.Images[0].ID == ""):
-			t.Errorf("view_image's result %+v with images %+v", u.Result, u.Images)
-		}
-	}
-	if viewed == "" {
-		t.Error("Ur did not call view_image")
-	}
-
-	// In manual mode the command waits for approval, then runs. The prompt
-	// needs some thought, so the model often reasons before its call.
-	c.forget(id)
-	c.call("session/send", map[string]string{"session_id": id, "text": "Work out which of 391, 403, and 409 is prime, " +
-		"then use the shell tool to run `echo ox-<that number>`, then reply with its output."})
-	approval := c.update(id, "approval")
-	var asked struct {
-		ToolName string `json:"tool_name"`
-	}
-	if json.Unmarshal(approval.Request, &asked); asked.ToolName != "mcp__ox__shell" {
-		t.Fatalf("approval request %s", approval.Request)
-	}
-	c.call("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
-	if ran := c.update(id, "tool_result").Result; ran.IsError || !strings.Contains(ran.Text, "ox-409") {
-		t.Errorf("the command's result %+v", ran)
-	}
-	// When the model reasoned before its call, the follow-up request returned
-	// that reasoning, and the turn's success shows OpenRouter accepted it.
-	if result := c.update(id, "result").Result; result.IsError {
-		t.Fatalf("the shell turn failed: %s", result.Text)
-	}
-	c.idle(id)
-
-	// In auto mode the command runs at once, and an interrupt ends it.
-	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "auto"})
-	c.forget(id)
-	c.call("session/send", map[string]string{"session_id": id, "text": "Use the shell tool to run exactly `echo $$ > running; sleep 30`."})
-	c.update(id, "tool_use")
-	pidFile := filepath.Join(dir, "running")
-	var pid int
-	for deadline := time.Now().Add(30 * time.Second); pid == 0; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the command never started")
-		}
-		if data, err := os.ReadFile(pidFile); err == nil {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-		}
-	}
-	interrupted := time.Now()
-	c.call("session/interrupt", map[string]string{"session_id": id})
-	if !listed(t, c, id).Paused {
-		t.Error("the stopped session was not paused")
-	}
-	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || !result.StopRequested {
-		t.Errorf("the interrupted turn's result %+v", result)
-	}
-	c.idle(id)
-	if elapsed := time.Since(interrupted); elapsed > 10*time.Second {
-		t.Errorf("the interrupt took %s", elapsed)
-	}
-	// The interrupt killed the command's process group.
-	for deadline := time.Now().Add(5 * time.Second); !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH); time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			syscall.Kill(pid, syscall.SIGKILL)
-			t.Fatalf("the command's shell %d survived the interrupt", pid)
-		}
-	}
-	// The next request answers the stopped call, or the provider refuses it.
-	turn("Reply with just the word ok.")
 }
 
 // TestLivePi drives the user's real pi with Haiku through opencode-go, which

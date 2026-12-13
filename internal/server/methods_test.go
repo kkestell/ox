@@ -3002,8 +3002,8 @@ func TestModelChangeKeepsCurrentEffort(t *testing.T) {
 func TestStartPassesToolCalls(t *testing.T) {
 	st := openStore(t)
 	dir := t.TempDir()
-	storeParked(t, st, dir, &store.Session{ID: "s", Harness: "fake"}, &store.Session{ID: "other", Harness: "fake"})
-	for _, id := range []string{"s", "other"} {
+	storeParked(t, st, dir, &store.Session{ID: "s", Harness: "fake"}, &store.Session{ID: "other", Harness: "fake"}, &store.Session{ID: "old", Harness: "retired"})
+	for _, id := range []string{"s", "other", "old"} {
 		for _, data := range []string{
 			`{"type":"prompt","message_id":"p","text":"write"}`,
 			`{"type":"tool_use","tool_use_id":"t1","tool_name":"Write"}`,
@@ -3038,6 +3038,17 @@ func TestStartPassesToolCalls(t *testing.T) {
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
+	// A retired harness cannot start, but its history is still available.
+	if r := c.request("session/send", map[string]string{"session_id": "old", "text": "hello"}); r.Error == nil || r.Error.Message != `harness "retired" is no longer available` {
+		t.Fatalf("sending to a retired harness: %+v", r)
+	}
+	var old struct {
+		History []agent.Update `json:"history"`
+	}
+	json.Unmarshal(c.call("session/get", map[string]string{"session_id": "old"}), &old)
+	if len(old.History) < 4 || old.History[0].Text != "write" || old.History[1].ToolName != "Write" {
+		t.Fatalf("retired session lost history: %+v", old)
+	}
 	for id, want := range map[string]calls{"s": {write: true, bash: true}, "other": {write: false, bash: true}} {
 		c.call("session/send", map[string]string{"session_id": id, "text": "hello"})
 		if got := <-started; got != want {

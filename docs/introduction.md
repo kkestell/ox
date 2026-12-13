@@ -32,9 +32,9 @@ separate branches.
 ## Workspaces and sessions
 
 A **workspace** is a folder on your Mac that you add to Ox. A **session** is a
-conversation with one harness, Claude Code, Ur, or Pi, in a workspace. The
-harness is fixed when the session starts; its model and effort can change later.
-Sessions live in `oxd` on your Mac, so every browser that opens Ox sees the same
+conversation with one harness, Claude Code or Pi, in a workspace. The harness is
+fixed when the session starts; its model and effort can change later. Sessions
+live in `oxd` on your Mac, so every browser that opens Ox sees the same
 workspaces and sessions.
 
 Sessions you start are **top-level sessions**. A session's agent can start
@@ -71,7 +71,7 @@ A child starts with fresh context. The message its parent writes is all it knows
 of the parent's conversation. That keeps a long task from filling one context
 window, and it gives a reviewer the code to judge rather than the author's
 reasoning. A child can run any configured harness and model, so a Claude Code
-parent can hand a review to a Pi or Ur child.
+parent can hand a review to a Pi child.
 
 ## Working copies
 

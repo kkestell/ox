@@ -76,9 +76,8 @@ cd ox
 make install
 ```
 
-`make install` builds the web client and the `ox`, `oxd`, `ox-mcp`, and `ur`
-binaries, signs them, copies them into Ox's data directory, and loads two launch
-agents:
+`make install` builds the web client and the `ox`, `oxd`, and `ox-mcp` binaries,
+signs them, copies them into Ox's data directory, and loads two launch agents:
 
 - `oxd` runs your sessions and shows the Ox ring in the menu bar.
 - `ox` serves the web client at `http://localhost:7988`.
@@ -88,7 +87,7 @@ run through your login shell, so `oxd` and the harnesses it starts see your
 `PATH` and environment. Both start again at each login.
 
 On its first start, `oxd` writes the built-in configuration, which offers Claude
-Code, Ur, and Pi. [Configuration](configuration.md) describes each field, and
+Code and Pi. [Configuration](configuration.md) describes each field, and
 [Files and storage](storage.md#ox-files) lists where the binaries, launch
 agents, configuration, and logs live.
 
@@ -143,9 +142,9 @@ who can reach the web client.
 
 ## Save the OpenRouter key
 
-Ur sessions, the built-in session titler, and the decision model Auto mode asks
-about shell commands all use OpenRouter. Ox reads the key from your login
-Keychain, where Settings saves it.
+Auto mode uses an optional OpenRouter key to judge shell commands. Ox reads the
+key from your login Keychain, where Settings saves it. Pi uses its own
+[provider credentials](harness-support.md#requirements), even for OpenRouter.
 
 1. Choose **Settings** (the gear at the top of the sidebar).
 2. Under **OpenRouter**, paste your key into **API Key** (`sk-or-v1-…`).
@@ -154,13 +153,8 @@ Keychain, where Settings saves it.
 The field is replaced by a masked key and a **Remove** button. Choose **Done**
 to close Settings.
 
-Without a key:
-
-- An Ur session shows `no OpenRouter API key: set one in Ox's Settings` in its
-  transcript instead of starting.
-- With the built-in titler, sessions keep their prompt-based titles.
-- In Auto mode, every shell command the static rules do not allow waits for your
-  approval; see [Permissions](permissions.md).
+Without a key, Auto mode asks you to approve any shell command it would send to
+the decision model; see [Permissions](permissions.md).
 
 ## Stop and start Ox
 

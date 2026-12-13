@@ -665,7 +665,7 @@ it("locks configure only until RPC acceptance and preserves the originating edit
   await load("a");
   store.editComposer("a", "unsent");
   const selection = { field: "model", harness: "pi", value: "other" } as const;
-  expect(configureSession("a", { ...selection, harness: "ur" })).toBe(false);
+  expect(configureSession("a", { ...selection, harness: "claude" })).toBe(false);
   expect(configureSession("a", selection)).toBe(true);
   expect(recording.operations[0]).toMatchObject({
     method: "session/configure",

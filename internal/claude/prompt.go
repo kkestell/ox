@@ -35,7 +35,6 @@ func harness(command string, thinkingSummaries bool, plugin string, l limits) ag
 		},
 		Instructions:           func(dir string) (string, error) { return instructions(dir), nil },
 		CheckEfforts:           check,
-		TakesCommand:           true,
 		TakesThinkingSummaries: true,
 		Skills:                 true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {

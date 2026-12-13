@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"time"
@@ -316,8 +317,13 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
+	// A stored session outlives its harness. Its transcript is still readable.
+	start := sess.server.harnesses[sess.harness].Start
+	if start == nil {
+		return fmt.Errorf("harness %q is no longer available", sess.harness)
+	}
 	runID := newID()
-	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
+	a, err := start(agent.Options{
 		SessionID: sess.id,
 		Workspace: directory,
 		Resume:    sess.resumeToken,

@@ -76,7 +76,7 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 		var input struct {
 			Name string `json:"name"`
 			Meta struct {
-				ToolUseID       string `json:"tool_use_id"`          // Ur
+				ToolUseID       string `json:"tool_use_id"`
 				ClaudeToolUseID string `json:"claudecode/toolUseId"` // Claude Code
 			} `json:"_meta"`
 			Arguments json.RawMessage `json:"arguments"`
@@ -121,7 +121,7 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 }
 
 // mcpServerName is the name of Ox's MCP server, which Claude and Pi register
-// it under and prefix its tools with. Ur offers the tools unprefixed.
+// it under and prefix its tools with.
 const mcpServerName = "ox"
 
 // sessionInstructions tell every harness's model how to work with the other

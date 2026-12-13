@@ -26,15 +26,15 @@ does_not_belong:
 `-config PATH` names. When the file is missing, `oxd` writes the built-in
 configuration,
 [`internal/config/default.json`](../internal/config/default.json), which offers
-Claude Code, Ur, and Pi, and reads that.
+Claude Code and Pi, and reads that.
 
 ## Fields
 
 | Field               | Required | Built-in value                | Meaning                                                                                                                                                             |
 | ------------------- | -------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `harnesses`         | Yes      | Claude, Ur, and Pi            | The harnesses sessions can run, by name, each with its models; see [Harnesses](#harnesses).                                                                         |
+| `harnesses`         | Yes      | Claude Code and Pi            | The harnesses sessions can run, by name, each with its models; see [Harnesses](#harnesses).                                                                         |
 | `defaults`          | Yes      | Claude Haiku 5.5, low, Manual | The `harness`, `model`, `effort`, and `permission_mode` a new session starts with: configured choices, and `manual`, `auto`, or `yolo`.                             |
-| `titling`           | Yes      | Ur, `z-ai/glm-5.3-flash`, low | The `harness`, `model`, and `effort` that write session titles, each a configured choice.                                                                           |
+| `titling`           | Yes      | Claude Haiku 5.5, low         | The `harness`, `model`, and `effort` that write session titles, each a configured choice.                                                                           |
 | `max_child_depth`   | Yes      | 2                             | How many levels of child sessions a top-level session can have beneath it, at least 1.                                                                              |
 | `auto_park_minutes` | Yes      | 5                             | How many minutes a session's harness stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it, 0 or more; 0 turns parking off.                 |
 | `remote_port`       | No       | Unset                         | The TCP port, 1024 through 65535, on which `oxd` serves [paired native clients](installation.md#pair-a-native-client) on other devices, on every network interface. |
@@ -47,22 +47,17 @@ accept incoming connections.
 
 ## Harnesses
 
-`harnesses` holds `claude` for Claude Code, `ur` for Ur, and `pi` for Pi. Each
-lists at least one model under `models`. A model has an `id`, passed to the
-harness, a `name` to show, and `efforts`, the effort levels it takes, each with
-its own `id` and `name`. Every `id` is nonempty and unique within its list, and
-every `name` is nonempty. A model with no effort levels omits `efforts` or lists
-none.
+`harnesses` holds `claude` for Claude Code and `pi` for Pi. Each lists at least
+one model under `models`. A model has an `id`, passed to the harness, a `name`
+to show, and `efforts`, the effort levels it takes, each with its own `id` and
+`name`. Every `id` is nonempty and unique within its list, and every `name` is
+nonempty. A model with no effort levels omits `efforts` or lists none.
 
 | Harness  | Field                | Meaning                                                                                                                                 |
 | -------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `claude` | `command`            | Required. The executable that runs Claude Code: a name on `PATH` or an absolute path, `claude` in the built-in configuration.           |
 | `claude` | `thinking_summaries` | Optional, `false` by default. Whether Claude streams a summary of its thinking as [`reasoning_delta`](dev/protocol.md#session-updates). |
-| `ur`     | model `providers`    | Optional. The OpenRouter providers that serve the model, in order; its requests go to those alone.                                      |
 | `pi`     | `command`            | Required. The executable that runs Pi: a name on `PATH` or an absolute path, `pi` in the built-in configuration.                        |
-
-An Ur model's effort levels are among `max`, `xhigh`, `high`, `medium`, `low`,
-`minimal`, and `none`, which Ur sends to OpenRouter as the reasoning effort.
 
 A Pi model's `id` is Pi's `provider/model`, such as
 `openrouter/z-ai/glm-5.3-flash`, and its effort levels are Pi's thinking levels,
@@ -72,6 +67,12 @@ with no effort levels runs at `off`. For provider logins, see
 
 ## Startup checks
 
+If `harnesses` includes `ur`, Ox ignores that entry. For any `defaults` or
+`titling` selection that names `ur`, Ox uses the built-in harness, model, and
+effort, keeping your permission mode. It checks those choices against your
+configured models without changing the file. If you run only Pi, set both
+selections to Pi models.
+
 `oxd` refuses to start when the file:
 
 - has an unknown field or content after the configuration;
@@ -79,10 +80,8 @@ with no effort levels runs at `off`. For provider logins, see
 - names a default or titling choice that is not configured, or a permission mode
   other than `manual`, `auto`, or `yolo`;
 - leaves out a required field, or sets one outside its range;
-- lacks `command` for Claude or Pi, sets it for Ur, or sets a relative path;
+- lacks `command` for a harness or sets a relative path;
 - turns `thinking_summaries` on for a harness other than Claude;
-- gives an Ur model an effort level Ur does not take, or gives `providers` to a
-  model of another harness;
 - sets `web_address` to something other than a loopback `host:port`, only one of
   `tailscale_ip` and `tailscale_port`, or a `tailscale_ip` outside Tailscale's
   ranges.
