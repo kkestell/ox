@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log"
@@ -134,13 +136,17 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listSessionChanges(reply, id, params)
 	case "session/stop_process":
 		var p struct {
+			sessionParams
 			ProcessID string `json:"process_id"`
 		}
-		if json.Unmarshal(params, &p) != nil || p.ProcessID == "" {
+		if !readSessionParams(reply, id, params, &p) {
+			return
+		}
+		if p.ProcessID == "" {
 			reply(invalidParams(id, "process_id is required"))
 			return
 		}
-		s.onSessionID(reply, id, params, func(sess *session) { replyEmpty(reply, id)(sess.stopProcess(p.ProcessID)) })
+		s.onSession(reply, id, p.SessionID, func(sess *session) { replyEmpty(reply, id)(sess.stopProcess(p.ProcessID)) })
 	case "session/approve":
 		s.approveSession(reply, id, params)
 	case "session/resume":
@@ -304,6 +310,8 @@ func failure(id json.RawMessage, err error) *jsonrpc.Response {
 		return jsonrpc.Failure(id, sessionBusy, "session is busy")
 	case errors.Is(err, agent.ErrApprovalNotFound):
 		return jsonrpc.Failure(id, approvalNotPending, err.Error())
+	case errors.Is(err, agent.ErrApprovalInputRequired):
+		return invalidParams(id, err.Error())
 	default:
 		return jsonrpc.Failure(id, operationFailed, err.Error())
 	}
@@ -325,26 +333,61 @@ func (s *Server) onSession(reply replyFunc, id json.RawMessage, sessionID string
 	}
 }
 
-// sessionIDParam reads params that hold only a session_id, and reports false
-// when it is missing.
-func sessionIDParam(params json.RawMessage) (string, bool) {
-	var input struct {
-		SessionID string `json:"session_id"`
+// JSON null otherwise decodes as a zero value. Only lists accept null as
+// empty, as sent by clients with no images.
+var rejectNull = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, dst any) error {
+	if _, list := dst.(*[]string); !list && d.PeekKind() == 'n' {
+		return &jsonv2.SemanticError{JSONKind: 'n'}
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		return "", false
+	return errors.ErrUnsupported
+}))
+
+func decodeParams(params json.RawMessage, dst any) error {
+	if len(params) == 0 {
+		return nil
 	}
-	return input.SessionID, true
+	if params[0] != '{' {
+		return errors.New("params must be an object")
+	}
+	err := jsonv2.Unmarshal(params, dst, jsonv2.RejectUnknownMembers(true), rejectNull)
+	if e, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+		name := strings.TrimPrefix(string(e.JSONPointer), "/")
+		switch {
+		case errors.Is(e.Err, jsonv2.ErrUnknownName):
+			return fmt.Errorf("unknown parameter %s", e.JSONPointer.LastToken())
+		case e.Err == nil:
+			return fmt.Errorf("invalid parameter %s", name)
+		default:
+			return fmt.Errorf("invalid parameter %s: %w", name, e.Err)
+		}
+	}
+	return err
+}
+
+type sessionParams struct {
+	SessionID string `json:"session_id"`
+}
+
+func (p sessionParams) sessionID() string { return p.SessionID }
+
+func readSessionParams(reply replyFunc, id, params json.RawMessage, input interface{ sessionID() string }) bool {
+	if err := decodeParams(params, input); err != nil {
+		reply(invalidParams(id, err.Error()))
+		return false
+	}
+	if input.sessionID() == "" {
+		reply(invalidParams(id, "session_id is required"))
+		return false
+	}
+	return true
 }
 
 // onSessionID runs op on the goroutine of the session params name.
 func (s *Server) onSessionID(reply replyFunc, id, params json.RawMessage, op func(*session)) {
-	sessionID, ok := sessionIDParam(params)
-	if !ok {
-		reply(invalidParams(id, "session_id is required"))
-		return
+	var input sessionParams
+	if readSessionParams(reply, id, params, &input) {
+		s.onSession(reply, id, input.SessionID, op)
 	}
-	s.onSession(reply, id, sessionID, op)
 }
 
 // replyEmpty returns a function that answers a request whose success has no
@@ -600,7 +643,7 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		agent.Settings
 		promptParams
 	}
-	if err := json.Unmarshal(params, &input); err != nil {
+	if err := decodeParams(params, &input); err != nil {
 		reply(invalidParams(id, err.Error()))
 		return
 	}
@@ -739,11 +782,10 @@ func (s *Server) resolvePrompt(harness, id, prompt string, images []agent.Image)
 
 func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, send func(*session, agent.Input) (string, error)) {
 	var input struct {
-		SessionID string `json:"session_id"`
+		sessionParams
 		promptParams
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -767,11 +809,14 @@ func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, send f
 // returned by one of its tool calls.
 func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		ImageID   string `json:"image_id"`
+		sessionParams
+		ImageID string `json:"image_id"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.ImageID == "" {
-		reply(invalidParams(id, "session_id and image_id are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.ImageID == "" {
+		reply(invalidParams(id, "image_id is required"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -793,12 +838,19 @@ func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) approveSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string          `json:"session_id"`
+		sessionParams
 		RequestID string          `json:"request_id"`
 		Response  json.RawMessage `json:"response"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.RequestID == "" || len(input.Response) == 0 {
-		reply(invalidParams(id, "session_id, request_id, and response are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.RequestID == "" {
+		reply(invalidParams(id, "request_id is required"))
+		return
+	}
+	if len(input.Response) == 0 {
+		reply(invalidParams(id, "response is required"))
 		return
 	}
 	response, err := agent.ParseApprovalResponse(input.Response)
@@ -819,15 +871,14 @@ func (s *Server) interruptSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
+		sessionParams
 		agent.SettingsPatch
 	}
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, err.Error()))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
-	if input.SessionID == "" || (input.Model == nil && input.Effort == nil && input.PermissionMode == nil) {
-		reply(invalidParams(id, "session_id and at least one of model, effort, and permission_mode are required"))
+	if input.Model == nil && input.Effort == nil && input.PermissionMode == nil {
+		reply(invalidParams(id, "at least one of model, effort, and permission_mode is required"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -839,11 +890,14 @@ func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 // position the client holds, and replies after the broadcast that reflects it.
 func (s *Server) markReadSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		Through   int64  `json:"through"`
+		sessionParams
+		Through int64 `json:"through"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.Through <= 0 {
-		reply(invalidParams(id, "session_id and a positive through are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.Through <= 0 {
+		reply(invalidParams(id, "through must be positive"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -862,11 +916,10 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 // every member has stopped and any worktree cleanup has finished.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID      string `json:"session_id"`
-		DiscardChanges bool   `json:"discard_changes"`
+		sessionParams
+		DiscardChanges bool `json:"discard_changes"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -891,14 +944,13 @@ func (s *Server) unarchiveSession(reply replyFunc, id, params json.RawMessage) {
 // pinSession pins or unpins a top-level session and replies under s.mu, so the
 // reply follows the broadcast it reflects and precedes any later one.
 func (s *Server) pinSession(reply replyFunc, id, params json.RawMessage, pinned bool) {
-	sessionID, ok := sessionIDParam(params)
-	if !ok {
-		reply(invalidParams(id, "session_id is required"))
+	var input sessionParams
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	replyEmpty(reply, id)(s.setPinnedLocked(sessionID, pinned))
+	replyEmpty(reply, id)(s.setPinnedLocked(input.SessionID, pinned))
 }
 
 // setPinnedLocked stores and sets the session's pinned flag and tells every
@@ -933,11 +985,10 @@ func (s *Server) setPinnedLocked(sessionID string, pinned bool) error {
 // precedes any later one.
 func (s *Server) renameSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		Title     string `json:"title"`
+		sessionParams
+		Title string `json:"title"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	title, err := checkTitle(input.Title)

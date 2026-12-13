@@ -38,13 +38,23 @@ type followUpPatch struct {
 }
 
 func (s *Server) changeFollowUp(reply replyFunc, id, params json.RawMessage, remove bool) {
-	var p struct {
-		SessionID string `json:"session_id"`
+	type target struct {
+		sessionParams
 		MessageID string `json:"message_id"`
+	}
+	var p struct {
+		target
 		followUpPatch
 	}
-	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || p.MessageID == "" {
-		reply(invalidParams(id, "session_id and message_id are required"))
+	if remove {
+		if !readSessionParams(reply, id, params, &p.target) {
+			return
+		}
+	} else if !readSessionParams(reply, id, params, &p) {
+		return
+	}
+	if p.MessageID == "" {
+		reply(invalidParams(id, "message_id is required"))
 		return
 	}
 	s.onSession(reply, id, p.SessionID, func(sess *session) {
