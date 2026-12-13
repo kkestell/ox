@@ -1,0 +1,59 @@
+name: Screenshots
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened]
+    paths-ignore: ["**.md", "docs/images/**"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Captures every scene at the pull request's base and head, and replaces the
+  # pull request's screenshot comment with the images that differ. macOS
+  # renders the client in the fonts its users see.
+  diff:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: cmd/ox/web/package-lock.json
+      - run: brew install imagemagick
+      - run: scripts/screenshot-diff.py --base ${{ github.event.pull_request.base.sha }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshot-diff
+          path: .state/screenshot-diff
+      # Only a user token uploads comment attachments; GITHUB_TOKEN cannot.
+      - name: Comment
+        working-directory: .state/screenshot-diff
+        env:
+          GH_TOKEN: ${{ secrets.SCREENSHOTS_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo 'The SCREENSHOTS_TOKEN secret is not set.' >&2
+            exit 1
+          fi
+          marker='<!-- screenshot-diff -->'
+          old=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id")
+          { echo "$marker"; cat comment.md; echo; echo "[All images and differences]($RUN)"; } > body.md
+          attach=()
+          for file in $(grep -oE '\./[^)]+\.png' comment.md | sort -u); do attach+=(--attach "$file"); done
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file body.md "${attach[@]}"
+          for id in $old; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"; done

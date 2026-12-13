@@ -136,6 +136,7 @@ make measure            # print size and complexity of every tracked Go file
 make install-hooks      # install the git pre-commit hook
 make install-skills     # copy the checkout's skills in skills/ into Ox's skills directory, replacing installed copies
 make screenshots        # capture the web client in every scene, light and dark (ONLY=, PLATFORM=desktop|phone)
+make screenshot-diff    # list the scene images this checkout changes from origin/dev (BASE=, ONLY=, PLATFORM=)
 ```
 
 ## Find your way around

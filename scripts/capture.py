@@ -3,6 +3,8 @@
 
 import argparse
 import contextlib
+from datetime import datetime, timezone
+import fcntl
 import json
 from pathlib import Path
 import select
@@ -18,6 +20,34 @@ WEB = ROOT / 'cmd/ox/web'
 OUT = ROOT / '.state/screenshots'
 DOCS_IMAGES = ROOT / 'docs/images'
 PLATFORMS = ('desktop', 'phone')
+# Every capture shows the same times: scenes count their ages back from NOW,
+# and the page's clock stands at it.
+NOW = datetime(2026, 6, 3, 16, 0, tzinfo=timezone.utc)
+# Scenes show their directories, so every capture seeds them at the same
+# paths, one per scheme, and captures on a machine take turns with the lock.
+ROOTS = Path('/tmp/ox-capture')
+LOCK = Path('/tmp/ox-capture.lock')
+
+
+@contextlib.contextmanager
+def turn():
+    with LOCK.open('w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('capture: waiting for another capture to finish', file=sys.stderr, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def empty_directory(path):
+    shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(parents=True)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 @contextlib.contextmanager
@@ -49,13 +79,14 @@ def capture_web(ox, helper, scene, platform, out):
     jobs = []
     with contextlib.ExitStack() as stack:
         for scheme in SCHEMES:
-            socket, files = stack.enter_context(serve_scene(helper, scene))
+            root = stack.enter_context(empty_directory(ROOTS / scheme))
+            socket, files = stack.enter_context(serve_scene(helper, scene, root, NOW))
             url = stack.enter_context(relay(ox, socket))
             if scene.get('select'):
                 url += '#' + scene['select']
             jobs.append(dict(scheme=scheme, url=url, out=str(out / f'{platform}-{scheme}.png'), files=files))
         job = dict(web=str(WEB), browser='webkit' if mobile else 'chromium', viewport=dict(width=width, height=height),
-                   mobile=mobile, scale=3 if mobile else 2, storage=storage, jobs=jobs,
+                   mobile=mobile, scale=3 if mobile else 2, storage=storage, jobs=jobs, now=int(NOW.timestamp() * 1000),
                    actions=scene.get(f'{platform}_actions', []), capture=scene.get(f'{platform}_capture'))
         result = subprocess.run(['node', ROOT / 'scripts/webshot.mjs', json.dumps(job)], text=True, stderr=subprocess.PIPE)
         if result.returncode == 2:
@@ -74,25 +105,26 @@ def capture(args):
         ox = Path(tmp) / 'ox'
         run('go', 'build', '-o', ox, './cmd/ox', cwd=ROOT)
         helper = build_helper(Path(tmp))
-        for name, scene in loaded:
-            for platform in want:
-                if platform not in platforms_of(scene):
-                    continue
-                out = OUT / name
-                out.mkdir(parents=True, exist_ok=True)
-                for stale in out.glob(f'{platform}-*.png'):
-                    stale.unlink()
-                try:
-                    capture_web(ox, helper, scene, platform, out)
-                except (RuntimeError, subprocess.CalledProcessError) as e:
-                    problems.append(f'{name} {platform}: {e}')
-                    continue
-                for scheme in SCHEMES:
-                    path = out / f'{platform}-{scheme}.png'
-                    if scene.get('docs'):
-                        DOCS_IMAGES.mkdir(exist_ok=True)
-                        path = Path(shutil.copy(path, DOCS_IMAGES / f'{name}-{platform}-{scheme}.png'))
-                    print(path, flush=True)
+        with turn():
+            for name, scene in loaded:
+                for platform in want:
+                    if platform not in platforms_of(scene):
+                        continue
+                    out = OUT / name
+                    out.mkdir(parents=True, exist_ok=True)
+                    for stale in out.glob(f'{platform}-*.png'):
+                        stale.unlink()
+                    try:
+                        capture_web(ox, helper, scene, platform, out)
+                    except (RuntimeError, subprocess.CalledProcessError) as e:
+                        problems.append(f'{name} {platform}: {e}')
+                        continue
+                    for scheme in SCHEMES:
+                        path = out / f'{platform}-{scheme}.png'
+                        if scene.get('docs'):
+                            DOCS_IMAGES.mkdir(exist_ok=True)
+                            path = Path(shutil.copy(path, DOCS_IMAGES / f'{name}-{platform}-{scheme}.png'))
+                        print(path, flush=True)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

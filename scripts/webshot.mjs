@@ -67,11 +67,17 @@ async function act(page, [kind, ...args], files) {
   }
 }
 
-// painted waits until the page has drawn its latest changes.
+// painted waits until the page has drawn its latest changes: its view
+// transitions have finished, and a frame has passed with no frame work pending.
 const painted = (page) =>
   page.evaluate(async () => {
     await document.fonts.ready;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const frame = () => new Promise((resolve) => window.shotFrame(resolve));
+    do {
+      await Promise.all(window.shotTransitions);
+      await frame();
+      await frame();
+    } while (window.shotFramesPending());
   });
 
 const browser = await playwright[job.browser].launch({ headless: true });
@@ -84,11 +90,43 @@ try {
       isMobile: job.mobile,
       hasTouch: job.mobile,
     });
+    // The page's clock stands at the time the scene's ages count back from.
+    await context.clock.setFixedTime(job.now);
     await context.addInitScript((storage) => {
       for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
       // POST /rpc acknowledges forwarding, not completion. Observe the real
       // replies on this capture page's event stream without waiting for EOF.
       window.shotReplies = {};
+      // The page applies what oxd sends over several animation frames, so the
+      // page counts the frame callbacks it has pending for painted to wait on.
+      const requestFrame = window.requestAnimationFrame.bind(window);
+      const cancelFrame = window.cancelAnimationFrame.bind(window);
+      const frames = new Set();
+      window.shotFrame = requestFrame;
+      window.shotFramesPending = () => frames.size;
+      window.requestAnimationFrame = (callback) => {
+        const id = requestFrame((time) => {
+          frames.delete(id);
+          callback(time);
+        });
+        frames.add(id);
+        return id;
+      };
+      window.cancelAnimationFrame = (id) => {
+        frames.delete(id);
+        cancelFrame(id);
+      };
+      // A view transition's animations start a frame after it does, so the
+      // page records each one for painted to wait on.
+      window.shotTransitions = [];
+      const startViewTransition = document.startViewTransition?.bind(document);
+      if (startViewTransition) {
+        document.startViewTransition = (...args) => {
+          const transition = startViewTransition(...args);
+          window.shotTransitions.push(transition.finished.catch(() => {}));
+          return transition;
+        };
+      }
       window.EventSource = class extends EventSource {
         constructor(...args) {
           super(...args);

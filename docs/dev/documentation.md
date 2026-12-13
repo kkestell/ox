@@ -1,7 +1,8 @@
 ---
 covers: >-
-  Serving disposable Ox scenes, capturing the web client's screenshots, the
-  Playwright fixture, and checking the phone layout in the iOS Simulator.
+  Serving disposable Ox scenes, capturing the web client's screenshots,
+  comparing them with the base, the Playwright fixture, and checking the phone
+  layout in the iOS Simulator.
 does_not_belong:
   - >-
     The web client's design, which docs/dev/web-client.md covers.
@@ -28,6 +29,31 @@ dark. It prints the paths. Captures go to
 also supplies `docs/images/<scene>-<platform>-<scheme>.png` for the guides.
 Embed the pair in a `<picture>` with a dark-mode `<source>` and a light `<img>`
 with alt text.
+
+A capture is the same, pixel for pixel, every time it runs on one machine.
+Scenes count their ages back from a fixed time at which the page's clock stands,
+each scheme's scene lives at a fixed path under `/tmp/ox-capture/`, and the
+pairing code comes from a fixed pairing. Captures on one machine take turns.
+
+## Comparing with the base
+
+To see which scenes a change affects, run:
+
+```sh
+make screenshot-diff
+```
+
+It captures the scenes at the merge base of `origin/dev` and in the checkout,
+uncommitted changes included, and lists each image that changed, was added, or
+was removed. `BASE` names another base; `ONLY` and `PLATFORM` narrow the scenes
+as for `make screenshots`. `.state/screenshot-diff/` holds the before, after,
+and difference images of each change, and `comment.md`, which shows them.
+
+On each pull request into `dev` that changes more than Markdown, the Screenshots
+workflow runs the same comparison on macOS and replaces its comment on the pull
+request with `comment.md`. The workflow's artifact holds every image. The
+comment's attachments upload with the `SCREENSHOTS_TOKEN` secret, a fine-grained
+token with read and write access to the repository's contents and pull requests.
 
 ## Scenes
 
