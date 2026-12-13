@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-BINARIES = ["ox", "ox-mcp", "oxd", "ur"]
+BINARIES = ["ox", "ox-mcp", "oxd"]
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "ox"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ox"
 BIN = DATA / "bin"
@@ -39,6 +39,7 @@ def install_binaries(build):
             check=True,
         )
         staged.replace(BIN / name)
+    (BIN / "ur").unlink(missing_ok=True)
 
 
 # oxd shows the menu bar item, whose Quit stops ox and oxd.

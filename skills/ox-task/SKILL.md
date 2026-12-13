@@ -27,19 +27,19 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For optional user assistance, follow `AGENTS.md` ("Working with the user").
+Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For user assistance and image handling, follow the checkout’s [Working with the user](../../AGENTS.md#working-with-the-user) rules.
 
-Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage.
+Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage, or before the final response for the last stage.
 
-Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration; the waiting line and final task report suffice.
+Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration.
 
-After you start a session, end your turn and wait for its final response. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
+After you start a session, end your turn and wait for its final response. A progress report, interruption, or request for a decision is not a completed stage. If the user also prompted the child, its [final report](../../docs/dev/mcp-tools.md#session-reports) may contain only a notice. Recover the missing handoff from the stage's record or, if necessary, its final reply using `read_session`. Do not advance until you have the stage's required outcome. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
 
 ## Start
 
 1. Read `<task> $ARGUMENTS </task>`. If it is empty, reply that it names no task and stop.
 2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
-3. If the task changes only documentation, start one writing session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, drop the findings table and the documents line.
+3. If the task changes only documentation, start one `Work: <topic>` session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, omit the findings table and the line beginning `**Plan:**`.
 
    > <task>. Check each statement about the code against the code itself. Follow the Docs rules in `AGENTS.md`. Run `make format-docs`, stage the documents, and reply with one or two sentences on what changed and the files you changed.
 
@@ -49,7 +49,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
    > Run the installed `/ox-plan <task>`. When the plan is written, reply with that skill's final response.
 
-5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. Take the plan path from its response.
+5. If the planner wrote a plan, take its path from the response and continue to step 6. If the planner instead requests a brief, archive the session. When size alone blocks planning, split the task, carry out the first part from step 4, and report the rest in your final response. Otherwise relay the request for a brief to the user and stop.
 
 ## Implement
 
@@ -67,9 +67,9 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Check the facts
 
-9. Check what the stages report, without reviewing the code yourself. Never view images unless the user explicitly asks:
-    - Run the applicable checks yourself under the checkout's `AGENTS.md` (Tests), rather than relying on a stage's report. Preserve a failing Playwright trace for its permitted rerun. Use Fix for a confirmed flake when its fix leaves product behavior unchanged; otherwise give the user the trace and ask for their decision.
-    - `git diff --cached --name-only` lists code changes.
+9. Check what the stages report, without reviewing the code yourself:
+    - Run the checkout’s [required checks](../../AGENTS.md#tests) yourself and retain the trace for any Playwright failure. If those rules require you to stop, follow them instead of starting Fix.
+    - `git diff --cached --name-only` lists the task's changes. Compare the paths with the stage reports. Resolve any unexplained changes before committing; do not include unrelated work.
     - The plan, the work log, and the review exist at the paths the stages reported.
     - When the task changed the web client, the work log records the nonvisual checks and any visual verification left to the user.
 
@@ -83,7 +83,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 ## Commit
 
-12. Commit everything staged in one commit. The subject is the plan's title, its first line. The body is two or three sentences on what changed, taken from the sessions' responses.
+12. Commit everything staged in one commit. For a code change, use the plan's title as the subject; for documentation only, use the subject from step 3. The body is two or three sentences on what changed, taken from the sessions' responses.
 
 ## Final response
 

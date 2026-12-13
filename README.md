@@ -3,9 +3,9 @@
 Ox runs coding agents on your Mac. Open it in a browser on your desktop or phone
 to work with the same sessions; the agents keep running when you close the page.
 
-Use Claude Code, Pi, or Ur, Ox's harness for OpenRouter models. Ask an agent to
-split a task across child sessions, have another model review the result, or
-give independent changes their own Git worktrees.
+Use Claude Code, Pi, or the Antigravity CLI. Ask an agent to split a task across
+child sessions, have another model review the result, or give independent
+changes their own Git worktrees.
 
 <p>
   <picture>
@@ -47,6 +47,8 @@ give independent changes their own Git worktrees.
   and startup checks.
 - [Harness differences](docs/harness-support.md) — what each harness needs and
   supports.
+- [Ox tools](docs/tools.md) — the MCP tools Ox gives agents, with example
+  prompts for using them.
 - [Interface reference](docs/interface.md) — shortcuts, sidebar marks, the
   session strip, and notifications.
 - [Files and storage](docs/storage.md) — XDG paths, Keychain items, and what

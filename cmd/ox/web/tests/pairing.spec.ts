@@ -10,7 +10,6 @@ declare global {
 }
 
 const address = "studio.local:8765";
-const code = `ox://${address}?fingerprint=fixture&secret=original`;
 const open = async (page: Page) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -35,8 +34,9 @@ async function scan(image: Locator) {
 }
 
 test.describe("with a pairing", () => {
-  test.use({ scene: { workspaces: [], remote_pairing: { code } } });
-  test("scans the code, cancels without unpairing, then scans its replacement", async ({ page }) => {
+  test.use({ scene: { workspaces: [], remote_pairing: { code: `ox://${address}` } } });
+  test("scans the code, cancels without unpairing, then scans its replacement", async ({ page, oxd }) => {
+    const { code } = await oxd.rpc("remote/pairing", {});
     const requests: unknown[] = [];
     const read = Promise.withResolvers<void>();
     const rotate = Promise.withResolvers<void>();
@@ -72,6 +72,7 @@ test.describe("with a pairing", () => {
     await confirmation.getByRole("button", { name: "Cancel" }).click();
     await expect(confirmation).toHaveCount(0);
     expect(requests).toEqual([]);
+    expect((await oxd.rpc("remote/pairing", {})).code).toBe(code);
     await unpair.click();
     await confirmation.getByRole("button", { name: "Unpair", exact: true }).click();
     try {
@@ -81,18 +82,18 @@ test.describe("with a pairing", () => {
       rotate.resolve();
     }
     await expect(image).toBeVisible();
-    expect(await scan(image)).toMatch(/^ox:\/\/studio\.local:8765\?fingerprint=(?!fixture&).+&secret=(?!original$).+$/);
+    const replacement = (await oxd.rpc("remote/pairing", {})).code;
+    expect(replacement).not.toBe(code);
+    expect(await scan(image)).toBe(replacement);
     expect(requests).toEqual([{}]);
   });
 });
 
 test.describe("without a remote port", () => {
   test.use({ scene: { workspaces: [], remote_pairing: {} } });
-  test("explains how to enable pairing", async ({ page }) => {
+  test("reports that pairing is off", async ({ page }) => {
     const pairing = await open(page);
-    await expect(
-      pairing.getByText("Pairing is off. Set remote_port in Ox’s configuration, then restart oxd."),
-    ).toBeVisible();
+    await expect(pairing.getByText("Pairing is off.")).toBeVisible();
     await expect(pairing.getByRole("img")).toHaveCount(0);
     await expect(pairing.getByRole("button")).toHaveCount(0);
   });

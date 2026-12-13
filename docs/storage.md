@@ -28,12 +28,12 @@ and pairing credentials in standard XDG directories on your Mac.
 | Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |              |
 | Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`        |
 | Skill records             | `$XDG_STATE_HOME/ox/agents/` (`~/.local/state/ox/agents/`)                                                                      |              |
-| Ur conversations          | `$XDG_STATE_HOME/ox/ur/` (`~/.local/state/ox/ur/`)                                                                              | `-ur`        |
 | Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
 | Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`    |
 | Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees` |
 | Claude's generated plugin | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)                                                                       | `-plugin`    |
 | Pi's generated extension  | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)                                                                     | `-pi`        |
+| `agy`'s custom agent      | `$XDG_DATA_HOME/ox/agy/` (`~/.local/share/ox/agy/`)                                                                             | `-agy`       |
 | `oxd` log                 | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)                                                                      |              |
 | `ox` log                  | `$XDG_STATE_HOME/ox/ox.log` (`~/.local/state/ox/ox.log`)                                                                        |              |
 | Installed binaries        | `$XDG_DATA_HOME/ox/bin/` (`~/.local/share/ox/bin/`)                                                                             |              |
@@ -45,8 +45,8 @@ and pairing credentials in standard XDG directories on your Mac.
   `oxd.log` and `ox.log`.
 - **Installed binaries and launch agents:** see
   [Install Ox](installation.md#install) to install or update them.
-- **Generated plugin and extension:** regenerated on `oxd` startup from your
-  installed skills and Ox's built-in Pi extension.
+- **Generated files:** `oxd` regenerates Claude's plugin, Pi's extension, and
+  `agy`'s custom agent at startup, the plugin from your installed skills.
 
 ## Browser storage
 
@@ -60,9 +60,9 @@ it.
 
 ## Keychain items
 
-| Platform | Service / Account                                       | Purpose                                                       |
-| -------- | ------------------------------------------------------- | ------------------------------------------------------------- |
-| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`) | OpenRouter API key used by Ur and Auto mode's decision model. |
+| Platform | Service / Account                                       | Purpose                                                |
+| -------- | ------------------------------------------------------- | ------------------------------------------------------ |
+| Mac      | macOS login Keychain (`com.kkestell.ox` / `openrouter`) | OpenRouter API key used by Auto mode's decision model. |
 
 ## Native conversations
 
@@ -70,19 +70,30 @@ it.
 outputs, and metadata. Each harness also keeps its native conversation state on
 disk so parked sessions resume cleanly:
 
-- **Claude Code:** Claude's native session transcripts.
-- **Ur:** JSONL files in the [Ur conversations directory](#ox-files).
-- **Pi:** Pi's native session files.
+- **Claude Code:** transcripts under `~/.claude/projects/` by default, or
+  `$CLAUDE_CONFIG_DIR/projects/`.
+- **Pi:** session files under `~/.pi/agent/sessions/` by default, grouped by
+  working directory. Pi's `sessionDir` setting or `PI_CODING_AGENT_SESSION_DIR`
+  can put them elsewhere.
+- **Antigravity CLI:** `agy`'s conversations under `~/.gemini/antigravity-cli/`.
 
 ## Session cleanup
 
-| Action      | In `ox.db`                                                                   | Worktree session's folder and branch     | Harness's files |
-| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------- | --------------- |
-| **Archive** | The session and its descendants are kept, archived.                          | The folder is removed; the branch stays. | Kept            |
-| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays. | Kept            |
+| Action      | In `ox.db`                                                                   | Worktree session's folder and branch              | Harness's files |
+| ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------- | --------------- |
+| **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays. | Kept            |
+| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.          | Kept            |
 
-A session in a workspace's own folder, rather than a worktree, leaves that
-folder in place. [`session/destroy`](dev/protocol.md#sessiondestroy) and
+Removing a worktree deletes ignored files too. Changes to those files are not on
+the branch. See
+[Finish or restore work in a worktree](teamwork.md#finish-or-restore-work-in-a-worktree)
+before removing one. Archiving or deleting a child leaves its parent's worktree
+in place.
+
+If archiving reports incomplete worktree cleanup, some or all of the folder's
+contents can remain. A session in a workspace's own folder, rather than a
+worktree, leaves that folder in place.
+[`session/destroy`](dev/protocol.md#sessiondestroy) and
 [`session/archive`](dev/protocol.md#sessionarchive) state when `oxd` refuses to
 remove a worktree that holds work, and
 [`session/unarchive`](dev/protocol.md#sessionunarchive) how a session's worktree

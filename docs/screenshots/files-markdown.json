@@ -4,7 +4,6 @@
   "platforms": ["desktop"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "README.md"],
     ["wait-text", "How it works"]
   ]

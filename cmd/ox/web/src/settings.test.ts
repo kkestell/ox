@@ -21,7 +21,6 @@ const catalog: Catalog = {
     { id: "auto", name: "Auto" },
   ],
   harnesses: {
-    ur: { skills: false, models: [{ id: "one", name: "Ur One", efforts: [high] }] },
     empty: { skills: false, models: [] },
     claude: { skills: true, models: [{ id: "one", name: "Claude One", efforts: [low, high] }] },
     pi: {
@@ -44,7 +43,7 @@ it("offers catalog settings from the chosen model and disables unavailable selec
     { selection: { field: "model", harness: "pi", value: "none" }, name: "None", checked: false },
   ]);
   expect(canChoose(one, { field: "model", harness: "pi", value: "one" })).toBe(false);
-  expect(canChoose(one, { field: "model", harness: "ur", value: "one" })).toBe(false);
+  expect(canChoose(one, { field: "model", harness: "claude", value: "one" })).toBe(false);
   expect(canChoose(one, { field: "model", harness: "pi", value: "many" })).toBe(true);
   expect(canChoose(one, { field: "permission_mode", value: "auto" })).toBe(true);
   const pending = settingMenus(catalog, "pi", { ...defaults, pending: { model: "many", effort: "high" } }, true);
@@ -75,7 +74,6 @@ it("lists draft model pairs by harness and derives effort from the selected pair
   expect(groups.map(({ harness, models }) => [harness, models.map((c) => c.name)])).toEqual([
     ["claude", ["Claude One"]],
     ["pi", ["One", "Many", "None"]],
-    ["ur", ["Ur One"]],
   ]);
   expect(view.fields.model.choices.filter((choice) => choice.checked).map((choice) => choice.selection)).toEqual([
     { field: "model", harness: "pi", value: "one" },
@@ -83,10 +81,9 @@ it("lists draft model pairs by harness and derives effort from the selected pair
   const claude = { field: "model", harness: "claude", value: "one" } as const;
   expect(canChoose(view, claude)).toBe(true);
   expect(chooseDraftSettings(catalog, defaults, claude)).toEqual({ ...defaults, harness: "claude" });
-  expect(chooseDraftSettings(catalog, defaults, { field: "model", harness: "ur", value: "one" })).toEqual({
+  expect(chooseDraftSettings(catalog, { ...defaults, model: "none", effort: "" }, claude)).toEqual({
     ...defaults,
-    harness: "ur",
-    effort: "high",
+    harness: "claude",
   });
   expect(chooseDraftSettings(catalog, defaults, { field: "model", harness: "pi", value: "none" })).toEqual({
     ...defaults,
@@ -107,9 +104,9 @@ it("matches models by name or harness, ignoring case", () => {
   const { choices } = draftSettingMenus(catalog, defaults, true).fields.model;
   const names = (query: string) =>
     matchingModels(choices, query).flatMap(({ models }) => models.map((choice) => choice.name));
-  expect(names("")).toEqual(["Claude One", "One", "Many", "None", "Ur One"]);
+  expect(names("")).toEqual(["Claude One", "One", "Many", "None"]);
   expect(names(" MAN ")).toEqual(["Many"]);
   expect(names("claude")).toEqual(["Claude One"]);
-  expect(names("ur")).toEqual(["Ur One"]);
+  expect(names("PI")).toEqual(["One", "Many", "None"]);
   expect(names("absent")).toEqual([]);
 });

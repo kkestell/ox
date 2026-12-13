@@ -248,6 +248,15 @@ func checkTitle(title string) (string, error) {
 	return title, nil
 }
 
+// checkWorkspaceName returns the trimmed name, including empty to clear it.
+func checkWorkspaceName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > titleRunes || strings.ContainsAny(name, "\r\n") {
+		return "", fmt.Errorf("name must be one line of at most %d characters", titleRunes)
+	}
+	return name, nil
+}
+
 // startedRecord resolves the harness and settings of a session the caller
 // starts, on the caller's goroutine, and checks them against the
 // configuration. The session always takes the caller's permission mode. An

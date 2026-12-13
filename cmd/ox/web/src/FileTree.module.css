@@ -1,8 +1,23 @@
+/* The rows scroll under the git summary bar. */
 .tree {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+}
+.list {
+  flex: 1;
   overflow: auto;
   padding: var(--space-4) var(--space-5);
+}
+/* The git summary bar is intentionally hidden for now; its markup and styles
+   stay in place to bring it back. */
+.bar {
+  display: none;
+  flex: none;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--color-pane-separator);
 }
 .summary {
   display: flex;
@@ -41,6 +56,8 @@
 :global([data-layout="phone"]) .tree {
   --row-height: calc(var(--icon-button-size) + var(--space-3));
   --row-indent: var(--space-7);
+}
+:global([data-layout="phone"]) :is(.list, .bar) {
   padding-inline: var(--space-7);
 }
 .message {

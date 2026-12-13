@@ -36,6 +36,10 @@ const shown = (store: ReturnType<typeof createStore>) => {
   return load.transcript;
 };
 const removed = (id: string): Notification => ({ method: "workspace/removed", params: { workspace_id: id } });
+const renamed = (workspace_id: string, name?: string): Notification => ({
+  method: "workspace/renamed",
+  params: name === undefined ? { workspace_id } : { workspace_id, name },
+});
 
 const settings = {
   processes: [] as import("./protocol.ts").ShellProcess[],
@@ -107,22 +111,39 @@ describe("store", () => {
     store.chooseDraftSetting(id, { field: "model", harness: "claude", value: "m" });
     expect(store.get().drafts.get(id)).toBe(creating);
     store.hydrateComposers(new Map([["same", { text: "session" }]]), new Map([["same", { ...draft, id: "same" }]]));
+    const refreshed = (efforts: { id: string; name: string }[] | null) =>
+      store.setCatalog({
+        ...catalog,
+        harnesses: { claude: { skills: true, models: [{ id: "m", name: "M", efforts }] } },
+      });
+    const restored = () => store.get().drafts.get("same")!.form;
+    refreshed([
+      { id: "high", name: "High" },
+      { id: "low", name: "Low" },
+    ]);
+    expect(restored()).toEqual(draft.form);
+    refreshed([{ id: "high", name: "High" }]);
+    expect(restored()).toEqual({ ...draft.form, effort: "high" });
+    refreshed(null);
+    expect(restored()).toEqual({ ...draft.form, effort: "" });
     store.apply([removed("b")]);
     expect(store.get().drafts.size).toBe(0);
     expect(store.get().composers.get("same")?.text).toBe("session");
   });
-  it("appends a created workspace, with no sessions, to a loaded listing", () => {
+  it("adds, renames, and removes a workspace in a loaded listing", () => {
     const store = createStore();
     store.setListing([workspace("a")]);
     store.apply([created("b")]);
     expect(store.get().listing).toEqual([workspace("a"), workspace("b")]);
-  });
-
-  it("drops a removed workspace", () => {
-    const store = createStore();
-    store.setListing([workspace("a"), workspace("b")]);
-    store.apply([removed("a")]);
-    expect(store.get().listing).toEqual([workspace("b")]);
+    store.apply([renamed("b", "Copper")]);
+    expect(store.get().listing).toEqual([workspace("a"), { ...workspace("b"), name: "Copper" }]);
+    const named = store.get();
+    store.apply([renamed("missing", "Other"), renamed("b", "Copper")]);
+    expect(store.get()).toBe(named);
+    store.apply([renamed("b")]);
+    expect(store.get().listing).toStrictEqual([workspace("a"), workspace("b")]);
+    store.apply([removed("b")]);
+    expect(store.get().listing).toEqual([workspace("a")]);
   });
 
   it("ignores workspace and session notifications before the listing loads", () => {
@@ -230,27 +251,34 @@ describe("store", () => {
     expect(a.sessions[0].state).toBe("idle");
     expect(changed.sessions[1]).toBe(a.sessions[1]);
     expect(untouched).toBe(b);
-    apply({ type: "prompt", message_id: "next", turn_started_at: "2026-12-09T01:00:05Z" });
-    expect(current().turn_started_at).toBe("2026-12-09T01:00:05Z");
+    const nextStart = "2026-12-09T01:00:05Z";
+    const recency = Date.parse(nextStart) * 1000;
+    apply({ type: "prompt", message_id: "next", turn_started_at: nextStart, sidebar_recency: recency });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency });
+    apply({ type: "prompt", message_id: "steer", sidebar_recency: recency + 1 });
+    expect(current()).toMatchObject({ turn_started_at: nextStart, sidebar_recency: recency + 1 });
+    apply({ type: "prompt", message_id: "notice", from: "parent", from_label: "Parent", turn_started_at: nextStart });
+    expect(current().sidebar_recency).toBe(recency + 1);
     apply({ type: "state", state: "idle" });
     expect(current()).not.toHaveProperty("turn_started_at");
     apply(running);
     apply({ type: "parked" });
     expect(current()).not.toHaveProperty("turn_started_at");
+    expect(current().sidebar_recency).toBe(recency + 1);
   });
 
-  it("keeps the section, collapse state, and open families when a reconnect replaces the listing", () => {
+  it("keeps the section, collapse state, and closed families when a reconnect replaces the listing", () => {
     const store = createStore();
     expect(store.get().section).toBe("workspaces");
-    store.setSection("active");
-    store.toggleCollapsed("active", "a");
+    store.setSection("archived");
+    store.toggleCollapsed("archived", "a");
     store.toggleFamily("s");
     store.setListing([workspace("a")]);
-    expect(store.get().section).toBe("active");
-    expect(store.get().collapsed.workspaces.has("a")).toBe(true);
-    expect(store.get().openFamilies.has("s")).toBe(true);
+    expect(store.get().section).toBe("archived");
+    expect(store.get().collapsed.archived.has("a")).toBe(true);
+    expect(store.get().closedFamilies.has("s")).toBe(true);
     store.toggleFamily("s");
-    expect(store.get().openFamilies.has("s")).toBe(false);
+    expect(store.get().closedFamilies.has("s")).toBe(false);
   });
 
   it("keeps the listing's reference when the catalog is set", () => {
@@ -266,7 +294,7 @@ describe("store", () => {
     const store = createStore();
     store.loaded(store.loading("a"), {
       ...settings,
-      history: [{ type: "text_delta", text: "[notes](notes.md)\n\nStill writing\n" }],
+      history: [{ type: "text_delta", text: "[notes](notes.md) [theirs](/b/notes.md)\n\nStill writing\n" }],
       approvals: [],
       queued: [],
     });
@@ -274,11 +302,18 @@ describe("store", () => {
       const tail = shown(store).tail;
       return tail?.kind === "reply" && tail.preview.stable[0].html.__html;
     };
-    expect(firstBlock()).toContain("<p>notes</p>");
+    expect(firstBlock()).toContain("<p>notes theirs</p>");
     store.setListing([{ ...workspace("a"), sessions: [session("a")] }]);
     expect(firstBlock()).toContain('href="#a/files/notes.md"');
+    expect(firstBlock()).not.toContain('href="#a/files//b/notes.md"');
+    store.apply([
+      { method: "session/created", params: { workspace_id: "a", ...session("b"), directory: "/b", worktree: "/b" } },
+    ]);
+    expect(firstBlock()).toContain('href="#a/files//b/notes.md"');
+    store.apply([{ method: "session/archived", params: { session_id: "b" } }]);
+    expect(firstBlock()).not.toContain('href="#a/files//b/notes.md"');
     store.apply([{ method: "session/archived", params: { session_id: "a" } }]);
-    expect(firstBlock()).toContain("<p>notes</p>");
+    expect(firstBlock()).toContain("<p>notes theirs</p>");
   });
 
   it("records the selected session's load and its answer", () => {
@@ -373,6 +408,7 @@ describe("store", () => {
 
   it("replaces selected settings and readings at the snapshot boundary", () => {
     const store = createStore();
+    store.setListing([{ ...workspace("w"), sessions: [session("other"), session("a")] }]);
     const usage = [{ interval_seconds: 3600, used_percent: 12, resets_at: "2026-12-09T10:00:00Z" }];
     const context = { tokens: 10, window: 100 };
     const pending = { model: "other", effort: "high" };
@@ -411,15 +447,18 @@ describe("store", () => {
       method: "session/configured",
       params: { ...settings, session_id: id, pending: next },
     });
-    store.apply([configured("other"), configured("a", { model: "later", effort: "low" })]);
+    store.apply([configured("other", pending), configured("a", { model: "later", effort: "low" })]);
+    expect(store.get().listing?.[0].sessions[0].pending).toEqual(pending);
     expect(loaded().configuration.pending?.model).toBe("later");
     expect(shown(store)).toBe(before);
     store.apply([
+      configured("other"),
       configured("a"),
       { method: "session/update", params: { session_id: "a", type: "context" } },
       { method: "session/update", params: { session_id: "a", type: "usage", usage: [], time: "2026-12-09T09:05:00Z" } },
     ]);
     expect(loaded().configuration.pending).toBeUndefined();
+    expect(store.get().listing?.[0].sessions).toStrictEqual([session("other"), session("a")]);
     expect(loaded().usageStatus).toEqual({ usage: [], context: undefined, usageAt: "2026-12-09T09:05:00Z" });
     const refresh = store.loading("a");
     store.apply([

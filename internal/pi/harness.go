@@ -44,7 +44,7 @@ func Harness(command, extension, skillDir string, models []string) agent.Harness
 			c, ok := checks[model]
 			switch {
 			case !ok:
-				return fmt.Errorf("Pi does not list model %q", model)
+				return fmt.Errorf("pi does not list model %q", model)
 			case c.err != nil:
 				return c.err
 			}
@@ -53,25 +53,33 @@ func Harness(command, extension, skillDir string, models []string) agent.Harness
 			}
 			for _, e := range efforts {
 				if !slices.Contains(c.levels, level(e)) {
-					return fmt.Errorf("Pi has no thinking level %q for %s", level(e), model)
+					return fmt.Errorf("pi has no thinking level %q for %s", level(e), model)
 				}
 			}
 			return nil
 		},
-		TakesCommand: true,
-		Skills:       true,
-		Optional:     true,
+		Skills:   true,
+		Optional: true,
 		Ask: func(ctx context.Context, model, effort, instructions, text string) (string, error) {
 			return ask(ctx, command, model, effort, instructions, text)
 		},
 	}
 }
 
+// parseModel splits provider/id at the first slash; the ID may contain more.
+func parseModel(name string) (string, string, error) {
+	provider, id, ok := strings.Cut(name, "/")
+	if !ok {
+		return "", "", fmt.Errorf("pi model %q is not provider/model", name)
+	}
+	return provider, id, nil
+}
+
 // start launches Pi in the session's workspace and asks for its state.
 func start(command, extension, skillDir string, options agent.Options) (agent.Agent, error) {
-	provider, model, ok := strings.Cut(options.Settings.Model, "/")
-	if !ok {
-		return nil, fmt.Errorf("Pi model %q is not provider/model", options.Settings.Model)
+	provider, model, err := parseModel(options.Settings.Model)
+	if err != nil {
+		return nil, err
 	}
 	catalog, err := skills.Scan(skillDir, true)
 	if err != nil {
@@ -133,8 +141,7 @@ func resumeFlag(file, dir string) string {
 	return "--session"
 }
 
-// modelCheck is what Pi offers for one listed model: its thinking levels, or
-// why Pi would not select it.
+// modelCheck holds a configured model's thinking levels or its validation error.
 type modelCheck struct {
 	levels []string
 	err    error
@@ -142,8 +149,8 @@ type modelCheck struct {
 
 // discover runs Pi once in an empty directory, with the user's own setup, and
 // asks which of models it lists, then selects each listed one and asks for
-// its thinking levels. A model Pi does not list has no entry. The run is
-// bounded by agent.StartupLimit.
+// its thinking levels. An unlisted but well-formed name has no entry. The
+// run is bounded by agent.StartupLimit.
 func discover(command string, models []string) (map[string]modelCheck, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), agent.StartupLimit)
 	defer cancel()
@@ -178,7 +185,7 @@ func discover(command string, models []string) (map[string]modelCheck, error) {
 	}
 	switch out := strings.TrimSpace(stderr.String()); {
 	case ctx.Err() != nil:
-		return nil, errors.New("Pi did not answer within one minute")
+		return nil, errors.New("pi did not answer within one minute")
 	case out != "":
 		return nil, fmt.Errorf("%w: %s", err, out)
 	case waitErr != nil:
@@ -210,14 +217,18 @@ func (o *oneShot) discover(models []string) (map[string]modelCheck, error) {
 	}
 	checks := map[string]modelCheck{}
 	for _, model := range models {
+		provider, id, err := parseModel(model)
+		if err != nil {
+			checks[model] = modelCheck{err: err}
+			continue
+		}
 		if !listed[model] {
 			continue
 		}
-		provider, id, _ := strings.Cut(model, "/")
 		var levels struct {
 			Levels []string `json:"levels"`
 		}
-		err := o.call(map[string]any{"type": "set_model", "provider": provider, "modelId": id}, nil)
+		err = o.call(map[string]any{"type": "set_model", "provider": provider, "modelId": id}, nil)
 		if err == nil {
 			err = o.call(map[string]any{"type": "get_available_thinking_levels"}, &levels)
 		}
@@ -238,7 +249,7 @@ func (o *oneShot) discover(models []string) (map[string]modelCheck, error) {
 type refusal struct{ command, error string }
 
 func (r refusal) Error() string {
-	return fmt.Sprintf("Pi refused %s: %s", r.command, r.error)
+	return fmt.Sprintf("pi refused %s: %s", r.command, r.error)
 }
 
 // call writes command and reads Pi's output up to its response, decoding the
@@ -263,7 +274,7 @@ func (o *oneShot) call(command map[string]any, data any) error {
 			return nil
 		}
 		if err == io.EOF {
-			return fmt.Errorf("Pi exited before answering %s", command["type"])
+			return fmt.Errorf("pi exited before answering %s", command["type"])
 		}
 		if err != nil {
 			return err
@@ -276,9 +287,9 @@ func (o *oneShot) call(command map[string]any, data any) error {
 // prompt and text as the prompt, and returns the reply. Its error is Pi's
 // error message, or its output or exit.
 func ask(ctx context.Context, command, model, effort, instructions, text string) (string, error) {
-	provider, id, ok := strings.Cut(model, "/")
-	if !ok {
-		return "", fmt.Errorf("Pi model %q is not provider/model", model)
+	provider, id, err := parseModel(model)
+	if err != nil {
+		return "", err
 	}
 	dir, err := os.MkdirTemp("", "ox-pi")
 	if err != nil {
@@ -321,5 +332,5 @@ func ask(ctx context.Context, command, model, effort, instructions, text string)
 	case waitErr != nil:
 		return "", waitErr
 	}
-	return "", errors.New("Pi printed no reply")
+	return "", errors.New("pi printed no reply")
 }

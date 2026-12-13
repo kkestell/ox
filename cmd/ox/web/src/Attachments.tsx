@@ -10,6 +10,7 @@ import {
   transferredFiles,
 } from "./attachment.ts";
 import { IconButton } from "./Button.tsx";
+import { classNames } from "./classNames.ts";
 import { Modal } from "./Dialog.tsx";
 import { Raster } from "./FileViewer.tsx";
 
@@ -105,11 +106,13 @@ export function useImageDrop(onFiles: ((files: File[]) => void) | undefined) {
   };
 }
 export function Attachments({
+  className,
   items = [],
   stored,
   disabled,
   onRemove,
 }: {
+  className?: string;
   items?: readonly AttachmentItem[];
   stored?: { session: string; ids: string[] };
   disabled: boolean;
@@ -120,7 +123,7 @@ export function Attachments({
   const count = (stored?.ids.length ?? 0) + items.filter(isImage).length;
   let number = 0;
   return (
-    <section className={styles.strip} aria-label="Attachments" aria-disabled={disabled}>
+    <section className={classNames(styles.strip, className)} aria-label="Attachments" aria-disabled={disabled}>
       {all.map((image) => {
         if (typeof image !== "string" && !isImage(image))
           return (
@@ -140,7 +143,7 @@ export function Attachments({
           );
         number++;
         return (
-          <div className={styles.tile} key={typeof image === "string" ? image : image.key}>
+          <div className={styles.image} key={typeof image === "string" ? image : image.key}>
             <Thumbnail
               disabled={disabled}
               image={typeof image === "string" ? storedImageURL(stored!.session, image) : image}

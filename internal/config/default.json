@@ -39,43 +39,6 @@
       "command": "claude",
       "thinking_summaries": false
     },
-    "ur": {
-      "models": [
-        {
-          "id": "deepseek/deepseek-v4.1-flash-1017",
-          "name": "DeepSeek V4.1 Flash",
-          "efforts": [
-            { "id": "low", "name": "Low" },
-            { "id": "high", "name": "High" },
-            { "id": "max", "name": "Max" }
-          ],
-          "providers": ["inference-net/us"]
-        },
-        {
-          "id": "z-ai/glm-5.3-flash",
-          "name": "GLM 5.3 Flash",
-          "efforts": [
-            { "id": "low", "name": "Low" },
-            { "id": "high", "name": "High" },
-            { "id": "max", "name": "Max" }
-          ],
-          "providers": ["cohere/nvfp4", "deepinfra/fp4"]
-        },
-        {
-          "id": "meta/muse-spark-1.3-contributor",
-          "name": "Muse Spark 1.3 Contributor",
-          "efforts": [
-            { "id": "minimal", "name": "Minimal" },
-            { "id": "low", "name": "Low" },
-            { "id": "medium", "name": "Medium" },
-            { "id": "high", "name": "High" },
-            { "id": "xhigh", "name": "XHigh" },
-            { "id": "max", "name": "Max" }
-          ],
-          "providers": ["meta"]
-        }
-      ]
-    },
     "pi": {
       "models": [
         {
@@ -121,6 +84,40 @@
         }
       ],
       "command": "pi"
+    },
+    "agy": {
+      "models": [
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "efforts": [
+            { "id": "low", "name": "Low" },
+            { "id": "medium", "name": "Medium" },
+            { "id": "high", "name": "High" },
+            { "id": "xhigh", "name": "XHigh" }
+          ]
+        },
+        {
+          "id": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "efforts": [
+            { "id": "low", "name": "Low" },
+            { "id": "medium", "name": "Medium" },
+            { "id": "high", "name": "High" }
+          ]
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "efforts": [
+            { "id": "low", "name": "Low" },
+            { "id": "medium", "name": "Medium" },
+            { "id": "high", "name": "High" },
+            { "id": "xhigh", "name": "XHigh" }
+          ]
+        }
+      ],
+      "command": "agy"
     }
   },
   "defaults": {
@@ -130,8 +127,8 @@
     "permission_mode": "manual"
   },
   "titling": {
-    "harness": "ur",
-    "model": "z-ai/glm-5.3-flash",
+    "harness": "claude",
+    "model": "claude-haiku-5-5",
     "effort": "low"
   },
   "max_child_depth": 2,

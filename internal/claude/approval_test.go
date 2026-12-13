@@ -27,6 +27,9 @@ func TestApprovalRouting(t *testing.T) {
 	if pending := a.Snapshot().Approvals; len(pending) != 1 || !bytes.Equal(pending[0].Request, request) || pending[0].ToolName != "Example" {
 		t.Fatalf("the snapshot does not hold the approval's request and tool: %+v", pending)
 	}
+	if err := a.Approve("request", agent.Allow{}); !errors.Is(err, agent.ErrApprovalInputRequired) || input.Len() != 0 || len(*updates) != 0 {
+		t.Fatalf("allow without input: %v, wrote %s, published %+v", err, input, *updates)
+	}
 	response := agent.Allow{UpdatedInput: json.RawMessage(`{"number":9007199254740993}`)}
 	if err := a.Approve("request", response); err != nil {
 		t.Fatal(err)
@@ -172,7 +175,7 @@ func TestApprovalSurvivesResult(t *testing.T) {
 	if pending := a.Snapshot().Approvals; len(pending) != 1 || pending[0].RequestID != "background" {
 		t.Fatalf("result withdrew a background approval: %+v", *updates)
 	}
-	if err := a.Approve("background", agent.Allow{}); err != nil {
+	if err := a.Approve("background", agent.Allow{UpdatedInput: json.RawMessage(`{}`)}); err != nil {
 		t.Fatalf("background approval could not be answered after a result: %v", err)
 	}
 	var wire struct {
@@ -197,7 +200,7 @@ func TestApprovalWithoutPrompt(t *testing.T) {
 	if a.Parkable() {
 		t.Fatal("a pending approval left the agent parkable")
 	}
-	if err := a.Approve("scheduled", agent.Allow{}); err != nil {
+	if err := a.Approve("scheduled", agent.Deny{}); err != nil {
 		t.Fatalf("approval in a turn Claude started could not be answered: %v", err)
 	}
 	if !bytes.Contains(input.Bytes(), []byte(`"request_id":"scheduled"`)) {
@@ -214,7 +217,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 func TestFailedAnswerLeavesApprovalPending(t *testing.T) {
 	a, updates := agentWriting(failingWriter{}, make(chan agent.Event), nil)
 	output(t, a, `{"type":"control_request","request_id":"request","request":{"subtype":"can_use_tool"}}`)
-	if err := a.Approve("request", agent.Allow{}); err == nil {
+	if err := a.Approve("request", agent.Allow{UpdatedInput: json.RawMessage(`{}`)}); err == nil {
 		t.Fatal("a failed write was reported as answered")
 	}
 	if len(a.Snapshot().Approvals) != 1 {

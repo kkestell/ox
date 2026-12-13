@@ -1,5 +1,5 @@
-.PHONY: run-dev restart-dev install run build-go build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks install-skills screenshots profile-transcript profile-web FORCE
+.PHONY: run-dev restart-dev install run build-go build-dev build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
+	format-go format-web format-docs measure install-hooks install-skills screenshots FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -9,9 +9,8 @@
 GOLANGCI_LINT_VERSION := 2.15.0
 GOLANGCI_LINT := bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-# .env holds OPENROUTER_API_KEY, Ur's key under run-dev, test-live, and
-# tests. Only that key reaches oxd and tests. It lives in the main checkout,
-# which every worktree reads it from.
+# Auto's decision model uses OPENROUTER_API_KEY under run-dev and test-live.
+# Every worktree reads .env from the main checkout.
 -include $(dir $(shell git rev-parse --path-format=absolute --git-common-dir)).env
 export OPENROUTER_API_KEY
 
@@ -22,6 +21,7 @@ WEB := cmd/ox/web
 WEB_DIST := $(WEB)/dist/index.html
 WEB_SOURCES := $(wildcard $(shell git ls-files --cached --others --exclude-standard $(WEB)))
 WEB_FILES := .state/web-files
+GO_COMMANDS := ./cmd/ox ./cmd/ox-mcp ./cmd/oxd
 
 # run-dev runs oxd and ox built from this checkout. It runs dev.py by its absolute path, which restart-dev matches to find this
 # checkout's stack. On macOS, Python reports its executable's full path.
@@ -30,7 +30,7 @@ DEV := python3 $(CURDIR)/scripts/dev.py
 run-dev:
 	GORACE=halt_on_error=1 $(DEV)
 
-# restart-dev rebuilds and restarts what changed in this checkout's run-dev. On
+# restart-dev rebuilds this checkout's run-dev and restarts its oxd and ox. On
 # macOS, pkill skips its own ancestors unless given -a, and the stack is an
 # ancestor of every Ox session's shell.
 ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
@@ -42,7 +42,7 @@ restart-dev:
 # directory, and runs oxd and ox as launchd agents, restarting them when they
 # already run.
 install: $(WEB_DIST)
-	go build -buildvcs=false -o .state/install/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	go build -buildvcs=false -o .state/install/ $(GO_COMMANDS)
 	scripts/install.py .state/install
 
 # run starts the installed oxd and ox that are not running, such as after
@@ -50,11 +50,13 @@ install: $(WEB_DIST)
 run:
 	scripts/install.py run
 
-# build-go leaves the commit out of the binaries, so a binary changes only with
-# its code, and restart-dev leaves a service whose code is unchanged running.
-# ox embeds the web client's build.
+# build-go builds the relay with the embedded web client.
 build-go: $(WEB_DIST)
-	go build -race -buildvcs=false -o bin/ ./cmd/ox ./cmd/ox-mcp ./cmd/oxd ./cmd/ur
+	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)
+
+# The dev relay needs no production bundle.
+build-dev: $(WEB)/node_modules
+	go build -race -tags oxdev -buildvcs=false -o .state/bin/ $(GO_COMMANDS)
 
 test-go: lint-go
 	scripts/one-at-a-time.sh go test -race ./...
@@ -100,17 +102,9 @@ test-web-unit: $(WEB)/node_modules
 	./scripts/one-at-a-time.sh npm --prefix $(WEB) run test:unit
 
 # test-web runs the web client's lint, its Vitest unit tests, and its
-# Playwright tests against a stand-in oxd.
+# Playwright tests against isolated Ox scenes.
 test-web: lint-web
 	npm --prefix $(WEB) test
-
-# profile-web checks interaction budgets in production Chromium and installed Safari.
-profile-web: $(WEB)/node_modules
-	cd $(WEB) && npx playwright install --only-shell chromium && npx playwright test -c bench/performance.config.ts
-
-# profile-transcript measures streaming in production and React profiling builds.
-profile-transcript: $(WEB)/node_modules
-	cd $(WEB) && npx playwright install --only-shell chromium webkit && npx playwright test -c bench/playwright.config.ts
 
 # format-web rewrites the web client in the style lint-web checks.
 format-web: $(WEB)/node_modules
@@ -127,8 +121,8 @@ screenshots: $(WEB)/node_modules
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
 
-# test-live drives real Claude Code with Haiku, Ur through OpenRouter, and Pi
-# with Haiku, through oxd.
+# test-live drives Claude Code and Pi with Haiku and agy with Gemini 4 Hydrogen,
+# and checks Auto's decision model.
 test-live:
 	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
 

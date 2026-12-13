@@ -1,3 +1,6 @@
+/* iOS owns the movement of the entire level when the keyboard opens, in
+   Safari and the Home Screen app. Fitting it to visualViewport fights that
+   movement and makes the header jump. Only overlays fit the visible area. */
 .level {
   position: fixed;
   inset: 0;
@@ -7,11 +10,9 @@
   background: var(--color-background);
 }
 
-/* Safari can pan as well as resize the visual viewport when the keyboard opens. */
-.session {
-  inset-block: var(--visible-inset-top) var(--visible-inset-bottom);
-  padding-top: max(0px, calc(env(safe-area-inset-top) - var(--visible-inset-top)));
-  padding-bottom: var(--safe-bottom);
+/* A focused editor raises the keyboard over the home indicator. */
+.level:has(:is(textarea, input):focus:read-write) {
+  padding-bottom: 0;
 }
 
 .level[hidden] {
@@ -28,16 +29,15 @@
   padding-inline: var(--space-6);
 }
 
-/* The sections sit in the middle, and the new session button at the end. */
+/* The sidebar's actions sit at the end. */
 .header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  justify-content: flex-end;
 }
 
-.header > :first-child { grid-column: 2; }
-.header > :last-child { justify-self: end; }
-
+/* A pushed header leads with Back, whose arrow lines up with the content
+   beneath the header. */
 .pushedHeader {
+  padding-inline-start: var(--space-4);
   border-bottom: var(--border-width-hairline) solid var(--color-pane-separator);
   background: var(--color-header);
 }
@@ -58,15 +58,6 @@
 .sessions {
   flex: 1;
   overflow-y: auto;
-}
-
-.footer {
-  display: flex;
-  flex: none;
-  gap: var(--space-4);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-4) var(--space-6);
 }
 
 .body {

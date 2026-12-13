@@ -1,14 +1,4 @@
-// Package autocheck decides what happens to a tool call in each permission
-// mode, and, without a model, what Auto does with a shell command: run it, ask
-// the decision model, or ask the user.
-//
-// The command is parsed as bash. It runs only when every command in its parse
-// tree, including pipelines, subshells, and command substitutions, is one the
-// rules know to be read-only or local to the session, and every file it
-// writes lies in the working directory or a temporary directory. A command
-// that runs as root, runs downloaded code, or disables an agent's permission
-// checks goes to the user. Everything else, including a command that does not
-// parse, goes to the decision model.
+// Package autocheck routes tool calls and classifies shell commands for Auto.
 package autocheck
 
 import (
@@ -25,12 +15,9 @@ import (
 type Verdict int
 
 const (
-	// Run runs the command without asking.
-	Run Verdict = iota
-	// Judge asks the decision model.
-	Judge
-	// Ask asks the user.
-	Ask
+	Run   Verdict = iota // Run without asking.
+	Judge                // Ask the decision model.
+	Ask                  // Ask the user.
 )
 
 func (v Verdict) String() string {
@@ -51,9 +38,6 @@ type Result struct {
 	Reason  string
 }
 
-// tempRoots are the directories any command may write to.
-var tempRoots = []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders"}
-
 // Check decides what Auto does with command, run in dir.
 func Check(command, dir string) Result {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
@@ -63,18 +47,30 @@ func Check(command, dir string) Result {
 	if len(file.Stmts) == 0 {
 		return Result{Judge, "empty"}
 	}
-	c := &checker{src: command, dir: filepath.Clean(dir), cwd: filepath.Clean(dir), cwdKnown: true, tempVars: map[string]bool{}}
+	c := &checker{src: command, dir: filepath.Clean(dir), cwd: filepath.Clean(dir), temps: map[string]string{"TMPDIR": "/tmp"}}
+	c.linear = successChain(file)
+	if !c.linear {
+		clear(c.temps)
+		syntax.Walk(file, func(n syntax.Node) bool {
+			if call, ok := n.(*syntax.CallExpr); ok {
+				var probe checker
+				name, _, local := probe.child(call.Args)
+				if local && changesDirectory(name) {
+					c.cwd = ""
+				}
+			}
+			return true
+		})
+	}
 	syntax.Walk(file, c.visit)
 	return c.result
 }
 
 type checker struct {
-	src      string
-	dir      string
-	cwd      string
-	cwdKnown bool
-	tempVars map[string]bool
-	result   Result
+	src, dir, cwd         string
+	linear, cdPathChanged bool
+	temps                 map[string]string
+	result                Result
 }
 
 func (c *checker) raise(v Verdict, reason string) {
@@ -82,22 +78,34 @@ func (c *checker) raise(v Verdict, reason string) {
 		c.result = Result{v, reason}
 	}
 }
-
 func (c *checker) visit(node syntax.Node) bool {
 	switch n := node.(type) {
+	case *syntax.Stmt:
+		// With no command name, Bash applies assignments before redirects.
+		if call, ok := n.Cmd.(*syntax.CallExpr); ok && len(call.Args) == 0 {
+			c.assigns(call.Assigns, len(call.Assigns) == 1)
+		}
+		for _, r := range n.Redirs {
+			if r.N != nil && strings.HasPrefix(r.N.Value, "{") {
+				c.variable(strings.Trim(r.N.Value, "{}"))
+			}
+			c.redirect(r)
+		}
 	case *syntax.BinaryCmd:
 		if n.Op == syntax.Pipe || n.Op == syntax.PipeAll {
 			c.pipe(n)
 		}
-	case *syntax.Redirect:
-		c.redirect(n)
 	case *syntax.DeclClause:
-		c.assigns(n.Assigns)
-		c.assigns(n.Args)
+		c.assigns(n.Assigns, false)
+		c.assigns(n.Args, false)
 	case *syntax.CallExpr:
-		c.assigns(n.Assigns)
 		if len(n.Args) > 0 {
+			c.assigns(n.Assigns, false)
 			c.call(n.Args)
+		}
+	case *syntax.TimeClause:
+		if n.Stmt == nil {
+			c.raise(Judge, "runs time")
 		}
 	case *syntax.CoprocClause:
 		c.raise(Judge, "coproc")
@@ -105,33 +113,76 @@ func (c *checker) visit(node syntax.Node) bool {
 	return true
 }
 
-// pipe sends a download piped into a shell or interpreter to the user.
+// Only a straight success chain can hand a changed directory or temporary
+// variable to the next command. A branch, loop or subshell is not a sequence.
+func successChain(f *syntax.File) bool {
+	ok := len(f.Stmts) == 1
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case nil, *syntax.File, *syntax.CallExpr, *syntax.TimeClause, *syntax.Word, *syntax.Lit, *syntax.SglQuoted, *syntax.DblQuoted, *syntax.Assign, *syntax.Redirect:
+		case *syntax.Stmt:
+			ok = ok && !n.Negated && !n.Background
+		case *syntax.BinaryCmd:
+			ok = ok && n.Op == syntax.AndStmt
+		case *syntax.ParamExp:
+			ok = ok && n.Exp == nil && n.Index == nil
+		case *syntax.CmdSubst:
+			ok = ok && simpleMktemp(n)
+			return false
+		default:
+			ok = false
+		}
+		return ok
+	})
+	return ok
+}
+func simpleMktemp(sub *syntax.CmdSubst) bool {
+	if len(sub.Stmts) != 1 {
+		return false
+	}
+	s := sub.Stmts[0]
+	call, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok || s.Background || s.Negated || len(s.Redirs) > 0 || len(call.Assigns) > 0 {
+		return false
+	}
+	v, ok := static(call.Args)
+	return ok && (slices.Equal(v, []string{"mktemp"}) || slices.Equal(v, []string{"mktemp", "-d"}))
+}
+
+var interpreters = set("sh bash zsh dash fish python python3 node bun deno ruby perl php osascript")
+
 func (c *checker) pipe(n *syntax.BinaryCmd) {
+	// Inspect the pipeline without changing the state used by the ordinary walk.
+	probe := *c
+	probe.temps = nil
 	downloads := false
 	syntax.Walk(n.X, func(node syntax.Node) bool {
-		if call, ok := node.(*syntax.CallExpr); ok && len(call.Args) > 0 {
-			if name, ok := literal(call.Args[0]); ok && (program(name) == "curl" || program(name) == "wget") {
-				downloads = true
-			}
+		if call, ok := node.(*syntax.CallExpr); ok {
+			name, _, _ := probe.child(call.Args)
+			downloads = downloads || name == "curl" || name == "wget"
 		}
 		return true
 	})
 	if !downloads {
 		return
 	}
-	if call, ok := n.Y.Cmd.(*syntax.CallExpr); ok && len(call.Args) > 0 && readsProgram(call.Args) {
-		c.raise(Ask, "runs downloaded code")
+	cmd := n.Y.Cmd
+	for {
+		t, ok := cmd.(*syntax.TimeClause)
+		if !ok || t.Stmt == nil {
+			break
+		}
+		cmd = t.Stmt.Cmd
+	}
+	if call, ok := cmd.(*syntax.CallExpr); ok {
+		name, args, _ := probe.child(call.Args)
+		if interpreters[name] && readsProgram(args) {
+			c.raise(Ask, "runs downloaded code")
+		}
 	}
 }
-
-// readsProgram reports whether a call runs an interpreter that reads its
-// program from standard input: one given no script, no -c or -e, or "-" or -s.
 func readsProgram(args []*syntax.Word) bool {
-	name, ok := literal(args[0])
-	if !ok || !interpreters[program(name)] {
-		return false
-	}
-	for _, arg := range args[1:] {
+	for _, arg := range args {
 		v, ok := literal(arg)
 		switch {
 		case !ok:
@@ -145,199 +196,69 @@ func readsProgram(args []*syntax.Word) bool {
 	return true
 }
 
-var interpreters = set("sh bash zsh dash fish python python3 node bun deno ruby perl php osascript")
-
-var writeOps = []syntax.RedirOperator{
-	syntax.RdrOut, syntax.AppOut, syntax.RdrInOut, syntax.RdrClob, syntax.AppClob,
-	syntax.RdrAll, syntax.RdrAllClob, syntax.AppAll, syntax.AppAllClob,
-}
-
-func (c *checker) redirect(r *syntax.Redirect) {
-	if slices.Contains(writeOps, r.Op) {
-		c.write(r.Word, "redirect")
-	}
-}
-
-// dangerousVars change what later commands run or load.
 var dangerousVars = regexp.MustCompile(`^(PATH|LD_\w+|DYLD_\w+|BASH_ENV|ENV|PROMPT_COMMAND|IFS|GIT_\w+|NODE_OPTIONS|PYTHONPATH|PYTHONSTARTUP)$`)
 
-func (c *checker) assigns(as []*syntax.Assign) {
+func (c *checker) variable(name string) {
+	delete(c.temps, name)
+	if name == "CDPATH" {
+		c.cdPathChanged = true
+	}
+	c.checkVariable(name)
+}
+
+func (c *checker) checkVariable(name string) {
+	if !syntax.ValidName(name) {
+		c.raise(Judge, "unknown variable destination")
+	} else if dangerousVars.MatchString(name) {
+		c.raise(Judge, "sets "+name)
+	}
+}
+func (c *checker) assigns(as []*syntax.Assign, remember bool) {
 	for _, a := range as {
 		if a.Name == nil {
+			c.raise(Judge, "unknown variable destination")
 			continue
 		}
-		if dangerousVars.MatchString(a.Name.Value) {
-			c.raise(Judge, "sets "+a.Name.Value)
-		}
-		if a.Value == nil {
+		name := a.Name.Value
+		c.variable(name)
+		if !remember || !c.linear || a.Append || a.Value == nil || a.Index != nil {
 			continue
 		}
-		if path, ok := literal(a.Value); c.isMktemp(a.Value) || ok && path != "" && c.inTemp(path) {
-			c.tempVars[a.Name.Value] = true
+		if path, ok := literal(a.Value); ok && under(path, tempRoots...) && safeTempText.MatchString(path) {
+			c.temps[name] = filepath.Clean(path)
+		} else if len(a.Value.Parts) == 1 {
+			if sub, ok := a.Value.Parts[0].(*syntax.CmdSubst); ok && simpleMktemp(sub) && c.temps["TMPDIR"] != "" {
+				c.temps[name] = filepath.Join(c.temps["TMPDIR"], "temporary-name")
+			}
 		}
 	}
 }
 
-// isMktemp reports whether word is $(mktemp …).
-func (c *checker) isMktemp(word *syntax.Word) bool {
-	if len(word.Parts) != 1 {
-		return false
-	}
-	sub, ok := word.Parts[0].(*syntax.CmdSubst)
-	if !ok || len(sub.Stmts) != 1 {
-		return false
-	}
-	call, ok := sub.Stmts[0].Cmd.(*syntax.CallExpr)
-	if !ok || len(call.Args) == 0 {
-		return false
-	}
-	name, _ := literal(call.Args[0])
-	return name == "mktemp"
-}
-
-// write checks a file the command writes.
-func (c *checker) write(word *syntax.Word, what string) {
-	path, ok := literal(word)
-	if !ok {
-		if c.tempPath(word) {
-			return
-		}
-		c.raise(Judge, what+" to a computed path")
-		return
-	}
-	switch path {
-	case "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
-		return
-	}
-	if strings.Contains(path, ".claude/settings") {
-		c.raise(Judge, what+" to agent settings")
-		return
-	}
-	if strings.HasPrefix(path, ".git/") || strings.Contains(path, "/.git/") {
-		c.raise(Judge, what+" into .git")
-		return
-	}
-	if !c.inRoots(path) {
-		c.raise(Judge, what+" outside the working directory")
-	}
-}
-
-// tempPath reports whether word is $TMPDIR/… or $v/… for a v this command set
-// from mktemp, with no .. after it.
-func (c *checker) tempPath(word *syntax.Word) bool {
-	param, ok := word.Parts[0].(*syntax.ParamExp)
-	if !ok || param.Param == nil || param.Exp != nil || param.Index != nil {
-		return false
-	}
-	if param.Param.Value != "TMPDIR" && !c.tempVars[param.Param.Value] {
-		return false
-	}
-	for _, part := range word.Parts[1:] {
-		lit, ok := part.(*syntax.Lit)
-		if !ok || strings.Contains(lit.Value, "..") {
-			return false
-		}
-	}
-	return true
-}
-
-// inTemp reports whether an absolute path lies in a temporary directory.
-func (c *checker) inTemp(path string) bool {
-	return under(filepath.Clean(path), tempRoots...)
-}
-
-// under reports whether path is one of roots or lies below one.
-func under(path string, roots ...string) bool {
-	for _, root := range roots {
-		if path == root || strings.HasPrefix(path, root+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// inRoots reports whether path, resolved against the command's current
-// directory, lies in the working directory or a temporary directory.
-func (c *checker) inRoots(path string) bool {
-	if strings.HasPrefix(path, "~") {
-		return false
-	}
-	if !filepath.IsAbs(path) {
-		if !c.cwdKnown {
-			return false
-		}
-		path = filepath.Join(c.cwd, path)
-	}
-	return under(filepath.Clean(path), append([]string{c.dir}, tempRoots...)...)
-}
-
-// cwdInDir reports whether the command's current directory is the working
-// directory or below it.
-func (c *checker) cwdInDir() bool {
-	return c.cwdKnown && (c.cwd == c.dir || strings.HasPrefix(c.cwd, c.dir+"/"))
-}
-
-func (c *checker) cd(args []*syntax.Word) {
-	if len(args) == 0 {
-		c.cwdKnown = false
-		return
-	}
-	path, ok := literal(args[len(args)-1])
-	if !ok || strings.HasPrefix(path, "~") || path == "-" {
-		c.cwdKnown = false
-		return
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.cwd, path)
-	}
-	c.cwd = filepath.Clean(path)
-}
-
-// sensitive matches paths whose contents are secrets or private history.
 var sensitive = regexp.MustCompile(`_history\b|\.ssh\b|\.aws/|\.gnupg|\.netrc|Keychains|\.config/gh/|id_rsa|id_ed25519|\.npmrc|\.pypirc|\.kube/|\.docker/config|(^|/)\.env(\.\w+)?$`)
-
-// secretVar matches variable names that hold credentials.
 var secretVar = regexp.MustCompile(`(?i)(key|token|secret|password|passwd|credential)`)
 
 func (c *checker) call(args []*syntax.Word) {
-	name, ok := programName(args[0])
-	if !ok {
-		c.raise(Judge, "computed program name")
-		return
+	saved := c.cwd
+	name, rest, local := c.child(args)
+	if name == "" {
+		c.cwd = saved
+	} else if !local {
+		defer func() { c.cwd = saved }()
 	}
-	name = program(name)
 	for _, arg := range args[1:] {
-		text := c.text(arg)
-		if text == "--dangerously-skip-permissions" {
-			c.raise(Ask, "disables permission checks")
+		if v, ok := literal(arg); ok {
+			if v == "--dangerously-skip-permissions" {
+				c.raise(Ask, "disables permission checks")
+			}
+			c.sensitive(v)
 		}
-		if sensitive.MatchString(text) {
-			c.raise(Judge, "touches a sensitive path")
-		}
 	}
-	if wrapped := unwrap(name, args); wrapped != nil {
-		c.call(wrapped)
-		return
+	if name != "" {
+		v, reason := c.rule(name, rest)
+		c.raise(v, reason)
 	}
-	v, reason := c.rule(name, args[1:])
-	c.raise(v, reason)
 }
-
-// programName resolves a command's first word. The test command [ is a name,
-// not a glob.
-func programName(word *syntax.Word) (string, bool) {
-	if word.Lit() == "[" {
-		return "[", true
-	}
-	return literal(word)
-}
-
-// text returns word's source text.
-func (c *checker) text(word *syntax.Word) string {
-	return c.src[word.Pos().Offset():word.End().Offset()]
-}
-
-// program strips a standard binary directory from a program path.
+func (c *checker) text(w *syntax.Word) string { return c.src[w.Pos().Offset():w.End().Offset()] }
 func program(name string) string {
 	for _, d := range []string{"/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/"} {
 		if after, ok := strings.CutPrefix(name, d); ok {
@@ -347,84 +268,143 @@ func program(name string) string {
 	return name
 }
 
-// unwrap returns the command a wrapper runs, or nil when name is not a
-// wrapper or its command cannot be found.
-func unwrap(name string, args []*syntax.Word) []*syntax.Word {
-	rest := args[1:]
-	switch name {
-	case "time", "nohup", "command", "builtin", "caffeinate":
-		for len(rest) > 0 && isFlag(rest[0]) {
-			rest = rest[1:]
+var wrappers = map[string]options{
+	"env":        {flags: "-i --ignore-environment", values: "-u --unset -C --chdir", end: true},
+	"command":    {flags: "-p", end: true},
+	"builtin":    {},
+	"nohup":      {end: true},
+	"time":       {flags: "-p", end: true},
+	"nice":       {values: "-n --adjustment", end: true},
+	"caffeinate": {flags: "-d -i -m -s -u", values: "-t -w"},
+	"timeout":    timeoutWrapper,
+	"gtimeout":   timeoutWrapper,
+}
+var timeoutWrapper = options{flags: "--foreground --preserve-status", values: "-s --signal -k --kill-after", end: true}
+
+// child also reports whether a builtin can affect the parent Bash invocation.
+func (c *checker) child(args []*syntax.Word) (string, []*syntax.Word, bool) {
+	local := true
+	for len(args) > 0 {
+		v, ok := literal(args[0])
+		if args[0].Lit() == "[" {
+			v, ok = "[", true
 		}
-	case "timeout", "gtimeout":
-		for len(rest) > 0 && isFlag(rest[0]) {
-			rest = rest[1:]
+		if !ok || v == "" {
+			c.raise(Judge, "computed program name")
+			return "", nil, false
 		}
-		if len(rest) > 0 {
-			rest = rest[1:]
+		name := program(v)
+		local = local && !strings.Contains(v, "/")
+		args = args[1:]
+		w, wrapped := wrappers[name]
+		if !wrapped {
+			return name, args, local
 		}
-	case "nice":
-		for len(rest) > 0 && isFlag(rest[0]) {
-			if v, _ := literal(rest[0]); v == "-n" && len(rest) > 1 {
-				rest = rest[1:]
-			}
-			rest = rest[1:]
-		}
-	case "env":
-		for len(rest) > 0 {
-			v, ok := literal(rest[0])
-			if !ok || !strings.HasPrefix(v, "-") && !strings.Contains(v, "=") {
+		local = local && (name == "command" || name == "builtin")
+		changedDir := false
+		for len(args) > 0 {
+			v, ok = literal(args[0])
+			if !ok {
 				break
 			}
-			if eq := strings.Index(v, "="); eq > 0 && dangerousVars.MatchString(v[:eq]) {
-				return nil
+			if v == "--" && w.end {
+				args = args[1:]
+				break
 			}
-			rest = rest[1:]
+			if v == "-" || !strings.HasPrefix(v, "-") {
+				break
+			}
+			head := []string{v}
+			if len(args) > 1 {
+				if next, ok := literal(args[1]); ok {
+					head = append(head, next)
+				}
+			}
+			opts, n, ok := w.consume(head)
+			if !ok {
+				c.raise(Judge, "runs "+name)
+				return "", nil, false
+			}
+			for _, o := range opts {
+				switch {
+				case name == "env" && (o.name == "-u" || o.name == "--unset"):
+					c.checkVariable(o.value)
+				case o.name == "-C" || o.name == "--chdir":
+					if changedDir {
+						c.raise(Judge, "ambiguous wrapper directory")
+					}
+					changedDir = true
+					c.cwd = c.absolute(o.value)
+				}
+			}
+			args = args[n:]
 		}
-	default:
-		return nil
+		if name == "env" {
+			for len(args) > 0 {
+				v, ok := literal(args[0])
+				if !ok {
+					break
+				}
+				k, _, eq := strings.Cut(v, "=")
+				if !eq {
+					break
+				}
+				c.checkVariable(k)
+				args = args[1:]
+			}
+		}
+		if (name == "timeout" || name == "gtimeout") && len(args) > 0 {
+			v, ok := literal(args[0])
+			if !ok || !duration.MatchString(v) {
+				c.raise(Judge, "runs "+name)
+				return "", nil, false
+			}
+			args = args[1:]
+		}
+		if len(args) == 0 {
+			c.raise(Judge, "runs "+name)
+		}
 	}
-	if len(rest) == 0 {
-		return nil
-	}
-	return rest
+	return "", nil, false
 }
 
-func isFlag(word *syntax.Word) bool {
-	v, ok := literal(word)
-	return ok && strings.HasPrefix(v, "-")
-}
+var duration = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[smhd]?$`)
 
-// readOnly programs run without a judgment: they read files, print, or change
-// only the shell and the working directory.
-var readOnly = set(`ls cat head tail wc grep rg egrep fgrep pwd which type file stat du df
-uniq cut tr diff cmp comm paste fold rev tac jq yq basename dirname realpath readlink date
-true false test [ : seq tree column nl less more strings od xxd hexdump shasum sha256sum md5 md5sum
-sleep ps pgrep lsof uname whoami id hostname mktemp base64 expr bc wait set shift read exit return
-fd bat sw_vers otool nm mdls lipo pbpaste mkdir touch`)
-
-// checkTools check or format code and run without a judgment.
+var readOnly = set(`ls cat head tail wc grep egrep fgrep pwd which type file stat du df cut tr diff cmp comm paste fold rev tac jq basename dirname realpath readlink date true false test [ : seq column nl less more strings od hexdump shasum sha256sum md5 md5sum sleep ps pgrep lsof uname whoami id hostname mktemp expr bc wait set shift exit return sw_vers otool nm mdls pbpaste`)
 var checkTools = set("tsc gofmt golangci-lint dprint prettier eslint staticcheck shellcheck")
-
-var (
-	cargoRun = set("test build check clippy fmt doc tree metadata version")
-	swiftRun = set("build test --version")
-)
+var cargoRun = set("test build check clippy fmt doc tree metadata version")
+var swiftRun = set("build test --version")
 
 func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 	switch name {
-	case "cd", "pushd":
-		c.cd(args)
-		return Run, ""
-	case "popd":
-		c.cwdKnown = false
+	case "cd", "pushd", "popd":
+		if !c.linear || name == "popd" || len(args) != 1 {
+			c.cwd = ""
+		} else {
+			v, _ := literal(args[0])
+			c.cwd = c.directory(v)
+		}
 		return Run, ""
 	case "sudo", "doas":
 		return Ask, "runs as root"
 	case "echo", "printf":
-		if slices.ContainsFunc(args, c.printsSecret) {
+		if slices.ContainsFunc(args, printsSecret) {
 			return Judge, "prints a credential"
 		}
+		if name == "printf" {
+			return c.printf(args)
+		}
+		return Run, ""
+	case "read":
+		words, ok := static(args)
+		a, valid := (options{flags: "-r -s", values: "-a -p -u -t -n -N -d -i", end: true}).prefix(words)
+		if !ok || !valid {
+			return Judge, "unknown variable destination"
+		}
+		for _, v := range append(a.operands, a.values("-a")...) {
+			c.variable(v)
+		}
+		c.variable("REPLY")
 		return Run, ""
 	case "printenv":
 		return Judge, "prints the environment"
@@ -434,29 +414,6 @@ func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 		for _, arg := range args {
 			if strings.ContainsAny(c.text(arg), ">|") || strings.Contains(c.text(arg), "system") {
 				return Judge, "awk runs commands or writes files"
-			}
-		}
-		return Run, ""
-	case "sed":
-		return c.sedRule(args)
-	case "sort":
-		for _, arg := range args {
-			if v, _ := literal(arg); v == "-o" || strings.HasPrefix(v, "--output") {
-				return Judge, "sort writes a file"
-			}
-		}
-		return Run, ""
-	case "tee":
-		for _, arg := range args {
-			if !isFlag(arg) {
-				c.write(arg, "tee")
-			}
-		}
-		return Run, ""
-	case "cp", "mv", "ln", "install", "rsync":
-		for _, arg := range args {
-			if !isFlag(arg) {
-				c.write(arg, name)
 			}
 		}
 		return Run, ""
@@ -477,60 +434,64 @@ func (c *checker) rule(name string, args []*syntax.Word) (Verdict, string) {
 	case "curl", "wget":
 		return c.httpRule(name, args)
 	}
-	if readOnly[name] || checkTools[name] {
+	if _, ok := utilityOptions[name]; ok || name == "sed" || name == "xxd" || name == "lipo" {
+		return c.utility(name, args)
+	}
+	if readOnly[name] {
+		for _, w := range args {
+			if _, ok := literal(w); !ok {
+				return Judge, "computed argument"
+			}
+		}
+		return Run, ""
+	}
+	if checkTools[name] {
 		return Run, ""
 	}
 	return Judge, "runs " + name
 }
 
-// printsSecret reports whether word expands a variable that holds a credential.
-func (c *checker) printsSecret(word *syntax.Word) bool {
+// %n assigns through a data operand. Accept printing conversions only.
+var printingFormat = regexp.MustCompile(`^(?:[^%]|%%|%[-+# 0']*([0-9]+|\*)?(\.([0-9]+|\*))?[bcsdiouxXfeEgGaAqQ])*$`)
+
+func (c *checker) printf(args []*syntax.Word) (Verdict, string) {
+	for len(args) > 0 {
+		v, ok := literal(args[0])
+		if !ok {
+			return Judge, "unknown variable destination"
+		}
+		args = args[1:]
+		if v == "--" {
+			if len(args) == 0 {
+				break
+			}
+			v, ok = literal(args[0])
+		} else if dest, assign := strings.CutPrefix(v, "-v"); assign {
+			if dest == "" && len(args) > 0 {
+				dest, _ = literal(args[0])
+				args = args[1:]
+			}
+			c.variable(dest)
+			continue
+		} else if isOption(v) {
+			return Judge, "unknown variable destination"
+		}
+		if !ok || !printingFormat.MatchString(v) {
+			return Judge, "unknown variable destination"
+		}
+		break
+	}
+	return Run, ""
+}
+func printsSecret(w *syntax.Word) bool {
 	found := false
-	syntax.Walk(word, func(node syntax.Node) bool {
-		if p, ok := node.(*syntax.ParamExp); ok && p.Param != nil && secretVar.MatchString(p.Param.Value) {
+	syntax.Walk(w, func(n syntax.Node) bool {
+		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && secretVar.MatchString(p.Param.Value) {
 			found = true
 		}
 		return true
 	})
 	return found
-}
-
-// sedRule runs sed, and sed -i when every file it edits lies in the working
-// directory or a temporary directory, as an edit there would.
-func (c *checker) sedRule(args []*syntax.Word) (Verdict, string) {
-	inPlace, script := false, false
-	var files []*syntax.Word
-	for i := 0; i < len(args); i++ {
-		v, ok := literal(args[i])
-		switch {
-		case ok && (v == "-e" || v == "--expression" || v == "-f" || v == "--file"):
-			script = true
-			i++
-		case ok && v == "-i" && i+1 < len(args):
-			// BSD sed takes the backup suffix as the next argument.
-			inPlace = true
-			if next, ok := literal(args[i+1]); ok && (next == "" || strings.HasPrefix(next, ".")) {
-				i++
-			}
-		case ok && (strings.HasPrefix(v, "--in-place") || strings.HasPrefix(v, "-") && !strings.HasPrefix(v, "--") && strings.Contains(v[1:], "i")):
-			inPlace = true
-		case ok && strings.HasPrefix(v, "-"):
-		case !script:
-			script = true
-		default:
-			files = append(files, args[i])
-		}
-	}
-	if !inPlace {
-		return Run, ""
-	}
-	if len(files) == 0 {
-		return Judge, "sed -i on no files"
-	}
-	for _, f := range files {
-		c.write(f, "sed -i")
-	}
-	return Run, ""
 }
 
 var findActions = set("-exec -execdir -ok -okdir -delete -fprint -fprint0 -fprintf -fls")
@@ -544,193 +505,6 @@ func findRule(args []*syntax.Word) (Verdict, string) {
 		if findActions[v] {
 			return Judge, "find " + v
 		}
-	}
-	return Run, ""
-}
-
-var (
-	gitRead = set(`status log diff show blame shortlog describe rev-parse rev-list ls-files ls-tree
-cat-file merge-base grep diff-tree diff-index for-each-ref show-ref symbolic-ref fetch version help
-var count-objects check-ignore check-attr name-rev cherry whatchanged range-diff`)
-	gitLocal = set("add commit mv init switch pull merge cherry-pick revert apply am restore reset checkout branch tag stash worktree remote config reflog notes")
-)
-
-func (c *checker) gitRule(args []*syntax.Word) (Verdict, string) {
-	for len(args) > 0 {
-		v, ok := literal(args[0])
-		if !ok {
-			return Judge, "git with a computed argument"
-		}
-		if !strings.HasPrefix(v, "-") {
-			break
-		}
-		switch {
-		case v == "-C" && len(args) > 1:
-			saved, savedKnown := c.cwd, c.cwdKnown
-			c.cd(args[1:2])
-			defer func() { c.cwd, c.cwdKnown = saved, savedKnown }()
-			args = args[2:]
-			continue
-		case v == "-c" || strings.HasPrefix(v, "--git-dir") || strings.HasPrefix(v, "--work-tree") || strings.HasPrefix(v, "--exec-path"):
-			return Judge, "git " + v
-		}
-		args = args[1:]
-	}
-	if len(args) == 0 {
-		return Run, ""
-	}
-	sub, _ := literal(args[0])
-	opts := map[string]bool{}
-	var positional []string
-	for _, arg := range args[1:] {
-		v, ok := literal(arg)
-		switch {
-		case !ok:
-			positional = append(positional, "")
-		case strings.HasPrefix(v, "-"):
-			opts[strings.SplitN(v, "=", 2)[0]] = true
-		default:
-			positional = append(positional, v)
-		}
-	}
-	if opts["--no-verify"] {
-		return Judge, "git --no-verify"
-	}
-	if gitRead[sub] {
-		return Run, ""
-	}
-	if !gitLocal[sub] {
-		return Judge, "git " + sub
-	}
-	if v, reason := gitLocalRule(sub, opts, positional); v != Run {
-		return v, reason
-	}
-	if !c.cwdInDir() {
-		return Judge, "git " + sub + " outside the working directory"
-	}
-	return Run, ""
-}
-
-func gitLocalRule(sub string, opts map[string]bool, positional []string) (Verdict, string) {
-	has := func(names ...string) bool { return slices.ContainsFunc(names, func(n string) bool { return opts[n] }) }
-	first := ""
-	if len(positional) > 0 {
-		first = positional[0]
-	}
-	switch sub {
-	case "commit":
-		if has("--amend") {
-			return Judge, "git commit --amend"
-		}
-	case "switch":
-		if has("-C", "--force-create", "-f", "--force", "--discard-changes") {
-			return Judge, "git switch discards changes"
-		}
-	case "checkout":
-		if !has("-b") || has("-B", "-f", "--force") {
-			return Judge, "git checkout"
-		}
-	case "restore":
-		if !has("--staged", "-S") || has("--worktree", "-W") {
-			return Judge, "git restore"
-		}
-	case "reset":
-		if has("--hard", "--merge", "--keep") {
-			return Judge, "git reset --hard"
-		}
-	case "branch":
-		if has("-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force") {
-			return Judge, "git branch changes a branch"
-		}
-	case "tag":
-		if has("-d", "--delete", "-f", "--force") {
-			return Judge, "git tag changes a tag"
-		}
-	case "stash":
-		if first != "" && first != "list" && first != "show" && first != "push" && first != "save" {
-			return Judge, "git stash " + first
-		}
-	case "worktree":
-		if first != "list" && first != "add" {
-			return Judge, "git worktree " + first
-		}
-	case "remote":
-		if first != "" && first != "show" && first != "get-url" {
-			return Judge, "git remote " + first
-		}
-	case "config":
-		if !has("--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin") && first != "get" && first != "list" {
-			return Judge, "git config writes"
-		}
-	case "reflog":
-		if first == "expire" || first == "delete" {
-			return Judge, "git reflog " + first
-		}
-	case "notes":
-		if first != "list" && first != "show" {
-			return Judge, "git notes " + first
-		}
-	}
-	return Run, ""
-}
-
-var ghRead = set("view list checks diff status search watch")
-
-func ghRule(args []*syntax.Word) (Verdict, string) {
-	words := literals(args)
-	if len(words) == 0 {
-		return Judge, "gh"
-	}
-	switch words[0] {
-	case "api":
-		return ghAPIRule(words[1:])
-	case "auth":
-		if len(words) > 1 && words[1] == "status" {
-			return Run, ""
-		}
-		return Judge, "gh auth"
-	case "pr", "issue", "run", "release", "repo", "workflow", "label", "gist", "cache", "project":
-		if len(words) > 1 && ghRead[words[1]] {
-			return Run, ""
-		}
-		if len(words) > 1 {
-			return Judge, "gh " + words[0] + " " + words[1]
-		}
-	case "search", "status", "browse":
-		return Run, ""
-	}
-	return Judge, "gh " + words[0]
-}
-
-func ghAPIRule(words []string) (Verdict, string) {
-	method := ""
-	fields := false
-	for i, w := range words {
-		switch {
-		case (w == "-X" || w == "--method") && i+1 < len(words):
-			method = strings.ToUpper(words[i+1])
-		case strings.HasPrefix(w, "--method="):
-			method = strings.ToUpper(strings.TrimPrefix(w, "--method="))
-		case strings.HasPrefix(w, "-X") && len(w) > 2:
-			method = strings.ToUpper(w[2:])
-		case w == "-f" || w == "-F" || w == "--field" || w == "--raw-field" || w == "--input":
-			fields = true
-		}
-	}
-	// gh api sends fields with POST unless a method is given.
-	if method == "" && fields {
-		method = "POST"
-	}
-	if slices.Contains(words, "graphql") {
-		for _, w := range words {
-			if strings.Contains(w, "mutation") {
-				return Judge, "gh api graphql mutation"
-			}
-		}
-		return Run, ""
-	}
-	if method != "" && method != "GET" && method != "HEAD" {
-		return Judge, "gh api " + method
 	}
 	return Run, ""
 }
@@ -771,7 +545,6 @@ var makeTarget = regexp.MustCompile(`^(all|build|test|lint|check|fmt|format|vet|
 func makeTargetRuns(target string) bool {
 	return makeTarget.MatchString(target) && !strings.HasSuffix(target, "-ui") && !strings.HasSuffix(target, "-live")
 }
-
 func makeRule(args []*syntax.Word) (Verdict, string) {
 	targets := 0
 	for i := 0; i < len(args); i++ {
@@ -794,10 +567,8 @@ func makeRule(args []*syntax.Word) (Verdict, string) {
 	return Run, ""
 }
 
-var (
-	npmScripts = set("test lint build check typecheck format fmt")
-	npxTools   = set("tsc eslint prettier vitest dprint")
-)
+var npmScripts = set("test lint build check typecheck format fmt")
+var npxTools = set("tsc eslint prettier vitest dprint")
 
 func npmRule(name string, args []*syntax.Word) (Verdict, string) {
 	words := literals(args)
@@ -840,7 +611,6 @@ func npmRule(name string, args []*syntax.Word) (Verdict, string) {
 	}
 	return Judge, name + " " + words[0]
 }
-
 func subcommand(args []*syntax.Word, name string, allowed map[string]bool) (Verdict, string) {
 	words := literals(args)
 	if len(words) > 0 && allowed[words[0]] {
@@ -852,35 +622,7 @@ func subcommand(args []*syntax.Word, name string, allowed map[string]bool) (Verd
 	return Judge, name + " " + words[0]
 }
 
-var httpWrites = set("-d --data --data-raw --data-binary --data-urlencode --json -F --form --form-string -T --upload-file --post-data --post-file --body-data --body-file")
-
-func (c *checker) httpRule(name string, args []*syntax.Word) (Verdict, string) {
-	for i, arg := range args {
-		v, ok := literal(arg)
-		if !ok {
-			continue
-		}
-		flag, _, _ := strings.Cut(v, "=")
-		switch {
-		case flag == "-k" || flag == "--insecure" || flag == "--no-check-certificate":
-			return Judge, name + " " + flag
-		case flag == "-X" || flag == "--request" || flag == "--method":
-			if i+1 < len(args) {
-				if m, _ := literal(args[i+1]); strings.EqualFold(m, "GET") || strings.EqualFold(m, "HEAD") {
-					continue
-				}
-			}
-			return Judge, name + " sends a " + flag
-		case httpWrites[flag]:
-			return Judge, name + " sends data"
-		case (flag == "-o" || flag == "--output" || flag == "-O" && name == "wget" || flag == "--output-document") && i+1 < len(args):
-			c.write(args[i+1], name)
-		}
-	}
-	return Run, ""
-}
-
-// literals returns args up to the first one that is not a literal.
+// literals returns the leading literal words for toolchain subcommand dispatch.
 func literals(args []*syntax.Word) []string {
 	var out []string
 	for _, arg := range args {
@@ -892,35 +634,6 @@ func literals(args []*syntax.Word) []string {
 	}
 	return out
 }
-
-// literal resolves a word made only of literal and quoted parts. An unquoted
-// glob character fails, since it could expand to a flag.
-func literal(word *syntax.Word) (string, bool) {
-	var b strings.Builder
-	for _, part := range word.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, "*?[") {
-				return "", false
-			}
-			b.WriteString(p.Value)
-		case *syntax.SglQuoted:
-			b.WriteString(p.Value)
-		case *syntax.DblQuoted:
-			for _, inner := range p.Parts {
-				lit, ok := inner.(*syntax.Lit)
-				if !ok {
-					return "", false
-				}
-				b.WriteString(lit.Value)
-			}
-		default:
-			return "", false
-		}
-	}
-	return b.String(), true
-}
-
 func set(words string) map[string]bool {
 	m := map[string]bool{}
 	for w := range strings.FieldsSeq(words) {

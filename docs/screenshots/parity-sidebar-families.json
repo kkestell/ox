@@ -21,7 +21,8 @@
                 {
                   "id": "Fa3Gkid0aaa",
                   "label": "Bazel rules for protobuf generation in every service",
-                  "state": "running",
+                  "state": "idle",
+                  "unread": 4,
                   "ago": 100
                 }
               ]
@@ -44,6 +45,7 @@
           "id": "Fb1Root0aaa",
           "label": "Wire up the GraphQL gateway",
           "state": "idle",
+          "history_ago": 90,
           "ago": 300,
           "children": [
             {
@@ -82,5 +84,11 @@
         }
       ]
     }
-  ]
+  ],
+  "histories": {
+    "Fb6Solo0aaa": [
+      { "type": "message", "text": "Update the README.", "from": "Fb1Root0aaa", "from_label": "Wire up the GraphQL gateway" },
+      { "type": "done" }
+    ]
+  }
 }

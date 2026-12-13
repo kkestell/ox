@@ -87,7 +87,8 @@ A run emits `agent_start`, then per assistant turn a `message_start` and
 `message_end` for each message. Each run begins with a `role: "system"` message,
 which is not an input. Pi delivers each queued steer as a `role: "user"`
 message, one per assistant turn, oldest first. `message_update` carries
-`text_delta` and `thinking_delta` events. `tool_execution_start` precedes the
+`text_delta` and `thinking_delta` events. Pi 1.5.2 brackets each reasoning block
+with `thinking_start` and `thinking_end`. `tool_execution_start` precedes the
 call's approval, and `tool_execution_end` carries its `result.content` text and
 image blocks and `isError`. A nested call's events carry `parentToolCallId`, and
 its `toolCallId` is its parent's, a slash, and a number. The last assistant
@@ -122,7 +123,7 @@ placeholder)` reaches the RPC client, after the call's `tool_execution_start`,
 as:
 
 ```json
-{"type":"extension_ui_request","id":"…","method":"input","title":"ox:tool_call","placeholder":"{\"tool_name\":\"bash\",\"tool_use_id\":\"toolu_…\",\"input\":{\"command\":\"echo hi\"}}"}
+{"type":"extension_ui_request","id":"…","method":"input","title":"<title>","placeholder":"<placeholder>"}
 ```
 
 The client answers `{"type":"extension_ui_response","id":"…","value":"…"}`, or
@@ -132,6 +133,20 @@ as `undefined` when the run is aborted, and none opens once it has been. A
 handler that returns `{block: true, reason}` makes the call's
 `tool_execution_end` an error whose text is the reason, and the run goes on.
 Fire-and-forget requests such as `setStatus` and `notify` expect no answer.
+
+## Status entries and the event bus
+
+In Pi 1.10.0, `ctx.ui.setStatus(key, text)` reaches the RPC client as
+`{"type":"extension_ui_request","id":"…","method":"setStatus","statusKey":"<key>","statusText":"<text>"}`,
+without `statusText` when the entry is cleared. `pi.events` is one bus shared by
+every extension of the process: a handler registered with `pi.events.on(name)`
+receives each `pi.events.emit(name, data)`, without a context.
+
+`@specode/pi-subscription-usage` 2.0.0 emits `subscription-usage/status/v1` in
+RPC mode at session start, after each run, and every five minutes, with `status:
+"ready"` and `windows`, each with `usedPercent`, and with `windowMinutes` and
+`resetsAt`, in seconds since the epoch, when known; or with `status:
+"unavailable"` on a model change, a failed query, and shutdown.
 
 ## Tools
 
@@ -146,10 +161,9 @@ passed with `-e` load before the user's.
 `abort` alone takes the first queued steer into the aborted turn and leaves the
 rest in Pi's queue for the next run. `clear_queue` and then `abort` drops them
 all. `abort` answers after `agent_settled` with `aborted: true`. With an
-approval dialog unanswered, `abort` never answers, so the client answers its
-open dialogs first. When one assistant message makes several tool calls, Pi runs
-the next call's `tool_call` handler before it checks the abort, so a dialog can
-open after the client has written `abort`; the client cancels it.
+approval dialog still awaiting a response, `abort` can remain pending. When one
+assistant message makes several tool calls, a later call can open a dialog even
+after the client has written `abort`.
 
 ## Resume
 

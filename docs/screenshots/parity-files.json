@@ -83,7 +83,6 @@
     }
   },
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "internal"],
     ["click-text", "ratelimit"],
     ["click-text", "http"],

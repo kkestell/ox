@@ -35,9 +35,10 @@ func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer) string {
 // Claude streams a summary of its thinking; without it, thinking deltas
 // arrive empty.
 func startProcess(command, plugin, workspace, oxSessionID, sessionID string, resume, thinkingSummaries bool, settings agent.Settings, mcp agent.MCPServer, events chan<- agent.Event, done <-chan struct{}) (*process.Process, *writer, error) {
-	// Strings always marshal.
+	// Strings always marshal. alwaysLoad keeps Ox's tools out of Claude's
+	// tool search, which otherwise defers them behind a ToolSearch call.
 	mcpConfig, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		mcp.Name: map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env},
+		mcp.Name: map[string]any{"command": mcp.Command, "args": []string{}, "env": mcp.Env, "alwaysLoad": true},
 	}})
 	approved := make([]string, len(mcp.Tools))
 	for i, tool := range mcp.Tools {

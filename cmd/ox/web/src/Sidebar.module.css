@@ -6,7 +6,43 @@
   padding: var(--space-2) var(--space-6);
 }
 
+/* A workspace heading fills its row, and its new session button ends it. */
+.headingRow {
+  display: flex;
+  align-items: center;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The new session button is as small as the heading's chevron. */
+.newSession {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-label-secondary);
+}
+
+.newSession svg {
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+.newSession:hover {
+  color: var(--color-label);
+}
+
+.newSession:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
 .heading {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   color: var(--color-label-secondary);
   font-size: var(--text-subheading);
@@ -47,6 +83,49 @@
   list-style: none;
 }
 
+/* A workspace's list or a family's run of rows that opens unfolds its height
+   as its rows fade in, and one that closes folds as they fade out. */
+.opening,
+.closing {
+  display: grid;
+  animation: unfold var(--duration-medium) var(--easing) both;
+}
+
+.closing {
+  animation-direction: reverse;
+}
+
+.opening > .list,
+.closing > .list {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opening,
+  .closing {
+    animation-name: fade;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 .empty {
   display: grid;
   place-items: center;
@@ -55,37 +134,53 @@
   color: var(--color-label-secondary);
 }
 
-/* A row's trailing mark. */
+/* A row's lead: a status dot or a draft's icon. A filled
+   dot keeps its stroke so it matches a hollow dot's size. */
 .draft,
-.waiting,
-.running,
-.unread,
-.background {
+.dot {
   display: flex;
 }
 
-.draft svg,
-.waiting svg,
-.running svg,
-.unread svg,
-.background svg {
-  width: var(--text-xl);
-  height: var(--text-xl);
+.draft {
+  color: var(--color-label-secondary);
+}
+
+.draft svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.dot svg {
+  width: var(--session-dot-icon-size);
+  height: var(--session-dot-icon-size);
+  fill: currentColor;
 }
 
 .waiting {
   color: var(--color-warning);
 }
 
+.running,
+.background {
+  color: var(--color-success);
+}
+
+.background svg,
+.archived svg {
+  fill: none;
+}
+
 .unread {
   color: var(--color-accent);
 }
 
-.unread svg {
-  fill: currentColor;
+.idle,
+.archived {
+  color: var(--color-idle);
 }
 
-.age {
-  font-size: var(--text-subheading);
-  font-variant-numeric: tabular-nums;
+.processMark {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-success);
 }

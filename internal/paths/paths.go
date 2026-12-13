@@ -30,6 +30,12 @@ func Pi() (string, error) {
 	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), filepath.Join("pi", "ox.js"))
 }
 
+// Agy is the directory oxd adds to agy sessions, beneath $XDG_DATA_HOME or
+// ~/.local/share.
+func Agy() (string, error) {
+	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "agy")
+}
+
 // Database is the database file, beneath $XDG_STATE_HOME or ~/.local/state.
 func Database() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ox.db")
@@ -39,12 +45,6 @@ func Database() (string, error) {
 // $XDG_STATE_HOME or ~/.local/state.
 func Pairing() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "pairing.json")
-}
-
-// Ur is the directory of Ur's conversation files, beneath $XDG_STATE_HOME or
-// ~/.local/state.
-func Ur() (string, error) {
-	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "ur")
 }
 
 // Worktrees is the directory of session worktrees, beneath $XDG_DATA_HOME or

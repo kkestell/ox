@@ -74,6 +74,7 @@ type client struct {
 	t        *testing.T
 	conn     net.Conn
 	messages chan message
+	expired  <-chan time.Time
 	backlog  []message // read but not yet matched, oldest first
 	nextID   int
 }
@@ -98,7 +99,18 @@ func connectedPipe(t *testing.T, s *Server) net.Conn {
 
 func newClient(t *testing.T, socket net.Conn) *client {
 	t.Helper()
-	c := &client{t: t, conn: socket, messages: make(chan message, 1024)}
+	return readClient(t, socket, expiry(t))
+}
+
+// A synctest bubble detects deadlocks itself and forbids t.Deadline.
+func bubbleClient(t *testing.T, s *Server) *client {
+	t.Helper()
+	return readClient(t, connectedPipe(t, s), nil)
+}
+
+func readClient(t *testing.T, socket net.Conn, expired <-chan time.Time) *client {
+	t.Helper()
+	c := &client{t: t, conn: socket, messages: make(chan message, 1024), expired: expired}
 	go func() {
 		decoder := json.NewDecoder(socket)
 		for {
@@ -124,7 +136,6 @@ func (c *client) next(matches func(message) bool) message {
 			return m
 		}
 	}
-	expired := expiry(c.t)
 	for {
 		select {
 		case m, ok := <-c.messages:
@@ -135,7 +146,7 @@ func (c *client) next(matches func(message) bool) message {
 				return m
 			}
 			c.backlog = append(c.backlog, m)
-		case <-expired:
+		case <-c.expired:
 			c.t.Fatal("no matching message before the test's deadline")
 		}
 	}

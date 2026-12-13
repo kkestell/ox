@@ -8,6 +8,10 @@ CREATE TABLE IF NOT EXISTS workspaces (
 	path       TEXT NOT NULL UNIQUE,
 	created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS workspace_names (
+	workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
+	name         TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
 	id              TEXT PRIMARY KEY,
 	workspace_id    TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,

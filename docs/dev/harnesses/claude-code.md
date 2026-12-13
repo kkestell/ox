@@ -16,7 +16,7 @@ does_not_belong:
 
 # Driving Claude Code with `claude -p` and stream-json
 
-Observed with Claude Code 2.1.312 through 2.1.336 (October–December 2026).
+Observed with Claude Code 2.1.312 through 2.1.345 (October–December 2026).
 
 ## 1. Launch
 
@@ -61,6 +61,11 @@ claude -p \
   tools are named `mcp__<server>__<tool>`. The servers it names are added to the
   user's, plugin and claude.ai servers, which keep loading without
   `--strict-mcp-config`; an added server reports `source: "dynamic"`.
+- When tool search is on, MCP tools are deferred: the model sees only their
+  names until it calls `ToolSearch`, and the transcript lists them in a
+  `deferred_tools_delta` attachment. `"alwaysLoad": true` in a server's
+  `--mcp-config` entry sends that server's full tool schemas with the first
+  request instead (2.1.345).
 - `--allowedTools=mcp__<server>__<tool>` pre-approves one MCP tool; several go
   comma-separated in one flag. `--allowedTools` auto-approves without
   restricting the tool catalog; `--tools` restricts built-in tools and does not
@@ -144,9 +149,6 @@ claude -p \
   - `CLAUDE_CODE_EFFORT_LEVEL` overrides `--effort` and the
     `apply_flag_settings` effort (2.1.331: with `CLAUDE_CODE_EFFORT_LEVEL=low`
     and `--effort=high`, Bash's `CLAUDE_EFFORT` read `low`).
-  - `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` and their siblings, and the
-    `ANTHROPIC_*` endpoint and model variables, route Claude to another provider
-    or model (from the 2.1.331 binary's strings, not observed live).
   - `CLAUDE_CODE_OAUTH_TOKEN` supplies a subscription login.
 - A user, project, or local settings file's `env` block and `apiKeyHelper` set
   the same overrides. `--settings` outranks them; in it, `"apiKeyHelper": ""`
@@ -330,7 +332,7 @@ Stdout carries JSON lines and can carry plain text on
   with an empty list).
 - `task_started`: `task_id`, `tool_use_id`, `is_backgrounded`. Foreground tasks
   get this too but never join the live set.
-- `task_updated`: progress, safe to ignore.
+- `task_updated`: task progress.
 - `task_notification`: `task_id`, `tool_use_id`, `status` (`completed` /
   `stopped` / `failed`), `summary`.
 - `background_tasks_changed`: `tasks[]` is the complete live set, each item
@@ -353,8 +355,8 @@ Stdout carries JSON lines and can carry plain text on
   `{"type":"thinking","thinking":""}`. With it, `thinking_delta` streams
   summarized text, and the final block carries that text with a `signature`.
   `showThinkingSummaries` in `--settings` changes neither (2.1.330).
-- `index` is the block's position in the whole API message. Key streamed items
-  by `api_message_id:index`.
+- `api_message_id` identifies the message and `index` the block’s position
+  within it.
 - Subagent lines arrive as complete messages, without `stream_event`s.
 
 ### `assistant`
@@ -369,11 +371,10 @@ Stdout carries JSON lines and can carry plain text on
   index 1.
 - Each split line repeats the same `usage`.
 - `message.stop_reason` is always `null` here; it cannot detect a turn's end.
-- The complete message repeats text already streamed as deltas. Skip text and
-  thinking blocks once deltas were seen for them.
+- The complete message repeats text and thinking already streamed as deltas.
 - `tool_use` blocks: `id`, `name`, `input`. Claude-generated synthetic messages
   use `"model":"<synthetic>"`.
-- `isMeta: true` messages are notes Claude adds for the model; hide them.
+- `isMeta: true` marks notes Claude adds for the model.
 
 ### `user`
 
@@ -408,7 +409,7 @@ this shape:
 ```
 
 `control_cancel_request` `{"request_id":"..."}` withdraws a pending
-`can_use_tool`. Close the dialog and discard a late answer.
+`can_use_tool`.
 
 ### `result`
 
@@ -658,8 +659,7 @@ text, all questions in one response:
 ## 7. Subagents
 
 - Subagent lines carry `parent_tool_use_id` (the `Agent`/`Task` tool_use ID),
-  and also `agent_id`, `subagent_type`, `task_description`. Group them under the
-  parent tool call.
+  and also `agent_id`, `subagent_type`, `task_description`.
 - They interleave with main-thread streaming and continue after the main
   `result`.
 - The `Agent` tool can return immediately ("Async agent launched successfully…
@@ -678,7 +678,7 @@ text, all questions in one response:
   `background_tasks_changed` without the task, then a turn Claude starts itself
   with no user prompt.
 - `background_tasks_changed` can arrive before the `task_started` that maps
-  `task_id` to `tool_use_id`. Resolve the mapping lazily.
+  `task_id` to `tool_use_id`.
 - The Stop hook reports pending schedules. Declare it in `initialize` with
   `"hooks":{"Stop":[{"hookCallbackIds":["stop"]}]}`. At the end of each
   completed turn, before `result` and `idle`, Claude sends

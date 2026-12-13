@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log"
@@ -33,11 +35,11 @@ type replyFunc func(*jsonrpc.Response)
 
 // catalog is the choices `harness/list` and the `list_models` tool serve.
 type catalog struct {
-	Harnesses       map[string]servedHarness `json:"harnesses"`
-	PermissionModes []config.Option          `json:"permission_modes"`
-	Defaults        config.Defaults          `json:"defaults"`
-	OxTools         oxTools                  `json:"ox_tools"`
-	Commands        []builtinCommand         `json:"commands"`
+	Harnesses       map[string]servedHarness     `json:"harnesses"`
+	PermissionModes []agent.PermissionModeOption `json:"permission_modes"`
+	Defaults        config.Defaults              `json:"defaults"`
+	OxTools         oxTools                      `json:"ox_tools"`
+	Commands        []builtinCommand             `json:"commands"`
 }
 
 type builtinCommand struct {
@@ -72,16 +74,13 @@ type oxTools struct {
 	Names  []string `json:"names"`
 }
 
-// permissionModes are the permission modes Ox offers for every harness.
-var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}, {ID: string(agent.YOLO), Name: "YOLO"}}
-
 func (s *Server) catalog() catalog {
 	harnesses := make(map[string]servedHarness, len(s.config.Harnesses))
 	for name, h := range s.config.Harnesses {
 		harnesses[name] = servedHarness{Models: h.Models, Skills: s.harnesses[name].Skills}
 	}
 	return catalog{
-		Harnesses: harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
+		Harnesses: harnesses, PermissionModes: agent.PermissionModes(), Defaults: s.config.Defaults,
 		OxTools: oxTools{Server: mcpServerName, Names: toolNames()}, Commands: builtinCommands,
 	}
 }
@@ -97,6 +96,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listWorkspaces(reply, id)
 	case "workspace/remove":
 		s.removeWorkspace(reply, id, params)
+	case "workspace/rename":
+		s.renameWorkspace(reply, id, params)
 	case "workspace/get":
 		s.getWorkspace(reply, id, params)
 	case "harness/list":
@@ -135,13 +136,17 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listSessionChanges(reply, id, params)
 	case "session/stop_process":
 		var p struct {
+			sessionParams
 			ProcessID string `json:"process_id"`
 		}
-		if json.Unmarshal(params, &p) != nil || p.ProcessID == "" {
+		if !readSessionParams(reply, id, params, &p) {
+			return
+		}
+		if p.ProcessID == "" {
 			reply(invalidParams(id, "process_id is required"))
 			return
 		}
-		s.onSessionID(reply, id, params, func(sess *session) { replyEmpty(reply, id)(sess.stopProcess(p.ProcessID)) })
+		s.onSession(reply, id, p.SessionID, func(sess *session) { replyEmpty(reply, id)(sess.stopProcess(p.ProcessID)) })
 	case "session/approve":
 		s.approveSession(reply, id, params)
 	case "session/resume":
@@ -305,6 +310,8 @@ func failure(id json.RawMessage, err error) *jsonrpc.Response {
 		return jsonrpc.Failure(id, sessionBusy, "session is busy")
 	case errors.Is(err, agent.ErrApprovalNotFound):
 		return jsonrpc.Failure(id, approvalNotPending, err.Error())
+	case errors.Is(err, agent.ErrApprovalInputRequired):
+		return invalidParams(id, err.Error())
 	default:
 		return jsonrpc.Failure(id, operationFailed, err.Error())
 	}
@@ -326,26 +333,61 @@ func (s *Server) onSession(reply replyFunc, id json.RawMessage, sessionID string
 	}
 }
 
-// sessionIDParam reads params that hold only a session_id, and reports false
-// when it is missing.
-func sessionIDParam(params json.RawMessage) (string, bool) {
-	var input struct {
-		SessionID string `json:"session_id"`
+// JSON null otherwise decodes as a zero value. Only lists accept null as
+// empty, as sent by clients with no images.
+var rejectNull = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, dst any) error {
+	if _, list := dst.(*[]string); !list && d.PeekKind() == 'n' {
+		return &jsonv2.SemanticError{JSONKind: 'n'}
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		return "", false
+	return errors.ErrUnsupported
+}))
+
+func decodeParams(params json.RawMessage, dst any) error {
+	if len(params) == 0 {
+		return nil
 	}
-	return input.SessionID, true
+	if params[0] != '{' {
+		return errors.New("params must be an object")
+	}
+	err := jsonv2.Unmarshal(params, dst, jsonv2.RejectUnknownMembers(true), rejectNull)
+	if e, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+		name := strings.TrimPrefix(string(e.JSONPointer), "/")
+		switch {
+		case errors.Is(e.Err, jsonv2.ErrUnknownName):
+			return fmt.Errorf("unknown parameter %s", e.JSONPointer.LastToken())
+		case e.Err == nil:
+			return fmt.Errorf("invalid parameter %s", name)
+		default:
+			return fmt.Errorf("invalid parameter %s: %w", name, e.Err)
+		}
+	}
+	return err
+}
+
+type sessionParams struct {
+	SessionID string `json:"session_id"`
+}
+
+func (p sessionParams) sessionID() string { return p.SessionID }
+
+func readSessionParams(reply replyFunc, id, params json.RawMessage, input interface{ sessionID() string }) bool {
+	if err := decodeParams(params, input); err != nil {
+		reply(invalidParams(id, err.Error()))
+		return false
+	}
+	if input.sessionID() == "" {
+		reply(invalidParams(id, "session_id is required"))
+		return false
+	}
+	return true
 }
 
 // onSessionID runs op on the goroutine of the session params name.
 func (s *Server) onSessionID(reply replyFunc, id, params json.RawMessage, op func(*session)) {
-	sessionID, ok := sessionIDParam(params)
-	if !ok {
-		reply(invalidParams(id, "session_id is required"))
-		return
+	var input sessionParams
+	if readSessionParams(reply, id, params, &input) {
+		s.onSession(reply, id, input.SessionID, op)
 	}
-	s.onSession(reply, id, sessionID, op)
 }
 
 // replyEmpty returns a function that answers a request whose success has no
@@ -433,32 +475,36 @@ func (s *Server) workspaceAtLocked(info os.FileInfo) *workspace {
 // sessionInfo is a session's wire form in workspace/list and
 // session/created.
 type sessionInfo struct {
-	SessionID     string       `json:"session_id"`
-	Label         string       `json:"label"`
-	Harness       string       `json:"harness"`
-	CreatedAt     time.Time    `json:"created_at"`
-	Directory     string       `json:"directory"`
-	Worktree      string       `json:"worktree,omitempty"`
-	Child         *store.Child `json:"child,omitempty"`
-	Archived      bool         `json:"archived,omitempty"`
-	Pinned        bool         `json:"pinned,omitempty"`
-	Paused        bool         `json:"paused,omitempty"`
-	State         string       `json:"state"`
-	TurnStartedAt time.Time    `json:"turn_started_at,omitzero"`
+	SessionID      string       `json:"session_id"`
+	Label          string       `json:"label"`
+	Harness        string       `json:"harness"`
+	CreatedAt      time.Time    `json:"created_at"`
+	Directory      string       `json:"directory"`
+	Worktree       string       `json:"worktree,omitempty"`
+	Child          *store.Child `json:"child,omitempty"`
+	Archived       bool         `json:"archived,omitempty"`
+	Pinned         bool         `json:"pinned,omitempty"`
+	Paused         bool         `json:"paused,omitempty"`
+	State          string       `json:"state"`
+	TurnStartedAt  time.Time    `json:"turn_started_at,omitzero"`
+	SidebarRecency int64        `json:"sidebar_recency,omitempty"`
 	// Unread is the history position of the latest turn the user has not
 	// read, absent when none is.
-	Unread int64 `json:"unread,omitempty"`
+	Unread        int64              `json:"unread,omitempty"`
+	ProcessStarts []time.Time        `json:"process_starts,omitempty"`
+	Pending       *agent.ModelEffort `json:"pending,omitempty"`
 }
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.unreadLocked()}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.sidebarRecency, sess.unreadLocked(), sess.processStarts, sess.publishedPending}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
 	type workspaceInfo struct {
 		WorkspaceID string        `json:"workspace_id"`
 		Path        string        `json:"path"`
+		Name        string        `json:"name,omitempty"`
 		CreatedAt   time.Time     `json:"created_at"`
 		Sessions    []sessionInfo `json:"sessions"`
 	}
@@ -467,7 +513,7 @@ func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
 	defer s.mu.Unlock()
 	workspaces := make([]workspaceInfo, len(s.workspaces))
 	for i, w := range s.workspaces {
-		workspaces[i] = workspaceInfo{WorkspaceID: w.id, Path: w.path, CreatedAt: w.createdAt, Sessions: make([]sessionInfo, len(w.sessions))}
+		workspaces[i] = workspaceInfo{WorkspaceID: w.id, Path: w.path, Name: w.name, CreatedAt: w.createdAt, Sessions: make([]sessionInfo, len(w.sessions))}
 		for j, sess := range w.sessions {
 			workspaces[i].Sessions[j] = sess.infoLocked()
 		}
@@ -489,6 +535,52 @@ func (s *Server) removeWorkspace(reply replyFunc, id, params json.RawMessage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	replyEmpty(reply, id)(s.removeWorkspaceLocked(input.WorkspaceID))
+}
+
+func (s *Server) renameWorkspace(reply replyFunc, id, params json.RawMessage) {
+	var input struct {
+		WorkspaceID string  `json:"workspace_id"`
+		Name        *string `json:"name"`
+	}
+	if err := json.Unmarshal(params, &input); len(params) != 0 && err != nil {
+		reply(invalidParams(id, "workspace_id and name must be strings"))
+		return
+	}
+	if input.WorkspaceID == "" {
+		reply(invalidParams(id, "workspace_id is required"))
+		return
+	}
+	if input.Name == nil {
+		reply(invalidParams(id, "name is required"))
+		return
+	}
+	name, err := checkWorkspaceName(*input.Name)
+	if err != nil {
+		reply(invalidParams(id, err.Error()))
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		reply(failure(id, errShuttingDown))
+		return
+	}
+	w := s.workspace(input.WorkspaceID)
+	if w == nil {
+		reply(failure(id, errWorkspaceNotFound))
+		return
+	}
+	if err := s.store.SetWorkspaceName(w.id, name); err != nil {
+		reply(failure(id, err))
+		return
+	}
+	w.name = name
+	s.broadcast("workspace/renamed", struct {
+		WorkspaceID string `json:"workspace_id"`
+		Name        string `json:"name,omitempty"`
+	}{w.id, name})
+	reply(jsonrpc.Success(id, struct{}{}))
 }
 
 // getWorkspace reports whether a workspace can have a worktree session, by
@@ -552,7 +644,7 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		agent.Settings
 		promptParams
 	}
-	if err := json.Unmarshal(params, &input); err != nil {
+	if err := decodeParams(params, &input); err != nil {
 		reply(invalidParams(id, err.Error()))
 		return
 	}
@@ -691,11 +783,10 @@ func (s *Server) resolvePrompt(harness, id, prompt string, images []agent.Image)
 
 func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, send func(*session, agent.Input) (string, error)) {
 	var input struct {
-		SessionID string `json:"session_id"`
+		sessionParams
 		promptParams
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -719,11 +810,14 @@ func (s *Server) sendSession(reply replyFunc, id, params json.RawMessage, send f
 // returned by one of its tool calls.
 func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		ImageID   string `json:"image_id"`
+		sessionParams
+		ImageID string `json:"image_id"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.ImageID == "" {
-		reply(invalidParams(id, "session_id and image_id are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.ImageID == "" {
+		reply(invalidParams(id, "image_id is required"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -745,12 +839,19 @@ func (s *Server) imageSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) approveSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string          `json:"session_id"`
+		sessionParams
 		RequestID string          `json:"request_id"`
 		Response  json.RawMessage `json:"response"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.RequestID == "" || len(input.Response) == 0 {
-		reply(invalidParams(id, "session_id, request_id, and response are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.RequestID == "" {
+		reply(invalidParams(id, "request_id is required"))
+		return
+	}
+	if len(input.Response) == 0 {
+		reply(invalidParams(id, "response is required"))
 		return
 	}
 	response, err := agent.ParseApprovalResponse(input.Response)
@@ -771,15 +872,14 @@ func (s *Server) interruptSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
+		sessionParams
 		agent.SettingsPatch
 	}
-	if err := json.Unmarshal(params, &input); err != nil {
-		reply(invalidParams(id, err.Error()))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
-	if input.SessionID == "" || (input.Model == nil && input.Effort == nil && input.PermissionMode == nil) {
-		reply(invalidParams(id, "session_id and at least one of model, effort, and permission_mode are required"))
+	if input.Model == nil && input.Effort == nil && input.PermissionMode == nil {
+		reply(invalidParams(id, "at least one of model, effort, and permission_mode is required"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -791,11 +891,14 @@ func (s *Server) configureSession(reply replyFunc, id, params json.RawMessage) {
 // position the client holds, and replies after the broadcast that reflects it.
 func (s *Server) markReadSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		Through   int64  `json:"through"`
+		sessionParams
+		Through int64 `json:"through"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" || input.Through <= 0 {
-		reply(invalidParams(id, "session_id and a positive through are required"))
+	if !readSessionParams(reply, id, params, &input) {
+		return
+	}
+	if input.Through <= 0 {
+		reply(invalidParams(id, "through must be positive"))
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
@@ -811,18 +914,22 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 }
 
 // archiveSession archives a session on its goroutine, which replies once
-// every member has stopped and a top-level session's worktree is removed.
+// every member has stopped and any worktree cleanup has finished.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID      string `json:"session_id"`
-		DiscardChanges bool   `json:"discard_changes"`
+		sessionParams
+		DiscardChanges bool `json:"discard_changes"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		replyEmpty(reply, id)(sess.archive(input.DiscardChanges))
+		result, err := sess.archive(input.DiscardChanges)
+		if err != nil {
+			reply(failure(id, err))
+			return
+		}
+		reply(jsonrpc.Success(id, result))
 	})
 }
 
@@ -838,14 +945,13 @@ func (s *Server) unarchiveSession(reply replyFunc, id, params json.RawMessage) {
 // pinSession pins or unpins a top-level session and replies under s.mu, so the
 // reply follows the broadcast it reflects and precedes any later one.
 func (s *Server) pinSession(reply replyFunc, id, params json.RawMessage, pinned bool) {
-	sessionID, ok := sessionIDParam(params)
-	if !ok {
-		reply(invalidParams(id, "session_id is required"))
+	var input sessionParams
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	replyEmpty(reply, id)(s.setPinnedLocked(sessionID, pinned))
+	replyEmpty(reply, id)(s.setPinnedLocked(input.SessionID, pinned))
 }
 
 // setPinnedLocked stores and sets the session's pinned flag and tells every
@@ -880,11 +986,10 @@ func (s *Server) setPinnedLocked(sessionID string, pinned bool) error {
 // precedes any later one.
 func (s *Server) renameSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		Title     string `json:"title"`
+		sessionParams
+		Title string `json:"title"`
 	}
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	title, err := checkTitle(input.Title)

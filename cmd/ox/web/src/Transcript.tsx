@@ -25,13 +25,23 @@ function authorBase(row: TranscriptRow, directory: string | undefined, listing: 
   return row.kind === "received" ? listedSession({ listing }, row.from)?.directory : directory;
 }
 
+function counterpartName(row: TranscriptRow, listing: State["listing"]) {
+  if (row.kind === "received") return listedSession({ listing }, row.from)?.child?.name;
+  if (row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send") {
+    const target = listedSession({ listing }, row.input.message.to);
+    return target?.child?.name ?? target?.label;
+  }
+  return undefined;
+}
+
 const Row = memo(function Row({
   row,
   open,
   onToggle,
   catalog,
-  recipient,
-  directory,
+  counterpart,
+  links: viewer,
+  sessionDirectory,
   base,
   session,
   waiting = false,
@@ -42,11 +52,12 @@ const Row = memo(function Row({
   open: boolean;
   onToggle: Toggle;
   catalog?: Catalog["ox_tools"];
-  recipient?: string;
-  directory?: string;
+  counterpart?: string;
+  links?: FileLinks;
+  sessionDirectory?: string;
   base?: string;
 }) {
-  const links: FileLinks | undefined = directory === undefined ? undefined : { session, directory, base };
+  const links = viewer && { ...viewer, base };
   const disclosure = { open, onToggle: () => onToggle(row.key) };
   if (row.kind === "completion")
     return <ToolRow view={completionView(row.completion)} session={session} {...disclosure} />;
@@ -55,21 +66,22 @@ const Row = memo(function Row({
       <MessageRow
         links={links}
         direction="from"
-        name={row.from_name ?? row.from_label}
+        name={row.from_name ?? counterpart ?? row.from_label}
         text={row.text}
         {...disclosure}
       />
     );
   if (row.kind === "tool") {
-    const presentation = presentTool(row.input, catalog);
+    const presentation = presentTool(row.input, catalog, sessionDirectory);
     const message = presentation.message;
     if (row.call.kind === "done" && message)
       return (
         <MessageRow
           links={links}
           direction="to"
-          name={message.kind === "create" ? message.title : (recipient ?? message.to)}
+          name={message.kind === "create" ? message.name : (counterpart ?? message.to)}
           text={message.text}
+          output={row.call.output}
           {...disclosure}
         />
       );
@@ -99,7 +111,8 @@ const Finished = memo(function Finished({
   onToggle,
   catalog,
   listing,
-  directory,
+  links,
+  sessionDirectory,
   session,
   waiting,
 }: {
@@ -108,7 +121,8 @@ const Finished = memo(function Finished({
   first: number;
   session: string;
   listing: State["listing"];
-  directory?: string;
+  links?: FileLinks;
+  sessionDirectory?: string;
   catalog?: Catalog["ox_tools"];
   open: ReadonlySet<RowKey>;
   onToggle: Toggle;
@@ -119,18 +133,15 @@ const Finished = memo(function Finished({
       <Row
         key={row.key}
         row={row}
-        directory={directory}
-        base={authorBase(row, directory, listing)}
+        links={links}
+        sessionDirectory={row.kind === "tool" ? sessionDirectory : undefined}
+        base={authorBase(row, links?.base, listing)}
         session={session}
         open={open.has(row.key)}
         onToggle={onToggle}
         catalog={row.kind === "tool" ? catalog : undefined}
         waiting={row.kind === "tool" && row.call.kind === "active" && waiting.has(row.call.tool_use_id)}
-        recipient={
-          row.kind === "tool" && row.call.kind === "done" && row.input.message?.kind === "send"
-            ? listedSession({ listing }, row.input.message.to)?.label
-            : undefined
-        }
+        counterpart={counterpartName(row, listing)}
       />
     ));
 });
@@ -161,7 +172,8 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
   const catalog = useOx((s) => s.catalog?.ox_tools);
   const listing = useOx((s) => s.listing);
   const layout = useLayout();
-  const directory = sessionFileLinks(listedSession({ listing }, id))?.directory;
+  const links = sessionFileLinks(listing, id);
+  const session = listedSession({ listing }, id);
   const [open, setOpen] = useState<ReadonlySet<RowKey>>(() => new Set());
   const toggle = useCallback(
     (key: RowKey) =>
@@ -186,7 +198,7 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
       jump.current = undefined;
     };
   }, [jump, follow.jump]);
-  const since = workingSince(transcript, listedSession({ listing }, id));
+  const since = workingSince(transcript, session);
   const pending = Array.from(queued.values()).flat();
   return (
     <div className={styles.frame}>
@@ -207,7 +219,8 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             onToggle={toggle}
             catalog={catalog}
             listing={listing}
-            directory={directory}
+            links={links}
+            sessionDirectory={session?.directory}
             session={id}
             waiting={waiting}
           />
@@ -215,8 +228,8 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
             <Row
               key={tail.key}
               row={tail}
-              directory={directory}
-              base={directory}
+              links={links}
+              base={links?.base}
               session={id}
               open={open.has(tail.key)}
               onToggle={toggle}
@@ -235,8 +248,9 @@ function TranscriptView({ id, transcript, jump }: { id: string; transcript: Proj
                 <Row
                   key={row.key}
                   row={row}
-                  directory={directory}
-                  base={authorBase(row, directory, listing)}
+                  links={links}
+                  base={authorBase(row, links?.base, listing)}
+                  counterpart={counterpartName(row, listing)}
                   session={id}
                   open={open.has(row.key)}
                   onToggle={toggle}

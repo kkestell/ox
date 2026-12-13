@@ -3,7 +3,6 @@ import { SessionApproval } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { configureSession, interruptSession, sendPrompt, sessionAction } from "./calls.ts";
 import type { Layout } from "./layout.ts";
-import { Processes } from "./Processes.tsx";
 import { attachmentActions } from "./promptStorage.ts";
 import styles from "./SessionDetail.module.css";
 import { settingMenus } from "./settings.ts";
@@ -38,11 +37,10 @@ export function SessionDetail({
   const storageError = useOx((s) => s.composerStorageError);
   const waiting = useOx((s) => approvalCount(s, id));
   const active = visible && !dialogOpen;
-  const queue = useFollowUps(id, followUps ?? [], layout, ready && active && !session?.archived, waiting > 0);
+  const queue = useFollowUps(id, followUps ?? [], ready && active && !session?.archived, waiting > 0);
   const jump = useRef<() => void>(undefined);
   return (
     <div className={styles.detail}>
-      <Processes key={id} id={id} />
       <Transcript id={id} jump={jump} />
       {loaded && session && (
         <Composer

@@ -43,7 +43,8 @@ var updateFixtures = flag.Bool("update", false, "rewrite the client fixtures fro
 // permission mode change and its reversal, then an effort change pending and
 // applied. tools.jsonl is the reply to the MCP server's tools/list.
 func TestFixtures(t *testing.T) {
-	workspace, worktree := t.TempDir(), t.TempDir()
+	workspace, worktree := gitRepo(t), t.TempDir()
+	runGit(t, "-C", workspace, "worktree", "add", "-b", "ox/top", worktree)
 	// A top-level session with a child and a grandchild in its worktree,
 	// stored parked, since a child's reports run its parent's turns at times
 	// of their own.
@@ -75,11 +76,10 @@ func TestFixtures(t *testing.T) {
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{
 			"claude": {Models: models},
-			"pi":     {Models: models[2:]},
-			"ur": {Models: []config.Model{
-				{ID: "deepseek/deepseek-v4", Name: "DeepSeek V4", Efforts: options("low", "high")},
-				{ID: "moonshotai/kimi-k3", Name: "Kimi K3", Efforts: options()},
-				{ID: "z-ai/glm-5", Name: "GLM 5", Efforts: options("high")},
+			"pi": {Models: []config.Model{
+				models[2],
+				{ID: "openrouter/moonshotai/kimi-k3", Name: "Kimi K3", Efforts: options()},
+				{ID: "openrouter/z-ai/glm-5", Name: "GLM 5", Efforts: options("high")},
 			}},
 		},
 		Defaults: config.Defaults{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low", PermissionMode: agent.Manual},
@@ -96,7 +96,7 @@ func TestFixtures(t *testing.T) {
 		}
 	}
 	harnesses := map[string]agent.Harness{
-		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "ur": {Start: fake.Start}, "titler": {Ask: titler},
+		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "titler": {Ask: titler},
 	}
 	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
@@ -139,7 +139,7 @@ func TestFixtures(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": "top", "text": "Plan the release."})
 	idle("top")
 	markRead("top")
-	c.cut()
+	setup := c.cut()
 
 	pinned, pinnedCreated := create("pinned", settings("claude", "claude-haiku-5-5", "max", "auto", "think List the files, then format a sample."))
 	idle(pinned)
@@ -156,12 +156,12 @@ func TestFixtures(t *testing.T) {
 	title(archived, "Tidy Notes")
 	c.call("session/archive", map[string]any{"session_id": archived})
 	c.await("session/archived", archived, nil)
-	destroyed, _ := create("destroyed", settings("ur", "z-ai/glm-5", "high", "manual", "Try something."))
+	destroyed, _ := create("destroyed", settings("pi", "openrouter/z-ai/glm-5", "high", "manual", "Try something."))
 	idle(destroyed)
 	title(destroyed, "Experiment")
 	c.call("session/destroy", map[string]string{"session_id": destroyed})
 	c.await("session/destroyed", destroyed, nil)
-	written := map[string][][]byte{"stream.jsonl": c.cut()}
+	written := map[string][][]byte{"stream.jsonl": c.cut(), "setup": setup}
 	written["create.jsonl"] = [][]byte{pinnedCreated}
 	written["list.jsonl"] = [][]byte{c.call("workspace/list", map[string]any{})}
 	written["get.jsonl"] = [][]byte{c.call("session/get", map[string]string{"session_id": pinned})}
@@ -194,7 +194,8 @@ func TestFixtures(t *testing.T) {
 	n := normalizer{names: names, paths: map[string]string{workspace: "/tmp/oxfixture", worktree: "/tmp/oxfixture-worktree"}}
 	// The IDs are numbered in the order the files show them first.
 	files := []string{"stream.jsonl", "create.jsonl", "list.jsonl", "get.jsonl", "harness.jsonl", "configured.jsonl", "approvals.jsonl", "tools.jsonl"}
-	n.collect(t, files, written)
+	// The listing also has the time of top's prompt, taken before the stream.
+	n.collect(t, append(files, "setup"), written)
 	for _, name := range files {
 		got := n.apply(written[name])
 		path := filepath.Join(fixtures, name)
@@ -469,20 +470,26 @@ func (n *normalizer) apply(lines [][]byte) []byte {
 		pairs = append(pairs, resolved, shown, dir, shown)
 	}
 	for id, name := range n.names {
-		// A session without a title is labeled with the start of its ID.
 		if id != name {
-			pairs = append(pairs, id, name, `"label":"`+id[:8]+`"`, `"label":"`+name+`"`)
+			pairs = append(pairs, id, name)
 		}
 	}
 	for id, name := range n.numbered {
 		pairs = append(pairs, id, name)
 	}
-	for _, at := range n.times {
-		pairs = append(pairs, `"`+at+`"`, `"2026-12-01T09:00:00.5-06:00"`)
+	replaceTime := func(at string, shown time.Time) {
+		actual, _ := time.Parse(time.RFC3339Nano, at)
+		pairs = append(pairs, `"`+at+`"`, `"`+shown.Format(time.RFC3339Nano)+`"`,
+			fmt.Sprintf(`"sidebar_recency":%d`, actual.UnixMicro()), fmt.Sprintf(`"sidebar_recency":%d`, shown.UnixMicro()))
 	}
-	start := time.Date(2026, 12, 1, 8, 0, 0, 250_000_000, time.FixedZone("", -6*60*60))
+	zone := time.FixedZone("", -6*60*60)
+	update := time.Date(2026, 12, 1, 9, 0, 0, 500_000_000, zone)
+	for _, at := range n.times {
+		replaceTime(at, update)
+	}
+	start := time.Date(2026, 12, 1, 8, 0, 0, 250_000_000, zone)
 	for i, at := range n.creations {
-		pairs = append(pairs, `"`+at+`"`, `"`+start.Add(time.Duration(i)*time.Second).Format(time.RFC3339Nano)+`"`)
+		replaceTime(at, start.Add(time.Duration(i)*time.Second))
 	}
 	// Longer strings first, so a resolved path is replaced whole.
 	pairs = sortPairs(pairs)

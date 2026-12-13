@@ -1,9 +1,23 @@
 # Ox
 
-Ox runs Claude Code, Ur, and Pi sessions side by side in a web client for the
-desktop and the iPhone. `oxd`, the Go daemon, drives the harnesses; the `ox`
-relay serves the React client in `cmd/ox/web` and connects it to `oxd`.
-Optimize for learning and code that is cheap to change.
+Optimize for learning and code that is cheap to change. See the
+[overview](README.md) for what Ox does and the
+[architecture](docs/dev/architecture.md) for its boundaries.
+
+## Source layout
+
+- `cmd/oxd`: the daemon. `cmd/ox`: the relay that serves the web client, whose
+  source is in `cmd/ox/web/src` and Playwright tests in `cmd/ox/web/tests`.
+- `cmd/ox-mcp`: connects a harness's MCP client to `oxd`. `cmd/autoeval`:
+  measures Auto's shell-command checks.
+- `internal/server`: sessions, workspaces, protocol methods, and MCP tools.
+- `internal/agent`: the harness interface, implemented by `internal/claude`,
+  `internal/pi`, `internal/agy`, and the test harness `internal/fake`.
+- `internal/acp`: the Agent Client Protocol client that ACP harnesses such as
+  `internal/agy` build on.
+- `internal/store`: the SQLite store. `internal/paths`: where files live.
+- `skills/`: the skills `make install-skills` installs. `docs/`: user guides.
+  `docs/dev/`: developer docs.
 
 ## Working with the user
 
@@ -17,6 +31,11 @@ Optimize for learning and code that is cheap to change.
 
 ## Code
 
+- Nontrivial changes to `oxd` require the full `/ox-plan`, `/ox-work`, and
+  `/ox-review` cycle. Make trivial changes directly.
+- Keep the change proportional to the task. Before adding a tool, process, or
+  test harness, name the requirement that existing code or a direct check
+  cannot satisfy. If there is none, leave it out.
 - Write the simplest coherent design for the whole requested behavior, judged
   by the code that results, not the size of the diff.
 - Handle normal use and concrete failures. Build no fallbacks, retries,
@@ -55,17 +74,25 @@ Optimize for learning and code that is cheap to change.
 - Every color, spacing, radius, type size and weight, border, shadow, and motion
   is a token in one tokens file, with light and dark values. Each kind is a
   small scale; a value between two steps takes the nearest step. A lint rule
-  refuses raw colors and lengths outside the tokens file; zero, percentages,
-  and hairline borders are allowed anywhere.
+  refuses raw colors and lengths outside the tokens file. Padding, margins,
+  and gaps use only spacing tokens, zero, percentages, or automatic margins;
+  the spacing rule permits only the explicit structural geometry it names.
+  Never manufacture spacing from other tokens, redefine the scale locally,
+  set spacing inline, or suppress the lint rule. Keep comparable margins,
+  padding, and gaps even: count the container and row insets together and use
+  the same spacing step for comparable rows unless the user asks otherwise.
+  Hairline borders are allowed.
 - Shared components serve every area. An area adds a component only when none
   fits.
 - Icons come from Lucide. Markdown and syntax highlighting use established
   libraries.
 - It runs in Safari on the iPhone, in a tab and as a Home Screen app, and
   reconnects cleanly when iOS resumes a suspended page. It respects safe-area
-  insets, follows the on-screen keyboard through `visualViewport`, keeps inputs
-  large enough that focusing one never zooms the page, and has a web app
-  manifest for the Home Screen. Right-click and long press open the same menu.
+  insets. The browser owns the chat's movement with the on-screen keyboard in
+  both Safari and the Home Screen app; `visualViewport` places only overlays
+  and caps content height. It keeps inputs large enough that focusing one never
+  zooms the page, and has a web app manifest for the Home Screen. Right-click
+  and long press open the same menu.
 - Usage and capabilities come from what the harness reports. Nothing is
   specific to Claude.
 - Test scenes and replay fixtures stay out of the shipped client.
@@ -78,9 +105,8 @@ Optimize for learning and code that is cheap to change.
 
 - Test each behavior a change adds or fixes at the cheapest layer that observes
   it, through public interfaces. Keep setup simple; no elaborate mocks.
-- Live tests (`make test-live`) drive real Claude Code with Haiku, Ur with
-  DeepSeek via `OPENROUTER_API_KEY` in `.env`, and Pi with Haiku. They assert
-  on what Ox did, never on what the model wrote or chose.
+- [Live tests](CONTRIBUTING.md#validate-a-change) (`make test-live`) assert on
+  what Ox did, never on what the model wrote or chose.
 - A test fails only when the behavior is broken. Each step waits for the event
   it needs; a deadline only bounds a wait for an event that comes on its own.
 - The user checks how the web client looks, in both themes. `make screenshots`
@@ -90,8 +116,9 @@ Optimize for learning and code that is cheap to change.
   state and rules.
 - Playwright tests cover every feature the user reaches: each interaction, and
   each state the interface can be in. They run headless, the desktop layout in
-  Chromium and the phone layout in WebKit at phone size, against a stand-in
-  `oxd`. Tests run in parallel, and each seeds only the data it needs.
+  Chromium and the phone layout in WebKit at phone size, against the real relay
+  and Go server without a live model. Tests run in parallel, each with its own
+  disposable scene seeded with only the data it needs.
 - A Playwright test finds elements the way a user does: by role and accessible
   name, or by label. A test ID serves only an element with no name of its own.
   Tests never select by CSS class, DOM structure, or position.
@@ -108,8 +135,8 @@ Optimize for learning and code that is cheap to change.
 - An agent runs `make run-dev` as its own background task, with its output
   left unredirected. Once Ox serves, the task's output ends with Ox's address,
   such as `http://127.0.0.1:57683`; the agent reads it from there and gives it
-  to the user. `make restart-dev` rebuilds and restarts the stack after a
-  change.
+  to the user, along with the Tailscale URL when configured. Frontend edits in
+  that checkout apply live; `make restart-dev` rebuilds Go changes.
 - An agent runs the tests a change can break: `make test-go` for Go, and the
   web client's unit and Playwright tests for the web client. Each check runs a
   test once; rerunning a failing test to get a pass is never a fix.
@@ -121,7 +148,12 @@ Optimize for learning and code that is cheap to change.
 
 ## Pull requests
 
-- Work lands as a pull request unless the user asks otherwise.
+- Start development work from `origin/dev`. Open pull requests with
+  `--base dev` and squash-merge them. The fast Linux development CI check
+  does not replace the local checks under Tests. Work lands as a pull
+  request unless the user asks otherwise.
+- Release only at the user's request, with the version they choose. Follow
+  [Branches and releases](CONTRIBUTING.md#branches-and-releases).
 - A pull request that changes the web client carries screenshots of the change
   at desktop and phone widths, uploaded with `gh pr create --attach` or
   `gh pr edit --attach`.

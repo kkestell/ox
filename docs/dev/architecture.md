@@ -19,9 +19,9 @@ does_not_belong:
     docs/dev/web-client.md covers.
   - >-
     Methods, fields, error strings, and other details of the protocol, which
-    docs/dev/protocol.md covers.
+    docs/dev/protocol.md and docs/dev/mcp-tools.md cover.
   - >-
-    How Claude Code and Pi behave, which docs/dev/harnesses/ covers.
+    How each harness behaves, which docs/dev/harnesses/ covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.
@@ -40,7 +40,7 @@ flowchart LR
   relay -->|Unix socket| daemon[oxd]
   native[Paired native client] -->|TLS| daemon
   daemon --> db[(SQLite)]
-  daemon -->|stdio| harness[Claude Code, Ur, or Pi]
+  daemon -->|stdio| harness[Claude Code, Pi, or agy]
   harness -->|MCP| forwarder[ox-mcp]
   forwarder -->|Unix socket| daemon
 ```
@@ -88,7 +88,7 @@ goes from the inputs its turn actually took. Child reports cross back as
 messages, so the child does not wait for its parent to become idle. The server
 holds reports for eligible recipients; the receiving session takes them when it
 is ready. A separate top-level session has no reporting parent. See
-[Session reports](protocol.md#session-reports) for the delivery contract.
+[Session reports](mcp-tools.md#session-reports) for the delivery contract.
 
 ### Worktrees
 
@@ -112,7 +112,7 @@ An Ox approval belongs to the turn that requested it. Stop withdraws the
 approval, and the adapter coordinates the reply with interruption so the harness
 cannot mistake it for permission to continue.
 
-All three harnesses run shell commands through Ox. The session owns each command
+Every harness runs shell commands through Ox. The session owns each command
 independently of its harness: parking can stop the harness while a command runs,
 and completion can start a new turn. On shutdown `oxd` stops its harnesses and
 shell commands and waits for cleanup; a forced quit signals remaining processes
@@ -128,25 +128,39 @@ skills discoverable. Claude's native background tasks and schedules keep a
 session from parking; a schedule inferred from a tool call remains pending until
 a hook reports the schedule list.
 
-### The Ur agent
-
-`ur` is a separate program that streams turns from OpenRouter and keeps its own
-conversation file. Its adapter sends prompts and settings over stdio and
-receives turn events. `oxd` owns the OpenRouter key used by Ur and Auto's
-decision model and passes it to Ur over a pipe.
-
 ### The Pi agent
 
 The adapter drives [Pi's RPC interface](harnesses/pi.md). Ox's extension
 connects Pi to the MCP tools, provides agent questions, and forwards tool calls
-to the adapter for routing. The session file is Pi's resume token; the adapter
-forks the conversation when necessary to run it in the session's directory.
+to the adapter for routing. It also forwards the `pi-subscription-usage`
+package's status events as a status entry, which the adapter publishes as
+subscription usage. The session file is Pi's resume token; the adapter forks the
+conversation when necessary to run it in the session's directory.
+
+### The Antigravity agent
+
+The adapter drives [`agy acp`](harnesses/antigravity.md) through the shared ACP
+client, one process per session. Ox's custom agent leaves `agy` only its file
+and web search tools. The adapter holds the permission request for Ox's
+`AskUserQuestion` tool until the user answers.
+
+Each process gets an empty private `TMPDIR`, removed when it exits, and Ox's
+skills directory as a workspace root. The appended instructions list the skills.
+The ACP session ID is the resume token. `/clear` starts a new ACP session.
+Subscription usage comes from `agy usage --json` after each turn.
 
 ## Web relay
 
-`ox` gives each page its own daemon connection. The page sends requests by HTTP
-POST and receives both replies and updates on one event stream. Images are
-fetched separately so a large image does not hold up conversation events.
+The browser uses one relay address for the UI and its connection to `oxd`,
+including over Tailscale. The installed relay serves the UI itself; a
+[development relay](../../CONTRIBUTING.md#run-a-development-copy) proxies UI
+requests to the checkout’s Vite server.
+
+`ox` gives each page its own daemon connection. Requests go from the page to the
+relay; replies and updates share one ordered stream back to the page. Images are
+fetched separately so a large image does not hold up conversation events. The
+relay writes a heartbeat to each stream, so a write to a page that has gone ends
+its stream and the page can tell a live stream from a dead one.
 
 The relay listens on loopback and, when configured, the Mac's Tailscale address.
 Access to a listener grants access to Ox. The relay checks the host and origin,

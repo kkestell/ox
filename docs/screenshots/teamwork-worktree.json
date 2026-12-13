@@ -4,7 +4,7 @@
   "platforms": ["desktop"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
-    ["click", "button", "New Session"],
+    ["click", "button", "New Session in atlas"],
     ["click", "button", "Worktree"],
     ["wait", "menuitemradio", "Work Locally"]
   ]

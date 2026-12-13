@@ -3,6 +3,7 @@ package pi
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/kkestell/ox/internal/agent"
 )
@@ -22,26 +23,32 @@ type record struct {
 
 	// session events. Message is a message object, or a notify request's
 	// text.
-	Message               json.RawMessage `json:"message"`
-	AssistantMessageEvent *struct {
-		Type  string `json:"type"`
-		Delta string `json:"delta"`
-	} `json:"assistantMessageEvent"`
-	ToolCallID       string          `json:"toolCallId"`
-	ToolName         string          `json:"toolName"`
-	Args             json.RawMessage `json:"args"`
-	Result           json.RawMessage `json:"result"`
-	IsError          bool            `json:"isError"`
-	ParentToolCallID string          `json:"parentToolCallId"`
-	Aborted          bool            `json:"aborted"`
+	Message               json.RawMessage        `json:"message"`
+	AssistantMessageEvent *assistantMessageEvent `json:"assistantMessageEvent"`
+	ToolCallID            string                 `json:"toolCallId"`
+	ToolName              string                 `json:"toolName"`
+	Args                  json.RawMessage        `json:"args"`
+	Result                json.RawMessage        `json:"result"`
+	IsError               bool                   `json:"isError"`
+	ParentToolCallID      string                 `json:"parentToolCallId"`
+	Aborted               bool                   `json:"aborted"`
 
 	// extension UI requests and extension_error
 	Method        string `json:"method"`
 	Title         string `json:"title"`
 	Placeholder   string `json:"placeholder"`
 	NotifyType    string `json:"notifyType"`
+	StatusKey     string `json:"statusKey"`
+	StatusText    string `json:"statusText"`
 	ExtensionPath string `json:"extensionPath"`
 	Event         string `json:"event"`
+}
+
+type assistantMessageEvent struct {
+	Type         string `json:"type"`
+	ContentIndex int    `json:"contentIndex"`
+	Delta        string `json:"delta"`
+	Content      string `json:"content"`
 }
 
 // plainText is a line of Pi's stdout that is not JSON.
@@ -148,6 +155,27 @@ func (s stats) context() *agent.ContextUsage {
 		return nil
 	}
 	return &agent.ContextUsage{Tokens: *u.Tokens, Window: u.ContextWindow}
+}
+
+// usageStatus is a ready status event of the pi-subscription-usage package,
+// which Ox's extension forwards. resetsAt is in seconds since the epoch.
+type usageStatus struct {
+	Windows []struct {
+		UsedPercent   float64  `json:"usedPercent"`
+		WindowMinutes *float64 `json:"windowMinutes"`
+		ResetsAt      *int64   `json:"resetsAt"`
+	} `json:"windows"`
+}
+
+// windows are the status's windows whose length and reset time are known.
+func (s usageStatus) windows() []agent.UsageWindow {
+	var windows []agent.UsageWindow
+	for _, w := range s.Windows {
+		if w.WindowMinutes != nil && *w.WindowMinutes > 0 && w.ResetsAt != nil {
+			windows = append(windows, agent.UsageWindow{IntervalSeconds: int64(*w.WindowMinutes * 60), UsedPercent: w.UsedPercent, ResetsAt: time.Unix(*w.ResetsAt, 0)})
+		}
+	}
+	return windows
 }
 
 // model is the state's model as Ox names it, provider/id.

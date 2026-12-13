@@ -10,7 +10,6 @@
     ["wait-text", "router.ts"]
   ],
   "desktop_actions": [
-    ["click", "button", "Files"],
     ["click-text", "src"],
     ["click-text", "ratelimit"],
     ["click-text", "http"],

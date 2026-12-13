@@ -14,8 +14,16 @@ import {
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
 import { type Files, type Preview, sessionFileLinks } from "./files.ts";
+import { unfinishedStarts } from "./processes.ts";
 import type { Catalog, FollowUp, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
-import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
+import {
+  type Configuration,
+  canChoose,
+  chooseDraftSettings,
+  draftEffort,
+  type Selection,
+  settingMenus,
+} from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
 import { emptyUsage, projectUsage, type UsageStatus } from "./usage.ts";
@@ -27,6 +35,7 @@ export type Dialog =
   | { readonly kind: "archive"; readonly session_id: string; readonly label: string; readonly reason: string }
   | { readonly kind: "add"; readonly draftId?: string }
   | { readonly kind: "remove"; readonly workspace_id: string; readonly name: string }
+  | { readonly kind: "renameWorkspace"; readonly workspace_id: string; readonly name: string; readonly folder: string }
   | { readonly kind: "failed"; readonly title: string; readonly message: string }
   | { readonly kind: "settings"; readonly openrouter: OpenRouterReading; readonly pairing: PairingReading };
 
@@ -60,9 +69,9 @@ export type State = {
   readonly link: Link;
   readonly section: Section;
   readonly collapsed: Collapsed;
-  // openFamilies holds the sessions whose families the user opened in the
-  // sidebar, in every section.
-  readonly openFamilies: ReadonlySet<string>;
+  // closedFamilies holds the sessions whose families the user closed in the
+  // sidebar, in every section. Every other family is open.
+  readonly closedFamilies: ReadonlySet<string>;
   // listing is workspace/list's workspaces, absent until its reply arrives.
   readonly listing?: readonly Workspace[];
   // catalog is harness/list's reply, absent until it arrives.
@@ -103,7 +112,7 @@ export function createStore(composers: Composers = new Map()) {
     link: "connecting",
     section: "workspaces",
     collapsed: noneCollapsed,
-    openFamilies: new Set(),
+    closedFamilies: new Set(),
     sourceShown: new Set(),
     drafts: new Map(),
     composers,
@@ -131,11 +140,11 @@ export function createStore(composers: Composers = new Map()) {
     if (drafts.delete(id)) set({ ...state, drafts });
   }
   function reveal(workspace_id: string) {
-    const section = state.section === "archived" ? "workspaces" : state.section;
     const collapsed = state.collapsed.workspaces.has(workspace_id)
-      ? toggleCollapsed(state.collapsed, section, workspace_id)
+      ? toggleCollapsed(state.collapsed, "workspaces", workspace_id)
       : state.collapsed;
-    if (collapsed !== state.collapsed || section !== state.section) set({ ...state, collapsed, section });
+    if (collapsed !== state.collapsed || state.section !== "workspaces")
+      set({ ...state, collapsed, section: "workspaces" });
   }
   function editPrompt(target: Target, change: (editor: Editor) => Partial<Editor>) {
     if (target.kind === "draft") {
@@ -299,7 +308,7 @@ export function createStore(composers: Composers = new Map()) {
             if (error) next = { ...next, dialog: { kind: "failed", title: "Can’t Configure Session", message: error } };
           }
         }
-        const transcript = project(load.transcript, updates, undefined, sessionFileLinks(listedSession(next, load.id)));
+        const transcript = project(load.transcript, updates, undefined, sessionFileLinks(next.listing, load.id));
         const usageStatus = projectUsage(load.usageStatus, updates);
         if (
           processes !== load.processes ||
@@ -319,7 +328,7 @@ export function createStore(composers: Composers = new Map()) {
       let next = pruneComposers({ ...state, listing });
       const load = next.load;
       if (load?.status === "loaded" && load.transcript.tail?.kind === "reply") {
-        const transcript = project(load.transcript, [], undefined, sessionFileLinks(listedSession(next, load.id)));
+        const transcript = project(load.transcript, [], undefined, sessionFileLinks(next.listing, load.id));
         if (transcript !== load.transcript) next = { ...next, load: { ...load, transcript } };
       }
       set(next);
@@ -336,10 +345,17 @@ export function createStore(composers: Composers = new Map()) {
       set({ ...state, sourceShown });
     },
     toggleFamily(sessionId: string) {
-      set({ ...state, openFamilies: toggleFamily(state.openFamilies, sessionId) });
+      set({ ...state, closedFamilies: toggleFamily(state.closedFamilies, sessionId) });
     },
     setCatalog(catalog: Catalog) {
-      set({ ...state, catalog });
+      let drafts: Map<string, Draft> | undefined;
+      for (const [id, draft] of state.drafts) {
+        const effort = draftEffort(catalog, draft.form);
+        if (effort === draft.form.effort) continue;
+        drafts ??= new Map(state.drafts);
+        drafts.set(id, { ...draft, form: { ...draft.form, effort } });
+      }
+      set({ ...state, catalog, drafts: drafts ?? state.drafts });
     },
     showDialog(dialog: Dialog) {
       set({ ...state, dialog });
@@ -416,7 +432,7 @@ export function createStore(composers: Composers = new Map()) {
           ...queued.map((input): Update => ({ type: "prompt_queued", ...input })),
         ],
         request.status === "refreshing" ? request.transcript.rows : undefined,
-        sessionFileLinks(listedSession(state, request.id)),
+        sessionFileLinks(state.listing, request.id),
       );
       set({
         ...state,
@@ -516,6 +532,13 @@ function reduce(state: State, notification: Notification): State {
       if (!listing.some((w) => w.workspace_id === workspace_id)) return state;
       return { ...state, listing: listing.filter((w) => w.workspace_id !== workspace_id) };
     }
+    case "workspace/renamed": {
+      const { workspace_id, name } = notification.params;
+      const i = listing.findIndex((w) => w.workspace_id === workspace_id);
+      if (i < 0 || listing[i].name === name) return state;
+      const { name: _, ...workspace } = listing[i];
+      return { ...state, listing: listing.with(i, name === undefined ? workspace : { ...workspace, name }) };
+    }
     case "session/created": {
       const { workspace_id, ...session } = notification.params;
       const i = listing.findIndex((w) => w.workspace_id === workspace_id);
@@ -573,13 +596,32 @@ function reduce(state: State, notification: Notification): State {
       if (method !== "session/archived" || !editor?.reading?.size) return next;
       return { ...next, composers: new Map(next.composers).set(session_id, { ...editor, reading: undefined }) };
     }
-    case "session/configured":
+    case "session/configured": {
+      const { session_id, pending } = notification.params;
+      return changeSession(state, session_id, (s) => {
+        if (pending) return { ...s, pending };
+        if (!s.pending) return s;
+        const { pending: _, ...rest } = s;
+        return rest;
+      });
+    }
     case "session/follow_ups":
       return state;
     case "session/update": {
       const update = notification.params;
-      if (update.type === "prompt" && update.turn_started_at !== undefined)
-        return changeSession(state, update.session_id, (s) => ({ ...s, turn_started_at: update.turn_started_at }));
+      if (update.type === "processes") {
+        const starts = unfinishedStarts(update.processes);
+        return changeSession(state, update.session_id, (s) => ({ ...s, process_starts: starts }));
+      }
+      if (update.type === "prompt") {
+        const { turn_started_at, sidebar_recency } = update;
+        if (turn_started_at === undefined && sidebar_recency === undefined) return state;
+        return changeSession(state, update.session_id, (s) => ({
+          ...s,
+          turn_started_at: turn_started_at ?? s.turn_started_at,
+          sidebar_recency: sidebar_recency ?? s.sidebar_recency,
+        }));
+      }
       if (update.type !== "state" && update.type !== "parked") return state;
       const next = update.type === "state" ? update.state : "parked";
       const since = update.type === "state" ? update.turn_started_at : undefined;

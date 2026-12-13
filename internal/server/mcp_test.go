@@ -557,7 +557,9 @@ func TestCreateTopLevelSessionByArchivedCaller(t *testing.T) {
 	if text, refused := attach(t, s, caller).tool("create_top_level_session", map[string]any{"title": "T", "message": "hi", "worktree": false}); !refused || text != "session is archived" {
 		t.Fatalf("create_top_level_session by an archived caller returned %q, %v", text, refused)
 	}
-	if created := c.created(); len(created) != 1 {
+	// Read past any creation queued on the observer before the MCP refusal.
+	c.call("workspace/list", struct{}{})
+	if created := c.created(); len(created) != 1 || created[0].sessionID() != caller {
 		t.Fatalf("an archived caller's session was published: %v", created)
 	}
 }
@@ -726,7 +728,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 				return nil
 			}
 			refused, refusedID = true, o.SessionID
-			return errors.New("send input to Ur: broken pipe")
+			return errors.New("send input: broken pipe")
 		}}, nil
 	}
 	st := openStore(t)
@@ -741,7 +743,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	fromParent := attach(t, s, parent)
 	arguments := map[string]string{"name": "worker", "title": "Worker", "message": "hi"}
 
-	if text, isError := fromParent.tool("create_session", arguments); !isError || text != "send input to Ur: broken pipe" {
+	if text, isError := fromParent.tool("create_session", arguments); !isError || text != "send input: broken pipe" {
 		t.Fatalf("create_session with a refused first message returned %q, %v", text, isError)
 	}
 	listedIDs := func(c *client) []string {
@@ -818,9 +820,11 @@ func TestMCPProtocol(t *testing.T) {
 	var list struct {
 		Tools []struct {
 			Name        string `json:"name"`
+			Description string `json:"description"`
 			InputSchema struct {
-				Type     string   `json:"type"`
-				Required []string `json:"required"`
+				Type       string                                  `json:"type"`
+				Required   []string                                `json:"required"`
+				Properties map[string]struct{ Description string } `json:"properties"`
 			} `json:"inputSchema"`
 		} `json:"tools"`
 	}
@@ -841,6 +845,15 @@ func TestMCPProtocol(t *testing.T) {
 			t.Fatalf("tools/list returned %s", result)
 		}
 		got[tool.Name] = slices.Sorted(slices.Values(tool.InputSchema.Required))
+		if tool.Name == "create_session" || tool.Name == "create_top_level_session" {
+			limit := fmt.Sprintf("%d characters", titleRunes)
+			if title := tool.InputSchema.Properties["title"].Description; !strings.Contains(title, limit) {
+				t.Errorf("%s title omits %q: %s", tool.Name, limit, title)
+			}
+			if tool.Name == "create_top_level_session" && !strings.Contains(tool.Description, limit) {
+				t.Errorf("%s omits %q: %s", tool.Name, limit, tool.Description)
+			}
+		}
 	}
 	if !maps.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("tools/list returned %s", result)
@@ -870,6 +883,77 @@ func TestMCPProtocol(t *testing.T) {
 	s.Close()
 	if r := mcp.request("tools/call", map[string]any{"name": "list_models"}); r.Error == nil || r.Error.Code != -32000 || r.Error.Message != "daemon is shutting down" {
 		t.Fatalf("tools/call during shutdown answered %s, %+v", r.Result, r.Error)
+	}
+}
+
+type questionAgent struct {
+	agent.Agent
+	arguments string
+	input     json.RawMessage
+}
+
+func (a *questionAgent) TakeAnswers(arguments json.RawMessage) (json.RawMessage, bool) {
+	if string(arguments) != a.arguments || a.input == nil {
+		return nil, false
+	}
+	input := a.input
+	a.input = nil
+	return input, true
+}
+
+func TestAskUserQuestionTool(t *testing.T) {
+	const questions = `"questions":[{"question":"Color?","header":"Color","options":[{"label":"Red","description":"Warm"},{"label":"Blue","description":"Cool"}],"multiSelect":false}]`
+	const arguments = `{` + questions + `}`
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return &questionAgent{a, arguments, json.RawMessage(`{` + questions + `,"answers":{"Color?":"Red"}}`)}, err
+	}
+	st := openStore(t)
+	storeParked(t, st, t.TempDir(), fakeSession("caller"))
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: start, OxQuestions: true}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	mcp, finish := activeCaller(t, s, connect(t, s), "caller")
+	defer finish()
+	var list struct {
+		Tools []struct {
+			Name        string
+			InputSchema struct{ Required []string }
+		}
+	}
+	if err := json.Unmarshal(mcp.call("tools/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	var required []string
+	for _, tool := range list.Tools {
+		if tool.Name == "AskUserQuestion" {
+			required = tool.InputSchema.Required
+		}
+	}
+	if !slices.Equal(required, []string{"questions"}) {
+		t.Fatalf("AskUserQuestion required: %q", required)
+	}
+	const want = `Your questions have been answered: "Color?"="Red". You can now continue with these answers in mind.`
+	if text, refused := mcp.tool("AskUserQuestion", json.RawMessage(arguments)); refused || text != want {
+		t.Fatalf("first call: %q, refused %v", text, refused)
+	}
+	if text, refused := mcp.tool("AskUserQuestion", json.RawMessage(arguments)); !refused || text != "the user has not answered this question" {
+		t.Errorf("second call: %q, refused %v", text, refused)
+	}
+}
+
+func TestQuestionResult(t *testing.T) {
+	const questions = `{"questions":[{"question":"Color?","options":[{"label":"Red"}]},{"question":"Sizes?","multiSelect":true,"options":[{"label":"S"},{"label":"M"}]}],"answers":`
+	for _, tc := range []struct{ answers, want string }{
+		{`{}`, "The user did not answer the questions."},
+		{`{"Sizes?":"S, M","Color?":"Red"}`, `Your questions have been answered: "Color?"="Red", "Sizes?"="S, M". You can now continue with these answers in mind.`},
+		{`{"Sizes?":"S, not sure"}`, `The user answered: "Sizes?"="S, not sure". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.`},
+	} {
+		if got := questionResult(json.RawMessage(questions + tc.answers + `}`)); got != tc.want {
+			t.Errorf("for %s got %q, want %q", tc.answers, got, tc.want)
+		}
 	}
 }
 
@@ -1179,6 +1263,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("a harness that cannot launch leaves the session listed and parked, its message dropped and its creator told")
+	var failedStart listedEntry
 	for _, arguments := range []map[string]any{
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m"},
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m", "worktree": false},
@@ -1190,8 +1275,9 @@ func TestCreateTopLevelSession(t *testing.T) {
 		if exited := c.update(broken.SessionID, agent.UpdateExited); exited.Error != "no such harness binary" {
 			t.Fatalf("session %s exited with %q", broken.SessionID, exited.Error)
 		}
-		if entry := listed(t, c, broken.SessionID); entry.State != agent.StateParked {
-			t.Fatalf("session %s is listed %v", broken.SessionID, entry)
+		failedStart = listed(t, c, broken.SessionID)
+		if failedStart.State != agent.StateParked || failedStart.SidebarRecency != failedStart.CreatedAt.UnixMicro() {
+			t.Fatalf("session %s is listed %v", broken.SessionID, failedStart)
 		}
 		reportsTaken(t, c, creator, map[string]int{broken.SessionID: 1})
 	}
@@ -1205,10 +1291,16 @@ func TestCreateTopLevelSession(t *testing.T) {
 		t.Fatalf("the worktree's branch is missing from %v", branches)
 	}
 	announced := c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == first.SessionID })
-	var params map[string]any
-	json.Unmarshal(announced.Params, &params)
-	if params["worktree"] != first.Worktree || params["child"] != nil || params["label"] != "Fix the retry" || params["workspace_id"] != inRepo {
-		t.Fatalf("session/created carried %v", params)
+	var published struct {
+		sessionInfo
+		WorkspaceID string `json:"workspace_id"`
+	}
+	json.Unmarshal(announced.Params, &published)
+	if published.Worktree != first.Worktree || published.Child != nil || published.Label != "Fix the retry" || published.WorkspaceID != inRepo || published.SidebarRecency != published.CreatedAt.UnixMicro() {
+		t.Fatalf("session/created carried %s", announced.Params)
+	}
+	if starter := listed(t, c, creator); published.SidebarRecency <= starter.SidebarRecency {
+		t.Fatalf("new top-level session ranks %d, behind its starter at %d", published.SidebarRecency, starter.SidebarRecency)
 	}
 	var got struct {
 		agent.Settings
@@ -1224,6 +1316,10 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 	if echoed := c.update(first.SessionID, agent.UpdateResult).Result.Text; !strings.Contains(echoed, "not the user") || !strings.Contains(echoed, "transcript") {
 		t.Fatalf("the first message did not say the replies stay in the session: %q", echoed)
+	}
+
+	if recency := listed(t, c, first.SessionID).SidebarRecency; recency != published.SidebarRecency {
+		t.Fatalf("first agent message moved recency from %d to %d", published.SidebarRecency, recency)
 	}
 
 	t.Log("the started session is not the creator's child: the creator cannot message or archive it")
@@ -1271,6 +1367,8 @@ func TestCreateTopLevelSession(t *testing.T) {
 		text != "a child session cannot start top-level sessions" {
 		t.Fatalf("create_top_level_session from a child returned %q, %v", text, refused)
 	}
+	// The child's first reply can be queued on the creator before its next prompt.
+	reportsTaken(t, c, creator, map[string]int{kid: 1})
 	for _, refusal := range []struct {
 		arguments map[string]any
 		want      string
@@ -1300,22 +1398,27 @@ func TestCreateTopLevelSession(t *testing.T) {
 			t.Fatalf("a prompt relabeled the started session: %s", m.Params)
 		}
 	}
-	if label := listed(t, c, first.SessionID).Label; label != "Fix the retry" {
-		t.Fatalf("the started session is labeled %v", label)
+	prompted := listed(t, c, first.SessionID)
+	if prompted.Label != "Fix the retry" || prompted.SidebarRecency <= published.SidebarRecency {
+		t.Fatalf("after a direct prompt the started session is listed %v", prompted)
 	}
 
 	t.Log("a started session can start a top-level session of its own")
 	start(first.SessionID, map[string]any{"title": "Grandchild", "message": "hi", "worktree": false})
 
-	t.Log("after a restart the started session keeps its title")
+	t.Log("after a restart the started session keeps its title and sidebar recency")
+	beforeRestart := listed(t, c, first.SessionID).SidebarRecency
 	s.Close()
 	s, c = serve()
-	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree {
+	if got := listed(t, c, failedStart.SessionID).SidebarRecency; got != failedStart.SidebarRecency {
+		t.Fatalf("restart moved never-prompted session from %d to %d", failedStart.SidebarRecency, got)
+	}
+	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree || entry.SidebarRecency != beforeRestart {
 		t.Fatalf("after a restart the started session is listed %v", entry)
 	}
 
 	t.Log("a started session's turn reports to no one: the creator's child's report arrives alone")
-	// Reports to the busy creator wait, including while Stop has it paused.
+	// The creator cannot take reports during this wait or while stopped.
 	c.call("session/send", map[string]string{"session_id": creator, "text": "wait 60000"})
 	c.update(creator, agent.UpdatePrompt)
 	c.call("session/send", map[string]string{"session_id": first.SessionID, "text": "short"})

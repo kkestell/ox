@@ -4,10 +4,10 @@
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
     ["click", "button", "Model: Opus 5.5, High"],
-    ["wait", "radio", "High"]
+    ["wait", "slider", "Effort"]
   ],
   "phone_actions": [
     ["click", "button", "Model: Opus 5.5, High"],
-    ["wait", "radio", "High"]
+    ["wait", "slider", "Effort"]
   ]
 }

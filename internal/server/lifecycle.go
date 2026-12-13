@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"time"
@@ -244,10 +245,15 @@ func (sess *session) normalize() {
 	}
 }
 
-// pending is the user's model and effort choice while it differs from the
-// applied one, or nil.
+// pending includes a choice that undoes an in-flight change, even while
+// the harness still reports the settings the user wants to return to.
 func (sess *session) pending() *agent.ModelEffort {
-	if r, ok := sess.life.phase.(*phaseRunning); ok && r.choice != nil && *r.choice != sess.settings.ModelEffort() {
+	r, ok := sess.life.phase.(*phaseRunning)
+	if !ok || r.choice == nil {
+		return nil
+	}
+	applied := sess.settings.ModelEffort()
+	if *r.choice != applied || r.inflight != nil && *r.inflight != applied {
 		return r.choice
 	}
 	return nil
@@ -316,8 +322,13 @@ func (sess *session) start() error {
 	if err != nil {
 		return err
 	}
+	// A stored session outlives its harness. Its transcript is still readable.
+	start := sess.server.harnesses[sess.harness].Start
+	if start == nil {
+		return fmt.Errorf("harness %q is no longer available", sess.harness)
+	}
 	runID := newID()
-	a, err := sess.server.harnesses[sess.harness].Start(agent.Options{
+	a, err := start(agent.Options{
 		SessionID: sess.id,
 		Workspace: directory,
 		Resume:    sess.resumeToken,
@@ -369,7 +380,11 @@ func (sess *session) park(r *phaseRunning) {
 // next process starts with, and drops the held input.
 func (sess *session) settleEnded(r *phaseRunning) {
 	if r.choice != nil {
-		sess.adopt(sess.settings.With(*r.choice))
+		if *r.choice == sess.settings.ModelEffort() {
+			sess.announce(nil) // A pending reversal ended without a settings change.
+		} else {
+			sess.adopt(sess.settings.With(*r.choice))
+		}
 	}
 	sess.dropForExit(r)
 }

@@ -3,6 +3,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { IconButton } from "./Button.tsx";
 import styles from "./Sheet.module.css";
 
+// Sheet is a modal sheet from the foot of the screen.
 export function Sheet({
   title,
   initialFocus,

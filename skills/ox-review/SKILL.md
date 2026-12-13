@@ -30,7 +30,7 @@ This skill and `reviews/` are for code reviews. Plan critiques and standalone do
 
 ## Classify
 
-7. Mark each finding's fix with one of two labels:
+7. Classify each finding for the Fix step:
    - `Trivial`: the fix needs no decision from the user.
    - `Needs decision`: the fix raises a product question, a choice that changes what the user sees or does in everyday use of the product, and the requirements, brief, plan, and approved decisions do not settle it.
 
@@ -39,13 +39,13 @@ This skill and `reviews/` are for code reviews. Plan critiques and standalone do
 ## Fix
 
 8. Fix every `Trivial` finding. If a fix turns out to need a decision, revert it and mark the finding `Needs decision`.
-9. Ask the user about each `Needs decision` finding with the AskUserQuestion tool, as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation, without code names or internal mechanisms. Fix it as the user chooses.
-10. Validate the fixes. Fix failures before continuing. Change each finding's label to `Fixed`. Do not view images, including Work's captures, unless the user explicitly asks. When visual feedback is useful to confirm or validate a finding, ask the user to check the UI; they may decline.
+9. Ask the user about each `Needs decision` finding with the AskUserQuestion tool, as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation, without code names or internal mechanisms. Fix it as the user chooses. If a required decision remains open, stop and report the blocker instead of handing off a completed review.
+10. Validate each fix under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules before marking the finding `Fixed`.
 
 ## Report
 
 11. Read this skill's `assets/_template.md` and use it to write the review in `reviews/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
-12. State the scope, the brief you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table with its fix label. Give each finding its own section with its severity, category, fix label, source location, what can happen, the evidence, and the fix. The fix is the change you made, and a finding that needs a decision stays unfixed. Record the checks you ran. If there are no findings, say so. End with a short verdict.
+12. State the scope, the brief you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table with its fix label. Give each finding its own section with its severity, category, fix label, source location, what can happen, the evidence, and the fix. Use `Fixed` for each validated fix and record any decision the user made in that finding’s Fix section. Record the checks you ran. If there are no findings, say so. End with a short verdict.
 
 ## Stage
 
@@ -72,4 +72,4 @@ One or two sentences giving the verdict and the number of findings by severity.
 - `src/parser.rs` (modified)
 ```
 
-The table lists every finding, most severe first. If there are none, replace the table with `No findings.` Give the review's absolute path. Count the lines of the change under review with its fixes from `git diff --numstat` over the reviewed scope. Count lines in test files and in inline test modules as tests, and the rest as code. List every file the review's fixes created or modified, marked `(created)` or `(modified)`.
+The table lists every finding, most severe first. If there are none, replace the table with `No findings.` Give the review's absolute path. Count the lines of the change under review including its fixes. For staged changes use `git diff --cached --numstat`; for a branch or commit compare the review base to the fixed result, excluding unrelated edits. Count lines in test files and in inline test modules as tests, and the rest as code. List every file the review's fixes created or modified, marked `(created)` or `(modified)`.

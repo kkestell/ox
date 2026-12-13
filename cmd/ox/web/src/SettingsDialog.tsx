@@ -53,11 +53,7 @@ export function SettingsDialog({ reading, pairing, link, onSave, onRemove, onUnp
         <section className={styles.section} aria-labelledby={pairingHeading}>
           <h3 id={pairingHeading}>Pairing</h3>
           {pairing.status === "loading" && <Loading />}
-          {pairing.status === "off" && (
-            <p>
-              Pairing is off. Set <code>remote_port</code> in Ox’s configuration, then restart oxd.
-            </p>
-          )}
+          {pairing.status === "off" && <p>Pairing is off.</p>}
           {pairing.status === "ready" && (
             <>
               <QRCodeSVG
@@ -70,7 +66,7 @@ export function SettingsDialog({ reading, pairing, link, onSave, onRemove, onUnp
               <div className={styles.address}>
                 Address: <span>{pairing.address}</span>
               </div>
-              <p>Scan this code with an Ox client on another device. Anyone who scans it can use Ox on this Mac.</p>
+              <p>Anyone with this code can connect to Ox on this Mac.</p>
               <Button variant="destructive" disabled={link !== "connected"} onClick={() => setConfirming(true)}>
                 Unpair All Devices…
               </Button>

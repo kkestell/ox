@@ -43,9 +43,9 @@ type Server struct {
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
-	// mu guards which workspaces and sessions exist, which sessions are
-	// archived or pinned, and closed. A change to them is broadcast, and an
-	// answer listing them is queued, while it is held, so every connection
+	// mu guards which workspaces and sessions exist, workspace names, which
+	// sessions are archived or pinned, and closed. Changes are broadcast and
+	// answers listing them are queued while it is held, so every connection
 	// sees both in one order. Nothing launches a harness or hands an agent
 	// input while holding it, and the only post made under it is a new
 	// session's first operation, which its just-started goroutine takes.
@@ -61,6 +61,7 @@ type Server struct {
 type workspace struct {
 	id        string
 	path      string
+	name      string
 	createdAt time.Time
 	sessions  []*session
 }
@@ -99,7 +100,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 	}
 	s.decider = autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	for _, w := range stored {
-		ws := &workspace{id: w.ID, path: w.Path, createdAt: w.CreatedAt}
+		ws := &workspace{id: w.ID, path: w.Path, name: w.Name, createdAt: w.CreatedAt}
 		for _, record := range w.Sessions {
 			var first string
 			if record.Child == nil {

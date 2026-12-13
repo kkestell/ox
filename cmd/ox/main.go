@@ -5,13 +5,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -19,14 +17,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/paths"
 )
-
-//go:embed web/dist
-var dist embed.FS
 
 func main() {
 	webAddress := flag.String("web-address", "", "override the configuration's web_address")
@@ -49,7 +45,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	web, err := fs.Sub(dist, "web/dist")
+	web, err := webUI()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -143,13 +139,24 @@ func newRelay(socket, webAddress string, tailnet netip.AddrPort) (*relay, error)
 }
 
 // handler serves the web UI, /events, /rpc, and /images.
-func (r *relay) handler(web fs.FS) http.Handler {
+func (r *relay) handler(web http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(web))
+	mux.Handle("GET /", logPageLoads(web))
 	mux.HandleFunc("GET /events", r.events)
 	mux.HandleFunc("GET /images/{session_id}/{image_id}", r.image)
 	mux.Handle("POST /rpc", http.NewCrossOriginProtection().Handler(http.HandlerFunc(r.rpc)))
 	return refuseFraming(r.checkHost(mux))
+}
+
+// logPageLoads logs each load of the page itself, so a reload shows in the log
+// beside the event streams it opens.
+func logPageLoads(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/" {
+			log.Printf("page loaded from %s: %s", req.RemoteAddr, req.UserAgent())
+		}
+		next.ServeHTTP(w, req)
+	})
 }
 
 // refuseFraming tells the browser not to show any response in a frame, so
@@ -180,9 +187,15 @@ func (r *relay) checkHost(next http.Handler) http.Handler {
 	})
 }
 
+// heartbeat is how often the relay writes a heartbeat event to a page's event
+// stream. A failed write ends a stream whose page has gone, and the page reads
+// a stream silent for several heartbeats as dead.
+var heartbeat = 10 * time.Second
+
 func (r *relay) events(w http.ResponseWriter, req *http.Request) {
 	conn, err := net.Dial("unix", r.socket)
 	if err != nil {
+		log.Printf("events from %s: connect to oxd: %v", req.RemoteAddr, err)
 		http.Error(w, fmt.Sprintf("connect to oxd: %v", err), http.StatusBadGateway)
 		return
 	}
@@ -196,24 +209,64 @@ func (r *relay) events(w http.ResponseWriter, req *http.Request) {
 		delete(r.conns, id)
 		r.mu.Unlock()
 	}()
+	stop := context.AfterFunc(req.Context(), func() { conn.Close() })
+	defer stop()
+
+	start := time.Now()
+	log.Printf("events %s: opened from %s", id, req.RemoteAddr)
+	reason := stream(req.Context(), w, conn, id)
+	log.Printf("events %s: closed after %s: %s", id, time.Since(start).Round(time.Second), reason)
+}
+
+// stream writes the connection's ID, then each line oxd sends on conn and a
+// heartbeat whenever heartbeat passes, until the page or oxd ends the stream.
+// It returns why the stream ended.
+func stream(ctx context.Context, w http.ResponseWriter, conn net.Conn, id string) string {
+	lines := make(chan []byte)
+	failed := make(chan error, 1)
 	go func() {
-		<-req.Context().Done()
-		conn.Close()
+		reader := bufio.NewReader(conn)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				failed <- err
+				return
+			}
+			select {
+			case lines <- line:
+			case <-ctx.Done():
+				return
+			}
+		}
 	}()
 
 	w.Header().Set("Content-Type", "text/event-stream")
-	flusher := w.(http.Flusher)
-	fmt.Fprintf(w, "event: connection\ndata: %s\n\n", id)
-	flusher.Flush()
-	lines := bufio.NewReader(conn)
-	for {
-		line, err := lines.ReadBytes('\n')
-		if err != nil {
-			return
+	controller := http.NewResponseController(w)
+	send := func(event string) error {
+		if _, err := io.WriteString(w, event); err != nil {
+			return err
 		}
-		fmt.Fprintf(w, "data: %s\n", line)
-		flusher.Flush()
+		return controller.Flush()
 	}
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+	err := send(fmt.Sprintf("event: connection\ndata: %s\n\n", id))
+	for err == nil {
+		select {
+		case <-ctx.Done():
+			return "the page closed it"
+		case err := <-failed:
+			if ctx.Err() != nil {
+				return "the page closed it"
+			}
+			return fmt.Sprintf("read from oxd: %v", err)
+		case line := <-lines:
+			err = send(fmt.Sprintf("data: %s\n", line))
+		case <-ticker.C:
+			err = send("event: heartbeat\ndata: \n\n")
+		}
+	}
+	return fmt.Sprintf("write to the page: %v", err)
 }
 
 // rpc writes one JSON-RPC request from the page to its oxd connection. The
@@ -221,10 +274,12 @@ func (r *relay) events(w http.ResponseWriter, req *http.Request) {
 // unknown or fails to write is gone, which the page reads from 503 as a lost
 // connection.
 func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
+	id := req.URL.Query().Get("connection")
 	r.mu.Lock()
-	conn := r.conns[req.URL.Query().Get("connection")]
+	conn := r.conns[id]
 	r.mu.Unlock()
 	if conn == nil {
+		log.Printf("rpc %s from %s: unknown connection", id, req.RemoteAddr)
 		http.Error(w, "unknown connection", http.StatusServiceUnavailable)
 		return
 	}
@@ -261,6 +316,7 @@ func (r *relay) rpc(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if _, err := conn.Write(append(compact.Bytes(), '\n')); err != nil {
+		log.Printf("rpc %s: %s: write to oxd: %v", id, envelope.Method, err)
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}

@@ -64,13 +64,15 @@ type session struct {
 	// session unread, 0 before any, and read is the position through which the
 	// user has read it. Written only by run, under the lock, so run reads them
 	// without it.
-	finished, read int64
+	finished, read   int64
+	sidebarRecency   int64              // guarded with state
+	processStarts    []time.Time        // start times of unfinished shells, published with their update under Server.mu
+	publishedPending *agent.ModelEffort // last session/configured choice, guarded with state
 
-	// reports are this session's reports and notices that its
-	// recipient has not taken, oldest first. Guarded by Server.mu, beside the
-	// session's published state, so its recipient reads both in one critical
-	// section.
-	reports []agent.Report
+	// reports are this session's reports and notices waiting to be offered to
+	// its recipient. Guarded by Server.mu.
+	reports         []keptReport
+	incomingReports reportQueue
 
 	// Owned by run.
 	shells      shellSession
@@ -102,6 +104,11 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 		resumeToken: record.ResumeToken,
 		history:     history{store: s.store, sessionID: record.ID},
 		life:        life{phase: phaseParked{}},
+	}
+	if !record.LastUserMessageAt.IsZero() {
+		sess.sidebarRecency = record.LastUserMessageAt.UnixMicro()
+	} else if record.Child == nil {
+		sess.sidebarRecency = record.CreatedAt.UnixMicro()
 	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	return sess
@@ -285,6 +292,7 @@ func (sess *session) setPaused(paused bool) {
 		SessionID string `json:"session_id"`
 	}{sess.id})
 	if !paused {
+		sess.incomingReports.awaitingDrops = len(sess.incomingReports.offered) > 0
 		s.familyChangedLocked(sess)
 	}
 	s.mu.Unlock()
@@ -325,8 +333,7 @@ func (sess *session) availableDirectory() (string, error) {
 	return sess.ensureDirectory()
 }
 
-// ensureDirectory makes the top-level session's worktree when its folder is
-// gone, from its branch, or on a new branch when the branch is gone too.
+// ensureDirectory validates the containing worktree or restores it if absent.
 // Unarchive uses it before making the directory available again.
 func (sess *session) ensureDirectory() (string, error) {
 	s := sess.server
@@ -349,11 +356,16 @@ func fromUser(update agent.Update) bool {
 	return update.From == "" && len(update.Reports) == 0 && update.ShellCompletion == nil
 }
 
-func (sess *session) endTurn() {
+func (sess *session) turnAudience() audience {
 	if sess.taken != (inputSources{}) {
-		sess.audience = sess.taken.audience()
-		sess.taken = inputSources{}
+		return sess.taken.audience()
 	}
+	return sess.audience
+}
+
+func (sess *session) endTurn() {
+	sess.audience = sess.turnAudience()
+	sess.taken = inputSources{}
 	sess.endShellTurn()
 	sess.notify = false
 }
@@ -374,11 +386,15 @@ func (sess *session) showLocked(state string, at time.Time) {
 // update records an update and, for a member session, broadcasts it under
 // Server.mu, where membership is decided. A state or parked update sets the
 // published state in the same critical section, so it and workspace/list
-// reach every connection in one order, and the session's readiness to take
-// the reports sent to it is decided there too.
+// reach every connection in one order.
 func (sess *session) update(update agent.Update) {
+	// An accepted notification holds even if later input changed the turn's audience.
+	notified := sess.notify
 	switch update.Type {
 	case agent.UpdatePrompt:
+		if len(update.Reports) > 0 {
+			sess.finishReportInput(update.MessageID, false)
+		}
 		sess.beginShellTurn()
 		if update.ShellCompletion != nil {
 			sess.takeShellNotice(update)
@@ -411,12 +427,13 @@ func (sess *session) update(update agent.Update) {
 		update.Images = images
 	}
 	marksUnread := (update.Type == agent.UpdateExited || update.Type == agent.UpdateResult && !update.Result.Quiet) &&
-		(sess.reportsTo() == "" || sess.audience != audienceParent)
+		(sess.reachesUser(sess.audience) || notified)
 	position := sess.history.record(update, marksUnread)
 	notification := struct {
 		SessionID string `json:"session_id"`
 		agent.Update
-		TurnStartedAt time.Time `json:"turn_started_at,omitzero"`
+		TurnStartedAt  time.Time `json:"turn_started_at,omitzero"`
+		SidebarRecency int64     `json:"sidebar_recency,omitempty"`
 	}{SessionID: sess.id, Update: update}
 	s := sess.server
 	s.mu.Lock()
@@ -428,6 +445,10 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateParked:
 		sess.showLocked(agent.StateParked, update.Time)
 	case agent.UpdatePrompt:
+		if position > 0 && fromUser(update) {
+			sess.sidebarRecency = update.Time.UnixMicro()
+			notification.SidebarRecency = sess.sidebarRecency
+		}
 		if working(sess.state) {
 			sess.turnStartedAt = update.Time
 			notification.TurnStartedAt = sess.turnStartedAt
@@ -443,9 +464,6 @@ func (sess *session) update(update agent.Update) {
 	// accepted the first input; publication then reports its state.
 	if s.sessions[sess.id] == sess {
 		s.broadcast("session/update", notification)
-		if update.Type == agent.UpdateState || update.Type == agent.UpdateParked {
-			s.familyChangedLocked(sess)
-		}
 		sess.unreadChangedLocked(unread)
 	}
 	s.mu.Unlock()
@@ -566,6 +584,9 @@ func (sess *session) announce(err error) {
 	if err != nil {
 		params.Error = err.Error()
 	}
+	sess.server.mu.Lock()
+	defer sess.server.mu.Unlock()
+	sess.publishedPending = params.Pending
 	sess.server.broadcast("session/configured", params)
 }
 

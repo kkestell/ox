@@ -9,17 +9,20 @@ import {
   previewHeading,
   previewTarget,
   renderedFileLinks,
+  sessionFileLinks,
 } from "./files.ts";
-import type { ListedSession } from "./protocol.ts";
+import type { ListedSession, Workspace } from "./protocol.ts";
 import { parseRoute } from "./route.ts";
 import { highlightCode } from "./syntax.ts";
 
-it("resolves links from the author into the viewing session's directory", () => {
-  const links = { session: "Aa1", directory: "/work", base: "/work" };
+const links = { session: "Aa1", directory: "/work", base: "/work", checkouts: ["/repo", "/work"] };
+
+it("resolves links from the author into the viewing session's workspace", () => {
   for (const href of [
     "src/a.ts",
     "./src/../src/a.ts",
     "/work/src/a.ts",
+    "file:///work/src/a.ts",
     "src/a.ts#L20",
     "src/a.ts:20",
     "src/a.ts:20:4?raw",
@@ -30,7 +33,22 @@ it("resolves links from the author into the viewing session's directory", () => 
     kind: "file",
     path: "rate #1.ts",
   });
-  for (const href of ["/etc/hosts", "/worktree/a", "../a", "/work", ".", "%zz", "", "?raw"]) {
+  for (const href of ["file://localhost/repo/docs/a.md#L2", "/repo/docs/a.md:4", "docs/a.md"]) {
+    expect(linkTarget(href, { ...links, base: "/repo" })).toEqual({ kind: "file", path: "/repo/docs/a.md" });
+  }
+  for (const href of [
+    "/etc/hosts",
+    "/worktree/a",
+    "../a",
+    "/work",
+    "/repo",
+    "/repo2/x",
+    "file://host/repo/a",
+    ".",
+    "%zz",
+    "",
+    "?raw",
+  ]) {
     expect(linkTarget(href, links)).toEqual({ kind: "unavailable" });
   }
   expect(linkTarget("a", { ...links, base: undefined })).toEqual({ kind: "unavailable" });
@@ -52,19 +70,46 @@ it("renders Markdown files by extension", () => {
   expect(markdownFile({ kind: "image", image_id: "a.md" })).toBe(false);
 });
 
-it("resolves a rendered file's relative links from its own folder", () => {
-  const session: ListedSession = {
-    session_id: "Aa1",
-    label: "Alpha",
-    harness: "claude",
-    created_at: "2026-01-01T00:00:00Z",
-    directory: "/work/",
+it("derives stable link scope from the original checkout and active worktrees of the viewer's workspace", () => {
+  const session = (session_id: string, directory: string, extra?: Partial<ListedSession>): ListedSession => ({
+    session_id,
+    directory,
+    label: session_id,
+    harness: "pi",
+    created_at: "",
     state: "idle",
+    ...extra,
+  });
+  const viewer = session("viewer", "/work");
+  const workspace: Workspace = {
+    workspace_id: "repo",
+    path: "/repo",
+    created_at: "",
+    sessions: [
+      viewer,
+      session("active", "/worktrees/active/project", { worktree: "/worktrees/active" }),
+      session("archived", "/worktrees/archived", { worktree: "/worktrees/archived", archived: true }),
+      session("child", "/other", { child: { parent_id: "viewer", name: "child", title: "Child" } }),
+    ],
   };
-  const nested = renderedFileLinks(session, "docs/guide/README.md");
+  const listing = [workspace, { ...workspace, workspace_id: "outside", path: "/outside", sessions: [] }];
+  const scoped = sessionFileLinks(listing, "viewer");
+  expect(scoped?.checkouts).toEqual(["/repo", "/worktrees/active/project"]);
+  expect(sessionFileLinks(listing, "archived")).toBeUndefined();
+  expect(sessionFileLinks([{ ...workspace }, listing[1]], "viewer")).toBe(scoped);
+  const added = session("new", "/worktrees/new", { worktree: "/worktrees/new" });
+  const expanded = sessionFileLinks([{ ...workspace, sessions: [...workspace.sessions, added] }], "viewer");
+  expect(expanded).not.toBe(scoped);
+  expect(expanded?.checkouts).toContain(added.directory);
+});
+
+it("resolves a rendered file's relative links from its own folder", () => {
+  const nested = renderedFileLinks(links, "docs/guide/README.md");
   expect(linkTarget("../setup.md", nested)).toEqual({ kind: "file", path: "docs/setup.md" });
-  expect(linkTarget("src/a.ts", renderedFileLinks(session, "README.md"))).toEqual({ kind: "file", path: "src/a.ts" });
-  expect(renderedFileLinks({ ...session, archived: true }, "README.md")).toBeUndefined();
+  const original = renderedFileLinks(links, "/repo/docs/guide/README.md");
+  expect(linkTarget("../setup.md", original)).toEqual({ kind: "file", path: "/repo/docs/setup.md" });
+  expect(linkTarget("src/a.ts", renderedFileLinks(links, "README.md"))).toEqual({ kind: "file", path: "src/a.ts" });
+  expect(renderedFileLinks(undefined, "README.md")).toBeUndefined();
 });
 
 it("derives headings from the selected item and actual session directory", () => {
@@ -74,6 +119,10 @@ it("derives headings from the selected item and actual session directory", () =>
   expect(previewHeading(previewTarget(parseRoute("#a/files/README"))!, "/worktree/a")).toEqual({
     title: "README",
     subtitle: "/worktree/a",
+  });
+  expect(previewHeading(previewTarget(parseRoute("#a/files//repo/docs/notes.md"))!, "/worktree/a")).toEqual({
+    title: "notes.md",
+    subtitle: "/repo/docs",
   });
   expect(previewHeading(previewTarget(parseRoute("#a/image/one"))!, "/worktree/a")).toEqual({ title: "Image" });
   expect(previewTarget(parseRoute("#a/files"))).toBeUndefined();

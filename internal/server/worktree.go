@@ -60,23 +60,95 @@ var worktreeGit sync.Mutex
 // makingWorktree names the root checkout is making, or no root when idle.
 // One root suffices because checkout's caller holds worktreeGit. Each change
 // publishes a fresh pointer so a reader can detect even a checkout that both
-// started and ended during its stat.
+// started and ended during its probe.
 var makingWorktree atomic.Pointer[string]
 
-// worktreeMade reports whether the worktree at root exists and no checkout is
-// making it, without taking worktreeGit. It looks again when a checkout
-// started or ended during the stat: a failed checkout may have removed the
-// folder the stat saw.
-func worktreeMade(root string) bool {
+// worktreeMade probes a finished checkout without taking worktreeGit. A probe
+// overlapping checkout may have seen only part of the worktree.
+func worktreeMade(workspace, root string) (bool, error) {
 	for {
 		making := makingWorktree.Load()
-		if making != nil && *making == root || !exists(root) {
-			return false
+		if making != nil && *making == root {
+			return false, nil
 		}
+		ready, err := probeForRestore(workspace, root)
 		if makingWorktree.Load() == making {
-			return true
+			return ready, err
 		}
 	}
+}
+
+func probeForRestore(workspace, root string) (bool, error) {
+	ready, err := probeWorktree(workspace, root, true)
+	if err != nil {
+		return false, fmt.Errorf("restore worktree %s: %w", root, err)
+	}
+	return ready, nil
+}
+
+// probeWorktree returns false without an error only for a missing path. A
+// linked checkout can still be used if its workspace moved, but removing it
+// requires checking its registration against the workspace's repository.
+func probeWorktree(workspace, root string, allowMissingWorkspace bool) (bool, error) {
+	info, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err == nil {
+		if !info.IsDir() {
+			err = errors.New("not a directory")
+		} else {
+			err = validateWorktree(workspace, root, info, allowMissingWorkspace)
+		}
+	}
+	return err == nil, err
+}
+
+func validateWorktree(workspace, root string, info fs.FileInfo, allowMissingWorkspace bool) error {
+	// Name the gitdir explicitly: Git must not find a repository above root.
+	out, err := git("resolve .git", "--git-dir", filepath.Join(root, ".git"), "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	admin := strings.TrimSuffix(out, "\n")
+	data, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+	if err != nil {
+		return err
+	}
+	backlink := strings.TrimSuffix(string(data), "\n")
+	if !filepath.IsAbs(backlink) {
+		backlink = filepath.Join(admin, backlink)
+	}
+	registered, err := os.Stat(filepath.Dir(backlink))
+	if err != nil {
+		return err
+	}
+	if filepath.Base(backlink) != ".git" || !os.SameFile(registered, info) {
+		return fmt.Errorf("git registration points to %s", backlink)
+	}
+
+	// Moving a workspace subfolder does not invalidate its existing checkout.
+	if _, err := os.Stat(workspace); allowMissingWorkspace && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	out, err = git("locate workspace worktrees", "-C", workspace, "rev-parse", "--path-format=absolute", "--git-path", "worktrees")
+	if err != nil {
+		return err
+	}
+	worktrees, err := os.Stat(strings.TrimSuffix(out, "\n"))
+	if err != nil {
+		return err
+	}
+	parent, err := os.Stat(filepath.Dir(admin))
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(parent, worktrees) {
+		return errors.New("worktree is registered to another repository")
+	}
+	return nil
 }
 
 // registration is a worktree as git records it: its physical path, and the
@@ -431,9 +503,7 @@ func removeWorktree(sessionID, workspace, root string, discard bool) error {
 			}
 		}
 		// Forced, since git refuses any worktree with submodules otherwise.
-		// Ox's checks above have passed, or the user chose to discard the
-		// work, and the session's processes have exited, so nothing changes
-		// the worktree between them and the removal.
+		// Ox has waited for its family's processes, not for external writers.
 		_, err = git(step, "-C", root, "worktree", "remove", "--force", root)
 		return err
 	case registered:
@@ -471,9 +541,10 @@ func repositoryGone(root string) bool {
 	return !exists(gitdir)
 }
 
-// ensureWorktree makes the worktree at root of the session sessionID when its
-// folder is gone. It uses the branch a stale registration of root still
-// records, or else branch, the one stored when an archive removed the folder,
+// ensureWorktree validates the worktree at root, refusing an occupied path
+// that is not the session's linked checkout. To restore a missing worktree,
+// it uses the branch recorded by a stale registration, or else branch,
+// the one stored when an archive removed the folder,
 // or else the branch Ox makes for root, copying the files .worktreeinclude
 // lists. When that branch is gone, it makes the worktree as addWorktree does,
 // refusing a directory, the top-level session's copy of the workspace, that
@@ -482,13 +553,13 @@ func repositoryGone(root string) bool {
 // worktree or one still being made needs worktreeGit.
 func ensureWorktree(sessionID, workspace, root, directory, branch string) error {
 	const step = "restore worktree"
-	if worktreeMade(root) {
-		return nil
+	if ready, err := worktreeMade(workspace, root); ready || err != nil {
+		return err
 	}
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
-	if exists(root) {
-		return nil
+	if ready, err := probeForRestore(workspace, root); ready || err != nil {
+		return err
 	}
 	listed, err := worktreeList(step, workspace)
 	if err != nil {

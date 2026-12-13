@@ -4,14 +4,11 @@
     [
       "click",
       "button",
-      "Files"
-    ],
-    [
-      "click-text",
       "src"
     ],
     [
-      "click-text",
+      "click",
+      "button",
       "main.ts"
     ],
     [

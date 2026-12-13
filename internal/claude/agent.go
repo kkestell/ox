@@ -24,10 +24,7 @@ type exited struct{}
 
 // starting holds the agent from spawn until Claude answers initialize, the
 // start fails, or Ox stops the agent.
-type starting struct {
-	reason         string // Claude's last failure output: a failed result or a plain-text line
-	noConversation bool   // reason is Claude's report that the conversation to resume is gone
-}
+type starting struct{}
 
 // prompting holds the agent from the first client input written until Claude
 // reports idle with nothing untaken. The first untaken input, if any, has
@@ -54,15 +51,12 @@ type timedOut struct {
 
 // startTimedOut holds the agent after Claude did not answer initialize
 // within limit: Ox gave up on the start and asked the process to exit, and
-// the exit ends the start.
-type startTimedOut struct {
-	start *starting
-	limit time.Duration
-}
+// the exit normally ends the start.
+type startTimedOut struct{ limit time.Duration }
 
 func (available) isPhase()     {}
 func (exited) isPhase()        {}
-func (*starting) isPhase()     {}
+func (starting) isPhase()      {}
 func (startTimedOut) isPhase() {}
 func (*prompting) isPhase()    {}
 func (*configuring) isPhase()  {}
@@ -88,12 +82,16 @@ type Agent struct {
 	onError          func(error)
 	conversationID   string // most recently reported on stdout
 	resumable        string // token last passed to OnResumable, or supplied at startup
+	resumePending    bool   // a resume attempted at spawn is not yet confirmed by conversation output
 	streamedText     bool   // the current turn published a text delta
 	mayHaveSchedules bool   // a scheduled or restored job may be pending; a Stop report settles it
-	plainText        string // Claude's last plain-text line on stdout after startup
-	workspace        string
-	killAfter        time.Duration    // how long the process has to exit once asked, before it is killed
-	windows          map[string]int64 // each model's context window, from results
+	// exitDiagnostic is the last plain stdout line or structured startup
+	// failure, cleared by successful initialize, a write while Claude is idle,
+	// command uptake, a reported transition to running or idle, or a turn result.
+	exitDiagnostic string
+	workspace      string
+	killAfter      time.Duration    // how long the process has to exit once asked, before it is killed
+	windows        map[string]int64 // each model's context window, from results
 	// latest is the model and context of the latest main-thread assistant
 	// message.
 	latest struct {
@@ -142,13 +140,13 @@ func start(options agent.Options, command string, thinkingSummaries bool, plugin
 func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *process.Process, options agent.Options, killAfter time.Duration) *Agent {
 	a := &Agent{
 		proc: proc, input: input, events: events, done: done,
-		phase:    &starting{},
+		phase:    starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
-		onResumable: options.OnResumable, resumable: options.Resume,
+		onResumable: options.OnResumable, resumable: options.Resume, resumePending: options.Resume != "",
 		workspace: options.Workspace,
 		killAfter: killAfter, windows: map[string]int64{},
 	}
-	if options.Resume != "" {
+	if a.resumePending {
 		// --resume restores only the jobs of main-thread CronCreate calls.
 		called, err := options.Called("CronCreate")
 		if err != nil {
@@ -170,20 +168,15 @@ func (a *Agent) Handle(event agent.Event) {
 	case message:
 		a.handleOutput(e)
 	case plainText:
-		if s, ok := a.phase.(*starting); ok {
-			s.reason, s.noConversation = string(e), false
-		} else {
-			a.plainText = string(e)
-		}
+		a.exitDiagnostic = string(e)
 	case process.Exit:
 		a.exit(e)
 	case controlTimeout:
 		a.controlTimedOut(e.requestID)
 	case startupTimeout:
-		// The exit ends the start, with Claude's stderr tail in its reason.
-		if s, ok := a.phase.(*starting); ok {
+		if _, ok := a.phase.(starting); ok {
 			a.proc.Terminate(a.killAfter)
-			a.phase = startTimedOut{s, e.limit}
+			a.phase = startTimedOut(e)
 		}
 	}
 }
@@ -198,7 +191,23 @@ func (a *Agent) after(d time.Duration, event agent.Event) {
 }
 
 func (a *Agent) handleOutput(m message) {
-	if s, ok := a.phase.(*starting); ok && a.startupOutput(s, m) {
+	// Initialize acknowledges the control request, not the saved transcript.
+	// A missing-conversation result must not make that transcript resumable.
+	if reason := m.missingConversationReason(); a.resumePending && reason != "" {
+		a.resumePending = false
+		a.onError(fmt.Errorf("resume conversation: %s", reason))
+		a.resumable = ""
+		a.onResumable("")
+		switch a.phase.(type) {
+		case startTimedOut, timedOut:
+			// Ox already asked the process to exit.
+		default:
+			a.proc.Terminate(a.killAfter)
+		}
+		a.end(agent.LostConversation("Claude"))
+		return
+	}
+	if a.startupOutput(m) {
 		return
 	}
 	a.noteConversation(m)
@@ -239,7 +248,11 @@ func (a *Agent) noteConversation(m message) {
 		// The command lifecycle and system/init can precede a resumable
 		// transcript. Model output follows the saved prompt, and even an
 		// empty result completes a local command like /clear.
-		if a.conversationID != "" && a.conversationID != a.resumable {
+		if a.conversationID == "" {
+			return
+		}
+		a.resumePending = false
+		if a.conversationID != a.resumable {
 			a.resumable = a.conversationID
 			a.onResumable(a.resumable)
 		}
@@ -291,9 +304,7 @@ func (a *Agent) userMessage(m message) {
 		return
 	}
 	for _, r := range m.toolResults() {
-		// An interrupt answers each running tool with an error
-		// result. A call an interrupt stopped has no result, as for
-		// Ur, and the client shows it stopped.
+		// Omit an interrupted call's error result so the client shows it stopped.
 		if r.IsError && len(a.stops) > 0 {
 			continue
 		}
@@ -316,6 +327,7 @@ func (a *Agent) streamEvent(m message) {
 }
 
 func (a *Agent) turnResult(m message) {
+	a.exitDiagnostic = ""
 	for model, u := range m.ModelUsage {
 		if u.ContextWindow > 0 {
 			a.windows[model] = u.ContextWindow
@@ -376,27 +388,27 @@ func (a *Agent) Snapshot() agent.Snapshot {
 	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
-// startupOutput handles the output that ends or explains a start, and
-// reports whether it did. Claude can fail at startup with an error result or
-// plain text and exit, sometimes before it reads initialize, and can report
-// a missing conversation before answering initialize.
-func (a *Agent) startupOutput(s *starting, m message) bool {
+// startupOutput handles a diagnostic or initialize response while starting or
+// draining a timed-out start. A startup turn's result is published normally.
+func (a *Agent) startupOutput(m message) bool {
+	switch a.phase.(type) {
+	case starting, startTimedOut:
+	default:
+		return false
+	}
 	switch {
-	// A failed result while Claude reports no turn is a startup failure, such
-	// as a conversation to resume that is gone. A startup turn's result is
-	// published like any turn's.
 	case m.Type == "result" && m.failed() && a.tracker.Reported() == agent.StateIdle:
-		s.reason = m.errorText()
-		s.noConversation = m.Subtype == "error_during_execution" && len(m.Errors) > 0 &&
-			strings.HasPrefix(m.Errors[0], "No conversation found with session ID")
+		a.exitDiagnostic = m.errorText()
 	case m.Type == "control_response" && m.Response.RequestID == "initialize":
-		switch {
-		case m.Response.Subtype != "success":
-			a.giveUp(s, fmt.Sprintf("Claude refused initialization (%s): %s", m.Response.Subtype, m.Response.Error))
-		case s.noConversation:
-			a.giveUp(s, s.reason)
-		default:
+		if _, ok := a.phase.(starting); !ok {
+			return true // A late response cannot revive a timed-out start.
+		}
+		if m.Response.Subtype == "success" {
+			a.exitDiagnostic = ""
 			a.ready()
+		} else {
+			a.proc.Terminate(a.killAfter)
+			a.end(fmt.Sprintf("Claude refused initialization (%s): %s", m.Response.Subtype, m.Response.Error))
 		}
 	default:
 		return false
@@ -404,36 +416,19 @@ func (a *Agent) startupOutput(s *starting, m message) bool {
 	return true
 }
 
-// giveUp asks the process to exit and ends a start that failed with reason.
-func (a *Agent) giveUp(s *starting, reason string) {
-	a.proc.Terminate(a.killAfter)
-	a.startFailed(s, reason)
-}
-
-// startFailed ends the start s with reason, or with the lost conversation
-// notice when Claude reported that the conversation to resume is gone.
-func (a *Agent) startFailed(s *starting, reason string) {
-	if s.noConversation {
-		a.onError(fmt.Errorf("resume conversation: %s", s.reason))
-		a.onResumable("")
-		reason = agent.LostConversation("Claude")
-	}
-	a.end(reason)
-}
-
 func (a *Agent) exit(exit process.Exit) {
 	switch p := a.phase.(type) {
-	case *starting:
-		a.startFailed(p, cmp.Or(p.reason, exit.Stderr, exitReason(exit)))
+	case starting:
+		a.end(cmp.Or(a.exitDiagnostic, exit.Stderr, exitReason(exit)))
 	case startTimedOut:
-		a.startFailed(p.start, joinReasons(fmt.Sprintf("no startup response within %v", p.limit), p.start.reason, exit.Stderr))
+		a.end(joinReasons(fmt.Sprintf("no startup response within %v", p.limit), a.exitDiagnostic, exit.Stderr))
 	case timedOut:
 		// Ox asked the process to exit.
 		a.end("")
 	default:
 		// Claude exits on its own only when something has gone wrong, which
 		// can cut short a turn it started itself.
-		a.end(joinReasons(exitReason(exit), a.plainText, exit.Stderr))
+		a.end(joinReasons(exitReason(exit), a.exitDiagnostic, exit.Stderr))
 	}
 }
 
@@ -462,19 +457,19 @@ func (a *Agent) Stop() {
 // end ends the agent, for its process's exit, Stop, or a start Ox gave up
 // on. It drops every input Claude has not taken, ends a configuration, and
 // withdraws approvals. A nonempty reason is published as exited, naming the
-// latest input written of an active prompt, or else the latest untaken input.
+// input whose turn was cut short, or else the latest untaken input.
 func (a *Agent) end(reason string) {
 	turn := ""
 	var done func(error)
 	var err error
 	switch p := a.phase.(type) {
 	case *prompting:
-		turn = p.messageID
+		turn = p.turn
 	case *configuring:
 		done, err = p.done, p.fail(agent.ErrExited)
 	case timedOut:
 		done, err = p.done, p.err
-	case *starting, startTimedOut, available, exited:
+	case starting, startTimedOut, available, exited:
 	}
 	final := a.tracker.End(reason, turn)
 	// Ending writes nothing, so a configuration ends here rather than

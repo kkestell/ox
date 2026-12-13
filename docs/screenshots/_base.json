@@ -1,6 +1,40 @@
 {
   "catalog": {
     "harnesses": {
+      "agy": {
+        "models": [
+          {
+            "id": "gemini-4-neon",
+            "name": "Gemini 4 Neon",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"}
+            ]
+          },
+          {
+            "id": "gemini-4-carbon",
+            "name": "Gemini 4 Carbon",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"}
+            ]
+          },
+          {
+            "id": "gemini-4-hydrogen",
+            "name": "Gemini 4 Hydrogen",
+            "efforts": [
+              {"id": "low", "name": "Low"},
+              {"id": "medium", "name": "Medium"},
+              {"id": "high", "name": "High"},
+              {"id": "xhigh", "name": "XHigh"}
+            ]
+          }
+        ],
+        "skills": true
+      },
       "claude": {
         "models": [
           {
@@ -39,10 +73,10 @@
         ],
         "skills": true
       },
-      "ur": {
+      "pi": {
         "models": [
           {
-            "id": "z-ai/glm-5.3-flash",
+            "id": "openrouter/z-ai/glm-5.3-flash",
             "name": "GLM 5.3 Flash",
             "efforts": [
               {"id": "low", "name": "Low"},
@@ -51,19 +85,14 @@
             ]
           },
           {
-            "id": "deepseek/deepseek-v4.1-flash-1017",
+            "id": "openrouter/deepseek/deepseek-v4.1-flash-1017",
             "name": "DeepSeek V4.1 Flash",
             "efforts": [
               {"id": "low", "name": "Low"},
               {"id": "high", "name": "High"},
               {"id": "max", "name": "Max"}
             ]
-          }
-        ],
-        "skills": false
-      },
-      "pi": {
-        "models": [
+          },
           {
             "id": "openai/gpt-6.2-sol",
             "name": "GPT-6.2 Sol",
@@ -185,12 +214,14 @@
           "children": [
             {
               "id": "Sv3kD7mQa2x",
+              "name": "survey",
               "label": "Survey existing middleware",
               "state": "idle",
               "ago": 44
             },
             {
               "id": "Bk8nT4wLe6c",
+              "name": "bucket",
               "label": "Implement token bucket store",
               "state": "running",
               "ago": 43,
@@ -211,6 +242,7 @@
             },
             {
               "id": "Fj2tY5cMk8p",
+              "name": "review",
               "label": "Review rate limiter diff",
               "state": "requires_action",
               "ago": 6,
@@ -270,16 +302,15 @@
           "label": "Move CI to arm64 runners",
           "state": "running",
           "ago": 15,
-          "harness": "ur",
-          "model": "z-ai/glm-5.3-flash",
+          "harness": "pi",
+          "model": "openrouter/z-ai/glm-5.3-flash",
           "children": [
             {
               "id": "Gs8wL3vXj1k",
               "label": "Update the build matrix",
               "state": "idle",
               "ago": 12,
-              "harness": "ur",
-              "model": "z-ai/glm-5.3-flash"
+              "model": "openrouter/z-ai/glm-5.3-flash"
             }
           ]
         }
@@ -397,7 +428,7 @@
         "input": {
           "title": "Survey existing middleware",
           "name": "survey",
-          "prompt": "Map the middleware chain on the public router."
+          "message": "Map the middleware chain on the public router."
         },
         "result": "Started."
       },
@@ -407,7 +438,7 @@
         "input": {
           "title": "Implement token bucket store",
           "name": "bucket",
-          "prompt": "Implement a Redis-backed token bucket keyed by tenant."
+          "message": "Implement a Redis-backed token bucket keyed by tenant."
         },
         "result": "Started."
       },
@@ -458,7 +489,7 @@
         "input": {
           "title": "Review rate limiter diff",
           "name": "review",
-          "prompt": "Review the rate limiting change."
+          "message": "Review the rate limiting change."
         },
         "result": "Started."
       },

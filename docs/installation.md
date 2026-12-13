@@ -38,7 +38,8 @@ open it in your browser.
   [Code signing](#code-signing).
 - **A configured harness.** The built-in configuration requires Claude Code. See
   [Harness requirements](harness-support.md#requirements) for setup or
-  [run Ox without Claude](troubleshooting.md#claude-code-stops-ox-from-starting).
+  [configure Ox without Claude](configuration.md#run-without-claude-code) before
+  installing.
 
 ## Code signing
 
@@ -68,27 +69,29 @@ Use the same identity for every install.
 
 ## Install
 
-Clone Ox and install it:
+Clone the stable `main` branch of Ox and install it:
 
 ```sh
-git clone https://github.com/kkestell/ox.git
+git clone --branch main https://github.com/kkestell/ox.git
 cd ox
 make install
 ```
 
-`make install` builds the web client and the `ox`, `oxd`, `ox-mcp`, and `ur`
-binaries, signs them, copies them into Ox's data directory, and loads two launch
-agents:
+`make install` builds the web client and the `ox`, `oxd`, and `ox-mcp` binaries,
+signs them, copies them into Ox's data directory, and loads two launch agents:
 
 - `oxd` runs your sessions and shows the Ox ring in the menu bar.
 - `ox` serves the web client at `http://localhost:7988`.
 
-It prints `started org.kestell.ox` and `started org.kestell.oxd`. Both agents
-run through your login shell, so `oxd` and the harnesses it starts see your
-`PATH` and environment. Both start again at each login.
+On first install it prints `started org.kestell.ox` and `started
+org.kestell.oxd`. These lines confirm registration with `launchd`, not a
+successful startup. If Ox does not open,
+[check the logs](troubleshooting.md#read-the-logs). Both agents run through your
+login shell, so `oxd` and the harnesses it starts see your `PATH` and
+environment. Both start again at each login.
 
-On its first start, `oxd` writes the built-in configuration, which offers Claude
-Code, Ur, and Pi. [Configuration](configuration.md) describes each field, and
+If there is no configuration file, Ox writes the built-in configuration.
+[Configuration](configuration.md) describes each field, and
 [Files and storage](storage.md#ox-files) lists where the binaries, launch
 agents, configuration, and logs live.
 
@@ -105,19 +108,23 @@ The sidebar is empty until you add a workspace.
 
 By default, `ox` serves the web client on this Mac alone. To use a browser on
 your phone or another computer, serve Ox on your
-[Tailscale](https://tailscale.com) network too:
+[Tailscale](https://tailscale.com) network too. **Anyone who can reach that
+address and port can use your sessions and start commands on your Mac.** There
+is no browser sign-in or pairing. Restrict access on the tailnet to devices you
+trust before enabling it:
 
 1. Connect the Mac and the other device to the same tailnet, and find the Mac's
    Tailscale address with `tailscale ip -4`.
 2. Set [`tailscale_ip`](configuration.md#fields) to that address and
-   `tailscale_port` to a free port, such as `7988`, in
-   `~/.config/ox/config.json`, the [configuration file](storage.md#ox-files).
-3. With Tailscale connected, choose **Quit** in the menu bar, then run `make
-   run`. `ox` serves the tailnet address when Tailscale is up as it starts.
+   `tailscale_port` to a free port, such as `7988`, in the
+   [configuration file](storage.md#ox-files).
+3. With Tailscale connected, choose **Quit** from the Ox menu bar icon, then run
+   `make run` from the Ox checkout.
 4. On the other device, open `http://<tailscale_ip>:<tailscale_port>`, such as
    `http://100.101.102.103:7988`. Use the address, not the Mac's Tailscale name.
+   If only the Mac can open Ox,
+   [check the Tailscale connection](troubleshooting.md#another-device-cannot-reach-ox-over-tailscale).
 
-Every device on your tailnet can use the web client, with no sign-in or pairing.
 On a phone, add the page to the Home Screen to open Ox like an app. The phone
 layout is in the [interface reference](interface.md#on-a-phone).
 
@@ -131,9 +138,9 @@ client on a device that can reach your Mac:
    and [restart Ox](#stop-and-start-ox). Without it, Settings shows **Pairing is
    off**.
 2. On the Mac, choose **Show Ox** in the menu bar to open the local page. Choose
-   **Settings** at the bottom of the sidebar. **Pairing** shows a QR code and
-   the Mac's `.local` address and port. The code is not available from a browser
-   on another device.
+   **Settings**, the gear at the top of the sidebar. **Pairing** shows a QR code
+   and the Mac's `.local` address and port. The code is not available from a
+   browser on another device.
 3. Scan the code with the native client. Keep it private: anyone who scans it
    can use Ox on this Mac.
 
@@ -143,31 +150,26 @@ who can reach the web client.
 
 ## Save the OpenRouter key
 
-Ur sessions, the built-in session titler, and the decision model Auto mode asks
-about shell commands all use OpenRouter. Ox reads the key from your login
-Keychain, where Settings saves it.
+Auto mode uses an optional OpenRouter key to judge shell commands. Before saving
+one, check
+[what Ox sends to OpenRouter](permissions.md#how-auto-checks-shell-commands). Ox
+reads the key from your login Keychain, where Settings saves it. Pi uses its own
+[provider credentials](harness-support.md#requirements), even for OpenRouter.
 
-1. Choose **Settings** (the gear at the bottom of the sidebar).
+1. Choose **Settings** (the gear at the top of the sidebar).
 2. Under **OpenRouter**, paste your key into **API Key** (`sk-or-v1-…`).
 3. Choose **Save**.
 
 The field is replaced by a masked key and a **Remove** button. Choose **Done**
-to close Settings. Ox passes the key to Ur and to Auto's decision model, and to
-no other process.
+to close Settings.
 
-Without a key, Claude Code and Pi sessions work, with these differences:
-
-- An Ur session shows `no OpenRouter API key: set one in Ox's Settings` in its
-  transcript instead of starting.
-- Sessions keep the first line of their first prompt as their title.
-- In Auto mode, every shell command the static rules do not allow waits for your
-  approval; see [Permissions](permissions.md).
+Without a key, Auto mode asks you to approve any shell command it would send to
+the decision model; see [Permissions](permissions.md).
 
 ## Stop and start Ox
 
-To stop Ox, choose the Ox ring in the menu bar, then **Quit**.
-[What keeps running when you leave](lifecycle.md#the-page-and-the-work-are-separate)
-describes what Quit stops.
+To stop Ox, choose the Ox ring in the menu bar, then **Quit**. See
+[Quit](lifecycle.md#quit) for what stops and what survives.
 
 Ox stays stopped until your next login, or until you start it from the checkout:
 

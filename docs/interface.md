@@ -25,39 +25,52 @@ Look up controls, keys, marks, and figures here. For tasks, see
 ## Layout
 
 On the desktop, the window holds the sidebar, the session, and, when open, a
-[file](files.md#preview-a-file) and the [file pane](files.md):
+[file](files.md#preview-a-file) and the inspector, which shows either the
+[file tree](files.md) or [processes](#processes):
 
-- The sidebar's top row holds **Hide Sidebar**, the **Active**, **Workspaces**,
-  and **Archived** sections, and **New Session**. Its bottom row holds **Add
-  Workspace** and **Settings**.
-- The session's top row holds its title. With the sidebar hidden, **Show
-  Sidebar** leads it. An open file's top row holds its name, its folder, and
-  **Close File**. **Files** sits at the window's top right.
+- The sidebar's top row holds **Hide Sidebar**, then **Add Workspace**, **Show
+  Archived**, and **Settings**. **Show Archived** switches the list between
+  workspaces and archived sessions. Each workspace's name ends in its **New
+  Session** pencil.
+- The session's top row holds its title and the ellipsis **Session Actions**
+  menu. With the sidebar hidden, **Show Sidebar** leads it. An open file's top
+  row holds its name, its folder, and **Close File**. **Processes** and
+  **Files** sit at the window's top right. The inspector opens on **Files** for
+  each session.
 - Drag the edge between any two columns to resize them.
 
-Below the transcript, **Queued** lists follow-ups in the order they will run.
-The box below it holds the current draft's images, text, and controls. The
-rightmost action sends the draft when idle and queues it while the agent works;
-the square stops the turn. The arrow beside **Queue** opens the send menu. A
+Header icons are muted by default. The icon stands out when its panel, list, or
+menu is open.
+
+Below the transcript, numbered follow-ups appear in the order they will run.
+Attached images and command choices appear in cards tucked behind the message
+box. The box holds the text between the attachment and send controls. The square
+stops a running turn. Adding text or an image reveals **Steer** and its send
+menu during an unpaused turn; **Send** submits an idle draft. A
 [request card](permissions.md#answer-a-permission-request) takes the box's place
 while the agent waits for an answer. The [session strip](#session-strip) sits
 below either one.
 
-Right-click a sidebar row, a workspace's name, or **Queue** to open its menu.
+Right-click a sidebar row, a workspace's name, or **Steer** to open its menu.
 
 ### On a phone
 
 On a phone, Ox shows one level at a time: the session list, a session, its
-files, and a file or image. Choosing a session, **Files**, or a file opens the
-next level, and **Back**, at the top left, returns to the one before. The
-session list's top row holds the sections and **New Session**, and its bottom
-row **Add Workspace** and **Settings**.
+files, a file or image, and processes. The session's header holds its title,
+**Back**, the ellipsis **Session Actions** menu, and buttons for **Processes**
+and **Files**. Choosing a session, **Files**, a file, or **Processes** opens the
+next level; **Back** returns to the one before. The session list's top row holds
+**Add Workspace**, **Show Archived**, and **Settings**.
 
-Return adds a line. Tap **Send** or **Queue** to submit the draft, or touch and
-hold **Queue** for the send menu. Touch and hold a sidebar row or workspace name
-for its menu. Tap a queued message to edit it in the box; **Save** or **Cancel**
-brings back the draft you were writing. The strip's controls open as sheets,
-including the meter with its context and usage details. See
+The session moves with the on-screen keyboard in Safari and in the Home Screen
+app; its header can slide out of view while typing.
+
+Return adds a line. Tap **Send** or **Steer** to submit the draft, or touch and
+hold **Steer** for the send menu. Submitting a draft dismisses the keyboard.
+Touch and hold a sidebar row or workspace name for its menu. Tap a queued
+message to edit it in the box; **Save** or **Cancel** brings back the draft you
+were writing. The strip's controls open as sheets, including the meter with its
+context and usage details. See
 [Steer or stop a turn](usage.md#steer-or-stop-a-turn) for working with queued
 and replacement messages.
 
@@ -66,73 +79,98 @@ and replacement messages.
 Each key works where the focus is. Control also works in place of Command for
 the desktop send shortcuts.
 
-| Where                                      | Key                          | Does                                                                                                   |
-| ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Message box, desktop                       | **Return**                   | Queues a follow-up during a running, unpaused turn; otherwise sends.                                   |
-| Message box, desktop                       | **Command+Return**           | Sends now, steering a running turn.                                                                    |
-| Message box, desktop                       | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
-| Message box, desktop                       | **Shift+Return**             | Starts a new line.                                                                                     |
-| Message box, phone                         | **Return**                   | Starts a new line.                                                                                     |
-| Empty message box                          | **Up**                       | Edits the last queued message when the command list is closed.                                         |
-| Follow-up editor, desktop                  | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                                                                |
-| Follow-up editor, phone                    | **Return**                   | Starts a new line. **Save** applies the edit.                                                          |
-| Follow-up editor                           | **Escape**                   | Cancels the edit without stopping the turn.                                                            |
-| Session                                    | **Escape**                   | Closes an open menu or picker first, otherwise cancels a queued edit, otherwise stops the turn.        |
-| Command menu                               | **Up**, **Down**             | Moves the highlight.                                                                                   |
-| Command menu                               | **Return**, **Tab**          | Inserts the highlighted command.                                                                       |
-| Model picker                               | **Up**, **Down**             | Moves through the models.                                                                              |
-| Model picker                               | **Return**                   | Chooses the highlighted model.                                                                         |
-| Effort choices                             | **Left**, **Right**          | Chooses the adjacent effort level.                                                                     |
-| Menus                                      | **Up**, **Down**             | Moves through the items.                                                                               |
-| Menus                                      | **Home**, **End**            | Moves to the first or last item.                                                                       |
-| Menus                                      | A letter                     | Moves to the next item beginning with that letter.                                                     |
-| Menus, pickers, and dialogs                | **Escape**                   | Closes them.                                                                                           |
-| Permission request, outside an empty reply | **1**, **2**                 | Allows or denies the call.                                                                             |
-| Permission request reply                   | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
-| Question, outside the text field           | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
-| Question                                   | **Return**                   | Moves to the next question, or submits on the last.                                                    |
-| Column edges                               | **Left**, **Right**          | Resizes the sidebar, an open file, or the file pane.                                                   |
-| Shell output in the transcript             | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
+| Where                                             | Key                          | Does                                                                                                   |
+| ------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Message box, desktop                              | **Return**                   | Sends now, steering a running turn.                                                                    |
+| Message box, desktop                              | **Command+Return**           | Sends now, steering a running turn.                                                                    |
+| Message box, desktop                              | **Command+Shift+Return**     | Stops a running, unpaused turn and sends its replacement.                                              |
+| Message box, desktop                              | **Shift+Return**             | Starts a new line.                                                                                     |
+| Message box, phone                                | **Return**                   | Starts a new line.                                                                                     |
+| Empty message box                                 | **Up**                       | Edits the last queued message when the command list is closed.                                         |
+| Follow-up editor, desktop                         | **Return**, **Shift+Return** | Saves, or starts a new line with Shift.                                                                |
+| Follow-up editor, phone                           | **Return**                   | Starts a new line. **Save** applies the edit.                                                          |
+| Follow-up editor                                  | **Escape**                   | Cancels the edit without stopping the turn.                                                            |
+| Session                                           | **Escape**                   | Closes an open menu or picker first, otherwise cancels a queued edit, otherwise stops the turn.        |
+| Command menu                                      | **Up**, **Down**             | Moves the highlight.                                                                                   |
+| Command menu                                      | **Return**, **Tab**          | Inserts the highlighted command.                                                                       |
+| Model picker                                      | **Up**, **Down**             | Moves through the models.                                                                              |
+| Model picker                                      | **Return**                   | Chooses the highlighted model.                                                                         |
+| Effort choices                                    | **Left**, **Right**          | Chooses the adjacent effort level.                                                                     |
+| Menus                                             | **Up**, **Down**             | Moves through the items.                                                                               |
+| Menus                                             | **Home**, **End**            | Moves to the first or last item.                                                                       |
+| Menus                                             | A letter                     | Moves to the next item beginning with that letter.                                                     |
+| Menus, pickers, and dialogs                       | **Escape**                   | Closes them.                                                                                           |
+| Permission card, reply empty and focus outside it | **1**, **2**                 | Allows or denies the call.                                                                             |
+| Permission request reply                          | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
+| Question, outside the text field                  | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
+| Question                                          | **Return**                   | Moves to the next question, or submits on the last.                                                    |
+| Column edges                                      | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
+| Tool output in the transcript                     | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
 
-Each session row ends in one mark, the first of these that applies:
+Each session row begins with a status dot, the first of these that applies:
 
-| Mark                    | Meaning                                                                                                           |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Orange exclamation mark | **Waiting:** a permission request or question waits for you.                                                      |
-| Spinner                 | **Running:** the agent is working on a turn.                                                                      |
-| Blue speech bubble      | **Unread:** a turn ended that you have not read.                                                                  |
-| Clock                   | **Background Work:** the turn ended and work the agent started in the background still runs.                      |
-| Age                     | The time since the session was created: `now`, then minutes, hours, days, weeks, and years, such as `7m` or `3d`. |
+| Dot               | Meaning                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| Orange dot        | **Waiting:** a permission request or question waits for you.                                 |
+| Green dot         | **Running:** the agent is working on a turn.                                                 |
+| Blue dot          | **Unread:** a turn ended that you have not read.                                             |
+| Hollow green ring | **Background Work:** the turn ended and work the agent started in the background still runs. |
+| Gray dot          | **Idle:** none of the above.                                                                 |
+| Hollow gray ring  | **Archived:** the session is archived and has no unread turn.                                |
 
-A draft ends in a document mark. An archived session shows only the unread mark
-or its age.
+A draft begins with a document mark instead. Guide lines run from a parent's dot
+to its child sessions' dots.
+
+A green terminal icon at the end of a row means that session's
+[Processes](#processes) badge has a count. The icon is independent of the status
+dot. Hover over the session title to see the time since it was created: `now`,
+then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
 
 <picture>
   <source
     media="(prefers-color-scheme: dark)"
-    srcset="images/usage-active-desktop-dark.png"
+    srcset="images/sidebar-marks-desktop-dark.png"
   >
   <img
-    src="images/usage-active-desktop-light.png"
-    alt="The Active section listing a draft with a document mark, a pinned session in bold, a running session with a spinner, a waiting session with an orange exclamation mark, a session with background work and a clock, an unread session with a blue speech bubble, and sessions showing their ages"
+    src="images/sidebar-marks-desktop-light.png"
+    alt="The Workspaces section listing a draft with a document mark, a pinned session in bold, a running session with a green dot, a waiting session with an orange dot, a session with background work and a hollow green ring whose waiting and unread child sessions hang from it on guide lines, an unread session with a blue dot, idle sessions with gray dots, and a green terminal icon beside the latency investigation"
   >
 </picture>
 
-The title of a waiting or unread session is bold with a moving shimmer; a pinned
-session's title is bold. A session becomes read when you view it with Ox's
-window in front. A child session is unread after a turn you prompted; a later
-turn answering only its parent does not clear that mark.
+A running session's title shimmers. Only pinned sessions have bold titles. A
+session becomes read when you view it with Ox's window in front. A child session
+is unread after a turn you prompted; a later turn answering only its parent does
+not clear that mark.
 
 ## Processes
 
-While a session has shell commands running, **Processes** above the transcript
-shows how many are active. Open it to see each command and its current state:
-running, running in the background, or stopping. **Stop** beside a running
-command stops only that process group, even if the session is paused or parked.
-When a command ends, it leaves the list; the panel disappears when none remain.
-While disconnected you can read the last inventory but cannot stop a command.
+Choose the **Processes** terminal icon in the header. On desktop it opens the
+inspector in place of the file tree, and choosing it again closes the inspector.
+On a phone it opens its own screen. The green badge counts commands that are
+still running after five seconds. Short commands never show a badge, and the
+badge disappears when no command qualifies. The list shows commands immediately.
+
+The list holds the session's shell commands: running ones first, then finished
+ones under a **Finished** heading, the latest to finish first, with dimmed
+titles. Each row is one line: a chevron, a status icon, the command's
+description, or the command itself when it has none, and how long it has run or
+ran, such as `8s` or `4m 12s`. Click the line to show the whole command beneath
+it; hover over the time on desktop to read when it started. With no commands,
+the list shows **No Processes**.
+
+| Icon           | Meaning                                             |
+| -------------- | --------------------------------------------------- |
+| Gray spinner   | **Running**                                         |
+| Orange spinner | **Stopping**                                        |
+| Green check    | **Exited:** the command finished with status 0.     |
+| Red cross      | **Failed:** a nonzero status, or ended by a signal. |
+| Gray square    | **Stopped:** a stop was requested before it ended.  |
+
+Right-click or touch and hold a running command and choose **Stop** to stop only
+that process group, even if the session is paused or parked. While disconnected
+you can read the last inventory but cannot stop a command.
 
 <picture>
   <source
@@ -141,26 +179,45 @@ While disconnected you can read the last inventory but cannot stop a command.
   >
   <img
     src="images/processes-desktop-light.png"
-    alt="Processes open above the transcript, with Stop beside the running dev server"
+    alt="Processes open in the desktop inspector, with a green badge showing 2 running commands on the terminal icon, finished commands under a Finished heading, and a chevron, status icon, description, and time on each row"
+  >
+</picture>
+
+<picture>
+  <source
+    media="(prefers-color-scheme: dark)"
+    srcset="images/processes-phone-dark.png"
+  >
+  <img
+    src="images/processes-phone-light.png"
+    alt="Session on a phone with Processes and Files in the header, and a green badge showing 2 running commands"
   >
 </picture>
 
 ## Transcript
 
 - **Reasoning** rows, marked with a brain, show the start of the model's
-  reasoning; choose one to read all of it.
-- A tool call row shows the tool and what it works on. A spinner marks a running
-  call, an orange icon a call waiting for your permission, and a warning
-  triangle a failed one. A shell call that returns while the command is still
-  running shows **Background**; one that finishes shows its exit or signal
-  status. Choose a shell call to show its command and plain-text output.
-- Messages to and from other sessions show the other session's title; choose one
-  to read it.
+  reasoning on a single line. Choose the chevron or brain on an expandable row
+  to read all of it or collapse it again. When a Pi GPT reasoning block is a
+  single bold label such as `**Searching files**`, the transcript shows it as
+  plain text.
+- A tool call row shows the tool and what it works on. Paths inside the
+  session's folder appear relative to it, and narrow rows shorten the folder
+  part before the file name. Search rows show the pattern. A spinner marks a
+  running call, an orange icon a call waiting for your permission, and a warning
+  triangle a failed one. Choose an expandable tool call to see its returned
+  text, if any. A shell call also shows its command; one that returns while the
+  command is still running shows **Background**, and one that finishes shows its
+  exit or signal status.
+- Messages to and from child sessions show the other session's name; messages
+  from top-level sessions show their title. Choose an expandable message to read
+  all of it, including any returned tool output.
 - Choose an attached or returned image to open it in the
   [file preview](files.md#preview-a-file). On the desktop, the preview opens
   beside the chat; **Close File** closes it. On a phone, **Back** closes the
   image screen.
-- Local file links
+- Plain web URLs in messages are clickable links. Local file links and absolute
+  file paths
   [open in the file preview](files.md#open-a-file-from-the-transcript).
 - A link to a heading in the same message scrolls to that heading.
 - A waiting message shows dimmed. When the agent takes it, it appears as an
@@ -175,20 +232,27 @@ While disconnected you can read the last inventory but cannot stop a command.
 
 ## Session strip
 
-The strip leads with the
-[permission mode](permissions.md#change-a-sessions-mode) by name. Next are the
-harness icon, [model and effort](usage.md#choose-a-model-and-effort), and the
-meter when the harness reports context or usage. A spinner beside the model
-marks a setting waiting to take effect. A narrow strip hides the effort first,
-then the context percentage; both stay available in their pickers. An archived
-session shows an **Unarchive** bar instead of the box and strip.
+The strip starts with the [model picker](usage.md#choose-a-model-and-effort),
+which shows the selected model and effort, and the
+[permission mode icon](permissions.md#change-a-sessions-mode). At the right is
+the meter when the harness reports context or usage. On the phone, the strip
+keeps to one line: a model name too long to fit ends in an ellipsis, and the
+effort stays in full. An archived session shows an **Unarchive** bar instead of
+the box and strip.
 
 ### Context and usage meter
 
-The ring shows how much of the session's context window is full. At 85% or more,
-its colors invert. If the harness reports only subscription usage, the meter
-shows a gauge instead. A chip such as **5h 94%** marks a usage window at 90% or
-more, or at least 25 percentage points ahead of even pace.
+The strip shows how much of the context window is full as a percentage and
+highlights it at 85% or more. If the harness reports only subscription usage,
+the meter shows a gauge instead.
+
+On the desktop, the strip also shows a bar for each subscription usage window,
+with the window's length, the share used, and the time until it resets, or the
+day and time when the reset is at least a day away. Windows that do not fit
+beside the strip's controls are hidden; the meter lists them all. On the phone,
+a reading such as **5h 94%** beside the meter marks a window that needs
+attention. A window at 90% or more, or at least 25 percentage points ahead of
+even pace, shows in the warning color.
 
 Choose the meter to see token counts, usage windows, reset times, and the age of
 the latest usage reading. Each bar's fill shows the share used; its tick shows
@@ -217,11 +281,10 @@ reading arrives.
 
 ## Connection notices
 
-When the page has been cut off from `oxd` for two seconds, **Connecting…**
-floats under the header until Ox reconnects on its own.
-
-**Can’t Connect to oxd**, with **Reload**, fills the window when Ox cannot reach
-`oxd` at all. [Troubleshooting](troubleshooting.md) covers the causes.
+**Connecting…** appears under the header when an established connection is lost
+for two seconds; the page retries. **Can’t Connect to oxd**, with **Reload**,
+means the page’s first connection failed. See
+[Troubleshooting](troubleshooting.md).
 
 ## Notifications
 

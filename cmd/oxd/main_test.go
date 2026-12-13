@@ -19,13 +19,13 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/agy"
 	"github.com/kkestell/ox/internal/claude"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
 	"github.com/kkestell/ox/internal/openrouter"
 	"github.com/kkestell/ox/internal/pi"
 	"github.com/kkestell/ox/internal/store"
-	"github.com/kkestell/ox/internal/ur"
 )
 
 // A ".." after a symlink names the symlink target's parent, which is where
@@ -213,25 +213,28 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	}
 	harnesses := map[string]agent.Harness{
 		"claude":   claude.Harness("claude", false, ""),
-		"ur":       ur.Harness("ur", "", t.TempDir(), nil, openrouter.NewMemory("").Get),
 		"pi":       pi.Harness(filepath.Join(t.TempDir(), "no-pi"), "", "", nil),
+		"agy":      agy.Harness(filepath.Join(t.TempDir(), "no-agy"), "", ""),
 		"picky":    {Start: fake.Start, CheckEfforts: refuseEfforts},
 		"optional": {Start: fake.Start, CheckEfforts: refuseEfforts, Optional: true},
 		"plain":    {Start: fake.Start},
 	}
-	// Without a pi to run, oxd serves the built-in configuration without Pi.
+	// Optional harnesses drop out when their commands are missing.
 	if err := checkConfig(builtIn, harnesses); err != nil {
 		t.Fatalf("the built-in configuration was refused: %v", err)
 	}
 	if _, ok := builtIn.Harnesses["pi"]; ok {
 		t.Error("oxd offered Pi without a pi to run")
 	}
+	if _, ok := builtIn.Harnesses["agy"]; ok {
+		t.Error("oxd offered agy without an agy to run")
+	}
 	// An optional harness is served without the models it refuses, and left
 	// out when it refuses every one.
 	optional := &config.Config{
 		Harnesses: map[string]config.Harness{
-			"plain":    {Models: []config.Model{{ID: "m"}}},
-			"optional": {Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"}}},
+			"plain":    {Command: "plain", Models: []config.Model{{ID: "m"}}},
+			"optional": {Command: "optional", Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"}}},
 		},
 		Defaults: config.Defaults{Harness: "plain", Model: "m", PermissionMode: "manual"},
 		Titling:  config.Titling{Harness: "plain", Model: "m"},
@@ -242,7 +245,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 	if models := optional.Harnesses["optional"].Models; len(models) != 1 || models[0].ID != "taken" {
 		t.Errorf("oxd served the optional harness's models %+v", models)
 	}
-	optional.Harnesses["optional"] = config.Harness{Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}}}
+	optional.Harnesses["optional"] = config.Harness{Command: "optional", Models: []config.Model{{ID: "refused", Efforts: []config.Option{{ID: "low"}}}}}
 	if err := checkConfig(optional, harnesses); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +253,7 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 		t.Error("oxd served an optional harness that refused every model")
 	}
 	plain := &config.Config{Harnesses: map[string]config.Harness{"plain": {
-		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "any"}}}},
+		Command: "plain", Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "any"}}}},
 	}}}
 	if err := checkConfig(plain, harnesses); err != nil {
 		t.Fatalf("a harness without checks was refused: %v", err)
@@ -275,35 +278,23 @@ func TestConfigOffersOnlyWhatHarnessesTake(t *testing.T) {
 			config.Model{ID: "claude-opus-4-6", Efforts: []config.Option{{ID: "xhigh"}}},
 		), ""},
 		"a Claude model Claude does not list": {offeredClaude(config.Model{ID: "claude-haiku-9"}), ""},
-		"an Ur effort level Ur does not take": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
-			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "extreme"}}}},
-		}}}, ""},
 		"an effort level a harness's own check refuses": {&config.Config{Harnesses: map[string]config.Harness{"picky": {
-			Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
-		}}}, ""},
+			Command: "picky", Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
+		}}}, `model "m": refused`},
 		"a harness oxd does not have": {&config.Config{Harnesses: map[string]config.Harness{"nope": {
 			Models: []config.Model{{ID: "m"}},
 		}}}, ""},
-		"a provider order on a Claude model": {offeredClaude(
-			config.Model{ID: "claude-haiku-5-5", Providers: []string{"anthropic"}},
-		), ""},
-		"a provider order on a Pi model": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
-			Models: []config.Model{{ID: "openrouter/m", Providers: []string{"p"}}}, Command: "pi",
-		}}}, `model "openrouter/m": harness "pi" takes no providers`},
 		"Claude without a command": {&config.Config{Harnesses: map[string]config.Harness{"claude": {
 			Models: []config.Model{{ID: "claude-haiku-5-5"}},
 		}}}, `harness "claude" needs command`},
 		"Pi without a command": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
 			Models: []config.Model{{ID: "openrouter/m"}},
 		}}}, `harness "pi" needs command`},
-		"Ur with a command": {&config.Config{Harnesses: map[string]config.Harness{"ur": {
-			Models: []config.Model{{ID: "m"}}, Command: "ur",
-		}}}, `harness "ur" takes no command`},
 		"Pi with thinking summaries": {&config.Config{Harnesses: map[string]config.Harness{"pi": {
 			Models: []config.Model{{ID: "openrouter/m"}}, Command: "pi", ThinkingSummaries: true,
 		}}}, `harness "pi" takes no thinking_summaries`},
 		"defaults naming a model an optional harness refuses": {&config.Config{
-			Harnesses: map[string]config.Harness{"optional": {Models: []config.Model{
+			Harnesses: map[string]config.Harness{"optional": {Command: "optional", Models: []config.Model{
 				{ID: "refused", Efforts: []config.Option{{ID: "low"}}}, {ID: "taken"},
 			}}},
 			Defaults: config.Defaults{Harness: "optional", Model: "refused", Effort: "low", PermissionMode: "manual"},
@@ -328,7 +319,7 @@ func TestConfiguredSettingsReachClaude(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {Command: command, ThinkingSummaries: true}}}
 	plugin := t.TempDir()
-	a, err := newHarnesses(cfg, "ur", "", t.TempDir(), plugin, "", "", openrouter.NewMemory(""))["claude"].Start(agent.Options{
+	a, err := newHarnesses(cfg, plugin, "", "", "")["claude"].Start(agent.Options{
 		Workspace: t.TempDir(), Settings: agent.Settings{Model: "claude-haiku-5-5", PermissionMode: "manual"},
 	})
 	if err != nil {
@@ -362,7 +353,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// oxd refuses to start without its forwarder and Ur, or without Claude
+// oxd refuses to start without its forwarder, or without Claude
 // when the configuration offers Claude.
 func TestRefusesToStartWithoutBinaries(t *testing.T) {
 	self, err := os.ReadFile(os.Args[0])
@@ -375,8 +366,7 @@ func TestRefusesToStartWithoutBinaries(t *testing.T) {
 		want     string
 	}{
 		{"ox-mcp", map[string][]byte{"oxd": self}, "ox-mcp"},
-		{"ur", map[string][]byte{"oxd": self, "ox-mcp": self}, "ur not found beside oxd"},
-		{"Claude", map[string][]byte{"oxd": self, "ox-mcp": self, "ur": nil}, "read Claude's models"},
+		{"Claude", map[string][]byte{"oxd": self, "ox-mcp": self}, "read Claude's models"},
 	} {
 		t.Run(c.missing, func(t *testing.T) {
 			// t.TempDir is too long for a socket path on macOS.
@@ -395,7 +385,7 @@ func TestRefusesToStartWithoutBinaries(t *testing.T) {
 			// the deadline started without the binary, and is killed.
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-openrouter-key-env")
+			oxd := exec.CommandContext(ctx, filepath.Join(dir, "oxd"), "-socket="+socket, "-db="+filepath.Join(dir, "ox.db"), "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-agy="+filepath.Join(dir, "agy"), "-openrouter-key-env")
 			oxd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+t.TempDir())
 			out, err := oxd.CombinedOutput()
 			if ctx.Err() != nil {
@@ -429,6 +419,7 @@ func TestDaemonOwnsSocketAndDatabaseUntilShutdown(t *testing.T) {
 	standIn := "#!/bin/sh\n" + listsModels + `trap 'if [ -n "$termed" ]; then kill $!; exit 143; fi; termed=1' TERM
 hold() { sleep 60 & while kill -0 $! 2>/dev/null; do wait $!; done; }
 case "$*" in
+  *--no-session-persistence*) echo '{"type":"result","result":"Test title"}'; exit;;
   *--effort=high*) echo $$ > initializing; hold; exit;;
 esac
 echo $$ > running
@@ -442,10 +433,9 @@ hold
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(standIn), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// The stand-in Claude never starts the forwarder, and no session runs Ur;
-	// oxd only needs them there. The stand-in pi, which cannot run, keeps Pi
-	// out of the configuration oxd serves.
-	for _, name := range []string{"ox-mcp", "ur", "pi"} {
+	// Claude never starts the forwarder. Nonfunctional optional harnesses
+	// stay out of the configuration oxd serves.
+	for _, name := range []string{"ox-mcp", "pi", "agy"} {
 		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +451,7 @@ hold
 	// Every file oxd keeps is placed by a flag, as make run-dev places them in a
 	// linked worktree.
 	command := func(ctx context.Context, socket string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-ur="+filepath.Join(dir, "ur"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-openrouter-key-env")
+		cmd := exec.CommandContext(ctx, filepath.Join(bin, "oxd"), "-socket="+socket, "-db="+database, "-config="+filepath.Join(dir, "none.json"), "-plugin="+filepath.Join(dir, "plugin"), "-pi="+filepath.Join(dir, "pi", "ox.js"), "-agy="+filepath.Join(dir, "agy"), "-openrouter-key-env")
 		cmd.Env = append(os.Environ(), "OXD_TEST_MAIN=1", "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return cmd
 	}

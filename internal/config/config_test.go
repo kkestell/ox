@@ -32,7 +32,6 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 		`{"harness":"h","model":"x","effort":"low","permission_mode":"auto"}`:        false,
 		`{"harness":"h","model":"m","effort":"","permission_mode":"auto"}`:           false,
 		`{"harness":"h","model":"plain","effort":"low","permission_mode":"auto"}`:    false,
-		`{"harness":"h","model":"m","effort":"low","permission_mode":"x"}`:           false,
 		`{"harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`: false,
 		`{"harness":"h","model":"m","effort":"low"}`:                                 false,
 	} {
@@ -69,7 +68,11 @@ func TestDefaultsMustBeConfiguredChoices(t *testing.T) {
 	}
 
 	complete := harnesses + `,` + defaults + `,` + titling + `,"max_child_depth":2,"auto_park_minutes":5`
+	if _, err := load(t, strings.Replace(complete, `"auto"`, `"x"`, 1)); err == nil || !strings.HasSuffix(err.Error(), `permission mode "x" is not manual, auto, or yolo`) {
+		t.Errorf("unknown permission mode: got %v", err)
+	}
 	for field, fields := range map[string]string{
+		"providers":        strings.Replace(complete, `"id":"m"`, `"id":"m","providers":["provider"]`, 1),
 		"permission_modes": strings.Replace(complete, `"models":`, `"permission_modes":[{"id":"auto","name":"Auto"}],"models":`, 1),
 	} {
 		if _, err := load(t, fields); err == nil || !strings.Contains(err.Error(), `unknown field "`+field+`"`) {
@@ -192,7 +195,7 @@ func TestTitling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("built-in configuration: %v", err)
 	}
-	if cfg.Titling != (Titling{Harness: "ur", Model: "z-ai/glm-5.3-flash", Effort: "low"}) {
+	if cfg.Titling != (Titling{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low"}) {
 		t.Errorf("built-in titling = %+v", cfg.Titling)
 	}
 	const fields = `"harnesses":{"h":{"models":[{"id":"m","name":"M","efforts":[{"id":"low","name":"Low"}]}]}},` +
@@ -264,15 +267,31 @@ func TestCatalogListsArePresent(t *testing.T) {
 	}
 }
 
-// Providers serves Ur the provider order of each model that sets one.
-func TestProviders(t *testing.T) {
-	h := Harness{Models: []Model{
-		{ID: "pinned", Providers: []string{"a/x", "b/y"}},
-		{ID: "free"},
-	}}
-	providers := h.Providers()
-	if len(providers) != 1 || strings.Join(providers["pinned"], ",") != "a/x,b/y" {
-		t.Errorf("Providers() = %v", providers)
+// Existing installations keep their settings except for selections of Ur.
+func TestRetiredHarness(t *testing.T) {
+	const legacy = `"ur":{"models":[{"id":"old","name":"Old","providers":["x"]}]},`
+	const supported = `"claude":{"command":"claude","models":[{"id":"claude-haiku-5-5","name":"Haiku","efforts":[{"id":"low","name":"Low"}]}]},` +
+		`"pi":{"command":"pi","models":[{"id":"other","name":"Other"}]}`
+	const old, custom = `"harness":"ur","model":"old"`, `"harness":"pi","model":"other"`
+	haiku := Titling{Harness: "claude", Model: "claude-haiku-5-5", Effort: "low"}
+	pi := Titling{Harness: "pi", Model: "other"}
+	for _, c := range []struct {
+		catalog, defaults, titling string
+		wantDefault, wantTitle     Titling
+	}{
+		{legacy + supported, old, old, haiku, haiku},
+		{legacy + supported, custom, custom, pi, pi},
+		{supported, custom, old, pi, haiku},
+		{supported, old, custom, haiku, pi},
+	} {
+		cfg, err := load(t, `"harnesses":{`+c.catalog+`},"defaults":{`+c.defaults+`,"permission_mode":"auto"},"titling":{`+c.titling+`},"max_child_depth":2,"auto_park_minutes":5`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := cfg.Defaults
+		if _, ok := cfg.Harnesses["ur"]; ok || cfg.Titling != c.wantTitle || (Titling{d.Harness, d.Model, d.Effort}) != c.wantDefault || d.PermissionMode != "auto" {
+			t.Errorf("defaults %s and titling %s: %+v", c.defaults, c.titling, cfg)
+		}
 	}
 }
 

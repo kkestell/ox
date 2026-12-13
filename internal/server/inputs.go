@@ -207,6 +207,8 @@ func (sess *session) dropped(u agent.Update) {
 		}
 	} else if u.From != "" {
 		sess.tellDropped(u)
+	} else if len(u.Reports) > 0 {
+		sess.finishReportInput(u.MessageID, u.Interrupted)
 	}
 }
 

@@ -2,5 +2,5 @@
   display: flex;
   flex-direction: column;
   width: var(--popover-width);
-  padding: var(--space-2);
+  padding: var(--space-4);
 }

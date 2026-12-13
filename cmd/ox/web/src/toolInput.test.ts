@@ -15,7 +15,7 @@ import {
   Send,
   Sparkles,
   SquarePen,
-  Terminal,
+  SquareTerminal,
   Wrench,
 } from "lucide-react";
 import { expect, it } from "vitest";
@@ -24,6 +24,10 @@ import { presentTool, toolInput } from "./toolInput.ts";
 const catalog = {
   server: "other_ox",
   names: [
+    "shell",
+    "shell_process",
+    "report_to_parent",
+    "notify_user",
     "send_message",
     "read_session",
     "list_sessions",
@@ -35,7 +39,8 @@ const catalog = {
     "new_tool",
   ],
 };
-const present = (name: string, input: Record<string, unknown> = {}) => presentTool(toolInput(name, input), catalog);
+const present = (name: string, input: Record<string, unknown> = {}, directory?: string) =>
+  presentTool(toolInput(name, input), catalog, directory);
 
 it.each([
   ["shell", "Bash"],
@@ -47,10 +52,14 @@ it.each([
   ["find", "Glob"],
   ["ls", "LS"],
   ["view_image", "View"],
-])("maps native %s to %s", (name, label) => expect(present(name).label).toBe(label));
+  ["read_file", "Read"],
+  ["write_file", "Write"],
+  ["edit_file", "Edit"],
+  ["search_web", "WebSearch"],
+])("maps native %s to %s", (name, label) => expect(presentTool(toolInput(name, {})).label).toBe(label));
 
 it.each([
-  ["Bash", Terminal],
+  ["Bash", SquareTerminal],
   ["Read", FileText],
   ["Edit", Pencil],
   ["Write", SquarePen],
@@ -83,26 +92,43 @@ it("resolves Ox identity only from the catalog, including when it arrives later"
     const input = toolInput(name, { command: "command", to: "recipient", text });
     expect(presentTool(input)).toMatchObject({
       label: "send_message",
-      summary: "command",
+      summary: { kind: "text", text: "command" },
       icon: Wrench,
       message: undefined,
     });
     expect(presentTool(input, catalog)).toMatchObject({
-      label: "SendMessage",
-      summary: text.slice(0, 120),
+      label: "Send message",
+      summary: { kind: "text", text: text.slice(0, 120) },
       icon: Send,
       message: { kind: "send", to: "recipient", text },
     });
   }
   expect(present("mcp__foreign__send_message", { command: "command", to: "recipient", text })).toMatchObject({
     label: "send_message",
-    summary: "command",
+    summary: { kind: "text", text: "command" },
     icon: Wrench,
     message: undefined,
   });
   expect(present("mcp__foreign__read").label).toBe("read");
-  expect(present("new_tool").label).toBe("NewTool");
+  expect(present("new_tool").label).toBe("New tool");
   expect(toolInput("mcp__foreign__Bash", { command: "cmd" }).command).toBeUndefined();
+});
+
+it.each([
+  ["shell", "Shell", SquareTerminal],
+  ["shell_process", "Shell process", SquareTerminal],
+  ["list_models", "List models", List],
+  ["list_sessions", "List sessions", List],
+  ["notify_user", "Notify user", Wrench],
+  ["send_message", "Send message", Send],
+  ["report_to_parent", "Report to parent", Reply],
+  ["read_session", "Read session", MessageSquareText],
+  ["archive_session", "Archive session", Archive],
+  ["unarchive_session", "Unarchive session", Archive],
+  ["create_session", "Create session", MessageSquarePlus],
+  ["create_top_level_session", "Create top level session", MessageSquarePlus],
+] as const)("shows the Ox tool %s as %s with its icon", (name, label, icon) => {
+  expect(present(`mcp__other_ox__${name}`)).toMatchObject({ label, icon });
 });
 
 it("renders only Ox shell calls with a literal command and a shell summary", () => {
@@ -112,8 +138,8 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   expect(managed.command).toBe(args.command);
   expect(presentTool(managed, ox)).toMatchObject({
     label: "Shell",
-    icon: Terminal,
-    summary: args.description,
+    icon: SquareTerminal,
+    summary: { kind: "text", text: args.description },
     oxShell: true,
   });
   const foreign = toolInput("mcp__foreign__shell", args);
@@ -121,17 +147,21 @@ it("renders only Ox shell calls with a literal command and a shell summary", () 
   expect(presentTool(foreign, ox)).toMatchObject({
     label: "shell",
     icon: Wrench,
-    summary: args.command,
+    summary: { kind: "text", text: args.command },
     oxShell: false,
   });
 });
+
+const textSummary = (text: string) => ({ kind: "text", text });
+const pathSummary = (folder: string, name: string) => ({ kind: "path", folder, name });
 
 it("chooses the first usable string in the stated order", () => {
   const keys = [
     "command",
     "file_path",
-    "path",
     "pattern",
+    "path",
+    "Path",
     "url",
     "query",
     "prompt",
@@ -148,17 +178,24 @@ it("chooses the first usable string in the stated order", () => {
         .reverse()
         .map((k) => [k, k]),
     );
-    expect(present("Unknown", input).summary).toBe(key);
+    expect(present("Unknown", input).summary).toEqual(
+      key === "file_path" || key === "path" || key === "Path" ? pathSummary("", key) : textSummary(key),
+    );
   }
+  expect(present("Grep", { path: "/repo/src", pattern: "*/*.ts" }).summary).toEqual(textSummary("*/*.ts"));
   for (const name of ["Bash", "shell", "bash"]) {
-    expect(present(name, { command: "cmd", description: "describe" }).summary).toBe("describe");
-    expect(present(name, { command: "cmd", description: "\nignored" }).summary).toBe("cmd");
+    expect(present(name, { command: "cmd", description: "describe" }).summary).toEqual(textSummary("describe"));
+    expect(present(name, { command: "cmd", description: "\nignored" }).summary).toEqual(textSummary("cmd"));
   }
-  expect(present("send_message", { text: "message", recipient: "recipient", prompt: "prompt" }).summary).toBe(
-    "message",
+  expect(present("send_message", { text: "message", recipient: "recipient", prompt: "prompt" }).summary).toEqual(
+    textSummary("message"),
   );
-  expect(present("create_session", { title: "title", name: "name", prompt: "prompt" }).summary).toBe("title");
-  expect(present("create_top_level_session", { title: "title", prompt: "prompt" }).summary).toBe("prompt");
+  expect(present("create_session", { title: "title", name: "name", prompt: "prompt" }).summary).toEqual(
+    textSummary("title"),
+  );
+  expect(present("create_top_level_session", { title: "title", prompt: "prompt" }).summary).toEqual(
+    textSummary("prompt"),
+  );
   expect(
     present("Read", {
       command: {},
@@ -167,29 +204,55 @@ it("chooses the first usable string in the stated order", () => {
       pattern: " \t\r\nunused",
       url: "  https://example.com \rsecond",
     }).summary,
-  ).toBe("https://example.com");
+  ).toEqual(textSummary("https://example.com"));
   expect(present("Read", { path: false, name: " \nnext" }).summary).toBeUndefined();
-  expect(present("Read", { path: " first\nsecond" }).summary).toBe("first");
+  expect(present("Read", { path: " first\nsecond" }).summary).toEqual(pathSummary("", "first"));
+});
+
+it("shows paths relative to the session's directory", () => {
+  expect(present("write_file", { Content: "x", Overwrite: true, Path: "/repo/b.txt" }, "/repo").summary).toEqual(
+    pathSummary("", "b.txt"),
+  );
+  const longDirectory = `/${"a".repeat(125)}`;
+  for (const [path, directory, folder, name] of [
+    ["/repo/src/deep/notes.md", "/repo", "src/deep/", "notes.md"],
+    ["/repo", "/repo", "", "."],
+    ["/repo/", "/repo", "", "."],
+    ["/repo/sub/", "/repo/", "", "sub/"],
+    ["/repo-other/x", "/repo", "/repo-other/", "x"],
+    ["/elsewhere/x", "/repo", "/elsewhere/", "x"],
+    ["sub/notes.md", "/repo", "sub/", "notes.md"],
+    ["notes.md", "/repo", "", "notes.md"],
+    ["/repo/notes.md", undefined, "/repo/", "notes.md"],
+    ["/repo/notes.md", "/", "repo/", "notes.md"],
+    [`${longDirectory}/src/notes.md`, longDirectory, "src/", "notes.md"],
+  ] as const) {
+    const input = toolInput("Read", { file_path: path });
+    expect(presentTool(input, undefined, directory).summary, path).toEqual(pathSummary(folder, name));
+  }
 });
 
 it("caps a summary at 120 graphemes while keeping literal shell commands", () => {
   const prefix = `${"a".repeat(118)}e\u0301👨‍👩‍👧‍👦`;
   const command = `${prefix}b\r\n  echo hi\n`;
   const input = toolInput("Bash", { command });
-  expect(presentTool(input).summary).toBe(prefix);
+  expect(presentTool(input).summary).toEqual(textSummary(prefix));
+  const read = toolInput("Read", { file_path: `/repo/${prefix}b` });
+  expect(presentTool(read, undefined, "/repo").summary).toEqual(pathSummary("", prefix));
   expect(input.command).toBe(command);
   expect(toolInput("Edit", { body: command }).candidates.body).toBe(prefix);
 });
 
 it("retains only message-bearing calls with usable input", () => {
   const message = "  First line\nSecond line\n";
-  expect(present("create_session", { title: "Child title", message }).message).toEqual({
+  expect(present("create_session", { name: "worker", title: "Child title", message }).message).toEqual({
     kind: "create",
-    title: "Child title",
+    name: "worker",
     text: message,
   });
   for (const [name, input] of [
-    ["create_session", { title: "title", prompt: message }],
+    ["create_session", { name: "worker", title: "title", prompt: message }],
+    ["create_session", { title: "title", message }],
     ["create_session", { message }],
     ["send_message", { to: "recipient", text: " " }],
     ["send_message", { text: message }],

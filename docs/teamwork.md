@@ -10,8 +10,8 @@ does_not_belong:
     Starting sessions and drafts, slash commands, and session menus in general,
     which docs/usage.md covers.
   - >-
-    Each Ox MCP tool's arguments, results, and refusals, which
-    docs/dev/protocol.md covers.
+    The reference for Ox's MCP tools, which docs/tools.md covers, and their
+    full arguments, results, and refusals, which docs/dev/mcp-tools.md covers.
   - >-
     Configuration fields, which docs/configuration.md covers, and what
     archiving or deleting leaves on disk, which docs/storage.md covers.
@@ -35,9 +35,12 @@ Ask for child sessions in plain words:
 > middleware, one to implement the Redis token bucket. Once both report, start a
 > fresh reviewer on GPT-6.2 Sol to check the diff.
 
-Each child appears beneath its parent in the sidebar, under the title the agent
-gave it. In the parent's transcript, each **CreateSession** row is a child the
-agent started, and each **From:** row is a child's report.
+Children can delegate in turn, up to Ox's
+[child depth limit](configuration.md#fields) (two levels by default). Each child
+appears beneath its parent in the sidebar, under the title the agent gave it. In
+the parent's transcript, **To:** rows show the agent's messages to children,
+including each child's opening task, and **From:** rows show reports. These rows
+name each child by the short name its parent gave it.
 
 <picture>
   <source
@@ -46,41 +49,38 @@ agent started, and each **From:** row is a child's report.
   >
   <img
     src="images/teamwork-desktop-light.png"
-    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing CreateSession rows and From rows with the children's reports"
+    alt="The sidebar with a session's children and grandchildren expanded beneath it, beside the parent's transcript showing To and From rows with the children's names"
   >
 </picture>
 
-- **Families:** a parent with children shows a chevron after its title. Click it
-  (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse the
-  family. Families start collapsed. A child waiting for your approval or answer
-  shows beneath its parent even then, and in **Active**, so does a running or
-  unread child and the one you are viewing.
+- **Families:** a parent with children shows a chevron after its title. Choose
+  it (**Show Child Sessions** / **Hide Child Sessions**) to expand or collapse
+  the family without opening the session. Families start expanded. If a child in
+  a collapsed family is running, has an unread turn, or is waiting for your
+  approval or answer, it and its parents stay visible in an expanded workspace.
+  Other children stay hidden until you expand their families again.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
-  without ending its turn. Waiting reports arrive together when the parent is
-  idle or parked. If you stopped the parent, they wait until you
+  without ending its turn. Reports reach the parent after its current step, even
+  during a long turn. If you stopped the parent, they wait until you
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  The parent gets a message ID when Ox accepts it and can check the child's
-  transcript to see whether the harness took it. That does not mean the child
-  followed the correction. A child you stopped refuses messages until you resume
-  it. A model receives messages and reports marked as coming from another
-  session, never from you, and they cannot grant your approval.
+  See [`send_message`](tools.md#send_message) for how the parent checks delivery
+  and which sessions it can message.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice
   instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
-  parent's directory unless the agent names another.
-- **Depth:** children nest at most [`max_child_depth`](configuration.md#fields)
-  levels below their top-level session, two by default.
+  parent's directory unless the agent names another existing directory. A child
+  cannot start in a different family's Ox worktree.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
-A child's tool list and each tool's rules are in
-[the protocol reference](dev/protocol.md#tools).
+[Ox tools](tools.md#delegating-work) names the tools agents use to start,
+message, report to, and archive sessions.
 
 ### Review with another model
 
@@ -94,11 +94,11 @@ The reviewer reads the code itself, not the parent's reasoning about it.
 
 ## Start a separate top-level session
 
-A top-level session's agent can start another top-level session for unrelated
-work, in the same or another workspace, in a new worktree unless told otherwise.
-In **Manual** and **Auto**, Ox asks you before it starts one; in **YOLO** it
-starts without asking. The new session is independent: it sends no reports back,
-and the session that started it cannot message or archive it.
+For independent changes rather than help with the current task, ask a top-level
+session's agent to start separate top-level sessions. They appear alongside the
+original session, not beneath it. See
+[`create_top_level_session`](tools.md#create_top_level_session) for working copy
+choices and the limits on what the originating agent can do.
 
 ## Run a session in a worktree
 
@@ -124,15 +124,38 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 - **Work Locally** runs the session in the workspace folder itself, sharing its
   files and branch with every other session there.
 
-Children share the worktree unless you ask for another directory. When the work
-is done, have the agent commit it and merge or push its branch, then archive the
-session from its menu. Archiving removes the worktree folder and keeps the
-branch. When the worktree holds uncommitted changes, unpushed submodule commits,
-or a detached `HEAD`, Ox asks first: **Archive** in that dialog deletes the
-worktree with that work. **Delete…** on such a session fails with **Can’t Delete
-Session**; commit the work, or archive the session first. Unarchiving the
-session restores its working directory before it becomes available; if Ox cannot
-restore it, the family stays archived.
+If your workspace is a subfolder of a repository, Ox checks out the repository
+and starts in the corresponding subfolder. That folder must exist in the commit.
+If it contains only untracked files, choose **Work Locally** instead. Children
+share the worktree unless you ask for another directory.
+
+### Finish or restore work in a worktree
+
+Before archiving or deleting the top-level session, copy out any files Git
+ignores. **Ignored files disappear with the worktree without a warning**,
+including edits to a copied `.env`.
+
+Commit changes you want to keep on a branch. If `HEAD` is detached, create a
+branch at that commit. Push any local submodule commits to their remotes.
+
+Choose **Archive** from the session menu. Ox normally removes the worktree but
+keeps the branch. If it finds uncommitted changes, unpushed submodule commits,
+or a detached `HEAD`, it asks first. Choose **Archive** in that dialog only if
+you are willing to lose that work. **Delete…** refuses instead with **Can’t
+Delete Session**. Save the work as above before trying again.
+
+**Session Archived — Worktree Cleanup Incomplete** means the session is already
+in **Archived**. Inspect the folder named in the warning. If work appeared while
+the family was stopping, the checkout is still there: unarchive the session to
+save it. If Git failed during removal, only part of the folder may remain.
+
+Unarchiving restores a missing worktree from the branch it was on when archived.
+If that branch is gone, Ox starts a new branch from the workspace's current
+commit. If Ox cannot restore the directory, the family stays archived. If a
+folder remains at the session path but Git no longer recognizes it as the
+session's worktree, Ox leaves it untouched. Stop any process still writing
+there, move the entire folder (including hidden files) to a safe location
+outside the session path, then unarchive to get a fresh checkout.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
@@ -154,17 +177,17 @@ copies are independent of the originals.
 
 ## Use the bundled skills
 
-`skills/` holds skills that run Ox's own development process through child
-sessions. Install them, replacing any installed copies, from the Ox checkout:
+Install the development and audit skills from the Ox checkout, replacing any
+installed copies:
 
 ```sh
 make install-skills
 ```
 
-They are copied to the [skills folder](storage.md#ox-files). Claude Code and Pi
-sessions run them; type **/** in the message box and choose one. They keep their
-plans, work logs, reviews, and audits in the
-[records folder](storage.md#ox-files), which every checkout shares.
+They are copied to the [skills folder](storage.md#ox-files). To run one, type
+**/** in the message box and choose it. They keep their plans, work logs,
+reviews, and audits in the [records folder](storage.md#ox-files), which every
+checkout shares.
 
 | Skill               | Does                                                                                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -175,6 +198,9 @@ plans, work logs, reviews, and audits in the
 | `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
 | `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
 
-Before using `/ox-task`, check that the Pi models named in its
-[stage table](../skills/ox-task/SKILL.md#child-sessions) are available in your
-[model picker](usage.md#choose-a-model-and-effort).
+Run `/ox-task` in a clean checkout: it stops if there are already changes. Check
+the Pi models in its [stage table](../skills/ox-task/SKILL.md#child-sessions)
+against a new draft's [model picker](usage.md#choose-a-model-and-effort). The
+built-in configuration includes GPT-6.2 Sol but not GPT-6.2 Astra, which hard
+tasks and complex fixes need. If your Pi account offers Astra,
+[add it to Pi's models](configuration.md#harnesses) with the required effort.

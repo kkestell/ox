@@ -4,8 +4,8 @@ import { classNames } from "./classNames.ts";
 import type { Layout } from "./layout.ts";
 import styles from "./Menu.module.css";
 import type { Point } from "./menu.ts";
-import { Picker } from "./Picker.tsx";
 import { type ElementAnchor, Popover } from "./Popover.tsx";
+import { Sheet } from "./Sheet.tsx";
 
 export type MenuItem = {
   id?: string;
@@ -17,11 +17,9 @@ export type MenuItem = {
   chevron?: boolean;
 };
 
-export type MenuGroup = { id: string; label: string; items: readonly MenuItem[] };
-
 type MenuProps = {
   label: string;
-  items: readonly (MenuItem | MenuGroup)[];
+  items: readonly MenuItem[];
   onClose: () => void;
 } & (
   | { at: Point | ElementAnchor; layout?: never; className?: string }
@@ -29,7 +27,7 @@ type MenuProps = {
 );
 
 export function Menu({ label, className, at, layout, items, onClose }: MenuProps) {
-  const renderItem = ({ id, label, icon: Icon, onSelect, checked, detail, chevron }: MenuItem) => (
+  const rows = items.map(({ id, label, icon: Icon, onSelect, checked, detail, chevron }) => (
     <button
       key={id ?? label}
       type="button"
@@ -46,20 +44,7 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
       {checked && <Check aria-hidden />}
       {chevron && <ChevronRight aria-hidden />}
     </button>
-  );
-  const rows = items.map((entry) =>
-    "items" in entry ? (
-      // biome-ignore lint/a11y/useSemanticElements: menu item groups are not form fieldsets.
-      <div key={entry.id} role="group" aria-label={entry.label}>
-        <div className={styles.heading} aria-hidden>
-          {entry.label}
-        </div>
-        {entry.items.map(renderItem)}
-      </div>
-    ) : (
-      renderItem(entry)
-    ),
-  );
+  ));
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
     const enabled = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"));
@@ -91,28 +76,21 @@ export function Menu({ label, className, at, layout, items, onClose }: MenuProps
     event.preventDefault();
     next?.focus();
   };
-  if (layout)
+  if (layout === "phone")
     return (
-      <Picker
-        layout={layout}
-        at={{ element: at, align: "start" }}
-        label={label}
-        initialFocus="[aria-checked=true]"
-        onClose={onClose}
-      >
-        {layout === "desktop" && <h2 className={styles.heading}>{label}</h2>}
+      <Sheet title={label} initialFocus="[aria-checked=true]" onClose={onClose}>
         <div role="menu" aria-label={label} className={styles.menu} onKeyDown={onKeyDown}>
           {rows}
         </div>
-      </Picker>
+      </Sheet>
     );
   return (
     <Popover
       label={label}
       role="menu"
-      at={at}
-      initialFocus="button:enabled"
-      className={classNames(styles.menu, className)}
+      at={at instanceof HTMLElement ? { element: at, align: "start" } : at}
+      initialFocus={layout === "desktop" ? "[aria-checked=true]" : "button:enabled"}
+      className={classNames(styles.menu, layout === "desktop" && styles.compact, className)}
       onClose={onClose}
       onKeyDown={onKeyDown}
     >

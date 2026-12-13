@@ -16,14 +16,15 @@ import {
   Send,
   Sparkles,
   SquarePen,
-  Terminal,
+  SquareTerminal,
   Wrench,
 } from "lucide-react";
+import { relativePath } from "./files.ts";
 import type { Catalog } from "./protocol.ts";
 
 type Message =
   | { readonly kind: "send"; readonly to: string; readonly text: string }
-  | { readonly kind: "create"; readonly title: string; readonly text: string };
+  | { readonly kind: "create"; readonly name: string; readonly text: string };
 
 export type ToolInput = {
   readonly name: string;
@@ -42,11 +43,15 @@ const aliases: Readonly<Record<string, string>> = {
   find: "Glob",
   ls: "LS",
   view_image: "View",
+  read_file: "Read",
+  write_file: "Write",
+  edit_file: "Edit",
+  search_web: "WebSearch",
 };
 const icons: Readonly<Record<string, LucideIcon>> = {
-  Bash: Terminal,
-  Shell: Terminal,
-  ShellProcess: Terminal,
+  Bash: SquareTerminal,
+  Shell: SquareTerminal,
+  ShellProcess: SquareTerminal,
   Read: FileText,
   Edit: Pencil,
   Write: SquarePen,
@@ -69,20 +74,51 @@ const icons: Readonly<Record<string, LucideIcon>> = {
   ArchiveSession: Archive,
   UnarchiveSession: Archive,
 };
-const fields = ["command", "file_path", "path", "pattern", "url", "query", "prompt", "description", "skill", "name"];
+const fields = [
+  "command",
+  "file_path",
+  "pattern",
+  "path",
+  "Path",
+  "url",
+  "query",
+  "prompt",
+  "description",
+  "skill",
+  "name",
+];
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function isShell(name: string): boolean {
   return name === "mcp__ox__shell" || name === "Bash" || name === "shell" || name === "bash";
 }
 
-export function firstLine(value: string): string {
-  const line = value.split(/\r\n|[\r\n]/, 1)[0].trim();
+const line = (value: string) => value.split(/\r\n|[\r\n]/, 1)[0].trim();
+const pathField = (key: string) => key === "file_path" || key === "path" || key === "Path";
+
+function cap(text: string): string {
   let count = 0;
-  for (const { index } of segmenter.segment(line)) {
-    if (count++ === 120) return line.slice(0, index);
+  for (const { index } of segmenter.segment(text)) {
+    if (count++ === 120) return text.slice(0, index);
   }
-  return line;
+  return text;
+}
+
+export function firstLine(value: string): string {
+  return cap(line(value));
+}
+
+export type Summary = { kind: "text"; text: string } | { kind: "path"; folder: string; name: string };
+
+export function summaryText(summary: Summary): string {
+  return summary.kind === "text" ? summary.text : summary.folder + summary.name;
+}
+
+function summarize(key: string, value: string, directory?: string): Summary {
+  if (!pathField(key)) return { kind: "text", text: value };
+  const path = cap(relativePath(value, directory));
+  const split = path.replace(/\/+$/, "").lastIndexOf("/") + 1;
+  return { kind: "path", folder: path.slice(0, split), name: path.slice(split) };
 }
 
 function qualification(name: string) {
@@ -98,8 +134,8 @@ function messageInput(name: string, input: Record<string, unknown>): Message | u
   const { leaf } = qualification(name);
   if (leaf === "send_message" && nonblank(input.to) && nonblank(input.text))
     return { kind: "send", to: input.to, text: input.text };
-  if (leaf === "create_session" && nonblank(input.title) && nonblank(input.message))
-    return { kind: "create", title: input.title.trim(), text: input.message };
+  if (leaf === "create_session" && nonblank(input.name) && nonblank(input.message))
+    return { kind: "create", name: input.name, text: input.message };
   return undefined;
 }
 
@@ -109,7 +145,8 @@ export function toolInput(name: string, input: Record<string, unknown>): ToolInp
       .sort()
       .flatMap((key) => {
         const value = input[key];
-        const summary = typeof value === "string" ? firstLine(value) : "";
+        // Paths are capped after removing the session directory.
+        const summary = typeof value === "string" ? (pathField(key) ? line(value) : firstLine(value)) : "";
         return summary ? [[key, summary]] : [];
       }),
   );
@@ -117,11 +154,11 @@ export function toolInput(name: string, input: Record<string, unknown>): ToolInp
   return { name, candidates, command, message: messageInput(name, input) };
 }
 
-export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
+export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"], directory?: string) {
   const { name, candidates } = input;
   const { server, leaf } = qualification(name);
   const ox = catalog?.names.includes(leaf) && (!server || server === catalog.server);
-  const label = ox
+  const iconKey = ox
     ? leaf
         .split("_")
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -129,6 +166,7 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
     : !server && Object.hasOwn(aliases, name)
       ? aliases[name]
       : leaf;
+  const label = ox ? leaf.charAt(0).toUpperCase() + leaf.slice(1).replaceAll("_", " ") : iconKey;
   const specific = isShell(name)
     ? "description"
     : ox && leaf === "send_message"
@@ -140,8 +178,8 @@ export function presentTool(input: ToolInput, catalog?: Catalog["ox_tools"]) {
   const summary = order.find((key) => Object.hasOwn(candidates, key));
   return {
     label,
-    icon: Object.hasOwn(icons, label) ? icons[label] : Wrench,
-    summary: summary ? candidates[summary] : undefined,
+    icon: Object.hasOwn(icons, iconKey) ? icons[iconKey] : Wrench,
+    summary: summary ? summarize(summary, candidates[summary], directory) : undefined,
     message: ox ? input.message : undefined,
     oxShell: ox === true && leaf === "shell",
   };

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // A page whose domain rebinds to the relay's address, or a page of another
@@ -25,7 +26,7 @@ func TestRelayRefusesForeignPages(t *testing.T) {
 	go io.Copy(io.Discard, daemonEnd)
 	r := tailnetRelay(t)
 	r.conns["page"] = relayEnd
-	h := r.handler(fstest.MapFS{"index.html": {Data: []byte("ox")}})
+	h := r.handler(http.NotFoundHandler())
 	body := `{"jsonrpc":"2.0","id":1,"method":"workspace/create","params":{"path":"/"}}`
 	for _, c := range []struct{ name, method, path, host, origin string }{
 		{"page from a foreign host", "GET", "/", "attacker.example:8080", ""},
@@ -58,7 +59,7 @@ func TestRelayAcceptsItsPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.conns["page"] = relayEnd
-	h := r.handler(fstest.MapFS{})
+	h := r.handler(http.NotFoundHandler())
 	for _, c := range []struct{ name, host, origin string }{
 		{"direct", "localhost:8080", "http://localhost:8080"},
 		{"configured host", "127.0.0.2:8080", "http://127.0.0.2:8080"},
@@ -100,7 +101,7 @@ func tailnetRelay(t *testing.T) *relay {
 // Every response tells the browser not to show it in a frame, refusals
 // included, so another page cannot overlay Ox.
 func TestRelayRefusesFraming(t *testing.T) {
-	h := tailnetRelay(t).handler(fstest.MapFS{"index.html": {Data: []byte("ox")}})
+	h := tailnetRelay(t).handler(http.FileServerFS(fstest.MapFS{"index.html": {Data: []byte("ox")}}))
 	for _, c := range []struct {
 		name, method, path, host string
 		code                     int
@@ -262,6 +263,46 @@ func TestRPCAnswersGoneConnectionUnavailable(t *testing.T) {
 	}
 }
 
+// An event stream carries the connection's ID, oxd's lines, and a heartbeat
+// while oxd is quiet, so the page can tell a live stream from a dead one.
+func TestEventsSendsHeartbeats(t *testing.T) {
+	defer func(interval time.Duration) { heartbeat = interval }(heartbeat)
+	heartbeat = 10 * time.Millisecond
+	socket := filepath.Join(t.TempDir(), "oxd.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, `{"jsonrpc":"2.0","method":"workspace/created"}`+"\n")
+		io.Copy(io.Discard, conn)
+	}()
+	server := httptest.NewServer(http.HandlerFunc((&relay{socket: socket, conns: map[string]net.Conn{}}).events))
+	defer server.Close()
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var events []string
+	lines := bufio.NewScanner(response.Body)
+	for lines.Scan() && !slices.Contains(events, "event: heartbeat") {
+		if line := lines.Text(); line != "" && !strings.HasPrefix(line, "data: ") || strings.HasPrefix(line, "data: {") {
+			events = append(events, line)
+		}
+	}
+	want := []string{"event: connection", `data: {"jsonrpc":"2.0","method":"workspace/created"}`, "event: heartbeat"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("the stream sent %q, want %q", events, want)
+	}
+}
+
 // The relay serves an image it asks oxd for on a connection of its own,
 // skipping the notifications oxd sends that connection first.
 func TestImageServesOxdImage(t *testing.T) {
@@ -304,7 +345,7 @@ func TestImageServesOxdImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := r.handler(fstest.MapFS{})
+	h := r.handler(http.NotFoundHandler())
 	get := func(path, host string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", path, nil)
 		req.Host = host

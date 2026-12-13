@@ -215,7 +215,7 @@ func TestStartupChecksPiState(t *testing.T) {
 			t.Fatalf("%s: the agent did not end", name)
 		}
 		last := f.updates[len(f.updates)-1]
-		if last.Type != agent.UpdateExited || !strings.HasPrefix(last.Error, "Pi selected") || last.MessageID != "held" {
+		if last.Type != agent.UpdateExited || !strings.HasPrefix(last.Error, "pi selected") || last.MessageID != "held" {
 			t.Errorf("%s: last update %+v", name, last)
 		}
 		if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdatePromptCancelled }) {
@@ -233,7 +233,7 @@ func TestTimedOutStartShowsStderr(t *testing.T) {
 		t.Fatalf("the timed-out start: terminated %d, exited %v", f.terminated, f.a.Exited())
 	}
 	f.a.Handle(process.Exit{Err: errors.New("signal: terminated"), Stderr: "loading"})
-	if last := f.updates[len(f.updates)-1]; last.Error != "Pi did not answer within one minute\nloading" {
+	if last := f.updates[len(f.updates)-1]; last.Error != "pi did not answer within one minute\nloading" {
 		t.Errorf("the timed-out start ended with %q", last.Error)
 	}
 }
@@ -353,9 +353,9 @@ func TestHandledAndRefusedPrompts(t *testing.T) {
 				f.send("later")
 				f.kinds()
 				f.feed(response(f.one("prompt").ID, "prompt", handled, `{"disposition":"handled"}`))
-				reason := "Pi refused the input: refused"
+				reason := "pi refused the input: refused"
 				if handled {
-					reason = "Pi handled this input without adding it to the conversation"
+					reason = "pi handled this input without adding it to the conversation"
 				}
 				if u := f.updates[0]; u.Error != reason || u.Interrupted {
 					t.Fatalf("cancellation: %+v", u)
@@ -397,6 +397,74 @@ func (f *fixture) running() {
 	c := f.one("prompt")
 	f.feed(response(c.ID, "prompt", true, `{"disposition":"started"}`), agentStart, userMessage)
 	f.kinds()
+}
+
+func TestGPTReasoningBoldLabel(t *testing.T) {
+	const gpt = "openai/gpt-6.2-sol"
+	for name, tc := range map[string]struct {
+		model               string
+		deltas              []string
+		beforeEnd           string
+		final, want         string
+		aborted, interleave bool
+	}{
+		"split markers":      {gpt, []string{"*", "*", "Searching files", "*", "*", "\n\n"}, "", "**Searching files**", "Searching files\n\n", false, false},
+		"multiple lines":     {gpt, []string{"**Searching**", "\n\n", "Check the tree"}, "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", false, false},
+		"heading":            {gpt, []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
+		"inline bold":        {gpt, []string{"**Searching** files"}, "", "**Searching** files", "**Searching** files", false, false},
+		"two bold spans":     {gpt, []string{"**Searching** and **comparing**"}, "", "**Searching** and **comparing**", "**Searching** and **comparing**", false, false},
+		"escaped closing":    {gpt, []string{`**Searching\**`}, "", `**Searching\**`, `**Searching\**`, false, false},
+		"even backslashes":   {gpt, []string{`**Searching\\**`}, "", `**Searching\\**`, `Searching\\`, false, false},
+		"ordinary reasoning": {gpt, []string{"Searching"}, "Searching", "Searching", "Searching", false, false},
+		"other provider":     {"anthropic/claude-haiku", []string{"**Searching**"}, "**Searching**", "**Searching**", "**Searching**", false, false},
+		"interrupted block":  {gpt, []string{"**Searching"}, "", "", "**Searching", true, false},
+		"end-only bold":      {gpt, nil, "", "**Searching**", "Searching", false, false},
+		"end-only multiline": {gpt, nil, "", "**Searching**\nCheck the tree", "", false, false},
+		"final is multiline": {gpt, []string{"**Searching**"}, "", "**Searching**\nCheck the tree", "**Searching**\nCheck the tree", false, false},
+		"Codex GPT":          {"openai-codex/gpt-6.2-sol", []string{"**Searching**"}, "", "**Searching**", "Searching", false, false},
+		"interleaved blocks": {gpt, []string{"*", "*Searching**"}, "Compare results\n\n", "**Searching**", "Compare results\n\nSearching", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, func(o *agent.Options) { o.Settings.Model = tc.model })
+			c := f.one("get_state")
+			f.feed(response(c.ID, "get_state", true, stateData(tc.model, "low", "/sessions/s.jsonl", 0)))
+			reasoning := func() string {
+				var text strings.Builder
+				for _, u := range f.updates {
+					if u.Type == agent.UpdateReasoningDelta {
+						text.WriteString(u.Text)
+					}
+				}
+				return text.String()
+			}
+			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":0}}`)
+			for _, delta := range tc.deltas {
+				f.feed(fmt.Sprintf(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":0,"delta":%q}}`, delta))
+			}
+			if tc.interleave {
+				f.feed(
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_start","contentIndex":1}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","contentIndex":1,"delta":"**Compare results**\n\n"}}`,
+					`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":1,"content":"**Compare results**"}}`,
+				)
+			}
+			if got := reasoning(); got != tc.beforeEnd {
+				t.Errorf("streamed reasoning = %q, want %q", got, tc.beforeEnd)
+			}
+			if tc.aborted {
+				f.feed(assistantEnd("", "aborted", ""), abortSettled)
+			} else {
+				f.feed(fmt.Sprintf(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_end","contentIndex":0,"content":%q}}`, tc.final))
+			}
+			if got := reasoning(); got != tc.want {
+				t.Errorf("reasoning = %q, want %q", got, tc.want)
+			}
+			f.feed(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"**Reply**"}}`)
+			if got := f.updates[len(f.updates)-1]; got.Type != agent.UpdateTextDelta || got.Text != "**Reply**" {
+				t.Errorf("reply update = %+v", got)
+			}
+		})
+	}
 }
 
 // A run's text, reasoning, and top-level tool calls are published, and its
@@ -503,6 +571,50 @@ func TestFirstUnknownContextIsPublished(t *testing.T) {
 	}
 	if len(f.updates) != 1 || f.updates[0].Type != agent.UpdateContext || f.updates[0].Context != nil {
 		t.Fatalf("expected one bare context update: %+v", f.updates)
+	}
+}
+
+// The subscription usage Ox's extension forwards is published shortest window
+// first, leaving out windows without a length or reset time, and only when it
+// changes. The package's own status entry is ignored.
+func TestUsageIsPublished(t *testing.T) {
+	f := newFixture(t, nil)
+	f.ready()
+	status := func(key, text string) {
+		f.t.Helper()
+		r, _ := json.Marshal(map[string]string{"type": "extension_ui_request", "id": "u", "method": "setStatus", "statusKey": key, "statusText": text})
+		f.feed(string(r))
+	}
+	usage := func() [][]agent.UsageWindow {
+		var u [][]agent.UsageWindow
+		for _, update := range f.updates {
+			if update.Type == agent.UpdateUsage {
+				u = append(u, update.Usage)
+			}
+		}
+		f.updates = nil
+		return u
+	}
+	ready := `{"v":1,"status":"ready","providerId":"opencode-go","capturedAt":1,"displayMode":"remaining","windows":[` +
+		`{"kind":"weekly","label":"1w","remainingPercent":94,"usedPercent":6,"displayPercent":94,"windowMinutes":10080,"resetsAt":1800000000},` +
+		`{"kind":"rolling","label":"5h","remainingPercent":99.5,"usedPercent":0.5,"displayPercent":99.5,"windowMinutes":300,"resetsAt":1700000000},` +
+		`{"kind":"quota","label":"quota","remainingPercent":50,"usedPercent":50,"displayPercent":50}]}`
+	status("subscription-usage", "5h 100% ↻4h1m")
+	status("ox:usage", ready)
+	want := []agent.UsageWindow{
+		{IntervalSeconds: 18000, UsedPercent: 0.5, ResetsAt: time.Unix(1700000000, 0)},
+		{IntervalSeconds: 604800, UsedPercent: 6, ResetsAt: time.Unix(1800000000, 0)},
+	}
+	if u := usage(); len(u) != 1 || !slices.Equal(u[0], want) {
+		t.Fatalf("the status published %+v, not %+v", u, want)
+	}
+	status("ox:usage", ready)
+	if u := usage(); len(u) != 0 {
+		t.Fatalf("unchanged usage was published: %+v", u)
+	}
+	status("ox:usage", `{"v":1,"status":"ready","windows":[{"kind":"quota","usedPercent":50}]}`)
+	if u := usage(); len(u) != 0 || len(f.errs) != 0 {
+		t.Fatalf("usage without a window Ox can show: published %+v, errors %v", u, f.errs)
 	}
 }
 
@@ -676,7 +788,7 @@ func TestInterruptCompact(t *testing.T) {
 					f.a.Handle(process.Exit{Err: errors.New("signal: terminated")})
 				} else {
 					f.feed(response(abort.ID, "abort", false, ""))
-					if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Error == "Pi refused abort: refused" }) {
+					if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Error == "pi refused abort: refused" }) {
 						t.Fatal(f.updates)
 					}
 				}
@@ -774,10 +886,15 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 func TestConfigure(t *testing.T) {
 	f := newFixture(t, nil)
 	f.ready()
-	err := errors.New("pending")
-	f.a.Configure(agent.ModelEffort{Model: "q/n", Effort: "high"}, func(e error) { err = e })
+	var err error
+	f.a.Configure(agent.ModelEffort{Model: "missing"}, func(e error) { err = e })
+	if err == nil || err.Error() != `pi model "missing" is not provider/model` || !f.a.Idle() || len(f.configured) != 0 {
+		t.Fatalf("malformed model: %v, idle %v, configured %+v", err, f.a.Idle(), f.configured)
+	}
+	f.these()
+	f.a.Configure(agent.ModelEffort{Model: "q/n/x", Effort: "high"}, func(e error) { err = e })
 	c := f.one("set_model")
-	if c.Provider != "q" || c.ModelID != "n" {
+	if c.Provider != "q" || c.ModelID != "n/x" {
 		t.Errorf("set_model %+v", c)
 	}
 	f.send("held")
@@ -788,11 +905,11 @@ func TestConfigure(t *testing.T) {
 	}
 	f.feed(response(c.ID, "set_thinking_level", true, ""))
 	c = f.one("get_state")
-	f.feed(response(c.ID, "get_state", true, stateData("q/n", "high", "", 0)))
+	f.feed(response(c.ID, "get_state", true, stateData("q/n/x", "high", "", 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (agent.Settings{Model: "q/n", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
+	if want := (agent.Settings{Model: "q/n/x", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
 		t.Errorf("configured %+v", f.configured)
 	}
 	if next := f.these("get_session_stats", "prompt")[1]; next.Message != "held" {
@@ -806,7 +923,7 @@ func TestConfigure(t *testing.T) {
 	f.feed(response(c.ID, "set_thinking_level", true, ""))
 	c = f.one("get_state")
 	f.feed(response(c.ID, "get_state", true, stateData("p/m", "high", "", 0)))
-	if err == nil || err.Error() != "Pi selected thinking level high instead of xhigh" {
+	if err == nil || err.Error() != "pi selected thinking level high instead of xhigh" {
 		t.Errorf("a clamped level: %v", err)
 	}
 	if want := (agent.Settings{Model: "p/m", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {

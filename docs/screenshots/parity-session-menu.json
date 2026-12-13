@@ -1,0 +1,6 @@
+{
+  "base": "processes.json",
+  "docs": false,
+  "desktop_actions": [["click", "button", "Session Actions"]],
+  "phone_actions": [["click", "button", "Session Actions"]]
+}

@@ -119,9 +119,9 @@
     }
   ],
   "desktop_actions": [
-    ["click", "radio", "Archived"]
+    ["click", "button", "Show Archived"]
   ],
   "phone_actions": [
-    ["click", "radio", "Archived"]
+    ["click", "button", "Show Archived"]
   ]
 }

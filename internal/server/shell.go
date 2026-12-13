@@ -16,7 +16,7 @@ import (
 )
 
 func shellTool() tool {
-	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and bounded combined output, or a process ID after five seconds. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do not wait or poll for it.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
+	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and bounded combined output, or a process ID once the command has run five seconds, so a command meant only to wait longer, such as `sleep 30`, waits for nothing. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do other work or end the turn until it arrives.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
 }
 func processTool() tool {
 	return tool{name: "shell_process", description: "Manage this session's shell commands. list takes no other fields. read takes a process_id and returns retained output without consuming it. stop requests termination of that process group. write sends literal text (up to 16 KiB, no implicit newline) to a command started with stdin, optionally closing stdin after delivery.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"list", "read", "write", "stop"}}, "process_id": map[string]string{"type": "string"}, "text": map[string]string{"type": "string"}, "close_stdin": map[string]string{"type": "boolean"}}, "required": []string{"action"}}}
@@ -83,14 +83,15 @@ const processLimit = 16
 const inlineWait = 5 * time.Second
 
 type processRow struct {
-	ID       string    `json:"process_id"`
-	Command  string    `json:"command"`
-	Started  time.Time `json:"started_at"`
-	State    string    `json:"state"`
-	Finished time.Time `json:"finished_at,omitzero"`
-	ExitCode *int      `json:"exit_code,omitempty"`
-	Signal   int       `json:"signal,omitempty"`
-	Stopped  bool      `json:"stopped,omitempty"`
+	ID          string    `json:"process_id"`
+	Command     string    `json:"command"`
+	Description string    `json:"description,omitempty"`
+	Started     time.Time `json:"started_at"`
+	State       string    `json:"state"`
+	Finished    time.Time `json:"finished_at,omitzero"`
+	ExitCode    *int      `json:"exit_code,omitempty"`
+	Signal      int       `json:"signal,omitempty"`
+	Stopped     bool      `json:"stopped,omitempty"`
 }
 type shellReply func(string, error)
 type invocation struct {
@@ -142,7 +143,17 @@ func (s *session) processes() []processRow {
 	return rows
 }
 func (s *session) publishProcesses() {
-	s.server.broadcast("session/update", map[string]any{"session_id": s.id, "type": "processes", "processes": s.processes()})
+	rows := s.processes()
+	var starts []time.Time
+	for _, p := range rows {
+		if p.Finished.IsZero() {
+			starts = append(starts, p.Started)
+		}
+	}
+	s.server.mu.Lock()
+	defer s.server.mu.Unlock()
+	s.processStarts = starts
+	s.server.broadcast("session/update", map[string]any{"session_id": s.id, "type": "processes", "processes": rows})
 }
 func (s *session) findProcess(id string) *invocation {
 	for _, p := range s.shells.entries {
@@ -276,7 +287,7 @@ func (s *session) launchShell(a shellArgs, reply shellReply) {
 	if i >= 0 {
 		entries = slices.Delete(entries, i, i+1)
 	}
-	p := &invocation{ID: newID(), Command: a.command, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
+	p := &invocation{ID: newID(), Command: a.command, Description: a.description, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
 	s.shells.entries = append(entries, p)
 	if a.background {
 		s.promote(p)

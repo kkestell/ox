@@ -76,8 +76,6 @@ type Model struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Efforts []Option `json:"efforts"`
-	// Providers is the order of providers that serve the model, for Ur.
-	Providers []string `json:"providers,omitempty"`
 }
 
 type Option struct {
@@ -99,13 +97,40 @@ func Load(path string) (*Config, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var config Config
-	if err := decoder.Decode(&config); err != nil {
+	// Decode harnesses separately: old files include Ur models with
+	// provider settings that aren't valid on any supported harness.
+	file := struct {
+		*Config
+		Harnesses map[string]json.RawMessage `json:"harnesses"`
+	}{Config: &config}
+	if err := decoder.Decode(&file); err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	if decoder.Decode(&struct{}{}) != io.EOF {
 		return nil, fmt.Errorf("read %s: content after the configuration", path)
 	}
-	for name, harness := range config.Harnesses {
+	delete(file.Harnesses, "ur")
+	if config.Titling.Harness == "ur" || config.Defaults.Harness == "ur" {
+		var builtIn Config
+		if err := json.Unmarshal(defaultConfig, &builtIn); err != nil {
+			return nil, err
+		}
+		if config.Titling.Harness == "ur" {
+			config.Titling = builtIn.Titling
+		}
+		if config.Defaults.Harness == "ur" {
+			builtIn.Defaults.PermissionMode = config.Defaults.PermissionMode
+			config.Defaults = builtIn.Defaults
+		}
+	}
+	config.Harnesses = make(map[string]Harness, len(file.Harnesses))
+	for name, raw := range file.Harnesses {
+		var harness Harness
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&harness); err != nil {
+			return nil, fmt.Errorf("read %s: harness %q: %w", path, name, err)
+		}
 		if err := harness.check(); err != nil {
 			return nil, fmt.Errorf("%s: harness %q: %w", path, name, err)
 		}
@@ -330,17 +355,6 @@ func (h Harness) Effort(model, current string) string {
 		}
 	}
 	return ""
-}
-
-// Providers maps each of h's models that sets a provider order to that order.
-func (h Harness) Providers() map[string][]string {
-	providers := make(map[string][]string)
-	for _, m := range h.Models {
-		if len(m.Providers) > 0 {
-			providers[m.ID] = m.Providers
-		}
-	}
-	return providers
 }
 
 func has(options []Option, id string) bool {

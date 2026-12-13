@@ -1,11 +1,11 @@
-import { Sparkles, Terminal } from "lucide-react";
 import styles from "./CommandMenu.module.css";
+import { classNames } from "./classNames.ts";
 import type { CommandMenuState } from "./useCommandMenu.ts";
 
-export function CommandMenu({ menu, desktop }: { menu: CommandMenuState; desktop: boolean }) {
+export function CommandMenu({ menu, className }: { menu: CommandMenuState; className: string }) {
   if (!menu.open) return null;
   return (
-    <div className={styles.area}>
+    <div className={classNames(styles.area, className)}>
       {menu.error && (
         <div role="alert" className={styles.error}>
           {menu.error}
@@ -13,7 +13,6 @@ export function CommandMenu({ menu, desktop }: { menu: CommandMenuState; desktop
       )}
       <div role="listbox" aria-label="Commands" id={menu.id} className={styles.list}>
         {menu.sections.map(({ label, options }) => {
-          const Icon = label === "Skills" ? Sparkles : Terminal;
           const heading = `${menu.id}-${label}`;
           return (
             <fieldset aria-labelledby={heading} key={label}>
@@ -37,12 +36,11 @@ export function CommandMenu({ menu, desktop }: { menu: CommandMenuState; desktop
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => menu.accept(option)}
                   >
-                    <Icon aria-hidden />
                     <span className={styles.name}>
                       /{option.name.slice(0, start)}
                       <strong>{option.name.slice(start, end)}</strong>
                       {option.name.slice(end)}
-                      {option.argument_hint && <span className={styles.hint}> {option.argument_hint}</span>}
+                      {option.argument_hint && <span> {option.argument_hint}</span>}
                     </span>
                     {option.description && <span className={styles.description}>{option.description}</span>}
                   </div>
@@ -52,7 +50,6 @@ export function CommandMenu({ menu, desktop }: { menu: CommandMenuState; desktop
           );
         })}
       </div>
-      {desktop && <div className={styles.footer}>↑↓ choose · ↵ or tab insert · esc close</div>}
     </div>
   );
 }

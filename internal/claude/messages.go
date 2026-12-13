@@ -59,6 +59,14 @@ func (m message) failed() bool {
 	return m.IsError || m.Subtype != "success"
 }
 
+func (m message) missingConversationReason() string {
+	if m.Type == "result" && m.Subtype == "error_during_execution" && len(m.Errors) > 0 &&
+		strings.HasPrefix(m.Errors[0], "No conversation found with session ID") {
+		return m.Errors[0]
+	}
+	return ""
+}
+
 // errorText is a failed result's error: its text, else its errors, else its
 // subtype.
 func (m message) errorText() string {

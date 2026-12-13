@@ -25,11 +25,11 @@ export function NewSessionDetail({ draft, layout, active }: { draft: Draft; layo
   const [menu, setMenu] = useState<{ label: "Workspace" | "Worktree"; at: Point }>();
   const close = useCallback(() => setMenu(undefined), []);
   const ordered = sortedWorkspaces(listing ?? []);
-  const names = Map.groupBy(ordered, (w) => workspaceName(w.path));
-  const options = ordered.map((w) => ({
-    id: w.workspace_id,
-    label: names.get(workspaceName(w.path))!.length > 1 ? w.path : workspaceName(w.path),
-  }));
+  const names = Map.groupBy(ordered, workspaceName);
+  const options = ordered.map((w) => {
+    const name = workspaceName(w);
+    return { id: w.workspace_id, label: names.get(name)!.length > 1 ? w.path : name };
+  });
   const showRepo =
     probe?.id === id && probe.workspace_id === form.workspace_id && probe.status === "loaded" && probe.repository;
   const trigger = (label: "Workspace" | "Worktree", text: string) => {

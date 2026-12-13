@@ -7,13 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/kkestell/ox/internal/children"
-	"github.com/kkestell/ox/internal/ur/urtest"
 )
 
 func startTest(t *testing.T, dir, cmd string, stdin bool) *Process {
@@ -80,7 +80,23 @@ func TestShellCleanup(t *testing.T) {
 		if stop && status.Signal() != syscall.SIGTERM || !stop && status.ExitStatus() != 0 {
 			t.Fatal(status)
 		}
-		urtest.Gone(t, filepath.Join(dir, "child"))
+		data, err := os.ReadFile(filepath.Join(dir, "child"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The killed child is reaped by init once its parent shell is gone.
+		deadline := time.Now().Add(2 * time.Second)
+		for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			if time.Now().After(deadline) {
+				syscall.Kill(pid, syscall.SIGKILL)
+				t.Fatalf("background child %d still runs", pid)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 

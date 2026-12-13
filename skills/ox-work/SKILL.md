@@ -25,7 +25,7 @@ Plans, work logs, and reviews live in Ox's records directory, `${XDG_STATE_HOME:
 4. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
 5. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements and accepted decisions, record material departures in the work log, and report them under Surprises.
 6. Decide implementation questions yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. When the change needs a product decision beyond the requirements and accepted decisions, ask the user with the AskUserQuestion tool, as the user experiences the product, without code names, and build what they choose.
-7. Validate the change. Fix failures before continuing. When the change alters the web client, verify behavior at desktop and phone widths as `AGENTS.md` ("Tests") requires. Do not view images, including captures, unless the user explicitly asks. When visual feedback is useful, ask the user to check the UI; they may decline. Record each check and its result, including any visual verification left to the user, in the work log.
+7. Validate the change under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing. Record each check, its result, and any visual verification left to the user in the work log.
 
 ## Write the work log
 

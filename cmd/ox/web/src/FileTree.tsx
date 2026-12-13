@@ -40,7 +40,7 @@ export function FileTree({ id, selected, onFile }: { id: string; selected?: stri
             description={status}
             titleClassName={status && styles[status]}
             icon={folder ? <Folder /> : <File />}
-            expanded={folder ? expanded : undefined}
+            outline={folder ? (expanded ? "open" : "closed") : "leaf"}
             onClick={() => (folder ? toggleFolder(child) : onFile(child))}
           />
           {expanded && rows(child, depth + 1)}
@@ -55,20 +55,24 @@ export function FileTree({ id, selected, onFile }: { id: string; selected?: stri
       aria-busy={!root || (root.status === "loading" && !root.data)}
       className={styles.tree}
     >
-      {git?.status === "failed" && <p className={styles.message}>{git.error}</p>}
       {summary && (
-        <div className={styles.summary}>
-          {summary.branch && (
-            <>
-              <GitBranch aria-hidden />
-              <BranchName name={summary.branch} />
-            </>
-          )}
-          <span className={styles.added}>+{summary.added}</span>
-          <span className={styles.deleted}>−{summary.removed}</span>
-        </div>
+        <header className={styles.bar}>
+          <div className={styles.summary}>
+            {summary.branch && (
+              <>
+                <GitBranch aria-hidden />
+                <BranchName name={summary.branch} />
+              </>
+            )}
+            <span className={styles.added}>+{summary.added}</span>
+            <span className={styles.deleted}>−{summary.removed}</span>
+          </div>
+        </header>
       )}
-      {rows("", 0)}
+      <div className={styles.list}>
+        {git?.status === "failed" && <p className={styles.message}>{git.error}</p>}
+        {rows("", 0)}
+      </div>
     </section>
   );
 }

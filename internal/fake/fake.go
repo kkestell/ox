@@ -196,6 +196,34 @@ func (a *Agent) Send(input agent.Input) error {
 	return nil
 }
 
+// Play takes a scene's opening input and publishes its scripted turn on the
+// session goroutine. Without a result or approval the turn waits for Stop.
+func (a *Agent) Play(turn []agent.Update, background bool, tool string, args json.RawMessage) {
+	var at time.Time
+	publish := a.onUpdate
+	a.onUpdate = func(u agent.Update) { u.Time = at; publish(u) }
+	defer func() { a.onUpdate = publish }()
+	for _, u := range turn {
+		at = u.Time
+		switch u.Type {
+		case agent.UpdatePrompt:
+			a.tracker.Accept(agent.Input{MessageID: u.MessageID, Text: u.Text, Content: u.Text, From: u.From, FromLabel: u.FromLabel, Reports: u.Reports, Images: u.Images})
+			a.turn = a.tracker.Take().MessageID
+		case agent.UpdateResult:
+			if background {
+				a.tracker.SetTasks(1)
+			}
+			a.finish(*u.Result)
+		default:
+			a.publish(u)
+		}
+	}
+	if tool != "" {
+		a.reply = "Done."
+		a.ask(tool, args)
+	}
+}
+
 func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	if mode != a.settings.PermissionMode {
 		a.settings.PermissionMode = mode

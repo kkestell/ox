@@ -7,7 +7,7 @@
   align-items: center;
   gap: var(--space-3);
   height: var(--row-height);
-  padding-inline: calc(var(--space-4) + var(--depth) * var(--row-indent, var(--space-6))) var(--space-4);
+  padding-inline: var(--space-4);
   border-radius: var(--radius-sm);
 }
 
@@ -15,8 +15,18 @@
   font-size: var(--text-callout);
 }
 
+.nested::before {
+  content: "";
+  flex: none;
+  width: calc(var(--depth) * var(--row-indent, var(--space-6)));
+}
+
 .selected {
   background: var(--color-row-selected);
+}
+
+.treeSelected {
+  background: var(--color-session-row-selected);
 }
 
 /* The select button's ::after covers the whole row, so a click anywhere on it
@@ -115,6 +125,66 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
 }
 
+/* The lead slot holds a status dot or small icon, which its owner sizes. */
+.lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  pointer-events: none;
+}
+
+/* A guide is a 1px line centered on the lead slot of the row at --level:
+   past the row's inline padding, the indent of each level, the gap after an
+   indent, and half the slot. */
+.guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(
+    var(--space-4) + var(--level) * var(--row-indent, var(--space-6)) + min(var(--level), 1) * var(--space-3) +
+      var(--icon-size) / 2 - var(--border-width-hairline)
+  );
+  border-inline-start: 1px solid var(--color-session-guide);
+}
+
+/* The branch's width includes the vertical border and reaches half a pixel under the dot. */
+.branch {
+  width: calc(
+    var(--row-indent, var(--space-6)) + (1 - min(var(--level), 1)) * var(--space-3) - var(--session-dot-radius) +
+      2 * var(--border-width-hairline)
+  );
+}
+
+/* Start the tee inside the vertical border so the translucent strokes do not overlap. */
+.branch:not(.last)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+}
+
+.branch:not(.last)::after,
+.last {
+  bottom: calc(50% - var(--border-width-hairline));
+  border-bottom: 1px solid var(--color-session-guide);
+}
+
+.last {
+  border-end-start-radius: var(--radius-sm);
+}
+
+.stem {
+  top: calc(50% + var(--session-dot-radius) - var(--border-width-hairline));
+}
+
 .icon {
   display: flex;
   flex: none;
@@ -127,13 +197,15 @@
   height: var(--icon-size);
 }
 
-.inlineChevron {
+.outline {
+  display: flex;
   flex: none;
+  width: var(--text-subheading);
   color: var(--color-label-secondary);
 }
 
 .disclosure svg,
-.inlineChevron {
+.outline svg {
   width: var(--text-subheading);
   height: var(--text-subheading);
 }

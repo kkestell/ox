@@ -32,25 +32,27 @@ Mac. It does not need to be a Git repository.
 
 ## 1. Add a workspace
 
-1. Open Ox: choose the Ox ring in the menu bar, then **Show Ox**.
-2. Choose **Add Workspace** (**+** at the bottom of the sidebar).
+1. On the Mac, choose the Ox ring in the menu bar, then **Show Ox**. On a phone,
+   [open Ox over Tailscale](installation.md#reach-ox-from-another-device).
+2. Choose **Add Workspace**, the folder with a plus at the top of the sidebar or
+   the phone's session list.
 3. Enter the folder's absolute path, such as `/Users/sam/Developer/harbor`, and
    choose **Add**.
 
-The sidebar switches to **Workspaces** and lists the folder by name. A workspace
-groups the sessions for one project.
+The sidebar lists the folder by name. A workspace groups the sessions for one
+project.
 
 ## 2. Start a session
 
-1. Choose **New Session** (the pencil at the top of the sidebar). A new session
-   opens with an empty message box.
+1. Choose **New Session** (the pencil at the end of the workspace's name). A new
+   session opens with an empty message box.
 2. Check that the **Workspace** button above the message box names your project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
    reads the folder itself.
-4. Below the message box, choose a model you have set up. Use the named
-   permission mode to its left to select **Manual** for this walkthrough: Ox
-   asks before the agent runs a shell command.
+4. Below the message box, choose a model you have set up. Choose the icon beside
+   the model and select **Manual**. The hand means Ox will ask before the agent
+   runs a shell command.
 
 ## 3. Ask about the project
 
@@ -60,10 +62,10 @@ Type this prompt and choose **Send**:
 > its tests, based on the files you find. Do not edit files, install anything,
 > or run the tests.
 
-The session appears in the sidebar, named for your prompt, and the agent's tool
-calls stream into the transcript, followed by its answer. When the agent asks
-permission, a card takes the message box's place and shows the command or file.
-Read it, then choose **Allow** or **Deny**.
+Ox names the session for your prompt. The agent's tool calls stream into the
+transcript, followed by its answer. If the agent asks permission, a card takes
+the message box's place and shows the command or tool input. Read it, then
+choose **Allow** or **Deny**.
 
 <picture>
   <source
@@ -76,15 +78,14 @@ Read it, then choose **Allow** or **Deny**.
   >
 </picture>
 
-The prompt and the agent's answer fill the middle. Each tool call is a row above
-the answer: here, three **Read** calls. Your answer depends on your project;
-this example is a small static site generator called `harbor`.
+Find the entry point named in the answer. In the example, the agent read three
+files in `harbor`; your project will give you a different file to check.
 
 ## 4. Check the answer against a file
 
-1. Choose **Files** (the folder at the top right). The file tree opens beside
-   the transcript on the desktop, or on its own screen on a phone. In a Git
-   repository, its first line shows the branch and the lines added and removed.
+1. On the desktop, the file tree is already open beside the transcript. On a
+   phone, tap the **Files** folder button in the header to open it on its own
+   screen. In a Git repository, changed files are colored.
 2. Open folders in the tree, then choose a file the agent mentioned. Ox shows it
    in a read-only, syntax-highlighted view, beside the transcript on the
    desktop.
@@ -101,7 +102,7 @@ this example is a small static site generator called `harbor`.
 </picture>
 
 3. Close the file. On the desktop, choose **Close File** (the X in the file's
-   header). On a phone, choose **Back** (the chevron before the file's name) to
+   header). On a phone, choose **Back** (the arrow before the file's name) to
    return to the tree, and **Back** again to reach the transcript.
 4. Ask a follow-up in the same session:
 
@@ -111,11 +112,12 @@ this example is a small static site generator called `harbor`.
 
 ## 5. Leave and return
 
-Close the browser tab. Later, choose **Show Ox** again and select the session in
-the sidebar. Its conversation is still there, and you can keep prompting.
+Close the browser tab. Later, reopen Ox and select the session in the sidebar or
+the phone's session list. Its conversation is still there, and you can keep
+prompting.
 
-Closing the tab stops nothing: sessions run in `oxd` on your Mac. See
-[What keeps running when you leave](lifecycle.md).
+See [What keeps running when you leave](lifecycle.md) for what happens while the
+tab is closed.
 
 ## Next steps
 

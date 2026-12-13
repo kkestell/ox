@@ -13,7 +13,7 @@ import type { Catalog, Skill } from "./protocol.ts";
 export type CommandMenuState = ReturnType<typeof useCommandMenu>;
 export type CommandSource = { catalog?: Catalog; harness: string; context: string; connected: boolean };
 
-type Edit = { text: string; mode?: "button-query" | "prepend" | "dismissed"; highlight?: string };
+type Edit = { text: string; dismissed?: boolean; highlight?: string };
 type Activation = { key: string; skills: readonly Skill[]; error?: string };
 
 export function useCommandMenu(
@@ -25,16 +25,12 @@ export function useCommandMenu(
 ) {
   const id = useId();
   const [previousEdit, setEdit] = useState<Edit>({ text });
-  const buttonQuery = slashToken(text.startsWith("/") ? text : `/${text}`);
-  const edit: Edit =
-    previousEdit.text === text
-      ? previousEdit
-      : { text, mode: previousEdit.mode === "button-query" && buttonQuery !== undefined ? "button-query" : undefined };
+  const edit: Edit = previousEdit.text === text ? previousEdit : { text };
   if (edit !== previousEdit) setEdit(edit);
-  const query = edit.mode === "prepend" ? "" : edit.mode === "button-query" ? buttonQuery : slashToken(text);
+  const query = slashToken(text);
   const completedReturn = useRef(false);
   const available = !!(active && enabled && source?.connected && source.catalog);
-  const eligible = available && query !== undefined && edit.mode !== "dismissed";
+  const eligible = available && query !== undefined && !edit.dismissed;
   const catalog = source?.catalog?.commands ?? [];
   const scope = source?.catalog?.harnesses[source.harness]?.skills
     ? JSON.stringify([source.harness, source.context])
@@ -67,15 +63,11 @@ export function useCommandMenu(
   const selected = selectedCommand(options, edit.highlight);
   const error = result?.error;
   const open = eligible && (!!selected || !!error);
-  const dismiss = useCallback(() => setEdit({ text, mode: "dismissed" }), [text]);
-  const show = () => {
-    setEdit({ text, mode: text ? "prepend" : "button-query" });
-    editor.current?.focus({ preventScroll: true });
-  };
+  const dismiss = useCallback(() => setEdit({ text, dismissed: true }), [text]);
   const accept = (option: CommandMatch) => {
     const input = editor.current!;
     input.focus({ preventScroll: true });
-    input.setSelectionRange(0, edit.mode === "prepend" ? 0 : input.value.length);
+    input.select();
     // A native edit keeps completion in the same undo history as typing.
     document.execCommand("insertText", false, `/${option.name} `);
     input.setSelectionRange(input.value.length, input.value.length);
@@ -117,11 +109,9 @@ export function useCommandMenu(
     id,
     open,
     eligible,
-    available,
     sections,
     selected,
     token: commandToken(text, catalog, skills),
-    show,
     dismiss,
     accept,
     onKeyDown,
