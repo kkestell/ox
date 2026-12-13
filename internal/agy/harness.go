@@ -42,7 +42,8 @@ func Harness(command, dir string) agent.Harness {
 		return listed, nil
 	})
 	return agent.Harness{
-		Optional: true,
+		Optional:    true,
+		OxQuestions: true,
 		Start: func(options agent.Options) (agent.Agent, error) {
 			return start(command, dir, options)
 		},
@@ -93,6 +94,9 @@ func extensions(options agent.Options) acp.Extensions {
 		},
 		Tool: func(call acp.ToolCall) (string, json.RawMessage) {
 			if m, ok := mcpTool(call); ok {
+				if m.ServerName == options.MCP.Name && m.ToolName == agent.AskUserQuestion {
+					return agent.AskUserQuestion, m.Arguments
+				}
 				return agent.MCPServer{Name: m.ServerName}.ToolPrefix() + m.ToolName, m.Arguments
 			}
 			return call.Name, call.RawInput

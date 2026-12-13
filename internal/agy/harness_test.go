@@ -29,6 +29,14 @@ func TestExtensions(t *testing.T) {
 	if name, input := ext.Tool(shell); name != "mcp__ox__shell" || string(input) != `{"command":"ls"}` || !ext.OxTool(shell) {
 		t.Errorf("shell: %q %s", name, input)
 	}
+	question := acp.ToolCall{Name: "call_mcp_tool", RawInput: json.RawMessage(`{"ServerName":"ox","ToolName":"AskUserQuestion","Arguments":{"questions":[]}}`)}
+	if name, input := ext.Tool(question); name != "AskUserQuestion" || string(input) != `{"questions":[]}` || ext.OxTool(question) {
+		t.Errorf("question: %q %s, passed through: %v", name, input, ext.OxTool(question))
+	}
+	question.RawInput = json.RawMessage(`{"ServerName":"other","ToolName":"AskUserQuestion","Arguments":{"questions":[]}}`)
+	if name, _ := ext.Tool(question); name != "mcp__other__AskUserQuestion" {
+		t.Errorf("another server's question: %q", name)
+	}
 	read := acp.ToolCall{Name: "read_file", RawInput: json.RawMessage(`{"Path":"abc"}`)}
 	if name, input := ext.Tool(read); name != read.Name || string(input) != string(read.RawInput) {
 		t.Errorf("read: %q %s", name, input)

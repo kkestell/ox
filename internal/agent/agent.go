@@ -116,6 +116,19 @@ type Agent interface {
 	Reaped() <-chan struct{}
 }
 
+// AskUserQuestion is the tool through which a model asks the user questions,
+// with Claude Code's schema. An approval of it is a question; an allow's
+// UpdatedInput is its input with the user's answers.
+const AskUserQuestion = "AskUserQuestion"
+
+// Questioner is an agent of a harness with OxQuestions. It keeps the input the
+// user's answer allowed until Ox's AskUserQuestion tool takes it.
+type Questioner interface {
+	// TakeAnswers returns and forgets the allowed input of the running turn's
+	// earliest answered question asked with arguments.
+	TakeAnswers(arguments json.RawMessage) (json.RawMessage, bool)
+}
+
 // Event is a harness's own input, opaque to the server.
 type Event any
 
@@ -132,6 +145,9 @@ type Harness struct {
 	CheckEfforts           func(model string, efforts []string) error
 	TakesThinkingSummaries bool // whether the configuration may turn thinking_summaries on
 	Skills                 bool // whether its sessions run the user's skills
+	// OxQuestions is whether the harness's model asks the user through Ox's
+	// AskUserQuestion tool. Its agents implement Questioner.
+	OxQuestions bool
 	// Optional is whether oxd leaves out a model CheckEfforts refuses, and
 	// the harness when it refuses every model, instead of refusing to start.
 	Optional bool

@@ -44,8 +44,8 @@ func (s *Server) attach(c *conn, reply replyFunc, request jsonrpc.Request) (stri
 }
 
 // handleMCP answers one MCP request from the forwarder of a session. It waits
-// on no session's goroutine except to post to the sessions a tool reads. Only
-// tools/call looks up the session; the handshake reads none.
+// on no session's goroutine except to post to the sessions a tool reads.
+// tools/list and tools/call look up the session for its harness's tools.
 func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runID string, request jsonrpc.Request) {
 	id := request.ID
 	switch request.Method {
@@ -65,8 +65,12 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 	case "ping":
 		reply(jsonrpc.Success(id, struct{}{}))
 	case "tools/list":
-		list := make([]map[string]any, len(tools))
-		for i, t := range tools {
+		s.mu.Lock()
+		sess := s.sessions[sessionID]
+		s.mu.Unlock()
+		offered := s.toolsOf(sess)
+		list := make([]map[string]any, len(offered))
+		for i, t := range offered {
 			list[i] = map[string]any{"name": t.name, "description": t.description, "inputSchema": t.inputSchema}
 		}
 		reply(jsonrpc.Success(id, map[string]any{"tools": list}))
@@ -83,11 +87,6 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 			reply(invalidParams(id, "invalid params"))
 			return
 		}
-		i := slices.IndexFunc(tools, func(t tool) bool { return t.name == input.Name })
-		if i < 0 {
-			reply(invalidParams(id, fmt.Sprintf("unknown tool %q", input.Name)))
-			return
-		}
 		// A child's first turn, and so its first tool call, starts after it
 		// is published.
 		s.mu.Lock()
@@ -101,6 +100,12 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 			reply(failure(id, errSessionNotFound))
 			return
 		}
+		offered := s.toolsOf(sess)
+		i := slices.IndexFunc(offered, func(t tool) bool { return t.name == input.Name })
+		if i < 0 {
+			reply(invalidParams(id, fmt.Sprintf("unknown tool %q", input.Name)))
+			return
+		}
 		respond := func(text string, err error) {
 			isError := err != nil
 			if isError {
@@ -112,7 +117,7 @@ func (s *Server) handleMCP(ctx context.Context, reply replyFunc, sessionID, runI
 			}))
 		}
 		toolUseID := cmp.Or(input.Meta.ToolUseID, input.Meta.ClaudeToolUseID)
-		sess.callTool(ctx, runID, tools[i], input.Arguments, toolUseID, respond)
+		sess.callTool(ctx, runID, offered[i], input.Arguments, toolUseID, respond)
 	default:
 		reply(jsonrpc.Failure(id, jsonrpc.MethodNotFound, "Method not found"))
 	}
@@ -329,6 +334,13 @@ func init() {
 			call:       createTopLevelSession,
 		},
 	}
+}
+
+func (s *Server) toolsOf(sess *session) []tool {
+	if sess != nil && s.harnesses[sess.harness].OxQuestions {
+		return slices.Concat(tools, []tool{questionTool})
+	}
+	return tools
 }
 
 func toolNames() []string {

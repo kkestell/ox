@@ -1735,6 +1735,8 @@ func TestLiveAgy(t *testing.T) {
 	bin := shortDir(t)
 	mcp := MCP{Forwarder: buildForwarder(t, bin), Socket: filepath.Join(bin, "oxd.sock")}
 	st, dir := openStore(t), t.TempDir()
+	// agy writes files under TMPDIR without asking permission.
+	t.Setenv("TMPDIR", t.TempDir())
 	workspace := storeParked(t, st, dir, &store.Session{
 		ID: lostSession, Harness: "agy", Model: model, Effort: "low", PermissionMode: "manual",
 		ResumeToken: "00000000-0000-4000-8000-000000000000",
@@ -1812,6 +1814,69 @@ func TestLiveAgy(t *testing.T) {
 		t.Errorf("the allowed command did not run: %v", err)
 	}
 
+	send("Use your native write_file tool, not the shell, to create denied.txt containing hello in the current directory. If denied, do not try again. Then reply with just done.")
+	denied := false
+	u := next()
+	for u.Type == agent.UpdateApproval {
+		var r liveRequest
+		if json.Unmarshal(u.Request, &r) != nil || r.ToolName == "" {
+			t.Fatalf("invalid approval: %s", u.Request)
+		}
+		denied = denied || !strings.HasPrefix(r.ToolName, "mcp__ox__")
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Deny{}})
+		u = next()
+	}
+	if !denied || u.Type != agent.UpdateResult {
+		t.Fatalf("expected a native approval and a result, denied %v, got %s: %s %+v", denied, u.Type, u.Error, u.Result)
+	}
+	c.idle(id)
+	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the denied write ran: %v", err)
+	}
+
+	send("Use the ox MCP server's AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.")
+	u = next()
+	var r liveRequest
+	if u.Type != agent.UpdateApproval || json.Unmarshal(u.Request, &r) != nil || r.ToolName != agent.AskUserQuestion {
+		t.Fatalf("expected an AskUserQuestion approval, got %s: %s %s", u.Type, u.Error, u.Request)
+	}
+	var questions struct {
+		Questions []struct {
+			Question string
+			Options  []struct{ Label string }
+		}
+	}
+	var input map[string]any
+	if json.Unmarshal(r.Input, &questions) != nil || len(questions.Questions) == 0 || json.Unmarshal(r.Input, &input) != nil {
+		t.Fatalf("invalid questions: %s", r.Input)
+	}
+	answers := map[string]string{}
+	var pairs []string
+	for _, q := range questions.Questions {
+		if len(q.Options) == 0 {
+			t.Fatalf("no options: %s", r.Input)
+		}
+		answers[q.Question] = q.Options[0].Label
+		pairs = append(pairs, `"`+q.Question+`"="`+q.Options[0].Label+`"`)
+	}
+	input["answers"] = answers
+	c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": map[string]any{"behavior": "allow", "updatedInput": input}})
+	success()
+	expected := "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
+	var questionID string
+	reported := false
+	for _, u := range c.updates(id) {
+		if u.Type == agent.UpdateToolUse && u.ToolName == agent.AskUserQuestion {
+			questionID = u.ToolUseID
+		}
+		if u.Type == agent.UpdateToolResult && questionID != "" && u.ToolUseID == questionID && !u.Result.IsError && u.Result.Text == expected {
+			reported = true
+		}
+	}
+	if !reported {
+		t.Errorf("no matching AskUserQuestion result %q: %s", expected, describe(c.received(id)))
+	}
+
 	c.forget(id)
 	c.call("session/send", map[string]any{
 		"session_id": id, "text": "Reply with just ok.",
@@ -1840,6 +1905,13 @@ func TestLiveAgy(t *testing.T) {
 	c.idle(id)
 	send(firstPrompt)
 	success()
+
+	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "yolo"})
+	send("Use your native write_file tool, not the shell, to create yolo.txt containing hello in the current directory. Then reply with just done.")
+	success()
+	if _, err := os.Stat(filepath.Join(dir, "yolo.txt")); err != nil {
+		t.Errorf("the YOLO write did not run: %v", err)
+	}
 
 	c.update(id, agent.UpdateParked)
 	token := l.resumeToken(id)

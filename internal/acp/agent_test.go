@@ -3,6 +3,7 @@ package acp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -280,26 +281,156 @@ func TestPromptErrorsAdvanceQueue(t *testing.T) {
 	}
 }
 
-func (f *fixture) permission(name, outcome string) {
+const (
+	nativeCall   = `{"name":"other","toolCallId":"t","rawInput":{"file":"abc"}}`
+	questionCall = `{"name":"AskUserQuestion","toolCallId":"q","rawInput":{"questions":[{"question":"Q","header":"Topic"}]}}`
+	allowed      = `{"outcome":"selected","optionId":"yes"}`
+	denied       = `{"outcome":"selected","optionId":"no"}`
+	cancelled    = `{"outcome":"cancelled"}`
+)
+
+func (f *fixture) permission(id, call, outcome string) {
 	f.t.Helper()
-	f.feed(fmt.Sprintf(`{"jsonrpc":"2.0","id":"p","method":"session/request_permission","params":{"sessionId":"s","toolCall":{"name":%q},"options":[{"kind":"reject_once","optionId":"no"},{"kind":"allow_once","optionId":"yes"}]}}`, name))
+	f.feed(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"session/request_permission","params":{"sessionId":"s","toolCall":%s,"options":[{"kind":"reject_once","optionId":"no"},{"kind":"allow_once","optionId":"yes"}]}}`, id, call))
+	if outcome == "" {
+		if f.stdin.Len() != 0 {
+			f.t.Fatalf("expected a held request, wrote %s", &f.stdin)
+		}
+		return
+	}
+	f.outcome(id, outcome)
+}
+
+func (f *fixture) outcome(id, outcome string) {
+	f.t.Helper()
 	r := f.written()
-	if string(r.ID) != `"p"` {
-		f.t.Fatalf("permission ID: %s", r.ID)
+	if string(r.ID) != id {
+		f.t.Fatalf("permission ID: %s, want %s", r.ID, id)
 	}
 	f.wantJSON(r.Result, `{"outcome":`+outcome+`}`)
 }
 
 func TestPermissions(t *testing.T) {
+	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
+		t.Run(string(mode), func(t *testing.T) {
+			f := newFixture(t, "")
+			f.ready()
+			f.send("a")
+			f.prompt("a")
+			if err := f.a.SetPermissionMode(mode); err != nil {
+				t.Fatal(err)
+			}
+			f.updates = nil
+			f.permission("2", `{"name":"ours"}`, allowed)
+			if mode != agent.Manual {
+				f.permission("3", nativeCall, allowed)
+			}
+			if len(f.updates) != 0 || len(f.a.Snapshot().Approvals) != 0 {
+				t.Fatalf("immediate approvals: %+v", f.updates)
+			}
+			if mode == agent.Manual {
+				f.permission(`"p"`, nativeCall, "")
+				s := f.a.Snapshot()
+				if s.State != agent.StateRequiresAction || len(s.Approvals) != 1 || s.Approvals[0].RequestID != `"p"` || s.Approvals[0].ToolName != "other" {
+					t.Fatalf("native approval: %+v", s)
+				}
+				if len(f.updates) != 2 || f.updates[0].Type != agent.UpdateState || f.updates[0].State != agent.StateRequiresAction || f.updates[1].Type != agent.UpdateApproval || f.updates[1].RequestID != `"p"` || !bytes.Equal(f.updates[1].Request, s.Approvals[0].Request) {
+					t.Fatalf("updates: %+v", f.updates)
+				}
+				f.wantJSON(s.Approvals[0].Request, `{"tool_name":"other","input":{"file":"abc"},"tool_use_id":"t"}`)
+			}
+			f.permission("4", questionCall, "")
+			if u := f.updates[len(f.updates)-1]; u.Type != agent.UpdateApproval || u.RequestID != "4" {
+				t.Errorf("question: %+v", u)
+			}
+		})
+	}
 	f := newFixture(t, "")
 	f.ready()
+	f.permission("1", `{"name":"ours"}`, cancelled)
 	f.send("a")
 	f.prompt("a")
-	f.permission("ours", `{"outcome":"selected","optionId":"yes"}`)
-	f.permission("other", `{"outcome":"selected","optionId":"no"}`)
 	f.feed(`{"jsonrpc":"2.0","id":9,"method":"unknown","params":{}}`)
 	if r := f.written(); string(r.ID) != "9" || r.Error == nil || r.Error.Code != jsonrpc.MethodNotFound || len(f.errs) != 1 {
 		t.Fatalf("unknown method: %+v, logged %v", r, f.errs)
+	}
+	f.feed(`{"jsonrpc":"2.0","id":10,"method":"session/request_permission","params":{"toolCall":{"name":"ours"},"options":[{"kind":"allow_once","optionId":"yes"}]}}`)
+	if u := f.updates[len(f.updates)-1]; !f.a.Exited() || !strings.Contains(u.Error, "broke its protocol") || !strings.Contains(u.Error, "reject_once") {
+		t.Errorf("missing reject_once: %+v", u)
+	}
+}
+
+func TestApprove(t *testing.T) {
+	f := newFixture(t, "")
+	f.ready()
+	f.send("a")
+	id := f.prompt("a")
+	approve := func(id string, response agent.ApprovalResponse, outcome string) {
+		t.Helper()
+		if err := f.a.Approve(id, response); err != nil {
+			t.Fatal(err)
+		}
+		f.outcome(id, outcome)
+	}
+	f.permission(`"p"`, nativeCall, "")
+	f.updates = nil
+	approve(`"p"`, agent.Allow{}, allowed)
+	if len(f.updates) != 2 || f.updates[0].Type != agent.UpdateApprovalAnswered || f.updates[0].RequestID != `"p"` || f.updates[1].Type != agent.UpdateState || f.updates[1].State != agent.StateRunning {
+		t.Fatalf("after allow: %+v", f.updates)
+	}
+	if err := f.a.Approve(`"p"`, agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
+		t.Errorf("stale approval: %v", err)
+	}
+	f.permission("1", nativeCall, "")
+	f.permission("2", questionCall, "")
+	approve("1", agent.Deny{Message: "no"}, denied)
+	if err := f.a.Approve("2", agent.Allow{}); !errors.Is(err, agent.ErrApprovalInputRequired) || f.stdin.Len() != 0 {
+		t.Fatalf("missing input: %v, wrote %s", err, &f.stdin)
+	}
+	if s := f.a.Snapshot(); s.State != agent.StateRequiresAction || len(s.Approvals) != 1 || s.Approvals[0].RequestID != "2" {
+		t.Fatalf("pending question: %+v", s)
+	}
+	args := json.RawMessage(`{"questions":[{"header":"Topic","question":"Q"}]}`)
+	first := json.RawMessage(`{"answers":{"Q":"first"}}`)
+	second := json.RawMessage(`{"answers":{"Q":"second"}}`)
+	approve("2", agent.Allow{UpdatedInput: first}, allowed)
+	f.permission("3", questionCall, "")
+	approve("3", agent.Allow{UpdatedInput: second}, allowed)
+	if _, ok := f.a.TakeAnswers(json.RawMessage(`{"questions":[]}`)); ok {
+		t.Error("returned answers for different arguments")
+	}
+	for _, want := range []json.RawMessage{first, second} {
+		if got, ok := f.a.TakeAnswers(args); !ok || !bytes.Equal(got, want) {
+			t.Errorf("took %s, %v, want %s", got, ok, want)
+		}
+	}
+	if _, ok := f.a.TakeAnswers(args); ok {
+		t.Error("returned an answer twice")
+	}
+	f.permission("4", questionCall, "")
+	approve("4", agent.Allow{UpdatedInput: first}, allowed)
+	f.reply(id, `{"stopReason":"end_turn"}`)
+	if _, ok := f.a.TakeAnswers(args); ok {
+		t.Error("returned an answer after turn end")
+	}
+}
+
+func TestWithdrawApproval(t *testing.T) {
+	for _, exit := range []bool{false, true} {
+		f := newFixture(t, "")
+		f.ready()
+		f.send("a")
+		id := f.prompt("a")
+		f.permission("1", nativeCall, "")
+		f.updates = nil
+		if exit {
+			f.a.Handle(process.Exit{})
+		} else {
+			f.reply(id, `{"stopReason":"end_turn"}`)
+		}
+		if f.updates[0].Type != agent.UpdateApprovalCancelled || f.updates[0].RequestID != "1" || len(f.a.Snapshot().Approvals) != 0 {
+			t.Errorf("exit %v: %+v", exit, f.updates)
+		}
 	}
 }
 
@@ -322,21 +453,23 @@ func TestInterrupt(t *testing.T) {
 	f.send("a")
 	id := f.prompt("a")
 	f.send("b")
+	f.permission("1", nativeCall, "")
 	f.updates = nil
 	f.a.Interrupt(end, done)
 	f.a.Interrupt(end, done)
-	r := f.written()
-	if r.Method != "session/cancel" || r.ID != nil {
-		t.Fatalf("cancel: %+v", r)
+	line, _ := f.stdin.ReadBytes('\n')
+	f.wantJSON(line, `{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"s"}}`)
+	f.outcome("1", cancelled)
+	if err := f.a.Approve("1", agent.Allow{}); !errors.Is(err, agent.ErrApprovalNotFound) {
+		t.Errorf("after interrupt: %v", err)
 	}
-	f.wantJSON(r.Params, `{"sessionId":"s"}`)
-	f.permission("ours", `{"outcome":"cancelled"}`)
+	f.permission("2", `{"name":"ours"}`, cancelled)
 	f.update(`{"sessionUpdate":"tool_call_update","toolCallId":"x","status":"failed"}`)
-	if len(calls) != 0 || len(f.updates) != 1 || !f.updates[0].Interrupted || f.updates[0].Type != agent.UpdatePromptCancelled || f.updates[0].MessageID != "b" {
+	if len(calls) != 0 || len(f.updates) != 2 || !f.updates[0].Interrupted || f.updates[0].Type != agent.UpdatePromptCancelled || f.updates[0].MessageID != "b" || f.updates[1].Type != agent.UpdateApprovalCancelled || f.updates[1].RequestID != "1" {
 		t.Fatalf("during interrupt: %q %+v", calls, f.updates)
 	}
 	f.reply(id, `{"stopReason":"cancelled"}`)
-	if !slices.Equal(calls, []string{"end", "end", "done", "done"}) || !f.a.Idle() || f.updates[1].Type != agent.UpdateResult || *f.updates[1].Result != (agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}) {
+	if !slices.Equal(calls, []string{"end", "end", "done", "done"}) || !f.a.Idle() || f.updates[2].Type != agent.UpdateResult || *f.updates[2].Result != (agent.Result{Text: "Interrupted", IsError: true, Interrupted: true}) {
 		t.Fatalf("after interrupt: %q %+v", calls, f.updates)
 	}
 }

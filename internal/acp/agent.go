@@ -57,6 +57,8 @@ type turn struct {
 	inputID   string
 	messageID string
 	text      strings.Builder
+	held      map[string]held
+	answers   []answer
 }
 
 // Agent drives one ACP session. The session goroutine owns every field.
@@ -70,6 +72,7 @@ type Agent struct {
 	options           agent.Options
 	phase             phase
 	tracker           *agent.Tracker
+	approvals         *agent.Approvals
 	calls             map[string]func(record)
 	nextID            int
 	sessionID         string
@@ -96,6 +99,7 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 		ext: ext, options: options, phase: &starting{}, calls: map[string]func(record){},
 	}
 	a.tracker = agent.NewTracker(a.publish, options.OnIdle)
+	a.approvals = agent.NewApprovals(a.tracker)
 	return a
 }
 
@@ -246,10 +250,8 @@ func (a *Agent) started(r record) {
 }
 
 func (a *Agent) Snapshot() agent.Snapshot {
-	return agent.Snapshot{State: a.tracker.State(), Approvals: []agent.Approval{}, Queued: a.tracker.Queued()}
+	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
-
-func (a *Agent) Approve(string, agent.ApprovalResponse) error { return agent.ErrApprovalNotFound }
 
 func (a *Agent) Idle() bool {
 	_, ok := a.phase.(ready)
@@ -304,7 +306,7 @@ func (a *Agent) prompt(in agent.Input) error {
 	if err := a.call("session/prompt", map[string]any{"sessionId": a.sessionID, "prompt": blocks}, a.answered); err != nil {
 		return err
 	}
-	a.turn = &turn{inputID: in.MessageID}
+	a.turn = &turn{inputID: in.MessageID, held: map[string]held{}}
 	return nil
 }
 
@@ -365,6 +367,7 @@ func (a *Agent) answered(r record) {
 			result = agent.Result{Text: a.ext.Name + " stopped: " + reply.StopReason, IsError: true}
 		}
 	}
+	a.approvals.Withdraw()
 	a.publish(agent.Update{Type: agent.UpdateResult, Result: &result})
 	p, stopping := a.phase.(*interrupting)
 	if stopping {
@@ -399,6 +402,10 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	}
 	a.phase = &interrupting{endCalls: []func(){endCalls}, stops: []func(error){done}}
 	a.write(jsonrpc.Notify("session/cancel", map[string]string{"sessionId": a.sessionID}))
+	for _, id := range a.approvals.Withdraw() {
+		a.cancelPermission(a.turn.held[id].id)
+	}
+	clear(a.turn.held)
 }
 
 func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
@@ -504,6 +511,7 @@ func (a *Agent) exit(e process.Exit) {
 }
 
 func (a *Agent) end(reason string) {
+	a.approvals.Withdraw()
 	var id string
 	if a.turn != nil {
 		id = a.turn.inputID

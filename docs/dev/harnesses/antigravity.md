@@ -197,6 +197,10 @@ The answer uses the request ID:
 - Requests for `call_mcp_tool`, `run_command` and `write_file` all offered
   exactly these two options. `write_file` (`kind` `edit`) carried a `diff`
   content item; reading a workspace file asked nothing.
+- `write_file` to a path under the directory `TMPDIR` names completed without a
+  permission request, with `TMPDIR` the macOS default under `/var/folders` and
+  with `TMPDIR=/tmp/`. The same call under `/tmp` with the default `TMPDIR`
+  asked.
 - The answer is an option selection or `cancelled`. ACP's
   [permission response](https://agentclientprotocol.com/protocol/tool-calls) has
   no field for changed tool input (documented only). An allow that also carried
