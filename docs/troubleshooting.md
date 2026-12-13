@@ -33,6 +33,16 @@ With `XDG_STATE_HOME` set, the logs are in `$XDG_STATE_HOME/ox/`; see
 line of `oxd.log` names the reason. `launchd` starts a failed `oxd` or `ox`
 again, so once the cause is fixed, it starts on its own.
 
+`ox.log` records each load of the page and each page's event stream: the address
+it came from, its connection ID, and how long it lasted and why it closed. A
+request the relay cannot deliver names its connection.
+
+The page logs its side to the browser console, in lines that start with `ox:`:
+each load and how it happened, each change of visibility, and each stream it
+opens, connects, or drops, with the reason. To read them from an iPhone, enable
+**Web Inspector** under Settings → Apps → Safari → Advanced, connect the phone
+to the Mac, and choose the page under Safari's **Develop** menu on the Mac.
+
 ## `make install` stops at `codesign`
 
 **Symptom:** `make install` ends with an error from `codesign`, such as `Apple

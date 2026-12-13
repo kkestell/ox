@@ -14,6 +14,11 @@ import { store } from "./store.ts";
 void installPromptStorage(store).then(start);
 
 function start() {
+  // Web Inspector shows whether the page was opened, reloaded, or restored.
+  const [navigation] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  console.info(`ox: page loaded at ${location.href} by ${navigation?.type ?? "unknown"}`);
+  for (const type of ["pageshow", "pagehide"] as const)
+    addEventListener(type, (event) => console.info(`ox: ${type}${event.persisted ? " (persisted)" : ""}`));
   const notices = createNotices(browserShow(select));
   connect({
     onConnect: connected,

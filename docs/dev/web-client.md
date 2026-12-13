@@ -47,8 +47,10 @@ browser owns navigation, presentation and input the daemon has not accepted.
 
 A disconnect fails outstanding calls. Reconnecting reloads visible data while
 keeping the page mounted, so the reader keeps their place. Returning to a hidden
-page replaces the stream because iOS can suspend it. Only a current request can
-replace the data shown.
+page replaces the stream because iOS can suspend it. A stream that falls silent
+past several heartbeats, or whose connection the relay cannot deliver a request
+to, is also replaced, since either means it is dead while the browser holds it
+open. Only a current request can replace the data shown.
 
 A refused send keeps its [draft](../storage.md#browser-storage). Accepted
 follow-ups belong to the daemon, so reloading fetches them rather than sending

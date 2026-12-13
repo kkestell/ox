@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // A page whose domain rebinds to the relay's address, or a page of another
@@ -259,6 +260,46 @@ func TestRPCAnswersGoneConnectionUnavailable(t *testing.T) {
 		if response.Code != http.StatusServiceUnavailable {
 			t.Errorf("a post to the %s connection returned %d: %s", connection, response.Code, response.Body)
 		}
+	}
+}
+
+// An event stream carries the connection's ID, oxd's lines, and a heartbeat
+// while oxd is quiet, so the page can tell a live stream from a dead one.
+func TestEventsSendsHeartbeats(t *testing.T) {
+	defer func(interval time.Duration) { heartbeat = interval }(heartbeat)
+	heartbeat = 10 * time.Millisecond
+	socket := filepath.Join(t.TempDir(), "oxd.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, `{"jsonrpc":"2.0","method":"workspace/created"}`+"\n")
+		io.Copy(io.Discard, conn)
+	}()
+	server := httptest.NewServer(http.HandlerFunc((&relay{socket: socket, conns: map[string]net.Conn{}}).events))
+	defer server.Close()
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var events []string
+	lines := bufio.NewScanner(response.Body)
+	for lines.Scan() && !slices.Contains(events, "event: heartbeat") {
+		if line := lines.Text(); line != "" && !strings.HasPrefix(line, "data: ") || strings.HasPrefix(line, "data: {") {
+			events = append(events, line)
+		}
+	}
+	want := []string{"event: connection", `data: {"jsonrpc":"2.0","method":"workspace/created"}`, "event: heartbeat"}
+	if !slices.Equal(events, want) {
+		t.Fatalf("the stream sent %q, want %q", events, want)
 	}
 }
 

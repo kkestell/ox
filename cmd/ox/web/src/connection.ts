@@ -89,21 +89,32 @@ export type Link = "connecting" | "connected" | "reconnecting" | "unreachable";
 const reopenAfter = 1000;
 const reopenAtMost = 30_000;
 
-// down is when the link went down, absent until the first connection.
+// The relay sends a heartbeat every 10 seconds. A stream that sends nothing
+// for silentAtMost is dead, even while the browser holds it open.
+const silentAtMost = 25_000;
+
+type Timer = ReturnType<typeof setTimeout>;
+
+// down is when the link went down, absent until the first connection. silence
+// ends the stream once it has sent nothing for silentAtMost.
 type Stream =
-  | { kind: "opening"; source: EventSource; down?: number }
-  | { kind: "open"; source: EventSource; connection: string }
-  | { kind: "waiting"; timer: ReturnType<typeof setTimeout>; down: number }
+  | { kind: "opening"; source: EventSource; silence: Timer; down?: number }
+  | { kind: "open"; source: EventSource; silence: Timer; connection: string }
+  | { kind: "waiting"; timer: Timer; down: number }
   | { kind: "stopped" };
+
+// log records the link's changes in the console, where Web Inspector shows
+// them.
+const log = (message: string) => console.info(`ox: ${message}`);
 
 // connect opens the event stream to oxd through the relay and owns its
 // lifecycle. On each connection it calls onConnect with an rpc that sends on
-// that connection and fails with Disconnected once it ends. A dropped stream
-// keeps reopening, waiting longer the longer the link has been down; a first
-// connection that fails is not retried. Returning to a hidden page
-// replaces its stream. It reports the link through onLink, and applies oxd's
-// lines in batches, once per animation frame while the page is visible,
-// through onNotifications.
+// that connection and fails with Disconnected once it ends. A stream that
+// errs, falls silent, or refuses a request is dropped and keeps reopening,
+// waiting longer the longer the link has been down; a first connection that
+// fails is not retried. Returning to a hidden page replaces its stream. It
+// reports the link through onLink, and applies oxd's lines in batches, once
+// per animation frame while the page is visible, through onNotifications.
 export function connect(handlers: {
   onConnect(rpc: Rpc): void;
   onNotifications(notifications: Notification[]): void;
@@ -127,9 +138,12 @@ export function connect(handlers: {
   // went down, absent before the first connection.
   const end = (): number | undefined => {
     const down = stream.kind === "open" ? Date.now() : stream.kind === "stopped" ? undefined : stream.down;
-    if (stream.kind === "opening" || stream.kind === "open") stream.source.close();
-    else if (stream.kind === "waiting") clearTimeout(stream.timer);
+    if (stream.kind === "opening" || stream.kind === "open") {
+      stream.source.close();
+      clearTimeout(stream.silence);
+    } else if (stream.kind === "waiting") clearTimeout(stream.timer);
     stream = { kind: "stopped" };
+    if (pending.size) log(`failed ${pending.size} outstanding calls`);
     const error = new Disconnected("lost the connection to oxd");
     for (const call of pending.values()) call.reject(error);
     pending.clear();
@@ -138,35 +152,54 @@ export function connect(handlers: {
     return down;
   };
 
+  // drop ends the stream and reopens it, or gives up on a first connection.
+  function drop(reason: string) {
+    const down = end();
+    if (down === undefined) {
+      log(`could not connect: ${reason}`);
+      return handlers.onLink("unreachable");
+    }
+    const wait = Math.min(Math.max(Date.now() - down, reopenAfter), reopenAtMost);
+    log(`dropped the stream: ${reason}; reopening in ${wait} ms, down for ${Date.now() - down} ms`);
+    stream = { kind: "waiting", timer: setTimeout(() => open(down), wait), down };
+    handlers.onLink("reconnecting");
+  }
+
+  const listen = () => setTimeout(() => drop(`silent for ${silentAtMost} ms`), silentAtMost);
+
   function open(down?: number) {
+    log("opening a stream");
     const source = new EventSource("/events");
-    stream = { kind: "opening", source, down };
+    stream = { kind: "opening", source, silence: listen(), down };
     // A source the page has replaced can still fire: WebKit reconnects one
     // when it restores the page from the back forward cache. Such a source
-    // closes itself and leaves the current stream alone.
+    // closes itself and leaves the current stream alone. Anything the current
+    // stream sends restarts its silence.
     const current = () => {
-      if ((stream.kind === "opening" || stream.kind === "open") && stream.source === source) return true;
+      if ((stream.kind === "opening" || stream.kind === "open") && stream.source === source) {
+        clearTimeout(stream.silence);
+        stream.silence = listen();
+        return stream;
+      }
       source.close();
-      return false;
+      return undefined;
     };
     source.addEventListener("connection", (event) => {
-      if (!current()) return;
-      stream = { kind: "open", source, connection: event.data };
+      const live = current();
+      if (!live) return;
+      log(`connected as ${event.data}`);
+      stream = { kind: "open", source, silence: live.silence, connection: event.data };
       handlers.onLink("connected");
       handlers.onConnect(send(event.data));
     });
+    source.addEventListener("heartbeat", current);
     source.onmessage = (event) => {
       if (!current()) return;
       lines.push(event.data);
       scheduler.schedule();
     };
     source.onerror = () => {
-      if (!current()) return;
-      const down = end();
-      if (down === undefined) return handlers.onLink("unreachable");
-      const wait = Math.min(Math.max(Date.now() - down, reopenAfter), reopenAtMost);
-      stream = { kind: "waiting", timer: setTimeout(() => open(down), wait), down };
-      handlers.onLink("reconnecting");
+      if (current()) drop("the stream failed");
     };
   }
 
@@ -174,9 +207,12 @@ export function connect(handlers: {
   // page coming to the front opens a fresh one, whose connection reloads what
   // shows. A page restored from the back forward cache also becomes visible.
   document.addEventListener("visibilitychange", () => {
+    log(`page ${document.visibilityState}`);
     scheduler.visibilityChanged();
     if (document.visibilityState !== "visible" || stream.kind === "stopped") return;
-    open(end());
+    const down = end();
+    open(down);
+    if (down !== undefined) handlers.onLink("reconnecting");
   });
 
   open();
@@ -192,16 +228,22 @@ export function connect(handlers: {
         const fail = (error: Error) => {
           if (pending.delete(id)) reject(error);
         };
+        // A request the relay cannot deliver means the stream's connection is
+        // gone, so the stream is replaced and its connection reloads the page.
+        const lost = (reason: string) => {
+          fail(new Disconnected("lost the connection to oxd"));
+          if (stream.kind === "open" && stream.connection === sentOn) drop(`${method} failed: ${reason}`);
+        };
         fetch(`/rpc?connection=${encodeURIComponent(sentOn)}`, {
           method: "POST",
           body: stringify({ jsonrpc: "2.0", id, method, params }),
         }).then(
           async (response) => {
             if (response.ok) return;
-            if (response.status === 503) return fail(new Disconnected("lost the connection to oxd"));
+            if (response.status === 503) return lost((await response.text()).trim());
             fail(new Error((await response.text()).trim() || `${response.status} ${response.statusText}`));
           },
-          () => fail(new Disconnected("lost the connection to oxd")),
+          (error: Error) => lost(error.message),
         );
       });
     };
