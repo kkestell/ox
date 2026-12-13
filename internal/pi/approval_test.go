@@ -135,6 +135,10 @@ func TestForeignDialogsDeclined(t *testing.T) {
 	if c := f.one("extension_ui_response"); c.ID != "d" || !c.Cancelled {
 		t.Errorf("the answer %+v", c)
 	}
+	f.feed(`{"type":"extension_ui_request","method":"notify","notifyType":"error","message":"Failed."}`)
+	if len(f.errs) != 2 || f.errs[1].Error() != "pi extension: Failed." {
+		t.Errorf("extension errors: %v", f.errs)
+	}
 	f.feed(`{"type":"extension_ui_request","id":"s","method":"setStatus","statusKey":"k","statusText":"x"}`)
 	if c := f.written(); len(c) != 0 || len(f.a.Snapshot().Approvals) != 0 {
 		t.Errorf("a status request wrote %v", types(c))
