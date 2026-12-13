@@ -155,7 +155,11 @@ gets one of three verdicts, and the strictest one decides:
 - **Judge:** everything else, such as unknown commands, deletions, and writes
   outside the working directory. The decision model judges it.
 
-[Shell rules](dev/shell-rules.md) lists every rule.
+Auto checks what the command does, not just the tool's name. A search can run
+without asking; using the same search tool to launch another program goes to the
+decision model. So does a download tool used to send data, or a write whose
+destination Auto cannot identify. Judgment is not approval.
+[Shell rules](dev/shell-rules.md) describes the local checks.
 
 For a judged command, Ox asks OpenRouter's decision model, using the
 [OpenRouter key](installation.md#save-the-openrouter-key). The model sees the
