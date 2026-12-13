@@ -818,9 +818,11 @@ func TestMCPProtocol(t *testing.T) {
 	var list struct {
 		Tools []struct {
 			Name        string `json:"name"`
+			Description string `json:"description"`
 			InputSchema struct {
-				Type     string   `json:"type"`
-				Required []string `json:"required"`
+				Type       string                                  `json:"type"`
+				Required   []string                                `json:"required"`
+				Properties map[string]struct{ Description string } `json:"properties"`
 			} `json:"inputSchema"`
 		} `json:"tools"`
 	}
@@ -841,6 +843,15 @@ func TestMCPProtocol(t *testing.T) {
 			t.Fatalf("tools/list returned %s", result)
 		}
 		got[tool.Name] = slices.Sorted(slices.Values(tool.InputSchema.Required))
+		if tool.Name == "create_session" || tool.Name == "create_top_level_session" {
+			limit := fmt.Sprintf("%d characters", titleRunes)
+			if title := tool.InputSchema.Properties["title"].Description; !strings.Contains(title, limit) {
+				t.Errorf("%s title omits %q: %s", tool.Name, limit, title)
+			}
+			if tool.Name == "create_top_level_session" && !strings.Contains(tool.Description, limit) {
+				t.Errorf("%s omits %q: %s", tool.Name, limit, tool.Description)
+			}
+		}
 	}
 	if !maps.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("tools/list returned %s", result)

@@ -182,6 +182,7 @@ type tool struct {
 var tools []tool
 
 func init() {
+	titleConstraint := fmt.Sprintf("one line of at most %d characters", titleRunes)
 	tools = []tool{
 		shellTool(), processTool(),
 		{
@@ -252,8 +253,8 @@ func init() {
 		{
 			name: "archive_session",
 			description: "Archive one of your child sessions, with every session beneath it, once you will send it nothing more. " +
-				"Archiving stops its process, keeps its transcript, refuses messages to it, and leaves it out of list_sessions. " +
-				"A session that is not idle, or has one beneath it that is not, is refused; archive it after its turn ends.",
+				"Each must be parked, idle, or running only background tasks. Pending input, configuration in progress, or deletion blocks archiving the whole family. " +
+				"Archiving stops their processes, keeps their transcripts, refuses messages to them, and leaves them out of list_sessions.",
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -289,7 +290,7 @@ func init() {
 				"type": "object",
 				"properties": map[string]any{
 					"name":    map[string]any{"type": "string", "description": "the child's name among your children"},
-					"title":   map[string]any{"type": "string", "description": "the child's label in Ox, one line of at most 48 characters, as `Stage: topic`"},
+					"title":   map[string]any{"type": "string", "description": "the child's label in Ox, " + titleConstraint + ", as `Stage: topic`"},
 					"message": map[string]any{"type": "string", "description": "the child's first message"},
 					"harness": map[string]any{"type": "string", "description": "a harness from list_models, if not yours"},
 					"model":   map[string]any{"type": "string", "description": "a model from list_models, if not yours"},
@@ -304,8 +305,9 @@ func init() {
 			name: "create_top_level_session",
 			description: "Start a top-level Ox session and send it its first message. " +
 				"Use it only when the user, or the session that gave you your task, asks for a separate top-level session, such as one for each change when several run at once; " +
-				"for help with your own task, use create_session. Only a top-level session can use it, and Ox asks the user before it runs. " +
-				"title is its label in Ox, one line of at most 48 characters naming its task. " +
+				"for help with your own task, use create_session. Only a top-level session can use it. " +
+				"In Manual and Auto, Ox asks the user before starting the session. In YOLO, it starts without asking. " +
+				"title is its label in Ox, " + titleConstraint + " naming its task. " +
 				"workspace is the path of an Ox workspace as list_sessions reports it; without it, the session starts in yours. " +
 				"Ox makes a new git worktree of the workspace's repository, on a new branch from its current commit, holding the committed files and the ignored files its .worktreeinclude lists, and runs the session there, " +
 				"unless worktree is false, which runs it in the workspace directory. " +
@@ -315,7 +317,7 @@ func init() {
 			inputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"title":     map[string]any{"type": "string", "description": "the session's label in Ox, one line of at most 48 characters"},
+					"title":     map[string]any{"type": "string", "description": "the session's label in Ox, " + titleConstraint},
 					"message":   map[string]any{"type": "string", "description": "the session's first message"},
 					"workspace": map[string]any{"type": "string", "description": "the path of an Ox workspace from list_sessions, if not yours"},
 					"worktree":  map[string]any{"type": "boolean", "description": "false to run in the workspace directory instead of a new worktree"},
