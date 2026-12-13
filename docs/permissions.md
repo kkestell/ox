@@ -29,7 +29,7 @@ harness.
 
 | Mode       | What runs without asking                                                                                                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except creating a top-level session, launching a shell command, and stopping or writing to a process.                          |
+| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, launching a shell command, and stopping or writing to a process.      |
 | **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
 | **YOLO**   | Every call except a question for you.                                                                                                                                                               |
 
@@ -74,8 +74,8 @@ a turn. Changing the mode does not answer a request already waiting for you.
 
 When a call waits for you, the session's sidebar row shows an orange dot and the
 request card takes the message box's place. **Run a command?** shows the
-description and shell command. Additional command options and other tools'
-inputs appear as labeled values.
+description and shell command, with any additional options as labeled values.
+For other tools, **Allow _tool name_?** shows the inputs as labeled values.
 
 <picture>
   <source

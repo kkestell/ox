@@ -111,10 +111,12 @@ your phone or another computer, serve Ox on your
 2. Set [`tailscale_ip`](configuration.md#fields) to that address and
    `tailscale_port` to a free port, such as `7988`, in the
    [configuration file](storage.md#ox-files).
-3. With Tailscale connected, choose **Quit** in the menu bar, then run `make
-   run`. `ox` serves the tailnet address when Tailscale is up as it starts.
+3. With Tailscale connected, choose **Quit** from the Ox menu bar icon, then run
+   `make run` from the Ox checkout.
 4. On the other device, open `http://<tailscale_ip>:<tailscale_port>`, such as
    `http://100.101.102.103:7988`. Use the address, not the Mac's Tailscale name.
+   If only the Mac can open Ox,
+   [check the Tailscale connection](troubleshooting.md#another-device-cannot-reach-ox-over-tailscale).
 
 Every device on your tailnet can use the web client, with no sign-in or pairing.
 On a phone, add the page to the Home Screen to open Ox like an app. The phone

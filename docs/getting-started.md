@@ -32,8 +32,10 @@ Mac. It does not need to be a Git repository.
 
 ## 1. Add a workspace
 
-1. Open Ox: choose the Ox ring in the menu bar, then **Show Ox**.
-2. Choose **Add Workspace** (the folder with a plus at the top of the sidebar).
+1. On the Mac, choose the Ox ring in the menu bar, then **Show Ox**. On a phone,
+   [open Ox over Tailscale](installation.md#reach-ox-from-another-device).
+2. Choose **Add Workspace**, the folder with a plus at the top of the sidebar or
+   the phone's session list.
 3. Enter the folder's absolute path, such as `/Users/sam/Developer/harbor`, and
    choose **Add**.
 
@@ -48,9 +50,9 @@ project.
 3. If the folder is a Git repository with at least one commit, a second button
    reads **New Worktree**. Choose it, then **Work Locally**, so the session
    reads the folder itself.
-4. Below the message box, choose a model you have set up. Use the permission
-   icon beside it to select **Manual** for this walkthrough: Ox asks before the
-   agent runs a shell command.
+4. Below the message box, choose a model you have set up. Choose the icon beside
+   the model and select **Manual**. The hand means Ox will ask before the agent
+   runs a shell command.
 
 ## 3. Ask about the project
 
@@ -60,10 +62,10 @@ Type this prompt and choose **Send**:
 > its tests, based on the files you find. Do not edit files, install anything,
 > or run the tests.
 
-The session appears in the sidebar, named for your prompt, and the agent's tool
-calls stream into the transcript, followed by its answer. When the agent asks
-permission, a card takes the message box's place and shows the command or file.
-Read it, then choose **Allow** or **Deny**.
+Ox names the session for your prompt. The agent's tool calls stream into the
+transcript, followed by its answer. If the agent asks permission, a card takes
+the message box's place and shows the command or tool input. Read it, then
+choose **Allow** or **Deny**.
 
 <picture>
   <source
@@ -110,8 +112,9 @@ files in `harbor`; your project will give you a different file to check.
 
 ## 5. Leave and return
 
-Close the browser tab. Later, choose **Show Ox** again and select the session in
-the sidebar. Its conversation is still there, and you can keep prompting.
+Close the browser tab. Later, reopen Ox and select the session in the sidebar or
+the phone's session list. Its conversation is still there, and you can keep
+prompting.
 
 See [What keeps running when you leave](lifecycle.md) for what happens while the
 tab is closed.

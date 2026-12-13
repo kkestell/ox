@@ -42,6 +42,9 @@ Claude Code, Pi, and the Antigravity CLI, and reads that.
 | `tailscale_ip`      | No       | Unset                                    | An address in Tailscale's ranges, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, on which `ox` also serves the web client. Set with `tailscale_port`.                    |
 | `tailscale_port`    | No       | Unset                                    | The port for `tailscale_ip`. Set with `tailscale_ip`.                                                                                                               |
 
+In `defaults` and `titling`, set `effort` to one of the model's effort IDs. If
+the model has no effort levels, omit `effort` or set it to `""`.
+
 With `remote_port` set, the macOS firewall, when on, asks whether `oxd` may
 accept incoming connections.
 

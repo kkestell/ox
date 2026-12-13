@@ -65,17 +65,17 @@ order. The daemon disconnects a client that falls behind or stops reading.
 ## Workspaces and sessions
 
 A workspace is a directory. A session is a conversation with a harness in a
-workspace. Its harness is chosen at creation. The daemon recognizes `claude` and
-`pi`; see [architecture](architecture.md#agents) for their implementations. The
-daemon stores workspaces, sessions, and session history in its
-[database](../storage.md#ox-files), and they outlive the daemon. Each workspace
-and session records when it was created, as `created_at`, an RFC 3339 timestamp.
-Each session has a `directory`, where its harness runs, fixed at creation: a
-top-level session's is its workspace's directory, or that directory's copy in
-its worktree. A top-level session created with [`worktree`](#sessioncreate) has
-a `worktree`, the physical path of the git worktree's root, fixed at creation; a
-session without one has no `worktree`. The worktree itself is made when the
-session starts.
+workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
+`pi`, and `agy`; see [architecture](architecture.md#agents) for their
+implementations. The daemon stores workspaces, sessions, and session history in
+its [database](../storage.md#ox-files), and they outlive the daemon. Each
+workspace and session records when it was created, as `created_at`, an RFC 3339
+timestamp. Each session has a `directory`, where its harness runs, fixed at
+creation: a top-level session's is its workspace's directory, or that
+directory's copy in its worktree. A top-level session created with
+[`worktree`](#sessioncreate) has a `worktree`, the physical path of the git
+worktree's root, fixed at creation; a session without one has no `worktree`. The
+worktree itself is made when the session starts.
 
 A child session is one another session started with
 [`create_session`](mcp-tools.md#create_session). It has a `child` object, fixed
@@ -449,16 +449,19 @@ the prompt with `-32000` `session is archived`.
 A first word beginning with `/` in a user prompt names a command or installed
 skill. The commands `/clear` and `/compact [instructions]` are reserved on all
 harnesses. `/clear` starts fresh model context, keeping the session, settings,
-and visible transcript, including across parking or daemon restart. `/compact`
-compacts the current conversation without changing its identity. Built-in
-commands do not take images, and `/clear` does not take arguments; either is
-refused with `-32602`. Otherwise `/name [arguments]` runs the installed skill of
-that name on a harness with skill support. An unrecognized name, including a
-skill hidden from user invocation, returns `-32602` `Unknown skill: <name>`
-before starting a parked session, queueing an input, or creating a session.
-Native harness commands and a namespace such as `/ox:` are not passed through.
-Use [`session/configure`](#sessionconfigure) to change model and effort.
-Inter-session messages and reports are not user commands.
+and visible transcript, including across parking or daemon restart. On `claude`
+and `pi`, `/compact` compacts the current conversation without changing its
+identity. On `agy`, refusal arrives as a `prompt_cancelled` update with `error`
+set to `agy does not run /compact`, not as an RPC error.
+
+Built-in commands do not take images, and `/clear` does not take arguments;
+either is refused with `-32602`. Otherwise `/name [arguments]` runs the
+installed skill of that name on a harness with skill support. An unrecognized
+name, including a skill hidden from user invocation, returns `-32602` `Unknown
+skill: <name>` before starting a parked session, queueing an input, or creating
+a session. Native harness commands and a namespace such as `/ox:` are not passed
+through. Use [`session/configure`](#sessionconfigure) to change model and
+effort. Inter-session messages and reports are not user commands.
 
 ```json
 {"jsonrpc":"2.0","id":4,"method":"session/send","params":{"session_id":"session-id","text":"Explain this repository."}}
@@ -1109,6 +1112,7 @@ Every connection receives workspace and session events:
 | `session/created`    | `workspace_id` and the session fields from [`workspace/list`](#workspacelist)                                                    | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                           |
 | `session/labeled`    | `session_id`, `label`                                                                                                            | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                              |
 | `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the chosen `model` and `effort` until it applies. |
+| `session/follow_ups` | `session_id`, `follow_ups`, optional `error`                                                                                     | The [editable follow-up list](#sessionqueue_follow_up-sessionedit_follow_up-sessionremove_follow_up) replaces the previous list.                                                                                                                            |
 | `session/destroyed`  | `session_id`                                                                                                                     | A session was destroyed, after its last update.                                                                                                                                                                                                             |
 | `session/archived`   | `session_id`                                                                                                                     | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                  |
 | `session/unarchived` | `session_id`                                                                                                                     | A session was unarchived.                                                                                                                                                                                                                                   |

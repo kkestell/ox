@@ -39,7 +39,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
 1. Read `<task> $ARGUMENTS </task>`. If it is empty, reply that it names no task and stop.
 2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
-3. If the task changes only documentation, start one writing session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, drop the findings table and the documents line.
+3. If the task changes only documentation, start one `Work: <topic>` session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, omit the findings table and the line beginning `**Plan:**`.
 
    > <task>. Check each statement about the code against the code itself. Follow the Docs rules in `AGENTS.md`. Run `make format-docs`, stage the documents, and reply with one or two sentences on what changed and the files you changed.
 
@@ -49,7 +49,7 @@ After you start a session, end your turn and wait for its final response. Resolv
 
    > Run the installed `/ox-plan <task>`. When the plan is written, reply with that skill's final response.
 
-5. If its response is `/ox-plan`'s missing-brief response, archive the session. When the task is too broad, split it, carry out its first part from step 4, and report the rest in your final response. Take the plan path from its response.
+5. If the planner wrote a plan, take its path from the response and continue to step 6. If the planner instead requests a brief, archive the session. When size alone blocks planning, split the task, carry out the first part from step 4, and report the rest in your final response. Otherwise relay the request for a brief to the user and stop.
 
 ## Implement
 

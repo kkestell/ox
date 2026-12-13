@@ -73,7 +73,9 @@ at startup.
 2. If the browser still cannot connect, read both [logs](#read-the-logs). An
    `ox.log` line ending in `bind: address already in use` means another program
    is serving that port. Stop it, or set `web_address` in the
-   [configuration](configuration.md#fields) to a free port.
+   [configuration](configuration.md#fields) to a free port. If `ox.log` names an
+   invalid setting in `config.json`, check it against the
+   [startup checks](configuration.md#startup-checks).
 
 ## Ox shows “Can’t Connect to oxd”
 
@@ -93,7 +95,22 @@ Once `oxd` runs, choose **Reload**.
 | `model "…": read Claude's models: …`                                | `oxd` cannot run Claude; see [Claude Code stops Ox from starting](#claude-code-stops-ox-from-starting).                                                   |
 | `Claude does not offer model …` or `Claude takes no effort level …` | Your installed Claude Code does not offer a configured model or effort. Update Claude Code, or change the model in `config.json`.                         |
 | `open the pairing: …` or a `listen tcp` error                       | Another program uses `remote_port`: choose another port in `config.json`. Or `oxd` cannot read the pairing file the message names: check its permissions. |
+| `load database: titling harness "agy" cannot title sessions`        | Choose a configured Claude Code or Pi model for `titling` in `config.json`.                                                                               |
 | Any other line about the configuration                              | Fix `config.json` against [Configuration](configuration.md#startup-checks).                                                                               |
+
+## Another device cannot reach Ox over Tailscale
+
+**Symptom:** Ox opens on the Mac, but another device cannot connect to the Mac's
+Tailscale address.
+
+**Check:** Look in [the latest `ox.log` entries](#read-the-logs) for `serving
+the local address alone until ox restarts`. This means Ox could not use the
+Tailscale address at startup. The same line gives the reason.
+
+**Fix:** If Tailscale was disconnected, connect it on the Mac. If the port was
+in use, choose a free `tailscale_port`. Check the
+[address and port](installation.md#reach-ox-from-another-device), then restart
+Ox with Tailscale connected.
 
 ## Ox shows “Connecting…”
 
@@ -107,7 +124,7 @@ needed. Leave the page open; it retries automatically.
 
 ## Claude Code stops Ox from starting
 
-**Symptom:** `oxd.log` ends with `read Claude's models: …`.
+**Symptom:** `oxd.log` contains `model "…": read Claude's models: …`.
 
 **Cause:** `oxd` reads Claude's model list at startup and refuses to start
 without it. `claude` is not on your login shell's `PATH`, is not signed in, or
@@ -189,7 +206,8 @@ configuring no levels for a model `agy models` lists only with them.
 
 ## A saved session's harness is no longer available
 
-**Symptom:** sending a prompt returns `harness "ur" is no longer available`.
+**Symptom:** sending a prompt returns `harness "…" is no longer available`, for
+example after you remove that harness from `config.json`.
 
 **Cause:** Ox can display the saved transcript, but cannot restart its harness.
 

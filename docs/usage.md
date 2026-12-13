@@ -41,8 +41,8 @@ workspace's sessions under its name.
 2. In **Absolute path on Mac**, enter the folder's full path, starting with `/`.
 3. Choose **Add**.
 
-The sidebar turns to the workspaces and lists the new workspace. Adding a folder
-that is already a workspace keeps the existing one.
+The sidebar lists the new workspace, switching out of **Archived** if needed.
+Adding a folder that is already a workspace keeps the existing one.
 
 To remove a workspace, right-click its name or long-press it, choose **Remove
 Workspace…**, then **Remove**. The item is available once the workspace has no
@@ -67,9 +67,9 @@ folder name again.
    from the menu below it: **New Worktree**, the default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
    explains the two.
-4. Below the message box, choose the model, effort, and permission mode; see
-   [Choose a model and effort](#choose-a-model-and-effort) and
-   [Permissions](permissions.md).
+4. Below the message box, use the model button to
+   [choose a model and effort](#choose-a-model-and-effort) and the icon beside
+   it to [set the permission mode](permissions.md#change-a-sessions-mode).
 5. Type the first prompt, attach images, or both, and choose **Send**. A spinner
    replaces **Send** and the box stays locked until the session opens.
 
@@ -196,16 +196,17 @@ Choose a name, type any arguments after it, and send the message. See
   >
 </picture>
 
-Ox reads the skills folder each time the menu opens, so a skill you add or edit
-appears without restarting Ox. A prompt that starts with `/` and names no
-command or installed skill is refused. The skills Ox installs are described in
-[Use the bundled skills](teamwork.md#use-the-bundled-skills).
+Ox reads the [skills folder](storage.md#ox-files) each time the menu opens, so a
+skill you add or edit appears without restarting Ox. A prompt that starts with
+`/` and names no command or installed skill is refused. The skills Ox installs
+are described in [Use the bundled skills](teamwork.md#use-the-bundled-skills).
 
 ## Steer or stop a turn
 
-If the agent is working, **Steer** sends your draft to the current turn. For
-other actions, click the arrow beside **Steer** or right-click **Steer** on
-desktop; touch and hold **Steer** on a phone.
+While the agent is working and the session is not paused, type a message or
+attach an image to reveal **Steer**. To open the send menu on desktop, click the
+arrow beside **Steer** or right-click **Steer**. On a phone, touch and hold
+**Steer**.
 
 <picture>
   <source
@@ -223,11 +224,12 @@ desktop; touch and hold **Steer** on a phone.
   >
 </picture>
 
-- **Guide the current work.** Choose **Steer** or press **Return** on desktop.
-  The message waits for the agent's next opportunity to take input: a tool call
-  or approval can hold it up, and if the turn ends first, it can start the next
-  turn. It shows dimmed above the working timer until taken, then appears as an
-  ordinary transcript entry. Ox refuses another send while an input is waiting.
+- **Guide the current work.** Choose **Steer** (or **Steer now** in the send
+  menu) or press **Return** on desktop. The message waits for the agent's next
+  opportunity to take input: a tool call or approval can hold it up, and if the
+  turn ends first, it can start the next turn. It shows dimmed above the working
+  timer until taken, then appears as an ordinary transcript entry. Ox refuses
+  another send while an input is waiting.
 - **Save a separate task for later.** Choose **Queue for after this turn** from
   the send menu. Each task gets its own turn, oldest first. Above three rows,
   choose the queued-message count to expand the list. Choose a row's pencil on
@@ -252,8 +254,9 @@ desktop; touch and hold **Steer** on a phone.
 - **Give a new instruction after Stop.** Type it in the message box and send it.
   Sending resumes the session with your instruction ahead of waiting child
   reports and shell completions. To resume without sending anything, choose
-  **Resume** in the [session menu](#session-menu). A waiting report or shell
-  completion can then start a turn. Neither action replays the stopped turn.
+  **Resume** in the sidebar's [session menu](#session-menu). A waiting report or
+  shell completion can then start a turn. Neither action replays the stopped
+  turn.
 
 ## Organize the sidebar
 
@@ -279,8 +282,9 @@ showing and hiding a session's children, and
 ## Session menu
 
 Right-click or long-press a session in the sidebar for its menu. The ellipsis
-**Session Actions** menu in the open session's header also offers **Rename…**,
-**Archive** (or **Unarchive**), and **Delete…** where applicable:
+**Session Actions** menu in the open session's header offers **Rename…**,
+**Archive** (or **Unarchive**), and **Delete…** where applicable; **Pin**,
+**Unpin**, and **Resume** are in the sidebar menu only:
 
 | Item          | Does                                                                                                                                                 |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

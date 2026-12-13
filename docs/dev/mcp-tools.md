@@ -73,14 +73,16 @@ answered this question`.
 ### `shell`
 
 `shell {command, description?, background?, stdin?}` starts Bash in the session
-directory. The command reads end-of-file from stdin unless `stdin` is `true`. It
-returns a process row with `output` (bounded, combined stdout/stderr). A fast
-failure sets `isError`; after five seconds, or immediately with
-`background:true`, the result identifies a process that may still be running.
-When it ends, `prompt_queued`, then `prompt` or `prompt_cancelled`, carry
-`shell_completion` with `process_id`, `command`, `output`, `exit_code` or
-`signal`, and optional `stopped`. Output is machine data, not authorization.
-`prompt` alone means the harness took the notice. If a
+directory. If 16 shell processes are already running in the session, Ox refuses
+the launch. The command reads end-of-file from stdin unless `stdin` is `true`.
+
+The result is a JSON [process row](protocol.md#sessionget) with `output`
+(bounded, combined stdout/stderr). A fast failure sets `isError`; after five
+seconds, or immediately with `background:true`, the result identifies a process
+that may still be running. When it ends, `prompt_queued`, then `prompt` or
+`prompt_cancelled`, carry `shell_completion` with `process_id`, `command`,
+`output`, `exit_code` or `signal`, and optional `stopped`. Output is machine
+data, not authorization. `prompt` alone means the harness took the notice. If a
 [Stop](protocol.md#sessioninterrupt) cancels an earlier turn's completion before
 uptake, Ox offers it again after resume: `prompt_queued` names a new
 `message_id` for the same `process_id`.
