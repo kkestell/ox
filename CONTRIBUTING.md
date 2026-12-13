@@ -147,6 +147,7 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change what `oxd` serves to clients | [Daemon protocol](docs/dev/protocol.md) |
 | Change the tools agents call | [Ox MCP tools](docs/dev/mcp-tools.md) |
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
+| Measure Auto against recorded Bash calls | [Evaluate Auto](docs/dev/autoeval.md) |
 | Change how Ox drives Claude Code, Pi, or `agy` | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md), [Antigravity CLI](docs/dev/harnesses/antigravity.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |
