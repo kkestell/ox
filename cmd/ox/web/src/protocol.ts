@@ -38,6 +38,7 @@ export type ListedSession = {
   archived?: boolean;
   pinned?: boolean;
   paused?: boolean;
+  pending?: ModelEffort;
   state: SessionState;
   turn_started_at?: string;
   sidebar_recency?: number;

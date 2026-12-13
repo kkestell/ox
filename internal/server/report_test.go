@@ -625,11 +625,11 @@ func TestReportsNeverLabelParent(t *testing.T) {
 	if reports := slices.Concat(reportPrompts(history.History)...); len(reports) != 2 {
 		t.Fatalf("the parent's history kept reports %+v", reports)
 	}
-	if label := listed(t, c, p).Label; label != p[:8] {
+	if label := listed(t, c, p).Label; label != "New Session" {
 		t.Fatalf("reports labeled the parent %q", label)
 	}
 	r.s.Close()
-	if label := listed(t, connect(t, fakeServer(t, r.st, 1)), p).Label; label != p[:8] {
+	if label := listed(t, connect(t, fakeServer(t, r.st, 1)), p).Label; label != "New Session" {
 		t.Fatalf("after a restart reports labeled the parent %q", label)
 	}
 }

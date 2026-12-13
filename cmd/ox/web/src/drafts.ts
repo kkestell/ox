@@ -12,11 +12,15 @@ export type Probe = { readonly id: string; readonly workspace_id: string } & (
   | { readonly status: "loaded"; readonly repository: boolean }
   | { readonly status: "failed"; readonly error: string }
 );
-export const draftTitle = (draft: Draft) =>
-  draft.text
-    .split("\n")
-    .map((line) => line.trim())
-    .find(Boolean) || "New Session";
+// Match firstLine in internal/server/title.go, including Go's Unicode whitespace and rune limit.
+export function draftTitle(draft: Draft) {
+  const line = draft.text.match(/\P{White_Space}(?:[^\n]*\P{White_Space})?/u)?.[0];
+  if (!line) return "New Session";
+  const runes = Array.from(line);
+  if (runes.length <= 48) return line;
+  const prefix = runes.slice(0, 47).join("");
+  return `${prefix.replace(/\p{White_Space}+$/u, "")}…`;
+}
 export const draftsKey = "ox.drafts";
 
 export function encodeDrafts(drafts: Drafts) {

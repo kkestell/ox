@@ -1418,7 +1418,7 @@ func TestSessionLabel(t *testing.T) {
 
 	// A no-break space is blank to Go and not to SQLite's trim.
 	b, label := create("\u00a0", pngBase64(16))
-	if label != b[:8] {
+	if label != "New Session" {
 		t.Fatalf("an image-only prompt labeled B %q", label)
 	}
 	idle(c, b)
@@ -1427,7 +1427,7 @@ func TestSessionLabel(t *testing.T) {
 	}
 
 	t.Log("the first prompt labels A with its first line at creation, then its title from the prompt")
-	first := "\u0085\nActual title\nmore"
+	first := "\u0085\nActual title \r\nmore"
 	a, label := create(first)
 	if label != "Actual title" {
 		t.Fatalf("session/created labeled A %q", label)
@@ -2602,7 +2602,7 @@ func TestSendMessageStartsParkedChild(t *testing.T) {
 	if got := sessions[b]; got.Label != "B" || got.State != "idle" {
 		t.Fatalf("B is listed as %+v", got)
 	}
-	if got := sessions[cs]; got.Label != cs[:8] || got.State != "parked" {
+	if got := sessions[cs]; got.Label != "New Session" || got.State != "parked" {
 		t.Fatalf("C is listed as %+v", got)
 	}
 }
@@ -3885,6 +3885,9 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	t.Log("a later choice replaces the one in flight, and a permission mode applies at once")
 	runTurn("n")
 	inflight := outstanding(agent.ModelEffort{Model: "n", Effort: "low"})
+	if got := listed(t, c, id); got.State != "idle" || got.Pending == nil || *got.Pending != inflight.change {
+		t.Fatalf("listing during configuration: %+v", got)
+	}
 	configure("effort", "high")
 	chosen := &agent.ModelEffort{Model: "n", Effort: "high"}
 	want(c.configured(id), agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.Manual}, chosen)
@@ -3900,12 +3903,16 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	finish(outstanding(*chosen), func() {})
 	applied := agent.Settings{Model: "n", Effort: "high", PermissionMode: agent.YOLO}
 	appliedThenTaken(applied, held)
+	if got := listed(t, c, id).Pending; got != nil {
+		t.Fatalf("listing still has pending settings after configuration: %+v", got)
+	}
 
 	t.Log("a change back to the applied settings undoes the one in flight")
 	runTurn("o")
 	inflight = outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
 	configure("model", "n")
-	want(c.configured(id), applied, nil)
+	undo := applied.ModelEffort()
+	want(c.configured(id), applied, &undo)
 	held = hold("back")
 	finish(inflight, func() {})
 	want(c.configured(id), agent.Settings{Model: "o", Effort: "high", PermissionMode: agent.YOLO}, &agent.ModelEffort{Model: "n", Effort: "high"})
@@ -3926,5 +3933,18 @@ func TestSettingsChangeDuringConfiguration(t *testing.T) {
 	}
 	want(refused, applied, newer)
 	finish(outstanding(*newer), func() {})
-	appliedThenTaken(agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.YOLO}, held)
+	applied = agent.Settings{Model: "m", Effort: "high", PermissionMode: agent.YOLO}
+	appliedThenTaken(applied, held)
+
+	t.Log("an exit while a change back is pending clears it")
+	runTurn("o")
+	outstanding(agent.ModelEffort{Model: "o", Effort: "high"})
+	configure("model", "m")
+	undo = applied.ModelEffort()
+	want(c.configured(id), applied, &undo)
+	sess.post(sess.stop)
+	want(c.configured(id), applied, nil)
+	if got := listed(t, c, id).Pending; got != nil {
+		t.Fatalf("listing still has pending settings after the exit: %+v", got)
+	}
 }

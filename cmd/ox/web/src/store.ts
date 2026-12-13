@@ -16,7 +16,14 @@ import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, 
 import { type Files, type Preview, sessionFileLinks } from "./files.ts";
 import { unfinishedStarts } from "./processes.ts";
 import type { Catalog, FollowUp, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
-import { type Configuration, canChoose, chooseDraftSettings, type Selection, settingMenus } from "./settings.ts";
+import {
+  type Configuration,
+  canChoose,
+  chooseDraftSettings,
+  draftEffort,
+  type Selection,
+  settingMenus,
+} from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
 import { emptyUsage, projectUsage, type UsageStatus } from "./usage.ts";
@@ -341,7 +348,14 @@ export function createStore(composers: Composers = new Map()) {
       set({ ...state, closedFamilies: toggleFamily(state.closedFamilies, sessionId) });
     },
     setCatalog(catalog: Catalog) {
-      set({ ...state, catalog });
+      let drafts: Map<string, Draft> | undefined;
+      for (const [id, draft] of state.drafts) {
+        const effort = draftEffort(catalog, draft.form);
+        if (effort === draft.form.effort) continue;
+        drafts ??= new Map(state.drafts);
+        drafts.set(id, { ...draft, form: { ...draft.form, effort } });
+      }
+      set({ ...state, catalog, drafts: drafts ?? state.drafts });
     },
     showDialog(dialog: Dialog) {
       set({ ...state, dialog });
@@ -582,7 +596,15 @@ function reduce(state: State, notification: Notification): State {
       if (method !== "session/archived" || !editor?.reading?.size) return next;
       return { ...next, composers: new Map(next.composers).set(session_id, { ...editor, reading: undefined }) };
     }
-    case "session/configured":
+    case "session/configured": {
+      const { session_id, pending } = notification.params;
+      return changeSession(state, session_id, (s) => {
+        if (pending) return { ...s, pending };
+        if (!s.pending) return s;
+        const { pending: _, ...rest } = s;
+        return rest;
+      });
+    }
     case "session/follow_ups":
       return state;
     case "session/update": {

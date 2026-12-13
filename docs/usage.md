@@ -93,14 +93,17 @@ folder name again.
 </picture>
 
 The session appears in its workspace and starts working. Ox titles it from the
-first prompt; rename it from its menu.
+first prompt with text; rename it from its menu.
 
 ### Drafts
 
-A draft with text or images is listed at the top of its workspace with a
-document mark and its first line as its title, and stays when you switch to
-another session. A draft left blank is dropped when you leave it. To remove a
-draft, right-click or long-press it and choose **Discard Draft**.
+A draft with text or images stays at the top of its workspace with a document
+mark when you switch sessions. The sidebar shows its first nonblank line,
+shortened to 48 characters, or **New Session** for images alone. That label
+stays after **Send** until the session gets a title or its first text prompt.
+
+A draft left blank is dropped when you leave it. To remove a draft, right-click
+or long-press it and choose **Discard Draft**.
 
 Drafts, and text typed into a session's message box but not sent, are saved in
 the browser, so they survive a reload but stay on the device where you typed
@@ -136,8 +139,9 @@ the keyboard hidden; tap the search field to raise it.
   offers more than one effort.
 
 In a draft, the picker lists every configured harness's models, so choosing a
-model also chooses the harness. Choosing a model keeps the effort when the new
-model offers it, and otherwise takes the model's first effort. A session keeps
+model also chooses the harness. When you choose a model or reopen a saved draft,
+Ox keeps the effort if the model offers it. Otherwise it shows and uses the
+model's first effort, or none for a model without effort levels. A session keeps
 its harness: its picker lists only that harness's models.
 
 You can change a session's model or effort even while it is working. A change
@@ -277,14 +281,14 @@ Right-click or long-press a session in the sidebar for its menu. The ellipsis
 **Session Actions** menu in the open session's header also offers **Rename…**,
 **Archive** (or **Unarchive**), and **Delete…** where applicable:
 
-| Item          | Does                                                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
-| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                               |
-| **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
-| **Archive**   | Stops the session and every session beneath it and moves them to **Archived**. Available while none of them is running or waiting on you. |
-| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
-| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
+| Item          | Does                                                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                                  |
+| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                                          |
+| **Resume**    | Resumes a paused session without sending a prompt.                                                                                                   |
+| **Archive**   | Moves the session and all descendants to **Archived** and stops them. None can be running, waiting on you, or have a model or effort change pending. |
+| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                                 |
+| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                              |
 
 Archiving or deleting the open session closes it on the desktop and returns to
 the session list on a phone. An archived session's transcript stays readable. An

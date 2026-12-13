@@ -470,9 +470,8 @@ func (n *normalizer) apply(lines [][]byte) []byte {
 		pairs = append(pairs, resolved, shown, dir, shown)
 	}
 	for id, name := range n.names {
-		// A session without a title is labeled with the start of its ID.
 		if id != name {
-			pairs = append(pairs, id, name, `"label":"`+id[:8]+`"`, `"label":"`+name+`"`)
+			pairs = append(pairs, id, name)
 		}
 	}
 	for id, name := range n.numbered {

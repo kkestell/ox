@@ -105,7 +105,9 @@ visible passage in place. New output is followed only near the end. The sidebar
 and file tree render their full lists; changing one session can redraw just its
 sidebar row. Both the sidebar's process mark and the header badge use the
 listing's unfinished process start times so they agree without fetching each
-session's process inventory.
+session's process inventory. The sidebar and header menus use the listing's
+state and pending settings for the whole family so that Archive accounts for
+sessions the user has not opened.
 
 ## Markdown and previews
 

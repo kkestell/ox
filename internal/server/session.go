@@ -64,9 +64,10 @@ type session struct {
 	// session unread, 0 before any, and read is the position through which the
 	// user has read it. Written only by run, under the lock, so run reads them
 	// without it.
-	finished, read int64
-	sidebarRecency int64       // guarded with state
-	processStarts  []time.Time // start times of unfinished shells, published with their update under Server.mu
+	finished, read   int64
+	sidebarRecency   int64              // guarded with state
+	processStarts    []time.Time        // start times of unfinished shells, published with their update under Server.mu
+	publishedPending *agent.ModelEffort // last session/configured choice, guarded with state
 
 	// reports are this session's reports and notices waiting to be offered to
 	// its recipient. Guarded by Server.mu.
@@ -583,6 +584,9 @@ func (sess *session) announce(err error) {
 	if err != nil {
 		params.Error = err.Error()
 	}
+	sess.server.mu.Lock()
+	defer sess.server.mu.Unlock()
+	sess.publishedPending = params.Pending
 	sess.server.broadcast("session/configured", params)
 }
 

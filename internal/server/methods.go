@@ -490,13 +490,14 @@ type sessionInfo struct {
 	SidebarRecency int64        `json:"sidebar_recency,omitempty"`
 	// Unread is the history position of the latest turn the user has not
 	// read, absent when none is.
-	Unread        int64       `json:"unread,omitempty"`
-	ProcessStarts []time.Time `json:"process_starts,omitempty"`
+	Unread        int64              `json:"unread,omitempty"`
+	ProcessStarts []time.Time        `json:"process_starts,omitempty"`
+	Pending       *agent.ModelEffort `json:"pending,omitempty"`
 }
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.sidebarRecency, sess.unreadLocked(), sess.processStarts}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.sidebarRecency, sess.unreadLocked(), sess.processStarts, sess.publishedPending}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
