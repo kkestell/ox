@@ -502,7 +502,7 @@ func TestHarnessListServesCatalog(t *testing.T) {
 	}
 }
 
-func TestSettingsValidation(t *testing.T) {
+func TestSessionParams(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"h": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}}}},
 	}}}
@@ -513,14 +513,31 @@ func TestSettingsValidation(t *testing.T) {
 	request := func(method, params string) string {
 		return `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":` + params + `}`
 	}
-	for _, params := range []string{
-		`{}`,
-		`{"session_id":"missing"}`,
-		`{"session_id":"missing","model":42}`,
+	for _, tc := range []struct{ method, params, want string }{
+		{"get", `{}`, "session_id is required"},
+		{"get", `[]`, "params must be an object"},
+		{"get", `{"session_id":42}`, "invalid parameter session_id"},
+		{"pin", `{"SESSION_ID":"missing"}`, "unknown parameter SESSION_ID"},
+		{"interrupt", `{"session_id":"missing","extra":0}`, "unknown parameter extra"},
+		{"create", `{"workTree":true}`, "unknown parameter workTree"},
+		{"configure", `{"session_id":"missing"}`, "at least one of model, effort, and permission_mode is required"},
+		{"configure", `{"session_id":"missing","model":42}`, "invalid parameter model"},
+		{"configure", `{"session_id":"missing","model":null,"effort":"low"}`, "invalid parameter model"},
+		{"send", `{"session_id":"missing","text":false}`, "invalid parameter text"},
+		{"send", `{"session_id":"missing","images":[42]}`, "invalid parameter images/0"},
+		{"list_folder", `{"session_id":"missing","path":false}`, "invalid parameter path"},
+		{"archive", `{"session_id":"missing","discard_changes":null}`, "invalid parameter discard_changes"},
+		{"rename", `{"session_id":"missing","title":1}`, "invalid parameter title"},
+		{"stop_process", `{"session_id":"missing","process_id":1}`, "invalid parameter process_id"},
+		{"mark_read", `{"session_id":"missing","through":0}`, "through must be positive"},
 	} {
-		if response := answer(s, request("session/configure", params)); response.Error == nil || response.Error.Code != -32602 {
-			t.Errorf("invalid configuration %s: %+v", params, response.Error)
+		response := answer(s, request("session/"+tc.method, tc.params))
+		if response.Error == nil || response.Error.Code != jsonrpc.InvalidParams || response.Error.Message != tc.want {
+			t.Errorf("%s %s: got %+v, want invalid params: %s", tc.method, tc.params, response.Error, tc.want)
 		}
+	}
+	if response := answer(s, request("session/send", `{"session_id":"missing","text":"one","text":"two"}`)); response.Error == nil || response.Error.Code != jsonrpc.InvalidParams || !strings.Contains(response.Error.Message, "text") {
+		t.Errorf("duplicate text: %+v", response.Error)
 	}
 	for _, params := range []string{
 		`{"workspace_id":"missing"}`,
@@ -542,7 +559,7 @@ func TestSettingsValidation(t *testing.T) {
 		"session/create":    `{"workspace_id":"missing","harness":"h","model":"m","effort":"low","permission_mode":"acceptEdits"}`,
 		"session/configure": `{"session_id":"missing","permission_mode":"acceptEdits"}`,
 	} {
-		if response := answer(s, request(method, params)); response.Error == nil || response.Error.Code != -32602 || !strings.Contains(response.Error.Message, "acceptEdits") {
+		if response := answer(s, request(method, params)); response.Error == nil || response.Error.Code != -32602 || response.Error.Message != `invalid parameter permission_mode: permission mode "acceptEdits" is not manual, auto, or yolo` {
 			t.Errorf("%s in acceptEdits: %+v", method, response.Error)
 		}
 	}
@@ -945,13 +962,17 @@ func TestSessionLifecycle(t *testing.T) {
 	// The reply outlasts the park period, which starts only once the agent
 	// is parkable.
 	prompt := "one two three four five six seven eight"
-	messageID := "1AfUXwLfh7d"
-	json.Unmarshal(c.call("session/create", map[string]string{
+	params := map[string]string{
 		"workspace_id": workspaceID, "harness": "fake", "model": "m", "effort": "low", "permission_mode": "auto",
-		"message_id": messageID, "text": prompt,
-	}), &created)
-	if created.MessageID == "" || created.MessageID == messageID {
-		t.Fatalf("session/create returned message ID %q instead of assigning one", created.MessageID)
+		"message_id": "1AfUXwLfh7d", "text": prompt,
+	}
+	if r := c.request("session/create", params); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams {
+		t.Fatalf("session/create with a client-supplied message ID: %+v", r.Error)
+	}
+	delete(params, "message_id")
+	json.Unmarshal(c.call("session/create", params), &created)
+	if created.MessageID == "" {
+		t.Fatal("session/create assigned no message ID")
 	}
 	id := created.SessionID
 	var announced struct {
@@ -1998,6 +2019,20 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 	if len(lines) != 2 || !strings.Contains(lines[1], "--resume=") {
 		t.Fatalf("the next process did not resume the conversation: %q", lines)
 	}
+}
+
+func TestClaudeApprovalRequiresInput(t *testing.T) {
+	_, c, _ := claudeReporting(t, takePrompt+`echo '{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[]}}}'
+exec cat >/dev/null
+`)
+	c.call("session/send", map[string]string{"session_id": "child", "text": "ask"})
+	asked := c.update("child", agent.UpdateApproval)
+	params := map[string]any{"session_id": "child", "request_id": asked.RequestID, "response": agent.Allow{}}
+	if r := c.request("session/approve", params); r.Error == nil || r.Error.Code != jsonrpc.InvalidParams || !strings.Contains(r.Error.Message, "updatedInput") {
+		t.Fatalf("allow without input: %+v", r.Error)
+	}
+	params["response"] = agent.Deny{}
+	c.call("session/approve", params)
 }
 
 // An approval reaches every client and a reloaded snapshot, refuses an answer

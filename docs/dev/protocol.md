@@ -39,6 +39,10 @@ object. Responses echo the request `id` and contain either `result` or `error`.
 A valid request without `id` is ignored. Send requests individually; batch
 requests return `-32600`.
 
+For `session/` methods, parameter names are case-sensitive. Unknown, repeated,
+or mistyped parameters return `-32602`. A `null` list of images or image IDs
+counts as empty.
+
 Clients must continuously read the socket: responses and notifications share the
 stream. Unix clients receive every notification for every session from
 connection time, and paired clients from the reply to
@@ -729,9 +733,9 @@ session's stored settings, and the next process starts with it.
 ### `session/approve`
 
 Requires `session_id`, `request_id`, and a `response`: `{"behavior":"allow"}`
-with an optional object `updatedInput`, or `{"behavior":"deny"}` with an
-optional string `message`. Any other shape or field returns `-32602`, whether
-the session is running or parked.
+with an object `updatedInput` (required for native Claude approvals, optional
+otherwise), or `{"behavior":"deny"}` with an optional string `message`. Any
+other shape or field returns `-32602`, whether the session is running or parked.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"session/approve","params":{"session_id":"session-id","request_id":"claude-request-id","response":{"behavior":"allow","updatedInput":{"command":"echo hello"}}}}
@@ -745,9 +749,11 @@ For rejection, use `{"behavior":"deny","message":"Reason for rejection"}` as
 `response`.
 
 For an Ox tool, Allow runs the original arguments, ignoring `updatedInput`; Deny
-returns the user's message as a tool error. For native approvals, Claude gets an
-allow as given, and a deny with its `message`, empty when omitted. Pi also gets
-an allow's `updatedInput`, which replaces the call's input.
+returns the user's message as a tool error. For a native Claude approval, send
+the tool input in `updatedInput`, including any answers to questions. Omitting
+it on Allow returns `-32602` and leaves the request pending. Claude gets a deny
+with its `message`, empty when omitted. Pi uses `updatedInput` if supplied and
+the original input otherwise.
 
 A successful RPC consumes the pending request; a duplicate or late answer is
 rejected with `-32003`. Success confirms the answer, not tool execution.

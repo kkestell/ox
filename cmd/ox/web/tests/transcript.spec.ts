@@ -889,7 +889,7 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
     await oxd.rpc("session/approve", {
       ...session,
       request_id: approvals[0].request_id,
-      response: { behavior: "allow" },
+      response: { behavior: "allow", updatedInput: { command, description: "Inspect command" } },
     });
     await expect(page.getByRole("form", { name: "Permission request" })).toHaveCount(0);
     await expect(shell.getByRole("img", { name: "running" })).toBeVisible();

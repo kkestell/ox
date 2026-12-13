@@ -59,8 +59,11 @@ func (a *Agent) allow(requestID string, input json.RawMessage) {
 // Approve answers a pending request. A failed write leaves the approval
 // pending until Claude exits, which withdraws it.
 func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error {
-	encoded, _ := json.Marshal(response) // Allow and Deny always marshal
 	return a.approvals.Answer(requestID, func() error {
+		if allow, ok := response.(agent.Allow); ok && len(allow.UpdatedInput) == 0 {
+			return agent.ErrApprovalInputRequired
+		}
+		encoded, _ := json.Marshal(response) // Allow and Deny always marshal
 		if err := a.input.Respond(requestID, json.RawMessage(encoded)); err != nil {
 			return fmt.Errorf("answer Claude: %w", err)
 		}

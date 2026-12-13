@@ -28,21 +28,19 @@ func (s *Server) attach(c *conn, reply replyFunc, request jsonrpc.Request) (stri
 	if request.Method != "mcp/attach" {
 		return "", false
 	}
-	sessionID, ok := sessionIDParam(request.Params)
-	if !ok {
-		reply(invalidParams(request.ID, "session_id is required"))
-		return "", true
-	}
 	var attachment struct {
+		sessionParams
 		RunID string `json:"run_id"`
 	}
-	_ = json.Unmarshal(request.Params, &attachment)
+	if !readSessionParams(reply, request.ID, request.Params, &attachment) {
+		return "", true
+	}
 	c.runID = attachment.RunID
 	s.connsMu.Lock()
 	delete(s.conns, c)
 	s.connsMu.Unlock()
 	reply(jsonrpc.Success(request.ID, struct{}{}))
-	return sessionID, true
+	return attachment.SessionID, true
 }
 
 // handleMCP answers one MCP request from the forwarder of a session. It waits

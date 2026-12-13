@@ -161,8 +161,8 @@ func (checkout fileCheckout) readFile(file string) (fileContent, error) {
 
 // fileParams name a session and a path to list or read.
 type fileParams struct {
-	SessionID string `json:"session_id"`
-	Path      string `json:"path"`
+	sessionParams
+	Path string `json:"path"`
 }
 
 // onSessionPath validates a file request and runs op on the session's
@@ -170,8 +170,7 @@ type fileParams struct {
 // which names the directory itself; reading allows clean absolute paths.
 func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, folder bool, op func(sess *session, dir, path string)) {
 	var input fileParams
-	if err := json.Unmarshal(params, &input); err != nil || input.SessionID == "" {
-		reply(invalidParams(id, "session_id is required"))
+	if !readSessionParams(reply, id, params, &input) {
 		return
 	}
 	if !filepath.IsLocal(input.Path) {

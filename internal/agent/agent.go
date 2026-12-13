@@ -1,13 +1,12 @@
 package agent
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -16,9 +15,10 @@ import (
 )
 
 var (
-	ErrExited           = errors.New("agent has exited")
-	ErrBusy             = errors.New("agent is busy")
-	ErrApprovalNotFound = errors.New("approval request is no longer pending")
+	ErrExited                = errors.New("agent has exited")
+	ErrBusy                  = errors.New("agent is busy")
+	ErrApprovalNotFound      = errors.New("approval request is no longer pending")
+	ErrApprovalInputRequired = errors.New("updatedInput is required to allow this request")
 )
 
 // Style is Ox's instruction on how every harness's model writes.
@@ -67,7 +67,8 @@ type Agent interface {
 	// a failed write, and then publishes and keeps nothing. Each harness
 	// documents when it writes the input to its process.
 	Send(input Input) error
-	// Approve answers a pending approval, or returns ErrApprovalNotFound.
+	// Approve answers a pending approval, or returns ErrApprovalNotFound
+	// for a stale answer or ErrApprovalInputRequired for a missing input.
 	Approve(requestID string, response ApprovalResponse) error
 	// Interrupt stops the running turn and drops every input the harness has
 	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
@@ -466,8 +467,8 @@ type Approval struct {
 // encodes as the protocol's response.
 type ApprovalResponse interface{ approvalResponse() }
 
-// Allow runs the call with UpdatedInput, a JSON object, or with the input as
-// the model wrote it when UpdatedInput is nil.
+// Allow runs the call with UpdatedInput, a JSON object. Harnesses that
+// accept nil use the input as the model wrote it.
 type Allow struct{ UpdatedInput json.RawMessage }
 
 // Deny answers the call with the user's message.
@@ -500,12 +501,7 @@ func ParseApprovalResponse(raw json.RawMessage) (ApprovalResponse, error) {
 		UpdatedInput json.RawMessage `json:"updatedInput"`
 		Message      json.RawMessage `json:"message"`
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&response) != nil {
-		return nil, invalid
-	}
-	if _, err := dec.Token(); err != io.EOF {
+	if jsonv2.Unmarshal(raw, &response, jsonv2.RejectUnknownMembers(true)) != nil {
 		return nil, invalid
 	}
 	switch {
