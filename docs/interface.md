@@ -235,8 +235,10 @@ you can read the last inventory but cannot stop a command.
 The strip starts with the [model picker](usage.md#choose-a-model-and-effort),
 which shows the selected model and effort, and the
 [permission mode icon](permissions.md#change-a-sessions-mode). At the right is
-the meter when the harness reports context or usage. An archived session shows
-an **Unarchive** bar instead of the box and strip.
+the meter when the harness reports context or usage. On the phone, the strip
+keeps to one line: a model name too long to fit ends in an ellipsis, and the
+effort stays in full. An archived session shows an **Unarchive** bar instead of
+the box and strip.
 
 ### Context and usage meter
 

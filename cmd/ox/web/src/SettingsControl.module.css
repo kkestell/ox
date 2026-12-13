@@ -29,6 +29,20 @@ button.mode:enabled {
   color: var(--color-label);
 }
 
+:global([data-layout="phone"]) .summary {
+  display: flex;
+  white-space: pre;
+}
+
+:global([data-layout="phone"]) .model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:global([data-layout="phone"]) .effortLabel {
+  flex: none;
+}
+
 .trigger svg,
 .mode svg,
 .option svg,
