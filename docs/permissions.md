@@ -29,14 +29,16 @@ harness.
 
 | Mode       | What runs without asking                                                                                                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except creating a top-level session, launching a shell command, and stopping or writing to a process.                          |
+| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, launching a shell command, and stopping or writing to a process.      |
 | **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
 | **YOLO**   | Every call except a question for you.                                                                                                                                                               |
 
 Ox tool permissions are the same in every harness. Which native calls ask in
 **Manual** differs by harness;
-[Harness differences](harness-support.md#in-a-session) lists them. New sessions
-start in the default mode from [`config.json`](configuration.md).
+[Harness differences](harness-support.md#in-a-session) lists them. A new draft
+starts in the default mode from [`config.json`](configuration.md). A session
+started by an agent takes that agent's current mode. Changing one session's mode
+does not change its existing children.
 
 You can [stop a process yourself](interface.md#processes) without approving an
 agent call.
@@ -74,8 +76,8 @@ a turn. Changing the mode does not answer a request already waiting for you.
 
 When a call waits for you, the session's sidebar row shows an orange dot and the
 request card takes the message box's place. **Run a command?** shows the
-description and shell command. Additional command options and other tools'
-inputs appear as labeled values.
+description and shell command, with any additional options as labeled values.
+For other tools, **Allow _tool name_?** shows the inputs as labeled values.
 
 <picture>
   <source
@@ -100,13 +102,16 @@ inputs appear as labeled values.
 - **Deny** refuses it and tells the agent you denied it.
 - To redirect the agent, type in **Reply** and press **Return** or choose
   **Deny**. The call is refused and your text goes to the agent as the reason.
-  **Allow** is unavailable while the reply holds text.
+  **Allow** is unavailable while the reply holds text. For the Antigravity CLI's
+  own tools, such as `write_file`, only the denial reaches the agent. Send any
+  instructions separately once the message box returns.
 
 An **Unsupported approval request** can only be denied. For shortcuts, see
 [Keys](interface.md#keys). When several calls wait, Ox shows one at a time and
 gives the count. The box returns after the last request, with your unsent text
-and images intact. To withdraw the request rather than answer it,
-[stop the turn](usage.md#steer-or-stop-a-turn).
+and images intact. While the card hides the **Stop** button, you can press
+**Escape** on a keyboard to [stop the turn](usage.md#steer-or-stop-a-turn)
+rather than answer.
 
 ## Answer an agent's question
 
@@ -161,14 +166,17 @@ decision model. So does a download tool used to send data, or a write whose
 destination Auto cannot identify. Judgment is not approval.
 [Shell rules](dev/shell-rules.md) describes the local checks.
 
-For a judged command, Ox asks OpenRouter's decision model, using the
-[OpenRouter key](installation.md#save-the-openrouter-key). The model sees the
-project's instructions, the working directory, your recent messages, the agent's
-recent actions, and the command, with credentials removed. It never sees tool
-output, so text the agent read cannot argue for a command. It scores the chance
-that the command discards work that existed before the session, goes beyond what
-you asked or against a stated boundary, changes an external or shared system,
-disturbs processes the agent did not start, or carries a security risk.
+With an [OpenRouter key](installation.md#save-the-openrouter-key), Ox sends
+judged commands and their descriptions to OpenRouter along with instructions,
+the working directory, recent messages from you and other sessions, and recent
+tool inputs. It leaves out tool results, shell completions, and child reports.
+Ox masks recognized credential patterns, **not every secret**. If this context
+must stay out of OpenRouter, use **Manual** or remove the key in Settings.
+
+The model scores the chance that the command discards work that existed before
+the session, goes beyond what you asked or against a stated boundary, changes an
+external or shared system, disturbs processes the agent did not start, or
+carries a security risk.
 
 A command the model scores as safe runs. Ox asks you about any other, and about
 every judged command when no OpenRouter key is set, the model fails, or it takes

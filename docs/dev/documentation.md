@@ -31,9 +31,14 @@ with alt text.
 
 ## Scenes
 
-A file in `docs/screenshots/` describes what the reader should see. Start from a
-scene with similar data; `base` inherits shared values from `_base.json`. Seed
-the workspace, sessions, history and any pending requests, files, images or
+A JSON file in `docs/screenshots/` describes what the reader should see. Start
+from a scene with similar data. Set `base` to a filename in the same directory,
+such as `_base.json` or `parity-working.json`. A scene inherits its base's own
+base too. `histories`, `approvals`, `images`, `session_overrides`, and
+`directories` merge nested objects by key. Lists and all other fields replace
+the inherited value, so supply the whole action sequence when changing one step.
+
+Seed the workspace, sessions, history and any pending requests, files, images or
 drafts needed for the view. `select` sets the opening URL hash. A session's
 `ago` sets its creation time in minutes before capture; `history_ago` sets the
 start of its transcript when different. A child can set `name` separately from
@@ -49,16 +54,16 @@ WebKit), or both. Desktop uses the scene's `window` or 1440×900 at 2× scale;
 phone uses 402×778 at 3×. `desktop_actions` and `phone_actions` reach the state
 to capture. Each action waits for the resulting requests before the next:
 
-| Step                                                          | Effect                                                       |
-| ------------------------------------------------------------- | ------------------------------------------------------------ |
-| `["click", role, name, index?]`                               | Click the exact role and accessible name.                    |
-| `["click-text", text]`                                        | Click the first exact text match.                            |
-| `["context-menu", role, name]`                                | Right-click the control.                                     |
-| `["type", role, name, text]` or `["type-label", label, text]` | Focus the field and type, using Shift+Enter for line breaks. |
-| `["scroll", points]`                                          | Scroll the page under the pointer; positive scrolls up.      |
-| `["attach", image, ...]`                                      | Attach the named scene images.                               |
-| `["disconnect"]`                                              | Fails the event stream from here on and reopens it.          |
-| `["wait", role, name]` or `["wait-text", text]`               | Wait for the control or exact text to appear.                |
+| Step                                                          | Effect                                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `["click", role, name, index?]`                               | Click the exact role and accessible name.                           |
+| `["click-text", text]`                                        | Click the first exact text match.                                   |
+| `["context-menu", role, name]`                                | Right-click the control.                                            |
+| `["type", role, name, text]` or `["type-label", label, text]` | Focus the field and type, using Shift+Enter for line breaks.        |
+| `["scroll", points]`                                          | Scroll the area at the center of the viewport; positive scrolls up. |
+| `["attach", image, ...]`                                      | Attach the named scene images.                                      |
+| `["disconnect"]`                                              | Fails the event stream from here on and reopens it.                 |
+| `["wait", role, name]` or `["wait-text", text]`               | Wait for the control or exact text to appear.                       |
 
 `desktop_capture` or `phone_capture` selects one element by `[role, name,
 index?]` instead of capturing the viewport. Indices start at zero and default to
@@ -76,8 +81,13 @@ command it prints:
 python3 scripts/scene.py serve parity-messages
 ```
 
-Open the relay's address with the printed `#<session>` to select the example.
-Ctrl-C or EOF stops the scene, reaps its processes, and removes its data.
+Leave that terminal open: Ctrl-C or EOF stops the scene and removes its data. In
+a second terminal, run the command after `relay:`. Append the `page:` hash, when
+printed, to the HTTP address the relay prints. Serving seeds the server data.
+Only the capture runner loads `drafts` into browser storage and performs the
+scene's actions. To reproduce a capture in a browser, enter the drafts and
+perform the platform's actions yourself. Stop the relay with Ctrl-C when
+finished.
 
 ## Browser tests
 

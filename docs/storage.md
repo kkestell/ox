@@ -70,8 +70,11 @@ it.
 outputs, and metadata. Each harness also keeps its native conversation state on
 disk so parked sessions resume cleanly:
 
-- **Claude Code:** Claude's native session transcripts.
-- **Pi:** Pi's native session files.
+- **Claude Code:** transcripts under `~/.claude/projects/` by default, or
+  `$CLAUDE_CONFIG_DIR/projects/`.
+- **Pi:** session files under `~/.pi/agent/sessions/` by default, grouped by
+  working directory. Pi's `sessionDir` setting or `PI_CODING_AGENT_SESSION_DIR`
+  can put them elsewhere.
 - **Antigravity CLI:** `agy`'s conversations under `~/.gemini/antigravity-cli/`.
 
 ## Session cleanup
@@ -80,6 +83,12 @@ disk so parked sessions resume cleanly:
 | ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------- | --------------- |
 | **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays. | Kept            |
 | **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.          | Kept            |
+
+Removing a worktree deletes ignored files too. Changes to those files are not on
+the branch. See
+[Finish or restore work in a worktree](teamwork.md#finish-or-restore-work-in-a-worktree)
+before removing one. Archiving or deleting a child leaves its parent's worktree
+in place.
 
 If archiving reports incomplete worktree cleanup, some or all of the folder's
 contents can remain. A session in a workspace's own folder, rather than a

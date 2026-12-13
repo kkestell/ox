@@ -41,8 +41,8 @@ workspace's sessions under its name.
 2. In **Absolute path on Mac**, enter the folder's full path, starting with `/`.
 3. Choose **Add**.
 
-The sidebar turns to the workspaces and lists the new workspace. Adding a folder
-that is already a workspace keeps the existing one.
+The sidebar lists the new workspace, switching out of **Archived** if needed.
+Adding a folder that is already a workspace keeps the existing one.
 
 To remove a workspace, right-click its name or long-press it, choose **Remove
 Workspace…**, then **Remove**. The item is available once the workspace has no
@@ -64,12 +64,13 @@ folder name again.
    workspace, or **Add Workspace…** to add one for this draft. If workspaces
    share a name, the picker shows their full paths.
 3. In a Git repository with at least one commit, choose where the session works
-   from the menu below it: **New Worktree**, the default, or **Work Locally**.
+   from the **Worktree** menu above the message box: **New Worktree**, the
+   default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
    explains the two.
-4. Below the message box, choose the model, effort, and permission mode; see
-   [Choose a model and effort](#choose-a-model-and-effort) and
-   [Permissions](permissions.md).
+4. Below the message box, use the model button to
+   [choose a model and effort](#choose-a-model-and-effort) and the icon beside
+   it to [set the permission mode](permissions.md#change-a-sessions-mode).
 5. Type the first prompt, attach images, or both, and choose **Send**. A spinner
    replaces **Send** and the box stays locked until the session opens.
 
@@ -92,8 +93,12 @@ folder name again.
   >
 </picture>
 
-The session appears in its workspace and starts working. Ox titles it from the
-first prompt with text; rename it from its menu.
+The session appears in its workspace and starts working. Ox also sends the first
+4,000 characters of your first text prompt to the
+[titling model](configuration.md#fields), which can be different from the
+session's model. To keep a title of your own,
+[rename the session](#session-menu) after the generated title appears; it can
+replace a rename made while you wait.
 
 ### Drafts
 
@@ -105,9 +110,11 @@ stays after **Send** until the session gets a title or its first text prompt.
 A draft left blank is dropped when you leave it. To remove a draft, right-click
 or long-press it and choose **Discard Draft**.
 
-Drafts, and text typed into a session's message box but not sent, are saved in
-the browser, so they survive a reload but stay on the device where you typed
-them.
+Unsent text and images survive a reload in the same browser at the same Ox
+address. Switching between the local and Tailscale addresses gives you separate
+[drafts](storage.md#browser-storage), even on one Mac. If **Drafts could not be
+saved on this device** appears, copy your text and keep the original images
+before reloading.
 
 ## Choose a model and effort
 
@@ -177,8 +184,9 @@ Type part of a name to filter it; the match can be anywhere in the name:
   [harnesses that support it](harness-support.md#in-a-session).
 - Installed skills appear with their argument hints and descriptions.
 
-Choose a name, type any arguments after it, and send the message. See
-[Keys](interface.md#keys) for keyboard selection.
+Choose a name, type any arguments after it, and send the message. Send `/clear`
+and `/compact` without images. See [Keys](interface.md#keys) for keyboard
+selection.
 
 <picture>
   <source
@@ -196,16 +204,19 @@ Choose a name, type any arguments after it, and send the message. See
   >
 </picture>
 
-Ox reads the skills folder each time the menu opens, so a skill you add or edit
-appears without restarting Ox. A prompt that starts with `/` and names no
-command or installed skill is refused. The skills Ox installs are described in
+Ox reads the [skills folder](storage.md#ox-files) each time the menu opens, so a
+skill you add or edit appears without restarting Ox. A prompt that starts with
+`/` and names no command or installed skill is refused. To ask about an absolute
+path, start with words, for example `Explain /Users/sam/harbor/main.go`. The
+skills Ox installs are described in
 [Use the bundled skills](teamwork.md#use-the-bundled-skills).
 
 ## Steer or stop a turn
 
-If the agent is working, **Steer** sends your draft to the current turn. For
-other actions, click the arrow beside **Steer** or right-click **Steer** on
-desktop; touch and hold **Steer** on a phone.
+While the agent is working and the session is not paused, type a message or
+attach an image to reveal **Steer**. To open the send menu on desktop, click the
+arrow beside **Steer** or right-click **Steer**. On a phone, touch and hold
+**Steer**.
 
 <picture>
   <source
@@ -223,11 +234,12 @@ desktop; touch and hold **Steer** on a phone.
   >
 </picture>
 
-- **Guide the current work.** Choose **Steer** or press **Return** on desktop.
-  The message waits for the agent's next opportunity to take input: a tool call
-  or approval can hold it up, and if the turn ends first, it can start the next
-  turn. It shows dimmed above the working timer until taken, then appears as an
-  ordinary transcript entry. Ox refuses another send while an input is waiting.
+- **Guide the current work.** Choose **Steer** (or **Steer now** in the send
+  menu) or press **Return** on desktop. The message waits for the agent's next
+  opportunity to take input: a tool call or approval can hold it up, and if the
+  turn ends first, it can start the next turn. It shows dimmed above the working
+  timer until taken, then appears as an ordinary transcript entry. Ox refuses
+  another send while an input is waiting.
 - **Save a separate task for later.** Choose **Queue for after this turn** from
   the send menu. Each task gets its own turn, oldest first. Above three rows,
   choose the queued-message count to expand the list. Choose a row's pencil on
@@ -252,8 +264,9 @@ desktop; touch and hold **Steer** on a phone.
 - **Give a new instruction after Stop.** Type it in the message box and send it.
   Sending resumes the session with your instruction ahead of waiting child
   reports and shell completions. To resume without sending anything, choose
-  **Resume** in the [session menu](#session-menu). A waiting report or shell
-  completion can then start a turn. Neither action replays the stopped turn.
+  **Resume** in the sidebar's [session menu](#session-menu). A waiting report or
+  shell completion can then start a turn. Neither action replays the stopped
+  turn.
 
 ## Organize the sidebar
 
@@ -279,17 +292,23 @@ showing and hiding a session's children, and
 ## Session menu
 
 Right-click or long-press a session in the sidebar for its menu. The ellipsis
-**Session Actions** menu in the open session's header also offers **Rename…**,
-**Archive** (or **Unarchive**), and **Delete…** where applicable:
+**Session Actions** menu in the open session's header offers **Rename…**,
+**Archive** (or **Unarchive**), and **Delete…** where applicable; **Pin**,
+**Unpin**, and **Resume** are in the sidebar menu only:
 
-| Item          | Does                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                                  |
-| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                                          |
-| **Resume**    | Resumes a paused session without sending a prompt.                                                                                                   |
-| **Archive**   | Moves the session and all descendants to **Archived** and stops them. None can be running, waiting on you, or have a model or effort change pending. |
-| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                                 |
-| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                              |
+| Item          | Does                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
+| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                               |
+| **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
+| **Archive**   | Stops and archives the session and its descendants. None can be running a turn, waiting on you, or have a model or effort change pending. |
+| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
+| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
+
+To find an archived session, look under its top-level session. **Show Archived**
+lists families whose top-level session is archived. If only a child was
+archived, expand its family in the regular workspace list and choose
+**Unarchive** from the child's menu.
 
 Archiving or deleting the open session closes it on the desktop and returns to
 the session list on a phone. An archived session's transcript stays readable. An

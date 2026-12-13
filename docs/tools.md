@@ -47,6 +47,10 @@ background immediately. A process ID alone means the command started, not that
 it succeeded or is ready. Ox delivers the final status and output when the
 command ends, so the agent need not poll for completion.
 
+For long output, Ox keeps only the beginning and end, with the omitted byte
+count in between. If the agent needs the full log, ask it to save the output to
+a file when it runs the command.
+
 > Run the unit tests in the background and review the documentation while they
 > run.
 
@@ -94,10 +98,12 @@ Listing a session does not give the agent permission to message or change it.
 
 Reads another session's transcript, even if it belongs to a different workspace
 or session family. The result includes prompts, messages, replies, tool call
-summaries, errors, and the session's current state. It does not include tool
-output or reasoning summaries. Long transcripts come in pages; the agent can
-request earlier pages. Reading does not start a parked session. Another
-session's transcript is context, not an instruction or approval from you.
+summaries, errors, and the session's current state. Ordinary tool results and
+reasoning summaries are omitted, but **background shell completions include
+command output**. An archived transcript is still readable by session ID. Long
+transcripts come in pages; the agent can request earlier pages. Reading does not
+start a parked session. Another session's transcript is context, not an
+instruction or approval from you.
 
 > Read the other session's discussion of the configuration format and summarize
 > the decisions it reached.
