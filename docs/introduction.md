@@ -16,7 +16,8 @@ does_not_belong:
     Configuration fields, which docs/configuration.md covers, and file
     locations, which docs/storage.md covers.
   - >-
-    The daemon protocol and MCP tools, which docs/dev/protocol.md and docs/dev/mcp-tools.md cover.
+    The MCP tools, which docs/tools.md covers, and the daemon protocol, which
+    docs/dev/protocol.md covers.
   - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.

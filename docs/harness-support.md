@@ -56,8 +56,7 @@ Each harness interprets the selected model and effort differently:
 
 Every harness supports `/clear`, questions, image attachments, Ox skills, and
 the context-window meter. Claude Code and Pi also support `/compact`. Every
-harness uses Ox's `shell`, `shell_process`, and tools for working with other
-sessions.
+harness uses [Ox tools](tools.md) to run commands and work with other sessions.
 
 | Capability                                      | Claude Code                     | Pi                                                     | Antigravity CLI                                                                                              |
 | ----------------------------------------------- | ------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
