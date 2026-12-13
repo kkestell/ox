@@ -111,6 +111,21 @@ describe("store", () => {
     store.chooseDraftSetting(id, { field: "model", harness: "claude", value: "m" });
     expect(store.get().drafts.get(id)).toBe(creating);
     store.hydrateComposers(new Map([["same", { text: "session" }]]), new Map([["same", { ...draft, id: "same" }]]));
+    const refreshed = (efforts: { id: string; name: string }[] | null) =>
+      store.setCatalog({
+        ...catalog,
+        harnesses: { claude: { skills: true, models: [{ id: "m", name: "M", efforts }] } },
+      });
+    const restored = () => store.get().drafts.get("same")!.form;
+    refreshed([
+      { id: "high", name: "High" },
+      { id: "low", name: "Low" },
+    ]);
+    expect(restored()).toEqual(draft.form);
+    refreshed([{ id: "high", name: "High" }]);
+    expect(restored()).toEqual({ ...draft.form, effort: "high" });
+    refreshed(null);
+    expect(restored()).toEqual({ ...draft.form, effort: "" });
     store.apply([removed("b")]);
     expect(store.get().drafts.size).toBe(0);
     expect(store.get().composers.get("same")?.text).toBe("session");
@@ -393,6 +408,7 @@ describe("store", () => {
 
   it("replaces selected settings and readings at the snapshot boundary", () => {
     const store = createStore();
+    store.setListing([{ ...workspace("w"), sessions: [session("other"), session("a")] }]);
     const usage = [{ interval_seconds: 3600, used_percent: 12, resets_at: "2026-12-09T10:00:00Z" }];
     const context = { tokens: 10, window: 100 };
     const pending = { model: "other", effort: "high" };
@@ -431,15 +447,18 @@ describe("store", () => {
       method: "session/configured",
       params: { ...settings, session_id: id, pending: next },
     });
-    store.apply([configured("other"), configured("a", { model: "later", effort: "low" })]);
+    store.apply([configured("other", pending), configured("a", { model: "later", effort: "low" })]);
+    expect(store.get().listing?.[0].sessions[0].pending).toEqual(pending);
     expect(loaded().configuration.pending?.model).toBe("later");
     expect(shown(store)).toBe(before);
     store.apply([
+      configured("other"),
       configured("a"),
       { method: "session/update", params: { session_id: "a", type: "context" } },
       { method: "session/update", params: { session_id: "a", type: "usage", usage: [], time: "2026-12-09T09:05:00Z" } },
     ]);
     expect(loaded().configuration.pending).toBeUndefined();
+    expect(store.get().listing?.[0].sessions).toStrictEqual([session("other"), session("a")]);
     expect(loaded().usageStatus).toEqual({ usage: [], context: undefined, usageAt: "2026-12-09T09:05:00Z" });
     const refresh = store.loading("a");
     store.apply([

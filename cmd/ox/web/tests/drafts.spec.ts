@@ -64,10 +64,12 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
   await editor(page).fill("\n  First draft \nbody");
   await goSidebar(page);
   await newSessionIn(page, "atlas").click();
-  await editor(page).fill("Second draft");
+  const long = "Review the sidebar labels for the next release of the web client";
+  const shortened = `${long.slice(0, 47).trimEnd()}…`;
+  await editor(page).fill(long);
   await goSidebar(page);
   const list = sidebar(page).getByRole("region", { name: "atlas" }).getByRole("list");
-  await expect(list.getByRole("button")).toHaveText(["Second draft", "First draft", "Pinned session"]);
+  await expect(list.getByRole("button")).toHaveText([shortened, "First draft", "Pinned session"]);
   await expect(button(page, "First draft")).toHaveAccessibleDescription("Draft");
   await button(page, "First draft").click();
   await expect(page).toHaveURL(/#new\//);
@@ -79,7 +81,7 @@ test("opens local slots, lists saved drafts newest first, restores and discards 
     await expect(editor(page)).toHaveValue("\n  First draft \nbody");
     await goSidebar(page);
   }
-  for (const name of ["Second draft", "First draft"]) {
+  for (const name of [shortened, "First draft"]) {
     await button(page, name).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Discard Draft" }).click();
     await expect(button(page, name)).toHaveCount(0);
@@ -191,8 +193,18 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   await page.getByLabel("Image files").setInputFiles(imageFile("png"));
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
   const draftURL = page.url();
+  await page.evaluate(() => {
+    const drafts = JSON.parse(localStorage.getItem("ox.drafts")!);
+    drafts[0].form.effort = "retired";
+    localStorage.setItem("ox.drafts", JSON.stringify(drafts));
+  });
   await page.reload();
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  await expect(settings).toHaveAccessibleName("Model: GLM 5.3 Flash, Low");
+  await goSidebar(page);
+  const row = sidebar(page).getByRole("button", { name: "New Session", exact: true });
+  await expect(row).toHaveAccessibleDescription("Draft");
+  if (phone()) await row.click();
   await openModels();
   await expect(glm).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
@@ -240,7 +252,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     workspace_id: "ws-atlas",
     harness: "pi",
     model: "openrouter/z-ai/glm-5.3-flash",
-    effort: "high",
+    effort: "low",
     permission_mode: "auto",
     worktree: true,
     text: "",
@@ -254,4 +266,5 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
     await expect(sidebar(page)).toBeVisible();
   }
   await expect(sidebar(page).getByRole("img", { name: "Draft" })).toHaveCount(0);
+  await expect(row).toBeVisible();
 });

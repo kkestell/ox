@@ -287,16 +287,22 @@ a session's worktree`.
 ### `workspace/list`
 
 Returns every workspace with its sessions, each oldest first. A workspace has
-`name` when the user named it. Each session has its `label`, as
-[`list_sessions`](mcp-tools.md#list_sessions) gives it, its `harness`, its
+`name` when the user named it. Each session has its `label`, its `harness`, its
 `created_at`, its `directory`, a worktree session its `worktree`, its `state`,
 as the [`state` and `parked` updates](#session-updates) last published it, a
 child session its `child` object, an archived session `"archived": true`, a
 pinned session `"pinned": true`, a paused session `"paused": true`, and an
 unread session `unread`, the history position of its latest turn end that marked
 the session unread (see [`session/unread`](#workspace-and-session-events)). The
-list follows every `state`, `parked`, and `processes` update it reflects and
-precedes every one it does not. A session's settings come from `session/get`.
+list includes the `pending` model and effort while a change waits or is being
+applied. It follows every `state`, `parked`, `processes` and
+`session/configured` notification it reflects and precedes every one it does
+not. The applied settings come from `session/get`.
+
+A session's `label` is its title. Before it has a title, the label is the first
+nonblank line of the user's first prompt with text, trimmed and shortened to 48
+characters with a final ellipsis if cut, or `New Session` before such a prompt.
+
 While `running` or `requires_action`, a session has `turn_started_at`, the RFC
 3339 time when it entered either state from a non-working state or last took a
 prompt, whichever is later. Waiting for approval does not reset it.
@@ -709,16 +715,17 @@ process.
 
 On a running session, a permission mode change applies at once, from the next
 tool call the harness routes; calls already waiting on the user or on Auto's
-decision model keep their routing. A model or effort change is pending until the
-harness has no turn, no approval waiting, and no input it was given before the
-change. While it is pending, `session/configured` carries it as `pending` beside
-the unchanged settings. Input sent meanwhile is held by `oxd`, queued with
-`prompt_queued`, and given to the harness once the change applies, so it runs on
-the new settings; input sent before the change runs on the old ones. A later
-change replaces the fields it names, and a change back to the settings in use
-cancels the pending change and releases held input at once. A change made while
-the harness applies an earlier one applies after it. An interrupt ends the turn,
-and the change then applies.
+decision model keep their routing. A model or effort change waits for the
+harness to have no turn, no approval waiting, and no input it was given before
+the change. Until it applies or fails, `session/configured` carries the choice
+as `pending` beside the settings in use. Input sent meanwhile is held by `oxd`,
+queued with `prompt_queued`, and given to the harness once the change applies,
+so it runs on the new settings; input sent before the change runs on the old
+ones. A later change replaces the fields it names. Returning to the settings in
+use cancels a change that has not started and releases held input at once. While
+the harness applies an earlier change, even a return to the settings in use
+stays `pending` until the harness has applied the final choice. An interrupt
+ends the turn, and the change then applies.
 
 Each change the session adopts is stored and broadcast as `session/configured`.
 A failure keeps the changes already applied, drops the failed change unless a
@@ -1085,26 +1092,26 @@ cancellation notifications precede the corresponding `idle` or `exited` update:
 
 Every connection receives workspace and session events:
 
-| Method               | `params`                                                                                                                         | Meaning                                                                                                                                                                                                                                                         |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                             | A workspace was registered.                                                                                                                                                                                                                                     |
-| `workspace/removed`  | `workspace_id`                                                                                                                   | A workspace was removed.                                                                                                                                                                                                                                        |
-| `workspace/renamed`  | `workspace_id`, `name` unless cleared                                                                                            | A workspace's name was set or cleared.                                                                                                                                                                                                                          |
-| `session/created`    | `workspace_id` and the session fields from [`workspace/list`](#workspacelist)                                                    | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                               |
-| `session/labeled`    | `session_id`, `label`                                                                                                            | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                                  |
-| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the `model` and `effort` waiting for the turn to end. |
-| `session/destroyed`  | `session_id`                                                                                                                     | A session was destroyed, after its last update.                                                                                                                                                                                                                 |
-| `session/archived`   | `session_id`                                                                                                                     | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                      |
-| `session/unarchived` | `session_id`                                                                                                                     | A session was unarchived.                                                                                                                                                                                                                                       |
-| `session/pinned`     | `session_id`                                                                                                                     | A top-level session was pinned.                                                                                                                                                                                                                                 |
-| `session/paused`     | `session_id`                                                                                                                     | The user stopped active work; machine input cannot start this session.                                                                                                                                                                                          |
-| `session/resumed`    | `session_id`                                                                                                                     | A user prompt or Resume cleared the pause.                                                                                                                                                                                                                      |
-| `session/unpinned`   | `session_id`                                                                                                                     | A top-level session was unpinned.                                                                                                                                                                                                                               |
-| `session/unread`     | `session_id`, `unread`                                                                                                           | Follows a non-quiet `result` or `exited`, except for a child turn directed only to its parent that had no accepted `notify_user` call; `unread` is that update's history position.                                                                              |
-| `session/read`       | `session_id`                                                                                                                     | A session that was unread no longer is.                                                                                                                                                                                                                         |
+| Method               | `params`                                                                                                                         | Meaning                                                                                                                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace/created`  | `workspace_id`, `path`, `created_at`                                                                                             | A workspace was registered.                                                                                                                                                                                                                                 |
+| `workspace/removed`  | `workspace_id`                                                                                                                   | A workspace was removed.                                                                                                                                                                                                                                    |
+| `workspace/renamed`  | `workspace_id`, `name` unless cleared                                                                                            | A workspace's name was set or cleared.                                                                                                                                                                                                                      |
+| `session/created`    | `workspace_id` and the session fields from [`workspace/list`](#workspacelist)                                                    | A session was created: a top-level session when it is recorded, before its first start, and a child `running` with its first message, whose later updates follow.                                                                                           |
+| `session/labeled`    | `session_id`, `label`                                                                                                            | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                              |
+| `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the chosen `model` and `effort` until it applies. |
+| `session/destroyed`  | `session_id`                                                                                                                     | A session was destroyed, after its last update.                                                                                                                                                                                                             |
+| `session/archived`   | `session_id`                                                                                                                     | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                  |
+| `session/unarchived` | `session_id`                                                                                                                     | A session was unarchived.                                                                                                                                                                                                                                   |
+| `session/pinned`     | `session_id`                                                                                                                     | A top-level session was pinned.                                                                                                                                                                                                                             |
+| `session/paused`     | `session_id`                                                                                                                     | The user stopped active work; machine input cannot start this session.                                                                                                                                                                                      |
+| `session/resumed`    | `session_id`                                                                                                                     | A user prompt or Resume cleared the pause.                                                                                                                                                                                                                  |
+| `session/unpinned`   | `session_id`                                                                                                                     | A top-level session was unpinned.                                                                                                                                                                                                                           |
+| `session/unread`     | `session_id`, `unread`                                                                                                           | Follows a non-quiet `result` or `exited`, except for a child turn directed only to its parent that had no accepted `notify_user` call; `unread` is that update's history position.                                                                          |
+| `session/read`       | `session_id`                                                                                                                     | A session that was unread no longer is.                                                                                                                                                                                                                     |
 
 ```json
-{"jsonrpc":"2.0","method":"session/created","params":{"session_id":"session-id","workspace_id":"workspace-id","label":"session-","harness":"claude","created_at":"2026-11-18T19:53:48.416Z","directory":"/Users/kyle/src/ox","state":"parked","sidebar_recency":1795031628416000}}
+{"jsonrpc":"2.0","method":"session/created","params":{"session_id":"session-id","workspace_id":"workspace-id","label":"New Session","harness":"claude","created_at":"2026-11-18T19:53:48.416Z","directory":"/Users/kyle/src/ox","state":"parked","sidebar_recency":1795031628416000}}
 ```
 
 ## Connections

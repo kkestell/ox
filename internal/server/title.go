@@ -14,7 +14,7 @@ const titleRunes = 48
 
 // firstLine is the line of a prompt that labels its session, shortened.
 func firstLine(text string) string {
-	return shorten(leadingLine(text))
+	return shorten(strings.TrimSpace(leadingLine(text)))
 }
 
 // leadingLine is text's first line once surrounding space is trimmed.
@@ -43,8 +43,8 @@ func cleanTitle(reply string) string {
 
 // labelLocked is the session's label: a child's title, or else the title it
 // was started with, generated, or given by the user, or else the first nonblank first
-// line of the prompts the user sent it, or the start of its ID before it has
-// one. The caller holds Server.mu.
+// line of the prompts the user sent it, or New Session before it has one.
+// The caller holds Server.mu.
 func (sess *session) labelLocked() string {
 	switch {
 	case sess.child != nil:
@@ -54,7 +54,7 @@ func (sess *session) labelLocked() string {
 	case sess.firstLine != "":
 		return sess.firstLine
 	}
-	return sess.id[:8]
+	return "New Session"
 }
 
 // broadcastLabelLocked tells every client the session's label. The caller

@@ -16,8 +16,17 @@ export type SettingsView = {
   pending: boolean;
 };
 
+const offeredModel = (catalog: Catalog | undefined, harness: string, model: string) =>
+  catalog?.harnesses[harness]?.models.find((m) => m.id === model);
+
 export function efforts(catalog: Catalog | undefined, harness: string, model: string): readonly Option[] {
-  return catalog?.harnesses[harness]?.models.find((m) => m.id === model)?.efforts ?? [];
+  return offeredModel(catalog, harness, model)?.efforts ?? [];
+}
+
+export function draftEffort(catalog: Catalog | undefined, { harness, model, effort }: Defaults): string {
+  const offered = offeredModel(catalog, harness, model);
+  if (!offered || offered.efforts?.some((option) => option.id === effort)) return effort;
+  return offered.efforts?.[0]?.id ?? "";
 }
 
 export function harnessLabel(harness: string): string {
@@ -124,11 +133,6 @@ export function chooseDraftSettings(
 ): Defaults | undefined {
   if (!canChoose(draftSettingMenus(catalog, defaults, true), selection)) return;
   if (selection.field !== "model") return { ...defaults, [selection.field]: selection.value };
-  const offered = efforts(catalog, selection.harness, selection.value);
-  return {
-    ...defaults,
-    harness: selection.harness,
-    model: selection.value,
-    effort: offered.some((option) => option.id === defaults.effort) ? defaults.effort : (offered[0]?.id ?? ""),
-  };
+  const chosen = { ...defaults, harness: selection.harness, model: selection.value };
+  return { ...chosen, effort: draftEffort(catalog, chosen) };
 }

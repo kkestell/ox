@@ -85,6 +85,12 @@ it("puts nonblank drafts newest first in Workspaces and omits them from Archived
   const listing = [workspace("/a")];
   const groups = (section: Section) => sidebarGroups(listing, section, noneCollapsed, none, drafts);
   expect(groups("workspaces")[0].drafts.map(draftTitle)).toEqual(["second", "Edited first"]);
+  const title = (text: string) => draftTitle(draft("new", text));
+  const full = "🌐".repeat(48);
+  expect(title(`\u0085\r\n  ${full} \r\nother`)).toBe(full);
+  expect(title(`${full}x`)).toBe(`${"🌐".repeat(47)}…`);
+  expect(title(`${"a".repeat(46)}  more`)).toBe(`${"a".repeat(46)}…`);
+  expect(title("\n \u00a0")).toBe("New Session");
   expect(groups("archived")).toEqual([]);
   const collapsed = toggleCollapsed(noneCollapsed, "workspaces", "/a");
   expect(sidebarGroups(listing, "workspaces", collapsed, none, drafts)).toEqual([
@@ -342,6 +348,9 @@ it("lists a session's menu", () => {
   expect(menu("kid", root, { ...archived, paused: true })).not.toContain("resume");
   expect(menu("root", root, archived)).toContain("delete");
   expect(family(leaf)).toContain("archive");
+  const pending = { model: "m", effort: "low" };
+  expect(menu("root", { ...root, pending })).toContain("archive (disabled)");
+  expect(family({ ...leaf, state: "background", pending })).toContain("archive (disabled)");
   expect(family({ ...leaf, state: "requires_action" })).toContain("archive (disabled)");
   expect(menu("kid", root, kid, { ...leaf, state: "running" })).toEqual(["archive (disabled)", "delete"]);
   expect(menu("leaf", root, kid, leaf)).toEqual(["archive", "delete"]);

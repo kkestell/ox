@@ -193,7 +193,8 @@ export function sessionMenu(listing: readonly Workspace[], id: string) {
     const session = sessions.find((s) => s.session_id === id);
     if (!session) continue;
     const children = Map.groupBy(sessions, (s) => s.child?.parent_id);
-    const busy = (s: ListedSession): boolean => working(s.state) || !!children.get(s.session_id)?.some(busy);
+    const busy = (s: ListedSession): boolean =>
+      working(s.state) || !!s.pending || !!children.get(s.session_id)?.some(busy);
     const items: SessionMenuItem[] = [];
     if (!session.child) items.push({ action: session.pinned ? "unpin" : "pin" }, { action: "rename" });
     if (session.archived) {
