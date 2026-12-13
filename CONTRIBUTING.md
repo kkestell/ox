@@ -89,9 +89,10 @@ check does not build or run tests, and does not require a rebase after
 unrelated changes land.
 
 `main` is the stable installation branch. Release pull requests come from
-`dev`. Release CI checks documentation formatting and runs `make test-go`,
-`make lint-web`, and `make test-web-unit` on Linux, and builds, vets, and
-race-tests the Go code on macOS. Both jobs must pass.
+`dev`. Release CI checks documentation formatting and runs `make test-go` on
+Linux. On macOS it builds, vets, and race-tests the Go code and runs the full
+`make test-web` suite, including Playwright. Both jobs must pass. Live harness
+tests run separately.
 
 To release, choose a version and open a pull request:
 

@@ -26,7 +26,7 @@ jobs:
           cache: npm
           cache-dependency-path: cmd/ox/web/package-lock.json
       - uses: dprint/check@v2.6
-      - run: make test-go lint-web test-web-unit
+      - run: make test-go
 
   # Ox ships for macOS; its darwin-only files don't compile into the Linux build.
   macos:
@@ -48,6 +48,15 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test -race ./...
+      - run: brew install imagemagick
+      - id: web-tests
+        run: make test-web
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.web-tests.outcome == 'failure'
+        with:
+          name: playwright-results
+          path: cmd/ox/web/test-results/
+          if-no-files-found: ignore
 
   # A separate status from the development check: both release jobs must
   # actually pass. GitHub treats a skipped required check as passing.
