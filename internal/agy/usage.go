@@ -14,18 +14,22 @@ import (
 	"github.com/kkestell/ox/internal/children"
 )
 
-// usage reads agy's quota for the group whose description names the model.
+// usage reads agy's quota for the group whose description names the model:
+// its listed name without the thinking level in parentheses, or the whole
+// listed name for a model without a thinking level.
 func usage(command string, models func() (map[string]string, error)) func(agent.ModelEffort) ([]agent.UsageWindow, error) {
 	return func(s agent.ModelEffort) ([]agent.UsageWindow, error) {
 		listed, err := models()
 		if err != nil {
 			return nil, err
 		}
-		label, ok := listed[s.Model+"-"+s.Effort]
-		if !ok {
-			return nil, fmt.Errorf("agy does not list model %q at thinking level %q", s.Model, s.Effort)
+		name, err := label(listed, s.Model, s.Effort)
+		if err != nil {
+			return nil, err
 		}
-		name, _, _ := strings.Cut(label, " (")
+		if s.Effort != "" {
+			name, _, _ = strings.Cut(name, " (")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), agent.StartupLimit)
 		defer cancel()
 		out, stderr, err := children.Run(exec.CommandContext(ctx, command, "usage", "--json"))

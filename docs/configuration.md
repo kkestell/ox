@@ -69,7 +69,9 @@ with no effort levels runs at `off`. For provider logins, see
 
 An `agy` model's `id` is the model as `agy models` lists it without the thinking
 level, such as `gemini-4-hydrogen`. Its effort levels are the thinking levels
-`agy models` lists for it. Ox runs `<id>-<effort>`.
+`agy models` lists for it. Ox runs `<id>-<effort>`. A model that `agy models`
+lists on its own, such as `gemini-pro-orchestrator-argon`, takes no effort
+levels, and Ox runs `<id>`.
 
 ## Startup checks
 
@@ -112,9 +114,10 @@ model remains. It still refuses to start when a default or titling choice names
 a model it left out.
 
 When the configuration offers `agy`, `oxd` runs `agy models`. It leaves out and
-logs each model missing from the list at any configured effort. It leaves out
-`agy` entirely if it cannot run `agy` or no model remains. It still refuses to
-start when a default names a model it left out.
+logs each model the list does not show at every configured effort, or on its own
+when the model has no effort levels. It leaves out `agy` entirely if it cannot
+run `agy` or no model remains. It still refuses to start when a default names a
+model it left out.
 
 ## Example
 

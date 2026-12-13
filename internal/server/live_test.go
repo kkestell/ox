@@ -1725,9 +1725,14 @@ func TestLiveAgy(t *testing.T) {
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatal(err)
 	}
+	const argon = "gemini-pro-orchestrator-argon"
+	if err := harness.CheckEfforts(argon, nil); err != nil {
+		t.Fatal(err)
+	}
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{"agy": {Command: "agy", Models: []config.Model{
 			{ID: model, Name: "Gemini 4 Hydrogen", Efforts: []config.Option{{ID: "low", Name: "Low"}}},
+			{ID: argon, Name: "Orchestrator (Argon)"},
 		}}},
 		Defaults:      config.Defaults{Harness: "agy", Model: model, Effort: "low", PermissionMode: agent.Manual},
 		MaxChildDepth: 2,
@@ -1786,6 +1791,21 @@ func TestLiveAgy(t *testing.T) {
 	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
 		t.Errorf("the first turn recorded no context: %+v", usage)
 	}
+
+	configure := func(model string, want agent.Settings) {
+		t.Helper()
+		c.forget(id)
+		c.call("session/configure", map[string]string{"session_id": id, "model": model})
+		configured := c.configured(id)
+		for configured.Pending != nil {
+			configured = c.configured(id)
+		}
+		if configured.Settings != want {
+			t.Fatalf("configuring model %s gave %+v", model, configured.Settings)
+		}
+	}
+	configure(argon, agent.Settings{Model: argon, PermissionMode: agent.Manual})
+	configure(model, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual})
 
 	send("Call the ox MCP server's list_models tool now, then reply with just ok.")
 	success()

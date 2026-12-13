@@ -44,7 +44,7 @@ func TestUsageNamesModel(t *testing.T) {
 	command := filepath.Join(t.TempDir(), "agy")
 	const script = `#!/bin/sh
 case "$*" in
-models) printf 'Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n' ;;
+models) printf 'Fetching available models...\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-pro-orchestrator-argon\tOrchestrator (Argon)\n' ;;
 'usage --json') printf '%s\n' '` + sample + `' ;;
 *) exit 1 ;;
 esac
@@ -60,5 +60,8 @@ esac
 	s.Effort = "high"
 	if _, err := read(s); err == nil || err.Error() != `agy does not list model "gemini-4-hydrogen" at thinking level "high"` {
 		t.Errorf("unlisted effort: %v", err)
+	}
+	if got, err := read(agent.ModelEffort{Model: "gemini-pro-orchestrator-argon"}); err != nil || !slices.Equal(got, gemini) {
+		t.Errorf("model without a level: %+v, %v", got, err)
 	}
 }

@@ -126,7 +126,8 @@ func TestCheckEfforts(t *testing.T) {
 	command := filepath.Join(t.TempDir(), "agy")
 	const script = `#!/bin/sh
 [ "$*" = models ] || exit 1
-printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen Low\ngemini-4-hydrogen-high\n'
+printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-hydrogen-high\n'
+printf 'gemini-pro-orchestrator\tOrchestrator (Carbon)\ngemini-pro-orchestrator-argon\tOrchestrator (Argon)\n'
 `
 	if err := os.WriteFile(command, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -139,7 +140,20 @@ printf 'gemini-4-hydrogen-low\tGemini 4 Hydrogen Low\ngemini-4-hydrogen-high\n'
 	if err := h.CheckEfforts(model, []string{"low", "high"}); err == nil || err.Error() != `agy does not list model "gemini-4-hydrogen" at thinking level "high"` {
 		t.Errorf("unlisted effort: %v", err)
 	}
-	if err := h.CheckEfforts(model, nil); err == nil || err.Error() != `agy model "gemini-4-hydrogen" needs effort levels` {
+	if err := h.CheckEfforts(model, nil); err == nil || err.Error() != `agy does not list model "gemini-4-hydrogen" without a thinking level` {
 		t.Errorf("empty efforts: %v", err)
+	}
+	if err := h.CheckEfforts(model+"-low", nil); err == nil {
+		t.Error("accepted a model ID with its thinking level attached as a model without levels")
+	}
+	if err := h.CheckEfforts("gemini-pro-orchestrator", []string{"argon"}); err == nil {
+		t.Error("accepted a separate model as a thinking level")
+	}
+	const argon = "gemini-pro-orchestrator-argon"
+	if err := h.CheckEfforts(argon, nil); err != nil {
+		t.Errorf("model without a level: %v", err)
+	}
+	if err := h.CheckEfforts(argon, []string{"low"}); err == nil || err.Error() != `agy model "gemini-pro-orchestrator-argon" takes no thinking level` {
+		t.Errorf("level for a model without one: %v", err)
 	}
 }
