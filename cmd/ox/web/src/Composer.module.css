@@ -23,7 +23,6 @@
   padding: var(--space-4);
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-lg);
-  background: var(--color-composer);
   box-shadow: var(--shadow-md);
 }
 
@@ -32,6 +31,7 @@
   flex-direction: column;
   min-height: 0;
   border-color: var(--color-composer-surface-border);
+  background: var(--color-composer);
 }
 
 .input {
@@ -160,6 +160,7 @@
 }
 
 .archived {
+  background: var(--color-composer-archived);
   color: var(--color-label-secondary);
 }
 
@@ -176,14 +177,24 @@
   position: relative;
   margin-inline: var(--space-4);
   margin-block-end: calc(-1 * var(--space-6));
-  border: 1px solid var(--color-composer-border);
+  border: 1px solid var(--color-composer-surface-border);
   border-bottom: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--color-approval);
+  background: var(--color-composer-card-1);
 }
 
 .card {
   padding: var(--space-5) var(--space-5) var(--space-8);
+}
+
+/* Cast upward from the foreground layer only when there's a card beneath it. */
+:is(.card, .followUps:not([hidden])) + .card,
+.followUps:not([hidden]) + form .card {
+  box-shadow: var(--shadow-composer-overlap);
+}
+
+:is(.card, .followUps:not([hidden])) + .surface {
+  box-shadow: var(--shadow-composer-overlap), var(--shadow-md);
 }
 
 .followUps {
@@ -193,6 +204,15 @@
   gap: var(--space-2);
   /* The bottom padding sits behind the composer; the last margin stays visible. */
   padding: var(--space-2) var(--space-5) var(--space-6);
+}
+
+/* Count the cards in front, including the card inside a request form. */
+:is(.card, .followUps):has(~ .card, ~ form .card) {
+  background: var(--color-composer-card-2);
+}
+
+:is(.card, .followUps):has(~ .card ~ .card) {
+  background: var(--color-composer-card-3);
 }
 
 .followUps > :last-child {
