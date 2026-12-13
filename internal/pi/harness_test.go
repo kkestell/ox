@@ -53,7 +53,7 @@ func writeStandIn(t *testing.T) string {
 // The startup check takes a model Pi lists at levels Pi offers, and refuses
 // a model Pi does not list and a level it does not offer.
 func TestCheckEfforts(t *testing.T) {
-	h := Harness(writeStandIn(t), "", "", []string{"p/m", "q/n/x", "p/gone"})
+	h := Harness(writeStandIn(t), "", "", []string{"missing", "p/m", "q/n/x", "p/gone"})
 	for _, c := range []struct {
 		model   string
 		efforts []string
@@ -61,8 +61,9 @@ func TestCheckEfforts(t *testing.T) {
 	}{
 		{"p/m", []string{"low", "high"}, ""},
 		{"q/n/x", nil, ""},
-		{"p/m", []string{"low", "xhigh"}, `Pi has no thinking level "xhigh" for p/m`},
-		{"p/gone", nil, `Pi does not list model "p/gone"`},
+		{"p/m", []string{"low", "xhigh"}, `pi has no thinking level "xhigh" for p/m`},
+		{"p/gone", nil, `pi does not list model "p/gone"`},
+		{"missing", nil, `pi model "missing" is not provider/model`},
 	} {
 		err := h.CheckEfforts(c.model, c.efforts)
 		if c.err == "" && err != nil || c.err != "" && (err == nil || err.Error() != c.err) {
@@ -85,6 +86,9 @@ func TestCheckEffortsWithoutPi(t *testing.T) {
 // Pi exiting at start ends the agent with its stderr.
 func TestStartFailsWithStderr(t *testing.T) {
 	h := Harness(writeStandIn(t), "ox.js", "", nil)
+	if _, err := h.Start(agent.Options{Settings: agent.Settings{Model: "missing"}}); err == nil || err.Error() != `pi model "missing" is not provider/model` {
+		t.Fatalf("malformed model: %v", err)
+	}
 	var updates []agent.Update
 	a, err := h.Start(agent.Options{
 		SessionID: "s", Workspace: t.TempDir(), Settings: agent.Settings{Model: "bad/m", PermissionMode: agent.Manual},
@@ -105,8 +109,13 @@ func TestStartFailsWithStderr(t *testing.T) {
 // Ask returns the last assistant message's text, or Pi's error.
 func TestAsk(t *testing.T) {
 	h := Harness(writeStandIn(t), "", "", nil)
-	if reply, err := h.Ask(context.Background(), "p/m", "low", "Be brief.", "hello"); err != nil || reply != "ok" {
-		t.Errorf("got %q, %v", reply, err)
+	if _, err := h.Ask(context.Background(), "missing", "", "", "hello"); err == nil || err.Error() != `pi model "missing" is not provider/model` {
+		t.Errorf("malformed model: %v", err)
+	}
+	for _, model := range []string{"p/m", "p/", "/m"} {
+		if reply, err := h.Ask(context.Background(), model, "low", "Be brief.", "hello"); err != nil || reply != "ok" {
+			t.Errorf("%q: got %q, %v", model, reply, err)
+		}
 	}
 	if _, err := h.Ask(context.Background(), "p/m", "", "Be brief.", "fail"); err == nil || err.Error() != "No API key for provider p" {
 		t.Errorf("a failed request: %v", err)

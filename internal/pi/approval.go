@@ -46,7 +46,7 @@ func (a *Agent) dialog(r record) {
 	case "notify":
 		var text string
 		if r.NotifyType == "error" && json.Unmarshal(r.Message, &text) == nil {
-			a.onError(fmt.Errorf("Pi extension: %s", text))
+			a.onError(fmt.Errorf("pi extension: %s", text))
 		}
 	}
 }

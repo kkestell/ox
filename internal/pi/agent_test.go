@@ -215,7 +215,7 @@ func TestStartupChecksPiState(t *testing.T) {
 			t.Fatalf("%s: the agent did not end", name)
 		}
 		last := f.updates[len(f.updates)-1]
-		if last.Type != agent.UpdateExited || !strings.HasPrefix(last.Error, "Pi selected") || last.MessageID != "held" {
+		if last.Type != agent.UpdateExited || !strings.HasPrefix(last.Error, "pi selected") || last.MessageID != "held" {
 			t.Errorf("%s: last update %+v", name, last)
 		}
 		if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Type == agent.UpdatePromptCancelled }) {
@@ -233,7 +233,7 @@ func TestTimedOutStartShowsStderr(t *testing.T) {
 		t.Fatalf("the timed-out start: terminated %d, exited %v", f.terminated, f.a.Exited())
 	}
 	f.a.Handle(process.Exit{Err: errors.New("signal: terminated"), Stderr: "loading"})
-	if last := f.updates[len(f.updates)-1]; last.Error != "Pi did not answer within one minute\nloading" {
+	if last := f.updates[len(f.updates)-1]; last.Error != "pi did not answer within one minute\nloading" {
 		t.Errorf("the timed-out start ended with %q", last.Error)
 	}
 }
@@ -353,9 +353,9 @@ func TestHandledAndRefusedPrompts(t *testing.T) {
 				f.send("later")
 				f.kinds()
 				f.feed(response(f.one("prompt").ID, "prompt", handled, `{"disposition":"handled"}`))
-				reason := "Pi refused the input: refused"
+				reason := "pi refused the input: refused"
 				if handled {
-					reason = "Pi handled this input without adding it to the conversation"
+					reason = "pi handled this input without adding it to the conversation"
 				}
 				if u := f.updates[0]; u.Error != reason || u.Interrupted {
 					t.Fatalf("cancellation: %+v", u)
@@ -788,7 +788,7 @@ func TestInterruptCompact(t *testing.T) {
 					f.a.Handle(process.Exit{Err: errors.New("signal: terminated")})
 				} else {
 					f.feed(response(abort.ID, "abort", false, ""))
-					if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Error == "Pi refused abort: refused" }) {
+					if !slices.ContainsFunc(f.updates, func(u agent.Update) bool { return u.Error == "pi refused abort: refused" }) {
 						t.Fatal(f.updates)
 					}
 				}
@@ -886,10 +886,15 @@ func TestInterruptCancelsLateToolCalls(t *testing.T) {
 func TestConfigure(t *testing.T) {
 	f := newFixture(t, nil)
 	f.ready()
-	err := errors.New("pending")
-	f.a.Configure(agent.ModelEffort{Model: "q/n", Effort: "high"}, func(e error) { err = e })
+	var err error
+	f.a.Configure(agent.ModelEffort{Model: "missing"}, func(e error) { err = e })
+	if err == nil || err.Error() != `pi model "missing" is not provider/model` || !f.a.Idle() || len(f.configured) != 0 {
+		t.Fatalf("malformed model: %v, idle %v, configured %+v", err, f.a.Idle(), f.configured)
+	}
+	f.these()
+	f.a.Configure(agent.ModelEffort{Model: "q/n/x", Effort: "high"}, func(e error) { err = e })
 	c := f.one("set_model")
-	if c.Provider != "q" || c.ModelID != "n" {
+	if c.Provider != "q" || c.ModelID != "n/x" {
 		t.Errorf("set_model %+v", c)
 	}
 	f.send("held")
@@ -900,11 +905,11 @@ func TestConfigure(t *testing.T) {
 	}
 	f.feed(response(c.ID, "set_thinking_level", true, ""))
 	c = f.one("get_state")
-	f.feed(response(c.ID, "get_state", true, stateData("q/n", "high", "", 0)))
+	f.feed(response(c.ID, "get_state", true, stateData("q/n/x", "high", "", 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (agent.Settings{Model: "q/n", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
+	if want := (agent.Settings{Model: "q/n/x", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
 		t.Errorf("configured %+v", f.configured)
 	}
 	if next := f.these("get_session_stats", "prompt")[1]; next.Message != "held" {
@@ -918,7 +923,7 @@ func TestConfigure(t *testing.T) {
 	f.feed(response(c.ID, "set_thinking_level", true, ""))
 	c = f.one("get_state")
 	f.feed(response(c.ID, "get_state", true, stateData("p/m", "high", "", 0)))
-	if err == nil || err.Error() != "Pi selected thinking level high instead of xhigh" {
+	if err == nil || err.Error() != "pi selected thinking level high instead of xhigh" {
 		t.Errorf("a clamped level: %v", err)
 	}
 	if want := (agent.Settings{Model: "p/m", Effort: "high", PermissionMode: agent.Manual}); len(f.configured) != 1 || f.configured[0] != want {
