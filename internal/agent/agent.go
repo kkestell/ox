@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -207,11 +208,8 @@ type SettingsPatch struct {
 	PermissionMode *PermissionMode `json:"permission_mode"`
 }
 
-// PermissionMode is how a session's tool calls are approved, the same for
-// every harness: in Manual the user answers each call the harness asks
-// about, in Auto Ox answers each call except a question for the user and a
-// shell command internal/autocheck does not clear, and in YOLO Ox answers
-// every call except a question for the user.
+// PermissionMode controls how internal/autocheck routes a session's tool
+// calls, the same for every harness.
 type PermissionMode string
 
 const (
@@ -220,14 +218,28 @@ const (
 	YOLO   PermissionMode = "yolo"
 )
 
-// ParsePermissionMode returns s as a PermissionMode, or an error unless it is
-// manual, auto, or yolo.
+type PermissionModeOption struct {
+	ID   PermissionMode `json:"id"`
+	Name string         `json:"name"`
+}
+
+// PermissionModes lists the modes every harness accepts, in display order.
+func PermissionModes() []PermissionModeOption {
+	return []PermissionModeOption{{Manual, "Manual"}, {Auto, "Auto"}, {YOLO, "YOLO"}}
+}
+
+// ParsePermissionMode returns the mode with ID s.
 func ParsePermissionMode(s string) (PermissionMode, error) {
-	switch m := PermissionMode(s); m {
-	case Manual, Auto, YOLO:
-		return m, nil
+	modes := PermissionModes()
+	ids := make([]string, len(modes))
+	for i, mode := range modes {
+		if string(mode.ID) == s {
+			return mode.ID, nil
+		}
+		ids[i] = string(mode.ID)
 	}
-	return "", fmt.Errorf("permission mode %q is not manual, auto, or yolo", s)
+	ids[len(ids)-1] = "or " + ids[len(ids)-1]
+	return "", fmt.Errorf("permission mode %q is not %s", s, strings.Join(ids, ", "))
 }
 
 func (m *PermissionMode) UnmarshalJSON(data []byte) error {

@@ -33,11 +33,11 @@ type replyFunc func(*jsonrpc.Response)
 
 // catalog is the choices `harness/list` and the `list_models` tool serve.
 type catalog struct {
-	Harnesses       map[string]servedHarness `json:"harnesses"`
-	PermissionModes []config.Option          `json:"permission_modes"`
-	Defaults        config.Defaults          `json:"defaults"`
-	OxTools         oxTools                  `json:"ox_tools"`
-	Commands        []builtinCommand         `json:"commands"`
+	Harnesses       map[string]servedHarness     `json:"harnesses"`
+	PermissionModes []agent.PermissionModeOption `json:"permission_modes"`
+	Defaults        config.Defaults              `json:"defaults"`
+	OxTools         oxTools                      `json:"ox_tools"`
+	Commands        []builtinCommand             `json:"commands"`
 }
 
 type builtinCommand struct {
@@ -72,16 +72,13 @@ type oxTools struct {
 	Names  []string `json:"names"`
 }
 
-// permissionModes are the permission modes Ox offers for every harness.
-var permissionModes = []config.Option{{ID: string(agent.Manual), Name: "Manual"}, {ID: string(agent.Auto), Name: "Auto"}, {ID: string(agent.YOLO), Name: "YOLO"}}
-
 func (s *Server) catalog() catalog {
 	harnesses := make(map[string]servedHarness, len(s.config.Harnesses))
 	for name, h := range s.config.Harnesses {
 		harnesses[name] = servedHarness{Models: h.Models, Skills: s.harnesses[name].Skills}
 	}
 	return catalog{
-		Harnesses: harnesses, PermissionModes: permissionModes, Defaults: s.config.Defaults,
+		Harnesses: harnesses, PermissionModes: agent.PermissionModes(), Defaults: s.config.Defaults,
 		OxTools: oxTools{Server: mcpServerName, Names: toolNames()}, Commands: builtinCommands,
 	}
 }
