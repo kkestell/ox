@@ -31,6 +31,8 @@ export function draftEffort(catalog: Catalog | undefined, { harness, model, effo
 
 export function harnessLabel(harness: string): string {
   switch (harness) {
+    case "agy":
+      return "Antigravity CLI";
     case "claude":
       return "Claude Code";
     case "pi":

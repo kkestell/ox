@@ -153,7 +153,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   } else {
     await expect(search).toBeFocused();
   }
-  for (const name of ["Claude Code", "Pi"]) {
+  for (const name of ["Antigravity CLI", "Claude Code", "Pi"]) {
     await expect(picker.getByRole("heading", { name, exact: true })).toBeAttached();
     await expect(picker.getByRole("group", { name }).getByRole("option").first()).toHaveAccessibleName(
       new RegExp(`, ${name}$`),
@@ -161,6 +161,7 @@ test("locks a pending create, retains a refusal, then creates exactly once with 
   }
   const option = (name: string) => picker.getByRole("option", { name, exact: true });
   await expect(option("Opus 5.5, Claude Code")).toHaveAttribute("aria-selected", "true");
+  await expect(option("Gemini 4 Hydrogen, Antigravity CLI")).toHaveAttribute("aria-selected", "false");
   await expect(option("GPT-6.2 Sol, Pi")).toHaveAttribute("aria-selected", "false");
   const glm = option("GLM 5.3 Flash, Pi");
   await expect(glm).toHaveAttribute("aria-selected", "false");

@@ -12,7 +12,9 @@ Optimize for learning and code that is cheap to change. See the
   measures Auto's shell-command checks.
 - `internal/server`: sessions, workspaces, protocol methods, and MCP tools.
 - `internal/agent`: the harness interface, implemented by `internal/claude`,
-  `internal/pi`, and the test harness `internal/fake`.
+  `internal/pi`, `internal/agy`, and the test harness `internal/fake`.
+- `internal/acp`: the Agent Client Protocol client that ACP harnesses such as
+  `internal/agy` build on.
 - `internal/store`: the SQLite store. `internal/paths`: where files live.
 - `skills/`: the skills `make install-skills` installs. `docs/`: user guides.
   `docs/dev/`: developer docs.

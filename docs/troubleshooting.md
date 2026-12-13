@@ -161,13 +161,37 @@ thinking levels. Pi lists models for providers with a login or key.
 4. Restart Ox so `oxd` asks Pi again: choose **Quit** in the menu bar, then run
    `make run`.
 
+## Antigravity CLI models are missing from the model picker
+
+**Symptom:** the model picker lists fewer Antigravity CLI models than
+`config.json`, or none.
+
+**Cause:** at startup, `oxd` leaves out a model if `agy models` does not list it
+at every configured thinking level.
+
+**Fix:**
+
+1. Find the reason for each model in `oxd.log`, on lines starting with `left out
+   agy model`.
+2. Check that your login shell finds `agy`:
+
+   ```sh
+   "$SHELL" -l -i -c 'command -v agy'
+   ```
+
+3. Run `agy models` in Terminal. Sign in if asked. Compare the models and
+   thinking levels it lists with your
+   [`config.json`](configuration.md#harnesses).
+4. Restart Ox so `oxd` asks again: choose **Quit** in the menu bar, then run
+   `make run`.
+
 ## A saved session's harness is no longer available
 
 **Symptom:** sending a prompt returns `harness "ur" is no longer available`.
 
 **Cause:** Ox can display the saved transcript, but cannot restart its harness.
 
-**Fix:** start a new session with Claude Code or Pi and copy over the context
+**Fix:** start a new session with an available harness and copy over the context
 you need from the saved transcript.
 
 ## macOS asks whether `oxd` may use the OpenRouter key

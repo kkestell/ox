@@ -173,7 +173,8 @@ Type part of a name to filter it; the match can be anywhere in the name:
 
 - **`/clear`** starts the model's context fresh. It takes no arguments.
 - **`/compact`** compacts the conversation, with any text after it as
-  instructions for the summary.
+  instructions for the summary, in the
+  [harnesses that support it](harness-support.md#in-a-session).
 - Installed skills appear with their argument hints and descriptions.
 
 Choose a name, type any arguments after it, and send the message. See

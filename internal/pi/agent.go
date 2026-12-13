@@ -151,18 +151,7 @@ func (a *Agent) begin() {
 // style, then what Pi needs to know about running as Ox session oxSessionID
 // in workspace with the MCP server mcp.
 func systemPrompt(oxSessionID, workspace string, mcp agent.MCPServer, catalog []skills.Entry) string {
-	var prompt strings.Builder
-	prompt.WriteString(agent.Style + "\n\n" +
-		"You are running inside Ox, which runs several agent sessions side by side. " +
-		"You are Ox session `" + oxSessionID + "` in `" + workspace + "`. The user talks to you through Ox.\n\n" +
-		mcp.Instructions)
-	if len(catalog) > 0 {
-		prompt.WriteString("\n\nUse these installed Ox skill files for Ox workflows, including delegated requests. Read the selected file before following its instructions:\n")
-		for _, entry := range catalog {
-			fmt.Fprintf(&prompt, "- %s: %s (%s)\n", entry.Name, entry.Description, entry.Path)
-		}
-	}
-	return prompt.String()
+	return agent.OxPrompt(oxSessionID, workspace, mcp) + skills.Prompt(catalog)
 }
 
 func (a *Agent) Events() <-chan agent.Event {

@@ -85,7 +85,7 @@ func (a *Agent) toolCall(id, request string) {
 	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
 	route := autocheck.Other
 	switch {
-	case call.ToolName == "AskUserQuestion":
+	case call.ToolName == agent.AskUserQuestion:
 		route = autocheck.Question
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved

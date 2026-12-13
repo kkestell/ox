@@ -32,10 +32,10 @@ separate branches.
 ## Workspaces and sessions
 
 A **workspace** is a folder on your Mac that you add to Ox. A **session** is a
-conversation with one harness, Claude Code or Pi, in a workspace. The harness is
-fixed when the session starts; its model and effort can change later. Sessions
-live in `oxd` on your Mac, so every browser that opens Ox sees the same
-workspaces and sessions.
+conversation with one harness, Claude Code, Pi, or the Antigravity CLI, in a
+workspace. The harness is fixed when the session starts; its model and effort
+can change later. Sessions live in `oxd` on your Mac, so every browser that
+opens Ox sees the same workspaces and sessions.
 
 Sessions you start are **top-level sessions**. A session's agent can start
 **child sessions** for bounded tasks, and a child can start children of its own,

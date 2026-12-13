@@ -22,8 +22,8 @@ does_not_belong:
 # Permissions
 
 Ox decides which of an agent's tool calls run on their own and which wait for
-you, by the session's permission mode. The modes work the same way in Claude
-Code and Pi.
+you, by the session's permission mode. The modes work the same way in every
+harness.
 
 ## Permission modes
 

@@ -48,6 +48,10 @@ not exist, and `-32000` when the daemon is shutting down. `initialize` requires
 a nonempty string `protocolVersion` (`-32602` otherwise), returns it unchanged,
 and advertises the `tools` capability.
 
+`tools/list` includes `AskUserQuestion` only for a session whose harness asks
+questions through Ox's MCP server (the Antigravity CLI). Without a session it
+lists all the other tools.
+
 ## Tools
 
 In a valid JSON-RPC envelope, `tools/call` returns `-32602` if `params` is
@@ -55,7 +59,16 @@ omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
 reason as the text. Except for the shell operations below, only
-`create_top_level_session` asks the user, in `manual` and `auto`.
+`create_top_level_session` asks the user for permission, in `manual` and `auto`.
+
+### `AskUserQuestion`
+
+`AskUserQuestion` takes Claude Code's `questions`. The harness asks the user
+before calling the tool, in every permission mode. The call returns immediately
+with the user's answers to the question with the same arguments in the running
+turn, in Claude Code's result text. Each call takes one answer, oldest first.
+With no matching answer it returns `isError: true` with `the user has not
+answered this question`.
 
 ### `shell`
 

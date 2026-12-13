@@ -62,8 +62,9 @@ it. It signs the binaries with the identity
   captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
-- **Harnesses:** `make test-live` drives real Claude Code and Pi through
-  `oxd` and checks OpenRouter's Decisions API.
+- **Harnesses:** `make test-live` drives Claude Code and Pi with Haiku and
+  the Antigravity CLI with Gemini 4 Hydrogen through `oxd`. It also checks
+  OpenRouter's Decisions API.
 
 On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in
@@ -115,7 +116,7 @@ make lint-web           # lint and type-check the web client with Biome and Type
 make test-web           # run the web client's lint, unit, and Playwright tests
 make test-web-unit      # run the web client's Vitest unit tests
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
-make test-live          # run live tests against Claude Code (Haiku), Pi (Haiku through opencode-go), and OpenRouter Decisions
+make test-live          # run live tests against Claude Code (Haiku), Pi (Haiku through opencode-go), the Antigravity CLI (Gemini 4 Hydrogen), and OpenRouter Decisions
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
 make format-web         # format the web client with Biome
@@ -135,7 +136,7 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change what `oxd` serves to clients | [Daemon protocol](docs/dev/protocol.md) |
 | Change the tools agents call | [Ox MCP tools](docs/dev/mcp-tools.md) |
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
-| Change how Ox drives Claude Code or Pi | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md) |
+| Change how Ox drives Claude Code, Pi, or `agy` | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md), [Antigravity CLI](docs/dev/harnesses/antigravity.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |
 

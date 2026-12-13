@@ -3,9 +3,9 @@
 Ox runs coding agents on your Mac. Open it in a browser on your desktop or phone
 to work with the same sessions; the agents keep running when you close the page.
 
-Use Claude Code or Pi. Ask an agent to split a task across child sessions, have
-another model review the result, or give independent changes their own Git
-worktrees.
+Use Claude Code, Pi, or the Antigravity CLI. Ask an agent to split a task across
+child sessions, have another model review the result, or give independent
+changes their own Git worktrees.
 
 <p>
   <picture>

@@ -886,6 +886,77 @@ func TestMCPProtocol(t *testing.T) {
 	}
 }
 
+type questionAgent struct {
+	agent.Agent
+	arguments string
+	input     json.RawMessage
+}
+
+func (a *questionAgent) TakeAnswers(arguments json.RawMessage) (json.RawMessage, bool) {
+	if string(arguments) != a.arguments || a.input == nil {
+		return nil, false
+	}
+	input := a.input
+	a.input = nil
+	return input, true
+}
+
+func TestAskUserQuestionTool(t *testing.T) {
+	const questions = `"questions":[{"question":"Color?","header":"Color","options":[{"label":"Red","description":"Warm"},{"label":"Blue","description":"Cool"}],"multiSelect":false}]`
+	const arguments = `{` + questions + `}`
+	start := func(o agent.Options) (agent.Agent, error) {
+		a, err := fake.Start(o)
+		return &questionAgent{a, arguments, json.RawMessage(`{` + questions + `,"answers":{"Color?":"Red"}}`)}, err
+	}
+	st := openStore(t)
+	storeParked(t, st, t.TempDir(), fakeSession("caller"))
+	s, err := newServer(st, &config.Config{}, 0, map[string]agent.Harness{"fake": {Start: start, OxQuestions: true}}, MCP{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	mcp, finish := activeCaller(t, s, connect(t, s), "caller")
+	defer finish()
+	var list struct {
+		Tools []struct {
+			Name        string
+			InputSchema struct{ Required []string }
+		}
+	}
+	if err := json.Unmarshal(mcp.call("tools/list", map[string]any{}), &list); err != nil {
+		t.Fatal(err)
+	}
+	var required []string
+	for _, tool := range list.Tools {
+		if tool.Name == "AskUserQuestion" {
+			required = tool.InputSchema.Required
+		}
+	}
+	if !slices.Equal(required, []string{"questions"}) {
+		t.Fatalf("AskUserQuestion required: %q", required)
+	}
+	const want = `Your questions have been answered: "Color?"="Red". You can now continue with these answers in mind.`
+	if text, refused := mcp.tool("AskUserQuestion", json.RawMessage(arguments)); refused || text != want {
+		t.Fatalf("first call: %q, refused %v", text, refused)
+	}
+	if text, refused := mcp.tool("AskUserQuestion", json.RawMessage(arguments)); !refused || text != "the user has not answered this question" {
+		t.Errorf("second call: %q, refused %v", text, refused)
+	}
+}
+
+func TestQuestionResult(t *testing.T) {
+	const questions = `{"questions":[{"question":"Color?","options":[{"label":"Red"}]},{"question":"Sizes?","multiSelect":true,"options":[{"label":"S"},{"label":"M"}]}],"answers":`
+	for _, tc := range []struct{ answers, want string }{
+		{`{}`, "The user did not answer the questions."},
+		{`{"Sizes?":"S, M","Color?":"Red"}`, `Your questions have been answered: "Color?"="Red", "Sizes?"="S, M". You can now continue with these answers in mind.`},
+		{`{"Sizes?":"S, not sure"}`, `The user answered: "Sizes?"="S, not sure". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.`},
+	} {
+		if got := questionResult(json.RawMessage(questions + tc.answers + `}`)); got != tc.want {
+			t.Errorf("for %s got %q, want %q", tc.answers, got, tc.want)
+		}
+	}
+}
+
 // A session archives and unarchives its children with the sessions beneath
 // them, and only its children. Other sessions cannot list an archived session
 // or message it, and can read it.
