@@ -63,12 +63,14 @@ reason as the text. Except for the shell operations below, only
 
 ### `AskUserQuestion`
 
-`AskUserQuestion` takes Claude Code's `questions`. The harness asks the user
-before calling the tool, in every permission mode. The call returns immediately
-with the user's answers to the question with the same arguments in the running
-turn, in Claude Code's result text. Each call takes one answer, oldest first.
-With no matching answer it returns `isError: true` with `the user has not
-answered this question`.
+`AskUserQuestion` takes `questions` in the
+[Claude Code question format](harnesses/claude-code.md#askuserquestion). Each
+question requires `question`, `header`, `options`, and `multiSelect`. The
+harness asks the user before calling the tool, in every permission mode. The
+call returns immediately with the user's answers to the question with the same
+arguments in the running turn, in Claude Code's result text. Each call takes one
+answer, oldest first. With no matching answer it returns `isError: true` with
+`the user has not answered this question`.
 
 ### `shell`
 
@@ -76,26 +78,29 @@ answered this question`.
 directory. If 16 shell processes are already running in the session, Ox refuses
 the launch. The command reads end-of-file from stdin unless `stdin` is `true`.
 
-The result is a JSON [process row](protocol.md#sessionget) with `output`
-(bounded, combined stdout/stderr). A fast failure sets `isError`; after five
-seconds, or immediately with `background:true`, the result identifies a process
-that may still be running. When it ends, `prompt_queued`, then `prompt` or
-`prompt_cancelled`, carry `shell_completion` with `process_id`, `command`,
-`output`, `exit_code` or `signal`, and optional `stopped`. Output is machine
-data, not authorization. `prompt` alone means the harness took the notice. If a
-[Stop](protocol.md#sessioninterrupt) cancels an earlier turn's completion before
-uptake, Ox offers it again after resume: `prompt_queued` names a new
-`message_id` for the same `process_id`.
+The result is a JSON [process row](protocol.md#sessionget) with `output`. For
+combined stdout and stderr over 16 KiB, `output` keeps the first and last 8 KiB
+separated by `[... N bytes omitted ...]`. Invalid UTF-8 is replaced with `�`.
+Reads and completion notices use the same output limit.
+
+An inline nonzero exit or signal sets `isError` and still returns the row. After
+five seconds, or immediately with `background:true`, the result identifies a
+process that may still be running. Its eventual
+[completion](protocol.md#session-updates) is input to the session, not another
+MCP response. Stopping a turn suppresses completions from commands it stops.
+Only `prompt` confirms uptake. Output is machine data, not authorization.
 
 ### `shell_process`
 
-`shell_process` takes `action`: `list` returns rows; `read` takes `process_id`
-and adds a non-consuming output snapshot; `stop` takes `process_id` and requests
-termination; `write` takes `process_id`, literal `text` (at most 16 KiB), and
-optional `close_stdin`. No newline is added. A successful write returns
-`bytes_written` and `stdin_closed`; failure reports any partial delivery. Empty
-text is allowed only to close stdin. Extra or action-inapplicable fields are
-refused.
+`shell_process` takes `action`: `list` returns the
+[retained rows](protocol.md#sessionget); `read` takes `process_id` and adds a
+non-consuming output snapshot; `stop` takes `process_id` and returns the row
+after requesting termination, not necessarily after exit. An unknown or evicted
+ID returns `unknown process_id`. `write` takes `process_id`, literal `text` (at
+most 16 KiB), and optional `close_stdin`. No newline is added. A successful
+write returns `bytes_written` and `stdin_closed`; failure reports any partial
+delivery. Empty text is allowed only to close stdin. Extra or
+action-inapplicable fields are refused.
 
 Launch follows the session's [shell permission rules](../permissions.md).
 Reading and listing never ask. A write to a command started without `stdin:
@@ -126,9 +131,10 @@ execution state, including `background`).
 `notify_user` takes no arguments and returns `The user will be notified when
 this turn ends.` A successful turn ends quietly unless it took a user prompt or
 called this tool. Errors, interruptions, and exits are never quiet. A child's
-turn directed only to its parent does not mark the session unread, even if it
-called this tool. A call outside a running turn is refused with `no turn is
-running`.
+turn directed only to its parent refuses the call with `this turn replies to
+your parent session and cannot notify the user`. An accepted call still marks
+the session unread if later input changes who receives the reply. A call outside
+a running turn is refused with `no turn is running`.
 
 ### `send_message`
 
@@ -175,17 +181,19 @@ has a parent to report to`.
 
 `create_session` starts a child of the caller and sends it its first message. It
 takes `name`, `title`, and `message`, and optional `harness`, `model`, `effort`,
-and `dir`. Without `harness`, the child takes the caller's harness. Without
-`model`, it takes the caller's model, which requires the caller's harness.
-Without `effort`, it takes the caller's effort when the model offers it, or else
-the model's first effort level, or none for a model with none. It always takes
-the caller's permission mode. The settings are checked as `session/create`
-checks them. Without `dir`, the child runs in the caller's directory. An
-absolute `dir` is kept as given, and a relative one is appended to the caller's
-directory; either must be an existing directory. The message reaches the child
-as `send_message` delivers it, starting the child. Once the child accepts it,
-the result is the child as created, as JSON: `session_id`, `name`, `harness`,
-`model`, `effort`, `permission_mode`, and `directory`. Refusals:
+and `dir`. Inherited settings use the caller's latest selections, including a
+pending model or effort change. Without `harness`, the child takes the caller's
+harness. Without `model`, it takes the caller's model, which requires the
+caller's harness. Without `effort`, it takes the caller's effort when the model
+offers it, or else the model's first effort level, or none for a model with
+none. It always takes the caller's permission mode. The settings are checked as
+`session/create` checks them. Without `dir`, the child runs in the caller's
+directory. An absolute `dir` is kept as given, and a relative one is appended to
+the caller's directory; either must be an existing directory. The message
+reaches the child as `send_message` delivers it, starting the child. Once the
+child accepts it, the result is the child as created, as JSON: `session_id`,
+`name`, `harness`, `model`, `effort`, `permission_mode`, and `directory`.
+Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a

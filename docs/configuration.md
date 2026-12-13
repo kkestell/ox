@@ -23,10 +23,15 @@ does_not_belong:
 # Configuration
 
 `oxd` and `ox` read the [configuration file](storage.md#ox-files), or the file
-`-config PATH` names. When the file is missing, `oxd` writes the built-in
-configuration,
-[`internal/config/default.json`](../internal/config/default.json), which offers
-Claude Code, Pi, and the Antigravity CLI, and reads that.
+`-config PATH` names. If the file is missing, the first service to start writes
+the [built-in configuration](../internal/config/default.json). An existing file
+is not merged with the built-in one, so an update does not add new harnesses or
+models to your choices.
+
+After editing the file, [stop and start Ox](installation.md#stop-and-start-ox)
+so both services read the changes. Check the models in a
+[new session draft](usage.md#choose-a-model-and-effort). If a model is missing
+or Ox fails to start, [read the logs](troubleshooting.md#read-the-logs).
 
 ## Fields
 
@@ -36,11 +41,11 @@ Claude Code, Pi, and the Antigravity CLI, and reads that.
 | `defaults`          | Yes      | Claude Haiku 5.5, low, Manual            | The `harness`, `model`, `effort`, and `permission_mode` a new session starts with: configured choices, and `manual`, `auto`, or `yolo`.                             |
 | `titling`           | Yes      | Claude Haiku 5.5, low                    | The `harness`, `model`, and `effort` that write session titles, each a configured choice.                                                                           |
 | `max_child_depth`   | Yes      | 2                                        | How many levels of child sessions a top-level session can have beneath it, at least 1.                                                                              |
-| `auto_park_minutes` | Yes      | 5                                        | How many minutes a session's harness stays unused before `oxd` [parks](dev/protocol.md#workspaces-and-sessions) it, 0 or more; 0 turns parking off.                 |
+| `auto_park_minutes` | Yes      | 5                                        | How many minutes a session's harness stays unused before `oxd` [parks](lifecycle.md#parking) it, 0 or more; 0 turns parking off.                                    |
 | `remote_port`       | No       | Unset                                    | The TCP port, 1024 through 65535, on which `oxd` serves [paired native clients](installation.md#pair-a-native-client) on other devices, on every network interface. |
 | `web_address`       | No       | `localhost:7988`                         | The `host:port` on which `ox` serves the web client on this Mac: `localhost` or a loopback address, such as `127.0.0.1` or `[::1]`. `ox -web-address` overrides it. |
 | `tailscale_ip`      | No       | Unset                                    | An address in Tailscale's ranges, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, on which `ox` also serves the web client. Set with `tailscale_port`.                    |
-| `tailscale_port`    | No       | Unset                                    | The port for `tailscale_ip`. Set with `tailscale_ip`.                                                                                                               |
+| `tailscale_port`    | No       | Unset                                    | The port for `tailscale_ip`, 1 through 65535. Set with `tailscale_ip`.                                                                                              |
 
 In `defaults` and `titling`, set `effort` to one of the model's effort IDs. If
 the model has no effort levels, omit `effort` or set it to `""`.
@@ -50,19 +55,20 @@ accept incoming connections.
 
 ## Harnesses
 
-`harnesses` holds `claude` for Claude Code, `pi` for Pi, and `agy` for the
-Antigravity CLI. Each lists at least one model under `models`. A model has an
-`id`, passed to the harness, a `name` to show, and `efforts`, the effort levels
-it takes, each with its own `id` and `name`. Every `id` is nonempty and unique
-within its list, and every `name` is nonempty. A model with no effort levels
-omits `efforts` or lists none.
+Include only the harnesses you want under `harnesses`: `claude` for Claude Code,
+`pi` for Pi, and `agy` for the Antigravity CLI. Include Claude Code or Pi for
+`titling`, even if you use `agy` for sessions. Each harness lists at least one
+model under `models`. A model has an `id`, passed to the harness, a `name` to
+show, and `efforts`, the effort levels it takes, each with its own `id` and
+`name`. Every `id` is nonempty and unique within its list, and every `name` is
+nonempty. A model with no effort levels omits `efforts` or lists none.
 
-| Harness  | Field                | Meaning                                                                                                                                 |
-| -------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude` | `command`            | Required. The executable that runs Claude Code: a name on `PATH` or an absolute path, `claude` in the built-in configuration.           |
-| `claude` | `thinking_summaries` | Optional, `false` by default. Whether Claude streams a summary of its thinking as [`reasoning_delta`](dev/protocol.md#session-updates). |
-| `pi`     | `command`            | Required. The executable that runs Pi: a name on `PATH` or an absolute path, `pi` in the built-in configuration.                        |
-| `agy`    | `command`            | Required. The executable that runs the Antigravity CLI: a name on `PATH` or an absolute path, `agy` in the built-in configuration.      |
+| Harness  | Field                | Meaning                                                                                                                            |
+| -------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `claude` | `command`            | Required. The executable that runs Claude Code: a name on `PATH` or an absolute path, `claude` in the built-in configuration.      |
+| `claude` | `thinking_summaries` | Optional, `false` by default. Whether Claude shows a summary of its thinking in the [transcript](interface.md#transcript).         |
+| `pi`     | `command`            | Required. The executable that runs Pi: a name on `PATH` or an absolute path, `pi` in the built-in configuration.                   |
+| `agy`    | `command`            | Required. The executable that runs the Antigravity CLI: a name on `PATH` or an absolute path, `agy` in the built-in configuration. |
 
 A Pi model's `id` is Pi's `provider/model`, such as
 `openrouter/z-ai/glm-5.3-flash`, and its effort levels are Pi's thinking levels,
@@ -100,21 +106,20 @@ selections to Pi models.
 
 With `remote_port` set, it also refuses when the port is in use, or when it
 cannot read the [pairing file](storage.md#ox-files) or make one where none
-exists. `ox` checks `web_address`, `tailscale_ip`, and `tailscale_port` as `oxd`
-does.
+exists. `ox` also rejects invalid JSON, unknown fields, invalid model lists or
+selections, and out-of-range settings. Only `oxd` checks which harnesses and
+models can run.
 
 When the configuration offers Claude, `oxd` runs Claude to read its model list,
 and refuses to start when it cannot run Claude, or when a Claude model or effort
-level is one Claude does not list; see
-[Claude's model list](dev/harnesses/claude-code.md#initialize-first).
+level is one Claude does not list. See
+[Claude Code stops Ox from starting](troubleshooting.md#claude-code-stops-ox-from-starting).
 
 When the configuration offers Pi, `oxd` runs Pi with the user's Pi setup to list
-its models and their thinking levels; see
-[Pi's models](dev/harnesses/pi.md#models-and-thinking-levels). It leaves out,
-and logs, each Pi model Pi does not list or that lists a thinking level Pi does
-not offer for it, and leaves out Pi entirely when it cannot run Pi or no Pi
-model remains. It still refuses to start when a default or titling choice names
-a model it left out.
+its models and their thinking levels. It leaves out, and logs, each Pi model Pi
+does not list or that lists a thinking level Pi does not offer for it, and
+leaves out Pi entirely when it cannot run Pi or no Pi model remains. It still
+refuses to start when a default or titling choice names a model it left out.
 
 When the configuration offers `agy`, `oxd` runs `agy models`. It leaves out and
 logs each model the list does not show at every configured effort, or on its own
@@ -122,35 +127,40 @@ when the model has no effort levels. It leaves out `agy` entirely if it cannot
 run `agy` or no model remains. It still refuses to start when a default names a
 model it left out.
 
-## Example
+## Run without Claude Code
+
+To use only Pi, save a complete file like this at the
+[configuration path](storage.md#ox-files), creating the parent folder if needed.
+This example assumes your Pi login offers GPT-6.2 Sol at Low and High. For a
+different model, change the model ID in all three places, the display name, and
+the efforts to match your account.
 
 ```json
 {
   "harnesses": {
-    "claude": {
+    "pi": {
       "models": [
         {
-          "id": "claude-haiku-5-5",
-          "name": "Haiku 5.5",
+          "id": "openai/gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
           "efforts": [
             { "id": "low", "name": "Low" },
             { "id": "high", "name": "High" }
           ]
         }
       ],
-      "command": "claude",
-      "thinking_summaries": false
+      "command": "pi"
     }
   },
   "defaults": {
-    "harness": "claude",
-    "model": "claude-haiku-5-5",
+    "harness": "pi",
+    "model": "openai/gpt-6.2-sol",
     "effort": "low",
     "permission_mode": "manual"
   },
   "titling": {
-    "harness": "claude",
-    "model": "claude-haiku-5-5",
+    "harness": "pi",
+    "model": "openai/gpt-6.2-sol",
     "effort": "low"
   },
   "max_child_depth": 2,

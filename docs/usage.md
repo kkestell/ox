@@ -64,7 +64,8 @@ folder name again.
    workspace, or **Add Workspace…** to add one for this draft. If workspaces
    share a name, the picker shows their full paths.
 3. In a Git repository with at least one commit, choose where the session works
-   from the menu below it: **New Worktree**, the default, or **Work Locally**.
+   from the **Worktree** menu above the message box: **New Worktree**, the
+   default, or **Work Locally**.
    [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
    explains the two.
 4. Below the message box, use the model button to
@@ -92,8 +93,12 @@ folder name again.
   >
 </picture>
 
-The session appears in its workspace and starts working. Ox titles it from the
-first prompt with text; rename it from its menu.
+The session appears in its workspace and starts working. Ox also sends the first
+4,000 characters of your first text prompt to the
+[titling model](configuration.md#fields), which can be different from the
+session's model. To keep a title of your own,
+[rename the session](#session-menu) after the generated title appears; it can
+replace a rename made while you wait.
 
 ### Drafts
 
@@ -105,9 +110,11 @@ stays after **Send** until the session gets a title or its first text prompt.
 A draft left blank is dropped when you leave it. To remove a draft, right-click
 or long-press it and choose **Discard Draft**.
 
-Drafts, and text typed into a session's message box but not sent, are saved in
-the browser, so they survive a reload but stay on the device where you typed
-them.
+Unsent text and images survive a reload in the same browser at the same Ox
+address. Switching between the local and Tailscale addresses gives you separate
+[drafts](storage.md#browser-storage), even on one Mac. If **Drafts could not be
+saved on this device** appears, copy your text and keep the original images
+before reloading.
 
 ## Choose a model and effort
 
@@ -177,8 +184,9 @@ Type part of a name to filter it; the match can be anywhere in the name:
   [harnesses that support it](harness-support.md#in-a-session).
 - Installed skills appear with their argument hints and descriptions.
 
-Choose a name, type any arguments after it, and send the message. See
-[Keys](interface.md#keys) for keyboard selection.
+Choose a name, type any arguments after it, and send the message. Send `/clear`
+and `/compact` without images. See [Keys](interface.md#keys) for keyboard
+selection.
 
 <picture>
   <source
@@ -198,8 +206,10 @@ Choose a name, type any arguments after it, and send the message. See
 
 Ox reads the [skills folder](storage.md#ox-files) each time the menu opens, so a
 skill you add or edit appears without restarting Ox. A prompt that starts with
-`/` and names no command or installed skill is refused. The skills Ox installs
-are described in [Use the bundled skills](teamwork.md#use-the-bundled-skills).
+`/` and names no command or installed skill is refused. To ask about an absolute
+path, start with words, for example `Explain /Users/sam/harbor/main.go`. The
+skills Ox installs are described in
+[Use the bundled skills](teamwork.md#use-the-bundled-skills).
 
 ## Steer or stop a turn
 
@@ -286,14 +296,19 @@ Right-click or long-press a session in the sidebar for its menu. The ellipsis
 **Archive** (or **Unarchive**), and **Delete…** where applicable; **Pin**,
 **Unpin**, and **Resume** are in the sidebar menu only:
 
-| Item          | Does                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                                  |
-| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                                          |
-| **Resume**    | Resumes a paused session without sending a prompt.                                                                                                   |
-| **Archive**   | Moves the session and all descendants to **Archived** and stops them. None can be running, waiting on you, or have a model or effort change pending. |
-| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                                 |
-| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                              |
+| Item          | Does                                                                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Pin**       | Keeps a top-level session bold and above unpinned sessions in its workspace. **Unpin** reverses it.                                       |
+| **Rename…**   | Sets a top-level session's title, up to 48 characters. The current title is selected when the dialog opens.                               |
+| **Resume**    | Resumes a paused session without sending a prompt.                                                                                        |
+| **Archive**   | Stops and archives the session and its descendants. None can be running a turn, waiting on you, or have a model or effort change pending. |
+| **Unarchive** | Returns an archived session and every session beneath it. A child's item is available once its parent is unarchived.                      |
+| **Delete…**   | After you confirm, deletes the session, every session beneath it, and their transcripts from Ox. This cannot be undone.                   |
+
+To find an archived session, look under its top-level session. **Show Archived**
+lists families whose top-level session is archived. If only a child was
+archived, expand its family in the regular workspace list and choose
+**Unarchive** from the child's menu.
 
 Archiving or deleting the open session closes it on the desktop and returns to
 the session list on a phone. An archived session's transcript stays readable. An

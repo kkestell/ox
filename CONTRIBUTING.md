@@ -19,7 +19,9 @@ under `make run-dev` and `make test-live`.
    make install-hooks
    ```
 
-2. Start a development copy:
+2. Start a development copy. If Tailscale is connected, anyone who can reach
+   its [tailnet address and port](docs/installation.md#reach-ox-from-another-device)
+   can use the development copy without signing in.
 
    ```sh
    make run-dev
@@ -44,8 +46,11 @@ under `make run-dev` and `make test-live`.
    Open the printed Tailscale URL on the phone; it serves both the UI and its
    live updates.
 
-4. After a Go change, run `make restart-dev` to rebuild and restart `oxd` and
-   `ox`.
+4. After a Go change, run `make restart-dev` in another terminal in the same
+   checkout. Watch the original terminal for the build result and the relay's
+   URLs. The command only signals the running stack; a failed build leaves
+   the previous binaries running. Press Control-C in the original terminal to
+   stop the stack.
 
 `make install` replaces the installed Ox with this checkout's code and restarts
 it. It signs the binaries with the identity
@@ -62,9 +67,14 @@ it. It signs the binaries with the identity
   captures the client in every scene, light and dark, for checking how it looks.
 - **Documentation:** `make format-docs` formats `docs/`; the pre-commit hook
   refuses unformatted documents.
-- **Harnesses:** `make test-live` drives Claude Code and Pi with Haiku and
-  the Antigravity CLI with Gemini 4 Hydrogen through `oxd`. It also checks
-  OpenRouter's Decisions API.
+- **Harnesses:** `make test-live` makes real provider requests. Set up
+  [all three harnesses](docs/harness-support.md#requirements) on `PATH` and
+  supply `OPENROUTER_API_KEY` for the Decisions API. The tests check the
+  built-in Claude catalog and use Haiku 5.5. Pi needs access to
+  `opencode-go/claude-haiku-5-5` at `low`, or set `OX_LIVE_PI_MODEL` to an
+  available `provider/model` with that level. Check `agy models` for
+  `gemini-4-hydrogen-low` and `gemini-pro-orchestrator-argon`. The tests switch
+  to Argon to exercise a model without effort levels.
 
 On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in
@@ -116,7 +126,7 @@ make lint-web           # lint and type-check the web client with Biome and Type
 make test-web           # run the web client's lint, unit, and Playwright tests
 make test-web-unit      # run the web client's Vitest unit tests
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks
-make test-live          # run live tests against Claude Code (Haiku), Pi (Haiku through opencode-go), the Antigravity CLI (Gemini 4 Hydrogen), and OpenRouter Decisions
+make test-live          # exercise real harnesses and OpenRouter Decisions (see Validate a change)
 make lint-go            # run gofmt, go mod tidy, go fix, and golangci-lint checks
 make format-go          # gofmt
 make format-web         # format the web client with Biome

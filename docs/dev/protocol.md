@@ -117,7 +117,8 @@ Claude, Pi, and `agy`); `permission_modes`, the permission modes every harness
 takes, `manual`, `auto`, and `yolo`; `defaults`, the harness, model, effort, and
 permission mode a new session starts with; `ox_tools`, Ox's
 [MCP tools](mcp-tools.md#tools): `server`, the name the harnesses register the
-server under, and `names`, the tools' names without the harness's prefix; and
+server under, and `names`, the shared tools' names without the harness's prefix,
+excluding [harness-specific questions](mcp-tools.md#mcp-methods); and
 `commands`, the built-in commands, each with its bare `name` and `description`.
 The harnesses name each tool `mcp__<server>__<name>`. Clients autocomplete
 `/name` from `commands` on every harness and from [`skill/list`](#skilllist) on
@@ -456,10 +457,13 @@ set to `agy does not run /compact`, not as an RPC error.
 
 Built-in commands do not take images, and `/clear` does not take arguments;
 either is refused with `-32602`. Otherwise `/name [arguments]` runs the
-installed skill of that name on a harness with skill support. An unrecognized
-name, including a skill hidden from user invocation, returns `-32602` `Unknown
-skill: <name>` before starting a parked session, queueing an input, or creating
-a session. Native harness commands and a namespace such as `/ox:` are not passed
+installed skill of that name on a harness with skill support. The model receives
+the skill body with each `$ARGUMENTS` replaced by the trimmed arguments. Without
+that placeholder, nonempty arguments follow the body. Prompt updates retain the
+user's slash command, not the expanded instructions. An unrecognized name,
+including a skill hidden from user invocation, returns `-32602` `Unknown skill:
+<name>` before starting a parked session, queueing an input, or creating a
+session. Native harness commands and a namespace such as `/ox:` are not passed
 through. Use [`session/configure`](#sessionconfigure) to change model and
 effort. Inter-session messages and reports are not user commands.
 
@@ -676,7 +680,9 @@ updates reproduces the conversation. Deleting the session deletes its history.
 `follow_ups`, when present, lists the
 [editable tasks](#sessionqueue_follow_up-sessionedit_follow_up-sessionremove_follow_up)
 awaiting handoff. `processes` is the session's transient shell inventory, oldest
-launch first. Every row has `process_id`, `command`, `started_at`, and, when
+launch first. It holds up to 16 entries. At capacity a successful launch evicts
+the earliest-launched finished command. Eviction does not cancel a queued
+completion. Every row has `process_id`, `command`, `started_at`, and, when
 supplied, `description`. Its `state` is one of: `waiting`, `background`,
 `stopping`, `exited` (with `exit_code`) or `signaled` (with `signal`). Terminal
 rows have `finished_at` and `stopped: true` if a stop was requested. Each
@@ -993,9 +999,9 @@ the `idle` or `background` that releases it:
 
 | `type`               | Additional fields                                                                                                                                                                                                                                                                   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt_queued`      | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports                                                                                                                      | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                                                                   |
-| `prompt`             | [`sidebar_recency`](#workspacelist) only for recorded direct user input; `turn_started_at` while working; `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports            | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                                                               |
-| `prompt_cancelled`   | `text`: string; `images`: image IDs for a prompt with images; `from`, `from_label`, optional `from_name`: strings for a message; `reports` for session reports; optional `error`: string                                                                                            | This input was dropped before the harness took it. `error` gives the reason for refusal, handling outside the conversation, or failure to hand off a reserved replacement (including process exit). Plain Stop omits it. A new session's first prompt that could not be delivered names no images.                                                                                                                           |
+| `prompt_queued`      | Input fields below                                                                                                                                                                                                                                                                  | The prompt or message was accepted, behind every input the harness has not taken. The harness has not taken it yet. Each is announced once, at acceptance.                                                                                                                                                                                                                                                                   |
+| `prompt`             | Input fields below; [`sidebar_recency`](#workspacelist) only for recorded direct user input; `turn_started_at` while working                                                                                                                                                        | The harness took this prompt or message into its conversation.                                                                                                                                                                                                                                                                                                                                                               |
+| `prompt_cancelled`   | Input fields below; optional `error`: string                                                                                                                                                                                                                                        | This input was dropped before the harness took it. `error` gives the reason for refusal, handling outside the conversation, or failure to hand off a reserved replacement (including process exit). Plain Stop omits it. A new session's first prompt that could not be delivered names no images.                                                                                                                           |
 | `text_delta`         | `text`: string                                                                                                                                                                                                                                                                      | Append this fragment of top-level assistant text. If a successful turn result has text but none was streamed, the daemon publishes its text here before the result.                                                                                                                                                                                                                                                          |
 | `reasoning_delta`    | `text`: string                                                                                                                                                                                                                                                                      | Append this fragment of top-level reasoning: Claude's summary of its thinking, the Pi model's reasoning text, or `agy`'s thought text. Consecutive fragments form one stretch of reasoning; any other entry between them starts a new one.                                                                                                                                                                                   |
 | `tool_use`           | `tool_use_id`: string; `tool_name`: string; `input`: object                                                                                                                                                                                                                         | The model called a tool at the top level. A call with no `tool_result` when its turn's `result`, `exited`, or `parked` arrives did not finish.                                                                                                                                                                                                                                                                               |
@@ -1010,15 +1016,25 @@ the `idle` or `background` that releases it:
 | `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                                                               | The harness's subscription usage. Claude reports it each turn; Pi reports each change the `pi-subscription-usage` package reads, at start, after each turn, and every five minutes; `agy` after each turn.                                                                                                                                                                                                                   |
 | `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                                                                  | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; `agy` each time its figure changes during a turn. Without `context`, the figure is unknown until the next report, as after Pi compacts or `agy` runs `/clear`. |
 
-For a message, `from` is the sender's session ID, `from_label` is its label, and
-`from_name` is its child name, absent for a top-level sender. These fields are
-fixed when the message is sent; the recorded `prompt` keeps them even if the
-sender is deleted. For [session reports](mcp-tools.md#session-reports),
-`reports` is an array of reports, each with the same sender fields fixed when
-the report was made, and `text`; the input's `text` is empty, and there is no
-top-level `from`, `from_label`, `from_name`, or `images`. A `reports` input is
-also a [drop notice](mcp-tools.md#drop-notices), whose one report identifies the
-session that dropped the message.
+Match `prompt_queued`, `prompt`, and `prompt_cancelled` by `message_id`. Their
+input fields distinguish four sources. An empty `text` is omitted from these
+updates, unlike the strings in `session/get.queued`.
+
+- **User:** `text`, `images` (image IDs), or both. A first prompt cancelled
+  before its images were stored can have neither.
+- **Message:** `text`, `from` (sender's session ID), `from_label`, and
+  `from_name` for a child sender. Sender fields are fixed at send time and
+  survive the sender's deletion.
+- **Reports:** `reports`, an array of
+  [session reports](mcp-tools.md#session-reports), each with `text` and the same
+  sender fields fixed when the report was made. A
+  [drop notice](mcp-tools.md#drop-notices) has one report identifying the
+  session that dropped the message.
+- **Shell completion:** `shell_completion` with `process_id`, `command`,
+  [bounded `output`](mcp-tools.md#shell), `exit_code` or `signal`, and `stopped:
+  true` if stopped. This is machine input, not a user prompt. A completion
+  offered again after [Stop](#sessioninterrupt) keeps its `process_id` but gets
+  a new `message_id`.
 
 `running` means the harness is working. `requires_action` means it is waiting
 for user action; read the approval notifications to obtain the requests. `idle`
@@ -1054,6 +1070,12 @@ a state: the session stays `running` until Ox runs the command or publishes its
 approval. Claude always runs in its own manual mode, which asks only about the
 calls its rules do not already allow; see
 [`can_use_tool`](harnesses/claude-code.md#can_use_tool).
+
+For a `judge` verdict, a shell command runs without an approval only if the
+[decision model](../permissions.md#how-auto-checks-shell-commands) returns a
+combined risk below 0.48. For each risk probability `p`, multiply the values
+`1 - p` together and subtract the product from 1. At the threshold or above, or
+when no score is available, the client receives an approval.
 
 Ox forwards the complete [`can_use_tool`](harnesses/claude-code.md#can_use_tool)
 request, including any display metadata, tool input, permission suggestions, or

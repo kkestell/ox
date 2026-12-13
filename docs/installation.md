@@ -38,7 +38,8 @@ open it in your browser.
   [Code signing](#code-signing).
 - **A configured harness.** The built-in configuration requires Claude Code. See
   [Harness requirements](harness-support.md#requirements) for setup or
-  [run Ox without Claude](troubleshooting.md#claude-code-stops-ox-from-starting).
+  [configure Ox without Claude](configuration.md#run-without-claude-code) before
+  installing.
 
 ## Code signing
 
@@ -82,11 +83,14 @@ signs them, copies them into Ox's data directory, and loads two launch agents:
 - `oxd` runs your sessions and shows the Ox ring in the menu bar.
 - `ox` serves the web client at `http://localhost:7988`.
 
-It prints `started org.kestell.ox` and `started org.kestell.oxd`. Both agents
-run through your login shell, so `oxd` and the harnesses it starts see your
-`PATH` and environment. Both start again at each login.
+On first install it prints `started org.kestell.ox` and `started
+org.kestell.oxd`. These lines confirm registration with `launchd`, not a
+successful startup. If Ox does not open,
+[check the logs](troubleshooting.md#read-the-logs). Both agents run through your
+login shell, so `oxd` and the harnesses it starts see your `PATH` and
+environment. Both start again at each login.
 
-On its first start, `oxd` writes the built-in configuration.
+If there is no configuration file, Ox writes the built-in configuration.
 [Configuration](configuration.md) describes each field, and
 [Files and storage](storage.md#ox-files) lists where the binaries, launch
 agents, configuration, and logs live.
@@ -104,7 +108,10 @@ The sidebar is empty until you add a workspace.
 
 By default, `ox` serves the web client on this Mac alone. To use a browser on
 your phone or another computer, serve Ox on your
-[Tailscale](https://tailscale.com) network too:
+[Tailscale](https://tailscale.com) network too. **Anyone who can reach that
+address and port can use your sessions and start commands on your Mac.** There
+is no browser sign-in or pairing. Restrict access on the tailnet to devices you
+trust before enabling it:
 
 1. Connect the Mac and the other device to the same tailnet, and find the Mac's
    Tailscale address with `tailscale ip -4`.
@@ -118,7 +125,6 @@ your phone or another computer, serve Ox on your
    If only the Mac can open Ox,
    [check the Tailscale connection](troubleshooting.md#another-device-cannot-reach-ox-over-tailscale).
 
-Every device on your tailnet can use the web client, with no sign-in or pairing.
 On a phone, add the page to the Home Screen to open Ox like an app. The phone
 layout is in the [interface reference](interface.md#on-a-phone).
 
@@ -144,8 +150,10 @@ who can reach the web client.
 
 ## Save the OpenRouter key
 
-Auto mode uses an optional OpenRouter key to judge shell commands. Ox reads the
-key from your login Keychain, where Settings saves it. Pi uses its own
+Auto mode uses an optional OpenRouter key to judge shell commands. Before saving
+one, check
+[what Ox sends to OpenRouter](permissions.md#how-auto-checks-shell-commands). Ox
+reads the key from your login Keychain, where Settings saves it. Pi uses its own
 [provider credentials](harness-support.md#requirements), even for OpenRouter.
 
 1. Choose **Settings** (the gear at the top of the sidebar).
