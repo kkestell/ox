@@ -553,9 +553,9 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	ids := sendHeld(t, a)
 	*updates = nil
 	a.Stop()
-	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", ids[0], ""), kind("prompt_cancelled", ids[1], ""), kind("exited", ids[0], "")}) ||
+	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", ids[0], ""), kind("prompt_cancelled", ids[1], ""), kind("exited", ids[1], "")}) ||
 		ofType(*updates, "prompt_cancelled")[0].Text != "hello" || ofType(*updates, "exited")[0].Error != "Claude was stopped" {
-		t.Fatalf("a stop did not drop the untaken inputs, oldest first, then end the written one: %+v", *updates)
+		t.Fatalf("a stop did not drop the untaken inputs oldest first and name the latest one: %+v", *updates)
 	}
 	if queued := a.Snapshot().Queued; len(queued) != 0 {
 		t.Fatalf("the snapshot reports an input after exit: %+v", queued)
@@ -749,46 +749,118 @@ func TestContextIsPublished(t *testing.T) {
 // Claude exits on its own only on failure, which clients see even when no
 // prompt is active; an exit Ox asked for is plain parking.
 func TestUnexpectedExitIsReported(t *testing.T) {
-	a, _, updates := testAgent()
-	a.Handle(process.Exit{Err: errors.New("exit status 1"), Stderr: "an unexpected diagnostic"})
-	if !a.Exited() || !slices.Equal(kinds(*updates), []string{kind("exited", "", "")}) || !strings.Contains(ofType(*updates, "exited")[0].Error, "exit status 1\nan unexpected diagnostic") {
-		t.Fatalf("an unexpected exit looked like parking: %+v", *updates)
-	}
-
-	a, _, updates = testAgent()
-	id, err := sendTestPrompt(a, "hello")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Handle(process.Exit{Err: errors.New("exit status 1")})
-	var exits []agent.Update
-	for _, u := range *updates {
-		if u.Type == "exited" {
-			exits = append(exits, u)
+	exit := process.Exit{Err: errors.New("exit status 1")}
+	const exitReason = "Claude exited: exit status 1"
+	checkExit := func(t *testing.T, a *Agent, updates recorder, id, reason string) {
+		t.Helper()
+		exits := ofType(updates, "exited")
+		if !a.Exited() || len(exits) != 1 || exits[0].MessageID != id || exits[0].Error != reason {
+			t.Fatalf("expected one exit naming %q with reason %q: %+v", id, reason, updates)
 		}
 	}
-	if len(exits) != 1 || exits[0].MessageID != id {
-		t.Fatalf("an unexpected exit during a prompt was not reported once, naming it: %+v", *updates)
-	}
 
-	a, _, updates = testAgent()
-	id, err = sendTestPrompt(a, "hello")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Handle(plainText("API Error: Connection refused"))
-	a.Handle(process.Exit{Err: errors.New("exit status 1")})
-	exits = nil
-	for _, u := range *updates {
-		if u.Type == "exited" {
-			exits = append(exits, u)
+	t.Run("stderr without a prompt", func(t *testing.T) {
+		a, _, updates := testAgent()
+		a.Handle(process.Exit{Err: exit.Err, Stderr: "an unexpected diagnostic"})
+		checkExit(t, a, *updates, "", exitReason+"\nan unexpected diagnostic")
+	})
+
+	t.Run("before uptake", func(t *testing.T) {
+		a, _, updates := testAgent()
+		id, err := sendTestPrompt(a, "hello")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if len(exits) != 1 || exits[0].MessageID != id || !strings.Contains(exits[0].Error, "exit status 1") || !strings.Contains(exits[0].Error, "API Error: Connection refused") {
-		t.Fatalf("an exit after startup dropped Claude's plain-text line: %+v", *updates)
-	}
+		*updates = nil
+		a.Handle(plainText("API Error: Connection refused"))
+		a.Handle(exit)
+		checkExit(t, a, *updates, id, exitReason+"\nAPI Error: Connection refused")
+		if len(*updates) != 2 || !cancelled((*updates)[:1], []string{id}) {
+			t.Fatalf("the untaken input was not only cancelled: %+v", *updates)
+		}
+	})
 
-	a, _, updates = stoppableAgent(t)
+	t.Run("after uptake with untaken follow-ups", func(t *testing.T) {
+		a, input, updates, taken := promptingAgent(t)
+		a.Handle(plainText("current turn diagnostic"))
+		ids := sendHeld(t, a)
+		if got := written(t, input); !slices.Equal(got, ids[:1]) {
+			t.Fatalf("Claude should have been sent only the first follow-up: %v", got)
+		}
+		before := len(*updates)
+		a.Handle(exit)
+		checkExit(t, a, *updates, taken, exitReason+"\ncurrent turn diagnostic")
+		if len(ofType(*updates, "prompt")) != 0 || len(*updates) != before+len(ids)+1 ||
+			!cancelled((*updates)[before:len(*updates)-1], ids) {
+			t.Fatalf("the untaken follow-ups were not only cancelled in order: %+v", *updates)
+		}
+	})
+
+	t.Run("initialize clears startup text", func(t *testing.T) {
+		a, updates := startingAgent(io.Discard, make(chan agent.Event), nil)
+		a.Handle(plainText("startup diagnostic"))
+		a.Handle(initialized)
+		a.Handle(exit)
+		checkExit(t, a, *updates, "", exitReason)
+	})
+
+	t.Run("writing a new prompt clears old text", func(t *testing.T) {
+		a, _, updates := testAgent()
+		a.Handle(plainText("diagnostic while idle"))
+		id, err := sendTestPrompt(a, "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Handle(exit)
+		checkExit(t, a, *updates, id, exitReason)
+	})
+
+	t.Run("uptake clears old text", func(t *testing.T) {
+		a, _, updates := testAgent()
+		id, err := sendTestPrompt(a, "hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Handle(plainText("diagnostic before uptake"))
+		output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"started"}`)
+		a.Handle(exit)
+		checkExit(t, a, *updates, id, exitReason)
+	})
+
+	t.Run("state transitions clear old text", func(t *testing.T) {
+		for _, next := range []string{"running", "idle"} {
+			t.Run(next, func(t *testing.T) {
+				a, _, updates := testAgent()
+				if next == "idle" {
+					state(t, a, "running")
+				}
+				a.Handle(plainText("diagnostic before transition"))
+				state(t, a, next)
+				a.Handle(exit)
+				checkExit(t, a, *updates, "", exitReason)
+			})
+		}
+	})
+
+	t.Run("completed turn clears old text before idle", func(t *testing.T) {
+		a, _, updates, _ := promptingAgent(t)
+		a.Handle(plainText("diagnostic from the completed turn"))
+		output(t, a, `{"type":"result","subtype":"success","terminal_reason":"completed"}`)
+		a.Handle(exit)
+		checkExit(t, a, *updates, "", exitReason)
+	})
+
+	t.Run("a later failure keeps its own text", func(t *testing.T) {
+		a, _, updates, _ := promptingAgent(t)
+		a.Handle(plainText("diagnostic from the completed turn"))
+		output(t, a, `{"type":"result","subtype":"success","terminal_reason":"completed"}`)
+		state(t, a, "idle")
+		a.Handle(plainText("a new diagnostic"))
+		a.Handle(exit)
+		checkExit(t, a, *updates, "", exitReason+"\na new diagnostic")
+	})
+
+	a, _, updates := stoppableAgent(t)
 	a.Stop()
 	if !a.Exited() || len(*updates) != 0 {
 		t.Fatalf("a requested stop was reported as a failure: %+v", *updates)

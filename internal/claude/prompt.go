@@ -57,7 +57,7 @@ func (a *Agent) Send(input agent.Input) error {
 				return err
 			}
 		}
-	case *starting, startTimedOut, *configuring, timedOut:
+	case starting, startTimedOut, *configuring, timedOut:
 		// Held until ready, or dropped by the end.
 	case exited:
 		return agent.ErrExited
@@ -78,6 +78,9 @@ func (a *Agent) write(input agent.Input) error {
 	}
 	if err := a.input.Prompt(input.MessageID, content, input.Images); err != nil {
 		return fmt.Errorf("send prompt to Claude: %w", err)
+	}
+	if a.tracker.Reported() == agent.StateIdle {
+		a.exitDiagnostic = ""
 	}
 	p, ok := a.phase.(*prompting)
 	if !ok {
@@ -123,7 +126,7 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	}
 	a.tracker.DropFrom(written)
 	switch a.phase.(type) {
-	case *starting, available, *prompting, *configuring:
+	case starting, available, *prompting, *configuring:
 		if a.tracker.Idle() {
 			done(nil)
 			return
@@ -179,6 +182,7 @@ func (a *Agent) waiting(id string) *prompting {
 }
 
 func (a *Agent) commandStarted(id string) {
+	a.exitDiagnostic = ""
 	p := a.waiting(id)
 	if p == nil {
 		return
@@ -202,6 +206,9 @@ func (a *Agent) commandCancelled(id string) {
 // sessionState records Claude's state. Idle with nothing untaken releases a
 // prompt, naming the latest input written. Idle ends any stopped turn.
 func (a *Agent) sessionState(state string) {
+	if state != a.tracker.Reported() {
+		a.exitDiagnostic = ""
+	}
 	if state != agent.StateIdle {
 		a.tracker.Report(state, "")
 		return

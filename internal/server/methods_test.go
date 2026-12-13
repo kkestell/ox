@@ -1814,32 +1814,39 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 // transcript Claude deleted, drops one prompt with a notice in the
 // transcript; the next send starts a new conversation.
 func TestUnresumableConversationStartsAnew(t *testing.T) {
-	st, _, c, args := unresumableSession(t, "")
+	for name, afterInitialize := range map[string]bool{"before initialize": false, "after initialize": true} {
+		t.Run(name, func(t *testing.T) {
+			st, _, c, args := unresumableSession(t, "", afterInitialize)
 
-	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
-	var got struct {
-		History []agent.Update `json:"history"`
-	}
-	json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
-	if len(got.History) != 2 || !strings.Contains(got.History[0].Error, lostNotice) || got.History[1].Type != "parked" {
-		t.Fatalf("the notice was not recorded: %+v", got.History)
-	}
+			lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
+			var got struct {
+				History []agent.Update `json:"history"`
+			}
+			json.Unmarshal(c.call("session/get", map[string]string{"session_id": unresumable}), &got)
+			if len(got.History) != 2 || got.History[0].Type != "exited" || !strings.Contains(got.History[0].Error, lostNotice) || got.History[1].Type != "parked" {
+				t.Fatalf("the notice was not recorded: %+v", got.History)
+			}
+			workspaces, err := st.Workspaces()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if token := workspaces[0].Sessions[0].ResumeToken; token != "" {
+				t.Fatalf("the stored token was kept: %q", token)
+			}
 
-	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
-	c.update(unresumable, "prompt")
-	if lines := starts(t, args); len(lines) != 2 || strings.Contains(lines[1], "--resume") || !strings.Contains(lines[1], "--session-id=") {
-		t.Fatalf("the next send did not start a new conversation: %q", lines)
-	}
-	workspaces, err := st.Workspaces()
-	if err != nil || workspaces[0].Sessions[0].ResumeToken != "" {
-		t.Fatalf("the stored token was kept: %v", err)
+			c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
+			c.update(unresumable, "prompt")
+			if lines := starts(t, args); len(lines) != 2 || !strings.Contains(lines[0], "--resume=gone") || strings.Contains(lines[1], "--resume") || !strings.Contains(lines[1], "--session-id=") {
+				t.Fatalf("the next send did not start a new conversation: %q", lines)
+			}
+		})
 	}
 }
 
 // A session forgets a conversation Claude no longer has even when storing
 // that fails, so the next send starts a new one instead of failing again.
 func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
-	st, _, c, args := unresumableSession(t, "")
+	st, _, c, args := unresumableSession(t, "", false)
 	st.Close()
 	lost(t, c, c.request("session/send", map[string]string{"session_id": unresumable, "text": "hi"}))
 	c.call("session/send", map[string]string{"session_id": unresumable, "text": "hi"})
@@ -1850,7 +1857,7 @@ func TestUnresumableConversationForgottenWhenNotStored(t *testing.T) {
 }
 
 func TestMessageToUnresumableConversationLeavesOneNotice(t *testing.T) {
-	_, s, c, args := unresumableSession(t, "sender-session")
+	_, s, c, args := unresumableSession(t, "sender-session", false)
 	sender := attach(t, s, "sender-session")
 	if text, refused := sender.tool("send_message", map[string]string{"to": unresumable, "text": "hi"}); refused {
 		t.Fatal(text)
@@ -1925,20 +1932,21 @@ const unresumable = "unresumable-session"
 
 // unresumableSession serves a stored session whose resume token Claude no
 // longer has, the child of the session parent when parent is not empty. It
-// returns the store, a client, and the file where the stand-in Claude records
-// its arguments.
-func unresumableSession(t *testing.T, parent string) (*store.Store, *Server, *client, string) {
+// returns the store, server, client, and the file where the stand-in Claude
+// records its arguments.
+func unresumableSession(t *testing.T, parent string, afterInitialize bool) (*store.Store, *Server, *client, string) {
 	t.Helper()
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
-	// A stand-in for Claude, which fails a resume as Claude does when it has
-	// no transcript for the ID.
-	script := logStarts(args) +
-		`case "$*" in *--resume=*) echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: gone"]}'; exit 1;; esac` + "\n" +
-		"read line\n" +
-		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
-		takePrompt +
-		"exec cat >/dev/null\n"
+	initialize := "read line\n" +
+		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n"
+	refuse := `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: gone"]}'; exit 1`
+	if afterInitialize {
+		// Wait for Ox to handle initialize and write the prompt, without taking it.
+		refuse = initialize + "read prompt || exit 2\n" + refuse
+	}
+	script := logStarts(args) + "case \"$*\" in *--resume=*)\n" + refuse + ";; esac\n" +
+		initialize + takePrompt + "exec cat >/dev/null\n"
 	standIn(t, dir, "claude", script)
 
 	st := openStore(t)
