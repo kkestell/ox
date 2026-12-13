@@ -14,6 +14,8 @@ const sent = (page: Page, method: string) =>
   page.waitForRequest(
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
   );
+const usageBar = (page: Page, window: string) =>
+  page.getByRole("group", { name: "Usage" }).getByRole("meter", { name: `${window} usage` });
 const chooseModel = async (page: Page, name: string) => {
   await settings(page).click();
   await picker(page)
@@ -144,7 +146,7 @@ test.describe("session settings", () => {
           { interval_seconds: 18000, used_percent: 94, resets_at: new Date(Date.now() + 1_800_000).toISOString() },
         ],
       });
-      await expect(meter(page).getByText("5h 94%")).toBeVisible();
+      await expect(usageBar(page, "5-hour")).toHaveAttribute("aria-valuenow", "94");
       await expect(search).toBeFocused();
     }
   });
@@ -493,18 +495,25 @@ test.describe("context and usage", () => {
     weekly.setUTCDate(weekly.getUTCDate() + 2);
     weekly.setUTCHours(9, 0, 0, 0);
     const day = weekly.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
-    await readings(
-      oxd,
-      {
-        type: "usage",
-        usage: [
-          { interval_seconds: 18000, used_percent: 62, resets_at: new Date(now + 134.5 * 60_000).toISOString() },
-          { interval_seconds: 604800, used_percent: 31, resets_at: weekly.toISOString() },
-        ],
-      },
-      { type: "context", context: { tokens: 84200, window: 200000 } },
-    );
+    await readings(oxd, { type: "context", context: { tokens: 84200, window: 200000 } });
     await expect(meter(page)).toHaveText("42%");
+    // Usage arrives after the context meter mounts. Both views must tick together.
+    await page.clock.fastForward(15_000);
+    await readings(oxd, {
+      type: "usage",
+      usage: [
+        { interval_seconds: 18000, used_percent: 62, resets_at: new Date(now + 134.5 * 60_000).toISOString() },
+        { interval_seconds: 604800, used_percent: 31, resets_at: weekly.toISOString() },
+      ],
+    });
+    if (phone()) {
+      await expect(page.getByRole("group", { name: "Usage" })).toHaveCount(0);
+    } else {
+      await expect(usageBar(page, "5-hour")).toHaveText("5h62%2h 14m");
+      await expect(usageBar(page, "5-hour")).toHaveAttribute("aria-valuetext", "62%, ahead of pace, resets in 2h 14m");
+      await expect(usageBar(page, "Weekly")).toHaveText(`7d31%${day} 09:00`);
+      await expect(usageBar(page, "Weekly")).toBeInViewport();
+    }
     await page.screenshot({ path: info.outputPath("meter.png") });
     await meter(page).click();
     const dialog = page.getByRole("dialog", { name: phone() ? "Session" : "Context and usage" });
@@ -522,12 +531,13 @@ test.describe("context and usage", () => {
       await expect(dialog.getByText(text, { exact: true })).toBeVisible();
     }
     await page.screenshot({ path: info.outputPath("meter-open.png") });
-    await page.clock.fastForward(60_000);
+    await page.clock.fastForward(50_000);
     await expect(dialog).toContainText("resets in 2h 13m");
     await expect(dialog).toContainText("updated 2 min ago");
     if (phone()) await dialog.getByRole("button", { name: "Close" }).click();
     else await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+    if (!phone()) await expect(usageBar(page, "5-hour")).toContainText("2h 13m");
     await readings(oxd, { type: "context" });
     await expect(meter(page)).toHaveAccessibleDescription("Usage only");
     await expect(meter(page)).toHaveText("");
@@ -557,18 +567,39 @@ test.describe("context and usage", () => {
       },
     );
     await expect(meter(page).getByText("92%")).toBeVisible();
-    await expect(meter(page).getByText("5h 94%")).toBeVisible();
-    await expect(meter(page)).toHaveAccessibleDescription(/nearly full/);
+    if (phone()) {
+      await expect(meter(page).getByText("5h 94%")).toBeVisible();
+      await expect(meter(page)).toHaveAccessibleDescription("92% context, nearly full · 5h 94%");
+    } else {
+      await expect(usageBar(page, "5-hour")).toHaveAttribute("aria-valuenow", "94");
+      await expect(meter(page)).toHaveText("92%");
+      await expect(meter(page)).toHaveAccessibleDescription("92% context, nearly full");
+    }
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("meter-warning.png") });
   });
   test("keeps settings and context reachable in a narrow chat", async ({ page, oxd }) => {
     await open(page);
-    await readings(oxd, { type: "context", context: { tokens: 420, window: 1000 } });
+    const resets_at = new Date(Date.now() + 3_600_000).toISOString();
+    await readings(
+      oxd,
+      { type: "context", context: { tokens: 420, window: 1000 } },
+      {
+        type: "usage",
+        usage: [
+          { interval_seconds: 18000, used_percent: 20, resets_at },
+          { interval_seconds: 604800, used_percent: 10, resets_at },
+        ],
+      },
+    );
+    if (!phone()) await expect(usageBar(page, "Weekly")).toBeInViewport();
     await expect(settings(page)).toHaveAccessibleName("Model: Opus 5.5 · Extended context, High");
     if (phone()) {
       await page.setViewportSize({ width: 320, height: 778 });
     } else {
+      // Leave room for only part of the first window. It must hide as a whole.
+      await page.setViewportSize({ width: 1000, height: 800 });
+      await expect(usageBar(page, "5-hour")).not.toBeInViewport();
       await page.setViewportSize({ width: 701, height: 800 });
       const sidebar = page.getByRole("separator", { name: "Resize Sidebar" });
       await sidebar.focus();
@@ -580,6 +611,8 @@ test.describe("context and usage", () => {
     await expect(settings(page)).toHaveText("Opus 5.5 · Extended context High", { useInnerText: true });
     await expect(meter(page).getByText("42%")).toBeVisible();
     await expect(meter(page)).toBeInViewport();
+    // The usage windows that no longer fit beside the controls clip away.
+    if (!phone()) await expect(usageBar(page, "Weekly")).not.toBeInViewport();
     await settings(page).click();
     await expect(picker(page)).toBeVisible();
   });
