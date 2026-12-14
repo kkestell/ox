@@ -833,6 +833,11 @@ conversation file, and `agy`'s conversation stay on disk. While a destroy waits,
 family members answer other requests, and refuse a prompt, a message, a child,
 and an overlapping destroy with `-32000` `session is being deleted`.
 
+Once shutdown begins, the daemon refuses new destroy requests with `-32000`
+`daemon is shutting down`. A pending request can instead return `-32001`
+`session not found` if the session stops before handling it. Normal shutdown
+waits for a destroy that has begun tearing down the family.
+
 Deleting a child leaves its top-level session's worktree alone. When the target
 owns a worktree, it is checked before anything stops. A worktree holding work
 its removal would lose returns `-32004` and leaves the whole family as it was,

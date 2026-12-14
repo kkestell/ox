@@ -59,8 +59,9 @@ See [Session cleanup](storage.md#session-cleanup) for what stays on disk.
 in parallel and waits for their harnesses and shell processes to exit. If Ox is
 still preparing a new session’s worktree, it finishes the checkout and keeps the
 session, but drops the first prompt with the message `daemon is shutting down`.
-A second **Quit** tells the remaining processes to stop and exits without
-waiting.
+A delete already under way finishes before Ox exits. If the delete fails, any
+sessions it could not delete are left parked. A second **Quit** tells the
+remaining processes to stop and exits without waiting.
 
 After a [restart](installation.md#stop-and-start-ox), sessions are parked. Their
 transcripts, pauses and archive status survive. Queued follow-ups and a **Stop

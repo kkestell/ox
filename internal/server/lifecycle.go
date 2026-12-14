@@ -423,7 +423,9 @@ func (sess *session) retire(a agent.Agent) {
 
 // destroy holds the family through preflight so no child can join between
 // the check and its parent's entry into deleting. Only a top-level session
-// owns a worktree; all its descendants may be using it.
+// owns a worktree; all its descendants may be using it. Once deletion commits,
+// each owner keeps running until its finishDelete, so those posts land and
+// Close waits for the outcome.
 func (sess *session) destroy(reply func(error)) {
 	if sess.deleting() {
 		reply(errDeleting)
@@ -431,12 +433,19 @@ func (sess *session) destroy(reply func(error)) {
 	}
 	family := sess.holdFamily()
 	defer family.release()
-	sess.server.mu.Lock()
+	s := sess.server
+	s.mu.Lock()
+	// A descendant may already have ended if Close began before the hold.
+	closed := s.closed
 	overlap := slices.ContainsFunc(family.members[1:], (*session).deleting)
-	sess.server.mu.Unlock()
-	if overlap {
+	s.mu.Unlock()
+	if closed || overlap {
 		family.apply(nil)
-		reply(errDeleting)
+		if closed {
+			reply(errShuttingDown)
+		} else {
+			reply(errDeleting)
+		}
 		return
 	}
 	if sess.worktree != "" {
@@ -459,15 +468,10 @@ func (sess *session) destroy(reply func(error)) {
 		// success, remove children before their parent, on each owner.
 		finished := make(chan error)
 		for _, child := range slices.Backward(family.members[1:]) {
-			if child.post(func() { finished <- child.finishDelete(err) }) {
-				err = <-finished
-			} else {
-				err = errShuttingDown
-			}
+			child.post(func() { finished <- child.finishDelete(err) })
+			err = <-finished
 		}
-		if !sess.post(func() { reply(sess.finishDelete(err)) }) {
-			reply(errShuttingDown)
-		}
+		sess.post(func() { reply(sess.finishDelete(err)) })
 	}()
 }
 
@@ -491,19 +495,25 @@ func (sess *session) teardown(deleting bool) []<-chan struct{} {
 // finishDelete ends the delete in progress: it deletes the session and
 // removes it from every client, dropping its untaken reports, or, when that
 // fails, leaves the session parked and listed, with its reports and the
-// reports to it delivered as if no delete had been tried.
+// reports to it delivered as if no delete had been tried. During shutdown a
+// failed delete ends the parked session's goroutine too.
 func (sess *session) finishDelete(err error) error {
+	s := sess.server
 	if err == nil {
-		if err = sess.server.store.DeleteSession(sess.id); err != nil {
+		if err = s.store.DeleteSession(sess.id); err != nil {
 			log.Printf("session %s: delete: %v", sess.id, err)
 		}
 	}
-	s := sess.server
+	s.mu.Lock()
 	if err != nil {
-		sess.enter(phaseParked{})
+		sess.enterLocked(phaseParked{})
+		closed := s.closed
+		s.mu.Unlock()
+		if closed {
+			sess.end()
+		}
 		return err
 	}
-	s.mu.Lock()
 	delete(s.sessions, sess.id)
 	for _, w := range s.workspaces {
 		w.sessions = slices.DeleteFunc(w.sessions, func(other *session) bool { return other == sess })
@@ -517,8 +527,11 @@ func (sess *session) finishDelete(err error) error {
 }
 
 // end stops the session's processes, then waits for them before its
-// goroutine exits.
+// goroutine exits. A session being deleted ends when its delete finishes.
 func (sess *session) end() {
+	if sess.deleting() {
+		return
+	}
 	for _, reaped := range sess.teardown(false) {
 		<-reaped
 	}
