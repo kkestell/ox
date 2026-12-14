@@ -49,8 +49,15 @@ type phaseRunning struct {
 }
 
 // A Stop targets at most one result, even if the harness publishes another
-// turn before acknowledging the interrupt. Concurrent Stops may share it.
-type stopWindow struct{ requests int }
+// turn before acknowledging the interrupt. Concurrent Stops may share it. by
+// is who asked: StoppedByUser once the user asked. reported is set once a
+// result has reported the stopped turn; the window stays open, for the drops
+// the harness publishes after that result, until every request is done.
+type stopWindow struct {
+	requests int
+	by       string
+	reported bool
+}
 
 // waiting reports that a model and effort choice or configuration waits.
 func (r *phaseRunning) waiting() bool {

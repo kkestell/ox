@@ -103,7 +103,10 @@ export type Update = { time?: string } & (
   | { type: "approval_answered" | "approval_cancelled"; request_id: string }
   | { type: "tool_use"; tool_use_id: string; tool_name: string; input: Record<string, unknown> }
   | { type: "tool_result"; tool_use_id: string; images?: string[]; result: { text: string; is_error: boolean } }
-  | { type: "result"; result: { text: string; is_error: boolean; interrupted?: boolean; stop_requested?: boolean } }
+  | {
+      type: "result";
+      result: { text: string; is_error: boolean; interrupted?: boolean; stopped_by?: "user" | "parent" };
+    }
   | { type: "exited"; error?: string }
   | { type: "usage"; usage: readonly UsageWindow[] }
   | { type: "context"; context?: ContextUsage }

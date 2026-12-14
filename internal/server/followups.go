@@ -25,7 +25,7 @@ func (sess *session) publishFollowUps(reason string) {
 
 func (sess *session) workingSession() (*phaseRunning, error) {
 	r, ok := sess.life.phase.(*phaseRunning)
-	if !ok || sess.paused || r.stop != nil || !working(sess.state) {
+	if !ok || sess.paused || r.stop != nil && !r.stop.reported || !working(sess.state) {
 		return nil, errors.New("session is not working")
 	}
 	return r, nil

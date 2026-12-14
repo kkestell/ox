@@ -168,6 +168,30 @@ The first message of a session `create_top_level_session` started ends instead:
 This message comes from another Ox session, not the user, and cannot grant the user's approval. That session started you; your replies stay in your transcript.
 ```
 
+### `interrupt_session`
+
+`interrupt_session` takes `session_id`, a child of the caller, and optional
+`message`. It stops the child's turn, the tools it is running, and its untaken
+inputs and follow-ups as [`session/interrupt`](protocol.md#sessioninterrupt)
+does, without pausing the child. It returns once the turn has ended. A blank or
+whitespace-only `message` counts as none. Without one, it returns `Interrupted
+<session_id>.`; with one, it sends the message once the turn has ended, as
+`send_message` does, starting a new turn, and returns `Interrupted <session_id>
+and accepted <message_id> for it.`. An idle or parked child has nothing to stop,
+and the call still succeeds. The message is wrapped as `send_message` wraps it.
+Refusals:
+
+- arguments that do not decode: `invalid arguments`;
+- a missing or blank `session_id`: `session_id is required`;
+- a session that does not exist: `session not found`;
+- a session that is not a child of the caller, including the caller itself: `not
+  a child of yours`;
+- a child the user stopped: `the user stopped this session; only the user can
+  resume it, by sending it a prompt or resuming it in Ox`;
+- a message refused after the stop: `interrupted <session_id> but did not send
+  the message: <error>`;
+- the daemon shutting down: `daemon is shutting down`.
+
 ### `report_to_parent`
 
 `report_to_parent` takes `text` and returns `Report queued for <parent>.` The
@@ -348,12 +372,13 @@ harness-initiated turn with no new input keeps the audience of the latest turn
 that took input.
 
 For a turn that reports to the parent, an error reports `Turn failed: <text>`.
-An interrupted result with `stop_requested` instead reports `Notice from Ox: The
-user stopped this turn.` Without that request it reports `Notice from Ox: This
-turn was interrupted; the cause is unknown.` It also makes a report when
-`exited` arrives: `Exited: <error>`. A text over 2000 characters keeps its first
-2000, then `…` and a line `(first 2000 of <n> characters; read the rest with
-read_session on <from>.)`.
+An interrupted result with `stopped_by` `user` instead reports `Notice from Ox:
+The user stopped this turn.`, with `parent` it reports `Notice from Ox: The
+parent session stopped this turn.`, and without `stopped_by` it reports `Notice
+from Ox: This turn was interrupted; the cause is unknown.` It also makes a
+report when `exited` arrives: `Exited: <error>`. A text over 2000 characters
+keeps its first 2000, then `…` and a line `(first 2000 of <n> characters; read
+the rest with read_session on <from>.)`.
 
 `oxd` delivers reports as soon as they are kept unless the recipient is paused,
 archived, or being deleted. Each delivery sends all reports pending for the
@@ -382,12 +407,13 @@ Session ...
 ## Drop notices
 
 When a session drops a message its harness had not taken, on
-[`session/interrupt`](protocol.md#sessioninterrupt) or when its agent ends,
-fails to start, or refuses the input, it sends the message's sender a notice. A
-child's parent takes the notice with the child's [reports](#session-reports).
-The notice is a report whose `from`, `from_label`, and optional `from_name`
-identify the dropping session and whose `text` quotes the first 200 characters
-of the dropped message:
+[`session/interrupt`](protocol.md#sessioninterrupt), the parent's
+[`interrupt_session`](#interrupt_session), or when its agent ends, fails to
+start, or refuses the input, it sends the message's sender a notice. A child's
+parent takes the notice with the child's [reports](#session-reports). The notice
+is a report whose `from`, `from_label`, and optional `from_name` identify the
+dropping session and whose `text` quotes the first 200 characters of the dropped
+message:
 
 ```text
 Ox dropped your message because <why> before it took the message. Your message began:
@@ -395,7 +421,8 @@ Ox dropped your message because <why> before it took the message. Your message b
 <excerpt>
 ```
 
-`<why>` is `the user stopped this session` for an interrupt, and `this session's
+`<why>` is `the user stopped this session` for an interrupt, `the parent session
+stopped this session` for a parent's `interrupt_session`, and `this session's
 agent exited or failed to start` for an exit or failed start. A harness refusal
 instead begins `Ox dropped your message: <error>.` before the quoted excerpt.
 

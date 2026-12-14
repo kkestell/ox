@@ -161,6 +161,7 @@ const sessionInstructions = "Ox creates the worktrees its sessions run in, and i
 	"`send_message` returns the accepted message ID. If you need to check uptake, `read_session` marks that ID taken when the harness takes the message. " +
 	"Reports arrive later as new input, " +
 	"so end your turn instead of waiting or polling with `read_session`.\n\n" +
+	"To stop a child session's turn, call `interrupt_session`; with a message, it sends the message once the turn has ended. It does not pause the child.\n\n" +
 	"A parked session has no running harness, and a message starts it. Message one only when you need it.\n\n" +
 	"When the user stops a session's work, Ox refuses messages to it until the user resumes it, which only the user can do in Ox. " +
 	"If you need it to continue, ask the user.\n\n" +
@@ -224,6 +225,21 @@ func init() {
 				"required": []string{"to", "text"},
 			},
 			call: sendMessage,
+		},
+		{
+			name: "interrupt_session",
+			description: "Stop the turn of one of your child sessions, named by its session ID, with the tools it is running, and drop the inputs it has not taken, including your earlier messages. " +
+				"Returns once the turn has ended. With message, Ox then sends it as send_message does, starting a new turn, and returns its message ID. " +
+				"The child is not paused, so you can message it again. A session the user stopped refuses the call until the user resumes it. Any other session is refused.",
+			inputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"session_id": map[string]any{"type": "string", "description": "the session ID of your child session"},
+					"message":    map[string]any{"type": "string", "description": "a message to send once the turn has ended"},
+				},
+				"required": []string{"session_id"},
+			},
+			call: interruptSessionTool,
 		},
 		{
 			name:        "report_to_parent",
@@ -735,6 +751,44 @@ func (s *Server) childOfLocked(caller *session, id string) (*session, error) {
 		return nil, errNotChild
 	}
 	return target, nil
+}
+
+// interruptSessionTool stops a child's turn on the child's goroutine, as
+// session/interrupt does without pausing it, and sends message once the
+// turn has ended.
+func interruptSessionTool(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
+	var input struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(arguments, &input); err != nil {
+		respond("", errors.New("invalid arguments"))
+		return
+	}
+	s.mu.Lock()
+	label := caller.labelLocked()
+	s.mu.Unlock()
+	s.onChild(caller, arguments, respond, func(target *session) {
+		if target.paused {
+			respond("", errPaused)
+			return
+		}
+		target.interrupt(agent.StoppedByParent, func(err error) {
+			if err != nil {
+				respond("", err)
+				return
+			}
+			if strings.TrimSpace(input.Message) == "" {
+				respond(fmt.Sprintf("Interrupted %s.", target.id), nil)
+				return
+			}
+			message := messageInput(caller, label, target, input.Message)
+			if err := target.acceptMessage(message); err != nil {
+				respond("", fmt.Errorf("interrupted %s but did not send the message: %w", target.id, err))
+				return
+			}
+			respond(fmt.Sprintf("Interrupted %s and accepted %s for it.", target.id, message.MessageID), nil)
+		})
+	})
 }
 
 // onChild runs run on the goroutine of the caller's child named by the

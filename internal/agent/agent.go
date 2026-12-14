@@ -298,6 +298,12 @@ const (
 	UpdateContext           = "context" // the context in use and the model's context window
 )
 
+// Who asked Ox to stop a turn, as Result.StoppedBy names it.
+const (
+	StoppedByUser   = "user"   // session/interrupt or session/stop_and_send
+	StoppedByParent = "parent" // the parent session's interrupt_session
+)
+
 // Execution states, which state updates and snapshots carry.
 const (
 	StateIdle           = "idle"
@@ -365,11 +371,11 @@ func ContextUpdate(usage *ContextUsage) Update {
 }
 
 type Result struct {
-	Text          string `json:"text"`
-	IsError       bool   `json:"is_error"`
-	Interrupted   bool   `json:"interrupted,omitempty"`    // the harness reported an aborted turn, whatever the cause
-	StopRequested bool   `json:"stop_requested,omitempty"` // set by oxd while the user's Stop of this turn is pending
-	Quiet         bool   `json:"quiet,omitempty"`          // set by oxd on a turn that ended without notifying the user
+	Text        string `json:"text"`
+	IsError     bool   `json:"is_error"`
+	Interrupted bool   `json:"interrupted,omitempty"` // the harness reported an aborted turn, whatever the cause
+	StoppedBy   string `json:"stopped_by,omitempty"`  // set by oxd while a Stop of this turn is pending: StoppedByUser or StoppedByParent
+	Quiet       bool   `json:"quiet,omitempty"`       // set by oxd on a turn that ended without notifying the user
 }
 
 type Snapshot struct {

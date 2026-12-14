@@ -832,7 +832,7 @@ func TestMCPProtocol(t *testing.T) {
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
 		"shell": {"command"}, "shell_process": {"action"},
-		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "read_session": {"to"},
+		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "interrupt_session": {"session_id"}, "read_session": {"to"},
 		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},
 	}
@@ -1033,15 +1033,15 @@ func TestArchiveTools(t *testing.T) {
 		t.Fatalf("unarchive_session on the child marked %v", got)
 	}
 
-	t.Log("a session archives only its children")
+	t.Log("a session archives and interrupts only its children")
 	for _, id := range []string{g, b, a} {
-		for _, name := range []string{"archive_session", "unarchive_session"} {
+		for _, name := range []string{"archive_session", "unarchive_session", "interrupt_session"} {
 			if text, isError := fromA.tool(name, map[string]string{"session_id": id}); !isError || text != "not a child of yours" {
 				t.Fatalf("%s on %s returned %q, %v", name, id, text, isError)
 			}
 		}
 	}
-	for _, name := range []string{"archive_session", "unarchive_session"} {
+	for _, name := range []string{"archive_session", "unarchive_session", "interrupt_session"} {
 		if text, isError := fromA.tool(name, map[string]string{"session_id": "nope"}); !isError || text != "session not found" {
 			t.Fatalf("%s on an unknown session returned %q, %v", name, text, isError)
 		}

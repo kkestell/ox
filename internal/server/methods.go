@@ -874,7 +874,7 @@ func (s *Server) approveSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) interruptSession(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
-		sess.interrupt(replyEmpty(reply, id))
+		sess.interrupt(agent.StoppedByUser, replyEmpty(reply, id))
 	})
 }
 

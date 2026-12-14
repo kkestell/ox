@@ -131,6 +131,7 @@
         "list_models",
         "list_sessions",
         "send_message",
+        "interrupt_session",
         "report_to_parent",
         "read_session",
         "archive_session",

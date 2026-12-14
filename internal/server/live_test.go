@@ -749,7 +749,7 @@ func liveInterrupt(l *live) {
 		l.t.Errorf("the prompt's reply was attributed to %q, not %q", u.MessageID, sent.MessageID)
 	}
 	l.stop(a)
-	if u := l.c.update(a, "result"); !u.Result.IsError || !u.Result.Interrupted || !u.Result.StopRequested || u.MessageID != sent.MessageID {
+	if u := l.c.update(a, "result"); !u.Result.IsError || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser || u.MessageID != sent.MessageID {
 		l.t.Errorf("an interrupted turn ended with %+v", u)
 	}
 
@@ -1595,7 +1595,7 @@ func TestLivePi(t *testing.T) {
 	if !listed(t, c, id).Paused {
 		t.Error("the stopped session was not paused")
 	}
-	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || !result.StopRequested {
+	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || result.StoppedBy != agent.StoppedByUser {
 		t.Errorf("the interrupted turn's result %+v", result)
 	}
 	c.idle(id)
