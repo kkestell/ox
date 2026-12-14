@@ -107,10 +107,6 @@
   color: inherit;
 }
 
-.entry .close:hover {
-  background: var(--color-fill);
-}
-
 .tab svg,
 .entry .close svg {
   flex: none;
