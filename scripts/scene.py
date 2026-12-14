@@ -185,8 +185,7 @@ def inside(root, name):
     return root / path
 
 
-def seed(scene, root, env):
-    now = datetime.now(timezone.utc)
+def seed(scene, root, env, now):
     images = {}
 
     def image(spec):
@@ -287,7 +286,8 @@ def seed(scene, root, env):
                 start = max((i + 1 for i, u in enumerate(history[:last_prompt]) if u['type'] in ('result', 'parked')), default=0)
                 row['History'], row['Turn'] = history[:start], history[start:]
                 row.update(Background=state == 'background', Pending=spec.get('pending'), Queued=spec.get('queued', []),
-                           FollowUps=spec.get('follow_ups', []), Processes=spec.get('example_processes', False))
+                           FollowUps=spec.get('follow_ups', []),
+                           Processes=stamp(now, 0) if spec.get('example_processes') else None)
                 if state == 'requires_action':
                     row['Approval'] = scene.get('approvals', {}).get(sid, dict(tool='Read', input={'file_path': 'README.md'}))
             sessions.append(row)
@@ -311,32 +311,33 @@ def build_helper(directory):
 
 
 @contextlib.contextmanager
-def serve_scene(binary, scene, claude=None):
-    with tempfile.TemporaryDirectory(prefix='ox-scene.', dir='/tmp') as tmp:
-        # Git registers physical paths; Ox compares them with its stored worktree paths.
-        root = Path(tmp).resolve()
-        env = dict(PATH=os.environ['PATH'], HOME=str(root), TMPDIR=str(root), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
-        attachments = seed(scene, root, env)
-        args = [binary, '-test.run=^TestScene$', '-test.timeout=0', '-scene', root]
-        if claude:
-            args.extend(['-scene-claude', claude])
-        with subprocess.Popen(args, cwd=root, env=env,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True) as proc:
+def serve_scene(binary, scene, root, now, claude=None):
+    """Seeds scene into the empty directory root, with ages counting back from now, and
+    serves it. Yields the socket and the scene's attachment paths."""
+    # Git registers physical paths; Ox compares them with its stored worktree paths.
+    root = Path(root).resolve()
+    env = dict(PATH=os.environ['PATH'], HOME=str(root), TMPDIR=str(root), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+    attachments = seed(scene, root, env, now)
+    args = [binary, '-test.run=^TestScene$', '-test.timeout=0', '-scene', root]
+    if claude:
+        args.extend(['-scene-claude', claude])
+    with subprocess.Popen(args, cwd=root, env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True) as proc:
+        try:
+            ready, _, _ = select.select([proc.stdout], [], [], 20)
+            line = proc.stdout.readline().strip() if ready else ''
+            if line != str(root / 'oxd.sock'):
+                raise RuntimeError(f'scene startup failed: {line or "no socket reported"}')
+            yield line, attachments
+        finally:
+            proc.stdin.close()
             try:
-                ready, _, _ = select.select([proc.stdout], [], [], 20)
-                line = proc.stdout.readline().strip() if ready else ''
-                if line != str(root / 'oxd.sock'):
-                    raise RuntimeError(f'scene startup failed: {line or "no socket reported"}')
-                yield line, attachments
-            finally:
-                proc.stdin.close()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    stop(proc)
-                    raise RuntimeError('scene server did not stop')
-                if proc.returncode:
-                    raise RuntimeError(f'scene server exited {proc.returncode}: {proc.stdout.read().strip()}')
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                stop(proc)
+                raise RuntimeError('scene server did not stop')
+            if proc.returncode:
+                raise RuntimeError(f'scene server exited {proc.returncode}: {proc.stdout.read().strip()}')
 
 
 if __name__ == '__main__':
@@ -355,7 +356,10 @@ if __name__ == '__main__':
             if not args.relay:
                 run('make', 'build-web', cwd=ROOT, stdout=sys.stderr)
                 run('go', 'build', '-o', relay, './cmd/ox', cwd=ROOT)
-            with serve_scene(args.server or build_helper(Path(tmp)), scene, args.claude) as (path, _):
+            root = Path(tmp) / 'scene'
+            root.mkdir()
+            with serve_scene(args.server or build_helper(Path(tmp)), scene, root, datetime.now(timezone.utc),
+                             args.claude) as (path, _):
                 print(f'oxd: {path}')
                 print('relay:', shlex.join([str(relay), '-socket', path, '-config', str(Path(path).parent / 'config.json'),
                                             '-web-address', '127.0.0.1:0']))

@@ -156,9 +156,10 @@ Optimize for learning and code that is cheap to change. See the
   Release CI passes. Tag only a versioned release the user requests, with the
   version they choose. Follow
   [Branches and releases](CONTRIBUTING.md#branches-and-releases).
-- A pull request that changes the web client carries screenshots of the change
-  at desktop and phone widths, uploaded with `gh pr create --attach` or
-  `gh pr edit --attach`.
+- The Screenshots workflow comments on each pull request with the scene images
+  it changes. Before opening a pull request that changes the web client, run
+  `make screenshot-diff` and check that the scenes it lists are the ones the
+  change means to affect.
 
 ## Docs
 

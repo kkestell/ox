@@ -1,6 +1,7 @@
 package server
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,9 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
+//go:embed testdata/scene-pairing.json
+var scenePairing []byte
+
 var sceneDir = flag.String("scene", "", "serve a materialized screenshot scene until stdin closes")
 
 var sceneClaude = flag.String("scene-claude", "", "path to a scripted Claude executable for parked scene sessions")
@@ -38,11 +42,13 @@ type scene struct {
 }
 
 type sceneSession struct {
-	Workspace                                               string
-	Record                                                  store.Session
-	History, Turn                                           []agent.Update
-	Pinned, Paused, Archived, Unread, Background, Processes bool
-	Approval                                                struct {
+	Workspace                                    string
+	Record                                       store.Session
+	History, Turn                                []agent.Update
+	Pinned, Paused, Archived, Unread, Background bool
+	// Processes is when the example shell processes started, zero for none.
+	Processes time.Time
+	Approval  struct {
 		Tool  string
 		Input json.RawMessage
 	}
@@ -121,6 +127,8 @@ func (sc scene) serve(t *testing.T, dir string) string {
 	}
 	var paired *pairing.File
 	if sc.Port != nil {
+		// A fixed pairing draws the same pairing code in every capture.
+		sceneCheck(t, os.WriteFile(filepath.Join(dir, "pairing.json"), scenePairing, 0o600))
 		paired, err = pairing.Open(filepath.Join(dir, "pairing.json"))
 		sceneCheck(t, err)
 	}
@@ -134,13 +142,27 @@ func (sc scene) serve(t *testing.T, dir string) string {
 		done := make(chan error, 1)
 		sess.post(func() { done <- row.play(sess) })
 		sceneCheck(t, <-done)
-		if row.Processes {
+		if !row.Processes.IsZero() {
 			m := attachRunning(t, s, sess.id)
 			for _, description := range []string{"Collect service logs", "Collect worker logs"} {
 				shellResult(t, m, "shell", map[string]any{"command": "cat", "description": description, "stdin": true, "background": true}, false)
 			}
 			shellResult(t, m, "shell", map[string]any{"command": "printf ready", "description": "Check readiness"}, false)
 			m.conn.Close()
+			// The processes move to the scene's clock, so their running times
+			// are the same in every capture.
+			moved := make(chan struct{})
+			sess.post(func() {
+				for _, p := range sess.shells.entries {
+					p.Started = row.Processes
+					if !p.Finished.IsZero() {
+						p.Finished = p.Started
+					}
+				}
+				sess.publishProcesses()
+				close(moved)
+			})
+			<-moved
 		}
 	}
 	listener, err := net.Listen("unix", path)

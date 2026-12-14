@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev install run build-go build-dev build-web test-go test-live test-web test-web-unit update-fixtures lint-go lint-web \
-	format-go format-web format-docs measure install-hooks install-skills screenshots FORCE
+	format-go format-web format-docs measure install-hooks install-skills screenshots screenshot-diff FORCE
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -115,6 +115,12 @@ format-web: $(WEB)/node_modules
 # .state/screenshots/. Optional: PLATFORM=desktop|phone.
 screenshots: $(WEB)/node_modules
 	scripts/capture.py $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
+
+# screenshot-diff captures the scenes at the merge base of BASE (default
+# origin/dev) and in this checkout, and lists the images that differ, with
+# their differences in .state/screenshot-diff/. Optional: ONLY=, PLATFORM=.
+screenshot-diff: $(WEB)/node_modules
+	scripts/screenshot-diff.py $(if $(BASE),--base $(BASE)) $(if $(PLATFORM),--platform $(PLATFORM)) $(ONLY)
 
 # update-fixtures rewrites the client fixtures from what oxd serves, which
 # test-go checks them against.
