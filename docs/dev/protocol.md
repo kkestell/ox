@@ -441,10 +441,12 @@ running.
 
 A session whose directory is in its top-level session's worktree, when the
 worktree's folder is gone, first has the worktree made again at the same path
-from its branch, the one it was on when an archive removed it or when it was
-removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
-gone too, on a new branch from `HEAD`; a failure to make it returns `-32000`
-with the reason. If the worktree path exists but is not the session's registered
+from its branch, with the files `.worktreeinclude` lists. Ox uses the branch in
+Git's registration, the branch saved by archive, or the original Ox branch, in
+that order. Archive saves the branch even if the folder has already been removed
+by hand and Git still registers it. When the branch is gone, Ox makes a new
+branch from `HEAD`. A failure to make the worktree returns `-32000` with the
+reason. If the worktree path exists but is not the session's registered
 checkout, the daemon leaves it untouched and returns `-32000` with the path and
 reason. Any other session whose directory no longer exists returns `-32000`
 `session directory <directory> no longer exists`. Success means the prompt was
@@ -831,6 +833,11 @@ conversation file, and `agy`'s conversation stay on disk. While a destroy waits,
 family members answer other requests, and refuse a prompt, a message, a child,
 and an overlapping destroy with `-32000` `session is being deleted`.
 
+Once shutdown begins, the daemon refuses new destroy requests with `-32000`
+`daemon is shutting down`. A pending request can instead return `-32001`
+`session not found` if the session stops before handling it. Normal shutdown
+waits for a destroy that has begun tearing down the family.
+
 Deleting a child leaves its top-level session's worktree alone. When the target
 owns a worktree, it is checked before anything stops. A worktree holding work
 its removal would lose returns `-32004` and leaves the whole family as it was,
@@ -1020,7 +1027,7 @@ the `idle` or `background` that releases it:
 | `approval`           | `request_id`: string; `request`: object                                                                                                                                                                                                                                                                                                                                              | A pending native harness or Ox tool request needing a client decision.                                                                                                                                                                                                                                                                                                                                                       |
 | `approval_answered`  | `request_id`: string                                                                                                                                                                                                                                                                                                                                                                 | A client answered the approval.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `approval_cancelled` | `request_id`: string                                                                                                                                                                                                                                                                                                                                                                 | Withdraw an unanswered approval. Discard any later answer.                                                                                                                                                                                                                                                                                                                                                                   |
-| `exited`             | `error`: string                                                                                                                                                                                                                                                                                                                                                                      | The process exited during an active prompt or without being stopped, it was stopped during an active prompt, or it could not start or resume. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                                                             |
+| `exited`             | `error`: string                                                                                                                                                                                                                                                                                                                                                                      | The harness exited unexpectedly, could not start or resume, or was stopped while its execution state was `running`, `requires_action`, or `background`. The text includes the available reason, including the process's stderr tail for an unexpected exit and for a start that timed out.                                                                                                                                   |
 | `parked`             | —                                                                                                                                                                                                                                                                                                                                                                                    | The session's harness has stopped, for any reason, though its process may still be exiting. Shell inventory updates can still arrive while the harness is parked.                                                                                                                                                                                                                                                            |
 | `usage`              | `usage`: windows, shortest `interval_seconds` first, each with `interval_seconds`: integer, `used_percent`: number from 0 to 100, and `resets_at`: RFC 3339 timestamp                                                                                                                                                                                                                | The harness's subscription usage. Claude reports it each turn; Pi reports each change the `pi-subscription-usage` package reads, at start, after each turn, and every five minutes; `agy` after each turn.                                                                                                                                                                                                                   |
 | `context`            | `context`: object with `tokens`: integer and `window`: positive integer, or absent                                                                                                                                                                                                                                                                                                   | The tokens in the model's context and the model's context window. Claude reports it at a turn's result and after each top-level model response, once a result has reported the model's window; Pi after each assistant message, compaction, and model change; `agy` each time its figure changes during a turn. Without `context`, the figure is unknown until the next report, as after Pi compacts or `agy` runs `/clear`. |
@@ -1098,8 +1105,9 @@ question fields:
 
 An Ox approval uses the qualified tool name (such as
 `mcp__ox__create_top_level_session`), original arguments and its own request ID
-in every harness. `tool_use_id` is empty when the MCP request did not identify
-its tool use:
+in every harness. For `create_session`, the approval input shows `dir` as the
+absolute directory the child would run in. `tool_use_id` is empty when the MCP
+request did not identify its tool use:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","type":"approval","request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}

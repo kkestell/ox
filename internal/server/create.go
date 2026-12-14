@@ -68,7 +68,7 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	go sess.run()
 	// Posted under s.mu, so the first operation runs before the end Close
 	// posts.
-	sess.post(func() { _ = sess.deliver(first(sess), sess.reportFirstFailure) })
+	sess.post(func() { _ = sess.deliver(first(sess), "", sess.reportFirstFailure) })
 	if sess.firstLine != "" {
 		go sess.generateTitle(prompt)
 	}
@@ -154,7 +154,7 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 	}
 
 	sess, err := s.launch(w, record, func(sess *session) error {
-		return sess.acceptMessage(messageInput(parent, label, sess, text))
+		return sess.deliver(messageInput(parent, label, sess, text), physical, nil)
 	})
 	if err != nil {
 		return err

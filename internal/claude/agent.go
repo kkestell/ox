@@ -75,6 +75,7 @@ type Agent struct {
 	tracker          *agent.Tracker
 	approvals        *agent.Approvals
 	stops            []stop         // interrupts written whose turn has not ended
+	stopped          []stoppedCalls // interrupts' Ox calls not yet answered
 	settings         agent.Settings // the settings the process is using
 	onUpdate         func(agent.Update)
 	onResumable      func(string)
@@ -213,7 +214,9 @@ func (a *Agent) handleOutput(m message) {
 	a.noteConversation(m)
 	switch m.Type {
 	case "control_response":
-		a.controlResponse(m.Response)
+		if !a.interruptAnswered(m.Response) {
+			a.controlResponse(m.Response)
+		}
 	case "control_request":
 		a.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
@@ -447,11 +450,7 @@ func exitReason(exit process.Exit) string {
 // or is killed, in the background.
 func (a *Agent) Stop() {
 	a.proc.Terminate(a.killAfter)
-	reason := ""
-	if _, prompting := a.phase.(*prompting); prompting {
-		reason = "Claude was stopped"
-	}
-	a.end(reason)
+	a.end(a.tracker.StopReason("Claude"))
 }
 
 // end ends the agent, for its process's exit, Stop, or a start Ox gave up
@@ -478,6 +477,11 @@ func (a *Agent) end(reason string) {
 		done(err)
 	}
 	a.approvals.Withdraw()
+	stopped := a.stopped
+	a.stopped = nil
+	for _, calls := range stopped {
+		calls.end()
+	}
 	if reason != "" {
 		a.publish(final)
 	}

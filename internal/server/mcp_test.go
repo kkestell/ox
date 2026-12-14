@@ -497,8 +497,14 @@ func TestCreateSession(t *testing.T) {
 	if _, err := os.Stat(owner.Directory); err != nil {
 		t.Fatalf("deleting the child removed its parent's worktree: %v", err)
 	}
-	middle := fromOwner.child(map[string]string{"name": "middle", "title": "Middle", "message": "hi", "dir": filepath.Dir(dir)})
-	grandchild := attach(t, s, middle.SessionID).child(map[string]string{"name": "grand", "title": "Grand", "message": "hi", "dir": owner.Directory})
+	c.call("session/configure", map[string]string{"session_id": owner.SessionID, "permission_mode": "yolo"})
+	activeOwner, finishOwner := activeCaller(t, s, c, owner.SessionID)
+	middle := activeOwner.child(map[string]string{"name": "middle", "title": "Middle", "message": "hi", "dir": filepath.Dir(dir)})
+	finishOwner()
+	c.idle(middle.SessionID)
+	activeMiddle, finishMiddle := activeCaller(t, s, c, middle.SessionID)
+	grandchild := activeMiddle.child(map[string]string{"name": "grand", "title": "Grand", "message": "hi", "dir": owner.Directory})
+	finishMiddle()
 	if grandchild.Directory != owner.Directory {
 		t.Fatalf("a grandchild of the worktree session in its worktree got %+v", grandchild)
 	}
@@ -538,7 +544,9 @@ func TestCreateSessionByDeletedCaller(t *testing.T) {
 
 	arguments, _ := json.Marshal(map[string]string{"name": "late", "title": "Late", "message": "hi"})
 	var got error
-	createSession(s, caller, arguments, func(_ string, err error) { got = err })
+	offered := s.toolsOf(caller)
+	i := slices.IndexFunc(offered, func(t tool) bool { return t.name == "create_session" })
+	caller.callTool(t.Context(), "", offered[i], arguments, "", func(_ string, err error) { got = err })
 	if got == nil || got.Error() != "session not found" {
 		t.Fatalf("create_session by a deleted caller returned %v", got)
 	}
@@ -1069,6 +1077,155 @@ func TestArchiveTools(t *testing.T) {
 	if got := archivedIn(t, c); got[started] {
 		t.Fatalf("a refused archive_session archived the started session: %v", got)
 	}
+}
+
+func TestCreateSessionApproval(t *testing.T) {
+	const tool = "create_session"
+	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
+		t.Run(string(mode), func(t *testing.T) {
+			for _, tc := range []struct {
+				name, dir, want string
+				outside         bool
+			}{
+				{"default", "", "$parent", false},
+				{"relative child", "sub", "$parent/sub", false},
+				{"absolute child", "$parent/sub", "$parent/sub", false},
+				{"physical child", "$other/in", "$other/in", false},
+				{"parent of caller", "..", "$parent/..", true},
+				{"other directory", "$other", "$other", true},
+				{"physical outside", "out", "$parent/out", true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					_, c, m, id, dir := shellFixture(t, string(mode))
+					other := t.TempDir()
+					sub := filepath.Join(dir, "sub")
+					if err := os.Mkdir(sub, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(sub, filepath.Join(other, "in")); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(other, filepath.Join(dir, "out")); err != nil {
+						t.Fatal(err)
+					}
+					paths := strings.NewReplacer("$parent", dir, "$other", other)
+					want := paths.Replace(tc.want)
+					args := map[string]string{"name": "child", "title": "Child", "message": "hi"}
+					if tc.dir != "" {
+						args["dir"] = paths.Replace(tc.dir)
+					}
+					call := func(deny bool) (string, bool) {
+						t.Helper()
+						r := m.send("tools/call", map[string]any{"name": tool, "arguments": args})
+						if tc.outside && mode != agent.YOLO {
+							u := c.update(id, agent.UpdateApproval)
+							card := readLiveRequest(t, u)
+							wantInput := maps.Clone(args)
+							wantInput["dir"] = want
+							var got map[string]string
+							if err := json.Unmarshal(card.Input, &got); err != nil || card.ToolName != "mcp__ox__"+tool || !maps.Equal(got, wantInput) {
+								t.Fatalf("approval showed %s %s, want %v", card.ToolName, card.Input, wantInput)
+							}
+							if got := allListed(t, c); len(got) != 1 {
+								t.Fatalf("listed before approval: %v", got)
+							}
+							var response agent.ApprovalResponse = agent.Allow{}
+							if deny {
+								response = agent.Deny{Message: "not now"}
+							}
+							c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": response})
+						}
+						return m.toolResult(tool, m.response(r).Result)
+					}
+					if tc.outside && mode != agent.YOLO {
+						if text, refused := call(true); !refused || text != "the user denied this call: not now" {
+							t.Fatalf("denied creation: %q, refused=%v", text, refused)
+						}
+						if got := allListed(t, c); len(got) != 1 {
+							t.Fatalf("listed after denial: %v", got)
+						}
+					}
+					text, refused := call(false)
+					var child childResult
+					if err := json.Unmarshal([]byte(text), &child); err != nil || refused || child.Directory != want || child.PermissionMode != mode {
+						t.Fatalf("creation: %q, refused=%v; want directory %q and mode %q", text, refused, want, mode)
+					}
+					if got := listed(t, c, child.SessionID); got.Directory != want || got.Child == nil || got.Child.ParentID != id {
+						t.Fatalf("listed child: %+v", got)
+					}
+					if tc.outside && mode == agent.Manual {
+						if text, refused := m.tool(tool, args); !refused || text != `a child named "child" already exists` {
+							t.Fatalf("duplicate child: %q, refused=%v", text, refused)
+						}
+						allListed(t, c)
+					}
+					if slices.ContainsFunc(c.updates(id), func(u agent.Update) bool { return u.Type == agent.UpdateApproval }) {
+						t.Fatal("unexpected approval")
+					}
+				})
+			}
+		})
+	}
+	t.Run("filesystem root contains a child directory", func(t *testing.T) {
+		s := fakeServer(t, openStore(t), 1)
+		c := connect(t, s)
+		id := createFake(t, c, addWorkspace(t, c, string(filepath.Separator)), "first", nil)
+		child := attach(t, s, id).child(map[string]string{"name": "child", "title": "Child", "message": "hi", "dir": t.TempDir()})
+		listed(t, c, child.SessionID)
+		if slices.ContainsFunc(c.updates(id), func(u agent.Update) bool { return u.Type == agent.UpdateApproval }) {
+			t.Fatal("unexpected approval")
+		}
+	})
+	t.Run("destination changes during worktree preparation", func(t *testing.T) {
+		s := worktreeServer(t, openStore(t), t.TempDir())
+		c := connect(t, s)
+		parent := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
+		link := filepath.Join(parent.Directory, "target")
+		if err := os.Symlink("sub", link); err != nil {
+			t.Fatal(err)
+		}
+		open, waiting := gitGate(t, "--absolute-git-dir")
+		m := attach(t, s, parent.SessionID)
+		args := map[string]string{"name": "child", "title": "Child", "message": "hi", "dir": "target"}
+		r := m.send("tools/call", map[string]any{"name": tool, "arguments": args})
+		waiting(1)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		open()
+		if text, refused := m.toolResult(tool, m.response(r).Result); !refused || text != "dir changed before child start" {
+			t.Fatalf("changed destination: %q, refused=%v", text, refused)
+		}
+		if got := allListed(t, c); len(got) != 1 {
+			t.Fatalf("listed after destination changed: %v", got)
+		}
+	})
+	t.Run("destination changes while approval is pending", func(t *testing.T) {
+		_, c, m, id, dir := shellFixture(t, "manual")
+		link := filepath.Join(dir, "out")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]string{"name": "child", "title": "Child", "message": "hi", "dir": "out"}
+		r := m.send("tools/call", map[string]any{"name": tool, "arguments": args})
+		u := c.update(id, agent.UpdateApproval)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+		if text, refused := m.toolResult(tool, m.response(r).Result); !refused || text != "dir changed before child start" {
+			t.Fatalf("changed destination: %q, refused=%v", text, refused)
+		}
+		if got := allListed(t, c); len(got) != 1 {
+			t.Fatalf("listed after destination changed: %v", got)
+		}
+	})
 }
 
 func TestCreateTopLevelApproval(t *testing.T) {

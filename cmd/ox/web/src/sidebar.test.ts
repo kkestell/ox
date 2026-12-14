@@ -79,7 +79,7 @@ it("orders each pin tier by the root's own creation or last direct prompt", () =
 
 it("puts nonblank drafts newest first in Workspaces and omits them from Archived", () => {
   const form = { workspace_id: "/a", worktree: true, harness: "pi", model: "m", effort: "", permission_mode: "auto" };
-  const draft = (id: string, text: string) => ({ id, text, form });
+  const draft = (id: string, text: string) => ({ id, created: 0, text, form });
   const drafts = new Map([draft("old", "first"), draft("new", "second"), draft("blank", " \n ")].map((d) => [d.id, d]));
   drafts.set("old", draft("old", " \n Edited first\nother"));
   const listing = [workspace("/a")];

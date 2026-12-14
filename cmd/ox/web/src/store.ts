@@ -175,7 +175,12 @@ export function createStore(composers: Composers = new Map()) {
         return current.id;
       }
       const id = localId();
-      putDraft({ id, text: "", form: { ...state.catalog.defaults, workspace_id, worktree: true } });
+      putDraft({
+        id,
+        created: Date.now(),
+        text: "",
+        form: { ...state.catalog.defaults, workspace_id, worktree: true },
+      });
       return id;
     },
     editForm(id: string, form: NewSessionForm) {

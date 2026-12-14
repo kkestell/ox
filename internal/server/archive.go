@@ -61,24 +61,17 @@ func (sess *session) markArchived(family familyHold, discardChanges bool) error 
 // removeArchivedWorktree records the worktree's branch before removing it.
 // The family's processes have already exited.
 func (sess *session) removeArchivedWorktree(discardChanges bool) error {
-	present, err := probeWorktree(sess.workspace, sess.worktree, false)
+	branch, err := worktreeBranchForArchive(sess.workspace, sess.worktree)
 	if err != nil {
 		return err
 	}
-	if present {
-		if err := sess.recordWorktreeBranch(); err != nil {
-			return err
-		}
+	if err := sess.recordWorktreeBranch(branch); err != nil {
+		return err
 	}
 	return removeWorktree(sess.id, sess.workspace, sess.worktree, discardChanges)
 }
 
-// recordWorktreeBranch stores the branch the session's worktree is on, so a
-// start after its folder is removed makes it again from that branch, even
-// one renamed since its creation. A worktree on no branch, or one git cannot
-// read, keeps the branch stored before.
-func (sess *session) recordWorktreeBranch() error {
-	branch := worktreeHead(sess.worktree)
+func (sess *session) recordWorktreeBranch(branch string) error {
 	s := sess.server
 	s.mu.Lock()
 	defer s.mu.Unlock()

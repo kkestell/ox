@@ -832,11 +832,7 @@ func (a *Agent) Parkable() bool {
 // once. Pi exits, or is killed, in the background.
 func (a *Agent) Stop() {
 	a.terminate()
-	reason := ""
-	if a.tracker.State() != agent.StateIdle {
-		reason = "pi was stopped"
-	}
-	a.end(reason)
+	a.end(a.tracker.StopReason("pi"))
 }
 
 func (a *Agent) exit(e process.Exit) {

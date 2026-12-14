@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -113,11 +114,11 @@ func (a *Agent) ready() {
 // Interrupt drops every input not yet written to Claude, then asks Claude to
 // stop the running turn and to drop the written input it has not taken.
 // Claude ends the turn with an error result and an idle state, which end the
-// prompts as usual. Its control response carries nothing Ox uses. done waits
-// in stops until Claude reports idle, takes an input other than the written
-// one, or the agent ends. Server tool calls end at once.
+// prompts as usual. After a successful write, done waits until Claude reports
+// idle, takes an input other than the written one, or the agent ends. A failed
+// write reaches done at once. Server tool calls end once Claude answers the
+// interrupt or the agent ends, or at once if no interrupt needs to be written.
 func (a *Agent) Interrupt(endCalls func(), done func(error)) {
-	endCalls()
 	written, target := 0, ""
 	if _, prompting := a.phase.(*prompting); prompting && a.tracker.Len() > 0 {
 		first, _ := a.tracker.First()
@@ -127,10 +128,12 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	switch a.phase.(type) {
 	case starting, available, *prompting, *configuring:
 		if a.tracker.Idle() {
+			endCalls()
 			done(nil)
 			return
 		}
 	case startTimedOut, timedOut, exited:
+		endCalls()
 		done(nil)
 		return
 	}
@@ -138,11 +141,38 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	if written > 0 {
 		request["cancel_queued"] = true
 	}
-	if err := a.input.Control(newUUID(), request); err != nil {
+	requestID := newUUID()
+	if err := a.input.Control(requestID, request); err != nil {
+		a.stopped = append(a.stopped, stoppedCalls{end: endCalls})
 		done(fmt.Errorf("interrupt Claude: %w", err))
 		return
 	}
+	a.stopped = append(a.stopped, stoppedCalls{requestID, endCalls})
 	a.stops = append(a.stops, stop{done, target})
+}
+
+// stoppedCalls holds the Ox calls that keep Claude from taking queued input.
+// Claude drops that input before acknowledging a successful interrupt. A
+// failed write leaves no requestID; the calls wait for Claude's exit.
+type stoppedCalls struct {
+	requestID string
+	end       func()
+}
+
+// interruptAnswered ends the tool calls held for this interrupt, if any.
+func (a *Agent) interruptAnswered(response controlReply) bool {
+	for i, calls := range a.stopped {
+		if calls.requestID == "" || calls.requestID != response.RequestID {
+			continue
+		}
+		a.stopped = slices.Delete(a.stopped, i, i+1)
+		if response.Subtype != "success" {
+			a.onError(fmt.Errorf("Claude refused interrupt (%s): %s", response.Subtype, response.Error))
+		}
+		calls.end()
+		return true
+	}
+	return false
 }
 
 // stop is an interrupt waiting for the turn it stopped to end. target is the

@@ -74,7 +74,9 @@ it. It signs the binaries with the identity
   `opencode-go/claude-haiku-5-5` at `low`, or set `OX_LIVE_PI_MODEL` to an
   available `provider/model` with that level. Check `agy models` for
   `gemini-4-hydrogen-low` and `gemini-pro-orchestrator-argon`. The tests switch
-  to Argon to exercise a model without effort levels.
+  to Argon to exercise a model without effort levels. `INCONCLUSIVE` skips
+  mark scenarios where the model did not supply a needed tool call. They do
+  not count as coverage of that scenario; observed Ox failures still fail.
 
 On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in

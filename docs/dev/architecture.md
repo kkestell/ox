@@ -115,8 +115,8 @@ cannot mistake it for permission to continue.
 Every harness runs shell commands through Ox. The session owns each command
 independently of its harness: parking can stop the harness while a command runs,
 and completion can start a new turn. On shutdown `oxd` stops its harnesses and
-shell commands and waits for cleanup; a forced quit signals remaining processes
-before exit.
+shell commands and waits for cleanup and for committed deletes to finish; a
+forced quit signals remaining processes before exit.
 
 ### The Claude agent
 

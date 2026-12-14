@@ -304,6 +304,7 @@ func init() {
 				"and topic is the fewest words that tell it from its siblings, any ID first, such as `Review: F2 child start outside lock`. " +
 				"The child runs with your harness, model, effort, permission mode, and directory unless harness, model, effort, or dir is given; " +
 				"list_models lists the choices. dir is an existing directory, absolute or relative to yours. " +
+				"In Manual and Auto, Ox asks the user before starting a child outside your directory. In YOLO, it starts without asking. " +
 				"The message reaches the child as a message from you. When the child's turn ends, its final reply reaches you as a report unless the user also prompted it. Returns the child's session ID.",
 			inputSchema: map[string]any{
 				"type": "object",
@@ -318,7 +319,6 @@ func init() {
 				},
 				"required": []string{"name", "title", "message"},
 			},
-			call: createSession,
 		},
 		{
 			name: "create_top_level_session",
@@ -517,45 +517,93 @@ func (a *newSessionArguments) check() error {
 
 var childName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// createSession starts a child of the caller and hands it its first message.
-func createSession(s *Server, caller *session, arguments json.RawMessage, respond func(string, error)) {
+type childArgs struct {
+	newSessionArguments
+	Name       string `json:"name"`
+	directory  string
+	physical   string // empty for the caller's own directory when dir is omitted
+	permission autocheck.Call
+}
+
+func parseChild(caller *session, raw json.RawMessage) (childArgs, error) {
 	var input struct {
-		newSessionArguments
-		Name string `json:"name"`
-		Dir  string `json:"dir"`
+		childArgs
+		Dir string `json:"dir"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		respond("", errors.New("invalid arguments"))
-		return
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return childArgs{}, errors.New("invalid arguments")
 	}
-	if !childName.MatchString(input.Name) {
-		respond("", errors.New("name must be lowercase letters, digits, and hyphens, starting with a letter or digit"))
-		return
+	args := input.childArgs
+	if !childName.MatchString(args.Name) {
+		return childArgs{}, errors.New("name must be lowercase letters, digits, and hyphens, starting with a letter or digit")
 	}
-	if err := input.check(); err != nil {
+	if err := args.check(); err != nil {
+		return childArgs{}, err
+	}
+	args.directory, args.permission = caller.directory, autocheck.Approved
+	if input.Dir == "" {
+		return args, nil
+	}
+	// Keep the absolute spelling for the session. The physical path decides
+	// whether to ask and whose worktree the child would be in.
+	args.directory = input.Dir
+	if !filepath.IsAbs(args.directory) {
+		args.directory = caller.directory + "/" + args.directory
+	}
+	if info, err := os.Stat(args.directory); err != nil || !info.IsDir() {
+		return childArgs{}, errors.New("dir must be an existing directory")
+	}
+	var err error
+	if args.physical, err = filepath.EvalSymlinks(args.directory); err != nil {
+		return childArgs{}, err
+	}
+	parent, err := filepath.EvalSymlinks(caller.directory)
+	if err != nil {
+		return childArgs{}, err
+	}
+	if !within(args.physical, parent) {
+		args.permission = autocheck.OxTool
+	}
+	return args, nil
+}
+
+func (args childArgs) approvalInput(raw json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &fields) // parseChild accepted the object
+	for key := range fields {
+		if strings.EqualFold(key, "dir") {
+			delete(fields, key)
+		}
+	}
+	fields["dir"], _ = json.Marshal(args.directory)
+	input, _ := json.Marshal(fields)
+	return input
+}
+
+// checkChild checks eligibility before asking, on the caller's goroutine.
+func (s *Server) checkChild(caller *session, args childArgs) error {
+	if _, err := s.startedRecord(caller, args.Harness, args.Model, args.Effort); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkChildLocked(caller, args.Name, args.physical)
+}
+
+// startChild starts a child and hands it its first message, on the caller's
+// goroutine. It uses the caller's settings and checks eligibility again now.
+func (s *Server) startChild(caller *session, args childArgs, respond func(string, error)) {
+	record, err := s.startedRecord(caller, args.Harness, args.Model, args.Effort)
+	if err != nil {
 		respond("", err)
 		return
 	}
-	// Kept as given, as workspace/create keeps its path. Its physical form
-	// decides whose worktree it is in; the caller's own directory is in its
-	// family's worktree, if any.
-	directory, physical := caller.directory, ""
-	if input.Dir != "" {
-		directory = input.Dir
-		if !filepath.IsAbs(directory) {
-			directory = caller.directory + "/" + directory
-		}
-		if info, err := os.Stat(directory); err != nil || !info.IsDir() {
-			respond("", errors.New("dir must be an existing directory"))
-			return
-		}
-		var err error
-		if physical, err = filepath.EvalSymlinks(directory); err != nil {
-			respond("", err)
-			return
-		}
+	record.Child = &store.Child{ParentID: caller.id, Name: args.Name, Title: args.Title}
+	record.Directory = args.directory
+	if err := s.addChild(caller, record, args.physical, args.Message); err != nil {
+		respond("", err)
+		return
 	}
-
 	type result struct {
 		SessionID string `json:"session_id"`
 		Name      string `json:"name"`
@@ -563,24 +611,9 @@ func createSession(s *Server, caller *session, arguments json.RawMessage, respon
 		agent.Settings
 		Directory string `json:"directory"`
 	}
-	if !caller.post(func() {
-		record, err := s.startedRecord(caller, input.Harness, input.Model, input.Effort)
-		if err != nil {
-			respond("", err)
-			return
-		}
-		record.Child = &store.Child{ParentID: caller.id, Name: input.Name, Title: input.Title}
-		record.Directory = directory
-		if err := s.addChild(caller, record, physical, input.Message); err != nil {
-			respond("", err)
-			return
-		}
-		text, err := json.Marshal(result{record.ID, input.Name, record.Harness,
-			agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode}, directory})
-		respond(string(text), err)
-	}) {
-		respond("", errSessionNotFound)
-	}
+	text, err := json.Marshal(result{record.ID, args.Name, record.Harness,
+		agent.Settings{Model: record.Model, Effort: record.Effort, PermissionMode: record.PermissionMode}, args.directory})
+	respond(string(text), err)
 }
 
 // createTopLevelSession starts a top-level session for a top-level caller and

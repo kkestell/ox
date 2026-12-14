@@ -47,6 +47,15 @@ func (t *Tracker) Idle() bool {
 	return state == StateIdle || state == StateBackground
 }
 
+// StopReason is the exit notice for a deliberate stop. A harness whose
+// published state is idle stops without a notice.
+func (t *Tracker) StopReason(harness string) string {
+	if t.State() == StateIdle {
+		return ""
+	}
+	return harness + " was stopped"
+}
+
 // Queued is a copy of the untaken inputs, oldest first.
 func (t *Tracker) Queued() []Input {
 	return append([]Input{}, t.queued...)

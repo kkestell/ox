@@ -51,12 +51,15 @@ and pairing credentials in standard XDG directories on your Mac.
 ## Browser storage
 
 Unsent prompts are local to the browser and relay origin. Local storage holds
-`ox.messages` for existing sessions and `ox.drafts` for nonblank new-session
-forms and prompts, in creation order. Both hold prompt text and ordered image
-keys; IndexedDB holds the corresponding image bytes, not daemon image IDs.
-Deleting a session removes its unsent prompt; removing a workspace removes its
-local new-session drafts. A prompt being sent stays saved until `oxd` accepts
-it.
+one entry per unsent prompt: `ox.prompt.session.<session>` for an existing
+session or `ox.prompt.draft.<id>` for a nonblank new-session draft. Draft
+entries hold the form and creation time that orders the drafts. Each page writes
+only the prompts edited in it, so edits to different prompts at one origin are
+kept independently and the last edit to the same prompt wins. Entries hold
+prompt text and ordered image keys; IndexedDB holds the corresponding image
+bytes, not daemon image IDs. Deleting a session removes its unsent prompt;
+removing a workspace removes its local new-session drafts. A prompt being sent
+stays saved until `oxd` accepts it.
 
 ## Keychain items
 

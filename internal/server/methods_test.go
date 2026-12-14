@@ -2396,6 +2396,133 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 	})
 }
 
+// Shutdown joins a committed family delete whether it succeeds or the store
+// refuses it.
+func TestShutdownFinishesCommittedDelete(t *testing.T) {
+	for _, outcome := range []string{"success", "store refusal"} {
+		t.Run(outcome, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ox.db")
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			const parent, child = "parent", "child"
+			kid := fakeSession(child)
+			kid.Child = &store.Child{ParentID: parent, Name: child, Title: "Child"}
+			storeParked(t, st, t.TempDir(), fakeSession(parent), kid)
+			if outcome == "store refusal" {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err := db.Exec(`CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				start := func(o agent.Options) (agent.Agent, error) {
+					a, err := fake.Start(o)
+					return gatedReap{a, gate}, err
+				}
+				s, err := newServer(st, fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(s.Close)
+				reap := sync.OnceFunc(func() { close(gate) })
+				t.Cleanup(reap)
+				c := bubbleClient(t, s)
+				for _, id := range []string{parent, child} {
+					sendUserPrompt(t, c, id, "hi")
+					c.idle(id)
+				}
+				destroy := c.send("session/destroy", map[string]string{"session_id": parent})
+				c.update(parent, agent.UpdateParked)
+				closed := make(chan struct{})
+				go func() {
+					s.Close()
+					close(closed)
+				}()
+				synctest.Wait()
+				select {
+				case <-closed:
+					t.Fatal("Close returned while the delete was still waiting for processes")
+				default:
+				}
+				reap()
+				synctest.Wait()
+				select {
+				case <-closed:
+				default:
+					t.Fatal("Close did not return after the delete finished")
+				}
+
+				response := c.response(destroy)
+				wantRows := 0
+				if outcome == "store refusal" {
+					wantRows = 2
+					if response.Error == nil || !strings.Contains(response.Error.Message, "delete refused") {
+						t.Fatalf("destroy did not report the store refusal: %+v", response.Error)
+					}
+				} else {
+					if response.Error != nil {
+						t.Fatalf("committed destroy failed: %+v", response.Error)
+					}
+					for _, id := range []string{child, parent} {
+						c.next(func(m message) bool { return m.Method == "session/destroyed" && m.sessionID() == id })
+					}
+				}
+				workspaces, err := st.Workspaces()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := len(workspaces[0].Sessions); got != wantRows {
+					t.Fatalf("after Close, the store lists %d sessions, want %d", got, wantRows)
+				}
+			})
+		})
+	}
+}
+
+// A destroy admitted before Close must still refuse on its owner if shutdown
+// has begun by the time the owner checks the family.
+func TestDestroyRefusedOnceShutdownBegins(t *testing.T) {
+	st := openStore(t)
+	const id = "session"
+	storeParked(t, st, t.TempDir(), fakeSession(id))
+	s := fakeServer(t, st, 0)
+	c := connect(t, s)
+	sendUserPrompt(t, c, id, "hi")
+	c.idle(id)
+
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.closed = true
+	s.mu.Unlock()
+	reply := make(chan error, 1)
+	if !sess.post(func() { sess.destroy(func(err error) { reply <- err }) }) {
+		t.Fatal("session ended before the destroy reached it")
+	}
+	if err := <-reply; !errors.Is(err, errShuttingDown) {
+		t.Fatalf("destroy during shutdown returned %v, want %v", err, errShuttingDown)
+	}
+	running := make(chan bool, 1)
+	if !sess.post(func() { running <- !sess.deleting() && sess.agent() != nil }) || !<-running {
+		t.Fatal("the refused destroy stopped the session")
+	}
+	workspaces, err := st.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := workspaces[0].Sessions; len(rows) != 1 || rows[0].ID != id {
+		t.Fatalf("the refused destroy changed the stored sessions: %+v", rows)
+	}
+}
+
 // Shutdown stops the current agent even when a parked agent is still exiting.
 func TestShutdownStopsAgentBeforeWaitingForReaping(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"fake": {

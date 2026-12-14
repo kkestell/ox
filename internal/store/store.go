@@ -49,8 +49,7 @@ type Session struct {
 	// Worktree is the root of the git worktree a top-level session was
 	// created in, empty for a session without one. Fixed at creation.
 	Worktree string
-	// WorktreeBranch is the branch the worktree was on when an archive last
-	// removed its folder, empty before one has.
+	// WorktreeBranch is the branch archive last saved for restoration, or empty.
 	WorktreeBranch string
 	// Read is the history position through which the user has read the
 	// session, 0 before any.
@@ -322,8 +321,7 @@ func (s *Store) SetTitle(sessionID, title string) error {
 	return err
 }
 
-// SetWorktreeBranch stores the branch a session's worktree was on when its
-// folder was removed.
+// SetWorktreeBranch stores the branch to restore after archive.
 func (s *Store) SetWorktreeBranch(sessionID, branch string) error {
 	_, err := s.db.Exec(`INSERT INTO worktree_branches (session_id, branch) VALUES (?, ?)
 		ON CONFLICT (session_id) DO UPDATE SET branch = excluded.branch`, sessionID, branch)

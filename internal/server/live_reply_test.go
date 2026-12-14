@@ -79,16 +79,17 @@ func TestLiveReplyAudience(t *testing.T) {
 		}
 
 		t.Log("a user steer taken during a parent-started turn leaves an unread reply and wakes the parent with only the notice")
-		shell := "shell"
-		fromParent.messageChild(liveChild, "Use the "+shell+" tool to run `touch audience-check.txt`, then reply briefly. This is a new task.")
-		asked := wait(liveChild, agent.UpdateApproval)
+		c.forget(liveChild)
+		fromParent.messageChild(liveChild, "Use Ox's shell tool to run `true`, then reply briefly. This is a new task.")
+		// The first prompt belongs to the parent, before the held approval.
+		wait(liveChild, agent.UpdatePrompt)
+		asked, ok := holdLiveShell(t, c, liveChild, "")
+		if !ok {
+			skipNoCall(t, liveShell)
+		}
 		const steer = "When the command finishes, tell me whether it succeeded in one word."
 		sendUser(steer)
-		var request liveRequest
-		if err := json.Unmarshal(asked.Request, &request); err != nil {
-			t.Fatal(err)
-		}
-		c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": asked.RequestID, "response": allow(request)})
+		c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": asked.RequestID, "response": allow(readLiveRequest(t, asked))})
 		for {
 			u := wait(liveChild, agent.UpdatePrompt)
 			if u.Text == steer && fromUser(u) {

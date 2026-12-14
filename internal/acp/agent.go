@@ -574,11 +574,7 @@ func (a *Agent) giveUp(reason string) {
 }
 
 func (a *Agent) Stop() {
-	reason := ""
-	if a.tracker.State() != agent.StateIdle {
-		reason = a.ext.Name + " was stopped"
-	}
-	a.giveUp(reason)
+	a.giveUp(a.tracker.StopReason(a.ext.Name))
 }
 
 func (a *Agent) exit(e process.Exit) {

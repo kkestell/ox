@@ -152,7 +152,7 @@ func (sc scene) serve(t *testing.T, dir string) string {
 
 func (row sceneSession) play(sess *session) error {
 	if len(row.Turn) > 0 {
-		if err := sess.start(); err != nil {
+		if err := sess.start(""); err != nil {
 			return err
 		}
 		for i, u := range row.Turn {
