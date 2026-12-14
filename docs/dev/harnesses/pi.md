@@ -77,11 +77,16 @@ change Pi's saved defaults.
 A `prompt` with `streamingBehavior: "steer"` starts a run when Pi is idle
 (`disposition: "started"`) and is queued during a run (`"queued"`). An extension
 command or input handler can consume it (`"handled"`) without adding a user
-message or starting a run. Pi refuses a prompt during compaction.
+message or starting a run.
 
 In Pi 1.8.0, a steer waits until the current assistant response and its batch of
 tool calls finish, before the next model request. The `queued` response is not
 delivery; `message_start` with `role: "user"` marks that boundary.
+
+In Pi 1.10.0 RPC tests, a steer sent during automatic threshold compaction or
+automatic overflow compaction after a successful over-budget response returned
+`disposition: "queued"` and was delivered once after compaction. During a manual
+`compact` RPC, the same request returned `success: false` and was not queued.
 
 A run emits `agent_start`, then per assistant turn a `message_start` and
 `message_end` for each message. Each run begins with a `role: "system"` message,
