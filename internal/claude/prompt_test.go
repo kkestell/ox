@@ -796,7 +796,7 @@ func TestContextIsPublished(t *testing.T) {
 }
 
 // Claude exits on its own only on failure, which clients see even when no
-// prompt is active; an exit Ox asked for is plain parking.
+// prompt is active; stopping an idle agent publishes no exit notice.
 func TestUnexpectedExitIsReported(t *testing.T) {
 	exit := process.Exit{Err: errors.New("exit status 1")}
 	const exitReason = "Claude exited: exit status 1"
@@ -939,6 +939,23 @@ func TestUnexpectedExitIsReported(t *testing.T) {
 	}
 }
 
+func TestStopReportsClaudeActivity(t *testing.T) {
+	for _, tc := range []struct{ name, line string }{
+		{"native turn", `{"type":"system","subtype":"session_state_changed","state":"running"}`},
+		{"background task", `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, updates := stoppableAgent(t)
+			output(t, a, tc.line)
+			*updates = nil
+			a.Stop()
+			if !a.Exited() || !slices.Equal(kinds(*updates), []string{kind("exited", "", "")}) || (*updates)[0].Error != "Claude was stopped" {
+				t.Fatalf("stopping %s did not publish an exit notice: %+v", tc.name, *updates)
+			}
+		})
+	}
+}
+
 // Stop ends the agent at once, even when Claude ignores SIGTERM: Ox kills it
 // in the background.
 func TestStopKillsClaudeIgnoringSIGTERM(t *testing.T) {
@@ -1073,13 +1090,14 @@ func TestInputWaitsForStartup(t *testing.T) {
 		t.Fatalf("a failed startup turn ended the start: %+v", a.Snapshot())
 	}
 
-	// Stop drops the held inputs without reporting a failure.
+	// Stop drops the held inputs and names the latest in its exit notice.
 	a, _, updates = stoppableStartingAgent(t)
 	ids = sendHeld(t, a)
 	*updates = nil
 	a.Stop()
-	if !a.Exited() || !cancelled(*updates, ids) {
-		t.Fatalf("a stop while Claude starts did not drop the held inputs alone: %+v", *updates)
+	if !a.Exited() || !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", ids[0], ""), kind("prompt_cancelled", ids[1], ""), kind("exited", ids[1], "")}) ||
+		(*updates)[2].Error != "Claude was stopped" {
+		t.Fatalf("a stop while Claude starts did not drop the held inputs and report the stop: %+v", *updates)
 	}
 
 	// A failed start drops the held inputs and names the latest.

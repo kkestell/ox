@@ -312,8 +312,10 @@ archived, expand its family in the regular workspace list and choose
 **Unarchive** from the child's menu.
 
 Archiving or deleting the open session closes it on the desktop and returns to
-the session list on a phone. An archived session's transcript stays readable. An
-**Archived** bar with **Unarchive** takes the place of its box and strip.
+the session list on a phone. An archived session's transcript stays readable. If
+archiving stops its harness during a background task, the transcript records a
+stop notice. An **Archived** bar with **Unarchive** takes the place of its box
+and strip.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
 archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on

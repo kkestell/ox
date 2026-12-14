@@ -450,11 +450,7 @@ func exitReason(exit process.Exit) string {
 // or is killed, in the background.
 func (a *Agent) Stop() {
 	a.proc.Terminate(a.killAfter)
-	reason := ""
-	if _, prompting := a.phase.(*prompting); prompting {
-		reason = "Claude was stopped"
-	}
-	a.end(reason)
+	a.end(a.tracker.StopReason("Claude"))
 }
 
 // end ends the agent, for its process's exit, Stop, or a start Ox gave up

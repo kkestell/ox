@@ -63,6 +63,9 @@ A delete already under way finishes before Ox exits. If the delete fails, any
 sessions it could not delete are left parked. A second **Quit** tells the
 remaining processes to stop and exits without waiting.
 
+Quit leaves a transcript notice when it stops a harness that is running a turn,
+holding queued input, waiting for your answer, or running a background task.
+
 After a [restart](installation.md#stop-and-start-ox), sessions are parked. Their
 transcripts, pauses and archive status survive. Queued follow-ups and a **Stop
 and send** replacement awaiting handoff survive closing the page, but are
