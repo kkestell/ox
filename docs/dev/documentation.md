@@ -32,8 +32,9 @@ with alt text.
 
 A capture is the same, pixel for pixel, every time it runs on one machine.
 Scenes count their ages back from a fixed time at which the page's clock stands,
-each scheme's scene lives at a fixed path under `/tmp/ox-capture/`, and the
-pairing code comes from a fixed pairing. Captures on one machine take turns.
+each scene lives at a fixed path for its platform and scheme under
+`/tmp/ox-capture/`, and the pairing code comes from a fixed pairing. A capture
+runs one scene per processor at a time, and captures on one machine take turns.
 
 ## Comparing with the base
 

@@ -2,10 +2,12 @@
 """Capture the screenshot scenes through Ox in a headless browser, light and dark."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import contextlib
 from datetime import datetime, timezone
 import fcntl
 import json
+import os
 from pathlib import Path
 import select
 import shutil
@@ -23,10 +25,13 @@ PLATFORMS = ('desktop', 'phone')
 # Every capture shows the same times: scenes count their ages back from NOW,
 # and the page's clock stands at it.
 NOW = datetime(2026, 6, 3, 16, 0, tzinfo=timezone.utc)
-# Scenes show their directories, so every capture seeds them at the same
-# paths, one per scheme, and captures on a machine take turns with the lock.
+# Scenes show their directories, so every capture seeds each scene at the same
+# path, one per platform and scheme, and captures on a machine take turns with
+# the lock.
 ROOTS = Path('/tmp/ox-capture')
 LOCK = Path('/tmp/ox-capture.lock')
+# Each worker drives a browser, two scene servers, and two relays.
+WORKERS = os.cpu_count()
 
 
 @contextlib.contextmanager
@@ -65,7 +70,7 @@ def relay(ox, socket_path):
         stop(proc)
 
 
-def capture_web(ox, helper, scene, platform, out):
+def capture_web(ox, helper, name, scene, platform, out):
     mobile = platform == 'phone'
     width, height = (402, 778) if mobile else scene.get('window', [1440, 900])
     storage = {}
@@ -79,7 +84,7 @@ def capture_web(ox, helper, scene, platform, out):
     jobs = []
     with contextlib.ExitStack() as stack:
         for scheme in SCHEMES:
-            root = stack.enter_context(empty_directory(ROOTS / scheme))
+            root = stack.enter_context(empty_directory(ROOTS / name / f'{platform}-{scheme}'))
             socket, files = stack.enter_context(serve_scene(helper, scene, root, NOW))
             url = stack.enter_context(relay(ox, socket))
             if scene.get('select'):
@@ -95,6 +100,23 @@ def capture_web(ox, helper, scene, platform, out):
             raise RuntimeError(result.stderr.strip())
 
 
+def capture_platform(ox, helper, name, scene, platform):
+    """Captures scene on platform, light and dark, and returns the images' paths."""
+    out = OUT / name
+    out.mkdir(parents=True, exist_ok=True)
+    for stale in out.glob(f'{platform}-*.png'):
+        stale.unlink()
+    capture_web(ox, helper, name, scene, platform, out)
+    paths = []
+    for scheme in SCHEMES:
+        path = out / f'{platform}-{scheme}.png'
+        if scene.get('docs'):
+            DOCS_IMAGES.mkdir(exist_ok=True)
+            path = Path(shutil.copy(path, DOCS_IMAGES / f'{name}-{platform}-{scheme}.png'))
+        paths.append(path)
+    return paths
+
+
 def capture(args):
     loaded = [(p.stem, load_scene(p)) for p in discover_scenes(args.scenes)]
     want = [args.platform] if args.platform else PLATFORMS
@@ -105,26 +127,19 @@ def capture(args):
         ox = Path(tmp) / 'ox'
         run('go', 'build', '-o', ox, './cmd/ox', cwd=ROOT)
         helper = build_helper(Path(tmp))
-        with turn():
-            for name, scene in loaded:
-                for platform in want:
-                    if platform not in platforms_of(scene):
-                        continue
-                    out = OUT / name
-                    out.mkdir(parents=True, exist_ok=True)
-                    for stale in out.glob(f'{platform}-*.png'):
-                        stale.unlink()
+        with turn(), ThreadPoolExecutor(WORKERS) as pool:
+            jobs = {pool.submit(capture_platform, ox, helper, name, scene, platform): f'{name} {platform}'
+                    for name, scene in loaded for platform in want if platform in platforms_of(scene)}
+            try:
+                for job in as_completed(jobs):
                     try:
-                        capture_web(ox, helper, scene, platform, out)
+                        for path in job.result():
+                            print(path, flush=True)
                     except (RuntimeError, subprocess.CalledProcessError) as e:
-                        problems.append(f'{name} {platform}: {e}')
-                        continue
-                    for scheme in SCHEMES:
-                        path = out / f'{platform}-{scheme}.png'
-                        if scene.get('docs'):
-                            DOCS_IMAGES.mkdir(exist_ok=True)
-                            path = Path(shutil.copy(path, DOCS_IMAGES / f'{name}-{platform}-{scheme}.png'))
-                        print(path, flush=True)
+                        problems.append(f'{jobs[job]}: {e}')
+            except BaseException:
+                pool.shutdown(cancel_futures=True)
+                raise
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
