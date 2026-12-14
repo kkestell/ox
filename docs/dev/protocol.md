@@ -1067,10 +1067,12 @@ top-level `Agent` tool call and result.
 In `manual`, native calls the harness asks about reach clients as approvals. Ox
 applies its own [tool rules](mcp-tools.md#tools) in every harness. In `auto`, Ox
 answers each request itself, allowing it, except a question for the user, a call
-of an Ox [tool](mcp-tools.md#tools) that asks, and the shell commands
-[Auto's shell rules](shell-rules.md) or its decision model send to the user,
-which reach clients as in `manual`. In `yolo`, Ox answers each request itself,
-allowing it, except a question for the user, which reaches clients as in
+of an Ox [tool](mcp-tools.md#tools) that asks, shell commands
+[Auto's shell rules](shell-rules.md) or its decision model send to the user, and
+native file calls
+[Auto's file checks](../permissions.md#how-auto-checks-file-tools) send to the
+user. These reach clients as in `manual`. In `yolo`, Ox answers each request
+itself, allowing it, except a question for the user, which reaches clients as in
 `manual`. A request Ox answers publishes no approval and no `requires_action`
 state. A shell command waiting on the decision model is neither an approval nor
 a state: the session stays `running` until Ox runs the command or publishes its

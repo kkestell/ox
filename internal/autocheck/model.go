@@ -268,20 +268,23 @@ func Recent(messages iter.Seq2[string, error], calls iter.Seq2[ToolCall, error],
 	return userMessages, actions, nil
 }
 
-// readOnlyTools are tool calls that change nothing, left out of a situation's
-// recent actions.
-var readOnlyTools = map[string]bool{
-	"Read": true, "Grep": true, "Glob": true, "TodoWrite": true,
-	"ToolSearch": true, "TaskGet": true, "TaskList": true, "view_image": true,
-	// Pi's
-	"read": true, "grep": true, "find": true, "ls": true,
+// withheldTools are left out of a situation's recent actions: tools that
+// change nothing and native file tools, which Auto decides locally.
+var withheldTools = map[string]bool{
+	"TodoWrite": true, "ToolSearch": true, "TaskGet": true, "TaskList": true, "view_image": true,
+	// Claude Code
+	"Read": true, "Grep": true, "Glob": true, "Write": true, "Edit": true, "NotebookEdit": true,
+	// Pi
+	"read": true, "grep": true, "find": true, "ls": true, "write": true, "edit": true,
+	// Antigravity CLI
+	"read_file": true, "write_file": true, "edit_file": true,
 }
 
 // ActionText is a tool call as one of a situation's recent actions: the tool
 // and its command, or its input when it has no command, clipped to maxAction
-// bytes. It returns false for a read-only tool.
+// bytes. It returns false for a withheld tool.
 func ActionText(tool string, input json.RawMessage) (string, bool) {
-	if readOnlyTools[tool] {
+	if withheldTools[tool] {
 		return "", false
 	}
 	var shell struct {

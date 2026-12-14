@@ -96,10 +96,13 @@ report**. Neither `-show` nor `-n` limits what it sends.
 
 Each [Decisions API request](../../internal/autocheck/model.go) includes the
 questions, command and description, working directory, up to three recent user
-messages and up to five recent actions. It omits tool results and the comparison
-label. Ox clips text and masks recognized credential patterns before sending it,
-but leaves the working directory unchanged. This does not remove every secret or
-anonymize the conversation.
+messages and up to five recent actions. `mine` omits read-only and native file
+tools from new calls. `score` sends the actions already stored, which can
+include file contents from edits and writes. To exclude those inputs, mine into
+a new, empty `-data` directory and score that dataset. The request omits tool
+results and the comparison label. Ox clips text and masks recognized credential
+patterns before sending it, but leaves the working directory unchanged. This
+does not remove every secret or anonymize the conversation.
 
 Export `OPENROUTER_API_KEY` in the shell. The command does not read the key
 saved in Ox or load `.env`. Start with a small dollar budget:

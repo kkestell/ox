@@ -10,6 +10,7 @@ import (
 
 	"github.com/kkestell/ox/internal/acp"
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/skills"
 )
@@ -44,6 +45,16 @@ func TestExtensions(t *testing.T) {
 	read := acp.ToolCall{Name: "read_file", RawInput: json.RawMessage(`{"Path":"abc"}`)}
 	if name, input := ext.Tool(read); name != read.Name || string(input) != string(read.RawInput) {
 		t.Errorf("read: %q %s", name, input)
+	}
+	for name, want := range map[string]autocheck.Call{
+		"read_file":  autocheck.Read("/w/a", ""),
+		"write_file": autocheck.Write("/w/a"),
+		"edit_file":  autocheck.Write("/w/a"),
+		"search_web": autocheck.Other,
+	} {
+		if got := ext.Native(name, json.RawMessage(`{"Path":"/w/a"}`)); got != want {
+			t.Errorf("Native(%s) = %+v, want %+v", name, got, want)
+		}
 	}
 	for _, other := range []acp.ToolCall{
 		{Name: "call_mcp_tool", RawInput: json.RawMessage(`{"ServerName":"other","ToolName":"shell"}`)},

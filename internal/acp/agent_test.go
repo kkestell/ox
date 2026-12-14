@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/process"
 )
@@ -35,7 +36,14 @@ func newFixture(t *testing.T, resume string) *fixture {
 		Name: "prog", Meta: map[string]any{"marker": true},
 		LostConversation: func(e jsonrpc.Error) bool { return e.Message == "gone" },
 		Tool:             func(c ToolCall) (string, json.RawMessage) { return c.Name, c.RawInput },
-		OxTool:           func(c ToolCall) bool { return c.Name == "ours" },
+		Native: func(name string, input json.RawMessage) autocheck.Call {
+			if name == "write" {
+				f.wantJSON(input, `{"file":"/outside/abc"}`)
+				return autocheck.Write("/outside/abc")
+			}
+			return autocheck.Other
+		},
+		OxTool: func(c ToolCall) bool { return c.Name == "ours" },
 	}
 	options := agent.Options{
 		Workspace: "/work", Resume: resume,
@@ -347,6 +355,12 @@ func TestPermissions(t *testing.T) {
 					t.Fatalf("updates: %+v", f.updates)
 				}
 				f.wantJSON(s.Approvals[0].Request, `{"tool_name":"other","input":{"file":"abc"},"tool_use_id":"t"}`)
+			}
+			if mode == agent.Auto {
+				f.permission("1", `{"name":"write","toolCallId":"w","rawInput":{"file":"/outside/abc"}}`, "")
+				if pending := f.a.Snapshot().Approvals; len(pending) != 1 || pending[0].RequestID != "1" {
+					t.Fatalf("missing permission request: %+v", pending)
+				}
 			}
 			f.permission("4", questionCall, "")
 			if u := f.updates[len(f.updates)-1]; u.Type != agent.UpdateApproval || u.RequestID != "4" {

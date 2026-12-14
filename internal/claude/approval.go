@@ -32,14 +32,39 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 		return
 	}
 	approval := agent.Approval{RequestID: requestID, ToolName: tool.ToolName, Request: request}
-	call := autocheck.Other
-	if tool.RequiresUserInteraction {
-		call = autocheck.Question
+	call := autocheck.Question
+	if !tool.RequiresUserInteraction {
+		call = fileCall(tool.ToolName, tool.Input)
 	}
 	if autocheck.Route(a.settings.PermissionMode, call, a.workspace) == autocheck.Run {
 		a.allow(requestID, tool.Input)
 	} else {
 		a.approvals.Ask(approval)
+	}
+}
+
+func fileCall(name string, input json.RawMessage) autocheck.Call {
+	var file struct {
+		Path         string `json:"path"`
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		Pattern      string `json:"pattern"`
+		Glob         string `json:"glob"`
+	}
+	_ = json.Unmarshal(input, &file) // Claude validates its tool inputs.
+	switch name {
+	case "Read":
+		return autocheck.Read(file.FilePath, "")
+	case "Glob":
+		return autocheck.Read(file.Path, file.Pattern)
+	case "Grep":
+		return autocheck.Read(file.Path, file.Glob)
+	case "Write", "Edit":
+		return autocheck.Write(file.FilePath)
+	case "NotebookEdit":
+		return autocheck.Write(file.NotebookPath)
+	default:
+		return autocheck.Other
 	}
 }
 

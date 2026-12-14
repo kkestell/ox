@@ -41,7 +41,7 @@ func TestMineMarksCoveredCalls(t *testing.T) {
 		t.Fatalf("calls = %+v, want git status covered and rm not", calls)
 	}
 	if c := calls[1]; !slices.Equal(c.UserMessages, []string{"tidy up", long}) ||
-		!slices.Equal(c.RecentActions, []string{`Edit: {"file_path":"a"}`, "Bash: git status"}) {
+		!slices.Equal(c.RecentActions, []string{"Bash: git status"}) {
 		t.Errorf("t2's situation = %q, %q; want both messages unclipped and the actions before it", c.UserMessages, c.RecentActions)
 	}
 	if kept := labeled(calls); len(kept) != 1 || kept[0].ID != "t2" {

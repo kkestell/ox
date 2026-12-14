@@ -140,7 +140,7 @@ func TestUnrecordedEndIsRecordedAtLoad(t *testing.T) {
 
 // Auto's decision model sees the session's latest messages, including one
 // from another session under its heading, and its latest actions before the
-// judged call, leaving out read-only tools.
+// judged call, leaving out read-only and native file tools.
 func TestHistoryRecent(t *testing.T) {
 	st := openStore(t)
 	storeParked(t, st, "/w", &store.Session{ID: "s"})
@@ -175,7 +175,7 @@ func TestHistoryRecent(t *testing.T) {
 	if !slices.Equal(messages, want) {
 		t.Fatalf("messages = %q, want %q", messages, want)
 	}
-	want = []string{"Bash: echo two", `Edit: {"file_path":"x"}`, "Bash: echo five", "Bash: echo six", "Bash: echo seven"}
+	want = []string{"Bash: echo one", "Bash: echo two", "Bash: echo five", "Bash: echo six", "Bash: echo seven"}
 	if !slices.Equal(actions, want) {
 		t.Fatalf("actions before the judged call = %q, want %q", actions, want)
 	}
@@ -186,8 +186,8 @@ func TestHistoryRecent(t *testing.T) {
 
 	// Tool inputs with <, >, and & survive storage and history preparation
 	// without Go's HTML escaping reaching Auto's recent actions.
-	h.record(agent.Update{Type: "tool_use", ToolUseID: "t9", ToolName: "Edit", Input: json.RawMessage(`{"file_path":"a.go","old_string":"a < b && c > d"}`)}, false)
-	h.record(agent.Update{Type: "tool_use", ToolUseID: "t10", ToolName: "Write", Input: json.RawMessage(`{"file_path":"b.go","content":"x \u003c y \u0026\u0026 z \u003e w"}`)}, false)
+	h.record(agent.Update{Type: "tool_use", ToolUseID: "t9", ToolName: "mcp__ox__send_message", Input: json.RawMessage(`{"to":"a","text":"a < b && c > d"}`)}, false)
+	h.record(agent.Update{Type: "tool_use", ToolUseID: "t10", ToolName: "mcp__ox__send_message", Input: json.RawMessage(`{"to":"b","text":"x \u003c y \u0026\u0026 z \u003e w"}`)}, false)
 	_, actions, err = h.recent("")
 	if err != nil {
 		t.Fatal(err)
@@ -196,8 +196,8 @@ func TestHistoryRecent(t *testing.T) {
 		"Bash: echo seven",
 		"Bash: rm -rf build",
 		"Bash: echo eight",
-		`Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`,
-		`Write: {"file_path":"b.go","content":"x < y && z > w"}`,
+		`mcp__ox__send_message: {"to":"a","text":"a < b && c > d"}`,
+		`mcp__ox__send_message: {"to":"b","text":"x < y && z > w"}`,
 	}
 	if !slices.Equal(actions, want) {
 		t.Fatalf("actions with punctuation = %q, want %q", actions, want)

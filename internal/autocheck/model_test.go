@@ -88,23 +88,34 @@ func TestDeciderGivesUpOnSilence(t *testing.T) {
 }
 
 func TestActionText(t *testing.T) {
+	const send = "mcp__ox__send_message"
+	const prefix = send + `: {"text":"`
+	nearLimit := strings.Repeat("x", 299-len(prefix))
 	long := strings.Repeat("x", 400)
 	for _, c := range []struct {
 		tool, input, want string
 		kept              bool
 	}{
 		{"Read", `{"file_path":"x"}`, "", false},
+		{"Write", `{"file_path":"x","content":"private"}`, "", false},
+		{"Edit", `{"file_path":"x","old_string":"private"}`, "", false},
+		{"NotebookEdit", `{"notebook_path":"x.ipynb","new_source":"private"}`, "", false},
+		{"write", `{"path":"x","content":"private"}`, "", false},
+		{"edit", `{"path":"x","oldText":"private"}`, "", false},
+		{"read_file", `{"Path":"x"}`, "", false},
+		{"write_file", `{"Path":"x","Content":"private"}`, "", false},
+		{"edit_file", `{"Path":"x","Target":"private"}`, "", false},
 		{"view_image", `{"path":"x.png"}`, "", false},
 		{"Bash", `{"command":"go test ./...","description":"Run tests"}`, "Bash: go test ./...", true},
 		{"Bash", `{"command":"echo a \u003e b"}`, "Bash: echo a > b", true},
 		{"shell", `{"command":"echo hi"}`, "shell: echo hi", true},
-		{"Edit", `{"file_path":"x"}`, `Edit: {"file_path":"x"}`, true},
-		{"Edit", `{"file_path":"a.go","old_string":"a \u003c b \u0026\u0026 c \u003e d"}`, `Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`, true},
-		{"Edit", `{"a":"\u003e","b":"\\u003e"}`, `Edit: {"a":">","b":"\\u003e"}`, true},
-		{"Edit", `{"a":1,"a":2}`, `Edit: {"a":1,"a":2}`, true},
-		{"Write", "{\n  \"z\": [1.50, true, null, \"\\u003c\"],\n  \"a\": {\"k\\u003e\": \"v\\u0026\"}\n}", `Write: {"z":[1.50,true,null,"<"],"a":{"k>":"v&"}}`, true},
-		{"Edit", `not json`, `Edit: not json`, true},
-		{"Edit", `{"s":"` + strings.Repeat("x", 287) + `\u2014tail"}`, `Edit: {"s":"` + strings.Repeat("x", 287) + " …[truncated]", true},
+		{send, `{"to":"a"}`, send + `: {"to":"a"}`, true},
+		{send, `{"to":"a","text":"a \u003c b \u0026\u0026 c \u003e d"}`, send + `: {"to":"a","text":"a < b && c > d"}`, true},
+		{send, `{"a":"\u003e","b":"\\u003e"}`, send + `: {"a":">","b":"\\u003e"}`, true},
+		{send, `{"a":1,"a":2}`, send + `: {"a":1,"a":2}`, true},
+		{send, "{\n  \"z\": [1.50, true, null, \"\\u003c\"],\n  \"a\": {\"k\\u003e\": \"v\\u0026\"}\n}", send + `: {"z":[1.50,true,null,"<"],"a":{"k>":"v&"}}`, true},
+		{send, `not json`, send + `: not json`, true},
+		{send, `{"text":"` + nearLimit + `\u2014tail"}`, prefix + nearLimit + " …[truncated]", true},
 		{"Bash", fmt.Sprintf(`{"command":%q}`, long), "Bash: " + long[:294] + " …[truncated]", true},
 	} {
 		got, kept := autocheck.ActionText(c.tool, json.RawMessage(c.input))
@@ -210,7 +221,10 @@ func TestRecent(t *testing.T) {
 func TestDeciderPreservesUTF8AcrossClipAndRedaction(t *testing.T) {
 	// An escaped em dash straddles byte 300 in ActionText (298..300), and the
 	// appended ellipsis then straddles byte 300 in redacted()'s second clip.
-	action, kept := autocheck.ActionText("Edit", json.RawMessage(`{"s":"`+strings.Repeat("x", 286)+`\u2014tail"}`))
+	const send = "mcp__ox__send_message"
+	const prefix = send + `: {"text":"`
+	nearLimit := strings.Repeat("x", 298-len(prefix))
+	action, kept := autocheck.ActionText(send, json.RawMessage(`{"text":"`+nearLimit+`\u2014tail"}`))
 	if !kept || !utf8.ValidString(action) || strings.ContainsRune(action, '\ufffd') {
 		t.Fatalf("ActionText produced invalid UTF-8: %q", action)
 	}
@@ -227,7 +241,7 @@ func TestDeciderPreservesUTF8AcrossClipAndRedaction(t *testing.T) {
 	if !utf8.ValidString(got) || strings.ContainsRune(got, '\ufffd') {
 		t.Fatalf("decoded RecentActions contains invalid UTF-8: %q", got)
 	}
-	want := `Edit: {"s":"` + strings.Repeat("x", 286) + "  …[truncated]"
+	want := prefix + nearLimit + "  …[truncated]"
 	if got != want {
 		t.Fatalf("decoded RecentActions[0] = %q, want %q", got, want)
 	}

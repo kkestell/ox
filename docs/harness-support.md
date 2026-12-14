@@ -58,13 +58,17 @@ Every harness supports `/clear`, questions, image attachments, Ox skills, and
 the context-window meter. Claude Code and Pi also support `/compact`. Every
 harness uses [Ox tools](tools.md) to run commands and work with other sessions.
 
-| Capability                                      | Claude Code                     | Pi                                                     | Antigravity CLI                                                                                              |
-| ----------------------------------------------- | ------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Other tools                                     | Claude Code's tools             | Pi's tools and your Pi extensions                      | `read_file`, `write_file`, `edit_file`, `search_web`                                                         |
-| Native tools that run without asking in Manual  | Claude's read-only tools        | `read`, `grep`, `find`, and `ls`                       | Reading files in the workspace and Ox's skills folder, `search_web`, and writing in its own temporary folder |
-| Reasoning in the transcript                     | When `thinking_summaries` is on | When the thinking level is not `off`                   | When `agy` sends it, which is rare                                                                           |
-| Subscription usage                              | Five-hour and seven-day windows | With [`pi-subscription-usage`](#pi-subscription-usage) | Five-hour and weekly windows of the model's quota group                                                      |
-| Harness-native background tasks keep it working | Yes                             | No                                                     | No                                                                                                           |
+| Capability                                      | Claude Code                                                                                   | Pi                                                     | Antigravity CLI                                                                                              |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Other tools                                     | Claude Code's tools                                                                           | Pi's tools and your Pi extensions                      | `read_file`, `write_file`, `edit_file`, `search_web`                                                         |
+| Native tools that run without asking in Manual  | Claude's read-only tools                                                                      | `read`, `grep`, `find`, and `ls`                       | Reading files in the workspace and Ox's skills folder, `search_web`, and writing in its own temporary folder |
+| Native file calls Auto checks                   | `Write`, `Edit`, and `NotebookEdit`; `Read`, `Glob`, and `Grep` outside the working directory | `read`, `grep`, `find`, `ls`, `write`, and `edit`      | `write_file` and `edit_file` outside its temporary folder; `read_file` outside its workspace roots           |
+| Reasoning in the transcript                     | When `thinking_summaries` is on                                                               | When the thinking level is not `off`                   | When `agy` sends it, which is rare                                                                           |
+| Subscription usage                              | Five-hour and seven-day windows                                                               | With [`pi-subscription-usage`](#pi-subscription-usage) | Five-hour and weekly windows of the model's quota group                                                      |
+| Harness-native background tasks keep it working | Yes                                                                                           | No                                                     | No                                                                                                           |
+
+Claude Code's and the Antigravity CLI's own permission rules can allow or deny
+calls before they reach Ox.
 
 Ox turns off Claude Code's own subagent, worktree, and plan-mode tools and the
 Antigravity CLI's subagent, workflow, schedule, browser, and command tools.
