@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -321,7 +322,7 @@ var (
 // deleted, or shutdown has begun. The sender receives the error of a harness
 // that cannot be launched; a start that fails later ends the agent, which
 // drops its inputs and reports why.
-func (sess *session) start() error {
+func (sess *session) start(expectedDir string) error {
 	if sess.agent() != nil {
 		return nil
 	}
@@ -355,6 +356,17 @@ func (sess *session) start() error {
 		OnResumable:  sess.markResumable,
 		OnConfigured: sess.adopt,
 		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },
+	}
+	// A child may have waited for the parent, approval, or Git since Ox
+	// checked the requested directory. Never follow a redirected symlink.
+	if expectedDir != "" {
+		physical, err := filepath.EvalSymlinks(directory)
+		if err != nil {
+			return err
+		}
+		if physical != expectedDir {
+			return errors.New("dir changed before child start")
+		}
 	}
 	// Commit the launch against Close only after preparing the directory.
 	// The session owns the launch from here; Close waits for it to end.

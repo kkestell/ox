@@ -119,7 +119,7 @@ func (sess *session) sendPrompt(input agent.Input) (string, error) {
 	if len(sess.snapshot().Queued) != 0 {
 		return "", agent.ErrBusy
 	}
-	if err := sess.deliver(input, nil); err != nil {
+	if err := sess.deliver(input, "", nil); err != nil {
 		return "", err
 	}
 	sess.setPaused(false)
@@ -129,8 +129,9 @@ func (sess *session) sendPrompt(input agent.Input) (string, error) {
 // deliver starts the session for input, stores input's images and sends it.
 // The images are stored before the send, so a client can load them as soon as
 // it sees the input, and deleted when the send fails. A failed delivery
-// calls onFailure, if set, before parking any agent it started.
-func (sess *session) deliver(input agent.Input, onFailure func(agent.Input, error)) (err error) {
+// calls onFailure, if set, before parking any agent it started. A new child
+// with an explicit dir must start in the physical directory Ox checked.
+func (sess *session) deliver(input agent.Input, expectedDir string, onFailure func(agent.Input, error)) (err error) {
 	starting := sess.agent() == nil
 	defer func() {
 		if err == nil {
@@ -143,7 +144,7 @@ func (sess *session) deliver(input agent.Input, onFailure func(agent.Input, erro
 			sess.stop()
 		}
 	}()
-	if err := sess.start(); err != nil {
+	if err := sess.start(expectedDir); err != nil {
 		return err
 	}
 	if input.Images, err = sess.storeImages(input.Images); err != nil {
@@ -323,7 +324,7 @@ func (sess *session) acceptMessage(message agent.Input) error {
 	if sess.paused {
 		return errPaused
 	}
-	return sess.deliver(message, nil)
+	return sess.deliver(message, "", nil)
 }
 
 // post runs op on the session's goroutine. It reports false once the session

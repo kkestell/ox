@@ -120,7 +120,10 @@ delegate.
 
 The agent provides a unique child name, a sidebar title, and the first message.
 It can choose a different harness, model, effort, or existing working directory.
-See [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
+Starting a child outside the agent's directory and its subdirectories requires
+approval in [Manual and Auto](permissions.md#permission-modes). The approval
+card shows the full destination path. See
+[Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
 inherited settings and the limit on nesting children.
 
 > Start a child session to review the changed files. Have it report findings

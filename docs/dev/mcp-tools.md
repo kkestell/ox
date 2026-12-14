@@ -29,13 +29,13 @@ socket closes.
 ### `mcp/attach`
 
 Valid only as the first line on the Unix socket. Params: `session_id`, `run_id`
-(the active harness invocation, required for shell tools and
-`create_top_level_session` in every mode). The result is `{}`. The connection
-then receives no notifications, and every line after the result is an MCP
-request for that session. A missing `session_id` returns `-32602`, and the
-connection stays an ordinary client connection. Every notification the
-connection was sent precedes the result. On any later line or on the TCP port,
-`mcp/attach` returns `-32601`.
+(the active harness invocation, required in every mode for shell tools,
+`create_top_level_session`, and `create_session` outside the caller's
+directory). The result is `{}`. The connection then receives no notifications,
+and every line after the result is an MCP request for that session. A missing
+`session_id` returns `-32602`, and the connection stays an ordinary client
+connection. Every notification the connection was sent precedes the result. On
+any later line or on the TCP port, `mcp/attach` returns `-32601`.
 
 ## MCP methods
 
@@ -58,8 +58,9 @@ In a valid JSON-RPC envelope, `tools/call` returns `-32602` if `params` is
 omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
-reason as the text. Except for the shell operations below, only
-`create_top_level_session` asks the user for permission, in `manual` and `auto`.
+reason as the text. Besides the shell operations below,
+`create_top_level_session` and `create_session` outside the caller's directory
+ask the user for permission in `manual` and `auto`.
 
 ### `AskUserQuestion`
 
@@ -213,11 +214,17 @@ offers it, or else the model's first effort level, or none for a model with
 none. It always takes the caller's permission mode. The settings are checked as
 `session/create` checks them. Without `dir`, the child runs in the caller's
 directory. An absolute `dir` is kept as given, and a relative one is appended to
-the caller's directory; either must be an existing directory. The message
-reaches the child as `send_message` delivers it, starting the child. Once the
-child accepts it, the result is the child as created, as JSON: `session_id`,
-`name`, `harness`, `model`, `effort`, `permission_mode`, and `directory`.
-Refusals:
+the caller's directory; either must be an existing directory. Ox resolves
+symlinks in both paths to decide whether the child's directory is the same as or
+below the caller's. Starting there never asks. An outside call requires the
+current harness and a running turn in every mode. It asks in `manual` and
+`auto`, with the absolute `dir` in the approval request, and runs without asking
+in `yolo`. Ox refuses invalid settings and ineligible child starts before
+asking, and withdraws an unanswered call on Stop, turn end, or cancellation of
+the MCP request. The message reaches the child as `send_message` delivers it,
+starting the child. Once the child accepts it, the result is the child as
+created, as JSON: `session_id`, `name`, `harness`, `model`, `effort`,
+`permission_mode`, and `directory`. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -227,6 +234,10 @@ Refusals:
   be one line of 1 to 48 characters`;
 - a blank `message`: `message is required`;
 - `dir` not an existing directory: `dir must be an existing directory`;
+- an explicit `dir` or the caller's directory cannot be resolved: the path
+  resolution error;
+- the destination resolves to a different directory before launch: `dir changed
+  before child start`;
 - `harness` not configured: `harness "<harness>" is not configured`;
 - another harness without `model`: `model is required with another harness`;
 - a model or effort the harness does not offer: the `session/create` error;

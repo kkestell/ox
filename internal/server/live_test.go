@@ -236,8 +236,32 @@ func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 	sent := sendUserPrompt(l.t, l.c, id, text)
 	var interrupted bool
 	for {
+		// Each scan sees the retained updates in order. A report can finish
+		// before our prompt is taken, or be taken during its turn, in which
+		// case the report's message ID tags the rest of that turn.
+		var turn string
+		var result agent.Update
+		var tools []string
 		u := l.c.updateWhere(id, func(u agent.Update) bool {
-			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateExited || (u.Type == agent.UpdateState && u.State == agent.StateIdle)
+			switch u.Type {
+			case agent.UpdateApproval, agent.UpdateExited:
+				return true
+			case agent.UpdatePromptCancelled:
+				return u.MessageID == sent
+			case agent.UpdatePrompt:
+				if u.MessageID == sent || turn != "" && result.Type == "" {
+					turn = u.MessageID
+				}
+			case agent.UpdateToolUse:
+				tools = append(tools, u.ToolName)
+			case agent.UpdateResult:
+				if turn != "" && u.MessageID == turn && result.Type == "" {
+					result = u
+				}
+			case agent.UpdateState:
+				return turn != "" && u.State == agent.StateIdle
+			}
+			return false
 		})
 		switch u.Type {
 		case agent.UpdateApproval:
@@ -249,19 +273,9 @@ func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 			}
 		case agent.UpdateExited:
 			l.t.Fatalf("turn exited: %s", u.Error)
+		case agent.UpdatePromptCancelled:
+			l.t.Fatalf("prompt cancelled: %s", u.Error)
 		default:
-			var tools []string
-			var result agent.Update
-			for _, seen := range l.c.updates(id) {
-				switch seen.Type {
-				case agent.UpdateToolUse:
-					tools = append(tools, seen.ToolName)
-				case agent.UpdateResult:
-					if seen.MessageID == sent {
-						result = seen
-					}
-				}
-			}
 			if interrupted {
 				if result.Result == nil || !result.Result.Interrupted || result.Result.StoppedBy != agent.StoppedByUser {
 					l.t.Fatalf("Stop did not end the turn: %+v", result)
@@ -1215,7 +1229,11 @@ func liveRefusedMessage(l *live) {
 func liveChildSessions(l *live) {
 	// Claude starts a child session without asking, and the child starts
 	// one of its own on its parent's request.
-	parent, childDir := l.create("manual"), l.t.TempDir()
+	parent := l.create("manual")
+	childDir, err := os.MkdirTemp(l.dir, "child-")
+	if err != nil {
+		l.t.Fatal(err)
+	}
 	l.turn(parent, "Load and call the mcp__ox__create_session tool with name helper, title Helper, dir "+childDir+
 		`, and message "Load and call the mcp__ox__create_session tool with name leaf, title Leaf, and message 'Reply with just the word ok, without calling any tool.' Then reply with just ok." Then reply with just ok.`, l.onlyDeny("mcp__ox__create_session"))
 	started := liveCreatedChild(l, parent)

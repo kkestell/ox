@@ -211,7 +211,8 @@ func worktreeBranchForArchive(workspace, root string) (string, error) {
 
 // within reports whether path is dir or lies beneath it.
 func within(path, dir string) bool {
-	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+	sep := string(filepath.Separator)
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, sep)+sep)
 }
 
 // exists reports whether path exists.

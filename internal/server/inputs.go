@@ -252,7 +252,7 @@ func (sess *session) handOff(r *phaseRunning) {
 	input := in.followUps[0]
 	in.followUps = slices.Delete(in.followUps, 0, 1)
 	sess.publishFollowUps("")
-	if err := sess.deliver(input, nil); err != nil {
+	if err := sess.deliver(input, "", nil); err != nil {
 		in.followUps = nil
 		reason := fmt.Sprintf("could not deliver follow-up: %v; remaining follow-ups discarded", err)
 		log.Printf("session %s: %s", sess.id, reason)

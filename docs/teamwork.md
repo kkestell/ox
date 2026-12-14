@@ -76,7 +76,9 @@ name each child by the short name its parent gave it.
   instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
-  parent's directory unless the agent names another existing directory. A child
+  parent's directory unless the agent names another existing directory. In
+  [Manual and Auto](permissions.md#permission-modes), starting a child outside
+  the parent's directory and its subdirectories requires your approval. A child
   cannot start in a different family's Ox worktree.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.

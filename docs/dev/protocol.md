@@ -1105,8 +1105,9 @@ question fields:
 
 An Ox approval uses the qualified tool name (such as
 `mcp__ox__create_top_level_session`), original arguments and its own request ID
-in every harness. `tool_use_id` is empty when the MCP request did not identify
-its tool use:
+in every harness. For `create_session`, the approval input shows `dir` as the
+absolute directory the child would run in. `tool_use_id` is empty when the MCP
+request did not identify its tool use:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","type":"approval","request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}

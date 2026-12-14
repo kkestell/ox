@@ -201,6 +201,7 @@ func TestStopHoldsToolCallUntilAgentEndsCalls(t *testing.T) {
 		args            map[string]any
 	}{
 		{"shell", "shell call cancelled", map[string]any{"command": "touch ran"}},
+		{"create_session", "tool call cancelled", map[string]any{"name": "child", "title": "Child", "message": "hi", "dir": ".."}},
 		{"create_top_level_session", "tool call cancelled", map[string]any{"title": "T", "message": "hi", "worktree": false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
