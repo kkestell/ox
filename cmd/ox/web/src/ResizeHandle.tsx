@@ -1,9 +1,8 @@
 import type { KeyboardEvent, PointerEvent } from "react";
 import styles from "./ResizeHandle.module.css";
 
-// ResizeHandleProps is a handle's value, the column's width, its bounds in
-// CSS pixels, and the handlers that resize the column.
 export type ResizeHandleProps = {
+  orientation?: "vertical" | "horizontal";
   value: number;
   min: number;
   max: number;
@@ -13,14 +12,20 @@ export type ResizeHandleProps = {
   onKeyDown(event: KeyboardEvent<HTMLElement>): void;
 };
 
-// ResizeHandle is a WAI-ARIA window splitter on a column's edge.
-export function ResizeHandle({ label, value, min, max, ...handlers }: ResizeHandleProps & { label: string }) {
+export function ResizeHandle({
+  label,
+  value,
+  min,
+  max,
+  orientation = "vertical",
+  ...handlers
+}: ResizeHandleProps & { label: string }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a window splitter is a focusable separator, which <hr> is not.
     <div
       role="separator"
       tabIndex={0}
-      aria-orientation="vertical"
+      aria-orientation={orientation}
       aria-label={label}
       aria-valuenow={value}
       aria-valuemin={min}

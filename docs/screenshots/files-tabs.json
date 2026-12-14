@@ -1,0 +1,15 @@
+{
+  "base": "files-markdown.json",
+  "desktop_actions": [
+    ["click", "button", "README.md"],
+    ["wait-text", "How it works"],
+    ["drag", "tab", "README.md", "tabpanel", "Chat", "right"],
+    ["click", "button", "src"],
+    ["click", "button", "ratelimit"],
+    ["click", "button", "bucket.ts"],
+    ["click", "tab", "README.md"],
+    ["drag", "tab", "bucket.ts", "tabpanel", "README.md", "bottom"],
+    ["wait-text", "import"],
+    ["wait-text", "How it works"]
+  ]
+}

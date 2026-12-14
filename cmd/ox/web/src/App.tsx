@@ -1,11 +1,12 @@
-import { Archive, CodeXml, Eye, FolderPlus, MessagesSquare, Settings, TriangleAlert, Unplug } from "lucide-react";
-import { type ReactElement, useLayoutEffect, useMemo } from "react";
+import { Archive, FolderPlus, MessagesSquare, Settings, TriangleAlert, Unplug } from "lucide-react";
+import { type ReactElement, useLayoutEffect } from "react";
 import { Button, IconButton } from "./Button.tsx";
 import {
   addWorkspace,
   archiveAnyway,
   confirmRemoveWorkspace,
   deleteSession,
+  demandPreviews,
   openSettings,
   removeOpenRouter,
   removeWorkspace,
@@ -22,15 +23,8 @@ import type { Link } from "./connection.ts";
 import { DesktopLayout } from "./DesktopLayout.tsx";
 import { Alert, Confirmation, Prompt } from "./Dialog.tsx";
 import { EmptyState } from "./EmptyState.tsx";
-import { FileViewer } from "./FileViewer.tsx";
-import {
-  canBrowseFiles,
-  markdownFile,
-  previewHeading,
-  previewTarget,
-  renderedFileLinks,
-  sessionFileLinks,
-} from "./files.ts";
+import { FileViewer, SourceToggle } from "./FileViewer.tsx";
+import { canBrowseFiles, type PreviewTarget, previewHeading, previewTarget, previewTargetOf } from "./files.ts";
 import { useLayout, useUnscrolledPage, useVisibleInsets } from "./layout.ts";
 import { NewSessionDetail } from "./NewSessionDetail.tsx";
 import { back, open, openSession, replace, selectSession, useRoute } from "./navigation.ts";
@@ -41,7 +35,8 @@ import { sessionMenuItems } from "./SessionMenu.tsx";
 import { SettingsDialog } from "./SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { headerMenu } from "./sidebar.ts";
-import { type Dialog, listedSession, store, useOx } from "./store.ts";
+import { type Dialog, listedSession, store, tabsOf, useOx } from "./store.ts";
+import { chatShown, initialTabs, panes, tabView } from "./tabs.ts";
 
 export function App() {
   const link = useOx((s) => s.link);
@@ -66,28 +61,24 @@ export function App() {
   // the listing does not hold.
   const session = useOx((s) => (id === undefined ? undefined : listedSession(s, id)));
   const label = session?.label;
-  const target = previewTarget(route);
+  const tabs = useOx((s) => (id === undefined ? initialTabs : tabsOf(s, id)));
+  const target = layout === "phone" ? previewTarget(route) : undefined;
   const heading = target && previewHeading(target, session?.directory);
-  const markdown = target && markdownFile(target.view) ? target : undefined;
-  const sourceShown = useOx((s) => markdown !== undefined && s.sourceShown.has(markdown.key));
-  const markdownPath = markdown?.view.kind === "file" ? markdown.view.path : undefined;
-  const links = useOx((s) =>
-    markdownPath === undefined || id === undefined ? undefined : sessionFileLinks(s.listing, id),
-  );
-  const rendered = useMemo(
-    () => (markdownPath === undefined ? undefined : { links: renderedFileLinks(links, markdownPath) }),
-    [links, markdownPath],
-  );
-  const viewer = target && heading && (
-    <FileViewer key={target.key} target={target} title={heading.title} rendered={sourceShown ? undefined : rendered} />
-  );
-  const viewToggle = markdown && (
-    <IconButton
-      icon={sourceShown ? Eye : CodeXml}
-      label={sourceShown ? "Show Preview" : "Show Source"}
-      onClick={() => store.toggleSource(markdown.key)}
-    />
-  );
+  useLayoutEffect(() => {
+    if (layout === "phone") return demandPreviews(target ? [target] : []);
+    const shown: PreviewTarget[] = [];
+    const kept = new Set<string>();
+    if (id)
+      for (const pane of panes(tabs.root)) {
+        for (const tab of pane.tabs) {
+          if (tab === "chat") continue;
+          const file = previewTargetOf(id, tabView(tab));
+          kept.add(file.key);
+          if (pane.active === tab) shown.push(file);
+        }
+      }
+    demandPreviews(shown, kept);
+  }, [id, layout, tabs, target]);
   const selectedDraft = route.kind === "draft" ? drafts.get(route.id) : undefined;
   const title = selectedDraft ? "New Session" : (label ?? "Ox");
   const chooseDraft = (id: string) =>
@@ -157,7 +148,7 @@ export function App() {
         key={id}
         id={id}
         layout={layout}
-        visible={route.kind === "session" && (layout === "desktop" || route.view.kind === "detail")}
+        visible={route.kind === "session" && (layout === "desktop" ? chatShown(tabs) : route.view.kind === "detail")}
         dialogOpen={!!dialog}
       />
     ));
@@ -173,9 +164,7 @@ export function App() {
         route={route}
         filesAvailable={canBrowseFiles(session)}
         sessionItems={sessionItems}
-        heading={heading}
-        viewer={viewer}
-        viewToggle={viewToggle}
+        tabs={tabs}
         failure={failure}
         sidebarActions={sidebarActions}
         connecting={connecting}
@@ -190,8 +179,8 @@ export function App() {
         filesAvailable={canBrowseFiles(session)}
         sessionItems={sessionItems}
         heading={heading}
-        viewer={viewer}
-        viewToggle={viewToggle}
+        viewer={target && heading && <FileViewer key={target.key} target={target} title={heading.title} />}
+        viewToggle={target && <SourceToggle target={target} />}
         sidebarActions={sidebarActions}
         title={title}
         connecting={connecting}

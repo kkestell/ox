@@ -1,0 +1,132 @@
+.area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.slot {
+  position: absolute;
+  pointer-events: none;
+}
+
+.divider,
+.pane {
+  display: flex;
+  height: 100%;
+}
+
+.divider > [role="separator"],
+.pane {
+  pointer-events: auto;
+}
+
+.pane {
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.body,
+.panel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  background: var(--color-sidebar);
+  border-bottom: 1px solid var(--color-pane-separator);
+}
+
+.tabs {
+  display: flex;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.entry {
+  display: flex;
+  flex: none;
+  max-width: var(--tab-max-width);
+  color: var(--color-label-secondary);
+  border-right: 1px solid var(--color-pane-separator);
+}
+
+.entry:hover {
+  background: var(--color-fill-subtle);
+}
+
+.entry:has([aria-selected="true"]) {
+  color: var(--color-label);
+  background: var(--color-background);
+}
+
+.pane[data-focused="true"] .entry:has([aria-selected="true"]) {
+  box-shadow: var(--shadow-tab-focused);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--row-height);
+  min-width: 0;
+  padding: 0 var(--space-5);
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: grab;
+}
+
+.tab:not(:only-child) {
+  padding-inline-end: 0;
+}
+
+.tab:focus-visible,
+.strip button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.tab span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.preview {
+  font-style: italic;
+}
+
+.entry .close {
+  color: inherit;
+}
+
+.entry .close:hover {
+  background: var(--color-fill);
+}
+
+.tab svg,
+.entry .close svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--color-drop-target);
+  pointer-events: none;
+}
+
+.drop[data-edge="top"] { bottom: 50%; }
+.drop[data-edge="bottom"] { top: 50%; }
+.drop[data-edge="left"] { right: 50%; }
+.drop[data-edge="right"] { left: 50%; }

@@ -1,12 +1,4 @@
-import type {
-  ChangedFile,
-  Changes,
-  FileContent,
-  FolderEntry,
-  ListedSession,
-  Notification,
-  Workspace,
-} from "./protocol.ts";
+import type { ChangedFile, Changes, FolderEntry, ListedSession, Notification, Workspace } from "./protocol.ts";
 import { fileName, type PreviewView, type Route, routeHash } from "./route.ts";
 
 export function relativePath(path: string, directory?: string): string {
@@ -121,12 +113,14 @@ export function linkAttributes(href: string, links?: FileLinks): Record<string, 
 }
 
 export type PreviewTarget = { id: string; view: PreviewView; key: string };
+export function previewTargetOf(id: string, view: PreviewView): PreviewTarget {
+  return { id, view, key: routeHash({ kind: "session", id, view }) };
+}
 export function previewTarget(route: Route): PreviewTarget | undefined {
   if (route.kind === "session" && (route.view.kind === "file" || route.view.kind === "image"))
-    return { id: route.id, view: route.view, key: routeHash(route) };
+    return previewTargetOf(route.id, route.view);
   return undefined;
 }
-export type Preview = { key: string; reading: Reading<FileContent> };
 
 // A Markdown file previews rendered until the user shows its source.
 export const markdownFile = (view: PreviewView) => view.kind === "file" && /\.(?:md|markdown)$/i.test(view.path);
