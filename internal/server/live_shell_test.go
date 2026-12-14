@@ -34,34 +34,36 @@ func checkLiveShellCompletion(t *testing.T, c *client, harness string, stop bool
 	if err := os.WriteFile(filepath.Join(dir, "gate.sh"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c.call("session/send", map[string]string{"session_id": id, "text": "Use Ox's shell tool exactly once with background=true to run `sh gate.sh`. Finish your turn once started; a test releases it after you park. When Ox sends its completion, just acknowledge it without tools."})
+	l := &live{t: t, c: c}
 	var toolUseID string
-	var results []string
-	for {
-		u := c.updateWhere(id, func(u agent.Update) bool {
-			return u.Type == "approval" || u.Type == "tool_result" || u.Type == "result" || u.Type == "exited"
-		})
-		switch u.Type {
-		case "approval":
-			var req liveRequest
-			json.Unmarshal(u.Request, &req)
-			if req.ToolName != "mcp__ox__shell" {
-				t.Fatalf("unexpected approval %s", u.Request)
-			}
-			toolUseID = req.ToolUseID
-			c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": allow(req)})
-		case "tool_result":
-			results = append(results, u.Result.Text)
-		case "exited":
-			t.Fatal("first turn harness exited:", u.Error)
-		case "result":
-			if u.Result.IsError {
-				t.Fatal("first turn result error:", u.Result.Text)
-			}
-			goto finished
+	cards := 0
+	l.turn(id, "Use Ox's shell tool exactly once with background=true to run `sh gate.sh`. Finish your turn once started; a test releases it after you park. When Ox sends its completion, just acknowledge it without tools.", func(req liveRequest) any {
+		if req.ToolName != liveShell || shellCommand(req.Input) != "sh gate.sh" {
+			return agent.Deny{Message: "not needed for this check"}
 		}
+		cards++
+		if cards > 1 {
+			return agent.Deny{Message: "gate already requested"}
+		}
+		toolUseID = req.ToolUseID
+		return allow(req)
+	})
+	var results []string
+	calls := liveToolResults(t, c.updates(id), liveShellCall("sh gate.sh"), func(_, u agent.Update) {
+		if u.Result.IsError {
+			if !strings.Contains(u.Result.Text, "gate already requested") {
+				t.Errorf("gate shell failed: %+v", u.Result)
+			}
+			return
+		}
+		results = append(results, u.Result.Text)
+	})
+	if calls != cards {
+		t.Fatalf("%d gate calls, %d approval cards", calls, cards)
 	}
-finished:
+	if calls == 0 {
+		skipNoCall(t, "shell with `sh gate.sh`")
+	}
 	c.update(id, "parked")
 	var snap struct {
 		Processes []processRow   `json:"processes"`
@@ -73,26 +75,31 @@ finished:
 	})) {
 		t.Fatalf("shell approval tool_use_id %q does not identify the shell call", toolUseID)
 	}
-	if len(snap.Processes) != 1 || snap.Processes[0].State != "background" || !strings.Contains(strings.Join(results, "\n"), snap.Processes[0].ID) {
+	if len(snap.Processes) != 1 || snap.Processes[0].State != "background" || len(results) != 1 || !strings.Contains(results[0], snap.Processes[0].ID) {
 		t.Fatalf("parked processes: %+v; tool results %q", snap.Processes, results)
 	}
 	params := map[string]string{"session_id": id}
 	pid := snap.Processes[0].ID
+	var second string
+	var approval agent.Update
+	var held bool
 	if stop {
 		c.forget(id)
-		sendUserPrompt(t, c, id, "Use Ox's shell tool to run `touch second`. Finish after that call. If Ox sends a completion, acknowledge it briefly without tools.")
-		u := c.updateWhere(id, func(u agent.Update) bool { return u.Type == "approval" || u.Type == "result" || u.Type == "exited" })
-		var req liveRequest
-		if u.Type != "approval" || json.Unmarshal(u.Request, &req) != nil || req.ToolName != "mcp__ox__shell" {
-			t.Fatalf("expected shell approval, got %+v", u)
-		}
+		second = sendUserPrompt(t, c, id, "Use Ox's shell tool to run `touch second`. Finish after that call. If Ox sends a completion, acknowledge it briefly without tools.")
+		approval, held = holdLiveShell(t, c, id, "touch second")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	queued := completionUpdate(c, id, "prompt_queued", pid)
-	if stop {
+	if held {
 		c.call("session/interrupt", params)
+		if u := c.update(id, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+			t.Fatalf("Stop withdrew the wrong approval: %+v", u)
+		}
+		if u := c.update(id, agent.UpdateResult); u.MessageID != second || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
+			t.Fatalf("Stop did not interrupt the second turn: %+v", u)
+		}
 		if u := completionUpdate(c, id, "prompt_cancelled", pid); u.MessageID != queued.MessageID {
 			t.Fatal("cancelled completion ID mismatch:", u)
 		}
@@ -130,5 +137,8 @@ finished:
 		if u.Type == "prompt_queued" && u.ShellCompletion != nil {
 			t.Fatal("extra completion attempt:", u)
 		}
+	}
+	if stop && !held {
+		skipNoCall(t, "shell with `touch second` to hold the turn for Stop")
 	}
 }
