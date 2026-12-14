@@ -38,14 +38,12 @@ def relay(ox, socket_path):
 def capture_web(ox, helper, scene, platform, out):
     mobile = platform == 'phone'
     width, height = (402, 778) if mobile else scene.get('window', [1440, 900])
-    storage = {}
-    if scene.get('drafts'):
-        storage['ox.drafts'] = json.dumps([
-            dict(id=d['id'], text=d['text'], images=[], form=dict(
-                workspace_id=f"ws-{d['workspace']}", worktree=d.get('worktree', True),
-                **{k: d.get(k, v) for k, v in scene['catalog']['defaults'].items()}))
-            for d in scene['drafts']
-        ])
+    storage = {
+        f"ox.prompt.draft.{d['id']}": json.dumps(dict(created=created, text=d['text'], images=[], form=dict(
+            workspace_id=f"ws-{d['workspace']}", worktree=d.get('worktree', True),
+            **{k: d.get(k, v) for k, v in scene['catalog']['defaults'].items()})))
+        for created, d in enumerate(scene.get('drafts', []))
+    }
     jobs = []
     with contextlib.ExitStack() as stack:
         for scheme in SCHEMES:

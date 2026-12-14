@@ -1,7 +1,7 @@
 import { type Attachment, byteCount, imageType, isImage, readImages, sizeRejection } from "./attachment.ts";
-import { decodeComposers, encodeComposers, messagesKey, unsent } from "./composer.ts";
-import { decodeDrafts, draftsKey, encodeDrafts, type Target } from "./drafts.ts";
-import { composer, listedSession, type State, type Store } from "./store.ts";
+import { type ComposerState, decodeComposer, storedComposer } from "./composer.ts";
+import { type Draft, decodeDraft, storedDraft, type Target } from "./drafts.ts";
+import { composer, listedSession, type Store } from "./store.ts";
 
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -29,18 +29,99 @@ const erase = (keys: string[]) =>
   imageTransaction("readwrite", (images) => {
     for (const key of keys) images.delete(key);
   });
-function referenced(state: State) {
-  const keys = new Set<string>();
-  for (const prompt of [...state.drafts.values(), ...Array.from(state.composers.values(), unsent)]) {
-    for (const item of prompt.items ?? []) if (isImage(item)) keys.add(item.key);
+const promptKey = ({ kind, id }: Target) => `ox.prompt.${kind}.${id}`;
+
+function readPrompts(kind: Target["kind"], failed: () => void) {
+  const prefix = promptKey({ kind, id: "" });
+  const entries = new Map<string, string>();
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(prefix) || key === prefix) continue;
+    const saved = localStorage.getItem(key);
+    if (saved !== null) entries.set(key.slice(prefix.length), saved);
   }
-  return keys;
+
+  const legacyKey = kind === "draft" ? "ox.drafts" : "ox.messages";
+  const saved = localStorage.getItem(legacyKey);
+  if (saved === null) return entries;
+  let legacy: unknown;
+  try {
+    legacy = JSON.parse(saved);
+  } catch {
+    // As with an unreadable entry, there is no usable prompt to migrate.
+  }
+  if (!Array.isArray(legacy)) {
+    localStorage.removeItem(legacyKey);
+    return entries;
+  }
+  const pending: { created: number; key: string; encoded: string }[] = [];
+  for (const [created, entry] of legacy.entries()) {
+    const [id, value] =
+      kind === "draft"
+        ? [entry?.id, { created, form: entry?.form, text: entry?.text, images: entry?.images }]
+        : Array.isArray(entry) && (entry.length === 2 || entry.length === 3)
+          ? [entry[0], { text: entry[1], images: entry[2] ?? [] }]
+          : [];
+    if (typeof id !== "string" || !id || entries.has(id)) continue;
+    const encoded = JSON.stringify(value);
+    entries.set(id, encoded);
+    pending.push({ created, key: promptKey({ kind, id }), encoded });
+  }
+  try {
+    for (const { created, key, encoded } of pending) {
+      try {
+        localStorage.setItem(key, encoded);
+      } catch (error) {
+        if (!created || !(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+        // Free the copies already moved without renumbering the remaining drafts.
+        localStorage.setItem(legacyKey, JSON.stringify(legacy.fill(null, 0, created)));
+        localStorage.setItem(key, encoded);
+      }
+    }
+    localStorage.removeItem(legacyKey);
+  } catch {
+    failed();
+  }
+  return entries;
 }
+
+function writePrompts<T>(
+  kind: Target["kind"],
+  before: ReadonlyMap<string, T>,
+  after: ReadonlyMap<string, T>,
+  stored: (prompt: T) => { images: string[] } | undefined,
+  failed: () => void,
+  shouldRemove?: (key: string, previous: T) => boolean,
+) {
+  if (before === after) return;
+  const removed: string[] = [];
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const previous = before.get(id);
+    const current = after.get(id);
+    if (previous === current) continue;
+    const old = previous && stored(previous);
+    const next = current && stored(current);
+    const saved = JSON.stringify(next);
+    if (JSON.stringify(old) === saved) continue;
+    const key = promptKey({ kind, id });
+    try {
+      if (saved === undefined) {
+        if (shouldRemove && previous && !shouldRemove(key, previous)) continue;
+        localStorage.removeItem(key);
+      } else localStorage.setItem(key, saved);
+      for (const image of old?.images ?? []) if (!next?.images.includes(image)) removed.push(image);
+    } catch {
+      failed();
+    }
+  }
+  if (removed.length) void erase(removed).catch(failed);
+}
+
 export async function installPromptStorage(store: Store) {
   const failed = store.composerStorageFailed;
   try {
-    const messages = localStorage.getItem(messagesKey),
-      drafts = localStorage.getItem(draftsKey);
+    const messages = readPrompts("session", failed);
+    const savedDrafts = readPrompts("draft", failed);
     const keys = new Set<string>();
     const valid = (value: unknown): string[] => {
       if (Array.isArray(value) && value.every((k) => typeof k === "string")) return value;
@@ -51,8 +132,8 @@ export async function installPromptStorage(store: Store) {
       for (const key of valid(value)) keys.add(key);
       return [];
     };
-    decodeDrafts(drafts, gather);
-    decodeComposers(messages, gather);
+    for (const [id, saved] of savedDrafts) decodeDraft(id, saved, gather);
+    for (const saved of messages.values()) decodeComposer(saved, gather);
     const found = new Map<string, Attachment>();
     if (keys.size) {
       try {
@@ -72,22 +153,32 @@ export async function installPromptStorage(store: Store) {
       }
     }
     const load = (value: unknown) => valid(value).flatMap((k) => found.get(k) ?? []);
-    store.hydrateComposers(decodeComposers(messages, load), decodeDrafts(drafts, load));
+    const composers = new Map<string, ComposerState>();
+    for (const [id, saved] of messages) {
+      const entry = decodeComposer(saved, load);
+      if (entry) composers.set(id, entry);
+    }
+    const drafts: Draft[] = [];
+    for (const [id, saved] of savedDrafts) {
+      const entry = decodeDraft(id, saved, load);
+      if (entry) drafts.push(entry);
+    }
+    drafts.sort((a, b) => a.created - b.created);
+    store.hydrateComposers(composers, new Map(drafts.map((draft) => [draft.id, draft])));
   } catch {
     failed();
   }
   store.subscribe((previous) => {
     const state = store.get();
-    if (state.drafts === previous.drafts && state.composers === previous.composers) return;
-    try {
-      if (state.drafts !== previous.drafts) localStorage.setItem(draftsKey, encodeDrafts(state.drafts));
-      if (state.composers !== previous.composers) localStorage.setItem(messagesKey, encodeComposers(state.composers));
-      const kept = referenced(state);
-      const removed = [...referenced(previous)].filter((key) => !kept.has(key));
-      if (removed.length) void erase(removed).catch(failed);
-    } catch {
-      failed();
+    // Catalog refreshes normalize display and send settings, not saved drafts.
+    if (state.catalog === previous.catalog) {
+      // Another page may have moved a draft out of a removed workspace.
+      const sameWorkspace = (key: string, draft: Draft) =>
+        JSON.parse(localStorage.getItem(key) ?? "null")?.form?.workspace_id === draft.form.workspace_id;
+      const prune = state.listing !== previous.listing ? sameWorkspace : undefined;
+      writePrompts("draft", previous.drafts, state.drafts, storedDraft, failed, prune);
     }
+    writePrompts("session", previous.composers, state.composers, storedComposer, failed);
   });
 }
 

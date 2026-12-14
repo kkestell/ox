@@ -115,40 +115,23 @@ export function restored(taken: Prompt, later: Editor): Editor {
 export function unsent(draft: ComposerState): Editor {
   return draft.pending && "text" in draft.pending ? restored(draft.pending, draft) : draft;
 }
-export const messagesKey = "ox.messages";
 
-export function encodeComposers(composers: Composers): string {
-  return JSON.stringify(
-    Array.from(composers).flatMap(([id, draft]) => {
-      const { text, items } = unsent(draft);
-      const keys = storedKeys(items);
-      return keys.length ? [[id, text, keys]] : text ? [[id, text]] : [];
-    }),
-  );
+export function storedComposer(composer: ComposerState) {
+  const { text, items } = unsent(composer);
+  const images = storedKeys(items);
+  return text || images.length ? { text, images } : undefined;
 }
 
 export type LoadImages = (keys: unknown) => readonly Attachment[];
-export function decodeComposers(saved: string | null, load: LoadImages = () => []): Composers {
-  const drafts = new Map<string, ComposerState>();
-  if (!saved) return drafts;
-  let entries: unknown;
+export function decodeComposer(saved: string | null, load: LoadImages): ComposerState | undefined {
+  let entry: { text?: unknown; images?: unknown } | null;
   try {
-    entries = JSON.parse(saved);
+    entry = JSON.parse(saved ?? "null");
   } catch {
-    return drafts;
+    return;
   }
-  if (!Array.isArray(entries)) return drafts;
-  for (const entry of entries) {
-    if (
-      Array.isArray(entry) &&
-      (entry.length === 2 || entry.length === 3) &&
-      typeof entry[0] === "string" &&
-      typeof entry[1] === "string"
-    ) {
-      const images = load(entry[2] ?? []);
-      if (images.length || entry[1])
-        drafts.set(entry[0], images.length ? { text: entry[1], items: images } : { text: entry[1] });
-    }
-  }
-  return drafts;
+  if (typeof entry?.text !== "string") return;
+  const items = load(entry.images);
+  if (items.length) return { text: entry.text, items };
+  return entry.text ? { text: entry.text } : undefined;
 }

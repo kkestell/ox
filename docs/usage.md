@@ -110,11 +110,12 @@ stays after **Send** until the session gets a title or its first text prompt.
 A draft left blank is dropped when you leave it. To remove a draft, right-click
 or long-press it and choose **Discard Draft**.
 
-Unsent text and images survive a reload in the same browser at the same Ox
-address. Switching between the local and Tailscale addresses gives you separate
-[drafts](storage.md#browser-storage), even on one Mac. If **Drafts could not be
-saved on this device** appears, copy your text and keep the original images
-before reloading.
+Tabs at the same Ox address in one browser share
+[saved drafts](storage.md#browser-storage). Each tab saves the drafts you edit
+in it, including their images. Another tab shows those changes after reloading;
+the last edit to the same draft is kept. The local and Tailscale addresses have
+separate drafts, even on one Mac. If **Drafts could not be saved on this
+device** appears, copy your text and keep the original images before reloading.
 
 ## Choose a model and effort
 

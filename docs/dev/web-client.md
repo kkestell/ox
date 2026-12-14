@@ -38,6 +38,9 @@ browser owns navigation, presentation and input the daemon has not accepted.
   data, sidebar choices and dialogs. Views subscribe to the slices they display.
   Menus use popovers and modal actions use dialogs; the store can report a
   failed action even after its originating control disappears.
+- **Saved prompts:** `promptStorage.ts` gives each unsent prompt its own entry
+  and writes it only when its saved content changes in that page, so edits in
+  different tabs do not replace unrelated prompts.
 - **Navigation:** `navigation.ts` owns the URL, browser history and the preview
   to reopen for each desktop session. Column widths, scroll positions and
   disclosures stay with the view.
