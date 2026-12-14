@@ -645,25 +645,23 @@ var errNotWorkspace = errors.New("workspace must be the path of an Ox workspace"
 // absolute path to a workspace's directory, and with errSessionNotFound an
 // empty path when the caller belongs to no workspace.
 func (s *Server) targetWorkspace(caller *session, path string) (*workspace, error) {
-	var info os.FileInfo
-	if path != "" {
-		var err error
-		if info, err = os.Stat(path); err != nil || !filepath.IsAbs(path) || !info.IsDir() {
-			return nil, errNotWorkspace
+	if path == "" {
+		s.mu.Lock()
+		// The caller is a member while its tool call is answered, until its
+		// delete finishes.
+		w := s.workspaceOf(caller)
+		s.mu.Unlock()
+		if w == nil {
+			return nil, errSessionNotFound
 		}
+		return w, nil
 	}
-	s.mu.Lock()
-	// The caller is a member while its tool call is answered, until its
-	// delete finishes.
-	w := s.workspaceOf(caller)
-	if info != nil {
-		w = s.workspaceAtLocked(info)
+	info, err := os.Stat(path)
+	if err != nil || !filepath.IsAbs(path) || !info.IsDir() {
+		return nil, errNotWorkspace
 	}
-	s.mu.Unlock()
-	switch {
-	case w == nil && info == nil:
-		return nil, errSessionNotFound
-	case w == nil:
+	w := s.workspaceAt(info)
+	if w == nil {
 		return nil, errNotWorkspace
 	}
 	return w, nil

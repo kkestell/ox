@@ -43,6 +43,8 @@ type Server struct {
 	// ask is the titling harness's Ask.
 	ask func(ctx context.Context, model, effort, instructions, text string) (string, error)
 
+	addingWorkspace sync.Mutex // serializes workspace additions; taken before mu
+
 	// mu guards which workspaces and sessions exist, workspace names, which
 	// sessions are archived or pinned, and closed. Changes are broadcast and
 	// answers listing them are queued while it is held, so every connection
@@ -129,12 +131,13 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 // when the server has no workspaces. Called before serving clients.
 func (s *Server) SeedWorkspaces(paths []string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.workspaces) != 0 {
+	seeded := len(s.workspaces) != 0
+	s.mu.Unlock()
+	if seeded {
 		return nil
 	}
 	for _, path := range paths {
-		if _, err := s.addWorkspaceLocked(path); err != nil {
+		if _, err := s.addWorkspace(path); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}

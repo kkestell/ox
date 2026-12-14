@@ -2284,7 +2284,7 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 	}
 }
 
-// A directory reached through a symlink is the workspace it already is.
+// Aliases and concurrent requests for a directory all name one workspace.
 func TestSameDirectoryIsOneWorkspace(t *testing.T) {
 	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
 	if err != nil {
@@ -2297,25 +2297,55 @@ func TestSameDirectoryIsOneWorkspace(t *testing.T) {
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
-	add := func(path string) string {
-		workspaceID := addWorkspace(t, c, path)
-		return workspaceID
-	}
-	if first, again := add(dir), add(link); first != again {
+	first := addWorkspace(t, c, dir)
+	if again := addWorkspace(t, c, link); first != again {
 		t.Fatalf("the directory and a symlink to it are two workspaces: %s, %s", first, again)
 	}
-	if first, viaParent := add(filepath.Dir(dir)), add(link+"/.."); first != viaParent {
-		t.Fatalf("the path through a symlink followed by .. named another workspace: %s, %s", first, viaParent)
+	parent := addWorkspace(t, c, filepath.Dir(dir))
+	if viaParent := addWorkspace(t, c, link+"/.."); parent != viaParent {
+		t.Fatalf("the path through a symlink followed by .. named another workspace: %s, %s", parent, viaParent)
 	}
+
+	workspaceID := func(data json.RawMessage) string {
+		t.Helper()
+		var w struct {
+			ID string `json:"workspace_id"`
+		}
+		if err := json.Unmarshal(data, &w); err != nil || w.ID == "" {
+			t.Fatalf("missing workspace_id in %s: %v", data, err)
+		}
+		return w.ID
+	}
+	create, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "workspace/create", "params": map[string]string{"path": t.TempDir()}})
+	const requests = 8
+	replies := make(chan *jsonrpc.Response, requests)
+	for range requests {
+		go func() { replies <- answer(s, string(create)) }()
+	}
+	var concurrent string
+	for range requests {
+		reply := <-replies
+		if reply.Error != nil {
+			t.Fatal(reply.Error)
+		}
+		result, _ := json.Marshal(reply.Result)
+		id := workspaceID(result)
+		if concurrent != "" && concurrent != id {
+			t.Fatalf("concurrent creates returned different workspaces: %s, %s", concurrent, id)
+		}
+		concurrent = id
+	}
+	// The connection receives every announcement before this reply.
+	c.call("workspace/list", map[string]any{})
 	c.drain()
-	var announced int
+	var announced []string
 	for _, m := range c.backlog {
 		if m.Method == "workspace/created" {
-			announced++
+			announced = append(announced, workspaceID(m.Params))
 		}
 	}
-	if announced != 2 {
-		t.Fatalf("%d workspaces were announced for two directories", announced)
+	if want := []string{first, parent, concurrent}; !slices.Equal(announced, want) {
+		t.Fatalf("announced workspaces %v, want %v", announced, want)
 	}
 }
 
