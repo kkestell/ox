@@ -921,6 +921,7 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 		t.Fatalf("git registers %v", paths)
 	}
 
+	t.Log("delete makes no folder for a registration whose parent folder is gone too")
 	sess = worktreeSession(t, c, sub)
 	if err := os.RemoveAll(worktrees); err != nil {
 		t.Fatal(err)
@@ -928,6 +929,9 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
 	if paths := registered(t, repo); len(paths) != 1 {
 		t.Fatalf("git registers %v", paths)
+	}
+	if _, err := os.Stat(worktrees); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("delete made %s again: %v", worktrees, err)
 	}
 }
 
