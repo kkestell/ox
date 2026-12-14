@@ -69,7 +69,8 @@ The tree and colors refresh as the agent's tool calls finish.
 Choose a file in the tree. On the desktop, the first file opens beside **Chat**
 in a preview tab. Its name is in italics. Choosing another file replaces the
 preview unless that file is already open, in which case Ox selects its tab.
-Double-click a preview tab to keep it open. Hover over a tab to see its path.
+Double-click a preview tab, or the file in the tree, to keep it open. Hover over
+a tab to see its path.
 
 On a phone, the file opens on its own screen with its name and folder at the
 top. Choose **Back** to return to the tree.

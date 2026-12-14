@@ -18,7 +18,18 @@ function BranchName({ name }: { name: string }) {
   );
 }
 
-export function FileTree({ id, selected, onFile }: { id: string; selected?: string; onFile: (path: string) => void }) {
+// onKeep runs when a file is double-clicked, after the clicks that open it.
+export function FileTree({
+  id,
+  selected,
+  onFile,
+  onKeep,
+}: {
+  id: string;
+  selected?: string;
+  onFile: (path: string) => void;
+  onKeep?: (path: string) => void;
+}) {
   const files = useOx((s) => (s.files?.id === id ? s.files : undefined));
   const git = files?.git;
   const summary = git && "data" in git ? git.data : undefined;
@@ -42,6 +53,7 @@ export function FileTree({ id, selected, onFile }: { id: string; selected?: stri
             icon={folder ? <Folder /> : <File />}
             outline={folder ? (expanded ? "open" : "closed") : "leaf"}
             onClick={() => (folder ? toggleFolder(child) : onFile(child))}
+            onDoubleClick={folder || !onKeep ? undefined : () => onKeep(child)}
           />
           {expanded && rows(child, depth + 1)}
         </Fragment>

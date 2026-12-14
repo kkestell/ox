@@ -76,6 +76,15 @@ test("replaces previews, keeps files and selects open tabs through the tree, tra
   await expect(page.getByRole("tablist")).toHaveCount(0);
 });
 
+test("keeps a file double-clicked in the tree", async ({ page }) => {
+  await page.goto("/#Aa1");
+  await button(page, "one.txt").dblclick();
+  await expect(panel(page, "one.txt")).toHaveText("First");
+  await button(page, "two.txt").click();
+  await expect(panel(page, "two.txt")).toHaveText("Second");
+  await expect(tab(page, "one.txt")).toHaveAttribute("aria-selected", "false");
+});
+
 test("keeps a file's place while hidden and shows both files after splitting", async ({ page }) => {
   await page.goto("/#Aa1/files/long.md");
   const notes = panel(page, "long.md");
