@@ -58,6 +58,7 @@ export function Row({
   titleTooltip,
   mark,
   onClick,
+  onDoubleClick,
   onMenu,
 }: {
   title: string;
@@ -78,6 +79,7 @@ export function Row({
   disclosure?: { open: boolean; label: string; onToggle: () => void };
   mark?: ReactNode;
   onClick: () => void;
+  onDoubleClick?: () => void;
   onMenu?: (at: Point) => void;
 }) {
   const trigger = useMenuTrigger(onMenu);
@@ -110,6 +112,7 @@ export function Row({
         aria-current={selected ? "page" : undefined}
         aria-describedby={describedBy || undefined}
         onClick={onClick}
+        onDoubleClick={onDoubleClick}
       >
         {outline && (
           <span aria-hidden className={styles.outline}>

@@ -11,6 +11,7 @@ import { ProcessesControl, ProcessScreen } from "./Processes.tsx";
 import { ResizeHandle } from "./ResizeHandle.tsx";
 import type { Route } from "./route.ts";
 import { SessionMenu } from "./SessionMenu.tsx";
+import { store } from "./store.ts";
 import { TabArea } from "./TabArea.tsx";
 import { focusedTab, type TabLayout, tabView } from "./tabs.ts";
 import { useColumnWidth } from "./useColumnWidth.ts";
@@ -145,6 +146,7 @@ export function DesktopLayout({
                         id={session.id}
                         selected={path}
                         onFile={(path) => replace({ ...session, view: { kind: "file", path } })}
+                        onKeep={(path) => store.keepTab(session.id, `file:${path}`)}
                       />
                     )}
               </aside>
