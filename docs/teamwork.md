@@ -67,7 +67,9 @@ name each child by the short name its parent gave it.
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
   See [`send_message`](tools.md#send_message) for how the parent checks delivery
-  and which sessions it can message.
+  and which sessions it can message. A parent can stop a working child's turn
+  with [`interrupt_session`](tools.md#interrupt_session), which does not pause
+  the child.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice

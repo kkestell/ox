@@ -68,7 +68,7 @@ func (sess *session) stopAndSend(input agent.Input) (string, error) {
 	p := &replacement{input: input}
 	r.inputs.replacement = p
 	sess.announceQueued(input)
-	sess.interruptTurn(r, true, func(err error) {
+	sess.interruptTurn(r, true, agent.StoppedByUser, func(err error) {
 		if r.inputs.replacement != p {
 			return
 		}

@@ -191,7 +191,7 @@ func (sess *session) approve(requestID string, response agent.ApprovalResponse) 
 }
 
 // interrupt drops any replacement even if the agent already settled.
-func (sess *session) interrupt(done func(error)) {
+func (sess *session) interrupt(by string, done func(error)) {
 	r, ok := sess.life.phase.(*phaseRunning)
 	if !ok {
 		done(nil)
@@ -202,22 +202,31 @@ func (sess *session) interrupt(done func(error)) {
 		done(nil)
 		return
 	}
-	sess.interruptTurn(r, !replacing, done)
+	sess.interruptTurn(r, !replacing, by, done)
 }
 
-func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
-	sess.setPaused(true)
+func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, by string, done func(error)) {
+	if by == agent.StoppedByUser {
+		sess.setPaused(true)
+	}
+	var window *stopWindow
+	switch {
+	case r.stop != nil && !r.stop.reported:
+		window = r.stop
+		if by == agent.StoppedByUser {
+			window.by = by
+		}
+	case openWindow:
+		window = &stopWindow{by: by}
+		r.stop = window
+	}
 	endCalls := sess.withdrawPermissions()
 	sess.interruptShells()
 	sess.dropForStop(r)
-	if r.stop == nil {
-		if !openWindow {
-			r.agent.Interrupt(endCalls, done)
-			return
-		}
-		r.stop = &stopWindow{}
+	if window == nil {
+		r.agent.Interrupt(endCalls, done)
+		return
 	}
-	window := r.stop
 	window.requests++
 	r.agent.Interrupt(endCalls, func(err error) {
 		window.requests--
@@ -419,9 +428,9 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateResult:
 		result := *update.Result
 		result.Quiet = !sess.notify && !result.IsError && !result.Interrupted
-		if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil {
-			result.StopRequested = true
-			r.stop = nil
+		if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil && !r.stop.reported {
+			result.StoppedBy = r.stop.by
+			r.stop.reported = true
 		}
 		update.Result = &result
 		fallthrough
@@ -537,6 +546,14 @@ func (sess *session) markRead(through int64) {
 	}
 }
 
+// stopper names who asked Ox to stop the running phase's turn, or "".
+func (sess *session) stopper() string {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil {
+		return r.stop.by
+	}
+	return ""
+}
+
 // tellDropped sends the sender of a dropped message a notice that it was
 // not taken. A parent receives the notice with the child's reports; a
 // top-level creator takes it directly.
@@ -548,7 +565,7 @@ func (sess *session) tellDropped(update agent.Update) {
 		s.mu.Unlock()
 		return
 	}
-	text := droppedText(update)
+	text := droppedText(update, sess.stopper())
 	if update.From == sess.reportsTo() {
 		sess.keepReportLocked(text)
 		s.mu.Unlock()

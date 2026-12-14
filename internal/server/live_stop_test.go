@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -382,9 +383,9 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 			}
 		case agent.UpdateResult:
 			if u.MessageID == old {
-				interrupted = u.Result.StopRequested && u.Result.Interrupted
+				interrupted = u.Result.StoppedBy == agent.StoppedByUser && u.Result.Interrupted
 			}
-			if u.MessageID == id && (u.Result.IsError || u.Result.Interrupted || u.Result.StopRequested) {
+			if u.MessageID == id && (u.Result.IsError || u.Result.Interrupted || u.Result.StoppedBy != "") {
 				t.Fatal(u)
 			}
 		case agent.UpdatePromptCancelled:
@@ -462,7 +463,7 @@ func TestLiveStopContract(t *testing.T) {
 			t.Helper()
 			c.call("session/interrupt", params(id))
 			u := wait(id, agent.UpdateResult)
-			if u.MessageID != messageID || !u.Result.Interrupted || !u.Result.StopRequested || !listed(t, c, id).Paused {
+			if u.MessageID != messageID || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser || !listed(t, c, id).Paused {
 				t.Fatalf("Stop of %s: result for %s: %+v, paused %v", messageID, u.MessageID, u.Result, listed(t, c, id).Paused)
 			}
 			c.idle(id)
@@ -500,14 +501,61 @@ func TestLiveStopContract(t *testing.T) {
 		if listed(t, c, child).Paused {
 			t.Fatal("idle Stop paused a parked session")
 		}
+		t.Log("A parent's interrupt_session stops a child's shell turn and reports the stop and drop to the parent")
+		tool := "shell"
+		const parentMessage = "The shell task is over. Reply briefly without using tools."
+		id = messageChild("The counting task is over. Use the " + tool + " tool to run `ping -c 30 127.0.0.1`, then reply with just the word done.")
+		approval := c.updateWhere(child, func(u agent.Update) bool {
+			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		})
+		if approval.Type != agent.UpdateApproval {
+			var detail string
+			if approval.Result != nil {
+				detail = fmt.Sprintf("%+v", *approval.Result)
+			}
+			t.Fatalf("parent shell setup: type %s message %s (want %s) result %s", approval.Type, approval.MessageID, id, detail)
+		}
+		var parentRequest liveRequest
+		json.Unmarshal(approval.Request, &parentRequest)
+		c.call("session/approve", map[string]any{"session_id": child, "request_id": approval.RequestID, "response": allow(parentRequest)})
+		if text, failed := fromParent.tool("send_message", map[string]string{"to": child, "text": "queued by parent"}); failed {
+			t.Fatal(text)
+		}
+		wait(child, agent.UpdatePromptQueued)
+		if text, failed := fromParent.tool("interrupt_session", map[string]string{"session_id": child, "message": parentMessage}); failed {
+			t.Fatal(text)
+		}
+		if u := wait(child, agent.UpdateResult); u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByParent {
+			t.Fatalf("parent interrupt for %s: result for %s: %+v", id, u.MessageID, u.Result)
+		}
+		if dropped := wait(child, agent.UpdatePromptCancelled); dropped.Text != "queued by parent" {
+			t.Fatalf("interrupt_session dropped %+v", dropped)
+		}
+		if listed(t, c, child).Paused {
+			t.Fatal("interrupt_session paused the child")
+		}
+		if u := c.updateWhere(child, func(u agent.Update) bool {
+			return u.Type == agent.UpdatePrompt && u.From == parent && u.Text == parentMessage
+		}); u.MessageID == "" {
+			t.Fatal("child did not take the parent's message")
+		}
+		c.idle(child)
+		got = reportsTaken(t, c, parent, map[string]int{child: 3})
+		reports := slices.Concat(reportPrompts(got)...)
+		if !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+			return rep.Text == "Notice from Ox: The parent session stopped this turn."
+		}) || !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+			return rep.Text == parentDropNotice+"queued by parent"
+		}) {
+			t.Fatalf("interrupt_session reports: %+v", reports)
+		}
 		t.Log("Hold a child's drop notice until the parent resumes")
 		id = send(parent, long)
 		streaming(parent)
 		stop(parent, id)
 		c.forget(parent)
-		tool := "shell"
 		id = send(child, "The counting task is over. Use the "+tool+" tool to run `ping -c 30 127.0.0.1`, then reply with just the word done.")
-		approval := c.updateWhere(child, func(u agent.Update) bool {
+		approval = c.updateWhere(child, func(u agent.Update) bool {
 			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
 		})
 		if approval.Type != agent.UpdateApproval {
@@ -540,7 +588,7 @@ func TestLiveStopContract(t *testing.T) {
 			c.forget(parent)
 			id = messageChild("External abort test: " + long)
 			u := wait(child, agent.UpdateResult)
-			if u.MessageID != id || !u.Result.Interrupted || u.Result.StopRequested || listed(t, c, child).Paused {
+			if u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != "" || listed(t, c, child).Paused {
 				t.Fatalf("unrequested Pi abort: %+v", u)
 			}
 			c.idle(child)
@@ -581,7 +629,7 @@ func TestLiveStopContract(t *testing.T) {
 				}
 			}
 			u = wait(child, agent.UpdateResult)
-			if u.MessageID != id || !u.Result.Interrupted || !u.Result.StopRequested {
+			if u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
 				t.Fatalf("approval Stop for %s: %+v", u.MessageID, u.Result)
 			}
 			if dropped := wait(child, agent.UpdatePromptCancelled); dropped.Text != "queued at approval" {
@@ -600,7 +648,7 @@ func TestLiveStopContract(t *testing.T) {
 			stop(parent, id)
 			id = send(parent, firstPrompt)
 			u := wait(parent, agent.UpdateResult)
-			if u.MessageID != id || u.Result.IsError || u.Result.Interrupted || u.Result.StopRequested || listed(t, c, parent).Paused {
+			if u.MessageID != id || u.Result.IsError || u.Result.Interrupted || u.Result.StoppedBy != "" || listed(t, c, parent).Paused {
 				t.Fatalf("cycle %d, resumed result: %+v", i, u)
 			}
 			c.idle(parent)
@@ -612,7 +660,7 @@ func TestLiveStopContract(t *testing.T) {
 			wait(parent, agent.UpdateTextDelta)
 			c.call("session/interrupt", params(parent))
 			u := wait(parent, agent.UpdateResult)
-			if u.MessageID != id || u.Result.Interrupted && (!u.Result.StopRequested || !listed(t, c, parent).Paused) || !u.Result.Interrupted && u.Result.IsError {
+			if u.MessageID != id || u.Result.Interrupted && (u.Result.StoppedBy != agent.StoppedByUser || !listed(t, c, parent).Paused) || !u.Result.Interrupted && u.Result.IsError {
 				t.Fatalf("race %d: result for %s: %+v", i, u.MessageID, u.Result)
 			}
 			if u.Result.Interrupted {

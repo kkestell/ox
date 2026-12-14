@@ -157,6 +157,18 @@ can grant your approval.
 
 > Ask the reviewer child to check the error handling as well.
 
+### `interrupt_session`
+
+Stops one of the agent's direct children by session ID, together with the tools
+it is running, and drops the inputs and follow-ups the child has not taken.
+Optionally gives the child a new message once the turn has ended, which starts
+its next turn. The call returns once the turn has ended and the message is
+queued. The child is not paused, unlike a session you stop, so the agent can
+message it again. A child you stopped refuses the call. As with `send_message`,
+the agent cannot interrupt any other session.
+
+> Stop the reviewer child and tell it to check only the parser.
+
 ### `report_to_parent`
 
 Sends an explicit update of up to 2,000 characters from a child to its parent
