@@ -10,7 +10,7 @@ changes their own Git worktrees.
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-desktop-dark.png">
-    <img src="docs/images/hero-desktop-light.png" alt="Ox on the desktop: workspaces with nested child sessions in the sidebar, a transcript where child sessions report back, and the session's files with their Git status">
+    <img src="docs/images/hero-desktop-light.png" alt="Ox on the desktop: workspaces with nested child sessions in the sidebar, a transcript where child sessions report back, a TypeScript file above a rendered Markdown file, and the session's files with their Git status">
   </picture>
 </p>
 <p>
