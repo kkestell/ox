@@ -58,6 +58,7 @@ to capture. Each action waits for the resulting requests before the next:
 | ------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `["click", role, name, index?]`                               | Click the exact role and accessible name.                           |
 | `["click-text", text]`                                        | Click the first exact text match.                                   |
+| `["drag", role, name, toRole, toName, edge]`                  | Drag to the target's `center`, `left`, `right`, `top`, or `bottom`. |
 | `["context-menu", role, name]`                                | Right-click the control.                                            |
 | `["type", role, name, text]` or `["type-label", label, text]` | Focus the field and type, using Shift+Enter for line breaks.        |
 | `["scroll", points]`                                          | Scroll the area at the center of the viewport; positive scrolls up. |

@@ -52,6 +52,7 @@
   /* Accents */
   --color-accent: light-dark(#007aff, #0a84ff);
   --color-on-accent: #fff;
+  --color-drop-target: color-mix(in srgb, var(--color-accent) 24%, transparent);
   --color-accent-selection: color-mix(in srgb, var(--color-accent) 20%, var(--color-composer));
   --color-composer-error: light-dark(#e50000, #ff6467);
   --color-claude: #d97757;
@@ -129,6 +130,7 @@
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
   --shadow-composer-overlap: 0 -4px 8px -4px light-dark(rgb(0 0 0 / 16%), rgb(0 0 0 / 40%));
+  --shadow-tab-focused: inset 0 2px var(--color-accent);
 
   /* Motion */
   --duration-short: 150ms;
@@ -152,8 +154,7 @@
   --inspector-min-width: 200px;
   --inspector-max-width: 400px;
   --detail-min-width: 240px;
-  --preview-width: 50%;
-  --preview-min-width: 240px;
+  --tab-max-width: 240px;
 
   --visible-height: calc(100dvh - var(--visible-inset-top, 0px) - var(--visible-inset-bottom, 0px));
   /* A panned visual viewport can leave no bottom inset even with the keyboard open. */

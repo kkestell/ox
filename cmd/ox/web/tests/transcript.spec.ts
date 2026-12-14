@@ -77,12 +77,13 @@ test("keeps the prompt's line break and opens its attached images", async ({ pag
     .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 500))
     .toBe(true);
   if (info.project.name === "desktop") {
-    await expect(page.getByRole("separator", { name: "Resize File" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Image", selected: true })).toBeVisible();
+    await expect(page.getByRole("separator", { name: "Resize Split" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await editor.click();
     await expect(editor).toBeFocused();
     await expect(image).toBeVisible();
-    await page.getByRole("button", { name: "Close File" }).click();
+    await page.getByRole("button", { name: "Close Image" }).click();
     await expect(image).not.toBeAttached();
   } else {
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -276,12 +277,18 @@ test.describe("file links", () => {
     const preview = page.getByRole("region", { name: "File preview" });
     await link("mine").click();
     await expect(preview.getByText("Linked notes")).toBeVisible();
-    await expect(page.getByText(`${oxd.dir}/worktrees/Bb2/docs`, { exact: true })).toBeVisible();
     if (info.project.name === "desktop") {
+      await expect(page.getByRole("tab", { name: "README.md" })).toHaveAttribute(
+        "title",
+        `${oxd.dir}/worktrees/Bb2/docs/README.md`,
+      );
       await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
       await expect(link("rate")).toBeVisible();
-      await page.getByRole("button", { name: "Close File", exact: true }).click();
-    } else await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("button", { name: "Close README.md", exact: true }).click();
+    } else {
+      await expect(page.getByText(`${oxd.dir}/worktrees/Bb2/docs`, { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+    }
     await expect(page).toHaveURL(/#Aa1$/);
     await link("rate").click();
     await expect(preview).toContainText("const firstRate = 1;");
@@ -320,12 +327,15 @@ test.describe("file links", () => {
     await notesLink.click();
     expect((await read).postDataJSON().params).toEqual({ session_id: "Bb2", path: notes });
     await expect(preview.getByText("Linked notes")).toBeVisible();
-    await expect(page.getByText(join(repo, "docs"), { exact: true })).toBeVisible();
     if (info.project.name === "desktop") {
+      await expect(page.getByRole("tab", { name: "README.md" })).toHaveAttribute("title", notes);
       await expect.poll(() => page.evaluate(() => history.length)).toBe(originalLength);
       await expect(notesLink).toBeVisible();
-      await page.getByRole("button", { name: "Close File", exact: true }).click();
-    } else await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("button", { name: "Close README.md", exact: true }).click();
+    } else {
+      await expect(page.getByText(join(repo, "docs"), { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+    }
     await expect(page).toHaveURL(/#Bb2$/);
     await expect(transcript).toBeVisible();
     await rootLink.click();
@@ -448,7 +458,7 @@ test("an unavailable stored image fails in the preview and dismissal restores ch
   await expect(page.getByRole("heading", { name: "Can’t Open File" })).toBeVisible();
   await expect(page.getByText("image not found")).toBeVisible();
   await page
-    .getByRole("button", { name: info.project.name === "desktop" ? "Close File" : "Back", exact: true })
+    .getByRole("button", { name: info.project.name === "desktop" ? "Close Image" : "Back", exact: true })
     .click();
   await expect(page).toHaveURL(/#Aa1$/);
   await expect(page.getByRole("heading", { name: "Field notes" })).toBeVisible();
@@ -636,7 +646,7 @@ step(); text(${JSON.stringify(`\n\n${paragraphs("Returning", 60)}`)})`),
     await thumbnail.click();
     await expect(page.getByRole("region", { name: "File preview" }).getByRole("img", { name: "Image" })).toBeVisible();
     await page
-      .getByRole("button", { name: info.project.name === "desktop" ? "Close File" : "Back", exact: true })
+      .getByRole("button", { name: info.project.name === "desktop" ? "Close Image" : "Back", exact: true })
       .click();
     await expect(thumbnail).toBeInViewport();
     await expect(jump).toBeInViewport();
@@ -830,7 +840,7 @@ step(); emit({"type":"system", "subtype":"session_state_changed", "state":"idle"
       .poll(() => preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 480))
       .toBe(true);
     await page
-      .getByRole("button", { name: info.project.name === "desktop" ? "Close File" : "Back", exact: true })
+      .getByRole("button", { name: info.project.name === "desktop" ? "Close Image" : "Back", exact: true })
       .click();
     await expect(photo).toBeVisible();
     const read = transcript.getByRole("article", { name: "Read: notes.md" });

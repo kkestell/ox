@@ -169,22 +169,6 @@ test.describe("desktop", () => {
       await expect(inspector(page).getByRole("button", { name: "rate #1.ts" })).toBeVisible();
     });
 
-    test("resizes the file split by dragging and keeps its width when reopened", async ({ page }) => {
-      await page.goto("/#Aa1/files/README.md");
-      await expect(page.getByRole("region", { name: "File preview" })).toBeVisible();
-      await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
-      const handle = page.getByRole("separator", { name: "Resize File" });
-      await expect(handle).toHaveAttribute("aria-valuenow", /\d/);
-      const width = String((await value(handle)) + 40);
-      await drag(page, handle, -40);
-      await expect(handle).toHaveAttribute("aria-valuenow", width);
-
-      await page.getByRole("button", { name: "Close File" }).click();
-      await expect(handle).toHaveCount(0);
-      await inspector(page).getByRole("button", { name: "README.md" }).click();
-      await expect(handle).toHaveAttribute("aria-valuenow", width);
-    });
-
     test("closes the inspector with Files and restores its width", async ({ page }) => {
       await page.goto("/#Aa1");
       await expect(files(page)).toHaveAttribute("aria-pressed", "true");
@@ -205,17 +189,13 @@ test.describe("desktop", () => {
       await expect(inspector(page).getByRole("button", { name: "README.md" })).toBeVisible();
     });
 
-    test("each session keeps its open file, its Files pane, and their widths", async ({ page }) => {
+    test("each session keeps its focused tab, inspector choice and inspector width", async ({ page }) => {
       const select = (name: string) => sessions(page).getByRole("button", { name, exact: true }).click();
       const preview = page.getByRole("region", { name: "File preview" });
-      const resizeFile = page.getByRole("separator", { name: "Resize File" });
       await page.goto("/#Aa1");
       await inspector(page).getByRole("button", { name: "README.md" }).click();
       await expect(preview).toHaveText("Root notes");
-      await expect(resizeFile).toHaveAttribute("aria-valuenow", /\d/);
-      const fileWidth = String((await value(resizeFile)) + 40);
-      await drag(page, resizeFile, -40);
-      await expect(resizeFile).toHaveAttribute("aria-valuenow", fileWidth);
+      await expect(page).toHaveURL(/#Aa1\/files\/README\.md$/);
       const inspectorWidth = String((await value(resizeInspector(page))) + 30);
       await drag(page, resizeInspector(page), -30);
       await expect(resizeInspector(page)).toHaveAttribute("aria-valuenow", inspectorWidth);
@@ -228,24 +208,23 @@ test.describe("desktop", () => {
       await expect(inspector(page).getByRole("button", { name: "beta.txt" })).toBeVisible();
       await expect(resizeInspector(page)).toHaveAttribute("aria-valuenow", "260");
       await inspector(page).getByRole("button", { name: "beta.txt" }).click();
-      await expect(resizeFile).not.toHaveAttribute("aria-valuenow", fileWidth);
+      await expect(page).toHaveURL(/#Bb2\/files\/beta\.txt$/);
 
       await select("Alpha");
       await expect(page).toHaveURL(/#Aa1\/files\/README\.md$/);
       await expect(preview).toHaveText("Root notes");
       await expect(inspector(page).getByRole("button", { name: "README.md" })).toHaveAttribute("aria-current", "page");
-      await expect(resizeFile).toHaveAttribute("aria-valuenow", fileWidth);
       await expect(resizeInspector(page)).toHaveAttribute("aria-valuenow", inspectorWidth);
       await files(page).click();
-      await page.getByRole("button", { name: "Close File" }).click();
-      await expect(preview).toHaveCount(0);
+      await page.getByRole("tab", { name: "Chat" }).click();
+      await expect(page).toHaveURL(/#Aa1$/);
 
       await select("Beta");
       await expect(page).toHaveURL(/#Bb2\/files\/beta\.txt$/);
       await expect(inspector(page)).toBeVisible();
       await select("Alpha");
       await expect(page).toHaveURL(/#Aa1$/);
-      await expect(preview).toHaveCount(0);
+      await expect(preview).toHaveText("Root notes");
       await expect(inspector(page)).toHaveCount(0);
       await select("Alpha");
       await expect(page).toHaveURL(/#Aa1$/);
@@ -267,13 +246,12 @@ test.describe("desktop", () => {
 
     test("keeps the linked file across the breakpoint and reveals its listed ancestors", async ({ page }) => {
       await page.goto("/#Aa1/files/src/second.ts");
-      const file = page.getByRole("heading", { name: "second.ts" });
-      await expect(file).toBeVisible();
+      await expect(page.getByRole("tab", { name: "second.ts" })).toBeVisible();
       const preview = page.getByRole("region", { name: "File preview" });
       await expect(preview).toContainText("const secondRate = 2;");
       await expect(inspector(page).getByRole("button", { name: "second.ts" })).toHaveAttribute("aria-current", "page");
       await page.setViewportSize({ width: 700, height: 900 });
-      await expect(file).toBeVisible();
+      await expect(page.getByRole("heading", { name: "second.ts" })).toBeVisible();
       await expect(preview).toContainText("const secondRate = 2;");
       await expect(inspector(page)).toHaveCount(0);
       await page.getByRole("button", { name: "Back" }).click();

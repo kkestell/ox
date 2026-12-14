@@ -61,6 +61,10 @@ bytes, not daemon image IDs. Deleting a session removes its unsent prompt;
 removing a workspace removes its local new-session drafts. A prompt being sent
 stays saved until `oxd` accepts it.
 
+Local storage also holds `ox.tabs`, the desktop
+[tab layout](files.md#arrange-tabs) for each session, including open tabs, split
+positions and the focused tab. Deleting a session removes its layout.
+
 ## Keychain items
 
 | Platform | Service / Account                                       | Purpose                                                |

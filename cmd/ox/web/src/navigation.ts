@@ -1,16 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { Layout } from "./layout.ts";
-import {
-  none,
-  type PreviewView,
-  parent,
-  parseRoute,
-  type Route,
-  routeHash,
-  selectedSession,
-  sessionRoute,
-} from "./route.ts";
+import { none, parent, parseRoute, type Route, routeHash, sessionRoute } from "./route.ts";
+import { store, tabsOf } from "./store.ts";
+import { type Edge, focusedTab, type TabId, tabView } from "./tabs.ts";
 
 // navigation owns the page's history, the one source of the route. Opening
 // a deeper level of the phone stack pushes an entry, and back pops it.
@@ -45,17 +38,9 @@ const changed = () => {
   for (const listener of listeners) listener();
 };
 
-// Remember the preview each desktop session had open when it was left.
-const openPreviews = new Map<string, PreviewView>();
-
 export function replace(route: Route) {
   const previous = currentRoute();
   if (routeHash(previous) === routeHash(route)) return;
-  if (previous.kind === "session" && previous.id !== selectedSession(route)) {
-    if (previous.view.kind === "file" || previous.view.kind === "image") openPreviews.set(previous.id, previous.view);
-    else openPreviews.delete(previous.id);
-  }
-  if (route.kind === "session") openPreviews.delete(route.id);
   // A desktop replacement can change levels in a stack pushed on the phone.
   // Pop on Back only when the previous history entry is still the parent.
   const sameParent = route.kind !== "none" && routeHash(parent(previous)) === routeHash(parent(route));
@@ -64,9 +49,18 @@ export function replace(route: Route) {
 }
 export const select = (id: string | undefined) => replace(id === undefined ? none : sessionRoute(id));
 
-// selectSession chooses a session on the desktop, reopening its preview.
-export function selectSession(id: string) {
-  replace({ kind: "session", id, view: openPreviews.get(id) ?? { kind: "detail" } });
+export const tabRoute = (id: string, tab: TabId): Route => ({ kind: "session", id, view: tabView(tab) });
+export const focusTab = (id: string, tab: TabId) => replace(tabRoute(id, tab));
+export const selectSession = (id: string) => focusTab(id, focusedTab(tabsOf(store.get(), id)));
+
+export function closeTab(id: string, tab: TabId) {
+  store.closeTab(id, tab);
+  selectSession(id);
+}
+
+export function moveTab(id: string, tab: TabId, pane: number, edge: Edge, before?: TabId) {
+  store.moveTab(id, tab, pane, edge, before);
+  selectSession(id);
 }
 
 // Safari before 18.2 has no view transition types; it changes screens without

@@ -6,6 +6,7 @@ import {
   connected,
   createSession,
   demandFiles,
+  demandPreviews,
   interruptSession,
   listingChanged,
   markRead,
@@ -20,7 +21,8 @@ import {
   unpairDevices,
 } from "./calls.ts";
 import { Disconnected, type Rpc, RpcError } from "./connection.ts";
-import { replace, select, subscribeRoute } from "./navigation.ts";
+import { previewTarget } from "./files.ts";
+import { currentRoute, replace, select, subscribeRoute } from "./navigation.ts";
 import { attachFiles } from "./promptStorage.ts";
 import type { Catalog, Changes, FileContent, FolderEntry, ImageData, Methods, Workspace } from "./protocol.ts";
 import { parseRoute } from "./route.ts";
@@ -219,6 +221,7 @@ afterEach(async () => {
   select(undefined);
   for (const stop of unsubscribe) stop();
   demandFiles();
+  demandPreviews();
   store.unload();
   store.closeDialog();
   store.hydrateComposers(new Map());
@@ -238,7 +241,11 @@ const file = (name: string) => ({ name, folder: false });
 const invalidate = (session_id = "a") =>
   notificationsApplied([{ method: "session/update", params: { session_id, type: "exited" } }]);
 
-const go = (hash: string) => replace(parseRoute(hash));
+function go(hash: string) {
+  replace(parseRoute(hash));
+  const target = previewTarget(currentRoute());
+  demandPreviews(target ? [target] : []);
+}
 
 const openRouterReading = () => {
   const dialog = store.get().dialog;
@@ -375,7 +382,29 @@ it("distinguishes a failed presence read and ignores replies after closing or re
   expect(openrouter).toHaveLength(7);
 });
 
-it("reads route-selected previews, rejects obsolete successes and failures, and clears on Back", async () => {
+it("refreshes only visible files, retaining hidden readings until dropped", async () => {
+  const one = previewTarget(parseRoute("#a/files/one"))!;
+  const two = previewTarget(parseRoute("#a/files/two"))!;
+  const { previews } = recording;
+  demandPreviews([one, two]);
+  expect(previews.map((r) => r.params)).toEqual([
+    { session_id: "a", path: "one" },
+    { session_id: "a", path: "two" },
+  ]);
+  await previews[0].resolve({ text: "one" });
+  await previews[1].resolve({ text: "two" });
+  demandPreviews([two], new Set([one.key, two.key]));
+  invalidate();
+  expect(previews).toHaveLength(3);
+  expect(previews[2].params).toMatchObject({ path: "two" });
+  expect(store.get().previews.get(one.key)?.status).toBe("ready");
+  demandPreviews([one]);
+  expect(previews[3].params).toMatchObject({ path: "one" });
+  expect(store.get().previews.get(one.key)).toEqual({ status: "loading", data: { text: "one" } });
+  expect(store.get().previews.has(two.key)).toBe(false);
+});
+
+it("reads demanded previews, rejects obsolete successes and failures, and clears on Back", async () => {
   const { previews } = recording;
   go("#a");
   go("#a/files");
@@ -387,22 +416,22 @@ it("reads route-selected previews, rejects obsolete successes and failures, and 
     ["a", "b", "a"].map((session_id) => ({ method: "session/read_file", params: { session_id, path: "one" } })),
   );
   await previews[2].resolve({ text: "current" });
-  const current = store.get().preview;
-  routeChanged();
+  const current = store.get().previews.get(location.hash);
+  go(location.hash);
   demandFiles("a");
   demandFiles();
   expect(previews).toHaveLength(3);
   await previews[0].resolve({ text: "old" });
   await previews[1].reject(new Error("old failure"));
-  expect(store.get().preview).toBe(current);
+  expect(store.get().previews.get(location.hash)).toBe(current);
   go("#a/files/two");
   go("#a/files");
   await previews[3].resolve({ text: "obsolete" });
-  expect(store.get().preview).toBeUndefined();
+  expect(store.get().previews.size).toBe(0);
   go("#a/image/one");
   expect(previews[4]).toMatchObject({ method: "session/image", params: { session_id: "a", image_id: "one" } });
   await previews[4].reject(new RpcError("image not found", -32001));
-  expect(store.get().preview?.reading).toEqual({ status: "failed", error: "image not found" });
+  expect(store.get().previews.get(location.hash)).toEqual({ status: "failed", error: "image not found" });
 });
 
 it("retains preview on reconnect and coalesces file invalidations independently of the tree", async () => {
@@ -414,37 +443,37 @@ it("retains preview on reconnect and coalesces file invalidations independently 
   invalidate("b");
   invalidate();
   expect(previews).toHaveLength(2);
-  expect(store.get().preview?.reading).toEqual({ status: "loading", data: { text: "original" } });
+  expect(store.get().previews.get(location.hash)).toEqual({ status: "loading", data: { text: "original" } });
   await previews[1].resolve({ text: "updated" });
   expect(previews).toHaveLength(3);
   const next = recordingRpc();
   connected(next.rpc);
   await Promise.resolve();
   expect(next.previews).toHaveLength(1);
-  expect(store.get().preview?.reading).toEqual({ status: "loading", data: { text: "updated" } });
+  expect(store.get().previews.get(location.hash)).toEqual({ status: "loading", data: { text: "updated" } });
   await previews[2].reject(new Error("old connection"));
   await next.previews[0].resolve({ text: "fresh" });
-  expect(store.get().preview?.reading).toEqual({ status: "ready", data: { text: "fresh" } });
+  expect(store.get().previews.get(location.hash)).toEqual({ status: "ready", data: { text: "fresh" } });
   go("#a/image/one");
   const image = { mime_type: "image/png", data: "bytes" };
   await next.previews[1].resolve(image);
   invalidate();
   expect(next.previews).toHaveLength(2);
-  expect(store.get().preview?.reading).toEqual({ status: "ready", data: { image } });
+  expect(store.get().previews.get(location.hash)).toEqual({ status: "ready", data: { image } });
 });
 
 it("waits for a connection when opening a preview offline", async () => {
   store.setLink("reconnecting");
   go("#a/image/one");
   expect(recording.previews).toHaveLength(0);
-  expect(store.get().preview?.reading).toMatchObject({ status: "loading" });
+  expect(store.get().previews.get(location.hash)).toMatchObject({ status: "loading" });
   store.setLink("connected");
   const next = recordingRpc();
   connected(next.rpc);
   await Promise.resolve();
   expect(next.previews[0]).toMatchObject({ method: "session/image", params: { session_id: "a", image_id: "one" } });
   await next.previews[0].reject(new Disconnected("closed"));
-  expect(store.get().preview?.reading).toMatchObject({ status: "loading" });
+  expect(store.get().previews.get(location.hash)).toMatchObject({ status: "loading" });
 });
 
 it("reads only requested paths, coalesces invalidations independently and forgets collapsed reads", async () => {
@@ -549,12 +578,15 @@ it("deselects an archived session and drops its pending file reads without refre
   await changes[0].reject(new Error("worktree removed"));
   await previews[0].reject(new Error("worktree removed"));
   expect(store.get().files).toBeUndefined();
-  expect(store.get().preview).toBeUndefined();
+  expect(store.get().previews.size).toBe(0);
   go("#a/files/one");
   expect(location.hash).toBe("#a");
   demandFiles("a");
   expect(folders).toHaveLength(1);
   expect(changes).toHaveLength(1);
+  const archived = previewTarget(parseRoute("#a/files/one"))!;
+  demandPreviews([archived]);
+  expect(store.get().previews.get(archived.key)).toEqual({ status: "failed", error: "session is archived" });
   expect(previews).toHaveLength(1);
   go("#a/image/one");
   expect(previews[1]).toMatchObject({ method: "session/image" });
@@ -572,7 +604,7 @@ it("deselects even when an unarchive arrives in the same notification batch", as
   notificationsApplied(batch);
   expect(location.hash).toBe("");
   expect(store.get().files).toBeUndefined();
-  expect(store.get().preview).toBeUndefined();
+  expect(store.get().previews.size).toBe(0);
 });
 
 it("deselects on reconnect when the replacement listing reports an archive", async () => {
@@ -586,7 +618,7 @@ it("deselects on reconnect when the replacement listing reports an archive", asy
   await Promise.resolve();
   expect(location.hash).toBe("");
   expect(store.get().files).toBeUndefined();
-  expect(store.get().preview).toBeUndefined();
+  expect(store.get().previews.size).toBe(0);
   expect(next.folders).toHaveLength(0);
   expect(next.changes).toHaveLength(0);
   expect(next.previews).toHaveLength(0);

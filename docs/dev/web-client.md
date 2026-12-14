@@ -41,9 +41,10 @@ browser owns navigation, presentation and input the daemon has not accepted.
 - **Saved prompts:** `promptStorage.ts` gives each unsent prompt its own entry
   and writes it only when its saved content changes in that page, so edits in
   different tabs do not replace unrelated prompts.
-- **Navigation:** `navigation.ts` owns the URL, browser history and the preview
-  to reopen for each desktop session. Column widths, scroll positions and
-  disclosures stay with the view.
+- **Navigation:** `navigation.ts` owns the URL and browser history. The hash
+  names the focused tab. `store.ts` holds each session's tab layout so selecting
+  a session can restore it. Column widths, scroll positions and disclosures stay
+  with the view.
 - **Notifications:** `notices.ts` follows the same waiting and unread state as
   the sidebar while the page is hidden. A session is marked read after it loads
   in a visible, focused window.
@@ -75,10 +76,14 @@ the composer; the original draft and its attachments stay intact.
 A file preview's `<path>` is relative to the session's directory or absolute in
 another checkout.
 
-Desktop uses columns. The inspector shows either the file tree or the process
-inventory, so opening one replaces the other instead of narrowing the chat with
-another column. Each session keeps its own inspector choice, preview, and
-widths. Selecting a session replaces the history entry and restores its preview.
+On desktop, `tabs.ts` arranges chat, files and transcript images in panes and
+splits. A file or image route selects its tab or opens it as the session's
+preview. Panes stay mounted across splits and inactive tabs stay mounted in
+their pane so the transcript, composer and files keep their place. Only visible
+tabs refresh. Selecting a session replaces the history entry. The file tree and
+process inventory share an inspector so opening one replaces the other without
+adding a column. Each session keeps its own inspector choice and width.
+
 Phone uses the same routes as successive screens: opening a view adds a history
 entry and keeps its ancestors mounted for Back. A direct link has no preceding
 screen, so Back leads to the enclosing view: file to tree, tree, image, or

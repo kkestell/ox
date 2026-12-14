@@ -20,6 +20,14 @@ async function act(page, [kind, ...args], files) {
   switch (kind) {
     case "click":
       return target(page, args[0], args[1], args[2]).click();
+    case "drag": {
+      const [role, name, toRole, toName, edge] = args;
+      const to = target(page, toRole, toName);
+      const positions = { center: [0.5, 0.5], left: [0.1, 0.5], right: [0.9, 0.5], top: [0.5, 0.1], bottom: [0.5, 0.9] };
+      const [x, y] = positions[edge];
+      const { width, height } = await to.boundingBox();
+      return target(page, role, name).dragTo(to, { targetPosition: { x: x * width, y: y * height } });
+    }
     case "click-text":
       return text(page, args[0]).click();
     case "context-menu":
