@@ -152,13 +152,15 @@ the family was stopping, the checkout is still there: unarchive the session to
 save it. If Git failed during removal, only part of the folder may remain.
 
 Unarchiving restores a missing worktree from the branch it was on when archived.
-If that branch is gone, Ox starts a new branch from the workspace's current
-commit. If Ox cannot restore the directory, the family stays archived. If a
-folder remains at the session path but Git no longer recognizes it as the
-session's worktree, Ox leaves it untouched. Stop any process still writing
-there, move the entire folder (including hidden files) to a safe location
-outside the session path, then unarchive to get a fresh checkout.
-[Session cleanup](storage.md#session-cleanup) lists what each action leaves.
+If you removed the folder before archiving, Ox uses the branch Git still lists
+for that worktree, even if you renamed it. If that branch is gone, Ox starts a
+new branch from the workspace's current commit. If Ox cannot restore the
+directory, the family stays archived. If a folder remains at the session path
+but Git no longer recognizes it as the session's worktree, Ox leaves it
+untouched. Stop any process still writing there, move the entire folder
+(including hidden files) to a safe location outside the session path, then
+unarchive to get a fresh checkout. [Session cleanup](storage.md#session-cleanup)
+lists what each action leaves.
 
 ### Copy ignored files into worktrees
 

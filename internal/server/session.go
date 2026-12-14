@@ -44,10 +44,9 @@ type session struct {
 	// child. Guarded by Server.mu.
 	pinned bool
 	paused bool // written by run, read under Server.mu by other goroutines
-	// worktreeBranch is the branch a top-level session's worktree was on when
-	// an archive last removed its folder, or "". Written by archive on the
-	// session's goroutine and read by any family member's start, under
-	// Server.mu.
+	// worktreeBranch is the branch archive last saved for restoration, or "".
+	// Written by archive on the top-level session's goroutine and read by
+	// any family member's start, under Server.mu.
 	worktreeBranch string
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.

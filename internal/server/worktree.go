@@ -185,19 +185,28 @@ func worktreePaths(step, dir string) ([]string, error) {
 	return paths, err
 }
 
-// worktreeHead is the branch the worktree at root is on, or "" when its
-// folder is gone, it is on no branch, or git cannot read it.
-func worktreeHead(root string) string {
+// worktreeBranchForArchive validates any present checkout, then reads the
+// branch from Git's registration before cleanup can erase it.
+func worktreeBranchForArchive(workspace, root string) (string, error) {
+	present, err := probeWorktree(workspace, root, false)
+	if err != nil {
+		return "", err
+	}
+	if !present && !exists(workspace) {
+		return "", nil // cleanup leaves the registration alone
+	}
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
-	if !exists(root) {
-		return ""
-	}
-	head, err := git("read worktree branch", "-C", root, "symbolic-ref", "-q", "--short", "HEAD")
+	listed, err := worktreeList("read worktree branch", workspace)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSuffix(head, "\n")
+	for _, r := range listed {
+		if r.path == root {
+			return r.branch, nil
+		}
+	}
+	return "", nil
 }
 
 // within reports whether path is dir or lies beneath it.
@@ -553,10 +562,9 @@ func repositoryGone(root string) bool {
 
 // ensureWorktree validates the worktree at root, refusing an occupied path
 // that is not the session's linked checkout. To restore a missing worktree,
-// it uses the branch recorded by a stale registration, or else branch,
-// the one stored when an archive removed the folder,
-// or else the branch Ox makes for root, copying the files .worktreeinclude
-// lists. When that branch is gone, it makes the worktree as addWorktree does,
+// it uses the branch in Git's registration, the branch saved by archive, or
+// the branch Ox makes for root, in that order. It copies the files listed in
+// .worktreeinclude. When the branch is gone, it uses addWorktree instead,
 // refusing a directory, the top-level session's copy of the workspace, that
 // HEAD holds no folder at. A failure leaves no worktree, and no branch it
 // made, unless cleaning up fails too, which its error says. Only a missing

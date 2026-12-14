@@ -441,10 +441,12 @@ running.
 
 A session whose directory is in its top-level session's worktree, when the
 worktree's folder is gone, first has the worktree made again at the same path
-from its branch, the one it was on when an archive removed it or when it was
-removed by hand, with the files `.worktreeinclude` lists, or, when the branch is
-gone too, on a new branch from `HEAD`; a failure to make it returns `-32000`
-with the reason. If the worktree path exists but is not the session's registered
+from its branch, with the files `.worktreeinclude` lists. Ox uses the branch in
+Git's registration, the branch saved by archive, or the original Ox branch, in
+that order. Archive saves the branch even if the folder has already been removed
+by hand and Git still registers it. When the branch is gone, Ox makes a new
+branch from `HEAD`. A failure to make the worktree returns `-32000` with the
+reason. If the worktree path exists but is not the session's registered
 checkout, the daemon leaves it untouched and returns `-32000` with the path and
 reason. Any other session whose directory no longer exists returns `-32000`
 `session directory <directory> no longer exists`. Success means the prompt was

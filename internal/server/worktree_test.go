@@ -1440,6 +1440,8 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
 	c.idle(sess.SessionID)
 	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
+	// A tag with the same name makes Git abbreviate this branch as heads/renamed.
+	runGit(t, "-C", repo, "tag", "renamed")
 	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
 	if exists(sess.Worktree) {
 		t.Fatal("the worktree folder remains")
@@ -1449,12 +1451,43 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	s, starts := recordingServer(t, st, worktrees)
 	c = connect(t, s)
 	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
-	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "HEAD"); got != "refs/heads/renamed" {
 		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
 	}
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"})
 	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
 		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
+	}
+}
+
+// Archive saves the branch from Git's registration even if the folder was
+// removed by hand. After a restart only the saved branch can restore the worktree.
+func TestWorktreeArchiveRenamedBranchAfterRemovedByHand(t *testing.T) {
+	repo := gitRepo(t)
+	st, worktrees := openStore(t), t.TempDir()
+	s := worktreeServer(t, st, worktrees)
+	c := connect(t, s)
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
+	runGit(t, "-C", sess.Worktree, "commit", "--allow-empty", "-qm", "worktree work")
+	commit := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD")
+	if err := os.RemoveAll(sess.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]string{"session_id": sess.SessionID}
+	c.call("session/archive", params)
+	if paths := registered(t, repo); slices.Contains(paths, sess.Worktree) {
+		t.Fatalf("git still registers the removed worktree: %v", paths)
+	}
+	s.Close()
+
+	c = connect(t, worktreeServer(t, st, worktrees))
+	c.call("session/unarchive", params)
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+		t.Fatalf("the restored worktree is on %s, not renamed", got)
+	}
+	if got := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD"); got != commit {
+		t.Fatalf("the restored worktree has commit %s, want %s", got, commit)
 	}
 }
 
