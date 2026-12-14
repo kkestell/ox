@@ -459,14 +459,24 @@ func unsavedWorkLocked(step, root string) error {
 }
 
 // clearMissingWorktree clears the registration of the worktree at root,
-// whose folder is gone, running git in workspace. The caller holds
-// worktreeGit.
+// whose folder is gone, running git in workspace. It leaves no folder behind.
+// The caller holds worktreeGit.
 func clearMissingWorktree(step, workspace, root string) error {
-	// Git cannot resolve a path whose parent is gone.
-	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
-		return err
+	// Git cannot resolve a path whose parent is gone, so the missing parents
+	// exist only while git runs.
+	var missing []string
+	for dir := filepath.Dir(root); !exists(dir); dir = filepath.Dir(dir) {
+		missing = append(missing, dir)
 	}
-	_, err := git(step, "-C", workspace, "worktree", "remove", "--force", root)
+	err := os.MkdirAll(filepath.Dir(root), 0o700)
+	if err == nil {
+		_, err = git(step, "-C", workspace, "worktree", "remove", "--force", root)
+	}
+	for _, dir := range missing {
+		if removeErr := os.Remove(dir); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+	}
 	return err
 }
 
