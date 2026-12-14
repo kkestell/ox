@@ -156,6 +156,9 @@ arguments against it before `tool_call`. A `tool_call` handler that changes
 extensions, the first registration of a tool name wins, silently, and extensions
 passed with `-e` load before the user's.
 
+Pi 1.10.0's file tools strip a leading `@` and convert `file://` URLs to local
+paths. For example, `@file:///work/%2Eenv` resolves to `/work/.env`.
+
 ## Interrupt
 
 `abort` alone takes the first queued steer into the aborted turn and leaves the

@@ -100,15 +100,18 @@ func TestYOLOApproval(t *testing.T) {
 	}
 }
 
-// In auto, the agent answers each request Claude makes itself, echoing its
-// input, except a question for the user, which reaches the user as in manual.
+// In Auto, Claude's requests run unless Auto's file policy or a question
+// leaves the decision to the user.
 func TestAutoApproval(t *testing.T) {
 	a, input, updates := testAgent()
 	a.settings.PermissionMode = agent.Auto
-	id := runPrompt(t, a, input, updates)
+	a.workspace = "/work"
+	runPrompt(t, a, input, updates)
 	for _, c := range []struct{ request, want string }{
 		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`, `{"command":"ls -la","number":9007199254740993}`},
-		{`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"x"}}`, `{"file_path":"x"}`},
+		{`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/x"}}`, `{"file_path":"/work/x"}`},
+		{`{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"/etc/hosts"}}`, `{"file_path":"/etc/hosts"}`},
+		{`{"subtype":"can_use_tool","tool_name":"NotebookEdit","input":{"notebook_path":"x.ipynb"}}`, `{"notebook_path":"x.ipynb"}`},
 		{`{"subtype":"can_use_tool","tool_name":"Example","input":"not an object"}`, `{}`},
 	} {
 		request := c.request
@@ -135,13 +138,24 @@ func TestAutoApproval(t *testing.T) {
 		}
 		input.Reset()
 	}
-	request := `{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`
-	state(t, a, "requires_action")
-	output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)
-	if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
-		t.Fatalf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
+	for _, request := range []string{
+		`{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/etc/hosts"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"/Users/u/.ssh/id_rsa"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Glob","input":{"pattern":"**/.env"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Grep","input":{"pattern":"local","glob":"**/.env"}}`,
+		`{"subtype":"can_use_tool","tool_name":"Edit","input":{"file_path":".git/config"}}`,
+		`{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]},"requires_user_interaction":true}`,
+	} {
+		a, input, updates := testAgent()
+		a.settings.PermissionMode = agent.Auto
+		a.workspace = "/work"
+		id := runPrompt(t, a, input, updates)
+		state(t, a, "requires_action")
+		output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)
+		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
+			t.Errorf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
+		}
 	}
-
 }
 
 func TestApprovalCancellation(t *testing.T) {

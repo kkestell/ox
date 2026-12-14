@@ -4,8 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -71,30 +70,71 @@ func (a *Agent) usageStatus(text string) {
 	a.publish(update)
 }
 
-// toolCall routes the call Ox's extension asks about in the dialog id with
-// autocheck.Route. Ox tools pass through to oxd; Pi's read-only tools run
-// without asking, and AskUserQuestion is a question.
+// toolCall routes the call Ox's extension asks about in the dialog id. Ox
+// tools pass through to oxd; native calls follow the session's permission mode.
 func (a *Agent) toolCall(id, request string) {
 	var call struct {
-		ToolName string `json:"tool_name"`
+		ToolName string          `json:"tool_name"`
+		Input    json.RawMessage `json:"input"`
 	}
 	if err := json.Unmarshal([]byte(request), &call); err != nil {
 		a.broke(fmt.Sprintf("a tool call request %q: %v", request, err))
 		return
 	}
 	approval := agent.Approval{RequestID: id, ToolName: call.ToolName, Request: json.RawMessage(request)}
-	route := autocheck.Other
+	var route autocheck.Call
 	switch {
 	case call.ToolName == agent.AskUserQuestion:
 		route = autocheck.Question
 	case a.approved[call.ToolName]:
 		route = autocheck.Approved
+	default:
+		route = nativeCall(call.ToolName, call.Input)
 	}
 	if autocheck.Route(a.settings.PermissionMode, route, a.workspace) == autocheck.Run {
 		a.allow(id)
 	} else {
 		a.approvals.Ask(approval)
 	}
+}
+
+func nativeCall(name string, input json.RawMessage) autocheck.Call {
+	var file struct {
+		Path    string `json:"path"`
+		Pattern string `json:"pattern"`
+		Glob    string `json:"glob"`
+	}
+	_ = json.Unmarshal(input, &file)
+	path := nativePath(file.Path)
+	switch name {
+	case "read", "ls":
+		return autocheck.ReadOnly(path, "")
+	case "find":
+		return autocheck.ReadOnly(path, file.Pattern)
+	case "grep":
+		return autocheck.ReadOnly(path, file.Glob)
+	case "write", "edit":
+		return autocheck.Write(path)
+	default:
+		return autocheck.Other
+	}
+}
+
+// Pi strips @ and converts file URLs with Node's fileURLToPath. Unlike
+// net/url, Node treats backslashes as separators and ignores URL whitespace
+// and fragments before decoding the path.
+func nativePath(path string) string {
+	path = strings.TrimPrefix(path, "@")
+	if !strings.HasPrefix(path, "file://") {
+		return path
+	}
+	path = strings.NewReplacer(`\`, "/", "\t", "", "\r", "", "\n", "").Replace(path)
+	path, _, _ = strings.Cut(strings.TrimRight(path, " "), "#")
+	u, err := url.Parse(path)
+	if err != nil {
+		return ""
+	}
+	return u.Path
 }
 
 // answer writes the dialog id's answer. A failed write means Pi has exited or
@@ -134,32 +174,4 @@ func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error
 		a.tracker.Report(agent.StateRunning, "")
 	}
 	return err
-}
-
-// contextFiles are the names of a directory's instruction file, in the order
-// Pi takes the first one present.
-var contextFiles = []string{"AGENTS.override.md", "AGENTS.md", "CLAUDE.md"}
-
-// instructions is the text of the instruction files Pi loads for a session
-// in dir, each under its path: the agent directory's, then each directory's
-// from / down to dir. A file that cannot be read is left out.
-func instructions(dir string) string {
-	agentDir := os.Getenv("PI_CODING_AGENT_DIR")
-	if agentDir == "" {
-		home, _ := os.UserHomeDir()
-		agentDir = filepath.Join(home, ".pi", "agent")
-	}
-	dirs := []string{agentDir}
-	path := agent.Ancestors(dir)
-	var b strings.Builder
-	for _, d := range append(dirs, path...) {
-		for _, name := range contextFiles {
-			file := filepath.Join(d, name)
-			if data, err := os.ReadFile(file); err == nil {
-				fmt.Fprintf(&b, "Contents of %s:\n\n%s\n\n", file, data)
-				break
-			}
-		}
-	}
-	return strings.TrimSpace(b.String())
 }

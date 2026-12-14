@@ -72,10 +72,32 @@ func TestApprovalRouting(t *testing.T) {
 
 	f = newFixture(t, func(o *agent.Options) { o.Settings.PermissionMode = agent.Auto })
 	f.running()
-	for _, tool := range []string{"edit", "mcp__other__tool"} {
-		f.feed(toolCall(tool, tool, `{"path":"x"}`))
-		if !f.allowed(tool) {
-			t.Errorf("Auto did not run %s", tool)
+	for _, c := range []struct{ tool, input string }{
+		{"edit", `{"path":"x"}`},
+		{"mcp__other__tool", `{"path":"x"}`},
+		{"read", `{"path":"/etc/hosts"}`},
+		{"write", `{"path":"file:///tmp/out.txt"}`},
+	} {
+		f.feed(toolCall(c.tool, c.tool, c.input))
+		if !f.allowed(c.tool) {
+			t.Errorf("Auto did not run %s %s", c.tool, c.input)
+		}
+	}
+	for i, c := range []struct{ tool, input string }{
+		{"read", `{"path":"~/.ssh/id_rsa"}`},
+		{"read", `{"path":"@file:///work/%2Eenv#50%"}`},
+		{"write", `{"path":"@/etc/hosts"}`},
+		{"write", `{"path":"file:///outside/notes.txt"}`},
+		{"edit", `{"path":"file:///tmp/a\\../../outside/notes.txt"}`},
+		{"edit", `{"path":".git/config"}`},
+		{"ls", `{"path":"~/.ssh"}`},
+		{"find", `{"pattern":"**/.env"}`},
+		{"grep", `{"pattern":"local","glob":"**/.env"}`},
+	} {
+		id := fmt.Sprint(i)
+		f.feed(toolCall(id, c.tool, c.input))
+		if f.allowed(id) || !f.asked(id) {
+			t.Errorf("Auto did not ask about %s %s", c.tool, c.input)
 		}
 	}
 }

@@ -190,18 +190,10 @@ func (s *session) judgeShell(p *toolPermission, toolUseID string, args shellArgs
 		return
 	}
 	situation := autocheck.Situation{Dir: s.directory, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: p.approval.ToolName, Command: args.command, Description: args.description}}
-	read := s.server.harnesses[s.harness].Instructions
 	judge, cancel := context.WithCancel(p.ctx)
 	p.cancel = cancel
 	go func() {
-		var err error
-		if read != nil {
-			situation.Instructions, err = read(situation.Dir)
-		}
-		runs := false
-		if err == nil {
-			runs, err = s.server.decider.Runs(judge, situation)
-		}
+		runs, err := s.server.decider.Runs(judge, situation)
 		s.post(func() {
 			if !slices.Contains(s.permissions, p) {
 				return

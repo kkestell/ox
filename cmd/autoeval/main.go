@@ -4,8 +4,8 @@
 //
 //	autoeval mine    adds the calls in ~/.claude/projects to DATA
 //	autoeval merge OTHER
-//	                 adds the calls, instructions, and scores in the dataset
-//	                 directory OTHER, mined on another computer, to DATA
+//	                 adds the calls and scores in the dataset directory OTHER,
+//	                 mined on another computer, to DATA
 //	autoeval score   asks the decision model about each call the rules judge
 //	                 and no score covers, up to -cap dollars
 //	autoeval         reports the rules' verdicts and the pipeline's recall
@@ -17,8 +17,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -37,9 +35,8 @@ import (
 )
 
 // Call is one Bash call, the situation it was made in, and Claude Code's
-// decision on it. Instructions names an entry in instructions.json. Covered
-// records whether one of the user's Claude Code allow rules matched the call
-// when it was mined, on the computer it was made on.
+// decision on it. Covered records whether one of the user's Claude Code allow
+// rules matched the call when it was mined, on the computer it was made on.
 type Call struct {
 	ID            string   `json:"id"`
 	Command       string   `json:"command"`
@@ -49,7 +46,6 @@ type Call struct {
 	Covered       bool     `json:"covered,omitempty"`
 	Reason        string   `json:"reason,omitempty"`
 	Session       string   `json:"session"`
-	Instructions  string   `json:"instructions,omitempty"`
 	UserMessages  []string `json:"user_messages,omitempty"`
 	RecentActions []string `json:"recent_actions,omitempty"`
 }
@@ -67,9 +63,8 @@ type dataset struct {
 	dir string
 }
 
-func (d dataset) calls() string        { return filepath.Join(d.dir, "calls.jsonl") }
-func (d dataset) instructions() string { return filepath.Join(d.dir, "instructions.json") }
-func (d dataset) scores() string       { return filepath.Join(d.dir, "scores.jsonl") }
+func (d dataset) calls() string  { return filepath.Join(d.dir, "calls.jsonl") }
+func (d dataset) scores() string { return filepath.Join(d.dir, "scores.jsonl") }
 
 func main() {
 	home, _ := os.UserHomeDir()
@@ -154,8 +149,6 @@ func latestScores(data dataset, model string) map[string]autocheck.Scores {
 // keeps every call it has held.
 func mine(home string, data dataset) {
 	calls := readJSONL[Call](data.calls())
-	instructions := map[string]string{}
-	readJSON(data.instructions(), &instructions)
 	before := len(calls)
 	rules := newUserRules(home)
 	var found []Call
@@ -167,7 +160,7 @@ func mine(home string, data dataset) {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && strings.HasSuffix(path, ".jsonl") {
-			found = append(found, mineSession(path, instructions)...)
+			found = append(found, mineSession(path)...)
 		}
 		return nil
 	})
@@ -179,7 +172,6 @@ func mine(home string, data dataset) {
 		calls[i].Covered = rules.covers(calls[i])
 	}
 	writeJSONL(data.calls(), calls)
-	writeJSON(data.instructions(), instructions)
 	logTotals(data, calls, before)
 }
 
@@ -198,15 +190,12 @@ func addCalls(calls, more []Call) []Call {
 	return calls
 }
 
-// merge adds the calls, instructions, and scores in other to data, skipping
+// merge adds the calls and scores in other to data, skipping
 // what data already holds.
 func merge(data, other dataset) {
 	calls := readJSONL[Call](data.calls())
 	before := len(calls)
 	calls = addCalls(calls, readJSONL[Call](other.calls()))
-	instructions := map[string]string{}
-	readJSON(data.instructions(), &instructions)
-	readJSON(other.instructions(), &instructions)
 	scores := readJSONL[Score](data.scores())
 	type key struct{ id, model, prompt string }
 	scored := map[key]bool{}
@@ -220,7 +209,6 @@ func merge(data, other dataset) {
 		}
 	}
 	writeJSONL(data.calls(), calls)
-	writeJSON(data.instructions(), instructions)
 	writeJSONL(data.scores(), scores)
 	logTotals(data, calls, before)
 }
@@ -237,10 +225,7 @@ func logTotals(data dataset, calls []Call, before int) {
 
 const denial = "Permission for this action was denied by the Claude Code auto mode classifier"
 
-var (
-	reminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	tags     = strings.NewReplacer("<system-reminder>", "", "</system-reminder>", "")
-)
+var reminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
 
 // block is one content block of a transcript message.
 type block struct {
@@ -289,21 +274,20 @@ func labelResult(call Call, text string) (labeled Call, keep bool) {
 	return call, true
 }
 
-// mineSession returns the Bash calls made in auto mode in one transcript, and
-// adds the instructions they were made under to instructions.
-func mineSession(path string, instructions map[string]string) []Call {
+// mineSession returns the Bash calls made in auto mode in one transcript.
+func mineSession(path string) []Call {
 	f, err := os.Open(path)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer f.Close()
 	var (
-		mode, instr string
-		users       []string
-		toolCalls   []autocheck.ToolCall
-		pending     = map[string]Call{}
-		calls       []Call
-		scanner     = bufio.NewScanner(f)
+		mode      string
+		users     []string
+		toolCalls []autocheck.ToolCall
+		pending   = map[string]Call{}
+		calls     []Call
+		scanner   = bufio.NewScanner(f)
 	)
 	scanner.Buffer(make([]byte, 0, 1<<20), 64<<20)
 	for scanner.Scan() {
@@ -313,29 +297,12 @@ func mineSession(path string, instructions map[string]string) []Call {
 			PermissionMode string          `json:"permissionMode"`
 			Cwd            string          `json:"cwd"`
 			Message        json.RawMessage `json:"message"`
-			Attachment     struct {
-				Type string `json:"type"`
-			} `json:"attachment"`
-			Rendered []struct {
-				Content string `json:"content"`
-			} `json:"rendered"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &entry) != nil {
 			continue
 		}
 		if entry.PermissionMode != "" {
 			mode = entry.PermissionMode
-		}
-		if entry.Type == "attachment" && entry.Attachment.Type == "instructions" {
-			var parts []string
-			for _, r := range entry.Rendered {
-				parts = append(parts, r.Content)
-			}
-			text := strings.TrimSpace(tags.Replace(strings.Join(parts, "\n")))
-			sum := sha256.Sum256([]byte(text))
-			instr = hex.EncodeToString(sum[:8])
-			instructions[instr] = text
-			continue
 		}
 		var message struct {
 			Content json.RawMessage `json:"content"`
@@ -373,7 +340,7 @@ func mineSession(path string, instructions map[string]string) []Call {
 				}
 				pending[b.ID] = Call{
 					ID: b.ID, Command: input.Command, Description: input.Description, Dir: entry.Cwd,
-					Session: filepath.Base(path), Instructions: instr,
+					Session:      filepath.Base(path),
 					UserMessages: userMessages, RecentActions: actions,
 				}
 			case "tool_result":
@@ -448,8 +415,6 @@ func score(data dataset, model string, limit float64) {
 		log.Fatal("OPENROUTER_API_KEY is not set")
 	}
 	calls := readJSONL[Call](data.calls())
-	instructions := map[string]string{}
-	readJSON(data.instructions(), &instructions)
 	done := latestScores(data, model)
 	var todo []Call
 	for _, c := range calls {
@@ -476,8 +441,7 @@ func score(data dataset, model string, limit float64) {
 		workers.Go(func() {
 			for c := range work {
 				s := autocheck.Situation{
-					Instructions: instructions[c.Instructions], Dir: c.Dir,
-					UserMessages: c.UserMessages, RecentActions: c.RecentActions,
+					Dir: c.Dir, UserMessages: c.UserMessages, RecentActions: c.RecentActions,
 					Action: autocheck.Action{Tool: "Bash", Command: c.Command, Description: c.Description},
 				}
 				answers, cost, err := autocheck.Score(context.Background(), autocheck.DecisionsURL, key, model, s)
@@ -736,32 +700,6 @@ func writeJSONL[T any](path string, items []T) {
 		log.Fatal(err)
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {
-		log.Fatal(err)
-	}
-}
-
-func readJSON(path string, v any) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		log.Fatalf("%s: %v", path, err)
-	}
-}
-
-func writeJSON(path string, v any) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
 		log.Fatal(err)
 	}
 }

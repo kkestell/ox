@@ -33,7 +33,6 @@ func harness(command string, thinkingSummaries bool, plugin string, l limits) ag
 			}
 			return start(options, command, thinkingSummaries, plugin, l)
 		},
-		Instructions:           func(dir string) (string, error) { return instructions(dir), nil },
 		CheckEfforts:           check,
 		TakesThinkingSummaries: true,
 		Skills:                 true,

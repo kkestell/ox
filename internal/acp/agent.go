@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/process"
 )
@@ -27,6 +28,8 @@ type Extensions struct {
 	LostConversation func(jsonrpc.Error) bool
 	// Tool returns the name and input Ox shows for a tool call.
 	Tool func(ToolCall) (name string, input json.RawMessage)
+	// Native classifies a native tool call, given the name and input Tool returns.
+	Native func(name string, input json.RawMessage) autocheck.Call
 	// OxTool identifies calls to Ox's MCP server, which oxd decides.
 	OxTool func(ToolCall) bool
 	// Usage reads subscription usage on a separate goroutine after a turn.

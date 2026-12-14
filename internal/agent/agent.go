@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -46,18 +45,6 @@ const StartupLimit = time.Minute
 // the user decides whether to send it without the earlier context.
 func LostConversation(harness string) string {
 	return harness + " could not resume the earlier conversation; the next prompt starts a new one without its context"
-}
-
-// Ancestors is the directories from / down to dir, the order in which a
-// harness loads instruction files.
-func Ancestors(dir string) []string {
-	var dirs []string
-	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		dirs = append([]string{d}, dirs...)
-		if d == filepath.Dir(d) {
-			return dirs
-		}
-	}
 }
 
 // Agent runs one harness instance. The session goroutine owns all method
@@ -138,8 +125,6 @@ type Event any
 // agent.
 type Harness struct {
 	Start func(Options) (Agent, error)
-	// Instructions reads the workspace instructions this harness gives Auto.
-	Instructions func(string) (string, error)
 	// CheckEfforts reports whether the harness runs model at each of
 	// efforts; nil means the harness takes every model and effort level.
 	CheckEfforts           func(model string, efforts []string) error

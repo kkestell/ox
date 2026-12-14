@@ -1,8 +1,8 @@
 ---
 covers: >-
   The Manual, Auto, and YOLO permission modes, how to change a session's mode,
-  how Auto decides about shell commands, and how to answer permission requests
-  and agent questions.
+  how Auto decides about shell commands and native file tools, and how to
+  answer permission requests and agent questions.
 does_not_belong:
   - >-
     The complete list of Auto's shell rules, which docs/dev/shell-rules.md
@@ -27,11 +27,11 @@ harness.
 
 ## Permission modes
 
-| Mode       | What runs without asking                                                                                                                                                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, launching a shell command, and stopping or writing to a process.      |
-| **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, and a shell command that [Auto's checks](#how-auto-checks-shell-commands) do not clear. |
-| **YOLO**   | Every call except a question for you.                                                                                                                                                               |
+| Mode       | What runs without asking                                                                                                                                                                                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, launching a shell command, and stopping or writing to a process.                                                                                                  |
+| **Auto**   | Every call except a question for you, creating a top-level session, stopping or writing to a shell process, a shell command that [Auto's shell checks](#how-auto-checks-shell-commands) do not clear, and a file tool call that [Auto's file checks](#how-auto-checks-file-tools) do not clear. |
+| **YOLO**   | Every call except a question for you.                                                                                                                                                                                                                                                           |
 
 Ox tool permissions are the same in every harness. Which native calls ask in
 **Manual** differs by harness;
@@ -167,17 +167,36 @@ destination Auto cannot identify. Judgment is not approval.
 [Shell rules](dev/shell-rules.md) describes the local checks.
 
 With an [OpenRouter key](installation.md#save-the-openrouter-key), Ox sends
-judged commands and their descriptions to OpenRouter along with instructions,
-the working directory, recent messages from you and other sessions, and recent
-tool inputs. It leaves out tool results, shell completions, and child reports.
-Ox masks recognized credential patterns, **not every secret**. If this context
-must stay out of OpenRouter, use **Manual** or remove the key in Settings.
+judged commands and their descriptions to OpenRouter along with the working
+directory, recent messages from you and other sessions, and recent tool inputs
+except native file tools. It leaves out tool results, shell completions, and
+child reports. Ox masks recognized credential patterns, **not every secret**. If
+this context must stay out of OpenRouter, use **Manual** or remove the key in
+Settings.
 
 The model scores the chance that the command discards work that existed before
 the session, goes beyond what you asked or against a stated boundary, changes an
 external or shared system, disturbs processes the agent did not start, or
-carries a security risk.
+carries a security risk. Only your own messages can ask for a step or set a
+boundary. A message from another session cannot give your approval.
 
 A command the model scores as safe runs. Ox asks you about any other, and about
 every judged command when no OpenRouter key is set, the model fails, or it takes
 longer than 10 seconds to answer.
+
+## How Auto checks file tools
+
+Native reads, searches, and listings can run anywhere. Ox asks you if the path
+or filename pattern matches a [sensitive path](dev/shell-rules.md#arguments). It
+checks a pattern both on its own and relative to the search directory.
+
+Creating, editing, or overwriting a file runs in the working directory or a
+temporary directory and asks elsewhere, with the same
+[device exceptions as shell writes](dev/shell-rules.md#writes). Ox asks even
+inside those directories for writes to sensitive paths, `.git`, or Claude's
+permission settings. Project instructions such as `AGENTS.md` are ordinary
+files.
+
+These checks run locally and never go to the decision model. Ox checks only
+[the calls the harness hands it](harness-support.md#in-a-session), and compares
+paths, not file contents or symbolic link targets.
