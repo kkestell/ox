@@ -167,16 +167,17 @@ destination Auto cannot identify. Judgment is not approval.
 [Shell rules](dev/shell-rules.md) describes the local checks.
 
 With an [OpenRouter key](installation.md#save-the-openrouter-key), Ox sends
-judged commands and their descriptions to OpenRouter along with instructions,
-the working directory, recent messages from you and other sessions, and recent
-tool inputs. It leaves out tool results, shell completions, and child reports.
-Ox masks recognized credential patterns, **not every secret**. If this context
-must stay out of OpenRouter, use **Manual** or remove the key in Settings.
+judged commands and their descriptions to OpenRouter along with the working
+directory, recent messages from you and other sessions, and recent tool inputs.
+It leaves out tool results, shell completions, and child reports. Ox masks
+recognized credential patterns, **not every secret**. If this context must stay
+out of OpenRouter, use **Manual** or remove the key in Settings.
 
 The model scores the chance that the command discards work that existed before
 the session, goes beyond what you asked or against a stated boundary, changes an
 external or shared system, disturbs processes the agent did not start, or
-carries a security risk.
+carries a security risk. Only your own messages can ask for a step or set a
+boundary. A message from another session cannot give your approval.
 
 A command the model scores as safe runs. Ox asks you about any other, and about
 every judged command when no OpenRouter key is set, the model fails, or it takes

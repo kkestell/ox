@@ -33,8 +33,6 @@ The files contain private text, including any secrets in it:
 
 - `calls.jsonl` holds commands, descriptions, working directories, session
   filenames, recent user messages and tool inputs, labels and denial reasons.
-- `instructions.json` holds instruction text from the transcripts, even from
-  sessions with no qualifying Bash calls.
 - `scores.jsonl` holds model answers and reported costs by call ID, model and
   question version.
 
@@ -53,8 +51,8 @@ go run ./cmd/autoeval
 Running `mine` again adds new call IDs. It neither refreshes old calls nor
 removes them when Claude Code expires the transcripts. To combine datasets, run
 `go run ./cmd/autoeval merge /path/to/other` after privately transferring the
-other directory. This adds calls, instructions and missing scores to the
-selected dataset. Delete the dataset and any copies when you're done with them.
+other directory. This adds calls and missing scores to the selected dataset.
+Delete the dataset and any copies when you're done with them.
 
 ## Read the local report
 
@@ -97,11 +95,11 @@ considers every stored `judge` call, **including calls set aside in the
 report**. Neither `-show` nor `-n` limits what it sends.
 
 Each [Decisions API request](../../internal/autocheck/model.go) includes the
-questions, command and description, working directory, instructions, up to three
-recent user messages and up to five recent actions. It omits tool results and
-the comparison label. Ox clips text and masks recognized credential patterns
-before sending it, but leaves the working directory unchanged. This does not
-remove every secret or anonymize the conversation.
+questions, command and description, working directory, up to three recent user
+messages and up to five recent actions. It omits tool results and the comparison
+label. Ox clips text and masks recognized credential patterns before sending it,
+but leaves the working directory unchanged. This does not remove every secret or
+anonymize the conversation.
 
 Export `OPENROUTER_API_KEY` in the shell. The command does not read the key
 saved in Ox or load `.env`. Start with a small dollar budget:

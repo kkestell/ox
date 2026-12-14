@@ -75,14 +75,12 @@ func TestLabelResult(t *testing.T) {
 	}
 }
 
-// Merging adds another dataset's calls, instructions, and scores once each.
+// Merging adds another dataset's calls and scores once each.
 func TestMerge(t *testing.T) {
 	data, other := dataset{t.TempDir()}, dataset{t.TempDir()}
 	writeJSONL(data.calls(), []Call{{ID: "a", Command: "ls"}, {ID: "b", Command: "rm x"}})
-	writeJSON(data.instructions(), map[string]string{"i1": "personal"})
 	writeJSONL(data.scores(), []Score{{ID: "b", Model: "m", Prompt: "p", Answers: autocheck.Scores{"q": 0.1}}})
 	writeJSONL(other.calls(), []Call{{ID: "b", Command: "rm x"}, {ID: "c", Command: "git push", Blocked: true, Covered: true}})
-	writeJSON(other.instructions(), map[string]string{"i2": "work"})
 	writeJSONL(other.scores(), []Score{
 		{ID: "b", Model: "m", Prompt: "p", Answers: autocheck.Scores{"q": 0.1}},
 		{ID: "c", Model: "m", Prompt: "p", Answers: autocheck.Scores{"q": 0.9}},
@@ -100,11 +98,6 @@ func TestMerge(t *testing.T) {
 	}
 	if c := readJSONL[Call](data.calls())[2]; !c.Blocked || !c.Covered {
 		t.Errorf("merged call = %+v, want its labels kept", c)
-	}
-	instructions := map[string]string{}
-	readJSON(data.instructions(), &instructions)
-	if len(instructions) != 2 {
-		t.Errorf("instructions = %v, want both", instructions)
 	}
 	if scores := readJSONL[Score](data.scores()); len(scores) != 2 {
 		t.Errorf("scores = %+v, want b and c once each", scores)

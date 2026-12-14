@@ -255,7 +255,6 @@ func TestShellJudgment(t *testing.T) {
 	s, c, m, id, dir := shellFixture(t, "auto")
 	model := autochecktest.New(t, 0.01)
 	s.decider = model.Decider()
-	s.harnesses["fake"] = agent.Harness{Start: fake.Start, Instructions: func(string) (string, error) { return "Do not push.", nil }}
 	cmd := "rm -rf build"
 	args := map[string]any{"command": cmd, "description": "clean generated files"}
 	s.mu.Lock()
@@ -275,7 +274,7 @@ func TestShellJudgment(t *testing.T) {
 	if want := []string{`Edit: {"file_path":"a.go","old_string":"a < b && c > d"}`}; !slices.Equal(seen.RecentActions, want) {
 		t.Fatalf("prior actions = %q, want %q", seen.RecentActions, want)
 	}
-	if seen.Dir != dir || seen.Instructions != "Do not push." || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
+	if seen.Dir != dir || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
 		t.Fatal(seen)
 	}
 	model.Fail(500)

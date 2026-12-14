@@ -88,8 +88,7 @@ provider reports none.
 
 ## Instructions
 
-Each harness reads its own instruction files. Auto's decision model sees the
-same files.
+Each harness reads its own instruction files.
 
 - **Claude Code** reads `CLAUDE.md`, `.claude/CLAUDE.md`, and `CLAUDE.local.md`.
   Without project instructions it reads `AGENTS.md` instead.

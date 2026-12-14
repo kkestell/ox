@@ -35,7 +35,6 @@ func Harness(command, extension, skillDir string, models []string) agent.Harness
 		Start: func(options agent.Options) (agent.Agent, error) {
 			return start(command, extension, skillDir, options)
 		},
-		Instructions: func(dir string) (string, error) { return instructions(dir), nil },
 		CheckEfforts: func(model string, efforts []string) error {
 			checks, err := discovered()
 			if err != nil {

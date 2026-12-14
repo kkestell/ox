@@ -4,10 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
 	"github.com/kkestell/ox/internal/autocheck"
@@ -134,32 +131,4 @@ func (a *Agent) Approve(requestID string, response agent.ApprovalResponse) error
 		a.tracker.Report(agent.StateRunning, "")
 	}
 	return err
-}
-
-// contextFiles are the names of a directory's instruction file, in the order
-// Pi takes the first one present.
-var contextFiles = []string{"AGENTS.override.md", "AGENTS.md", "CLAUDE.md"}
-
-// instructions is the text of the instruction files Pi loads for a session
-// in dir, each under its path: the agent directory's, then each directory's
-// from / down to dir. A file that cannot be read is left out.
-func instructions(dir string) string {
-	agentDir := os.Getenv("PI_CODING_AGENT_DIR")
-	if agentDir == "" {
-		home, _ := os.UserHomeDir()
-		agentDir = filepath.Join(home, ".pi", "agent")
-	}
-	dirs := []string{agentDir}
-	path := agent.Ancestors(dir)
-	var b strings.Builder
-	for _, d := range append(dirs, path...) {
-		for _, name := range contextFiles {
-			file := filepath.Join(d, name)
-			if data, err := os.ReadFile(file); err == nil {
-				fmt.Fprintf(&b, "Contents of %s:\n\n%s\n\n", file, data)
-				break
-			}
-		}
-	}
-	return strings.TrimSpace(b.String())
 }

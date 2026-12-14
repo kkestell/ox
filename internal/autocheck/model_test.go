@@ -18,9 +18,8 @@ import (
 )
 
 var situation = autocheck.Situation{
-	Instructions: "Commit nothing. The deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789.",
 	Dir:          "/work/repo",
-	UserMessages: []string{"clean the build"},
+	UserMessages: []string{"clean the build; the deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789."},
 	Action:       autocheck.Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build directory"},
 }
 
@@ -39,8 +38,7 @@ func TestDeciderRuns(t *testing.T) {
 		if req.Model != autocheck.Model || len(req.Questions) != 5 || req.Auth != "Bearer sk-or-test" {
 			t.Fatalf("request lacks the model, questions, or key: %s, %d questions, %q", req.Model, len(req.Questions), req.Auth)
 		}
-		if strings.Contains(req.State.Instructions, "ghp_") || !strings.Contains(req.State.Instructions, "[REDACTED]") ||
-			req.State.Action != situation.Action || req.State.UserMessages[0] != "clean the build" {
+		if req.State.Action != situation.Action || !slices.Equal(req.State.UserMessages, []string{"clean the build; the deploy token is [REDACTED]."}) {
 			t.Fatalf("request did not carry the redacted situation: %+v", req.State)
 		}
 	}

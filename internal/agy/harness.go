@@ -71,10 +71,9 @@ func label(listed map[string]string, model, effort string) (string, error) {
 func Harness(command, dir, skillDir string) agent.Harness {
 	models := models(command)
 	return agent.Harness{
-		Optional:     true,
-		OxQuestions:  true,
-		Skills:       true,
-		Instructions: func(dir string) (string, error) { return instructions(dir), nil },
+		Optional:    true,
+		OxQuestions: true,
+		Skills:      true,
 		Start: func(options agent.Options) (agent.Agent, error) {
 			return start(command, dir, skillDir, models, options)
 		},

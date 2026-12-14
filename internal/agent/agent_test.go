@@ -3,7 +3,6 @@ package agent
 import (
 	"encoding/json"
 	"reflect"
-	"slices"
 	"testing"
 )
 
@@ -27,21 +26,6 @@ func TestMessageSenderOnWire(t *testing.T) {
 			if present != (name != "") || present && got != name {
 				t.Errorf("sender name %q encoded as %s", name, raw)
 			}
-		}
-	}
-}
-
-// Ancestors runs from / down to the cleaned directory.
-func TestAncestors(t *testing.T) {
-	for _, c := range []struct {
-		dir  string
-		want []string
-	}{
-		{"/a/b/", []string{"/", "/a", "/a/b"}},
-		{"/", []string{"/"}},
-	} {
-		if got := Ancestors(c.dir); !slices.Equal(got, c.want) {
-			t.Errorf("Ancestors(%q) = %q, want %q", c.dir, got, c.want)
 		}
 	}
 }
