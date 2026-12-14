@@ -4,6 +4,12 @@ import { expect, type Ox, test } from "./oxd.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const phone = () => test.info().project.name !== "desktop";
+// The desktop returns focus to the composer when an approval resolves; the phone leaves it to the user.
+const expectComposerFocus = async (page: Page) => {
+  if (phone()) await expect(message(page)).not.toBeFocused();
+  else await expect(message(page)).toBeFocused();
+};
 const sent = (page: Page, method = "session/approve") =>
   page.waitForRequest(
     (r) => r.method() === "POST" && new URL(r.url()).pathname === "/rpc" && r.postDataJSON().method === method,
@@ -144,7 +150,7 @@ test.describe("permission", () => {
       });
       await expect(form).toHaveCount(0);
       await expect(row.getByRole("img", { name: "running" })).toBeVisible();
-      await expect(message(page)).toBeFocused();
+      await expectComposerFocus(page);
       await message(page).fill("prompt stays");
       await advance(info);
       await expect(form.getByRole("heading", { name: "Allow Edit?" })).toBeVisible();
@@ -180,7 +186,7 @@ test.describe("permission", () => {
       });
       await expect(form).toHaveCount(0);
       await expect(message(page)).toHaveValue("prompt stays");
-      await expect(message(page)).toBeFocused();
+      await expectComposerFocus(page);
       await advance(info);
       await expect(form.getByRole("heading", { name: "Unsupported approval request" })).toBeVisible();
       await expect(button(page, "Allow")).toHaveCount(0);
