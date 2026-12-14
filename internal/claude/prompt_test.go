@@ -46,17 +46,18 @@ func ofType(updates []agent.Update, kind string) []agent.Update {
 	return slices.DeleteFunc(slices.Clone(updates), func(u agent.Update) bool { return u.Type != kind })
 }
 
-// stopReply is an interrupt's answer: whether it came, its error, and how
-// many updates were recorded when it did.
+// stopReply records how often an interrupt ended Ox tool calls and whether,
+// when, and with what error the stop completed.
 type stopReply struct {
+	ended    int
 	answered bool
 	err      error
-	after    int
+	after    int // number of updates when the stop completed
 }
 
 func interrupt(a *Agent, updates *recorder) *stopReply {
 	r := &stopReply{}
-	a.Interrupt(func() {}, func(err error) { r.answered, r.err, r.after = true, err, len(*updates) })
+	a.Interrupt(func() { r.ended++ }, func(err error) { r.answered, r.err, r.after = true, err, len(*updates) })
 	return r
 }
 
@@ -454,9 +455,11 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	}
 	input.Reset()
 	*updates = nil
-	if stop := interrupt(a, updates); stop.answered || !strings.Contains(input.String(), `"cancel_queued":true`) {
-		t.Fatalf("an interrupt did not drop the written prompt, or was answered at once: %+v, %q", stop, input.String())
+	stop := interrupt(a, updates)
+	if stop.ended != 0 || stop.answered || !strings.Contains(input.String(), `"cancel_queued":true`) {
+		t.Fatalf("an interrupt did not ask Claude to drop the written prompt, or answered calls or Stop at once: %+v, %q", stop, input)
 	}
+	requestID := controlRequestID(t, input)
 	if !cancelled(*updates, []string{held[0].MessageID, held[1].MessageID}) || !slices.Equal(queuedIDs(a), []string{id}) {
 		t.Fatalf("an interrupt did not drop the held inputs at once, oldest first: %+v, %v", *updates, queuedIDs(a))
 	}
@@ -466,11 +469,10 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 		}
 	}
 	*updates = nil
-	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+first+`","state":"cancelled"}`)
-	if len(*updates) != 0 {
-		t.Fatalf("cancelling the taken prompt published updates: %+v", *updates)
-	}
 	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+id+`","state":"cancelled"}`)
+	if stop.ended != 0 {
+		t.Fatalf("cancelling the queued prompt answered tool calls before the interrupt response: %+v", stop)
+	}
 	if !slices.Equal(kinds(*updates), []string{kind("prompt_cancelled", id, "")}) || ofType(*updates, "prompt_cancelled")[0].Text != "steer" {
 		t.Fatalf("the dropped prompt was not published: %+v", *updates)
 	}
@@ -480,8 +482,24 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	if queued := a.Snapshot().Queued; len(queued) != 0 {
 		t.Fatalf("the snapshot reports a dropped input: %+v", queued)
 	}
+	acknowledge(t, a, "unrelated", "success")
+	if stop.ended != 0 {
+		t.Fatalf("an unrelated response answered the interrupted tool calls: %+v", stop)
+	}
+	acknowledge(t, a, requestID, "success")
+	if stop.ended != 1 || stop.answered {
+		t.Fatalf("the interrupt response did not answer tool calls alone: %+v", stop)
+	}
+	output(t, a, `{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`)
 	*updates = nil
+	output(t, a, `{"type":"command_lifecycle","command_uuid":"`+first+`","state":"cancelled"}`)
+	if len(*updates) != 0 || stop.ended != 1 {
+		t.Fatalf("cancelling the taken prompt published updates or answered calls again: %+v, %+v", *updates, stop)
+	}
 	state(t, a, "idle")
+	if stop.ended != 1 || !stop.answered || stop.err != nil {
+		t.Fatalf("idle did not complete Stop without answering tool calls again: %+v", stop)
+	}
 	if !slices.Equal(kinds(*updates), []string{kind("state", id, "idle")}) {
 		t.Fatalf("the release did not name the dropped prompt %s rather than %s: %+v", id, first, *updates)
 	}
@@ -497,7 +515,7 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	if id, err = sendTestPrompt(a, "steer"); err != nil {
 		t.Fatal(err)
 	}
-	stop := interrupt(a, updates)
+	stop = interrupt(a, updates)
 	input.Reset()
 	late, err := sendTestPrompt(a, "late")
 	if err != nil || input.Len() != 0 {
@@ -530,6 +548,37 @@ func TestStopDropsQueuedPrompt(t *testing.T) {
 	state(t, a, "idle")
 	if !slices.Equal(kinds(*updates), []string{kind("state", first, "idle")}) {
 		t.Fatalf("the release did not name the interrupted prompt %s: %+v", first, *updates)
+	}
+
+	// Each interrupt ends only its own calls, even when responses arrive
+	// out of order or Claude refuses an interrupt.
+	a, input, updates, _ = promptingAgent(t)
+	stop = interrupt(a, updates)
+	one := controlRequestID(t, input)
+	second := interrupt(a, updates)
+	two := controlRequestID(t, input)
+	if stop.ended != 0 || second.ended != 0 {
+		t.Fatalf("interrupts answered tool calls before Claude replied: %+v, %+v", stop, second)
+	}
+	acknowledge(t, a, two, "success")
+	if stop.ended != 0 || second.ended != 1 {
+		t.Fatalf("the second response did not answer only the second interrupt's calls: %+v, %+v", stop, second)
+	}
+	acknowledge(t, a, one, "success")
+	acknowledge(t, a, two, "success")
+	if stop.ended != 1 || second.ended != 1 {
+		t.Fatalf("the replies did not answer each interrupt's calls exactly once: %+v, %+v", stop, second)
+	}
+	var reported []error
+	a.onError = func(err error) { reported = append(reported, err) }
+	refused := interrupt(a, updates)
+	acknowledge(t, a, controlRequestID(t, input), "error")
+	if refused.ended != 1 || refused.answered || len(reported) != 1 || reported[0].Error() != "Claude refused interrupt (error): refused" {
+		t.Fatalf("a refused interrupt did not answer its calls, report an error, and keep waiting for idle: %+v, %v", refused, reported)
+	}
+	state(t, a, "idle")
+	if !refused.answered || refused.err != nil || refused.ended != 1 {
+		t.Fatalf("idle did not complete the refused interrupt without answering its calls again: %+v", refused)
 	}
 
 	// Claude can take the written prompt after the interrupt, only to stop
@@ -606,7 +655,7 @@ func TestTurnsClaudeStartsArePublished(t *testing.T) {
 }
 
 func TestTopLevelToolCallsArePublished(t *testing.T) {
-	a, _, updates, id := promptingAgent(t)
+	a, input, updates, id := promptingAgent(t)
 	output(t, a, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`)
 	output(t, a, `{"type":"assistant","parent_tool_use_id":"t0","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{}}]}}`)
 	output(t, a, `{"type":"user","parent_tool_use_id":"t0","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"sub"}]}}`)
@@ -637,7 +686,7 @@ func TestTopLevelToolCallsArePublished(t *testing.T) {
 	output(t, a, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"sleep 30"}}]}}`)
 	stop := interrupt(a, updates)
 	*updates = nil
-	output(t, a, `{"type":"control_response","response":{"subtype":"success","request_id":"interrupt"}}`)
+	acknowledge(t, a, controlRequestID(t, input), "success")
 	output(t, a, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected."}]}}`)
 	output(t, a, `{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}`)
 	output(t, a, `{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools"}`)
@@ -870,9 +919,23 @@ func TestUnexpectedExitIsReported(t *testing.T) {
 	a, _, updates = testAgent()
 	state(t, a, "running")
 	stop := interrupt(a, updates)
-	a.Handle(process.Exit{Err: errors.New("exit status 1")})
-	if !stop.answered || stop.err != nil || stop.after != len(*updates) {
-		t.Fatalf("an exit did not answer the waiting interrupt after its update: %+v, %+v", stop, *updates)
+	if stop.ended != 0 {
+		t.Fatalf("the interrupt answered tool calls before Claude exited: %+v", stop)
+	}
+	a.Handle(exit)
+	if stop.ended != 1 || !stop.answered || stop.err != nil || stop.after != len(*updates) {
+		t.Fatalf("an exit did not end calls and answer the waiting interrupt after its update: %+v, %+v", stop, *updates)
+	}
+
+	a, updates = agentWriting(failingWriter{}, make(chan agent.Event), nil)
+	state(t, a, "running")
+	stop = interrupt(a, updates)
+	if stop.ended != 0 || !stop.answered || stop.err == nil {
+		t.Fatalf("a failed write did not report the error immediately and hold the tool calls: %+v", stop)
+	}
+	a.Handle(process.Exit{})
+	if stop.ended != 1 {
+		t.Fatalf("an exit did not end calls after a failed interrupt write: %+v", stop)
 	}
 }
 
@@ -959,8 +1022,8 @@ func TestInputWaitsForStartup(t *testing.T) {
 	a, updates = startingAgent(input, make(chan agent.Event), nil)
 	ids := sendHeld(t, a)
 	*updates = nil
-	if stop := interrupt(a, updates); !stop.answered || stop.err != nil {
-		t.Fatalf("an interrupt with nothing to stop was not answered at once: %+v", stop)
+	if stop := interrupt(a, updates); stop.ended != 1 || !stop.answered || stop.err != nil {
+		t.Fatalf("an interrupt with nothing to stop did not end calls and complete at once: %+v", stop)
 	}
 	if !cancelledToIdle(*updates, ids) || input.Len() != 0 || a.Snapshot().State != "idle" || len(a.Snapshot().Queued) != 0 {
 		t.Fatalf("an interrupt while Claude starts did not drop the held inputs alone: %+v, %q, %+v", *updates, input, a.Snapshot())

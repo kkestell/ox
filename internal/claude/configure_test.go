@@ -184,8 +184,8 @@ func TestInterruptDuringConfiguration(t *testing.T) {
 	input.Reset()
 	ids := sendHeld(t, a)
 	*updates = nil
-	if stop := interrupt(a, updates); !stop.answered || input.Len() != 0 || !cancelledToIdle(*updates, ids) {
-		t.Fatalf("an interrupt during configuration wrote %q or did not drop the held inputs: %+v, %+v", input, stop, *updates)
+	if stop := interrupt(a, updates); stop.ended != 1 || !stop.answered || input.Len() != 0 || !cancelledToIdle(*updates, ids) {
+		t.Fatalf("an interrupt during configuration did not end calls and drop the held inputs without writing: %q, %+v, %+v", input, stop, *updates)
 	}
 	*updates = nil
 	acknowledge(t, a, requestID, "success")
@@ -205,10 +205,18 @@ func TestConfigurationKeepsReportedState(t *testing.T) {
 	*updates = nil
 	// Stop during the configuration stops the turn Claude started.
 	stop := interrupt(a, updates)
-	if stop.answered || !strings.Contains(input.String(), `"subtype":"interrupt"`) {
-		t.Fatalf("an interrupt of Claude's turn during a configuration wrote %q: %+v", input, stop)
+	if stop.ended != 0 || stop.answered || !strings.Contains(input.String(), `"subtype":"interrupt"`) {
+		t.Fatalf("an interrupt of Claude's turn during a configuration did not write the interrupt and hold calls: %q, %+v", input, stop)
 	}
-	input.Reset()
+	acknowledge(t, a, controlRequestID(t, input), "success")
+	if stop.ended != 1 || stop.answered {
+		t.Fatalf("the interrupt response during configuration did not end just the calls: %+v", stop)
+	}
+	select {
+	case err := <-result:
+		t.Fatalf("the interrupt response completed configuration: %v", err)
+	default:
+	}
 	acknowledge(t, a, requestID, "success")
 	if err := <-result; err != nil || len(*updates) != 0 || a.Snapshot().State != "running" || a.Parkable() || stop.answered {
 		t.Fatalf("the acknowledgement did not keep Claude's running state: %v, %+v, %+v, %+v", err, *updates, a.Snapshot(), stop)

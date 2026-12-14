@@ -69,9 +69,10 @@ type Agent interface {
 	// not taken, each with prompt_cancelled marked Interrupted. The turn's end
 	// arrives as updates; an idle agent has no turn to stop. Interrupt calls
 	// endCalls once, when it is safe to answer the stopped turn's pending tool
-	// calls without releasing queued input. Each harness documents when. It
-	// then calls done once the turn's updates are published, or at once when
-	// there is nothing to stop. Either callback may run from a later Handle.
+	// calls without releasing queued input. Each harness documents when.
+	// Interrupt calls done(nil) once the turn's updates are published, or at
+	// once when there is nothing to stop. A failure to send the interrupt can
+	// reach done before endCalls. Either callback may run from a later Handle.
 	Interrupt(endCalls func(), done func(error))
 	// Idle reports that the agent has no turn, untaken input, approval, or
 	// configuration in progress, though background tasks may run. The session
