@@ -224,6 +224,8 @@ name = "ur-hold"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]
@@ -235,6 +237,7 @@ name = "urd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "libc",
  "mimalloc",
  "ur-protocol",
 ]

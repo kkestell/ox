@@ -1,7 +1,7 @@
 //! `urd`, the per-user Ur daemon. For the install spike it starts two stand-ins and answers handshakes.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
@@ -20,7 +20,32 @@ const BUILD_ID: &str = env!("UR_BUILD_ID");
 /// How long to wait for a running `urd` to release the daemon lock.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
+/// Time between the stand-in's lines.
+const TICK: Duration = Duration::from_millis(100);
+
 fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let result = match args.as_slice() {
+        [] => return daemon(),
+        [cmd, dir] if cmd == "stand-in" && dir != "--stay" => stand_in(true, Path::new(dir)),
+        [cmd, flag, dir] if cmd == "stand-in" && flag == "--stay" => {
+            stand_in(false, Path::new(dir))
+        }
+        _ => {
+            eprintln!("usage: urd [stand-in [--stay] <directory>]");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("urd stand-in {BUILD_ID}: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn daemon() -> ExitCode {
     let state = match ur_protocol::state_dir() {
         Ok(state) => state,
         Err(error) => {
@@ -73,10 +98,11 @@ fn take_lock(path: &Path) -> Result<File> {
     }
 }
 
-/// Starts the `ur-hold` beside this executable as a stand-in writing to `dir`.
+/// Starts another copy of `urd` as a stand-in writing to `dir`.
 fn start_stand_in(dir: &Path, detach: bool) -> Result<()> {
     fs::create_dir_all(dir).context("creating the stand-in directory")?;
-    let mut command = Command::new(std::env::current_exe()?.with_file_name("ur-hold"));
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg("stand-in");
     if !detach {
         command.arg("--stay");
     }
@@ -86,11 +112,42 @@ fn start_stand_in(dir: &Path, detach: bool) -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .context("starting ur-hold")?;
+        .context("starting the stand-in")?;
     // A surviving stand-in already owns its lock. Reap the redundant child in that case.
     thread::spawn(move || {
         let _ = child.wait();
     });
+    Ok(())
+}
+
+/// Appends a numbered line every tick unless another stand-in owns this directory.
+fn stand_in(detach: bool, dir: &Path) -> io::Result<()> {
+    if detach {
+        // SAFETY: `setsid` takes no arguments and only changes this process's session.
+        if unsafe { libc::setsid() } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let lock = File::create(dir.join("lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Ok(()),
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+    let lines = dir.join("lines");
+    OpenOptions::new().create(true).append(true).open(&lines)?;
+    let pid = std::process::id();
+    for number in 1_u64.. {
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis());
+        // Reopening without create ends the stand-in once its directory is removed.
+        OpenOptions::new()
+            .append(true)
+            .open(&lines)?
+            .write_all(format!("{number} {pid} {millis}\n").as_bytes())?;
+        thread::sleep(TICK);
+    }
     Ok(())
 }
 

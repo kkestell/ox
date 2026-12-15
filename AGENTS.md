@@ -4,7 +4,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Checks
 
-- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors.
+- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol` and `ur-hold` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting.
 - `make test`: the workspace tests.
 - `make format`: rewrites the code in the style `make lint` checks.
 - `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.

@@ -109,29 +109,35 @@ SQLite, no GPUI, and the system allocator. It starts its child, records what
 happens, and serves input and control. It holds no product logic.
 
 **Holder directory.** Each holder owns one directory, and the directory is the
-whole interface between a holder and `urd`:
+whole interface between a holder and `urd`. In version 1 the directory has mode
+`0700`, numbers are unpadded decimal, and `\n` denotes a line feed:
 
-- `version`: the holder format version.
-- `build`: the build identifier of the `ur-hold` that wrote the directory.
-- `lock`: exclusively locked with `flock` by the holder for its whole life. The
-  descriptor is close-on-exec, so the child never holds it.
-- `pid`: the holder's process ID.
-- `child`: the child's process ID.
+- `version`: `1\n`.
+- `build`: the build identifier of the `ur-hold` that wrote the directory, then `\n`.
+- `lock`: empty, exclusively locked with `flock` by the holder for its whole life.
+  The descriptor is close-on-exec, so the child never holds it.
+- `pid`: the holder's process ID, then `\n`.
+- `child`: the child's process ID, then `\n`.
 - `in`: a Unix socket. Bytes written to it go to the child's standard input.
 - `ctl`: a Unix socket for control. A connection receives the current end
   offset of the output at once and each new end offset after the holder writes
-  it. It accepts two commands: close the child's input, and stop the child,
-  which sends `SIGTERM` and, five seconds later, `SIGKILL`.
+  it, as `<offset>\n`. `close\n` closes the child's input after forwarding
+  bytes already written to `in`. `stop\n` sends `SIGTERM` and, if the child
+  is still running after the kill delay (five seconds by default, which tests
+  can set), `SIGKILL`. Other commands and lines longer than 16 bytes cause the
+  holder to drop the connection.
 - `out-<offset>`: the child's standard output and standard error, in one
   stream, stored in segments named by the offset of their first byte. An offset
   is a byte count from the child's first byte and never resets. The holder
-  starts a new segment when the current one reaches a size limit, which tests
-  can set. A segment is closed once a later segment or the `exit` record
+  creates `out-0` before publication and starts a new segment when the current
+  one reaches a size limit (default 256 KiB), which tests can set. A segment
+  is closed once a later segment or the `exit` record
   exists.
-- `exit`: the child's exit status and the end offset of its output. The holder
-  writes it after the child exits and its output reaches end of file, or one
-  second after the child exits if a descendant keeps the output open. It is
-  renamed into place before the holder releases its lock.
+- `exit`: `code <status>\n` or `signal <number>\n`, then `end <offset>\n`.
+  The holder writes `exit.tmp` after the child exits and its output reaches
+  end of file, or once the output grace (one second by default, which tests
+  can set) has passed since the child exited if a descendant keeps the output
+  open. It renames the file into place before releasing its lock.
 
 **Holder start.** `urd` runs `ur-hold` with a new ID. The holder calls `setsid`,
 takes the lock, writes its files, binds `in` and `ctl`, and starts the child,

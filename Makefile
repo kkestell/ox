@@ -10,10 +10,11 @@ INSTALLED := $(HOME)/Applications/Ur.app
 BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(shell test -z "$$(git status --porcelain 2>/dev/null)" || echo -dirty)-$(shell date -u +%Y%m%dT%H%M%S.%NZ)
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
-# Cargo.toml, failing on any warning.
+# Cargo.toml, failing on any warning. Also check the protocol and holder for Linux.
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-hold --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked
@@ -34,9 +35,10 @@ bundle:
 	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Library/LaunchAgents
 	cp macos/Info.plist $(BUNDLE)/Contents/Info.plist
 	cp macos/org.kkestell.ur.plist $(BUNDLE)/Contents/Library/LaunchAgents/
-	cp target/release/ur target/release/urd target/release/ur-hold $(BUNDLE)/Contents/MacOS/
+	cp target/release/ur target/release/urd target/release/ur-hold target/release/ur-ticker $(BUNDLE)/Contents/MacOS/
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd $(BUNDLE)/Contents/MacOS/urd
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold $(BUNDLE)/Contents/MacOS/ur-hold
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-ticker $(BUNDLE)/Contents/MacOS/ur-ticker
 	codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE)
 	codesign --verify --strict $(BUNDLE)
 

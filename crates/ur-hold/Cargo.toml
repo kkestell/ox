@@ -8,5 +8,9 @@ publish.workspace = true
 [dependencies]
 libc.workspace = true
 
+[dev-dependencies]
+rustix = { workspace = true, features = ["std", "process"] }
+tempfile.workspace = true
+
 [lints]
 workspace = true
