@@ -8,12 +8,15 @@ publish.workspace = true
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
 libc.workspace = true
+rusqlite.workspace = true
 signal-hook = { workspace = true, features = ["iterator"] }
+ur-hold.workspace = true
 ur-protocol.workspace = true
 
-# mimalloc compiles C, which the Linux lint on macOS has no compiler for.
+# Both mimalloc and bundled SQLite need a C compiler the Linux lint on macOS lacks.
 [target.'cfg(target_os = "macos")'.dependencies]
 mimalloc.workspace = true
+rusqlite = { workspace = true, features = ["bundled"] }
 
 [dev-dependencies]
 rustix = { workspace = true, features = ["std", "process"] }

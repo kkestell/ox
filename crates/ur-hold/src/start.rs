@@ -80,11 +80,19 @@ impl Starter {
     /// # Errors
     /// Returns an error if the holder cannot be launched, publish its directory or be opened.
     pub fn start(&self) -> io::Result<Holder> {
+        self.start_excluding(|_| false)
+    }
+
+    /// Like [`Self::start`], but rejects an ID already used outside the holders directory.
+    ///
+    /// # Errors
+    /// Returns `AlreadyExists` for an excluded ID, or an error as for [`Self::start`].
+    pub fn start_excluding(&self, reserved: impl FnOnce(&Id) -> bool) -> io::Result<Holder> {
         fs::create_dir_all(&self.holders)?;
         let id = Id::random()?;
         let dir = self.holders.join(id.as_str());
         let pending = self.holders.join(id.pending());
-        if dir.try_exists()? || pending.try_exists()? {
+        if reserved(&id) || dir.try_exists()? || pending.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let mut command = Command::new(&self.ur_hold);

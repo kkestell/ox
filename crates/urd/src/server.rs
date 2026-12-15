@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader};
+use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -11,7 +13,7 @@ use ur_protocol::{
     Welcome, read_message, write_message,
 };
 
-use crate::{BUILD_ID, log::Log};
+use crate::{BUILD_ID, holders::Holders, log::Log};
 
 /// Publish a listening socket in one rename, replacing even a dead daemon's socket.
 pub fn bind(paths: &Paths) -> Result<UnixListener> {
@@ -26,7 +28,7 @@ pub fn bind(paths: &Paths) -> Result<UnixListener> {
     Ok(listener)
 }
 
-pub fn serve(listener: &UnixListener, log: &Log) -> io::Error {
+pub fn serve(listener: &UnixListener, log: &Log, holders: &Arc<Holders>) -> io::Error {
     let clients = Arc::new(Mutex::new(Clients::default()));
     loop {
         let stream = match listener.accept() {
@@ -35,10 +37,19 @@ pub fn serve(listener: &UnixListener, log: &Log) -> io::Error {
         };
         let clients = Arc::clone(&clients);
         let log = log.clone();
+        let client = Arc::new(Client {
+            stream,
+            writer: Mutex::new(()),
+            closed: AtomicBool::new(false),
+            holders: Arc::clone(holders),
+        });
         if let Err(error) = thread::Builder::new().spawn(move || {
-            if let Err(error) = handle(&stream, &clients) {
+            if let Err(error) = handle(&client, &clients) {
                 log.line(&format!("dropping a client: {}", diagnostic(&error)));
             }
+            client.closed.store(true, Ordering::Relaxed);
+            let _ = client.stream.shutdown(Shutdown::Both);
+            client.holders.wake();
         }) {
             return error;
         }
@@ -47,7 +58,7 @@ pub fn serve(listener: &UnixListener, log: &Log) -> io::Error {
 
 // Parse errors can quote a whole field, including embedded line breaks. Keep
 // the diagnostic on one log line and leave room for the refusal's JSON wrapper.
-fn diagnostic(error: &io::Error) -> String {
+fn diagnostic(error: &impl std::fmt::Display) -> String {
     error
         .to_string()
         .chars()
@@ -60,17 +71,6 @@ fn diagnostic(error: &io::Error) -> String {
 struct Clients {
     next: u64,
     connected: BTreeMap<u64, ClientInfo>,
-}
-
-impl Clients {
-    fn list(&self, id: u64) -> Response {
-        Response {
-            id,
-            body: ResponseBody::Clients {
-                clients: self.connected.values().cloned().collect(),
-            },
-        }
-    }
 }
 
 /// Removes this connection on every exit, including a failed write of the welcome.
@@ -102,7 +102,59 @@ impl Drop for Registration<'_> {
     }
 }
 
-fn handle(stream: &UnixStream, clients: &Mutex<Clients>) -> io::Result<()> {
+struct Client {
+    stream: UnixStream,
+    // Serialize lines, not shutdown: a blocked write must be interruptible.
+    writer: Mutex<()>,
+    closed: AtomicBool,
+    holders: Arc<Holders>,
+}
+
+impl Client {
+    fn send(&self, id: u64, body: ResponseBody) -> io::Result<()> {
+        let _writer = self.writer.lock().unwrap();
+        let result = write_message(&self.stream, &Response { id, body });
+        if result.is_err() {
+            let _ = self.stream.shutdown(Shutdown::Both);
+        }
+        result
+    }
+
+    fn watch(&self, id: u64) -> io::Result<()> {
+        let (holders, mut seen) = self.holders.snapshot();
+        self.send(id, ResponseBody::Holders { holders })?;
+        while let Some((changes, version)) = self.holders.changes(seen, &self.closed) {
+            for holder in changes {
+                self.send(id, ResponseBody::Holder { holder })?;
+            }
+            seen = version;
+        }
+        Ok(())
+    }
+
+    fn output(&self, id: u64, holder: &str, mut offset: u64) -> io::Result<()> {
+        loop {
+            match self.holders.next_output(holder, offset, &self.closed) {
+                Ok(Some(data)) => {
+                    let len = data.len() as u64;
+                    self.send(id, ResponseBody::Output { offset, data })?;
+                    offset += len;
+                }
+                Ok(None) => return Ok(()),
+                Err(error) => return self.send(id, refusal(&error)),
+            }
+        }
+    }
+}
+
+fn refusal(error: &anyhow::Error) -> ResponseBody {
+    ResponseBody::Error {
+        message: diagnostic(error),
+    }
+}
+
+fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
+    let stream = &client.stream;
     let mut reader = BufReader::new(stream);
     let refuse = |message| write_message(stream, &HelloReply::Error { message });
     let hello = match read_message::<Hello>(&mut reader) {
@@ -126,11 +178,41 @@ fn handle(stream: &UnixStream, clients: &Mutex<Clients>) -> io::Result<()> {
         pid: std::process::id(),
     };
     write_message(stream, &HelloReply::Welcome(welcome))?;
-    while let Some(request) = read_message::<Request>(&mut reader)? {
-        let response = match request.body {
-            RequestBody::ListClients => clients.lock().unwrap().list(request.id),
+    while let Some(Request { id, body }) = read_message(&mut reader)? {
+        let result = match body {
+            RequestBody::ListClients => Ok(ResponseBody::Clients {
+                clients: clients
+                    .lock()
+                    .unwrap()
+                    .connected
+                    .values()
+                    .cloned()
+                    .collect(),
+            }),
+            RequestBody::WatchHolders => {
+                let client = Arc::clone(client);
+                thread::Builder::new().spawn(move || client.watch(id))?;
+                continue;
+            }
+            RequestBody::StartHolder { args } => client
+                .holders
+                .start(&args)
+                .map(|holder| ResponseBody::Started { holder }),
+            RequestBody::StopHolder { holder } => client
+                .holders
+                .stop(&holder)
+                .map(|()| ResponseBody::Stopping),
+            RequestBody::Subscribe { holder, offset } => {
+                if let Err(error) = client.holders.subscribe(&holder, offset) {
+                    Err(error)
+                } else {
+                    let client = Arc::clone(client);
+                    thread::Builder::new().spawn(move || client.output(id, &holder, offset))?;
+                    continue;
+                }
+            }
         };
-        write_message(stream, &response)?;
+        client.send(id, result.unwrap_or_else(|error| refusal(&error)))?;
     }
     Ok(())
 }

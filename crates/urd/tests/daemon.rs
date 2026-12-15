@@ -5,104 +5,16 @@ use std::io::{self, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, Command, ExitStatus};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use rustix::process::{Pid, Signal, kill_process};
-use tempfile::TempDir;
+use rustix::process::Signal;
 use ur_protocol::{
     ClientInfo, Connection, Hello, HelloReply, MAX_LINE, PROTOCOL, Paths, Request, RequestBody,
     ResponseBody, Welcome, read_message, write_message,
 };
 
-const HANG: Duration = Duration::from_secs(60);
-const TIMER: Duration = Duration::from_millis(200);
-
-fn until<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + HANG;
-    loop {
-        if let Some(value) = probe() {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "test hung: {what}");
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn roots() -> (TempDir, Paths) {
-    let dir = tempfile::Builder::new()
-        .prefix("ur-")
-        .tempdir_in("/tmp")
-        .unwrap();
-    let paths = Paths::new(dir.path().join("state"), dir.path().join("data"));
-    (dir, paths)
-}
-
-fn connect(paths: &Paths, name: &str) -> io::Result<Connection> {
-    Connection::connect_with_timeout(paths.socket(), name, &format!("build-{name}"), HANG)
-}
-
-struct Daemon(Child);
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-impl Daemon {
-    fn command(paths: &Paths) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_urd"));
-        command
-            .env("UR_STATE_DIR", paths.state())
-            .env("UR_DATA_DIR", paths.data());
-        command
-    }
-
-    fn start(paths: &Paths) -> Self {
-        Self(Self::command(paths).spawn().unwrap())
-    }
-
-    fn start_with_lock_wait(paths: &Paths, wait: Duration) -> Self {
-        Self(
-            Self::command(paths)
-                .arg("--lock-wait")
-                .arg(wait.as_millis().to_string())
-                .spawn()
-                .unwrap(),
-        )
-    }
-
-    fn pid(&self) -> u32 {
-        self.0.id()
-    }
-
-    fn connect(&mut self, paths: &Paths) -> Connection {
-        until(&format!("waiting for urd {} to serve", self.pid()), || {
-            assert_eq!(
-                self.0.try_wait().unwrap(),
-                None,
-                "urd exited before serving"
-            );
-            connect(paths, "a")
-                .ok()
-                .filter(|c| c.urd().pid == self.pid())
-        })
-    }
-
-    fn signal(&self, signal: Signal) {
-        let pid = Pid::from_raw(i32::try_from(self.pid()).unwrap()).unwrap();
-        kill_process(pid, signal).unwrap();
-    }
-
-    fn wait(&mut self) -> ExitStatus {
-        until(&format!("waiting for urd {} to exit", self.pid()), || {
-            self.0.try_wait().unwrap()
-        })
-    }
-}
+mod common;
+use common::{Daemon, HANG, TIMER, connect, raw, roots, until};
 
 fn list(connection: &mut Connection) -> Vec<ClientInfo> {
     connection
@@ -113,7 +25,9 @@ fn list(connection: &mut Connection) -> Vec<ClientInfo> {
         .unwrap();
     let response = connection.receive().unwrap().unwrap();
     assert_eq!(response.id, 9);
-    let ResponseBody::Clients { clients } = response.body;
+    let ResponseBody::Clients { clients } = response.body else {
+        panic!("expected client list")
+    };
     clients
 }
 
@@ -128,8 +42,10 @@ fn client(name: &str) -> ClientInfo {
 #[test]
 fn handshake_reports_protocol_build_and_pid() {
     let (_dir, paths) = roots();
-    fs::create_dir(paths.state()).unwrap();
-    fs::set_permissions(paths.state(), fs::Permissions::from_mode(0o755)).unwrap();
+    for dir in [paths.state(), paths.data()] {
+        fs::create_dir(dir).unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let mut daemon = Daemon::start(&paths);
     let connection = daemon.connect(&paths);
     assert_eq!(
@@ -140,15 +56,11 @@ fn handshake_reports_protocol_build_and_pid() {
             pid: daemon.pid()
         }
     );
-    let mode = fs::metadata(paths.state()).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o700);
+    for dir in [paths.state(), paths.data()] {
+        let mode = fs::metadata(dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
     assert!(!paths.state().join("spike").exists());
-}
-
-fn raw(paths: &Paths) -> BufReader<UnixStream> {
-    let stream = UnixStream::connect(paths.socket()).unwrap();
-    stream.set_read_timeout(Some(HANG)).unwrap();
-    BufReader::new(stream)
 }
 
 fn reply(reader: &mut BufReader<UnixStream>) -> Option<HelloReply> {

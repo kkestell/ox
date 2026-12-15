@@ -125,6 +125,18 @@ impl Holder {
         Ok(())
     }
 
+    /// Removes the directory after its final output and status have been stored.
+    ///
+    /// # Errors
+    /// Returns the underlying error if removing the directory fails.
+    pub fn remove(&self) -> io::Result<()> {
+        // Unpublish atomically. If the daemon dies partway through deletion,
+        // the next one can clear the unlocked directory without its metadata.
+        let pending = self.dir.with_file_name(self.id.pending());
+        fs::rename(&self.dir, &pending)?;
+        fs::remove_dir_all(pending)
+    }
+
     /// Asks the holder to close the child's input after forwarding already written bytes.
     ///
     /// # Errors

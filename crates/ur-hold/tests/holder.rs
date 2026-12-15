@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::io::Errno;
+use rustix::io::{Errno, FdFlags, fcntl_dupfd_cloexec, fcntl_setfd};
 use rustix::process::{
     Pid, Signal, getpgid, getsid, kill_process, kill_process_group, test_kill_process,
 };
@@ -121,6 +122,33 @@ fn first_published(dir: &Path) -> Holder {
         }
         assert!(Instant::now() < deadline, "test hung: no holder published");
     }
+}
+
+#[test]
+fn reserved_id_is_rejected_before_launch() {
+    let dir = directory();
+    let starter = Starter::new(dir.path().join("missing"), dir.path(), TICKER);
+    assert_eq!(
+        starter.start_excluding(|_| true).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+}
+
+#[test]
+fn holder_closes_descriptors_its_starter_leaked() {
+    let dir = directory();
+    let (_reader, writer) = io::pipe().unwrap();
+    // Keep clear of descriptors the shell might reuse.
+    let leaked = fcntl_dupfd_cloexec(&writer, 64).unwrap();
+    fcntl_setfd(&leaked, FdFlags::empty()).unwrap();
+    let starter = shell(
+        &dir,
+        "if [ -e /dev/fd/$1 ]; then echo leaked; else echo closed; fi",
+    )
+    .arg("sh")
+    .arg(leaked.as_raw_fd().to_string());
+    let (holder, _guard) = start(&starter);
+    assert_eq!(rest(holder.follow(0).unwrap()), b"closed\n");
 }
 
 #[test]

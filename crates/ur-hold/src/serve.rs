@@ -33,7 +33,7 @@ const OUTPUT_BUFFER: usize = 64 * 1024;
 /// Arguments: `[--segment-size <bytes>] [--kill-delay <milliseconds>]`
 /// `[--output-grace <milliseconds>] <holders> <id> <program> [<argument>...]`.
 /// Call once, in a dedicated process: this creates a session, installs a `SIGCHLD`
-/// handler and redirects standard error on publication.
+/// handler, closes inherited descriptors above 2 and redirects standard error on publication.
 pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut args = args.as_slice();
@@ -87,6 +87,27 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+// A concurrent accept in the starter can leak a socket across exec on macOS.
+fn close_inherited() -> io::Result<()> {
+    let mut descriptors = Vec::new();
+    for entry in fs::read_dir("/dev/fd")? {
+        if let Some(fd) = entry?
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<i32>().ok())
+            && fd > libc::STDERR_FILENO
+        {
+            descriptors.push(fd);
+        }
+    }
+    for fd in descriptors {
+        // SAFETY: This dedicated process is still single-threaded and owns no
+        // such descriptors. The directory's own descriptor is already closed.
+        unsafe { libc::close(fd) };
+    }
+    Ok(())
+}
+
 fn start(
     holders: &Path,
     id: &Id,
@@ -95,6 +116,7 @@ fn start(
     kill_delay: Duration,
     output_grace: Duration,
 ) -> io::Result<()> {
+    close_inherited()?;
     // SAFETY: setsid takes no arguments and changes only our own session.
     check(unsafe { libc::setsid() })?;
     let pending = holders.join(id.pending());

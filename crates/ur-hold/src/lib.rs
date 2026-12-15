@@ -14,6 +14,7 @@ mod exit;
 mod follow;
 mod holder;
 mod layout;
+mod list;
 mod serve;
 mod start;
 
@@ -25,6 +26,8 @@ pub use follow::Follower;
 pub use holder::{Holder, Status};
 #[doc(inline)]
 pub use layout::Id;
+#[doc(inline)]
+pub use list::{Listing, list, wait_for_start};
 #[doc(inline)]
 pub use serve::run;
 #[doc(inline)]

@@ -1,4 +1,4 @@
-.PHONY: lint test format bundle install uninstall test-spike
+.PHONY: lint test format bundle install uninstall test-spike test-skip-adoption
 
 # Match the certificate name rather than its annually changing fingerprint.
 SIGN_IDENTITY ?= Apple Development
@@ -18,6 +18,11 @@ lint:
 
 test:
 	cargo test --workspace --all-features --locked
+
+# The restart test must hang against a urd that skips adoption.
+test-skip-adoption:
+	RUSTFLAGS='--cfg ur_skip_adoption' cargo build -p urd -p ur-hold --locked --target-dir target/skip-adoption
+	UR_SKIP_ADOPTION_URD="$(CURDIR)/target/skip-adoption/debug/urd" cargo test -p urd --test holders --all-features --locked -- --ignored --exact restarts_hang_without_adoption
 
 # Run concurrent copies of the test suite on busy cores.
 .PHONY: test-load

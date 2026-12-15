@@ -8,6 +8,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 - `make test`: the workspace tests.
 - `make format`: rewrites the code in the style `make lint` checks.
 - `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.
+- `make test-skip-adoption`: the restart test must hang against a `urd` that skips adoption. It passes before any change to `urd`'s adoption or to `crates/urd/tests/holders.rs` is done.
 
 Both `make lint` and `make test` pass before a change is done.
 

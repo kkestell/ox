@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 anyhow = { version = "1.0", default-features = false }
+base64 = { version = "0.23.1", default-features = false }
 block2 = { version = "0.6.2", default-features = false }
 libc = { version = "0.2.191", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
@@ -17,11 +18,13 @@ objc2 = { version = "0.6.5", default-features = false }
 objc2-app-kit = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-service-management = { version = "0.3.2", default-features = false }
+rusqlite = { version = "0.44.0", default-features = false }
 rustix = { version = "1", default-features = false }
 serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", default-features = false }
 signal-hook = { version = "0.4.6", default-features = false }
 tempfile = { version = "3", default-features = false }
+ur-hold = { path = "crates/ur-hold", version = "0.1.0", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 
 [workspace.lints.rust]
@@ -31,6 +34,7 @@ missing_docs = "warn"
 redundant_imports = "warn"
 redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ur_skip_adoption)'] }
 unused_lifetimes = "warn"
 
 [workspace.lints.clippy]

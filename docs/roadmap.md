@@ -81,7 +81,8 @@ ur/
 using the compiler and Clippy lints set in the workspace `Cargo.toml`, and
 type-checks `ur-protocol`, `ur-hold`, and `urd` for Linux. `make test` runs the
 workspace tests. `make test-load` runs the test executables many at a time,
-for many rounds, on busy cores. `make format` applies `rustfmt`.
+for many rounds, on busy cores. `make test-skip-adoption` checks that the
+restart test hangs when `urd` skips adoption. `make format` applies `rustfmt`.
 
 Test-only behavior, such as a deliberately broken build used to prove a test can
 fail, is selected with a custom `--cfg` flag, so no Cargo feature, including
@@ -89,8 +90,9 @@ fail, is selected with a custom `--cfg` flag, so no Cargo feature, including
 
 **Paths.** Every path derives from two roots. `UR_STATE_DIR` overrides
 `~/.local/state/ur` and `UR_DATA_DIR` overrides `~/.local/share/ur`. Empty
-values use the defaults. `urd` sets the state directory's mode to `0700` on
-every start. Tests run a complete stack in temporary directories under `/tmp`.
+values use the defaults. `urd` sets the state and data directories' modes to
+`0700` on every start. Tests run a complete stack in temporary directories
+under `/tmp`.
 
 | Path | Contents |
 | --- | --- |
@@ -140,12 +142,15 @@ whole interface between a holder and `urd`. In version 1 the directory has mode
   can set) has passed since the child exited if a descendant keeps the output
   open. It renames the file into place before releasing its lock.
 
-**Holder start.** `urd` runs `ur-hold` with a new ID. The holder calls `setsid`,
-takes the lock, writes its files, binds `in` and `ctl`, and starts the child,
-all in `holders/.start-<id>`. Then it renames the directory to `holders/<id>`,
-which publishes it. `urd` treats a start as successful once the published
-directory appears. A `.start-` directory whose lock is free is a failed start,
-and `urd` removes it.
+**Holder start.** `urd` runs `ur-hold` with an ID not already in the database.
+The holder closes every descriptor above 2, calls `setsid`, takes the lock,
+writes its files, binds `in` and `ctl`, and starts the child, all in
+`holders/.start-<id>`. Then it renames the directory to `holders/<id>`,
+which publishes it. `urd` reports success after storing the published holder.
+If `urd` starts during a holder start, it adopts the holder once published.
+`urd` removes an unlocked `.start-` directory or one without a lock file.
+This clears both failed starts and interrupted deletions: `urd` renames a
+finished directory back to `.start-<id>` before deleting its files.
 
 **Holder status.** A published holder whose lock is held is running. One whose
 lock is free has exited if it has an `exit` record, read after taking the lock,
@@ -163,12 +168,14 @@ supported.
 the segments up to each end offset it receives. It stores output in SQLite with
 the offset stored through, in one transaction. It removes closed segments that
 end at or before that offset. Once `exit` appears, `urd` reads output up to the
-end offset in the record, stores the rest of the output and the exit record in
-one transaction, and then removes the holder's directory. For a lost holder,
+end offset in the record. After storing the last output it stores the exit
+record in a separate transaction that requires the stored offset to equal the
+record's end. Only then does it remove the directory. For a lost holder,
 `urd` stores the output its segments hold and the status lost, and removes the
-directory. On startup, `urd`
-removes directories whose exit record is already stored and resumes every other
-holder from its stored offset, so stored output has no gaps and no duplicates.
+directory. On startup, `urd` removes directories whose final status is already
+stored and resumes every other holder from its stored offset, so stored output
+has no gaps and no duplicates. It logs and leaves a directory it cannot open.
+A running row without a directory becomes lost.
 
 **Leaving the service's process tree.** `ur-hold` calls `setsid` at start, so
 launchd does not end it with `urd`'s process group. On Linux, the systemd unit
@@ -197,24 +204,47 @@ travel base64-encoded. Protocol version 1 starts with a handshake:
 | `urd`, refusing | `{"type":"error","message":"<text>"}`, then `urd` closes the connection |
 | client, request | `{"id":7,"type":"list_clients"}` |
 | `urd`, response | `{"id":7,"type":"clients","clients":[{"name":"ur","build":"<id>","pid":123}]}` |
+| client | `{"id":1,"type":"watch_holders"}` |
+| `urd`, first | `{"id":1,"type":"holders","holders":[<entry>, ...]}` |
+| `urd`, each change | `{"id":1,"type":"holder","holder":<entry>}` |
+| client | `{"id":2,"type":"start_holder","args":["--interval","20"]}` |
+| `urd` | `{"id":2,"type":"started","holder":<entry>}` |
+| client | `{"id":3,"type":"stop_holder","holder":"abcdefgh"}` |
+| `urd` | `{"id":3,"type":"stopping"}` |
+| client | `{"id":4,"type":"subscribe","holder":"abcdefgh","offset":3}` |
+| `urd`, each chunk | `{"id":4,"type":"output","offset":3,"data":"ayAxCv8="}` |
+| `urd`, refusing a request | `{"id":4,"type":"error","message":"<text>"}` |
+
+A holder entry is one of:
+
+```json
+{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"running"}
+{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"exited","exit":{"code":3,"end":26}}
+{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"exited","exit":{"signal":15,"end":26}}
+{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"lost"}
+```
 
 The hello and its reply keep their shape in every protocol version. Readers
 ignore additional fields. `urd` refuses a malformed hello or a different
 protocol version. Each response carries the `id` the client chose for its
-request. After the handshake, a malformed request ends the connection.
+request. After the handshake, a malformed request ends the connection. An
+`error` response to a valid request leaves the connection open.
 
 Milestone 1 requests:
 
 - list clients: name, build identifier, and PID for each connection that has
   completed the handshake, including the one making the request
-- watch holders: the list of holders, then each change to it. A holder entry has
-  the ID, holder PID, child PID, holder build identifier, status (running,
-  exited, lost), stored offset, and exit record.
-- start a holder running `ur-ticker` with given arguments
-- stop a holder
+- watch holders: all stored holders in start order, then the latest entry for
+  each addition or status change. An advance of `stored` alone sends no entry.
+- start a holder running `ur-ticker` with given arguments. `started` means the
+  directory is published and its row stored.
+- stop a running holder. `stopping` means the command was sent. The watch
+  reports the exit. Unknown or ended holders get `error`.
 - subscribe to a holder's output from an offset: stored output from that
-  offset, then new output as `urd` stores it, in contiguous chunks that each
-  carry their starting offset
+  offset, then new output as `urd` stores it, in contiguous chunks of at most
+  64 KiB that each carry their starting offset. The final watch entry's
+  `stored` marks the end. An unknown holder or an offset past `stored` gets
+  `error`.
 
 **Build identifier.** `make install` (or `make bundle` alone) computes one
 identifier per invocation from the commit, whether the tree had uncommitted
@@ -397,7 +427,8 @@ SQLite directly, it shows that:
   offset across a restart, contiguous and without duplicates
 - a holder started after the last restart reports the current build identifier
 
-The same test against a build of `urd` that skips adoption fails.
+The same test against a build of `urd` that skips adoption fails
+(`make test-skip-adoption`).
 
 #### 5. Client
 
