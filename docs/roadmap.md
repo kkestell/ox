@@ -259,9 +259,12 @@ including `make lint` and `make test`, report `dev`.
 lives in `Contents/Library/LaunchAgents`, names `urd` with `BundleProgram`, and
 sets `RunAtLoad` and `KeepAlive`.
 
-**Registration.** `urd` is registered with `SMAppService`. On launch, the client
-registers it when its status is not enabled, and shows how to approve it in
-System Settings when it requires approval. An install changes `urd`'s
+**Registration.** `urd` is registered with `SMAppService`. On launch from an app
+bundle, the client registers a missing agent and shows how to approve it in
+System Settings when it requires approval. An unbundled client only connects:
+run `target/debug/urd` and `target/debug/ur` with the same `UR_STATE_DIR` and
+`UR_DATA_DIR` to use the build directory without changing Login Items.
+An install changes `urd`'s
 executable, so every install registers it again: it unregisters the agent,
 waits for the completion handler, which runs after the old `urd` has been
 killed, and registers it, retrying for up to five seconds.
@@ -436,7 +439,11 @@ The `ur` client: one window showing `urd`'s build identifier and its own, and
 the holders, each with its status and a live tail of its output, a control to
 start a holder, and a control to stop one. The client reconnects whenever its
 connection drops, retrying until `urd` answers, and resumes each tail from the
-byte after the last complete line it showed.
+byte after the last complete line it showed. The preview keeps five LF-terminated
+lines. An unfinished suffix is discarded on disconnect and read again on replay.
+
+`make test-client-window` runs the native check with debug binaries and private
+roots on a macOS desktop. Inspect the screenshots at the paths it prints.
 
 Gate:
 

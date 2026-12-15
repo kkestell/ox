@@ -69,6 +69,16 @@ impl Connection {
         &self.urd
     }
 
+    /// Splits into independent halves for [`read_message`] and [`write_message`].
+    /// The reader retains any bytes buffered during the handshake.
+    ///
+    /// # Errors
+    /// Returns an error if duplicating the socket descriptor fails.
+    pub fn into_split(self) -> io::Result<(BufReader<UnixStream>, UnixStream)> {
+        let writer = self.reader.get_ref().try_clone()?;
+        Ok((self.reader, writer))
+    }
+
     /// Sends one request without waiting for its response.
     ///
     /// # Errors
@@ -88,7 +98,10 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use std::io::{BufRead, Write};
+    use std::net::Shutdown;
+
+    use crate::{RequestBody, ResponseBody};
     use std::os::unix::net::UnixListener;
     use std::thread;
     use std::time::Instant;
@@ -97,6 +110,57 @@ mod tests {
 
     const HANG: Duration = Duration::from_secs(60);
     const TIMER: Duration = Duration::from_millis(200);
+
+    #[test]
+    fn split_preserves_buffered_responses_and_allows_writes() {
+        let (stream, peer) = UnixStream::pair().unwrap();
+        for socket in [&stream, &peer] {
+            socket.set_read_timeout(Some(HANG)).unwrap();
+        }
+        let mut connection = Connection {
+            reader: BufReader::new(stream),
+            urd: Welcome {
+                protocol: PROTOCOL,
+                pid: 1,
+                build: "dev".into(),
+            },
+        };
+        let first = Response {
+            id: 1,
+            body: ResponseBody::Holders { holders: vec![] },
+        };
+        write_message(&peer, &first).unwrap();
+        assert_ne!(connection.reader.fill_buf().unwrap(), b"");
+        let (mut reader, writer) = connection.into_split().unwrap();
+        assert_eq!(
+            read_message(&mut reader).expect("test hung reading buffered response"),
+            Some(first)
+        );
+        let second = Response {
+            id: 2,
+            body: ResponseBody::Clients { clients: vec![] },
+        };
+        thread::scope(|scope| {
+            let reading =
+                scope.spawn(|| read_message(&mut reader).expect("test hung reading next response"));
+            let request = Request {
+                id: 2,
+                body: RequestBody::ListClients,
+            };
+            write_message(&writer, &request).unwrap();
+            assert_eq!(
+                read_message(BufReader::new(&peer)).expect("test hung reading request"),
+                Some(request)
+            );
+            write_message(&peer, &second).unwrap();
+            assert_eq!(reading.join().unwrap(), Some(second));
+        });
+        peer.shutdown(Shutdown::Both).unwrap();
+        assert_eq!(
+            read_message::<Response>(reader).expect("test hung awaiting EOF"),
+            None
+        );
+    }
 
     fn refused(reply: &[u8]) -> io::Error {
         let dir = tempfile::Builder::new()

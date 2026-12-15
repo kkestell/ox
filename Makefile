@@ -19,6 +19,12 @@ lint:
 test:
 	cargo test --workspace --all-features --locked
 
+# Isolated debug stack, but a real window on the current macOS desktop.
+.PHONY: test-client-window
+test-client-window:
+	cargo build --workspace --features ur/driver --locked
+	cargo test -p ur --bin ur --features driver --locked -- --ignored --exact client::tests::live::macos_window_continues_across_a_restart --nocapture
+
 # The restart test must hang against a urd that skips adoption.
 test-skip-adoption:
 	RUSTFLAGS='--cfg ur_skip_adoption' cargo build -p urd -p ur-hold --locked --target-dir target/skip-adoption

@@ -1,5 +1,10 @@
 //! `ur`, the Ur desktop client and macOS bundle installer.
 
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "GPUI Kit requires incompatible transitive versions"
+)]
+
 mod client;
 mod install;
 mod service;

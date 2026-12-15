@@ -95,12 +95,15 @@ pub fn uninstall() -> Result<()> {
 /// Returns the bundle whose `Contents/MacOS` holds this executable.
 fn own_bundle() -> Result<PathBuf> {
     let executable = std::env::current_exe()?;
-    let bundle = executable.ancestors().nth(3).filter(|path| {
-        executable.ends_with("Contents/MacOS/ur") && path.join("Contents/Info.plist").is_file()
-    });
-    bundle
+    app_bundle(&executable)
         .map(Path::to_owned)
         .with_context(|| format!("{} is not in an app bundle", executable.display()))
+}
+
+pub(super) fn app_bundle(executable: &Path) -> Option<&Path> {
+    executable.ancestors().nth(3).filter(|path| {
+        executable.ends_with("Contents/MacOS/ur") && path.join("Contents/Info.plist").is_file()
+    })
 }
 
 /// Publishes a fresh copy without overwriting any file running processes still use.
@@ -165,6 +168,10 @@ mod tests {
         let staging = root.path().join(".Ur.staged");
         let installed = root.path().join("Ur.app");
         bundle(&source, b"new")?;
+        assert_eq!(app_bundle(Path::new("target/debug/ur")), None);
+        assert_eq!(app_bundle(&source.join(EXECUTABLE)), None);
+        fs::write(source.join("Contents/Info.plist"), b"plist")?;
+        assert_eq!(app_bundle(&source.join(EXECUTABLE)), Some(source.as_path()));
 
         assert!(place_bundle(&source, &staging, &installed)?.is_none());
         assert!(!staging.try_exists()?);

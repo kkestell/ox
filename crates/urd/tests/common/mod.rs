@@ -11,11 +11,17 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 use ur_protocol::{
-    Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    Welcome, read_message, write_message,
+    Connection, Hello, HelloReply, HolderInfo, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, Welcome, read_message, write_message,
 };
 
-pub const URD: &str = env!("CARGO_BIN_EXE_urd");
+pub fn urd() -> &'static Path {
+    let Some(executable) = option_env!("CARGO_BIN_EXE_urd") else {
+        panic!("only urd integration tests have an implicit daemon binary");
+    };
+    Path::new(executable)
+}
+
 pub const HANG: Duration = Duration::from_secs(60);
 pub const TIMER: Duration = Duration::from_millis(200);
 
@@ -77,12 +83,12 @@ impl Daemon {
     }
 
     pub fn start(paths: &Paths) -> Self {
-        Self::start_with(Path::new(URD), paths, &[])
+        Self::start_with(urd(), paths, &[])
     }
 
     pub fn start_with_lock_wait(paths: &Paths, wait: Duration) -> Self {
         Self::start_with(
-            Path::new(URD),
+            urd(),
             paths,
             &["--lock-wait", &wait.as_millis().to_string()],
         )
@@ -151,12 +157,16 @@ pub struct Client {
 
 impl Client {
     pub fn new(paths: &Paths) -> Self {
+        Self::named(paths, "test")
+    }
+
+    pub fn named(paths: &Paths, name: &str) -> Self {
         let mut reader = raw(paths);
         write_message(
             reader.get_ref(),
             &Hello {
                 protocol: PROTOCOL,
-                name: "test".into(),
+                name: name.into(),
                 build: "dev".into(),
                 pid: std::process::id(),
             },
@@ -185,4 +195,20 @@ impl Client {
         assert_eq!(response.id, id);
         response.body
     }
+}
+
+pub fn watch(paths: &Paths) -> (Client, Vec<HolderInfo>) {
+    let mut client = Client::named(paths, "observer");
+    client.send(1, RequestBody::WatchHolders);
+    let ResponseBody::Holders { holders } = client.reply(1) else {
+        panic!("expected holders")
+    };
+    (client, holders)
+}
+
+pub fn change(watch: &mut Client) -> HolderInfo {
+    let ResponseBody::Holder { holder } = watch.reply(1) else {
+        panic!("expected holder change")
+    };
+    holder
 }

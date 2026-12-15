@@ -18,23 +18,9 @@ use ur_protocol::{
     ChildExit, ExitRecord, HolderInfo, HolderStatus, Paths, RequestBody, ResponseBody,
 };
 
-use common::{Client, Daemon, HANG, KillHolders, URD, pid, roots, until, until_within};
-
-fn watch(paths: &Paths) -> (Client, Vec<HolderInfo>) {
-    let mut client = Client::new(paths);
-    client.send(1, RequestBody::WatchHolders);
-    let ResponseBody::Holders { holders } = client.reply(1) else {
-        panic!("expected holders")
-    };
-    (client, holders)
-}
-
-fn change(watch: &mut Client) -> HolderInfo {
-    let ResponseBody::Holder { holder } = watch.reply(1) else {
-        panic!("expected holder change")
-    };
-    holder
-}
+use common::{
+    Client, Daemon, HANG, KillHolders, change, pid, roots, until, until_within, urd, watch,
+};
 
 fn start(client: &mut Client, interval: &str) -> HolderInfo {
     client.send(
@@ -613,7 +599,7 @@ fn scenario(urd: &Path, hang: Duration) {
 
 #[test]
 fn holders_survive_twenty_restarts() {
-    scenario(Path::new(URD), HANG);
+    scenario(urd(), HANG);
 }
 
 #[test]

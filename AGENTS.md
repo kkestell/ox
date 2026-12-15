@@ -6,6 +6,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 - `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting.
 - `make test`: the workspace tests.
+- `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths for inspection, and does not install a login item.
 - `make format`: rewrites the code in the style `make lint` checks.
 - `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.
 - `make test-skip-adoption`: the restart test must hang against a `urd` that skips adoption. It passes before any change to `urd`'s adoption or to `crates/urd/tests/holders.rs` is done.
