@@ -17,7 +17,7 @@ Both `make lint` and `make test` pass before a change is done.
 ## Verification
 
 - A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
-- Every gate item has a test that fails when the behavior is removed. Show it by removing the behavior and running the test.
+- Every gate item has a test that asserts the behavior itself, so the test fails if the behavior is missing.
 - Tests check mechanisms and order, not elapsed time. A deadline only catches a hang, is at least 10 s, and its failure says the test hung. A timer is tested with a short duration passed in by the test, asserting only that it did not fire early.
 - `make test-load` passes before any change to tests is done. A test that fails and then passes on a rerun is fixed or deleted.
 - A live test starts with no process or state left from an earlier build.
