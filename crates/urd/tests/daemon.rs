@@ -100,21 +100,21 @@ fn client_with_another_protocol_version_is_refused() {
     let (_dir, paths) = roots();
     let mut daemon = Daemon::start(&paths);
     let mut connection = daemon.connect(&paths);
-    let hello = Hello {
-        protocol: PROTOCOL + 1,
-        name: "future".into(),
-        build: "test".into(),
-        pid: 123,
-    };
-    let mut line = Vec::new();
-    write_message(&mut line, &hello).unwrap();
-    assert_eq!(
-        refusal(&paths, &line),
-        format!(
-            "client speaks protocol {}, urd speaks protocol {PROTOCOL}",
-            hello.protocol
-        )
-    );
+    // The previous version and a future one.
+    for protocol in [1, PROTOCOL + 1] {
+        let hello = Hello {
+            protocol,
+            name: "other".into(),
+            build: "test".into(),
+            pid: 123,
+        };
+        let mut line = Vec::new();
+        write_message(&mut line, &hello).unwrap();
+        assert_eq!(
+            refusal(&paths, &line),
+            format!("client speaks protocol {protocol}, urd speaks protocol {PROTOCOL}")
+        );
+    }
     assert!(refusal(&paths, b"not json\n").starts_with("invalid hello: "));
     // A parser diagnostic quoting the invalid PID must still fit in a refusal.
     let malformed = format!("{{\"pid\":\"{}\"}}\n", "x".repeat(MAX_LINE - 16));

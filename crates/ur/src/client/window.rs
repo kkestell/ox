@@ -151,7 +151,7 @@ impl Client {
             HolderStatus::Running if stopping => "Stopping".to_owned(),
             HolderStatus::Running => "Running".to_owned(),
             HolderStatus::Lost => "Lost".to_owned(),
-            HolderStatus::Exited { exit } => match exit.exit {
+            HolderStatus::Exited { exit } => match exit {
                 ChildExit::Code(code) => format!("Exited · code {code}"),
                 ChildExit::Signal(signal) => format!("Exited · signal {signal}"),
             },

@@ -1,20 +1,21 @@
-//! Exercise holder management through the daemon socket, holder directories and SQLite.
+//! Exercise holder management through the daemon socket and holder directories.
 
 mod common;
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
 use rustix::process::{Signal, kill_process};
 use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{
-    ChildExit, ExitRecord, HolderInfo, HolderStatus, Paths, RequestBody, ResponseBody,
+    ChildExit, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request, RequestBody,
+    ResponseBody, read_message, write_message,
 };
 
 use common::{
-    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, find, pid, roots,
+    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, find, pid, raw, roots,
     until, urd, watch,
 };
 
@@ -43,58 +44,6 @@ fn stop(client: &mut Client, id: &str) {
     assert_eq!(client.reply(3), ResponseBody::Stopping);
 }
 
-fn subscribe(client: &Client, request: u64, id: &str, offset: u64) {
-    client.send(
-        request,
-        RequestBody::Subscribe {
-            holder: id.to_owned(),
-            offset,
-        },
-    );
-}
-
-fn db(paths: &Paths) -> Connection {
-    Connection::open(paths.database()).unwrap()
-}
-
-fn stored(db: &Connection, id: &str) -> u64 {
-    db.query_row("SELECT stored FROM holders WHERE id = ?", [id], |r| {
-        r.get::<_, i64>(0)
-    })
-    .unwrap()
-    .try_into()
-    .unwrap()
-}
-
-fn output(db: &Connection, id: &str) -> Vec<u8> {
-    let mut query = db
-        .prepare("SELECT offset, bytes FROM output WHERE holder = ? ORDER BY offset")
-        .unwrap();
-    let mut rows = query.query([id]).unwrap();
-    let mut bytes = Vec::new();
-    while let Some(row) = rows.next().unwrap() {
-        assert_eq!(
-            usize::try_from(row.get::<_, i64>(0).unwrap()).unwrap(),
-            bytes.len(),
-            "gap or repeat for {id}"
-        );
-        bytes.extend(row.get::<_, Vec<u8>>(1).unwrap());
-    }
-    assert_eq!(bytes.len() as u64, stored(db, id));
-    bytes
-}
-
-fn check_status(db: &Connection, id: &str, status: &str, code: Option<i32>, signal: Option<i32>) {
-    let row: (String, Option<i32>, Option<i32>) = db
-        .query_row(
-            "SELECT status, exit_code, exit_signal FROM holders WHERE id = ?",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .unwrap();
-    assert_eq!(row, (status.to_owned(), code, signal));
-}
-
 fn fixture(paths: &Paths, name: &str) -> PathBuf {
     let dir = paths.holders().join(name);
     fs::create_dir_all(&dir).unwrap();
@@ -106,53 +55,73 @@ fn fixture(paths: &Paths, name: &str) -> PathBuf {
     dir
 }
 
-fn exited(exit: ChildExit, end: u64) -> HolderStatus {
-    HolderStatus::Exited {
-        exit: ExitRecord { exit, end },
-    }
+fn exited(exit: ChildExit) -> HolderStatus {
+    HolderStatus::Exited { exit }
 }
 
 #[test]
-fn fixture_holder_is_adopted_as_exited() {
+fn only_a_complete_read_removes_an_adopted_directory() {
     let (_dir, paths) = roots();
     let known = fixture(&paths, "fixture2");
     let future = fixture(&paths, "fixture3");
     fs::write(future.join("version"), "2\n").unwrap();
+    let malformed = fixture(&paths, "fixture4");
+    fs::write(malformed.join("exit"), "code three\n").unwrap();
+    // This exit parses, but its end is before the first retained byte.
+    let wrong_end = fixture(&paths, "fixture5");
+    fs::remove_file(wrong_end.join("out-0")).unwrap();
+    fs::write(wrong_end.join("exit"), "code 3\nend 13\n").unwrap();
     let failed = paths.holders().join(".start-abcdefgh");
     fs::create_dir(&failed).unwrap();
     File::create(failed.join("lock")).unwrap();
     let mut daemon = Daemon::start(&paths);
     daemon.connect(&paths);
     let (mut watch, entries) = watch(&paths);
-    assert_eq!(entries.len(), 1);
-    let mut entry = entries.into_iter().next().unwrap();
-    if entry.status == HolderStatus::Running {
-        entry = change(&mut watch);
+    let ids: Vec<_> = entries.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["fixture2", "fixture4", "fixture5"]);
+    let mut ended: Vec<_> = entries
+        .into_iter()
+        .filter(|e| e.status != HolderStatus::Running)
+        .collect();
+    while ended.len() < 3 {
+        ended.push(change(&mut watch));
     }
+    ended.sort_by(|a, b| a.id.cmp(&b.id));
+    let entry = |id: &str, status| HolderInfo {
+        id: id.into(),
+        pid: 4242,
+        child: 4243,
+        build: "fixture".into(),
+        status,
+    };
     assert_eq!(
-        entry,
-        HolderInfo {
-            id: "fixture2".into(),
-            pid: 4242,
-            child: 4243,
-            build: "fixture".into(),
-            stored: 26,
-            status: exited(ChildExit::Code(3), 26)
-        }
-    );
-    assert_eq!(
-        output(&db(&paths), "fixture2"),
-        b"tick 1\ntick 2\necho exit 3\n"
+        ended,
+        [
+            entry("fixture2", exited(ChildExit::Code(3))),
+            entry("fixture4", HolderStatus::Lost),
+            entry("fixture5", HolderStatus::Lost),
+        ]
     );
     assert!(!known.exists());
+    assert!(malformed.join("out-14").exists());
+    assert!(wrong_end.join("out-14").exists());
     until("removing failed start", || (!failed.exists()).then_some(()));
     assert_eq!(fs::read(future.join("version")).unwrap(), b"2\n");
     assert!(future.join("out-14").exists());
-    assert!(
-        fs::read_to_string(paths.log())
-            .unwrap()
-            .contains("holder fixture3:")
-    );
+    let log = fs::read_to_string(paths.log()).unwrap();
+    for id in ["fixture3", "fixture4", "fixture5"] {
+        assert!(log.contains(&format!("holder {id}:")));
+    }
+    // KillHolders would signal the fixtures' recorded PIDs.
+    fs::remove_dir_all(future).unwrap();
+    fs::remove_dir_all(malformed).unwrap();
+    fs::remove_dir_all(wrong_end).unwrap();
+    let _guard = KillHolders(paths.holders());
+    let mut client = Client::new(&paths);
+    let live = start(&mut client, "3600000");
+    assert_eq!(change(&mut watch).id, live.id);
+    stop(&mut client, &live.id);
+    assert_eq!(change(&mut watch).status, exited(ChildExit::Signal(15)));
 }
 
 #[test]
@@ -170,39 +139,7 @@ fn holder_published_after_urd_starts_is_adopted() {
     assert_eq!(entry.id, "fixture2");
     assert_eq!(entry.status, HolderStatus::Running);
     drop(lock);
-    assert_eq!(change(&mut watch).status, exited(ChildExit::Code(3), 26));
-}
-
-#[test]
-fn startup_reconciles_missing_and_already_stored_directories() {
-    let (_dir, paths) = roots();
-    fixture(&paths, "fixture2");
-    let mut daemon = Daemon::start(&paths);
-    daemon.connect(&paths);
-    until("storing exit", || {
-        (fs::read_dir(paths.holders()).unwrap().next().is_none()).then_some(())
-    });
-    daemon.signal(Signal::TERM);
-    assert_eq!(daemon.wait().code(), Some(0));
-
-    // The exit committed but deletion did not, and a different running row
-    // lost its directory entirely.
-    let leftover = fixture(&paths, "fixture2");
-    db(&paths)
-        .execute(
-            "INSERT INTO holders (id, pid, child, build, status)
-                        VALUES ('abcdefgh', 123, 124, 'old', 'running')",
-            [],
-        )
-        .unwrap();
-    let mut daemon = Daemon::start(&paths);
-    daemon.connect(&paths);
-    let (_, entries) = watch(&paths);
-    assert_eq!(entries.len(), 2);
-    assert_eq!(entries[0].status, exited(ChildExit::Code(3), 26));
-    assert_eq!(entries[1].status, HolderStatus::Lost);
-    assert!(!leftover.exists());
-    check_status(&db(&paths), "abcdefgh", "lost", None, None);
+    assert_eq!(change(&mut watch).status, exited(ChildExit::Code(3)));
 }
 
 struct KillChild(u32);
@@ -214,7 +151,7 @@ impl Drop for KillChild {
 }
 
 #[test]
-fn killed_holder_is_stored_as_lost() {
+fn killed_holder_is_reported_lost() {
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let mut daemon = Daemon::start(&paths);
@@ -226,19 +163,10 @@ fn killed_holder_is_stored_as_lost() {
     // The ticker can still be asleep if its EOF echo beat the pipe closing.
     let _child = KillChild(entry.child);
     assert_eq!(change(&mut watch).id, entry.id);
-    subscribe(&client, 4, &entry.id, 0);
-    assert_eq!(
-        client.reply(4),
-        ResponseBody::Output {
-            offset: 0,
-            data: b"tick 1\n".to_vec()
-        }
-    );
     kill_process(pid(entry.pid), Signal::KILL).unwrap();
     let lost = change(&mut watch);
+    assert_same_processes(&lost, &entry);
     assert_eq!(lost.status, HolderStatus::Lost);
-    assert_eq!(lost.stored, 7);
-    check_status(&db(&paths), &entry.id, "lost", None, None);
     assert!(!paths.holders().join(entry.id).exists());
 }
 
@@ -256,17 +184,11 @@ fn requests_for_a_missing_holder_get_an_error() {
         },
     );
     assert!(matches!(client.reply(5), ResponseBody::Error { .. }));
-    subscribe(&client, 6, "aaaaaaaa", 0);
-    assert!(matches!(client.reply(6), ResponseBody::Error { .. }));
     let entry = start(&mut client, "3600000");
-    subscribe(&client, 7, &entry.id, 100);
-    assert!(matches!(client.reply(7), ResponseBody::Error { .. }));
     let (mut watch, _) = watch(&paths);
     stop(&mut client, &entry.id);
-    assert!(matches!(
-        change(&mut watch).status,
-        HolderStatus::Exited { .. }
-    ));
+    assert_exit(&change(&mut watch), ChildExit::Signal(15));
+    assert!(!paths.holders().join(&entry.id).exists());
     client.send(8, RequestBody::StopHolder { holder: entry.id });
     assert!(matches!(client.reply(8), ResponseBody::Error { .. }));
     client.send(9, RequestBody::ListClients);
@@ -283,19 +205,30 @@ fn replacement_urd_adopts_a_live_and_an_exited_holder() {
     let mut first = spawn();
     first.connect(&paths);
     let mut client = Client::new(&paths);
-    let survivor = start(&mut client, "10");
-    let leaver = start(&mut client, "10");
+    let survivor = start(&mut client, "3600000");
+    let leaver = start(&mut client, "3600000");
     let (live, leaving) = (open(&survivor), open(&leaver));
+    // Drive rotation with input, so the current segment won't rotate during the read.
+    let echo = |byte| {
+        let mut input = [byte; 64];
+        input[63] = b'\n';
+        live.input().unwrap().write_all(&input).unwrap();
+    };
+    echo(b'a');
     let oldest = paths.holders().join(&survivor.id).join("out-0");
     until("removing a drained segment", || {
         (!oldest.exists()).then_some(())
     });
     first.signal(Signal::TERM);
     assert_eq!(first.wait().code(), Some(0));
+    assert!(fs::read_dir(paths.data()).unwrap().next().is_none());
+    fs::write(paths.database(), SENTINEL).unwrap();
     leaving.input().unwrap().write_all(b"exit 3\n").unwrap();
     until("waiting for the exit without urd", || {
         matches!(leaving.status().unwrap(), Status::Exited(_)).then_some(())
     });
+    let retained = live.first_retained().unwrap();
+    assert_ne!(retained, 0);
 
     let mut second = spawn();
     second.connect(&paths);
@@ -313,12 +246,97 @@ fn replacement_urd_adopts_a_live_and_an_exited_holder() {
         assert_same_processes(&entry, &leaver);
     }
     assert_exit(&entry, ChildExit::Code(3));
+    echo(b'b');
+    let current = until("removing a segment retained across the restart", || {
+        let first = live.first_retained().unwrap();
+        (first > retained).then_some(first)
+    });
+    // Seven bytes from the first tick and two 69-byte echoes leave 17 in out-128.
+    assert_eq!(current, 128);
+    let mut tail = [0; 17];
+    live.follow(current).unwrap().read_exact(&mut tail).unwrap();
+    assert_eq!(&tail, b"bbbbbbbbbbbbbbbb\n");
 
     live.input().unwrap().write_all(b"exit 7\n").unwrap();
     let entry = change(&mut watch);
     assert_same_processes(&entry, &survivor);
     assert_exit(&entry, ChildExit::Code(7));
     assert!(fs::read_dir(paths.holders()).unwrap().next().is_none());
+    let data: Vec<_> = fs::read_dir(paths.data())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(data, [paths.database()]);
+    assert_eq!(fs::read(paths.database()).unwrap(), SENTINEL);
+}
+
+const SENTINEL: &[u8] = b"not a database\n";
+
+/// Writes `list_clients` requests without reading replies until the socket is full.
+fn stall(paths: &Paths) -> UnixStream {
+    let mut reader = raw(paths);
+    let hello = Hello {
+        protocol: PROTOCOL,
+        name: "stalled".into(),
+        build: "dev".into(),
+        pid: std::process::id(),
+    };
+    write_message(reader.get_ref(), &hello).unwrap();
+    let Some(HelloReply::Welcome(_)) = read_message(&mut reader).unwrap() else {
+        panic!("handshake refused")
+    };
+    let stream = reader.into_inner();
+    stream.set_nonblocking(true).unwrap();
+    let mut line = Vec::new();
+    write_message(
+        &mut line,
+        &Request {
+            id: 1,
+            body: RequestBody::ListClients,
+        },
+    )
+    .unwrap();
+    // Blocked means no byte accepted since the previous probe. Resume a
+    // partly written line, so the daemon never sees a malformed request.
+    let (mut sent, mut progressed) = (0, false);
+    until("filling the stalled client's socket", || {
+        loop {
+            match (&stream).write(&line[sent..]) {
+                Ok(n) => {
+                    sent = (sent + n) % line.len();
+                    progressed = true;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    return (!std::mem::replace(&mut progressed, false)).then_some(());
+                }
+                Err(e) => panic!("writing to urd: {e}"),
+            }
+        }
+    });
+    stream
+}
+
+#[test]
+fn stalled_client_does_not_block_others() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let mut daemon = Daemon::start(&paths);
+    daemon.connect(&paths);
+    let (mut watch, _) = watch(&paths);
+    let _stalled = stall(&paths);
+    let mut client = Client::new(&paths);
+    client.send(4, RequestBody::ListClients);
+    let ResponseBody::Clients { clients } = client.reply(4) else {
+        panic!("expected clients")
+    };
+    // Still connected, so its replies are still pending.
+    assert!(clients.iter().any(|c| c.name == "stalled"), "{clients:?}");
+    let entry = start(&mut client, "3600000");
+    assert_eq!(change(&mut watch).id, entry.id);
+    stop(&mut client, &entry.id);
+    let stopped = change(&mut watch);
+    assert_same_processes(&stopped, &entry);
+    assert_exit(&stopped, ChildExit::Signal(15));
 }
 
 /// Whether a new `urd` lists a running ticker that no `urd` has recorded.

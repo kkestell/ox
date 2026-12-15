@@ -1,5 +1,5 @@
-//! Adopt published directories before serving. Each live holder has one drain;
-//! both historical and live subscribers read only committed output.
+//! Adopt published directories before serving. Each live holder has one drain,
+//! which discards counter output and reports how the holder ended.
 
 use std::io::Read;
 use std::path::Path;
@@ -9,9 +9,9 @@ use std::thread;
 
 use anyhow::{Context, Result, bail, ensure};
 use ur_hold::{Holder, Starter, Status};
-use ur_protocol::{ChildExit, ExitRecord, HolderInfo, HolderStatus, Paths};
+use ur_protocol::{ChildExit, HolderInfo, HolderStatus, Paths};
 
-use crate::{log::Log, store::Store};
+use crate::log::Log;
 
 struct Entry {
     info: HolderInfo,
@@ -34,23 +34,14 @@ impl List {
 }
 
 pub struct Holders {
-    store: Store,
     log: Log,
     starter: Starter,
-    // Serialize publication so concurrent starts appear in database order,
-    // without holding the list lock across a write.
-    publication: Mutex<()>,
     list: Mutex<List>,
     changed: Condvar,
 }
 
 impl Holders {
-    pub fn open(
-        paths: &Paths,
-        store: Store,
-        log: Log,
-        segment_size: Option<u64>,
-    ) -> Result<Arc<Self>> {
+    pub fn open(paths: &Paths, log: Log, segment_size: Option<u64>) -> Result<Arc<Self>> {
         let exe = std::env::current_exe()?;
         let mut starter = Starter::new(
             exe.with_file_name("ur-hold"),
@@ -60,22 +51,11 @@ impl Holders {
         if let Some(size) = segment_size {
             starter = starter.segment_size(size);
         }
-        let entries = store
-            .holders()?
-            .into_iter()
-            .map(|info| Entry {
-                info,
-                version: 0,
-                holder: None,
-            })
-            .collect();
         let holders = Arc::new(Self {
-            store,
             log,
             starter,
-            publication: Mutex::new(()),
             list: Mutex::new(List {
-                entries,
+                entries: Vec::new(),
                 version: 0,
             }),
             changed: Condvar::new(),
@@ -95,14 +75,6 @@ impl Holders {
                 .and_then(|holder| self.track(holder));
             if let Err(error) = result {
                 self.log.line(&format!("holder {id}: {error:#}"));
-            }
-        }
-        for (index, info) in self.snapshot().0.into_iter().enumerate() {
-            if info.status == HolderStatus::Running
-                && !listing.published.iter().any(|id| id.as_str() == info.id)
-            {
-                self.store.finish(&info.id, HolderStatus::Lost)?;
-                self.ended(index, HolderStatus::Lost);
             }
         }
         for id in listing.starting {
@@ -125,92 +97,56 @@ impl Holders {
     }
 
     fn track(self: &Arc<Self>, holder: Holder) -> Result<HolderInfo> {
-        let _publication = self.publication.lock().unwrap();
-        let id = holder.id().as_str();
-        let mut list = self.list.lock().unwrap();
-        let index = if let Ok(index) = list.index(id) {
-            let entry = &mut list.entries[index];
-            if entry.info.status != HolderStatus::Running {
-                let info = entry.info.clone();
-                drop(list);
-                holder.remove()?;
-                return Ok(info);
-            }
-            entry.holder = Some(holder.clone());
-            index
-        } else {
-            drop(list);
-            let info = HolderInfo {
-                id: id.to_owned(),
-                pid: holder.pid(),
-                child: holder.child(),
-                build: holder.build().to_owned(),
-                stored: 0,
-                status: HolderStatus::Running,
-            };
-            self.store.insert(&info)?;
-            list = self.list.lock().unwrap();
-            list.version += 1;
-            let version = list.version;
-            list.entries.push(Entry {
-                info,
-                version,
-                holder: Some(holder.clone()),
-            });
-            self.changed.notify_all();
-            list.entries.len() - 1
+        let info = HolderInfo {
+            id: holder.id().as_str().to_owned(),
+            pid: holder.pid(),
+            child: holder.child(),
+            build: holder.build().to_owned(),
+            status: HolderStatus::Running,
         };
+        let mut list = self.list.lock().unwrap();
+        ensure!(
+            list.index(&info.id).is_err(),
+            "holder {} is already listed",
+            info.id
+        );
+        list.version += 1;
+        let version = list.version;
+        list.entries.push(Entry {
+            info: info.clone(),
+            version,
+            holder: Some(holder.clone()),
+        });
         // Entries are never removed, so the drain can keep this index.
-        let info = list.entries[index].info.clone();
+        let index = list.entries.len() - 1;
+        self.changed.notify_all();
         drop(list);
         let holders = Arc::clone(self);
-        let offset = info.stored;
-        thread::Builder::new().spawn(move || {
-            if let Err(error) = holders.drain(index, &holder, offset) {
-                holders
-                    .log
-                    .line(&format!("holder {}: {error:#}", holder.id()));
-            }
-        })?;
+        thread::Builder::new().spawn(move || holders.drain(index, &holder))?;
         Ok(info)
     }
 
-    fn drain(&self, index: usize, holder: &Holder, offset: u64) -> Result<()> {
-        let id = holder.id().as_str();
-        holder.remove_closed_segments(offset)?;
-        let mut follower = holder.follow(offset)?;
-        let mut bytes = vec![0; 64 * 1024];
-        loop {
-            let start = follower.position();
-            let n = follower.read(&mut bytes)?;
-            if n == 0 {
-                break;
-            }
-            self.store.append(id, start, &bytes[..n])?;
-            self.list.lock().unwrap().entries[index].info.stored = follower.position();
-            self.changed.notify_all();
-            holder.remove_closed_segments(follower.position())?;
-        }
-        let status = match holder.status()? {
-            Status::Running => bail!("output ended while holder was running"),
-            Status::Lost => HolderStatus::Lost,
-            Status::Exited(record) => {
-                let exit = match record.exit {
-                    ur_hold::ChildExit::Code(n) => ChildExit::Code(n),
-                    ur_hold::ChildExit::Signal(n) => ChildExit::Signal(n),
-                };
-                HolderStatus::Exited {
-                    exit: ExitRecord {
-                        exit,
-                        end: record.end,
-                    },
+    /// Removes the directory only after a complete read. After a failed one,
+    /// a free lock means the holder is lost; a held lock leaves it running.
+    fn drain(&self, index: usize, holder: &Holder) {
+        let id = holder.id();
+        match discard_output(holder) {
+            Ok(status) => {
+                let removed = holder.remove();
+                self.ended(index, status);
+                if let Err(error) = removed {
+                    self.log.line(&format!("holder {id}: {error:#}"));
                 }
             }
-        };
-        self.store.finish(id, status)?;
-        let removed = holder.remove();
-        self.ended(index, status);
-        Ok(removed?)
+            Err(error) => {
+                self.log.line(&format!("holder {id}: {error:#}"));
+                match holder.is_running() {
+                    Ok(true) => {}
+                    Ok(false) => self.ended(index, HolderStatus::Lost),
+                    Err(error) => self.log.line(&format!("holder {id}: {error:#}")),
+                }
+            }
+        }
     }
 
     fn ended(&self, index: usize, status: HolderStatus) {
@@ -225,7 +161,7 @@ impl Holders {
     }
 
     pub fn start(self: &Arc<Self>, args: &[String]) -> Result<HolderInfo> {
-        // An ended holder keeps its ID in SQLite after its directory is gone.
+        // An ended holder stays listed after its directory is gone.
         let holder = self.starter.clone().args(args).start_excluding(|id| {
             self.list
                 .lock()
@@ -272,49 +208,37 @@ impl Holders {
         None
     }
 
-    pub fn subscribe(&self, id: &str, offset: u64) -> Result<()> {
-        let list = self.list.lock().unwrap();
-        let stored = list.entries[list.index(id)?].info.stored;
-        ensure!(
-            offset <= stored,
-            "offset {offset} past stored offset {stored}"
-        );
-        Ok(())
-    }
-
-    pub fn next_output(
-        &self,
-        id: &str,
-        position: u64,
-        closed: &AtomicBool,
-    ) -> Result<Option<Vec<u8>>> {
-        let mut list = self.list.lock().unwrap();
-        let index = list.index(id)?;
-        while !closed.load(Ordering::Relaxed) {
-            let info = &list.entries[index].info;
-            if info.stored > position {
-                drop(list);
-                let bytes = self
-                    .store
-                    .read(id, position)?
-                    .context("missing stored output")?;
-                return Ok(Some(bytes));
-            }
-            if info.status != HolderStatus::Running {
-                break;
-            }
-            list = self.changed.wait(list).unwrap();
-        }
-        Ok(None)
-    }
-
     pub fn wake(&self) {
         // Synchronize with the closed check before each wait.
         let _list = self.list.lock().unwrap();
         self.changed.notify_all();
     }
+}
 
-    pub fn close(&self) -> Result<()> {
-        self.store.close()
+/// Reads through the recorded end from the oldest retained segment, removing
+/// closed segments as it goes. Nobody stores or displays counter output.
+fn discard_output(holder: &Holder) -> Result<HolderStatus> {
+    let mut follower = holder.follow(holder.first_retained()?)?;
+    let mut bytes = vec![0; 64 * 1024];
+    while follower.read(&mut bytes)? > 0 {
+        holder.remove_closed_segments(follower.position())?;
     }
+    Ok(match holder.status()? {
+        Status::Running => bail!("output ended while holder was running"),
+        Status::Lost => HolderStatus::Lost,
+        Status::Exited(record) => {
+            ensure!(
+                follower.position() == record.end,
+                "drained to byte {}, but exit recorded byte {}",
+                follower.position(),
+                record.end,
+            );
+            HolderStatus::Exited {
+                exit: match record.exit {
+                    ur_hold::ChildExit::Code(n) => ChildExit::Code(n),
+                    ur_hold::ChildExit::Signal(n) => ChildExit::Signal(n),
+                },
+            }
+        }
+    })
 }

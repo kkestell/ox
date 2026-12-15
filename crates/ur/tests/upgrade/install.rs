@@ -193,7 +193,7 @@ impl Installation {
                 .unwrap()
         );
         assert!(!paths.state().join("spike").try_exists().unwrap());
-        assert!(paths.database().is_file());
+        assert!(!paths.database().try_exists().unwrap());
         let client = installed_client(paths, &urd);
         println!("{expected}: urd {}, ur {}", urd.pid, client.pid);
         Self { urd, client }

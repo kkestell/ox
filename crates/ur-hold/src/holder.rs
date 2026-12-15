@@ -87,11 +87,21 @@ impl Holder {
     /// # Errors
     /// Returns an error if the lock cannot be probed or the exit record is unreadable or malformed.
     pub fn status(&self) -> io::Result<Status> {
-        let lock = File::open(self.dir.join(LOCK))?;
-        match lock.try_lock_shared() {
-            Err(TryLockError::WouldBlock) => Ok(Status::Running),
+        if self.is_running()? {
+            return Ok(Status::Running);
+        }
+        Ok(read_exit(&self.dir)?.map_or(Status::Lost, Status::Exited))
+    }
+
+    /// Probes the holder lock without reading the exit record.
+    ///
+    /// # Errors
+    /// Returns an error if the lock cannot be opened or probed.
+    pub fn is_running(&self) -> io::Result<bool> {
+        match File::open(self.dir.join(LOCK))?.try_lock_shared() {
+            Err(TryLockError::WouldBlock) => Ok(true),
             Err(TryLockError::Error(e)) => Err(e),
-            Ok(()) => Ok(read_exit(&self.dir)?.map_or(Status::Lost, Status::Exited)),
+            Ok(()) => Ok(false),
         }
     }
 
@@ -111,6 +121,17 @@ impl Holder {
         Follower::open(&self.dir, offset)
     }
 
+    /// Returns the offset of the oldest output still on disk.
+    ///
+    /// # Errors
+    /// Returns an error if the directory cannot be listed or has no segment.
+    pub fn first_retained(&self) -> io::Result<u64> {
+        layout::segments(&self.dir)?
+            .first()
+            .copied()
+            .ok_or_else(layout::invalid)
+    }
+
     /// Removes segments ending at or before `through`, always keeping the latest segment.
     ///
     /// # Errors
@@ -125,7 +146,7 @@ impl Holder {
         Ok(())
     }
 
-    /// Removes the directory after its final output and status have been stored.
+    /// Removes the directory after its final output and status have been read.
     ///
     /// # Errors
     /// Returns the underlying error if removing the directory fails.
@@ -155,7 +176,7 @@ impl Holder {
     }
 }
 
-/// The caller holds the shared lock, so a missing record really means lost.
+/// Call only after the holder released its lock, so a missing record really means lost.
 pub(crate) fn read_exit(dir: &Path) -> io::Result<Option<ExitRecord>> {
     match fs::read_to_string(dir.join(EXIT)) {
         Ok(text) => text.parse().map(Some),

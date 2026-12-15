@@ -1,6 +1,6 @@
 //! Paths, messages, line framing and a blocking client for the Ur daemon.
 //!
-//! Clients can list clients, watch, start or stop holders, and subscribe to their output.
+//! Clients can list clients and watch, start or stop holders.
 //!
 //! # Examples
 //! Connect to `urd` and list its clients, including this connection:
@@ -31,8 +31,8 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, ExitRecord, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
-    Request, RequestBody, Response, ResponseBody, Welcome,
+    ChildExit, ClientInfo, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Request,
+    RequestBody, Response, ResponseBody, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;

@@ -131,20 +131,6 @@ impl Client {
         }
         Ok(())
     }
-
-    fn output(&self, id: u64, holder: &str, mut offset: u64) -> io::Result<()> {
-        loop {
-            match self.holders.next_output(holder, offset, &self.closed) {
-                Ok(Some(data)) => {
-                    let len = data.len() as u64;
-                    self.send(id, ResponseBody::Output { offset, data })?;
-                    offset += len;
-                }
-                Ok(None) => return Ok(()),
-                Err(error) => return self.send(id, refusal(&error)),
-            }
-        }
-    }
 }
 
 fn refusal(error: &anyhow::Error) -> ResponseBody {
@@ -202,15 +188,6 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
                 .holders
                 .stop(&holder)
                 .map(|()| ResponseBody::Stopping),
-            RequestBody::Subscribe { holder, offset } => {
-                if let Err(error) = client.holders.subscribe(&holder, offset) {
-                    Err(error)
-                } else {
-                    let client = Arc::clone(client);
-                    thread::Builder::new().spawn(move || client.output(id, &holder, offset))?;
-                    continue;
-                }
-            }
         };
         client.send(id, result.unwrap_or_else(|error| refusal(&error)))?;
     }

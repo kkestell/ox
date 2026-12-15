@@ -4,7 +4,6 @@ mod holders;
 mod lock;
 mod log;
 mod server;
-mod store;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -18,7 +17,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use ur_protocol::Paths;
 
-use crate::{holders::Holders, log::Log, store::Store};
+use crate::{holders::Holders, log::Log};
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
@@ -92,8 +91,7 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
-    let store = Store::open(&paths.database())?;
-    let holders = Holders::open(paths, store, log.clone(), segment_size)?;
+    let holders = Holders::open(paths, log.clone(), segment_size)?;
     let listener = server::bind(paths)?;
     log.line("serving");
 
@@ -114,5 +112,5 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
     })?;
     let signal = stop.recv()?.context("accepting a client")?;
     log.line(&format!("stopping on signal {signal}"));
-    holders.close()
+    Ok(())
 }

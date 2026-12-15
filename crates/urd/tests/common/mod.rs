@@ -225,5 +225,5 @@ pub fn assert_exit(entry: &HolderInfo, expected: ChildExit) {
     let HolderStatus::Exited { exit } = entry.status else {
         panic!("expected exit: {entry:?}")
     };
-    assert_eq!(exit.exit, expected);
+    assert_eq!(exit, expected);
 }

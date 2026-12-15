@@ -69,7 +69,7 @@ impl Paths {
         self.state.join("urd.log")
     }
 
-    /// SQLite database in the data directory.
+    /// Reserved database path in the data directory; the file need not exist.
     #[must_use]
     pub fn database(&self) -> PathBuf {
         self.data.join("ur.db")

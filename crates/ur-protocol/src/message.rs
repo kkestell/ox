@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,16 +61,6 @@ pub enum ChildExit {
     Signal(i32),
 }
 
-/// What a holder recorded when its child exited and its output ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExitRecord {
-    /// Child's exit status.
-    #[serde(flatten)]
-    pub exit: ChildExit,
-    /// Final output length in bytes.
-    pub end: u64,
-}
-
 /// Whether a holder is running, and how it ended if it is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -79,14 +69,14 @@ pub enum HolderStatus {
     Running,
     /// The holder finished recording its child.
     Exited {
-        /// Child status and final output length.
-        exit: ExitRecord,
+        /// Child's exit status.
+        exit: ChildExit,
     },
-    /// The holder disappeared without recording an exit.
+    /// The holder is no longer running and `urd` could not confirm the child's exit.
     Lost,
 }
 
-/// One holder, as `urd` has stored it.
+/// One holder, as `urd` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HolderInfo {
     /// Holder directory name.
@@ -97,8 +87,6 @@ pub struct HolderInfo {
     pub child: u32,
     /// Holder build identifier.
     pub build: String,
-    /// Output bytes stored so far.
-    pub stored: u64,
     /// Last known status.
     #[serde(flatten)]
     pub status: HolderStatus,
@@ -132,13 +120,6 @@ pub enum RequestBody {
         /// Holder ID.
         holder: String,
     },
-    /// Stream stored and future output.
-    Subscribe {
-        /// Holder ID.
-        holder: String,
-        /// First byte to send.
-        offset: u64,
-    },
 }
 
 /// One response from `urd`.
@@ -162,7 +143,7 @@ pub enum ResponseBody {
     },
     /// Initial snapshot of a watch.
     Holders {
-        /// All stored entries in start order.
+        /// Every holder this `urd` has listed.
         holders: Vec<HolderInfo>,
     },
     /// Change on a watch.
@@ -177,34 +158,11 @@ pub enum ResponseBody {
     },
     /// The stop command was sent. Watch for the exit.
     Stopping,
-    /// One contiguous chunk of subscribed output.
-    Output {
-        /// Offset of the first byte.
-        offset: u64,
-        /// Raw bytes, base64 on the wire.
-        #[serde(with = "base64_bytes")]
-        data: Vec<u8>,
-    },
     /// Request failed, connection remains open.
     Error {
         /// Reason for failure.
         message: String,
     },
-}
-
-mod base64_bytes {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use serde::{Deserialize, Deserializer, Serializer, de::Error};
-
-    pub fn serialize<S: Serializer>(data: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&STANDARD.encode(data))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        STANDARD
-            .decode(String::deserialize(deserializer)?)
-            .map_err(D::Error::custom)
-    }
 }
 
 #[cfg(test)]
@@ -230,13 +188,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":1,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":2,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":2,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":3,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 2,
+                protocol: 3,
                 ..hello
             }
         );
@@ -246,7 +204,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":1,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":2,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -283,33 +241,30 @@ mod tests {
             pid: 123,
             child: 124,
             build: "dev".into(),
-            stored: 26,
             status: HolderStatus::Running,
         };
-        let running = r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"running"}"#;
+        let running = r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"running"}"#;
         wire(&holder, running);
         wire(
             &HolderInfo {
                 status: HolderStatus::Lost,
                 ..holder.clone()
             },
-            r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"lost"}"#,
+            r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"lost"}"#,
         );
         for (exit, json) in [
             (
                 ChildExit::Code(3),
-                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"exited","exit":{"code":3,"end":26}}"#,
+                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"exited","exit":{"code":3}}"#,
             ),
             (
                 ChildExit::Signal(15),
-                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","stored":26,"status":"exited","exit":{"signal":15,"end":26}}"#,
+                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"exited","exit":{"signal":15}}"#,
             ),
         ] {
             wire(
                 &HolderInfo {
-                    status: HolderStatus::Exited {
-                        exit: ExitRecord { exit, end: 26 },
-                    },
+                    status: HolderStatus::Exited { exit },
                     ..holder.clone()
                 },
                 json,
@@ -360,22 +315,6 @@ mod tests {
             r#"{"id":3,"type":"stop_holder","holder":"abcdefgh"}"#,
         );
         response(3, ResponseBody::Stopping, r#"{"id":3,"type":"stopping"}"#);
-        request(
-            4,
-            RequestBody::Subscribe {
-                holder: "abcdefgh".into(),
-                offset: 3,
-            },
-            r#"{"id":4,"type":"subscribe","holder":"abcdefgh","offset":3}"#,
-        );
-        response(
-            4,
-            ResponseBody::Output {
-                offset: 3,
-                data: b"k 1\n\xff".to_vec(),
-            },
-            r#"{"id":4,"type":"output","offset":3,"data":"ayAxCv8="}"#,
-        );
         response(
             4,
             ResponseBody::Error {

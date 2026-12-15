@@ -22,8 +22,8 @@ use gpui_kit::{
 use rustix::process::Signal;
 use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{
-    ChildExit, ClientInfo, ExitRecord, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
-    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
+    ChildExit, ClientInfo, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request,
+    RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 use super::{Client, Daemon as ConnectionState, RETRY, init, launch_notice, window};
@@ -365,6 +365,10 @@ async fn window_follows_a_replacement_urd(cx: &mut TestAppContext) {
         assert_ne!(window.within(row(bid)).find("stop").disabled(), Some(true));
     });
     let _daemon = lose_stop(&ui, cx, &paths, daemon, bid);
+    // The replacement lists only directories it found, so A's ended row is gone.
+    ui.frame(cx, |window, _| {
+        assert_eq!(listed(window), [format!("Holder {bid}")]);
+    });
     let (mut observer, _) = watch(&paths);
     ui.close(cx);
     finish(&paths, &mut observer, &b);
@@ -685,8 +689,6 @@ fn scripted(id: &str, pid: u32, status: HolderStatus) -> HolderInfo {
         pid,
         child: pid + 1,
         build: "hold".into(),
-        // Output the client never reads.
-        stored: 64,
         status,
     }
 }
@@ -703,10 +705,7 @@ async fn window_sends_one_watch_and_only_the_commands_clicked(cx: &mut TestAppCo
     };
     assert_eq!(ui.next(cx, "first watch", &first.requests), watch);
     let ended = HolderStatus::Exited {
-        exit: ExitRecord {
-            exit: ChildExit::Code(7),
-            end: 64,
-        },
+        exit: ChildExit::Code(7),
     };
     first.reply(ResponseBody::Holders {
         holders: vec![

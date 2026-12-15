@@ -147,7 +147,7 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
-    use ur_protocol::{ChildExit, ExitRecord};
+    use ur_protocol::ChildExit;
 
     use super::*;
 
@@ -157,7 +157,6 @@ mod tests {
             pid: 1,
             child: 2,
             build: "dev".into(),
-            stored: 0,
             status: HolderStatus::Running,
         }
     }
@@ -244,16 +243,12 @@ mod tests {
                 assert!(running(&rows[0]) && watch.is_stopping(0));
             }
             let status = HolderStatus::Exited {
-                exit: ExitRecord {
-                    exit: ChildExit::Code(7),
-                    end: 3,
-                },
+                exit: ChildExit::Code(7),
             };
             watch
                 .receive(
                     &mut rows,
                     change(HolderInfo {
-                        stored: 3,
                         status,
                         ..holder("a")
                     }),
