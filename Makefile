@@ -1,4 +1,13 @@
-.PHONY: lint test format
+.PHONY: lint test format bundle install uninstall test-spike
+
+# Match the certificate name rather than its annually changing fingerprint.
+SIGN_IDENTITY ?= Apple Development
+
+BUNDLE := target/bundle/Ur.app
+INSTALLED := $(HOME)/Applications/Ur.app
+
+# One identifier for the entire release build, even for two installs in the same second.
+BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(shell test -z "$$(git status --porcelain 2>/dev/null)" || echo -dirty)-$(shell date -u +%Y%m%dT%H%M%S.%NZ)
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
 # Cargo.toml, failing on any warning.
@@ -17,3 +26,28 @@ test-load:
 # format rewrites the code in the style lint checks.
 format:
 	cargo fmt --all
+
+# Sign each nested executable before sealing the bundle.
+bundle:
+	UR_BUILD_ID=$(BUILD_ID) cargo build --workspace --release --locked
+	rm -rf $(BUNDLE)
+	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Library/LaunchAgents
+	cp macos/Info.plist $(BUNDLE)/Contents/Info.plist
+	cp macos/org.kkestell.ur.plist $(BUNDLE)/Contents/Library/LaunchAgents/
+	cp target/release/ur target/release/urd target/release/ur-hold $(BUNDLE)/Contents/MacOS/
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd $(BUNDLE)/Contents/MacOS/urd
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold $(BUNDLE)/Contents/MacOS/ur-hold
+	codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE)
+	codesign --verify --strict $(BUNDLE)
+
+# Install in ~/Applications and restart urd and the client from the new bundle.
+install: bundle
+	$(BUNDLE)/Contents/MacOS/ur install
+
+# Quit the client, unregister urd, and remove the installed bundle.
+uninstall:
+	"$(INSTALLED)/Contents/MacOS/ur" uninstall
+
+# This gate uses the real ~/Applications/Ur.app and login keychain.
+test-spike:
+	cargo test -p ur --test install_spike --locked -- --ignored --nocapture

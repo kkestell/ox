@@ -6,7 +6,18 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow = { workspace = true, features = ["std"] }
+block2 = { workspace = true, features = ["std"] }
 mimalloc.workspace = true
+objc2 = { workspace = true, features = ["std"] }
+objc2-app-kit = { workspace = true, features = ["std", "libc", "NSApplication", "NSResponder", "NSRunningApplication"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString"] }
+objc2-service-management = { workspace = true, features = ["std", "block2", "objc2", "objc2-foundation", "SMAppService"] }
+rustix = { workspace = true, features = ["std", "fs", "process"] }
+ur-protocol.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

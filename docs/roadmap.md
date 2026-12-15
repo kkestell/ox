@@ -195,12 +195,13 @@ requests:
   offset, then new output as `urd` stores it, in contiguous chunks that each
   carry their starting offset
 
-**Build identifier.** `make` computes one identifier per invocation from the
-commit, whether the tree had uncommitted changes, and the time, and passes it to
-the build in an environment variable that every binary's build script tracks.
-Every executable in one build embeds the same identifier, a restart of the same
-executable reports the same one, and the next `make install` produces a new one
-even when no source changed. A build outside `make` reports `dev`.
+**Build identifier.** `make install` (or `make bundle` alone) computes one
+identifier per invocation from the commit, whether the tree had uncommitted
+changes, and the time. It passes that identifier to the release build in
+`UR_BUILD_ID`, which every binary's build script tracks. Every executable in
+one build embeds the same identifier. A restart reports the same one, and the
+next `make install` produces a new one even when no source changed. Other builds,
+including `make lint` and `make test`, report `dev`.
 
 **Bundle.** `Ur.app` contains `ur` as its main executable, with `urd`,
 `ur-hold`, and `ur-ticker` beside it in `Contents/MacOS`. The launch agent plist
@@ -241,8 +242,18 @@ runs from a launch agent plist in `~/Library/LaunchAgents`, replaced with
 `launchctl bootout` and `launchctl bootstrap`, and this section and task 6
 change to match.
 
-`make uninstall` unregisters `urd` and removes the bundle, leaving the state and
-data directories.
+`make uninstall` quits the client, unregisters `urd`, and removes the bundle,
+leaving the state and data directories.
+
+On macOS 27.2.1, the first install showed one **App Background Activity**
+notification:
+
+> “Ur” can run in the background. You can manage background activity in Login
+> Items & Extensions.
+
+The same banner stayed visible through an uninstall, a fresh install, and three
+consecutive upgrades. No additional banner or approval prompt appeared during
+those installs.
 
 **Linux.** `urd`, `ur-hold`, and the holder format use facilities that macOS and
 Linux share: `flock`, Unix sockets, and `setsid`. Service registration and
@@ -265,6 +276,10 @@ numbered line to a file every 100 ms. The stub `ur` performs registration and
 install mode as described above. The task creates the signing setup, the launch
 agent plist, the install mode, and `make install` and `make uninstall`. It runs
 with the author present, since it registers a real login item.
+
+`make test-spike` runs the first four gate checks against the real installation.
+It uninstalls an existing copy first and leaves the last build installed for
+the Login Items and logout checks.
 
 Gate, on the author's Mac:
 
