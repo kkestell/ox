@@ -1,0 +1,12 @@
+[package]
+name = "ur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mimalloc.workspace = true
+
+[lints]
+workspace = true

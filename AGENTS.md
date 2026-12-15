@@ -1,0 +1,21 @@
+# Ur
+
+The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
+
+## Checks
+
+- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors.
+- `make test`: the workspace tests.
+- `make format`: rewrites the code in the style `make lint` checks.
+- `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.
+
+Both `make lint` and `make test` pass before a change is done.
+
+## Verification
+
+- A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
+- Every gate item has a test that fails when the behavior is removed. Show it by removing the behavior and running the test.
+- Tests check mechanisms and order, not elapsed time. A deadline only catches a hang, is at least 10 s, and its failure says the test hung. A timer is tested with a short duration passed in by the test, asserting only that it did not fire early.
+- `make test-load` passes before any change to tests is done. A test that fails and then passes on a rerun is fixed or deleted.
+- A live test starts with no process or state left from an earlier build.
+- A report states what was not checked.
