@@ -9,11 +9,15 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let millis = match args.as_slice() {
         [] => Some(1000),
+        [flag] if flag == "--version" => {
+            println!("ur-ticker {}", env!("UR_BUILD_ID"));
+            return;
+        }
         [flag, n] if flag == "--interval" => n.to_str().and_then(|n| n.parse().ok()),
         _ => None,
     };
     let Some(millis) = millis else {
-        eprintln!("usage: ur-ticker [--interval <milliseconds>]");
+        eprintln!("usage: ur-ticker [--version | --interval <milliseconds>]");
         process::exit(2);
     };
     line(b"tick 1\n", None);

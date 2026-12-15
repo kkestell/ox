@@ -4,12 +4,10 @@ mod holders;
 mod lock;
 mod log;
 mod server;
-mod stand_in;
 mod store;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -34,44 +32,28 @@ const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let result = match args.as_slice() {
-        [cmd, dir] if cmd == "stand-in" && dir != "--stay" => stand_in::run(true, Path::new(dir)),
-        [cmd, flag, dir] if cmd == "stand-in" && flag == "--stay" => {
-            stand_in::run(false, Path::new(dir))
+    let mut flags = args.as_slice();
+    let mut lock_wait = LOCK_WAIT;
+    let mut segment_size = None;
+    while let [flag, value, rest @ ..] = flags {
+        let Some(n) = value.to_str().and_then(|s| s.parse().ok()) else {
+            return usage();
+        };
+        match flag.to_str() {
+            Some("--lock-wait") => lock_wait = Duration::from_millis(n),
+            Some("--segment-size") if n > 0 => segment_size = Some(n),
+            _ => return usage(),
         }
-        mut flags => {
-            let mut lock_wait = LOCK_WAIT;
-            let mut segment_size = None;
-            while let [flag, value, rest @ ..] = flags {
-                let Some(n) = value.to_str().and_then(|s| s.parse().ok()) else {
-                    return usage();
-                };
-                match flag.to_str() {
-                    Some("--lock-wait") => lock_wait = Duration::from_millis(n),
-                    Some("--segment-size") if n > 0 => segment_size = Some(n),
-                    _ => return usage(),
-                }
-                flags = rest;
-            }
-            if !flags.is_empty() {
-                return usage();
-            }
-            return daemon(lock_wait, segment_size);
-        }
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("urd stand-in {BUILD_ID}: {error}");
-            ExitCode::FAILURE
-        }
+        flags = rest;
     }
+    if !flags.is_empty() {
+        return usage();
+    }
+    daemon(lock_wait, segment_size)
 }
 
 fn usage() -> ExitCode {
-    eprintln!(
-        "usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>] | urd stand-in [--stay] <directory>"
-    );
+    eprintln!("usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>]");
     ExitCode::from(2)
 }
 
@@ -110,7 +92,6 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
-    stand_in::start_all(paths.state())?;
     let store = Store::open(&paths.database())?;
     let holders = Holders::open(paths, store, log.clone(), segment_size)?;
     let listener = server::bind(paths)?;

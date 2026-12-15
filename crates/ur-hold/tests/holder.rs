@@ -36,6 +36,13 @@ fn guarded<T: Send + 'static>(what: &str, run: impl FnOnce() -> T + Send + 'stat
     worker.join().unwrap()
 }
 
+#[test]
+fn ticker_version_reports_the_build_without_ticking() {
+    let output = Command::new(TICKER).arg("--version").output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"ur-ticker dev\n");
+}
+
 fn directory() -> TempDir {
     tempfile::Builder::new()
         .prefix("ur-")

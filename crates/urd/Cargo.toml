@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
-libc.workspace = true
 rusqlite.workspace = true
 signal-hook = { workspace = true, features = ["iterator"] }
 ur-hold.workspace = true
@@ -19,6 +18,7 @@ mimalloc.workspace = true
 rusqlite = { workspace = true, features = ["bundled"] }
 
 [dev-dependencies]
+libc.workspace = true
 rustix = { workspace = true, features = ["std", "process"] }
 tempfile.workspace = true
 

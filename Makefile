@@ -1,9 +1,11 @@
-.PHONY: lint test format bundle install uninstall test-spike test-skip-adoption
+.PHONY: lint test format bundle install uninstall test-skip-adoption
 
 # Match the certificate name rather than its annually changing fingerprint.
 SIGN_IDENTITY ?= Apple Development
 
-BUNDLE := target/bundle/Ur.app
+CARGO_TARGET_DIR ?= target
+MACOS_DIR := macos
+BUNDLE := $(CARGO_TARGET_DIR)/bundle/Ur.app
 INSTALLED := $(HOME)/Applications/Ur.app
 
 # One identifier for the entire release build, even for two installs in the same second.
@@ -41,26 +43,33 @@ format:
 
 # Sign each nested executable before sealing the bundle.
 bundle:
-	UR_BUILD_ID=$(BUILD_ID) cargo build --workspace --release --locked
-	rm -rf $(BUNDLE)
-	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Library/LaunchAgents
-	cp macos/Info.plist $(BUNDLE)/Contents/Info.plist
-	cp macos/org.kkestell.ur.plist $(BUNDLE)/Contents/Library/LaunchAgents/
-	cp target/release/ur target/release/urd target/release/ur-hold target/release/ur-ticker $(BUNDLE)/Contents/MacOS/
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd $(BUNDLE)/Contents/MacOS/urd
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold $(BUNDLE)/Contents/MacOS/ur-hold
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-ticker $(BUNDLE)/Contents/MacOS/ur-ticker
-	codesign --force --sign "$(SIGN_IDENTITY)" $(BUNDLE)
-	codesign --verify --strict $(BUNDLE)
+	UR_BUILD_ID=$(BUILD_ID) cargo build --workspace --release --locked --target-dir "$(CARGO_TARGET_DIR)"
+	rm -rf "$(BUNDLE)"
+	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Library/LaunchAgents"
+	cp "$(MACOS_DIR)/Info.plist" "$(BUNDLE)/Contents/Info.plist"
+	cp "$(MACOS_DIR)/org.kkestell.ur.plist" "$(BUNDLE)/Contents/Library/LaunchAgents/"
+	for exe in ur urd ur-hold ur-ticker; do \
+		cp "$(CARGO_TARGET_DIR)/release/$$exe" "$(BUNDLE)/Contents/MacOS/" || exit 1; \
+	done
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd "$(BUNDLE)/Contents/MacOS/urd"
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold "$(BUNDLE)/Contents/MacOS/ur-hold"
+	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-ticker "$(BUNDLE)/Contents/MacOS/ur-ticker"
+	codesign --force --sign "$(SIGN_IDENTITY)" "$(BUNDLE)"
+	codesign --verify --strict "$(BUNDLE)"
 
 # Install in ~/Applications and restart urd and the client from the new bundle.
 install: bundle
-	$(BUNDLE)/Contents/MacOS/ur install
+	"$(BUNDLE)/Contents/MacOS/ur" install
+	@printf 'Installed Ur build: %s\n' "$(BUILD_ID)"
 
 # Quit the client, unregister urd, and remove the installed bundle.
 uninstall:
 	"$(INSTALLED)/Contents/MacOS/ur" uninstall
 
-# This gate uses the real ~/Applications/Ur.app and login keychain.
-test-spike:
-	cargo test -p ur --test install_spike --locked -- --ignored --nocapture
+# Both gates replace the real Ur.app. Keep the ordinary bundle for recovery.
+.PHONY: test-upgrade test-skip-setsid
+test-upgrade: bundle
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" cargo test -p ur --test upgrade --locked -- --ignored --exact installed_upgrades_keep_three_holders --nocapture
+
+test-skip-setsid: bundle
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" cargo test -p ur --test upgrade --locked -- --ignored --exact upgrade_detects_holders_without_setsid --nocapture

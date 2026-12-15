@@ -252,7 +252,8 @@ changes, and the time. It passes that identifier to the release build in
 `UR_BUILD_ID`, which every binary's build script tracks. Every executable in
 one build embeds the same identifier. A restart reports the same one, and the
 next `make install` produces a new one even when no source changed. Other builds,
-including `make lint` and `make test`, report `dev`.
+including `make lint` and `make test`, report `dev`. `ur-ticker --version`
+prints `ur-ticker <identifier>` and exits without starting a stream.
 
 **Bundle.** `Ur.app` contains `ur` as its main executable, with `urd`,
 `ur-hold`, and `ur-ticker` beside it in `Contents/MacOS`. The launch agent plist
@@ -291,10 +292,7 @@ runs that bundle's `ur` in install mode, which:
    it to exit, and opens the installed bundle.
 4. Removes the previous bundle.
 
-Task 1 proves this sequence. If `SMAppService` cannot pass task 1's gate, `urd`
-runs from a launch agent plist in `~/Library/LaunchAgents`, replaced with
-`launchctl bootout` and `launchctl bootstrap`, and this section and task 6
-change to match.
+Task 1 proved this sequence with stand-ins. Task 6 checks it with real holders.
 
 `make uninstall` quits the client, unregisters `urd`, and removes the bundle,
 leaving the state and data directories.
@@ -331,9 +329,10 @@ install mode as described above. The task creates the signing setup, the launch
 agent plist, the install mode, and `make install` and `make uninstall`. It runs
 with the author present, since it registers a real login item.
 
-`make test-spike` runs the first four gate checks against the real installation.
-It uninstalls an existing copy first and leaves the last build installed for
-the Login Items and logout checks.
+`make test-spike` ran the first four gate checks against the real installation.
+It uninstalled an existing copy first and left the last build installed for
+the Login Items and logout checks. Task 6 retired that target, both stand-ins
+and their `spike` directory.
 
 Gate, on the author's Mac:
 
@@ -457,11 +456,18 @@ Gate:
 
 #### 6. Bundle and install
 
-Replace task 1's stubs with the real programs in the bundle and the install
-sequence, and add `make test-upgrade`: a test against the installed stack that
-starts three holders, runs `make install`, and checks the result. Remove the
-install spike: `make test-spike`, `crates/ur/tests/install_spike.rs`, `urd`'s
-`stand-in` subcommand and `stand_in` module, and the `spike` state directory.
+`make test-upgrade` uninstalls the existing app, runs `make install`, starts
+three holders, then runs `make install` three more times without editing source.
+After each replacement it sends each ticker a new line and checks the stored
+history through the tick after its echo. It starts and stops a new holder to
+check the installed helper too. Finally it kills `urd` with `SIGKILL` and checks
+that launchd starts it again with the same holders.
+
+Run this and `make test-skip-setsid` separately on the macOS desktop with the
+login keychain available and no user holders. They replace the real app and
+login agent, using private state and data roots in the signed test bundles.
+Each restores a normal build afterward, even on test failure. If interrupted,
+run the printed recovery command, which also ends the test's holders.
 
 Gate: on the author's Mac, `make test-upgrade` passes for a first install and
 for three consecutive installs with no source change, and shows that:
@@ -474,7 +480,10 @@ for three consecutive installs with no source change, and shows that:
   identifier
 - a holder started after the install reports the new build identifier
 
-`make test-upgrade` fails against a build whose holders skip `setsid`.
+`UR_SEED_RUSTFLAGS='--cfg ur_skip_setsid' make test-upgrade` must fail:
+launchd ends the holders and their children with the first daemon.
+`make test-skip-setsid` passes only when it observes that loss after a
+successful first replacement and restores the ordinary installation.
 
 ### Milestone gate
 

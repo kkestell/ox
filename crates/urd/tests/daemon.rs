@@ -60,7 +60,25 @@ fn handshake_reports_protocol_build_and_pid() {
         let mode = fs::metadata(dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
     }
-    assert!(!paths.state().join("spike").exists());
+}
+
+#[test]
+fn rejects_the_retired_stand_in_commands() {
+    let (root, _) = roots();
+    let dir = root.path().join("absent");
+    for args in [&["stand-in"][..], &["stand-in", "--stay"]] {
+        let result = std::process::Command::new(common::urd())
+            .args(args)
+            .arg(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(
+            result.stderr,
+            b"usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>]\n"
+        );
+        assert!(!dir.try_exists().unwrap());
+    }
 }
 
 fn reply(reader: &mut BufReader<UnixStream>) -> Option<HelloReply> {
