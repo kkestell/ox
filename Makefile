@@ -10,11 +10,11 @@ INSTALLED := $(HOME)/Applications/Ur.app
 BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(shell test -z "$$(git status --porcelain 2>/dev/null)" || echo -dirty)-$(shell date -u +%Y%m%dT%H%M%S.%NZ)
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
-# Cargo.toml, failing on any warning. Also check the protocol and holder for Linux.
+# Cargo.toml, failing on any warning. Also check the protocol, holder and daemon for Linux.
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-hold --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-hold -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked

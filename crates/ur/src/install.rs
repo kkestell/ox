@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
+use ur_protocol::{Connection, Paths};
 
 use crate::{BUILD_ID, client, service};
 
@@ -64,14 +65,13 @@ pub fn install() -> Result<()> {
 
 /// Registers `urd` again and waits for this build's daemon to answer.
 pub fn register() -> Result<()> {
+    let socket = Paths::from_env()?.socket();
     service::register_again()?;
     let deadline = Instant::now() + HANDSHAKE_WAIT;
     loop {
-        let answer = ur_protocol::handshake();
-        if answer
-            .as_ref()
-            .is_ok_and(|handshake| handshake.build == BUILD_ID)
-        {
+        let answer = Connection::connect(&socket, "ur-register", BUILD_ID)
+            .map(|connection| connection.urd().clone());
+        if answer.as_ref().is_ok_and(|urd| urd.build == BUILD_ID) {
             return Ok(());
         }
         if Instant::now() >= deadline {

@@ -87,9 +87,10 @@ Test-only behavior, such as a deliberately broken build used to prove a test can
 fail, is selected with a custom `--cfg` flag, so no Cargo feature, including
 `--all-features`, can enable it.
 
-**Paths.** Every path derives from two roots, the state directory and the data
-directory, which `urd` and the tests can override. Tests run a complete stack
-in temporary directories under `/tmp`.
+**Paths.** Every path derives from two roots. `UR_STATE_DIR` overrides
+`~/.local/state/ur` and `UR_DATA_DIR` overrides `~/.local/share/ur`. Empty
+values use the defaults. `urd` sets the state directory's mode to `0700` on
+every start. Tests run a complete stack in temporary directories under `/tmp`.
 
 | Path | Contents |
 | --- | --- |
@@ -180,18 +181,32 @@ child exits or a client asks `urd` to stop it.
 
 **One daemon.** `urd` holds an exclusive `flock` on `urd.lock` until it exits. A
 second `urd` waits up to ten seconds for the lock and exits with an error if it
-does not get it. The lock holder binds its listening socket at a temporary path
-and renames it onto `urd.sock`, which replaces any socket file left by an
-earlier `urd`.
+does not get it. The lock holder removes any leftover `urd.sock.new`, binds
+its listening socket there, and renames it onto `urd.sock`, replacing any
+socket file left by an earlier `urd`. A `urd` that finds the lock held logs
+that it is waiting and blocks in `flock`. Tests can set the wait.
 
-**Protocol.** Clients and `urd` exchange newline-delimited JSON over
-`urd.sock`. Output bytes travel base64-encoded. The first exchange is a
-handshake: the client sends the protocol version, its name, build identifier,
-and PID; `urd` answers with its protocol version, build identifier, and PID, or
-closes the connection with an error when the versions differ. Milestone 1
-requests:
+**Protocol.** Clients and `urd` exchange one UTF-8 JSON object per line over
+`urd.sock`. A line is at most 1 MiB including its final `\n`. Output bytes
+travel base64-encoded. Protocol version 1 starts with a handshake:
 
-- list clients: name, build identifier, and PID of each connected client
+| Direction | Line |
+| --- | --- |
+| client, first line | `{"protocol":1,"name":"ur","build":"<id>","pid":123}` |
+| `urd`, first line | `{"type":"welcome","protocol":1,"build":"<id>","pid":456}` |
+| `urd`, refusing | `{"type":"error","message":"<text>"}`, then `urd` closes the connection |
+| client, request | `{"id":7,"type":"list_clients"}` |
+| `urd`, response | `{"id":7,"type":"clients","clients":[{"name":"ur","build":"<id>","pid":123}]}` |
+
+The hello and its reply keep their shape in every protocol version. Readers
+ignore additional fields. `urd` refuses a malformed hello or a different
+protocol version. Each response carries the `id` the client chose for its
+request. After the handshake, a malformed request ends the connection.
+
+Milestone 1 requests:
+
+- list clients: name, build identifier, and PID for each connection that has
+  completed the handshake, including the one making the request
 - watch holders: the list of holders, then each change to it. A holder entry has
   the ID, holder PID, child PID, holder build identifier, status (running,
   exited, lost), stored offset, and exit record.

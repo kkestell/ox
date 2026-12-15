@@ -18,6 +18,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false }
 objc2-foundation = { version = "0.3.2", default-features = false }
 objc2-service-management = { version = "0.3.2", default-features = false }
 rustix = { version = "1", default-features = false }
+serde = { version = "1.0.230", default-features = false }
+serde_json = { version = "1.0.157", default-features = false }
+signal-hook = { version = "0.4.6", default-features = false }
 tempfile = { version = "3", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 

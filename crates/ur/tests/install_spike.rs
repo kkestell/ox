@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getuid, kill_process, test_kill_process};
-use ur_protocol::Handshake;
+use ur_protocol::{Connection, Paths, Welcome};
 
 const HANG: Duration = Duration::from_secs(60);
 
@@ -31,12 +31,12 @@ fn install_sequence_keeps_the_stand_in_running() {
         "urd is registered before the first install\n{}",
         launchd_job()
     );
-    ur_protocol::handshake().expect_err("a urd answers before the first install");
+    handshake().expect_err("a urd answers before the first install");
     clear_spike();
 
     println!("Install 1 of 4: first install");
     make("install");
-    let mut urd = ur_protocol::handshake().expect("urd answers after the first install");
+    let mut urd = handshake().expect("urd answers after the first install");
     assert_installed_urd(&urd);
     let mut builds = vec![urd.build.clone()];
 
@@ -48,7 +48,7 @@ fn install_sequence_keeps_the_stand_in_running() {
         );
         make("install");
         let installed_at = now_millis();
-        let next = ur_protocol::handshake().expect("urd answers after an install");
+        let next = handshake().expect("urd answers after an install");
         assert_installed_urd(&next);
         assert_ne!(next.pid, urd.pid, "urd was not restarted");
         assert!(
@@ -66,9 +66,7 @@ fn install_sequence_keeps_the_stand_in_running() {
     let pid = Pid::from_raw(i32::try_from(urd.pid).unwrap()).unwrap();
     kill_process(pid, Signal::KILL).expect("kill the installed urd");
     let relaunched = wait_for("launchd to start urd again", || {
-        ur_protocol::handshake()
-            .ok()
-            .filter(|next| next.pid != urd.pid)
+        handshake().ok().filter(|next| next.pid != urd.pid)
     });
     assert_installed_urd(&relaunched);
     assert_eq!(
@@ -80,6 +78,16 @@ fn install_sequence_keeps_the_stand_in_running() {
     println!("builds installed: {builds:?}");
     println!("{}", launchd_job());
     // Leave the bundle registered for the author's Login Items and logout checks.
+}
+
+fn handshake() -> io::Result<Welcome> {
+    let connection = Connection::connect_with_timeout(
+        Paths::from_env()?.socket(),
+        "install-spike",
+        "test",
+        HANG,
+    )?;
+    Ok(connection.urd().clone())
 }
 
 fn installed() -> PathBuf {
@@ -96,7 +104,7 @@ fn now_millis() -> u128 {
 }
 
 fn spike_dir() -> PathBuf {
-    ur_protocol::state_dir().unwrap().join("spike")
+    Paths::from_env().unwrap().state().join("spike")
 }
 
 fn clear_spike() {
@@ -205,7 +213,7 @@ fn make(target: &str) {
 }
 
 /// Match the socket's PID to the launch agent and its executable to the installed copy.
-fn assert_installed_urd(urd: &Handshake) {
+fn assert_installed_urd(urd: &Welcome) {
     assert_ne!(urd.build, "dev", "release build identifier missing");
     let job = launchd_job();
     let pid_line = format!("pid = {}", urd.pid);

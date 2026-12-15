@@ -8,8 +8,16 @@ publish.workspace = true
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
 libc.workspace = true
-mimalloc.workspace = true
+signal-hook = { workspace = true, features = ["iterator"] }
 ur-protocol.workspace = true
+
+# mimalloc compiles C, which the Linux lint on macOS has no compiler for.
+[target.'cfg(target_os = "macos")'.dependencies]
+mimalloc.workspace = true
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["std", "process"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true
