@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 use ur_protocol::{
-    Connection, Hello, HelloReply, HolderInfo, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, Welcome, read_message, write_message,
+    ChildExit, Connection, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request,
+    RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -25,12 +25,8 @@ pub fn urd() -> &'static Path {
 pub const HANG: Duration = Duration::from_secs(60);
 pub const TIMER: Duration = Duration::from_millis(200);
 
-pub fn until<T>(what: &str, probe: impl FnMut() -> Option<T>) -> T {
-    until_within(HANG, what, probe)
-}
-
-pub fn until_within<T>(hang: Duration, what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + hang;
+pub fn until<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + HANG;
     loop {
         if let Some(value) = probe() {
             return value;
@@ -211,4 +207,23 @@ pub fn change(watch: &mut Client) -> HolderInfo {
         panic!("expected holder change")
     };
     holder
+}
+
+pub fn find<'a>(entries: &'a [HolderInfo], id: &str) -> &'a HolderInfo {
+    entries
+        .iter()
+        .find(|entry| entry.id == id)
+        .unwrap_or_else(|| panic!("no holder {id}: {entries:?}"))
+}
+
+pub fn assert_same_processes(entry: &HolderInfo, original: &HolderInfo) {
+    let key = |e: &HolderInfo| (e.id.clone(), e.pid, e.child, e.build.clone());
+    assert_eq!(key(entry), key(original));
+}
+
+pub fn assert_exit(entry: &HolderInfo, expected: ChildExit) {
+    let HolderStatus::Exited { exit } = entry.status else {
+        panic!("expected exit: {entry:?}")
+    };
+    assert_eq!(exit.exit, expected);
 }

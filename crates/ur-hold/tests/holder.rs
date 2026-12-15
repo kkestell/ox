@@ -241,6 +241,38 @@ fn output_reads_back_from_every_offset_across_segments() {
     }
 }
 
+#[test]
+fn output_written_without_a_follower_reads_back_from_the_saved_offset() {
+    let dir = directory();
+    let (holder, _guard) = start(&quiet(&dir).segment_size(16));
+    let mut follower = holder.follow(0).unwrap();
+    guarded("reading output written while detached", move || {
+        expect(&mut follower, b"tick 1\n");
+        let offset = follower.position();
+        drop(follower);
+        let marker = b"written while nobody was following\n";
+        holder.input().unwrap().write_all(marker).unwrap();
+        let end = offset + (b"echo ".len() + marker.len()) as u64;
+        let stored = || -> u64 {
+            let sizes = segments(&dir, &holder).into_iter();
+            sizes.map(|p| p.metadata().unwrap().len()).sum()
+        };
+        while stored() < end {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            dir.path()
+                .join(holder.id().as_str())
+                .join("out-16")
+                .is_file(),
+            "the marker did not cross the segment boundary at 16"
+        );
+        let mut follower = holder.follow(offset).unwrap();
+        expect(&mut follower, &[b"echo ", &marker[..]].concat());
+        assert_eq!(follower.position(), end);
+    });
+}
+
 fn lone_write(starter: &Starter) {
     let (holder, _guard) = start(starter);
     let mut follower = holder.follow(3).unwrap();

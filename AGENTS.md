@@ -7,10 +7,10 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 - `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting.
 - `make test`: the workspace tests.
 - `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths for inspection, and does not install a login item.
-- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders.
+- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders.
 - `make format`: rewrites the code in the style `make lint` checks.
 - `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.
-- `make test-skip-adoption`: the restart test must hang against a `urd` that skips adoption. It passes before any change to `urd`'s adoption or to `crates/urd/tests/holders.rs` is done.
+- `make test-skip-adoption`: starts a ticker without `urd`, then checks that an ordinary `urd` lists it and one that skips adoption doesn't. It passes before any change to `urd`'s adoption or to `crates/urd/tests/holders.rs` is done.
 
 Both `make lint` and `make test` pass before a change is done.
 

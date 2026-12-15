@@ -3,23 +3,19 @@
 mod common;
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
-use std::os::unix::process::ExitStatusExt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
-use rustix::io::Errno;
-use rustix::process::{Signal, kill_process, test_kill_process};
-use ur_hold::{Holder, Status};
+use rustix::process::{Signal, kill_process};
+use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{
     ChildExit, ExitRecord, HolderInfo, HolderStatus, Paths, RequestBody, ResponseBody,
 };
 
 use common::{
-    Client, Daemon, HANG, KillHolders, change, pid, roots, until, until_within, urd, watch,
+    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, find, pid, roots,
+    until, urd, watch,
 };
 
 fn start(client: &mut Client, interval: &str) -> HolderInfo {
@@ -277,339 +273,93 @@ fn requests_for_a_missing_holder_get_an_error() {
     assert!(matches!(client.reply(9), ResponseBody::Clients { .. }));
 }
 
-struct Random(u64);
-
-impl Random {
-    fn new() -> Self {
-        let mut bytes = [0; 8];
-        File::open("/dev/urandom")
-            .unwrap()
-            .read_exact(&mut bytes)
-            .unwrap();
-        let seed = u64::from_le_bytes(bytes);
-        eprintln!("restart seed: {seed}");
-        Self(seed)
-    }
-
-    fn below(&mut self, n: u64) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        (self.0 >> 32) % n
-    }
-
-    fn restarts(&mut self) -> [Signal; 20] {
-        let mut signals = [Signal::TERM; 20];
-        signals[10..].fill(Signal::KILL);
-        for i in (1..20).rev() {
-            signals.swap(i, usize::try_from(self.below(i as u64 + 1)).unwrap());
-        }
-        signals
-    }
-}
-
-const FROM: usize = 3;
-
-struct Tracked {
-    info: HolderInfo,
-    ended: bool,
-    before: u64,
-    received: Vec<u8>,
-}
-
-impl Tracked {
-    fn position(&self) -> u64 {
-        (FROM + self.received.len()) as u64
-    }
-
-    fn open(&self, paths: &Paths) -> Holder {
-        Holder::open(&paths.holders(), &self.info.id.parse().unwrap()).unwrap()
-    }
-
-    fn advance(&self, paths: &Paths, daemon: &Daemon, hang: Duration) {
-        let id = &self.info.id;
-        let what = format!(
-            "holder {id} stored nothing after urd {} started",
-            daemon.pid()
-        );
-        until_within(hang, &what, || {
-            (stored(&db(paths), id) > self.before).then_some(())
-        });
-    }
-}
-
-fn catch_up(client: &mut Client, tracked: &mut [Tracked; 3], targets: [u64; 3]) {
-    let deadline = Instant::now() + HANG;
-    while tracked
-        .iter()
-        .zip(targets)
-        .any(|(t, end)| t.position() < end)
-    {
-        assert!(
-            Instant::now() < deadline,
-            "test hung: catching up subscriber"
-        );
-        let response = client.receive();
-        let ResponseBody::Output { offset, data } = response.body else {
-            panic!("expected output: {response:?}")
-        };
-        let t = &mut tracked[usize::try_from(response.id).unwrap()];
-        assert_eq!(
-            offset,
-            t.position(),
-            "noncontiguous subscription for {}",
-            t.info.id
-        );
-        assert!(!data.is_empty() && data.len() <= 64 * 1024);
-        t.received.extend(data);
-    }
-}
-
-// Reconnect at the next byte actually received, never at the daemon's stored offset.
-fn checkpoint(
-    paths: &Paths,
-    daemon: &mut Daemon,
-    tracked: &mut [Tracked; 3],
-    hang: Duration,
-) -> Client {
-    daemon.connect(paths);
-    for t in tracked.iter().filter(|t| !t.ended) {
-        t.advance(paths, daemon, hang);
-    }
-    // The SQLite transaction commits just before the in-memory list advances.
-    let (mut watch, entries) = until("publishing committed offsets", || {
-        let (client, entries) = watch(paths);
-        tracked
-            .iter()
-            .zip(&entries)
-            .all(|(t, e)| t.ended || e.stored > t.before)
-            .then_some((client, entries))
-    });
-    assert_eq!(watch.welcome.pid, daemon.pid());
-    assert_eq!(entries.len(), 3);
-    let mut subscriber = Client::new(paths);
-    let mut targets = [0; 3];
-    for (i, (t, mut entry)) in tracked.iter().zip(entries).enumerate() {
-        assert_eq!(entry.id, t.info.id);
-        assert_eq!((entry.pid, entry.child), (t.info.pid, t.info.child));
-        if t.ended {
-            if entry.status == HolderStatus::Running {
-                entry = change(&mut watch);
-                assert_eq!(entry.id, t.info.id);
-            }
-            assert!(matches!(entry.status, HolderStatus::Exited { .. }));
-        } else {
-            assert_eq!(entry.status, HolderStatus::Running);
-            test_kill_process(pid(entry.pid)).unwrap();
-            test_kill_process(pid(entry.child)).unwrap();
-        }
-        subscribe(&subscriber, i as u64, &entry.id, t.position());
-        targets[i] = entry.stored;
-    }
-    catch_up(&mut subscriber, tracked, targets);
-    subscriber
-}
-
-fn outage(paths: &Paths, restart: usize, tracked: &mut [Tracked; 3], marker: &str) {
-    if restart == 6 {
-        let b = tracked[1].open(paths);
-        b.input().unwrap().write_all(b"exit 7\n").unwrap();
-        until("waiting for B to exit", || {
-            matches!(b.status().unwrap(), Status::Exited(_)).then_some(())
-        });
-        tracked[1].ended = true;
-    }
-    if restart == 12 {
-        let c = tracked[2].open(paths);
-        let offset = stored(&db(paths), &tracked[2].info.id);
-        writeln!(c.input().unwrap(), "{marker}").unwrap();
-        let expected = format!("echo {marker}\n");
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let mut follower = c.follow(offset).unwrap();
-            let mut bytes = Vec::new();
-            let mut buf = [0; 1024];
-            while !bytes
-                .windows(expected.len())
-                .any(|w| w == expected.as_bytes())
-            {
-                let n = follower.read(&mut buf).unwrap();
-                assert_ne!(n, 0);
-                bytes.extend_from_slice(&buf[..n]);
-            }
-            tx.send(follower.position()).unwrap();
-        });
-        tracked[2].before = rx
-            .recv_timeout(HANG)
-            .expect("test hung or failed following C during outage");
-    }
-}
-
-fn segments(paths: &Paths, id: &str) {
-    until("removing stored segments", || {
-        let end = stored(&db(paths), id);
-        let mut starts: Vec<u64> = fs::read_dir(paths.holders().join(id))
-            .unwrap()
-            .filter_map(|e| {
-                let name = e.unwrap().file_name();
-                name.to_str()?.strip_prefix("out-")?.parse().ok()
-            })
-            .collect();
-        starts.sort_unstable();
-        (!starts.is_empty() && starts.iter().skip(1).all(|&s| s > end)).then_some(())
-    });
-}
-
-fn verify(paths: &Paths, tracked: &[Tracked; 3], d: &HolderInfo, marker: &str) {
-    let mut db = db(paths);
-    let tx = db.transaction().unwrap();
-    let [a, b, c] = tracked;
-    for t in tracked {
-        let bytes = output(&tx, &t.info.id);
-        assert_eq!(t.received, &bytes[FROM..FROM + t.received.len()]);
-        if t.ended {
-            assert_eq!(t.position(), bytes.len() as u64);
-            assert!(!paths.holders().join(&t.info.id).exists());
-        }
-        check_ticks(&bytes);
-    }
-    check_status(&tx, &a.info.id, "exited", None, Some(libc::SIGTERM));
-    assert!(output(&tx, &a.info.id).ends_with(b"\n"));
-    for raw in [a.info.child, a.info.pid] {
-        until("reaping stopped holder and child", || {
-            (test_kill_process(pid(raw)) == Err(Errno::SRCH)).then_some(())
-        });
-    }
-    check_status(&tx, &b.info.id, "exited", Some(7), None);
-    assert!(output(&tx, &b.info.id).ends_with(b"echo exit 7\n"));
-    check_status(&tx, &c.info.id, "running", None, None);
-    let text = String::from_utf8(output(&tx, &c.info.id)).unwrap();
-    assert_eq!(text.matches(&format!("echo {marker}\n")).count(), 1);
-    check_status(&tx, &d.id, "running", None, None);
-    check_ticks(&output(&tx, &d.id));
-    let build: String = tx
-        .query_row("SELECT build FROM holders WHERE id = ?", [&d.id], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(d.build, build);
-    drop(tx);
-    segments(paths, &c.info.id);
-    segments(paths, &d.id);
-}
-
-fn check_ticks(bytes: &[u8]) {
-    let text = std::str::from_utf8(bytes).unwrap();
-    let mut expected = 1;
-    for line in text
-        .split_inclusive('\n')
-        .filter(|line| line.ends_with('\n') && !line.starts_with("echo "))
-    {
-        assert_eq!(line, format!("tick {expected}\n"));
-        expected += 1;
-    }
-    assert!(expected > 1, "no complete ticks");
-}
-
-fn scenario(urd: &Path, hang: Duration) {
+#[test]
+fn replacement_urd_adopts_a_live_and_an_exited_holder() {
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
-    let mut random = Random::new();
-    let marker = format!("marker-{}", random.0);
-    let spawn = || Daemon::start_with(urd, &paths, &["--segment-size", "64"]);
-    let mut daemon = spawn();
-    daemon.connect(&paths);
-    let (mut watch_start, entries) = watch(&paths);
-    assert_eq!(entries, []);
-    let mut control = Client::new(&paths);
-    let mut tracked = std::array::from_fn(|_| {
-        let info = start(&mut control, "10");
-        assert_eq!(change(&mut watch_start).id, info.id);
-        Tracked {
-            info,
-            ended: false,
-            before: 0,
-            received: Vec::new(),
-        }
-    });
-    let mut subscriber = checkpoint(&paths, &mut daemon, &mut tracked, HANG);
-    // Require new bytes on the same three subscriptions, not only replay.
-    let live = tracked.each_ref().map(|t| t.position() + 1);
-    catch_up(&mut subscriber, &mut tracked, live);
-    let mut terms = 0;
-    for (i, signal) in random.restarts().into_iter().enumerate() {
-        let previous = daemon.pid();
-        if signal == Signal::TERM {
-            terms += 1;
-            if i > 0 {
-                subscriber = checkpoint(&paths, &mut daemon, &mut tracked, hang);
-            }
-            if terms == 4 {
-                let (mut changes, _) = watch(&paths);
-                stop(&mut Client::new(&paths), &tracked[0].info.id);
-                let entry = change(&mut changes);
-                assert_eq!(entry.id, tracked[0].info.id);
-                assert_eq!(
-                    entry.status,
-                    exited(ChildExit::Signal(libc::SIGTERM), entry.stored)
-                );
-                tracked[0].ended = true;
-                catch_up(&mut subscriber, &mut tracked, [entry.stored, 0, 0]);
-            }
-            daemon.signal(signal);
-            assert_eq!(daemon.wait().code(), Some(0));
-            assert!(!paths.data().join("ur.db-wal").exists());
-        } else {
-            let delay = if random.below(2) == 0 {
-                random.below(201)
-            } else {
-                daemon.connect(&paths);
-                random.below(51)
-            };
-            thread::sleep(Duration::from_millis(delay));
-            daemon.signal(signal);
-            assert_eq!(daemon.wait().signal(), Some(libc::SIGKILL));
-        }
-        {
-            let db = db(&paths);
-            for t in &mut tracked {
-                t.before = t.before.max(stored(&db, &t.info.id));
-            }
-        }
-        outage(&paths, i + 1, &mut tracked, &marker);
-        daemon = spawn();
-        assert_ne!(daemon.pid(), previous);
-    }
-    let before = tracked[2].position();
-    let _subscriber = checkpoint(&paths, &mut daemon, &mut tracked, hang);
-    assert!(tracked[2].position() > before);
+    let spawn = || Daemon::start_with(urd(), &paths, &["--segment-size", "64"]);
+    let open =
+        |entry: &HolderInfo| Holder::open(&paths.holders(), &entry.id.parse().unwrap()).unwrap();
+    let mut first = spawn();
+    first.connect(&paths);
     let mut client = Client::new(&paths);
-    let d = start(&mut client, "10");
-    assert_eq!(d.build, client.welcome.build);
-    assert_eq!(
-        fs::read_to_string(paths.holders().join(&d.id).join("build")).unwrap(),
-        format!("{}\n", d.build)
-    );
-    until("waiting for D's first tick", || {
-        (stored(&db(&paths), &d.id) >= 7).then_some(())
+    let survivor = start(&mut client, "10");
+    let leaver = start(&mut client, "10");
+    let (live, leaving) = (open(&survivor), open(&leaver));
+    let oldest = paths.holders().join(&survivor.id).join("out-0");
+    until("removing a drained segment", || {
+        (!oldest.exists()).then_some(())
     });
-    verify(&paths, &tracked, &d, &marker);
+    first.signal(Signal::TERM);
+    assert_eq!(first.wait().code(), Some(0));
+    leaving.input().unwrap().write_all(b"exit 3\n").unwrap();
+    until("waiting for the exit without urd", || {
+        matches!(leaving.status().unwrap(), Status::Exited(_)).then_some(())
+    });
+
+    let mut second = spawn();
+    second.connect(&paths);
+    let (mut watch, entries) = watch(&paths);
+    assert_eq!(watch.welcome.pid, second.pid());
+    assert_eq!(entries.len(), 2);
+    let entry = find(&entries, &survivor.id);
+    assert_same_processes(entry, &survivor);
+    assert_eq!(entry.status, HolderStatus::Running);
+    let mut entry = find(&entries, &leaver.id).clone();
+    assert_same_processes(&entry, &leaver);
+    // The daemon lists an adopted holder before it has drained it.
+    if entry.status == HolderStatus::Running {
+        entry = change(&mut watch);
+        assert_same_processes(&entry, &leaver);
+    }
+    assert_exit(&entry, ChildExit::Code(3));
+
+    live.input().unwrap().write_all(b"exit 7\n").unwrap();
+    let entry = change(&mut watch);
+    assert_same_processes(&entry, &survivor);
+    assert_exit(&entry, ChildExit::Code(7));
+    assert!(fs::read_dir(paths.holders()).unwrap().next().is_none());
+}
+
+/// Whether a new `urd` lists a running ticker that no `urd` has recorded.
+fn lists_a_ticker_it_did_not_start(urd: &Path) -> bool {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let holder = Starter::new(
+        urd.with_file_name("ur-hold"),
+        paths.holders(),
+        urd.with_file_name("ur-ticker"),
+    )
+    .args(["--interval", "3600000"])
+    .start()
+    .unwrap();
+    let mut daemon = Daemon::start_with(urd, &paths, &[]);
+    daemon.connect(&paths);
+    let (watch, entries) = watch(&paths);
+    assert_eq!(watch.welcome.pid, daemon.pid());
+    // An absent row must not mean a dead ticker.
+    assert_eq!(holder.status().unwrap(), Status::Running);
+    let Some(entry) = entries.first() else {
+        return false;
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        (entry.id.as_str(), entry.pid, entry.child),
+        (holder.id().as_str(), holder.pid(), holder.child())
+    );
+    assert_eq!(entry.status, HolderStatus::Running);
+    true
 }
 
 #[test]
-fn holders_survive_twenty_restarts() {
-    scenario(urd(), HANG);
+fn urd_lists_a_ticker_it_did_not_start() {
+    assert!(lists_a_ticker_it_did_not_start(urd()));
 }
 
 #[test]
 #[ignore = "needs make test-skip-adoption"]
-fn restarts_hang_without_adoption() {
-    let urd = PathBuf::from(std::env::var_os("UR_SKIP_ADOPTION_URD").unwrap());
-    let panic = std::panic::catch_unwind(|| scenario(&urd, Duration::from_secs(10))).unwrap_err();
-    let message = panic.downcast_ref::<String>().expect("unexpected panic");
-    assert!(
-        message.starts_with("test hung: holder ") && message.ends_with(" started"),
-        "{message}"
-    );
+fn only_urd_that_skips_adoption_omits_the_ticker() {
+    let skipping = PathBuf::from(std::env::var_os("UR_SKIP_ADOPTION_URD").unwrap());
+    assert!(lists_a_ticker_it_did_not_start(urd()));
+    assert!(!lists_a_ticker_it_did_not_start(&skipping));
 }

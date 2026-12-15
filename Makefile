@@ -25,12 +25,13 @@ test:
 .PHONY: test-client-window
 test-client-window:
 	cargo build --workspace --features ur/driver --locked
-	cargo test -p ur --bin ur --features driver --locked -- --ignored --exact client::tests::live::macos_window_continues_across_a_restart --nocapture
+	scripts/test-named.sh '-p ur --bin ur --features driver' client::tests::live::macos_window_continues_across_a_restart
 
-# The restart test must hang against a urd that skips adoption.
+# An ordinary urd must list a ticker it did not start, and one that skips adoption must omit it.
 test-skip-adoption:
+	cargo build -p urd -p ur-hold --locked
 	RUSTFLAGS='--cfg ur_skip_adoption' cargo build -p urd -p ur-hold --locked --target-dir target/skip-adoption
-	UR_SKIP_ADOPTION_URD="$(CURDIR)/target/skip-adoption/debug/urd" cargo test -p urd --test holders --all-features --locked -- --ignored --exact restarts_hang_without_adoption
+	UR_SKIP_ADOPTION_URD="$(CURDIR)/target/skip-adoption/debug/urd" scripts/test-named.sh '-p urd --test holders --all-features' only_urd_that_skips_adoption_omits_the_ticker
 
 # Run concurrent copies of the test suite on busy cores.
 .PHONY: test-load
@@ -69,7 +70,7 @@ uninstall:
 # Both gates replace the real Ur.app. Keep the ordinary bundle for recovery.
 .PHONY: test-upgrade test-skip-setsid
 test-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" cargo test -p ur --test upgrade --locked -- --ignored --exact installed_upgrades_keep_three_holders --nocapture
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_running_holders launchd_restarts_a_killed_urd
 
 test-skip-setsid: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" cargo test -p ur --test upgrade --locked -- --ignored --exact upgrade_detects_holders_without_setsid --nocapture
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' upgrade_detects_holders_without_setsid

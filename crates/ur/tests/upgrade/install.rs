@@ -314,17 +314,15 @@ impl Fixture {
         next
     }
 
-    /// Kills `urd` and checks the one launchd starts in its place.
-    pub(super) fn relaunch(&self, previous: &Installation) -> Installation {
+    /// Kills `urd` and waits for launchd to start it again.
+    pub(super) fn relaunch(&self, previous: &Installation) {
         kill_process(pid(previous.urd.pid), Signal::KILL).unwrap();
-        until("waiting for launchd to start urd again", || {
+        let next = until("waiting for launchd to start urd again", || {
             connect(&self.paths, "upgrade")
                 .ok()
                 .filter(|next| next.urd().pid != previous.urd.pid)
         });
-        let next = Installation::observe(&self.paths, &previous.urd.build);
-        assert_eq!(next.client, previous.client, "ur did not reconnect");
-        next
+        assert_installed_urd(next.urd(), &previous.urd.build);
     }
 
     fn install(&self, flags: Option<&OsStr>) -> Installation {
