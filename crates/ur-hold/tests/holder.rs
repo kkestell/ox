@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -297,29 +298,81 @@ fn follower_hears_output_in_a_new_segment() {
 }
 
 #[test]
-fn input_reaches_the_child_and_close_gives_end_of_file() {
+fn input_connections_reach_the_same_child_in_order() {
     let dir = directory();
-    let (holder, _guard) = start(&quiet(&dir));
-    let mut input = holder.input().unwrap();
-    input.write_all(b"caf\xc3\xa9 \xff\n").unwrap();
-    holder.close_input().unwrap();
-    expect(
-        &mut holder.follow(0).unwrap(),
-        b"tick 1\necho caf\xc3\xa9 \xff\neof\n",
-    );
-    holder.input().unwrap_err();
+    // cat exits at end of file, which would cut the output short.
+    let (holder, _guard) = start(&Starter::new(HOLD, dir.path(), "/bin/cat"));
+    let mut follower = holder.follow(0).unwrap();
+    let writer = holder.clone();
+    guarded("forwarding input from three connections", move || {
+        let bytes = vec![42; 512 * 1024];
+        let mut first = writer.input().unwrap();
+        first.write_all(b"start\n").unwrap();
+        expect(&mut follower, b"start\n");
+        // The holder leaves this one in the backlog until the first disconnects.
+        let mut queued = writer.input().unwrap();
+        queued.write_all(b"queued\n").unwrap();
+        first.write_all(&bytes).unwrap();
+        first.write_all(b"caf\xc3\xa9 \xff\n").unwrap();
+        drop(first);
+        drop(queued);
+        writer.input().unwrap().write_all(b"marker\n").unwrap();
+        expect(&mut follower, &bytes);
+        expect(&mut follower, b"caf\xc3\xa9 \xff\nqueued\nmarker\n");
+    });
+    assert_eq!(holder.status().unwrap(), Status::Running);
 }
 
 #[test]
-fn close_drains_more_than_one_input_buffer() {
+fn child_that_ignores_input_still_writes_and_stops() {
     let dir = directory();
-    let (holder, _guard) = start(&Starter::new(HOLD, dir.path(), "/bin/cat"));
-    let bytes = vec![42; 300_000];
-    let mut input = holder.input().unwrap();
-    input.write_all(&bytes).unwrap();
-    holder.close_input().unwrap();
-    assert_eq!(rest(holder.follow(0).unwrap()), bytes);
-    exited(&holder, ChildExit::Code(0), bytes.len() as u64);
+    let gates = directory();
+    let gate = gates.path().join("gate");
+    let (holder, _guard) = start(
+        &shell(
+            &dir,
+            r#"mkfifo "$1"; echo ready; read go < "$1"; echo after; exec tail -f /dev/null"#,
+        )
+        .arg("sh")
+        .arg(&gate),
+    );
+    let mut follower = holder.follow(0).unwrap();
+    let ctl = dir.path().join(holder.id().as_str()).join("ctl");
+    let stopper = holder.clone();
+    guarded("writing and stopping with input backed up", move || {
+        expect(&mut follower, b"ready\n");
+        let mut input = stopper.input().unwrap();
+        input.set_nonblocking(true).unwrap();
+        let bytes = [0; 8192];
+        let mut written = 0;
+        let mut checked = false;
+        loop {
+            match input.write(&bytes) {
+                Ok(n @ 1..) => {
+                    written += n;
+                    assert!(written < 4 << 20, "input did not apply backpressure");
+                    checked = false;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if checked {
+                        break;
+                    }
+                    // A full socket alone might mean the holder hasn't pumped yet.
+                    // Two successive ctl replies put at least one pump between attempts.
+                    for _ in 0..2 {
+                        expect(&mut UnixStream::connect(&ctl).unwrap(), b"6\n");
+                    }
+                    checked = true;
+                }
+                other => panic!("writing to the holder: {other:?}"),
+            }
+        }
+        fs::write(gate, b"go\n").unwrap();
+        expect(&mut follower, b"after\n");
+        stopper.stop().unwrap();
+        assert_eq!(rest(follower), b"");
+    });
+    exited(&holder, ChildExit::Signal(15), 12);
 }
 
 #[test]
@@ -418,9 +471,17 @@ fn removing_closed_segments_keeps_later_offsets_and_the_current_segment() {
 }
 
 #[test]
-fn format_1_fixture_reads_as_an_exited_holder() {
+fn format_1_fixture_is_rejected_and_kept() {
+    let dir = Path::new("tests/fixtures/v1");
+    let error = Holder::open(dir, &"fixture2".parse().unwrap()).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert_eq!(fs::read(dir.join("fixture2/version")).unwrap(), b"1\n");
+}
+
+#[test]
+fn format_2_fixture_reads_as_an_exited_holder() {
     let holder =
-        Holder::open(Path::new("tests/fixtures/v1"), &"fixture2".parse().unwrap()).unwrap();
+        Holder::open(Path::new("tests/fixtures/v2"), &"fixture2".parse().unwrap()).unwrap();
     assert_eq!(holder.pid(), 4242);
     assert_eq!(holder.child(), 4243);
     assert_eq!(holder.build(), "fixture");

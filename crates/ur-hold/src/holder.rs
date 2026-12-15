@@ -5,9 +5,7 @@ use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
-use crate::layout::{
-    self, BUILD, CHILD, CLOSE, CONTROL, EXIT, FORMAT, INPUT, LOCK, PID, STOP, VERSION,
-};
+use crate::layout::{self, BUILD, CHILD, CONTROL, EXIT, FORMAT, INPUT, LOCK, PID, STOP, VERSION};
 use crate::{ExitRecord, Follower, Id};
 
 /// One published holder directory.
@@ -106,6 +104,8 @@ impl Holder {
     }
 
     /// Connects to `in`. Bytes written to the stream go to the child's standard input.
+    /// The holder reads one connection at a time. Dropping the stream lets the next
+    /// writer proceed without closing the child's input.
     ///
     /// # Errors
     /// Returns the socket error if input is closed or the holder is unavailable.
@@ -158,14 +158,6 @@ impl Holder {
         fs::remove_dir_all(pending)
     }
 
-    /// Asks the holder to close the child's input after forwarding already written bytes.
-    ///
-    /// # Errors
-    /// Returns an error if connecting or sending the command fails.
-    pub fn close_input(&self) -> io::Result<()> {
-        UnixStream::connect(self.dir.join(CONTROL))?.write_all(CLOSE)
-    }
-
     /// Requests `SIGTERM`, followed by `SIGKILL` if the child is still running after the
     /// kill delay (five seconds by default).
     ///
@@ -197,11 +189,11 @@ mod tests {
             .unwrap();
         let copy = dir.path().join("fixture2");
         fs::create_dir(&copy).unwrap();
-        for entry in fs::read_dir("tests/fixtures/v1/fixture2").unwrap() {
+        for entry in fs::read_dir("tests/fixtures/v2/fixture2").unwrap() {
             let entry = entry.unwrap();
             fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
         }
-        fs::write(copy.join("version"), b"2\n").unwrap();
+        fs::write(copy.join("version"), b"999\n").unwrap();
         assert_eq!(
             Holder::open(dir.path(), &"fixture2".parse().unwrap())
                 .unwrap_err()

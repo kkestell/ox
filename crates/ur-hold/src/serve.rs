@@ -12,7 +12,7 @@ use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::layout::{self, CLOSE, CONTROL, INPUT, LOCK, STOP};
+use crate::layout::{self, CONTROL, INPUT, LOCK, STOP};
 use crate::{ChildExit, ExitRecord, Id};
 
 /// Default maximum bytes per output segment.
@@ -145,13 +145,7 @@ fn start(
         wake,
         ctl,
         watchers: Vec::new(),
-        input: Some(Input {
-            stdin,
-            listener: input,
-            writers: Vec::new(),
-            pending: Vec::with_capacity(INPUT_BUFFER),
-            closing: false,
-        }),
+        input: Some(Input::new(stdin, input)),
         output: Some(output),
         segment,
         size,
@@ -236,7 +230,6 @@ impl Serve {
                 }
             }
             self.control()?;
-            // Drain *after* observing close, including connections queued before the command.
             if let Some(input) = &mut self.input
                 && !input.pump()?
             {
@@ -300,23 +293,18 @@ impl Serve {
     }
 
     fn control(&mut self) -> io::Result<()> {
-        accept(&self.ctl, |stream| {
+        while let Some(stream) = accept(&self.ctl)? {
             self.watchers.push(Watcher {
                 stream,
                 sent: None,
                 unsent: Vec::new(),
                 command: Vec::new(),
             });
-        })?;
-        let mut commands = Commands::default();
-        self.watchers
-            .retain_mut(|w| w.exchange(self.end, &mut commands));
-        if commands.close
-            && let Some(input) = &mut self.input
-        {
-            input.closing = true;
         }
-        if commands.stop && self.exited.is_none() && self.kill_at.is_none() {
+        let mut stop = false;
+        self.watchers
+            .retain_mut(|w| w.exchange(self.end, &mut stop));
+        if stop && self.exited.is_none() && self.kill_at.is_none() {
             self.signal(libc::SIGTERM)?;
             self.kill_at = Some(Instant::now() + self.kill_delay);
         }
@@ -324,28 +312,39 @@ impl Serve {
     }
 }
 
+/// Forwards one input connection at a time. Later connections wait in the socket backlog.
 struct Input {
     stdin: ChildStdin,
     listener: UnixListener,
-    writers: Vec<UnixStream>,
+    writer: Option<UnixStream>,
     pending: Vec<u8>,
-    closing: bool,
 }
 
 impl Input {
+    fn new(stdin: ChildStdin, listener: UnixListener) -> Self {
+        Self {
+            stdin,
+            listener,
+            writer: None,
+            pending: Vec::with_capacity(INPUT_BUFFER),
+        }
+    }
+
     fn interests(&self, fds: &mut Vec<libc::pollfd>) {
-        fds.push(readable(&self.listener));
         if !self.pending.is_empty() {
             let mut fd = readable(&self.stdin);
             fd.events = libc::POLLOUT;
             fds.push(fd);
         }
-        if self.pending.len() < INPUT_BUFFER {
-            fds.extend(self.writers.iter().map(readable));
+        // A queued connection keeps the listener readable, so poll it only when idle.
+        match &self.writer {
+            None => fds.push(readable(&self.listener)),
+            Some(writer) if self.pending.len() < INPUT_BUFFER => fds.push(readable(writer)),
+            Some(_) => {}
         }
     }
 
-    /// Returns false when the input side can be dropped, giving the child EOF.
+    /// Returns false once the child has closed its input.
     fn pump(&mut self) -> io::Result<bool> {
         while !self.pending.is_empty() {
             match self.stdin.write(&self.pending) {
@@ -358,27 +357,27 @@ impl Input {
                 Err(e) => return Err(e),
             }
         }
-        accept(&self.listener, |stream| self.writers.push(stream))?;
-        self.writers.retain_mut(|writer| {
-            while self.pending.len() < INPUT_BUFFER {
-                let mut buf = [0; 8192];
-                let room = buf.len().min(INPUT_BUFFER - self.pending.len());
-                match writer.read(&mut buf[..room]) {
-                    Ok(0) => return false,
-                    Ok(n) => self.pending.extend_from_slice(&buf[..n]),
-                    Err(e) => return e.kind() == io::ErrorKind::WouldBlock,
+        if self.writer.is_none() {
+            self.writer = accept(&self.listener)?;
+        }
+        let Some(writer) = &mut self.writer else {
+            return Ok(true);
+        };
+        let mut buf = [0; 8192];
+        while self.pending.len() < INPUT_BUFFER {
+            let room = buf.len().min(INPUT_BUFFER - self.pending.len());
+            match writer.read(&mut buf[..room]) {
+                Ok(n) if n > 0 => self.pending.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                _ => {
+                    self.writer = None;
+                    // Yield even if more connections are queued. Empty ones cost no buffer space.
+                    break;
                 }
             }
-            true
-        });
-        Ok(!self.closing || !self.pending.is_empty())
+        }
+        Ok(true)
     }
-}
-
-#[derive(Default)]
-struct Commands {
-    close: bool,
-    stop: bool,
 }
 
 struct Watcher {
@@ -389,7 +388,7 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn receive(&mut self, commands: &mut Commands) -> bool {
+    fn receive(&mut self, stop: &mut bool) -> bool {
         let mut buf = [0; 256];
         let n = match self.stream.read(&mut buf) {
             Ok(0) => return false,
@@ -402,19 +401,18 @@ impl Watcher {
                 return false;
             }
             if byte == b'\n' {
-                match self.command.as_slice() {
-                    CLOSE => commands.close = true,
-                    STOP => commands.stop = true,
-                    _ => return false,
+                if self.command != STOP {
+                    return false;
                 }
+                *stop = true;
                 self.command.clear();
             }
         }
         true
     }
 
-    fn exchange(&mut self, end: u64, commands: &mut Commands) -> bool {
-        if !self.receive(commands) {
+    fn exchange(&mut self, end: u64, stop: &mut bool) -> bool {
+        if !self.receive(stop) {
             return false;
         }
         // Finish a partial line before sending the newest offset to a slow follower.
@@ -434,7 +432,7 @@ impl Watcher {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return true,
                 Err(_) => {
                     // A one-shot client may have sent its command and closed during the write.
-                    self.receive(commands);
+                    self.receive(stop);
                     return false;
                 }
             }
@@ -448,14 +446,15 @@ fn listen(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-fn accept(listener: &UnixListener, mut add: impl FnMut(UnixStream)) -> io::Result<()> {
+/// Returns the next queued connection, nonblocking, or `None` if there is none.
+fn accept(listener: &UnixListener) -> io::Result<Option<UnixStream>> {
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
                 stream.set_nonblocking(true)?;
-                add(stream);
+                return Ok(Some(stream));
             }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
             Err(e) if e.kind() == io::ErrorKind::ConnectionAborted => {}
             Err(e) => return Err(e),
         }
@@ -536,4 +535,52 @@ fn child_notifications() -> io::Result<PipeReader> {
         ))?
     };
     Ok(reader)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::fd::OwnedFd;
+
+    use super::*;
+
+    fn polled(input: &Input) -> Vec<i32> {
+        let mut fds = Vec::new();
+        input.interests(&mut fds);
+        fds.iter().map(|fd| fd.fd).collect()
+    }
+
+    #[test]
+    fn input_polls_the_listener_only_without_a_connection() {
+        let dir = tempfile::Builder::new()
+            .prefix("ur-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join(INPUT);
+        let (mut reader, stdin) = io::pipe().unwrap();
+        nonblocking(&reader).unwrap();
+        let mut input = Input::new(OwnedFd::from(stdin).into(), listen(&path).unwrap());
+        let listener = input.listener.as_raw_fd();
+        assert_eq!(polled(&input), [listener]);
+        let mut first = UnixStream::connect(&path).unwrap();
+        let mut queued = UnixStream::connect(&path).unwrap();
+        assert!(input.pump().unwrap());
+        let writer = input.writer.as_ref().expect("accepted a connection");
+        assert_eq!(polled(&input), [writer.as_raw_fd()]);
+
+        first.write_all(b"first").unwrap();
+        queued.write_all(b"queued").unwrap();
+        drop(first);
+        drop(queued);
+        // The EOF and the first writer's last bytes are read in the same turn.
+        assert!(input.pump().unwrap());
+        assert_eq!(input.pending, b"first");
+        assert_eq!(polled(&input), [input.stdin.as_raw_fd(), listener]);
+        // The next connection stays queued until the following turn.
+        assert!(input.pump().unwrap());
+        assert_eq!(input.pending, b"queued");
+        assert!(input.pump().unwrap());
+        let mut bytes = [0; 11];
+        reader.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"firstqueued");
+    }
 }

@@ -44,10 +44,13 @@ fn stop(client: &mut Client, id: &str) {
     assert_eq!(client.reply(3), ResponseBody::Stopping);
 }
 
-fn fixture(paths: &Paths, name: &str) -> PathBuf {
+fn fixture(paths: &Paths, name: &str, format: &str) -> PathBuf {
     let dir = paths.holders().join(name);
     fs::create_dir_all(&dir).unwrap();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ur-hold/tests/fixtures/v1/fixture2");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ur-hold/tests/fixtures")
+        .join(format)
+        .join("fixture2");
     for entry in fs::read_dir(src).unwrap() {
         let entry = entry.unwrap();
         fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
@@ -62,13 +65,14 @@ fn exited(exit: ChildExit) -> HolderStatus {
 #[test]
 fn only_a_complete_read_removes_an_adopted_directory() {
     let (_dir, paths) = roots();
-    let known = fixture(&paths, "fixture2");
-    let future = fixture(&paths, "fixture3");
-    fs::write(future.join("version"), "2\n").unwrap();
-    let malformed = fixture(&paths, "fixture4");
+    let known = fixture(&paths, "fixture2", "v2");
+    let future = fixture(&paths, "fixture3", "v2");
+    fs::write(future.join("version"), "999\n").unwrap();
+    let malformed = fixture(&paths, "fixture4", "v2");
     fs::write(malformed.join("exit"), "code three\n").unwrap();
     // This exit parses, but its end is before the first retained byte.
-    let wrong_end = fixture(&paths, "fixture5");
+    let wrong_end = fixture(&paths, "fixture5", "v2");
+    let old = fixture(&paths, "fixture6", "v1");
     fs::remove_file(wrong_end.join("out-0")).unwrap();
     fs::write(wrong_end.join("exit"), "code 3\nend 13\n").unwrap();
     let failed = paths.holders().join(".start-abcdefgh");
@@ -106,16 +110,18 @@ fn only_a_complete_read_removes_an_adopted_directory() {
     assert!(malformed.join("out-14").exists());
     assert!(wrong_end.join("out-14").exists());
     until("removing failed start", || (!failed.exists()).then_some(()));
-    assert_eq!(fs::read(future.join("version")).unwrap(), b"2\n");
-    assert!(future.join("out-14").exists());
+    for (dir, version) in [(&future, "999\n"), (&old, "1\n")] {
+        assert_eq!(fs::read_to_string(dir.join("version")).unwrap(), version);
+        assert!(dir.join("out-14").exists());
+    }
     let log = fs::read_to_string(paths.log()).unwrap();
-    for id in ["fixture3", "fixture4", "fixture5"] {
+    for id in ["fixture3", "fixture4", "fixture5", "fixture6"] {
         assert!(log.contains(&format!("holder {id}:")));
     }
     // KillHolders would signal the fixtures' recorded PIDs.
-    fs::remove_dir_all(future).unwrap();
-    fs::remove_dir_all(malformed).unwrap();
-    fs::remove_dir_all(wrong_end).unwrap();
+    for dir in [future, malformed, wrong_end, old] {
+        fs::remove_dir_all(dir).unwrap();
+    }
     let _guard = KillHolders(paths.holders());
     let mut client = Client::new(&paths);
     let live = start(&mut client, "3600000");
@@ -127,7 +133,7 @@ fn only_a_complete_read_removes_an_adopted_directory() {
 #[test]
 fn holder_published_after_urd_starts_is_adopted() {
     let (_dir, paths) = roots();
-    let pending = fixture(&paths, ".start-fixture2");
+    let pending = fixture(&paths, ".start-fixture2", "v2");
     let lock = File::open(pending.join("lock")).unwrap();
     lock.lock().unwrap();
     let mut daemon = Daemon::start(&paths);
