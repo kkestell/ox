@@ -1,6 +1,5 @@
 //! The holder monitor and the installer's client shutdown step.
 
-mod tail;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -23,11 +22,11 @@ use objc2_foundation::NSString;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getpid, kill_process, test_kill_process};
 
-use ur_protocol::{Paths, Request, Response, ResponseBody, Welcome};
+use ur_protocol::{HolderInfo, Paths, Request, Response, ResponseBody, Welcome};
 
 use crate::{BUNDLE_ID, install, service};
 use transport::{Connected, Link};
-use watch::{Row, Update, Watch};
+use watch::{Update, Watch};
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -84,7 +83,7 @@ enum Failure {
 
 struct Client {
     daemon: Daemon,
-    rows: Vec<Row>,
+    rows: Vec<HolderInfo>,
     launch_notice: Option<String>,
     command_notice: Option<String>,
     scroll: UniformListScrollHandle,
@@ -187,18 +186,16 @@ impl Client {
     }
 
     fn receive(&mut self, reply: Response, cx: &mut Context<Self>) -> io::Result<()> {
-        let Daemon::Online { link, watch, .. } = &mut self.daemon else {
+        let Daemon::Online { watch, .. } = &mut self.daemon else {
             return Err(io::Error::other("connection retired"));
         };
         if let Some(watch) = watch {
             match watch.receive(&mut self.rows, reply)? {
                 Update::Unchanged => return Ok(()),
                 Update::Changed => {}
-                Update::Added(request) => {
-                    link.send(request)?;
-                    self.scroll
-                        .scroll_to_item(self.rows.len() - 1, ScrollStrategy::Nearest);
-                }
+                Update::Added => self
+                    .scroll
+                    .scroll_to_item(self.rows.len() - 1, ScrollStrategy::Nearest),
                 Update::Rejected(message) => self.command_notice = Some(message),
             }
         } else {
@@ -209,12 +206,8 @@ impl Client {
             else {
                 return Err(io::Error::other("expected holder snapshot"));
             };
-            let (renewed, requests) = Watch::snapshot(&mut self.rows, holders);
             self.command_notice = None;
-            *watch = Some(renewed);
-            for request in requests {
-                link.send(request)?;
-            }
+            *watch = Some(Watch::snapshot(&mut self.rows, holders));
         }
         cx.notify();
         Ok(())
@@ -231,18 +224,13 @@ impl Client {
         if self.watch().is_some_and(Watch::has_pending_commands) {
             self.command_notice = Some("Command result unknown. Checking holder status.".into());
         }
-        if matches!(self.daemon, Daemon::Online { .. }) {
-            for row in &mut self.rows {
-                row.tail.rewind();
-            }
-        }
         self.daemon = Daemon::Retrying(reason);
         cx.notify();
     }
 
     fn command(
         &mut self,
-        request: impl FnOnce(&mut Watch, &[Row]) -> Option<Request>,
+        request: impl FnOnce(&mut Watch, &[HolderInfo]) -> Option<Request>,
         cx: &mut Context<Self>,
     ) {
         if let Daemon::Online {

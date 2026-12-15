@@ -1,5 +1,4 @@
-//! Fixed controls above a virtualized list. Each holder reserves five line
-//! slots, so output cannot move another holder or its Stop button.
+//! Fixed controls above a virtualized list of holders.
 
 use gpui_kit::component::{
     ActiveTheme, Disableable,
@@ -18,7 +17,7 @@ use gpui_kit::{
 };
 use ur_protocol::{ChildExit, HolderStatus};
 
-use super::{Client, Daemon, Failure, tail::TAIL_LINES};
+use super::{Client, Daemon, Failure, watch::running};
 use crate::BUILD_ID;
 
 actions!(
@@ -133,7 +132,7 @@ impl Client {
         };
         header
             .when(watch.is_none() && !self.rows.is_empty(), |header| {
-                header.child(label("retained", "Showing last known status and output."))
+                header.child(label("retained", "Showing last known status."))
             })
             .when_some(
                 self.launch_notice.as_ref().or(self.command_notice.as_ref()),
@@ -145,9 +144,10 @@ impl Client {
 
     fn row(&self, ix: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
         let row = &self.rows[ix];
-        let id = row.info.id.clone();
-        let stopping = row.running() && self.watch().is_some_and(|watch| watch.is_stopping(ix));
-        let status = match row.info.status {
+        let id = row.id.clone();
+        let running = running(row);
+        let stopping = running && self.watch().is_some_and(|watch| watch.is_stopping(ix));
+        let status = match row.status {
             HolderStatus::Running if stopping => "Stopping".to_owned(),
             HolderStatus::Running => "Running".to_owned(),
             HolderStatus::Lost => "Lost".to_owned(),
@@ -156,20 +156,19 @@ impl Client {
                 ChildExit::Signal(signal) => format!("Exited · signal {signal}"),
             },
         };
-        let mono = &cx.theme().mono_font_family;
         let summary = h_flex()
             .gap_3()
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .font_family(mono.clone())
+                    .font_family(cx.theme().mono_font_family.clone())
                     .child(id.clone()),
             )
             .child(
                 label("status", status)
                     .w(rems(11.))
-                    .when(row.info.status == HolderStatus::Lost, |line| {
+                    .when(row.status == HolderStatus::Lost, |line| {
                         line.text_color(cx.theme().danger)
                     }),
             )
@@ -177,58 +176,29 @@ impl Client {
                 Button::new("stop")
                     .label("Stop")
                     .accessibility_label(format!("Stop holder {id}"))
-                    .disabled(self.watch().is_none() || !row.running() || stopping)
+                    .disabled(self.watch().is_none() || !running || stopping)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.command(|watch, rows| watch.stop(rows, &id), cx);
                     })),
             );
-        let lines = row
-            .tail
-            .lines()
-            .map(|line| line.text.as_str())
-            .collect::<Vec<_>>();
-        let line_height = rems(1.25);
-        let tail = v_flex()
-            .id("tail")
-            .role(Role::Log)
-            .test_support()
-            .aria_label("Output")
-            .aria_value(lines.join("\n"))
-            .text_sm()
-            .line_height(line_height)
-            .h(line_height * f32::from(TAIL_LINES))
-            .when(lines.is_empty(), |tail| {
-                tail.text_color(cx.theme().muted_foreground)
-                    .child(if row.finished() {
-                        "No complete lines"
-                    } else {
-                        "Waiting for output"
-                    })
-            })
-            .children(row.tail.lines().map(|line| {
-                let text = SharedString::from(line.text.clone());
-                div()
-                    .id(line.end)
-                    .test_support()
-                    .h(line_height)
-                    .font_family(mono.clone())
-                    .truncate()
-                    .child(text.clone())
-                    .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
-            }));
+        let details = format!("PID {} · child {} · {}", row.pid, row.child, row.build);
         v_flex()
-            .id(format!("holder-{}", row.info.id))
+            .id(format!("holder-{}", row.id))
             .role(Role::ListItem)
             .test_support()
-            .aria_label(format!("Holder {}", row.info.id))
+            .aria_label(format!("Holder {}", row.id))
             .w_full()
             .px_4()
             .py_3()
-            .gap_2()
+            .gap_1()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(summary)
-            .child(tail)
+            .child(
+                metadata("details", details)
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            )
     }
 
     fn page(&self, direction: f32, cx: &mut Context<Self>) {
@@ -268,7 +238,7 @@ impl Render for Client {
         if self.rows.is_empty() {
             return body.when(self.watch().is_some(), |body| {
                 body.child(
-                    label("empty", "No holders. Start a holder to see its output.")
+                    label("empty", "No holders.")
                         .p_4()
                         .text_color(cx.theme().muted_foreground),
                 )

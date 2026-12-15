@@ -5,8 +5,11 @@ pub(super) mod common;
 mod live;
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufReader, Write};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,23 +20,19 @@ use gpui_kit::{
     test::{TestQueryExt, TestWindowExt},
 };
 use rustix::process::Signal;
-use ur_hold::{Holder, Starter};
+use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{
-    ChildExit, ClientInfo, ExitRecord, HolderInfo, HolderStatus, Paths, RequestBody, ResponseBody,
-    Welcome,
+    ChildExit, ClientInfo, ExitRecord, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
+    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 use super::{Client, Daemon as ConnectionState, RETRY, init, launch_notice, window};
 use crate::{BUILD_ID, service};
-use common::{Client as Observer, Daemon, HANG, KillHolders, change, roots, until, watch};
+use common::{
+    Client as Observer, Daemon, HANG, KillHolders, assert_exit, change, find, roots, until, watch,
+};
 
 const RETRYING: &str = "Can’t connect to urd. Retrying.";
-const INITIAL: [&str; 2] = ["alpha 1\nalpha 2", "tick 1"];
-const REPLAY: [&str; 2] = ["alpha 1\nalpha 2\nalpha é\nalpha 4", "tick 1\necho beta 2"];
-const LIVE: [&str; 2] = [
-    "alpha 1\nalpha 2\nalpha é\nalpha 4\nalpha 5",
-    "tick 1\necho beta 2\necho beta 3",
-];
 
 fn bin_dir() -> &'static Path {
     let dir = Path::new(env!("OUT_DIR"))
@@ -85,79 +84,62 @@ fn one_client(paths: &Paths, pid: u32) {
     );
 }
 
-fn exit(holder: &HolderInfo, expected: ChildExit) {
-    assert_eq!(
-        holder.status,
-        HolderStatus::Exited {
-            exit: ExitRecord {
-                exit: expected,
-                end: holder.stored
-            }
-        }
-    );
+/// The row's process line.
+fn describe(pid: u32, child: u32, build: &str) -> String {
+    format!("PID {pid} · child {child} · {build}")
 }
 
-fn follow(holder: &Holder, offset: u64, expected: &'static [u8]) {
-    let holder = holder.clone();
-    let worker = thread::spawn(move || {
-        let mut bytes = vec![0; expected.len()];
-        holder
-            .follow(offset)
-            .unwrap()
-            .read_exact(&mut bytes)
-            .unwrap();
-        assert_eq!(bytes, expected);
-    });
-    until("controlled holder output", || {
-        worker.is_finished().then_some(())
-    });
-    worker.join().unwrap();
+fn held(holder: &Holder) -> String {
+    describe(holder.pid(), holder.child(), holder.build())
 }
 
+/// Two quiet tickers started before any `urd`.
 fn controlled(paths: &Paths) -> (Holder, Holder) {
-    let script = r"printf 'alpha 1\nalpha 2\nalpha \303'
-IFS= read -r step || exit 1
-printf '\251\nalpha 4\n'
-IFS= read -r step || exit 1
-printf 'alpha 5\n'
-exit 7";
-    let hold = bin_dir().join("ur-hold");
-    let a = Starter::new(&hold, paths.holders(), "/bin/sh")
-        .args(["-c", script])
-        .start()
-        .unwrap();
-    let b = Starter::new(hold, paths.holders(), bin_dir().join("ur-ticker"))
+    let ticker = || {
+        Starter::new(
+            bin_dir().join("ur-hold"),
+            paths.holders(),
+            bin_dir().join("ur-ticker"),
+        )
         .args(["--interval", "3600000"])
         .start()
-        .unwrap();
-    follow(&a, 0, b"alpha 1\nalpha 2\nalpha \xc3");
-    follow(&b, 0, b"tick 1\n");
-    (a, b)
+        .unwrap()
+    };
+    (ticker(), ticker())
 }
 
-fn during_outage(a: &Holder, b: &Holder) {
-    a.input().unwrap().write_all(b"go\n").unwrap();
-    b.input().unwrap().write_all(b"beta 2\n").unwrap();
-    follow(a, 23, b"\xa9\nalpha 4\n");
-    follow(b, 7, b"echo beta 2\n");
+/// A's child exits with code 7 while no `urd` is running.
+fn during_outage(a: &Holder) {
+    a.input().unwrap().write_all(b"exit 7\n").unwrap();
+    until("exit without urd", || {
+        matches!(a.status().unwrap(), Status::Exited(_)).then_some(())
+    });
 }
 
-fn after_restart(a: &Holder, b: &Holder) {
-    a.input().unwrap().write_all(b"go\n").unwrap();
-    b.input().unwrap().write_all(b"beta 3\n").unwrap();
-}
-
-fn adopted(paths: &Paths, daemon: &Daemon, a: &Holder, b: &Holder) -> Observer {
-    let (observer, holders) = watch(paths);
+/// Watches `daemon`: both original pairs, B running, and A running or, after
+/// the outage, exited with code 7.
+fn adopted(paths: &Paths, daemon: &Daemon, a: &Holder, b: &Holder, a_exited: bool) -> Observer {
+    let (mut observer, holders) = watch(paths);
     assert_eq!(observer.welcome.pid, daemon.pid());
     assert_eq!(holders.len(), 2);
     for holder in [a, b] {
-        let info = holders
-            .iter()
-            .find(|h| h.id == holder.id().as_str())
-            .unwrap();
+        let info = find(&holders, holder.id().as_str());
         assert_eq!((info.pid, info.child), (holder.pid(), holder.child()));
-        assert_eq!(info.status, HolderStatus::Running);
+    }
+    assert_eq!(
+        find(&holders, b.id().as_str()).status,
+        HolderStatus::Running
+    );
+    let mut entry = find(&holders, a.id().as_str()).clone();
+    if a_exited {
+        // The daemon lists an adopted holder before it has drained it.
+        if entry.status == HolderStatus::Running {
+            entry = change(&mut observer);
+            assert_eq!(entry.id, a.id().as_str());
+        }
+        assert_exit(&entry, ChildExit::Code(7));
+    } else {
+        assert_eq!(entry.status, HolderStatus::Running);
     }
     observer
 }
@@ -167,10 +149,9 @@ fn finish(paths: &Paths, observer: &mut Observer, b: &Holder) {
         clients(paths).is_empty().then_some(())
     });
     let (_, holders) = watch(paths);
-    assert!(
-        holders
-            .iter()
-            .any(|h| h.id == b.id().as_str() && h.status == HolderStatus::Running)
+    assert_eq!(
+        find(&holders, b.id().as_str()).status,
+        HolderStatus::Running
     );
     let mut command = Observer::new(paths);
     command.send(
@@ -182,7 +163,7 @@ fn finish(paths: &Paths, observer: &mut Observer, b: &Holder) {
     assert_eq!(command.reply(1), ResponseBody::Stopping);
     let stopped = change(observer);
     assert_eq!(stopped.id, b.id().as_str());
-    exit(&stopped, ChildExit::Signal(15));
+    assert_exit(&stopped, ChildExit::Signal(15));
 }
 
 struct Monitor {
@@ -248,6 +229,16 @@ impl Monitor {
         }
     }
 
+    /// Runs the window until `source` yields.
+    fn next<T>(&self, cx: &mut TestAppContext, what: &str, source: &Receiver<T>) -> T {
+        let mut received = None;
+        self.until_window(cx, what, |_, _| {
+            received = source.try_recv().ok();
+            received.is_some()
+        });
+        received.unwrap()
+    }
+
     fn online(&self, cx: &mut TestAppContext, welcome: &Welcome) {
         self.until_window(cx, "welcome and snapshot", |window, cx| {
             let ConnectionState::Online {
@@ -270,6 +261,34 @@ impl Monitor {
         });
     }
 
+    fn retrying(&self, cx: &mut TestAppContext) {
+        self.until_window(cx, "failed reconnect attempt", |window, _| {
+            window
+                .try_find_by_label(RETRYING)
+                .is_some_and(|e| e.visible())
+        });
+        self.frame(cx, |window, _| {
+            assert!(window.find_by_label("Showing last known status.").visible());
+            assert!(window.try_find("daemon-build").is_none());
+            let buttons = window.find_all_by_role(Role::Button);
+            assert!(
+                buttons
+                    .iter()
+                    .all(|b| b.visible() && b.disabled() == Some(true))
+            );
+        });
+    }
+
+    /// Resizes the window so the list shows `rows` of the first row's height.
+    fn fit(&self, cx: &mut TestAppContext, first: &str, rows: f32) {
+        let height = self.frame(cx, |window, cx| {
+            window.press("home", cx);
+            let item = window.find(row(first)).bounds();
+            item.top() + item.size.height * rows
+        });
+        cx.simulate_window_resize(self.handle, size(px(640.), height));
+    }
+
     fn close(self, cx: &mut TestAppContext) {
         self.frame(cx, |window, cx| window.press("cmd-w", cx));
         let view = self.view.downgrade();
@@ -284,96 +303,66 @@ fn row(id: &str) -> String {
     format!("holder-{id}")
 }
 
-fn showing(window: &mut Window, id: &str, status: &str, output: &str) -> bool {
+fn showing(window: &mut Window, id: &str, status: &str) -> bool {
     if !window.try_find(row(id)).is_some_and(|item| item.visible()) {
         return false;
     }
-    let scope = window.within(row(id));
-    let state = scope.find("status");
-    let tail = scope.find("tail");
-    state.visible()
-        && state.label() == Some(status)
-        && tail.visible()
-        && tail.value() == Some(output)
+    let state = window.within(row(id)).find("status");
+    state.visible() && state.label() == Some(status)
+}
+
+fn details(window: &mut Window, id: &str) -> String {
+    let line = window.within(row(id)).find("details");
+    assert!(line.visible());
+    line.label().unwrap().to_owned()
+}
+
+fn listed(window: &mut Window) -> Vec<String> {
+    window
+        .find_all_by_role(Role::ListItem)
+        .iter()
+        .map(|item| item.label().unwrap().to_owned())
+        .collect()
 }
 
 #[gpui_kit::test]
-async fn window_resumes_each_tail_after_a_failed_attempt(cx: &mut TestAppContext) {
+async fn window_follows_a_replacement_urd(cx: &mut TestAppContext) {
     let (_root, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let (a, b) = controlled(&paths);
     let (aid, bid) = (a.id().as_str(), b.id().as_str());
     let daemon = start(&paths);
-    let first = adopted(&paths, &daemon, &a, &b);
+    let first = adopted(&paths, &daemon, &a, &b, false);
     let ui = Monitor::open(cx, &paths, None).await;
     ui.online(cx, &first.welcome);
     one_client(&paths, std::process::id());
-    ui.until_window(
-        cx,
-        "two initial tails including the split character",
-        |window, cx| {
-            let position = |id| {
-                let tail = &ui
-                    .view
-                    .read(cx)
-                    .rows
-                    .iter()
-                    .find(|r| r.info.id == id)
-                    .unwrap()
-                    .tail;
-                (tail.received(), tail.resume_offset())
-            };
-            showing(window, aid, "Running", INITIAL[0])
-                && showing(window, bid, "Running", INITIAL[1])
-                && position(aid) == (23, 16)
-                && position(bid) == (7, 7)
-        },
-    );
-    shutdown(daemon);
-    ui.until_window(cx, "failed reconnect attempt", |window, _| {
-        window
-            .try_find_by_label(RETRYING)
-            .is_some_and(|e| e.visible())
+    ui.until_window(cx, "both running", |window, _| {
+        showing(window, aid, "Running") && showing(window, bid, "Running")
     });
     ui.frame(cx, |window, _| {
-        assert!(
-            window
-                .find_by_label("Showing last known status and output.")
-                .visible()
-        );
-        assert!(window.try_find("daemon-build").is_none());
-        assert!(showing(window, aid, "Running", INITIAL[0]));
-        assert!(showing(window, bid, "Running", INITIAL[1]));
-        let buttons = window.find_all_by_role(Role::Button);
-        assert_eq!(buttons.len(), 3);
-        assert!(
-            buttons
-                .iter()
-                .all(|b| b.visible() && b.disabled() == Some(true))
-        );
+        assert_eq!(details(window, aid), held(&a));
+        assert_eq!(details(window, bid), held(&b));
     });
-    during_outage(&a, &b);
+    shutdown(daemon);
+    ui.retrying(cx);
+    ui.frame(cx, |window, _| {
+        assert_eq!(window.find_all_by_role(Role::Button).len(), 3);
+        assert!(showing(window, aid, "Running") && showing(window, bid, "Running"));
+    });
+    during_outage(&a);
     let daemon = start(&paths);
-    let mut observer = adopted(&paths, &daemon, &a, &b);
+    let observer = adopted(&paths, &daemon, &a, &b, true);
     assert_ne!(observer.welcome.pid, first.welcome.pid);
     ui.online(cx, &observer.welcome);
     one_client(&paths, std::process::id());
-    ui.until_window(cx, "both exact replay sequences", |window, _| {
-        showing(window, aid, "Running", REPLAY[0]) && showing(window, bid, "Running", REPLAY[1])
+    ui.until_window(cx, "the replacement's statuses", |window, _| {
+        showing(window, aid, "Exited · code 7") && showing(window, bid, "Running")
     });
-    after_restart(&a, &b);
-    let ended = change(&mut observer);
-    assert_eq!(ended.id, aid);
-    exit(&ended, ChildExit::Code(7));
-    ui.until_window(cx, "live tails after replay", |window, cx| {
-        showing(window, aid, "Exited · code 7", LIVE[0])
-            && showing(window, bid, "Running", LIVE[1])
-            && ui
-                .view
-                .read(cx)
-                .rows
-                .iter()
-                .any(|r| r.info.id == aid && r.tail.resume_offset() == ended.stored)
+    ui.frame(cx, |window, _| {
+        assert_eq!(details(window, aid), held(&a));
+        assert_eq!(details(window, bid), held(&b));
+        assert_eq!(window.within(row(aid)).find("stop").disabled(), Some(true));
+        assert_ne!(window.within(row(bid)).find("stop").disabled(), Some(true));
     });
     let _daemon = lose_stop(&ui, cx, &paths, daemon, bid);
     let (mut observer, _) = watch(&paths);
@@ -414,41 +403,7 @@ async fn window_shows_approval_instead_of_a_registration_error(cx: &mut TestAppC
     ui.close(cx);
 }
 
-fn final_preview(paths: &Paths, holder: &HolderInfo) -> String {
-    let mut client = Observer::new(paths);
-    client.send(
-        1,
-        RequestBody::Subscribe {
-            holder: holder.id.clone(),
-            offset: 0,
-        },
-    );
-    let mut bytes = Vec::new();
-    while (bytes.len() as u64) < holder.stored {
-        let ResponseBody::Output { offset, data } = client.reply(1) else {
-            panic!("expected output")
-        };
-        assert_eq!(offset, bytes.len() as u64);
-        bytes.extend(data);
-    }
-    assert_eq!(bytes.len() as u64, holder.stored);
-    let text = String::from_utf8(bytes).unwrap();
-    let lines = text
-        .split_inclusive('\n')
-        .filter_map(|line| line.strip_suffix('\n'))
-        .collect::<Vec<_>>();
-    lines[lines.len().saturating_sub(5)..].join("\n")
-}
-
 fn check_layout(ui: &Monitor, cx: &mut TestAppContext, a: &str, b: &str) {
-    ui.frame(cx, |window, _| {
-        let scope = window.within(row(a));
-        let tail = scope.find("tail").bounds();
-        // Lines are keyed by their ends: `tick 1` above `echo only-a`.
-        let [tick, echo] = [7_u64, 19].map(|end| scope.find(end).bounds());
-        assert!(tail.top() <= tick.top() && tick.bottom() <= echo.top());
-        assert!(echo.bottom() <= tail.bottom());
-    });
     for (scale, mode) in [(1., ThemeMode::Light), (2., ThemeMode::Dark)] {
         cx.simulate_window_scale_factor_change(ui.handle, scale);
         cx.update(|cx| Theme::change(mode, None, cx));
@@ -459,17 +414,17 @@ fn check_layout(ui: &Monitor, cx: &mut TestAppContext, a: &str, b: &str) {
             assert_eq!(rows[1].label(), Some(format!("Holder {b}").as_str()));
             assert!(rows[0].bounds().bottom() <= rows[1].bounds().top());
             for id in [a, b] {
-                let tail = window.within(row(id)).find("tail").bounds();
+                let details = window.within(row(id)).find("details").bounds();
                 let stop = window.within(row(id)).find("stop").bounds();
-                assert_eq!(tail.left(), window.find("client-build").bounds().left());
+                assert_eq!(details.left(), window.find("client-build").bounds().left());
                 assert_eq!(stop.right(), window.find("start").bounds().right());
-                assert!(stop.bottom() <= tail.top());
+                assert!(stop.bottom() <= details.top());
             }
         });
     }
-    cx.simulate_window_resize(ui.handle, size(px(640.), px(400.)));
     let original =
         cx.update(|cx| Theme::update(cx, |theme| std::mem::replace(&mut theme.font_size, px(20.))));
+    ui.fit(cx, a, 1.5);
     ui.frame(cx, |window, cx| {
         window.press("home", cx);
         let top = window.within(row(a)).find("stop");
@@ -488,7 +443,7 @@ fn check_layout(ui: &Monitor, cx: &mut TestAppContext, a: &str, b: &str) {
         assert!(ui.view.read(cx).focus.contains_focused(window, cx));
     });
     // Short enough that the focused row leaves the list.
-    cx.simulate_window_resize(ui.handle, size(px(640.), px(250.)));
+    ui.fit(cx, a, 0.9);
     ui.frame(cx, |window, cx| {
         for _ in 0..3 {
             if window.within(row(a)).find("stop").focused() == Some(true) {
@@ -507,35 +462,6 @@ fn check_layout(ui: &Monitor, cx: &mut TestAppContext, a: &str, b: &str) {
     });
     cx.update(|cx| Theme::update(cx, |theme| theme.font_size = original));
     cx.simulate_window_resize(ui.handle, size(px(900.), px(720.)));
-}
-
-fn wait_for_ticks(ui: &Monitor, cx: &mut TestAppContext, a: &str, b: &str) {
-    let mut previous = None;
-    ui.until_window(cx, "consecutive live ticks in B", |window, _| {
-        assert!(showing(window, a, "Running", "tick 1\necho only-a"));
-        if window.try_find(row(b)).is_none() {
-            return false;
-        }
-        let scope = window.within(row(b));
-        assert_eq!(scope.find("status").label(), Some("Running"));
-        let tail = scope.find("tail");
-        assert!(tail.visible());
-        let ticks = tail
-            .value()
-            .unwrap_or_default()
-            .lines()
-            .map(|line| line.strip_prefix("tick ").unwrap().parse::<u64>().unwrap())
-            .collect::<Vec<_>>();
-        let Some(&last) = ticks.last() else {
-            return false;
-        };
-        assert_eq!(
-            ticks,
-            (last.saturating_sub(4).max(1)..=last).collect::<Vec<_>>()
-        );
-        let first = *previous.get_or_insert(last);
-        last > first
-    });
 }
 
 /// Hides the holder's control socket, so `urd` cannot pass the stop on.
@@ -567,9 +493,7 @@ fn lose_stop(
 ) -> Daemon {
     daemon.signal(Signal::STOP);
     ui.frame(cx, |window, cx| window.within(row(id)).click("stop", cx));
-    ui.frame(cx, |window, _| {
-        assert!(showing(window, id, "Stopping", LIVE[1]));
-    });
+    ui.frame(cx, |window, _| assert!(showing(window, id, "Stopping")));
     drop(daemon);
     ui.until_window(cx, "unknown stop result", |window, _| {
         window
@@ -580,15 +504,20 @@ fn lose_stop(
     ui.online(cx, &Observer::new(paths).welcome);
     ui.frame(cx, |window, _| {
         assert!(window.try_find("notice").is_none());
-        assert!(showing(window, id, "Running", LIVE[1]));
+        assert!(showing(window, id, "Running"));
     });
     daemon
 }
 
 /// Starts a second holder in a window too short for two rows, so only the
 /// list's own scrolling makes it visible.
-fn start_revealed(ui: &Monitor, cx: &mut TestAppContext, observer: &mut Observer) -> HolderInfo {
-    cx.simulate_window_resize(ui.handle, size(px(640.), px(250.)));
+fn start_revealed(
+    ui: &Monitor,
+    cx: &mut TestAppContext,
+    a: &str,
+    observer: &mut Observer,
+) -> HolderInfo {
+    ui.fit(cx, a, 0.9);
     ui.frame(cx, |window, cx| window.click("start", cx));
     let holder = change(observer);
     assert_eq!(holder.status, HolderStatus::Running);
@@ -639,30 +568,19 @@ async fn window_watches_holders_and_controls_the_right_ticker(cx: &mut TestAppCo
     assert_eq!(observer.welcome.pid, daemon.pid());
     ui.online(cx, &observer.welcome);
     ui.frame(cx, |window, _| {
-        assert!(
-            window
-                .find_by_label("No holders. Start a holder to see its output.")
-                .visible()
-        );
+        assert!(window.find_by_label("No holders.").visible());
     });
     one_client(&paths, std::process::id());
 
     let a = start_quiet(&paths, &mut observer);
-    ui.until_window(cx, "watched addition A and first tick", |window, _| {
-        showing(window, &a.id, "Running", "tick 1")
+    ui.until_window(cx, "watched addition A", |window, _| {
+        showing(window, &a.id, "Running")
     });
-    Holder::open(&paths.holders(), &a.id.parse().unwrap())
-        .unwrap()
-        .input()
-        .unwrap()
-        .write_all(b"only-a\n")
-        .unwrap();
-    ui.until_window(cx, "echo in A", |window, _| {
-        showing(window, &a.id, "Running", "tick 1\necho only-a")
+    ui.frame(cx, |window, _| {
+        assert_eq!(details(window, &a.id), describe(a.pid, a.child, &a.build));
     });
-    let b = start_revealed(&ui, cx, &mut observer);
+    let b = start_revealed(&ui, cx, &a.id, &mut observer);
     assert_ne!(a.id, b.id);
-    wait_for_ticks(&ui, cx, &a.id, &b.id);
     let (_, running) = watch(&paths);
     assert_eq!(running.len(), 2);
     assert_eq!((&running[0].id, &running[1].id), (&a.id, &b.id));
@@ -671,11 +589,9 @@ async fn window_watches_holders_and_controls_the_right_ticker(cx: &mut TestAppCo
     ui.frame(cx, |window, cx| window.within(row(&b.id)).click("stop", cx));
     let stopped = change(&mut observer);
     assert_eq!(stopped.id, b.id);
-    exit(&stopped, ChildExit::Signal(15));
-    let preview = final_preview(&paths, &stopped);
-    ui.until_window(cx, "B exit and final output", |window, cx| {
-        showing(window, &b.id, "Exited · signal 15", &preview)
-            && ui.view.read(cx).rows[1].info == stopped
+    assert_exit(&stopped, ChildExit::Signal(15));
+    ui.until_window(cx, "B exit", |window, cx| {
+        showing(window, &b.id, "Exited · signal 15") && ui.view.read(cx).rows[1] == stopped
     });
     let (_, snapshot) = watch(&paths);
     assert_eq!(snapshot[0].status, HolderStatus::Running);
@@ -686,7 +602,7 @@ async fn window_watches_holders_and_controls_the_right_ticker(cx: &mut TestAppCo
             Some(true)
         );
         window.within(row(&b.id)).click("stop", cx);
-        assert!(showing(window, &a.id, "Running", "tick 1\necho only-a"));
+        assert!(showing(window, &a.id, "Running"));
         for _ in 0..3 {
             if window.find("start").focused() == Some(true) {
                 break;
@@ -703,7 +619,7 @@ async fn window_watches_holders_and_controls_the_right_ticker(cx: &mut TestAppCo
     });
     let stopped = change(&mut observer);
     assert_eq!(stopped.id, a.id);
-    exit(&stopped, ChildExit::Signal(15));
+    assert_exit(&stopped, ChildExit::Signal(15));
     ui.close(cx);
     until("client disconnected on close", || {
         clients(&paths).is_empty().then_some(())
@@ -711,4 +627,168 @@ async fn window_watches_holders_and_controls_the_right_ticker(cx: &mut TestAppCo
     let (probe, final_rows) = watch(&paths);
     assert_eq!(probe.welcome.pid, daemon.pid());
     assert_eq!(final_rows.len(), 2);
+}
+
+/// One connection to a stand-in for `urd` that records every request.
+struct Scripted {
+    replies: UnixStream,
+    requests: Receiver<Request>,
+}
+
+impl Scripted {
+    /// Accepts the next connection on the daemon's socket and welcomes it as `build`.
+    fn listen(paths: &Paths, build: &'static str) -> Receiver<Self> {
+        fs::create_dir_all(paths.state()).unwrap();
+        let _ = fs::remove_file(paths.socket());
+        let listener = UnixListener::bind(paths.socket()).unwrap();
+        let (accepted, connection) = mpsc::channel();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            // Later attempts fail until the next listener.
+            drop(listener);
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let _: Hello = read_message(&mut reader).unwrap().unwrap();
+            let welcome = Welcome {
+                protocol: PROTOCOL,
+                build: build.into(),
+                pid: 1,
+            };
+            write_message(&stream, &HelloReply::Welcome(welcome)).unwrap();
+            let (sender, requests) = mpsc::channel();
+            let replies = stream;
+            accepted.send(Self { replies, requests }).unwrap();
+            while let Ok(Some(request)) = read_message(&mut reader) {
+                if sender.send(request).is_err() {
+                    break;
+                }
+            }
+        });
+        connection
+    }
+
+    fn reply(&self, body: ResponseBody) {
+        write_message(&self.replies, &Response { id: 1, body }).unwrap();
+    }
+
+    fn expect_closed(&self) {
+        match self.requests.recv_timeout(HANG) {
+            Err(mpsc::RecvTimeoutError::Disconnected) => (),
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("test hung: client did not close"),
+            Ok(request) => panic!("unexpected trailing request: {request:?}"),
+        }
+    }
+}
+
+fn scripted(id: &str, pid: u32, status: HolderStatus) -> HolderInfo {
+    HolderInfo {
+        id: id.into(),
+        pid,
+        child: pid + 1,
+        build: "hold".into(),
+        // Output the client never reads.
+        stored: 64,
+        status,
+    }
+}
+
+#[gpui_kit::test]
+async fn window_sends_one_watch_and_only_the_commands_clicked(cx: &mut TestAppContext) {
+    let (_root, paths) = roots();
+    let listening = Scripted::listen(&paths, "first");
+    let ui = Monitor::open(cx, &paths, None).await;
+    let first = ui.next(cx, "first connection", &listening);
+    let watch = Request {
+        id: 1,
+        body: RequestBody::WatchHolders,
+    };
+    assert_eq!(ui.next(cx, "first watch", &first.requests), watch);
+    let ended = HolderStatus::Exited {
+        exit: ExitRecord {
+            exit: ChildExit::Code(7),
+            end: 64,
+        },
+    };
+    first.reply(ResponseBody::Holders {
+        holders: vec![
+            scripted("a", 10, HolderStatus::Running),
+            scripted("b", 20, HolderStatus::Running),
+            scripted("c", 30, ended),
+        ],
+    });
+    first.reply(ResponseBody::Holder {
+        holder: scripted("d", 40, HolderStatus::Running),
+    });
+    ui.until_window(cx, "snapshot and addition", |window, _| {
+        showing(window, "d", "Running")
+    });
+    first.reply(ResponseBody::Holder {
+        holder: scripted("d", 40, ended),
+    });
+    ui.until_window(cx, "exit update without output", |window, _| {
+        showing(window, "d", "Exited · code 7")
+    });
+    ui.frame(cx, |window, cx| {
+        assert_eq!(
+            listed(window),
+            ["Holder a", "Holder b", "Holder c", "Holder d"]
+        );
+        assert!(showing(window, "a", "Running") && showing(window, "b", "Running"));
+        assert!(showing(window, "c", "Exited · code 7"));
+        assert_eq!(details(window, "c"), describe(30, 31, "hold"));
+        assert_eq!(window.within(row("c")).find("stop").disabled(), Some(true));
+        window.within(row("b")).click("stop", cx);
+    });
+    let stop = Request {
+        id: 2,
+        body: RequestBody::StopHolder { holder: "b".into() },
+    };
+    assert_eq!(ui.next(cx, "first stop", &first.requests), stop);
+    ui.frame(cx, |window, cx| window.click("start", cx));
+    let start = Request {
+        id: 3,
+        body: RequestBody::StartHolder { args: vec![] },
+    };
+    assert_eq!(ui.next(cx, "first start", &first.requests), start);
+
+    // End replies without acknowledging either command. Keep reading until
+    // the client closes so a trailing request can't hide behind the last click.
+    first.replies.shutdown(Shutdown::Write).unwrap();
+    ui.retrying(cx);
+    first.expect_closed();
+    ui.frame(cx, |window, _| {
+        assert!(
+            window
+                .find_by_label("Command result unknown. Checking holder status.")
+                .visible()
+        );
+        assert_eq!(listed(window).len(), 4);
+    });
+
+    let listening = Scripted::listen(&paths, "second");
+    let second = ui.next(cx, "second connection", &listening);
+    assert_eq!(ui.next(cx, "second watch", &second.requests), watch);
+    second.reply(ResponseBody::Holders {
+        holders: vec![
+            scripted("b", 20, HolderStatus::Running),
+            scripted("e", 50, HolderStatus::Running),
+        ],
+    });
+    ui.until_window(cx, "the second snapshot", |window, _| {
+        showing(window, "e", "Running")
+    });
+    ui.frame(cx, |window, cx| {
+        assert_eq!(listed(window), ["Holder b", "Holder e"]);
+        assert!(showing(window, "b", "Running"));
+        assert!(window.try_find("notice").is_none());
+        assert!(window.find_by_label("urd second").visible());
+        window.within(row("e")).click("stop", cx);
+    });
+    // Anything repeated from the first connection would arrive first.
+    let stop = Request {
+        id: 2,
+        body: RequestBody::StopHolder { holder: "e".into() },
+    };
+    assert_eq!(ui.next(cx, "second stop", &second.requests), stop);
+    ui.close(cx);
+    second.expect_closed();
 }

@@ -1,9 +1,8 @@
 //! A real macOS desktop and the debug driver are required. Never run by default.
 
-use std::io::{BufRead, BufReader};
+use std::io::BufRead;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
 
 use serde_json::Value;
 
@@ -106,11 +105,15 @@ impl Driver {
         }
     }
 
-    fn rows(&mut self, a: &Holder, b: &Holder, lines: [&str; 2], a_status: &str) {
-        for (holder, output, status) in [(a, lines[0], a_status), (b, lines[1], "Running")] {
+    fn rows(&mut self, a: &Holder, b: &Holder, a_status: &str) {
+        for (holder, status) in [(a, a_status), (b, "Running")] {
             let scope = row(holder.id().as_str());
             self.expect(&format!("id:status within={scope}"), "label", status);
-            self.expect(&format!("id:tail within={scope}"), "value", output);
+            self.expect(
+                &format!("id:details within={scope}"),
+                "label",
+                &held(holder),
+            );
         }
     }
 
@@ -123,15 +126,26 @@ impl Driver {
         );
     }
 
+    fn controls(&mut self, start_enabled: bool, stops: [(&Holder, bool); 2]) {
+        let start = self.visible("id:start");
+        assert_eq!(start.len(), 1);
+        assert_eq!(start[0]["disabled"] == true, !start_enabled);
+        for (holder, enabled) in stops {
+            let stop = self.visible(&format!("id:stop within={}", row(holder.id().as_str())));
+            assert_eq!(stop.len(), 1);
+            assert_eq!(stop[0]["disabled"] == true, !enabled);
+        }
+    }
+
     fn alignment(&mut self) {
         let builds = self.visible("id:client-build");
-        let tails = self.visible("id:tail");
+        let details = self.visible("id:details");
         let buttons = self.visible("role:button");
         assert_eq!(builds.len(), 1);
-        assert_eq!(tails.len(), 2);
+        assert_eq!(details.len(), 2);
         assert_eq!(buttons.len(), 3);
-        for tail in tails {
-            assert_eq!(tail["bounds"]["x"], builds[0]["bounds"]["x"]);
+        for line in details {
+            assert_eq!(line["bounds"]["x"], builds[0]["bounds"]["x"]);
         }
         let right = |button: &Value| {
             button["bounds"]["x"].as_f64().unwrap() + button["bounds"]["width"].as_f64().unwrap()
@@ -159,59 +173,40 @@ fn macos_window_continues_across_a_restart() {
     let _guard = KillHolders(paths.holders());
     let (a, b) = controlled(&paths);
     let daemon = start(&paths);
-    let first = adopted(&paths, &daemon, &a, &b);
+    let first = adopted(&paths, &daemon, &a, &b, false);
     let mut ui = Driver::launch(&paths);
     let window = ui.window_id();
     ui.command("appearance light");
     ui.builds(&first.welcome);
-    ui.rows(&a, &b, INITIAL, "Running");
+    ui.rows(&a, &b, "Running");
     one_client(&paths, ui.child.id());
+    ui.controls(true, [(&a, true), (&b, true)]);
     ui.alignment();
     ui.capture("before");
 
     shutdown(daemon);
     ui.expect("id:connection", "label", RETRYING);
-    ui.expect(
-        "id:retained",
-        "label",
-        "Showing last known status and output.",
-    );
+    ui.expect("id:retained", "label", "Showing last known status.");
     assert_eq!(ui.visible("id:daemon-build"), Vec::<Value>::new());
-    let buttons = ui.visible("role:button");
-    assert_eq!(buttons.len(), 3);
-    assert!(buttons.iter().all(|button| button["disabled"] == true));
-    ui.rows(&a, &b, INITIAL, "Running");
+    ui.controls(false, [(&a, false), (&b, false)]);
+    ui.rows(&a, &b, "Running");
     ui.capture("offline");
-    during_outage(&a, &b);
+    during_outage(&a);
     let daemon = start(&paths);
-    let mut observer = adopted(&paths, &daemon, &a, &b);
+    let mut observer = adopted(&paths, &daemon, &a, &b, true);
     assert_ne!(observer.welcome.pid, first.welcome.pid);
     ui.builds(&observer.welcome);
-    ui.rows(&a, &b, REPLAY, "Running");
+    ui.rows(&a, &b, "Exited · code 7");
     one_client(&paths, ui.child.id());
-    after_restart(&a, &b);
-    let ended = change(&mut observer);
-    assert_eq!(ended.id, a.id().as_str());
-    exit(&ended, ChildExit::Code(7));
-    ui.rows(&a, &b, LIVE, "Exited · code 7");
+    ui.controls(true, [(&a, false), (&b, true)]);
     assert_eq!(ui.window_id(), window);
+    ui.capture("after");
     ui.command("appearance dark");
     ui.command("key tab");
-    ui.capture("live");
     ui.command("resize 640 400");
-    ui.command("key home");
     ui.command("frame");
     ui.alignment();
     ui.capture("minimum");
-    let before = ui.visible("id:tail");
-    ui.command("key end");
-    ui.command("frame");
-    let after = ui.visible("id:tail");
-    assert!(
-        after.last().unwrap()["bounds"]["y"].as_f64().unwrap()
-            < before.last().unwrap()["bounds"]["y"].as_f64().unwrap()
-    );
-    ui.capture("end");
     ui.command("quit");
     assert!(until("debug client exit", || ui.child.try_wait().unwrap()).success());
     finish(&paths, &mut observer, &b);
