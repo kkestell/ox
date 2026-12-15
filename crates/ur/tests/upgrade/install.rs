@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Signal, getuid, kill_process};
 use tempfile::TempDir;
-use ur_protocol::{ClientInfo, PROTOCOL, Paths, RequestBody, ResponseBody, Welcome};
+use ur_protocol::{ClientInfo, PROTOCOL, Paths, Welcome};
 
 use super::common::{Client, HANG, connect, pid, roots, until};
 use super::gone;
@@ -161,10 +161,7 @@ fn installed_client(paths: &Paths, urd: &Welcome) -> ClientInfo {
     assert_eq!(&observer.welcome, urd);
     let deadline = Instant::now() + HANG;
     loop {
-        observer.send(1, RequestBody::ListClients);
-        let ResponseBody::Clients { clients } = observer.reply(1) else {
-            panic!("expected client list");
-        };
+        let clients = observer.list_clients();
         let mut windows = clients.iter().filter(|client| client.name == "ur");
         if let Some(client) = windows.next() {
             assert!(windows.next().is_none(), "multiple clients: {clients:?}");

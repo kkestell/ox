@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
+use ur_hold::{Holder, Starter};
 use ur_protocol::{
-    ChildExit, Connection, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request,
-    RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
+    ChildExit, ClientInfo, Connection, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
+    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -43,6 +44,14 @@ pub fn roots() -> (TempDir, Paths) {
         .unwrap();
     let paths = Paths::new(dir.path().join("state"), dir.path().join("data"));
     (dir, paths)
+}
+
+/// Start a quiet ticker before there is a daemon to adopt it.
+pub fn independent_ticker(bin: &Path, paths: &Paths) -> Holder {
+    Starter::new(bin.join("ur-hold"), paths.holders(), bin.join("ur-ticker"))
+        .args(["--interval", "3600000"])
+        .start()
+        .unwrap()
 }
 
 pub fn connect(paths: &Paths, name: &str) -> io::Result<Connection> {
@@ -180,16 +189,40 @@ impl Client {
         write_message(self.reader.get_ref(), &Request { id, body }).unwrap();
     }
 
-    pub fn receive(&mut self) -> Response {
-        read_message(&mut self.reader)
-            .expect("test hung or failed reading response")
-            .expect("urd closed connection")
-    }
-
     pub fn reply(&mut self, id: u64) -> ResponseBody {
-        let response = self.receive();
+        let response: Response = read_message(&mut self.reader)
+            .expect("test hung or failed reading response")
+            .expect("urd closed connection");
         assert_eq!(response.id, id);
         response.body
+    }
+
+    pub fn start_holder(&mut self, interval: &str) -> HolderInfo {
+        self.send(
+            2,
+            RequestBody::StartHolder {
+                args: vec!["--interval".into(), interval.into()],
+            },
+        );
+        let reply = self.reply(2);
+        let ResponseBody::Started { holder } = reply else {
+            panic!("start failed: {reply:?}")
+        };
+        assert_eq!(holder.status, HolderStatus::Running);
+        holder
+    }
+
+    pub fn stop_holder(&mut self, id: &str) {
+        self.send(3, RequestBody::StopHolder { holder: id.into() });
+        assert_eq!(self.reply(3), ResponseBody::Stopping);
+    }
+
+    pub fn list_clients(&mut self) -> Vec<ClientInfo> {
+        self.send(4, RequestBody::ListClients);
+        let ResponseBody::Clients { clients } = self.reply(4) else {
+            panic!("expected client list")
+        };
+        clients
     }
 }
 

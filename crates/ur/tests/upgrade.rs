@@ -14,7 +14,7 @@ use std::panic::{UnwindSafe, catch_unwind, resume_unwind};
 use rustix::io::Errno;
 use rustix::process::{getpgid, test_kill_process};
 use ur_hold::{Holder, Status};
-use ur_protocol::{ChildExit, HolderInfo, HolderStatus, Paths, RequestBody, ResponseBody};
+use ur_protocol::{ChildExit, HolderInfo, HolderStatus, Paths};
 
 use common::{
     Client, KillHolders, assert_exit, assert_same_processes, change, find, pid, until, watch,
@@ -50,15 +50,7 @@ fn assert_running(paths: &Paths, row: &HolderInfo, original: &HolderInfo) -> Hol
 fn start_ticker(paths: &Paths, build: &Installation, watcher: &mut Client) -> HolderInfo {
     let mut client = Client::new(paths);
     assert_eq!(client.welcome, build.urd);
-    client.send(
-        1,
-        RequestBody::StartHolder {
-            args: vec!["--interval".into(), "100".into()],
-        },
-    );
-    let ResponseBody::Started { holder } = client.reply(1) else {
-        panic!("expected Started");
-    };
+    let holder = client.start_holder("100");
     assert_eq!(holder.build, build.urd.build);
     assert_running(paths, &change(watcher), &holder);
     assert_mapped(holder.pid, "ur-hold");
@@ -80,13 +72,7 @@ fn assert_ended(paths: &Paths, row: &HolderInfo, original: &HolderInfo, exit: Ch
 fn stop_ticker(paths: &Paths, watcher: &mut Client, original: &HolderInfo) {
     let mut client = Client::new(paths);
     assert_eq!(client.welcome, watcher.welcome);
-    client.send(
-        1,
-        RequestBody::StopHolder {
-            holder: original.id.clone(),
-        },
-    );
-    assert_eq!(client.reply(1), ResponseBody::Stopping);
+    client.stop_holder(&original.id);
     assert_ended(paths, &change(watcher), original, ChildExit::Signal(15));
 }
 

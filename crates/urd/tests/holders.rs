@@ -8,41 +8,15 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use rustix::process::{Signal, kill_process};
-use ur_hold::{Holder, Starter, Status};
+use ur_hold::{Holder, Status};
 use ur_protocol::{
-    ChildExit, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request, RequestBody,
-    ResponseBody, read_message, write_message,
+    ChildExit, HolderInfo, HolderStatus, Paths, Request, RequestBody, ResponseBody, write_message,
 };
 
 use common::{
-    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, find, pid, raw, roots,
-    until, urd, watch,
+    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, connect, find,
+    independent_ticker, pid, roots, until, urd, watch,
 };
-
-fn start(client: &mut Client, interval: &str) -> HolderInfo {
-    client.send(
-        2,
-        RequestBody::StartHolder {
-            args: vec!["--interval".into(), interval.into()],
-        },
-    );
-    let reply = client.reply(2);
-    let ResponseBody::Started { holder } = reply else {
-        panic!("start failed: {reply:?}")
-    };
-    assert_eq!(holder.status, HolderStatus::Running);
-    holder
-}
-
-fn stop(client: &mut Client, id: &str) {
-    client.send(
-        3,
-        RequestBody::StopHolder {
-            holder: id.to_owned(),
-        },
-    );
-    assert_eq!(client.reply(3), ResponseBody::Stopping);
-}
 
 fn fixture(paths: &Paths, name: &str, format: &str) -> PathBuf {
     let dir = paths.holders().join(name);
@@ -124,9 +98,9 @@ fn only_a_complete_read_removes_an_adopted_directory() {
     }
     let _guard = KillHolders(paths.holders());
     let mut client = Client::new(&paths);
-    let live = start(&mut client, "3600000");
-    assert_eq!(change(&mut watch).id, live.id);
-    stop(&mut client, &live.id);
+    let live = client.start_holder("3600000");
+    assert_eq!(change(&mut watch), live);
+    client.stop_holder(&live.id);
     assert_eq!(change(&mut watch).status, exited(ChildExit::Signal(15)));
 }
 
@@ -164,7 +138,7 @@ fn killed_holder_is_reported_lost() {
     daemon.connect(&paths);
     let (mut watch, _) = watch(&paths);
     let mut client = Client::new(&paths);
-    let entry = start(&mut client, "3600000");
+    let entry = client.start_holder("3600000");
     // Once the lost directory is removed, KillHolders cannot find this PID.
     // The ticker can still be asleep if its EOF echo beat the pipe closing.
     let _child = KillChild(entry.child);
@@ -190,15 +164,14 @@ fn requests_for_a_missing_holder_get_an_error() {
         },
     );
     assert!(matches!(client.reply(5), ResponseBody::Error { .. }));
-    let entry = start(&mut client, "3600000");
+    let entry = client.start_holder("3600000");
     let (mut watch, _) = watch(&paths);
-    stop(&mut client, &entry.id);
+    client.stop_holder(&entry.id);
     assert_exit(&change(&mut watch), ChildExit::Signal(15));
     assert!(!paths.holders().join(&entry.id).exists());
     client.send(8, RequestBody::StopHolder { holder: entry.id });
     assert!(matches!(client.reply(8), ResponseBody::Error { .. }));
-    client.send(9, RequestBody::ListClients);
-    assert!(matches!(client.reply(9), ResponseBody::Clients { .. }));
+    assert!(client.list_clients().iter().any(|c| c.name == "test"));
 }
 
 #[test]
@@ -211,8 +184,8 @@ fn replacement_urd_adopts_a_live_and_an_exited_holder() {
     let mut first = spawn();
     first.connect(&paths);
     let mut client = Client::new(&paths);
-    let survivor = start(&mut client, "3600000");
-    let leaver = start(&mut client, "3600000");
+    let survivor = client.start_holder("3600000");
+    let leaver = client.start_holder("3600000");
     let (live, leaving) = (open(&survivor), open(&leaver));
     // Drive rotation with input, so the current segment won't rotate during the read.
     let echo = |byte| {
@@ -280,18 +253,10 @@ const SENTINEL: &[u8] = b"not a database\n";
 
 /// Writes `list_clients` requests without reading replies until the socket is full.
 fn stall(paths: &Paths) -> UnixStream {
-    let mut reader = raw(paths);
-    let hello = Hello {
-        protocol: PROTOCOL,
-        name: "stalled".into(),
-        build: "dev".into(),
-        pid: std::process::id(),
-    };
-    write_message(reader.get_ref(), &hello).unwrap();
-    let Some(HelloReply::Welcome(_)) = read_message(&mut reader).unwrap() else {
-        panic!("handshake refused")
-    };
-    let stream = reader.into_inner();
+    let (_, stream) = connect(paths, "stalled")
+        .expect("test hung or failed connecting stalled client")
+        .into_split()
+        .unwrap();
     stream.set_nonblocking(true).unwrap();
     let mut line = Vec::new();
     write_message(
@@ -331,32 +296,51 @@ fn stalled_client_does_not_block_others() {
     let (mut watch, _) = watch(&paths);
     let _stalled = stall(&paths);
     let mut client = Client::new(&paths);
-    client.send(4, RequestBody::ListClients);
-    let ResponseBody::Clients { clients } = client.reply(4) else {
-        panic!("expected clients")
-    };
+    let clients = client.list_clients();
     // Still connected, so its replies are still pending.
     assert!(clients.iter().any(|c| c.name == "stalled"), "{clients:?}");
-    let entry = start(&mut client, "3600000");
-    assert_eq!(change(&mut watch).id, entry.id);
-    stop(&mut client, &entry.id);
+    let entry = client.start_holder("3600000");
+    assert_eq!(change(&mut watch), entry);
+    client.stop_holder(&entry.id);
     let stopped = change(&mut watch);
     assert_same_processes(&stopped, &entry);
     assert_exit(&stopped, ChildExit::Signal(15));
 }
 
-/// Whether a new `urd` lists a running ticker that no `urd` has recorded.
+#[test]
+fn failed_drain_leaves_a_live_holder_stoppable() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let holder = independent_ticker(urd().parent().unwrap(), &paths);
+    let id = holder.id().as_str();
+    let dir = paths.holders().join(id);
+    fs::write(dir.join("out-invalid"), b"").unwrap();
+    let mut daemon = Daemon::start(&paths);
+    daemon.connect(&paths);
+    until("logging the failed read", || {
+        let log = fs::read_to_string(paths.log()).unwrap();
+        log.contains(&format!("holder {id}:")).then_some(())
+    });
+    let (_, entries) = watch(&paths);
+    assert_eq!(find(&entries, id).status, HolderStatus::Running);
+    Client::new(&paths).stop_holder(id);
+    let exit = until("stopping after a failed read", || {
+        match holder.status().unwrap() {
+            Status::Running => None,
+            Status::Exited(record) => Some(record.exit),
+            Status::Lost => panic!("lost the holder"),
+        }
+    });
+    assert_eq!(exit, ur_hold::ChildExit::Signal(15));
+    assert!(dir.join("out-0").is_file());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Whether a new `urd` lists a running ticker it did not start.
 fn lists_a_ticker_it_did_not_start(urd: &Path) -> bool {
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
-    let holder = Starter::new(
-        urd.with_file_name("ur-hold"),
-        paths.holders(),
-        urd.with_file_name("ur-ticker"),
-    )
-    .args(["--interval", "3600000"])
-    .start()
-    .unwrap();
+    let holder = independent_ticker(urd.parent().unwrap(), &paths);
     let mut daemon = Daemon::start_with(urd, &paths, &[]);
     daemon.connect(&paths);
     let (watch, entries) = watch(&paths);

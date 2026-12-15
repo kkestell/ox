@@ -20,7 +20,7 @@ use gpui_kit::{
     test::{TestQueryExt, TestWindowExt},
 };
 use rustix::process::Signal;
-use ur_hold::{Holder, Starter, Status};
+use ur_hold::{Holder, Status};
 use ur_protocol::{
     ChildExit, ClientInfo, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Paths, Request,
     RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
@@ -29,7 +29,8 @@ use ur_protocol::{
 use super::{Client, Daemon as ConnectionState, RETRY, init, launch_notice, window};
 use crate::{BUILD_ID, service};
 use common::{
-    Client as Observer, Daemon, HANG, KillHolders, assert_exit, change, find, roots, until, watch,
+    Client as Observer, Daemon, HANG, KillHolders, assert_exit, change, find, independent_ticker,
+    roots, until, watch,
 };
 
 const RETRYING: &str = "Can’t connect to urd. Retrying.";
@@ -62,12 +63,8 @@ fn shutdown(mut daemon: Daemon) {
 }
 
 fn clients(paths: &Paths) -> Vec<ClientInfo> {
-    let mut probe = Observer::new(paths);
-    probe.send(1, RequestBody::ListClients);
-    let ResponseBody::Clients { clients } = probe.reply(1) else {
-        panic!("expected clients")
-    };
-    clients
+    Observer::new(paths)
+        .list_clients()
         .into_iter()
         .filter(|client| client.name == "ur")
         .collect()
@@ -95,16 +92,7 @@ fn held(holder: &Holder) -> String {
 
 /// Two quiet tickers started before any `urd`.
 fn controlled(paths: &Paths) -> (Holder, Holder) {
-    let ticker = || {
-        Starter::new(
-            bin_dir().join("ur-hold"),
-            paths.holders(),
-            bin_dir().join("ur-ticker"),
-        )
-        .args(["--interval", "3600000"])
-        .start()
-        .unwrap()
-    };
+    let ticker = || independent_ticker(bin_dir(), paths);
     (ticker(), ticker())
 }
 
@@ -153,14 +141,7 @@ fn finish(paths: &Paths, observer: &mut Observer, b: &Holder) {
         find(&holders, b.id().as_str()).status,
         HolderStatus::Running
     );
-    let mut command = Observer::new(paths);
-    command.send(
-        1,
-        RequestBody::StopHolder {
-            holder: b.id().as_str().into(),
-        },
-    );
-    assert_eq!(command.reply(1), ResponseBody::Stopping);
+    Observer::new(paths).stop_holder(b.id().as_str());
     let stopped = change(observer);
     assert_eq!(stopped.id, b.id().as_str());
     assert_exit(&stopped, ChildExit::Signal(15));
@@ -534,20 +515,9 @@ fn start_revealed(
 }
 
 fn start_quiet(paths: &Paths, observer: &mut Observer) -> HolderInfo {
-    let mut command = Observer::named(paths, "observer");
-    command.send(
-        1,
-        RequestBody::StartHolder {
-            args: vec!["--interval".into(), "3600000".into()],
-        },
-    );
-    let ResponseBody::Started { holder } = command.reply(1) else {
-        panic!("expected started")
-    };
-    let a = change(observer);
-    assert_eq!(a.id, holder.id);
-    assert_eq!(a.status, HolderStatus::Running);
-    a
+    let holder = Observer::named(paths, "observer").start_holder("3600000");
+    assert_eq!(change(observer), holder);
+    holder
 }
 
 #[gpui_kit::test]

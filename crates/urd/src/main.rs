@@ -8,7 +8,7 @@ mod server;
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::process::ExitCode;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -99,11 +99,10 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
     let (failed, stop) = mpsc::channel();
     let signalled = failed.clone();
     let server_log = log.clone();
-    let server_holders = Arc::clone(&holders);
     thread::Builder::new().spawn(move || {
         // Keep the lock while this thread can accept, even as main returns on a signal.
         let _lock = lock;
-        let _ = failed.send(Err(server::serve(&listener, &server_log, &server_holders)));
+        let _ = failed.send(Err(server::serve(&listener, &server_log, &holders)));
     })?;
     thread::Builder::new().spawn(move || {
         if let Some(signal) = signals.forever().next() {

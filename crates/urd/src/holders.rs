@@ -25,11 +25,8 @@ struct List {
 }
 
 impl List {
-    fn index(&self, id: &str) -> Result<usize> {
-        self.entries
-            .iter()
-            .position(|e| e.info.id == id)
-            .with_context(|| format!("no holder {id}"))
+    fn index(&self, id: &str) -> Option<usize> {
+        self.entries.iter().position(|e| e.info.id == id)
     }
 }
 
@@ -106,7 +103,7 @@ impl Holders {
         };
         let mut list = self.list.lock().unwrap();
         ensure!(
-            list.index(&info.id).is_err(),
+            list.index(&info.id).is_none(),
             "holder {} is already listed",
             info.id
         );
@@ -132,15 +129,18 @@ impl Holders {
         let id = holder.id();
         match discard_output(holder) {
             Ok(status) => {
-                let removed = holder.remove();
-                self.ended(index, status);
-                if let Err(error) = removed {
-                    self.log.line(&format!("holder {id}: {error:#}"));
+                // Cleanup cannot invalidate a verified exit. The next scan can
+                // retry either a published holder or an interrupted deletion.
+                if let Err(error) = holder.remove() {
+                    self.log
+                        .line(&format!("holder {id}: removing directory: {error}"));
                 }
+                self.ended(index, status);
             }
             Err(error) => {
+                let running = holder.is_running();
                 self.log.line(&format!("holder {id}: {error:#}"));
-                match holder.is_running() {
+                match running {
                     Ok(true) => {}
                     Ok(false) => self.ended(index, HolderStatus::Lost),
                     Err(error) => self.log.line(&format!("holder {id}: {error:#}")),
@@ -162,20 +162,18 @@ impl Holders {
 
     pub fn start(self: &Arc<Self>, args: &[String]) -> Result<HolderInfo> {
         // An ended holder stays listed after its directory is gone.
-        let holder = self.starter.clone().args(args).start_excluding(|id| {
-            self.list
-                .lock()
-                .unwrap()
-                .entries
-                .iter()
-                .any(|entry| entry.info.id == id.as_str())
-        })?;
+        let holder = self
+            .starter
+            .clone()
+            .args(args)
+            .start_excluding(|id| self.list.lock().unwrap().index(id.as_str()).is_some())?;
         self.track(holder)
     }
 
     pub fn stop(&self, id: &str) -> Result<()> {
         let list = self.list.lock().unwrap();
-        let holder = list.entries[list.index(id)?]
+        let index = list.index(id).with_context(|| format!("no holder {id}"))?;
+        let holder = list.entries[index]
             .holder
             .clone()
             .with_context(|| format!("holder {id} is not running"))?;
