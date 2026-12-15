@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -56,8 +56,7 @@ fn capture(command: &mut Command, timeout: Duration) -> (ExitStatus, String) {
             break status;
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
+            end_tree(&mut child);
             panic!("test hung: {command:?}");
         }
         thread::sleep(Duration::from_millis(20));
@@ -66,6 +65,54 @@ fn capture(command: &mut Command, timeout: Duration) -> (ExitStatus, String) {
     let mut text = String::new();
     output.read_to_string(&mut text).unwrap();
     (status, text)
+}
+
+/// Ends a command and every process it started, so none can change the
+/// installation while it is restored. The tree stays in the terminal's process
+/// group, where Ctrl-C reaches all of it.
+fn end_tree(child: &mut Child) {
+    let mut pending = vec![child.id()];
+    let mut stopped = Vec::new();
+    // A stopped process can't start another, so the walk sees every descendant.
+    while let Some(raw) = pending.pop() {
+        let _ = kill_process(pid(raw), Signal::STOP);
+        stopped.push(raw);
+        let children = Command::new("pgrep")
+            .args(["-P", &raw.to_string()])
+            .output()
+            .unwrap();
+        let children = String::from_utf8(children.stdout).unwrap();
+        pending.extend(
+            children
+                .split_whitespace()
+                .map(|p| p.parse::<u32>().unwrap()),
+        );
+    }
+    for raw in stopped {
+        let _ = kill_process(pid(raw), Signal::KILL);
+    }
+    let _ = child.wait();
+}
+
+#[test]
+fn ending_a_hung_command_ends_its_descendants() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("grandchild");
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "sleep 600 & echo $! > \"$0.new\" && mv \"$0.new\" \"$0\"; wait",
+        ])
+        .arg(&file)
+        .spawn()
+        .unwrap();
+    let grandchild: u32 = until("waiting for the grandchild to start", || {
+        fs::read_to_string(&file).ok()?.trim().parse().ok()
+    });
+    end_tree(&mut child);
+    until("waiting for the grandchild to end", || {
+        gone(grandchild).then_some(())
+    });
 }
 
 fn checked(command: &mut Command) -> String {
