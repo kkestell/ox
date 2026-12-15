@@ -1,0 +1,324 @@
+# Roadmap
+
+## Milestone 2: use Pi to work on Ur
+
+[Milestone 1](roadmap.md) keeps a process running while Ur replaces itself.
+[Milestone 1.5](roadmap-1.5.md) removes the counter archive and replay service.
+Now make that process a coding agent we can actually work with.
+
+Open two sessions in the Ur checkout. Ask one to trace a problem and the
+other to review a proposed fix. Switch between them, inspect a file read,
+interrupt one and change direction. Quit the window and come back to see what
+happened. Install a new build while Pi works. Continue the conversation with
+the same Pi process without restating the task.
+
+The milestone is done when we can use installed Ur for a change in Milestone 3.
+Keep Ox available alongside it.
+
+### What has to survive
+
+| Event | Promise |
+| --- | --- |
+| Close the window or lose the client connection | The daemon and agents keep working. Reopening shows the current conversation. |
+| Install a new Ur build while Pi is answering or using a tool | The same holder and agent continue. Ur picks up the answer and accepts a follow-up. A brief outage in the window is fine. |
+| Agent exits | Keep the conversation and show why it ended. Don't start a replacement. |
+| Unexpected daemon or holder death | Keep the database consistent and committed history readable. Recover live work only if we know how. Otherwise report the loss. |
+| Power failure, logout or reboot | No promise of live sessions, the last few bytes or the outcome of an in-flight command. |
+
+An **upgrade is planned**. We can tell the old daemon before replacing it.
+We don't have to install during agent startup, while sending a command or
+while an interrupt is pending. We do have to install during a long answer or
+tool call. Waiting for the whole conversation to go idle defeats the point.
+
+A **crash is different**. Losing an unfinished answer or a message in flight
+is acceptable. Guessing that a command didn't run and sending it again isn't.
+We don't promise exactly-once execution or rollback of edits. Don't signal a
+process by a PID found on disk.
+
+### Scope
+
+- Start Pi in a local directory. Group sessions by directory. Several can
+  share a checkout; they share files, not conversations. Ur doesn't arbitrate
+  conflicting edits.
+- Send text, read streaming Markdown, inspect thinking and tools, interrupt,
+  follow up and end a session. Keep ended conversations readable.
+- Use Pi's credentials and configured model. Show the actual selection.
+  **Trusted directories only.** Before launch explain that Pi can run commands
+  and change files as the user, without asking. The directory isn't a sandbox.
+
+No second harness, model picker, approvals, steering, queues, draft storage,
+attachments, slash commands, extensions, MCP, worktrees, notifications,
+parking or resuming dead agents. No Linux installation yet. The daemon,
+protocol and holder still build for Linux.
+
+### Decisions
+
+**Owners.** Keep the four crates and the division of work that served Ox.
+
+| Owner | Responsibility |
+| --- | --- |
+| `ur` | The window, selection, composer, rendering and reconnecting. |
+| `ur-protocol` | Ur's commands, session summaries and conversation items. |
+| Session in `urd` | Order user commands and agent output, own the conversation, decide which actions are available and save history. |
+| Pi adapter in `urd` | Start options, native commands, parsing and what the records mean. |
+| `ur-hold` | Keep one child alive, forward input and retain output. No knowledge of Pi, JSON or conversations. |
+
+One loop owns each live session. A slow child or client must not hold up a
+second session. SQLite belongs to `urd`. No database or socket operations in
+the Pi parser. Implement Pi as a module, not a plugin system.
+
+**The harness boundary.** Start with the [three conversations Ox already
+handles](harnesses/README.md). They explain why the shared operations are
+Send, Interrupt and End, not RPC requests with matching replies.
+
+| Observation | Consequence for Ur |
+| --- | --- |
+| Pi can settle before replying to `abort`. Claude Code can answer the interrupt before work ends. `agy` doesn't reply to cancel. | The adapter says when another prompt is safe. A control reply alone doesn't decide it. |
+| Claude can start work without a prompt. `agy` need not echo a prompt. | One user item per Send. Work and a user message are different things. |
+| Claude can put a tool result in a user message. ACP can report a call outside any message. | Give a tool call its own item. Update it with its result. |
+| Pi can repeat an answer. ACP may supply only chunks. | The adapter builds one answer from the evidence available. |
+
+The session tells the adapter to send text or interrupt and feeds it output
+and exit. The adapter returns bytes to write, changes to items and changes in
+readiness or outcome. It owns native IDs and outstanding replies. Test this
+boundary with ordinary conversation examples. Don't implement pretend Claude
+or ACP protocols, a capability registry or a common model of native messages.
+
+**Sessions.** Ur assigns a stable session ID, records the canonical directory
+and associates the session with one holder for its lifetime. Neither the
+holder's ID nor a native conversation ID identifies the user's history.
+
+| State | Actions |
+| --- | --- |
+| Starting | End |
+| Ready | Send, End |
+| Working | Interrupt if supported, End |
+| Interrupting | End |
+| Ending | None |
+| Ended | Read history |
+
+Send is allowed only from Ready. Enter Working immediately. One user message
+at a time, however many native requests or tool calls it takes. The session
+assigns a work ID even if work began without a prompt. Interrupt targets that
+ID so a late click can't stop the next answer. The adapter declares whether
+it supports interruption. Ur enforces the same rules in the window and daemon.
+
+Interrupt leaves the conversation open. Keep a completed answer even if Pi
+was interrupted doing subsequent work. End asks the holder to stop the child
+and drains through exit. A failed start, an unexpected exit and a lost holder
+are distinct from a user choosing End. A lost holder doesn't prove the child
+stopped.
+
+**Starting Pi.** Use the [Pi launch and wire reference](harnesses/pi.md).
+The client supplies a directory, never a program. Set the child's working
+directory at spawn. Resolve Pi and Node using the launch agent's absolute
+`PATH` entries followed by `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`
+and `~/.cargo/bin`. Don't source shell startup files or search the project.
+Missing Pi must not prevent opening history.
+
+Keep the existing holder start and publication sequence. Add the working
+directory and separate stderr from stdout. Drain stderr and keep a short tail
+for diagnostics. Only stdout contributes to the protocol stream and offsets.
+Keep the existing input socket. One writer per session sends complete commands
+in order. Treat a permanent write failure as a failure of that session, not a
+reason to retry. If the holder can't forward input, stop the child and report
+why. A successful write isn't evidence that the agent acted on it.
+
+**History.** SQLite holds sessions and their ordered conversation items. Pi
+holds its own model context. Never reconstruct one by prompting it with the
+other. A user message, text block, thinking block, tool call with result and
+work outcome are the things Ur stores, not copies of Pi's wire traffic.
+
+Keep the current answer in memory. Show changes as they arrive. Save the user
+message on Send and save completed blocks, calls and results as they finish.
+On an ordinary interruption or exit save useful partial output with its actual
+outcome. A rejected prompt gets an explanation, not an invented answer.
+A tool that never ran is different from one whose outcome is unknown.
+
+There is no write to SQLite per token. As the adapter finishes records, remove
+closed holder segments it no longer needs. A daemon crash can lose in-memory
+content. That is the trade for not making every display update a transaction.
+
+**Planned upgrade.** Borrow the [separation between a surviving process and
+its replaceable owner](prior-art/README.md) from Orca. Milestone 1 already has
+the process and the output spool. The new part is handing over the owner's
+small amount of live state **once, at install time**.
+
+1. Build and sign as today. Just before replacing the bundle, the installer
+   asks the running daemon to prepare. First install needs no handoff. Refuse
+   before the swap if a session is starting, ending, interrupting or writing
+   input, or its adapter isn't ready for handoff. Say to try again. For Pi,
+   wait until the prompt reply has arrived, not until the answer is done.
+   A streaming answer or running tool is not a reason to refuse.
+2. Stop taking new commands and pause each session between complete output
+   records. Check readiness with commands blocked so a start or write can't
+   slip through. Don't pause the children. The holders keep collecting stdout.
+   Save the open items, current work, adapter state needed to finish it and
+   next unread stdout offset together in SQLite. A partial record stays in the
+   holder. Reply to the installer only after the save succeeds.
+3. Keep the installer's connection open through replacement. If preparation
+   fails or the installer goes away while the old daemon is still serving,
+   discard the handoff before resuming. Otherwise use the existing bundle swap,
+   registration and client relaunch.
+4. The new daemon takes the existing daemon lock, restores the saved sessions
+   and follows each matching holder from its saved offset. Consume the handoff
+   once. Never prompt Pi again to recover an answer. Output produced during
+   the gap is just more input to the same adapter.
+
+Without a valid handoff, don't pretend to know the state of an interrupted
+conversation. Mark it interrupted, retain saved items and stop any remaining
+agent through its verified holder. The counter checks from Milestone 1.5
+prove that the process machinery works, not that Ur can reconstruct a Pi
+conversation after an arbitrary kill.
+
+Milestone 1 counters are disposable. Stop them, uninstall the old build and
+move its roots aside before the first Milestone 2 install. No counter migration.
+Preserve real conversation history. If a new build can't read the live holder
+or handoff format, refuse before the swap and explain which sessions must end
+first. When a format changes, check the previous build's data, not just a
+reinstall of the same source.
+
+**Client.** Keep the local socket, handshake, request IDs, errors and 1 MiB
+JSON line limit. Replace the counter monitor with these operations:
+
+| Request | Result |
+| --- | --- |
+| Watch sessions | Current summaries, then changes. Include directory, title, model, state, current work and available actions. |
+| Open conversation | The selected session's ordered items, then live changes to those items on the same stream. |
+| Start in directory | New session ID or an error. |
+| Send text, interrupt work, end session | Acceptance or a reason for refusal. Acceptance isn't completion. |
+
+Open the stream without a gap between its initial contents and later changes.
+Send additions to growing text and update calls by item ID. On selection or
+reconnection read the conversation afresh. Ignore replies for an old selection.
+Keep summaries short and split large bodies to fit the line limit after JSON
+encoding. A slow reader can disconnect and start over.
+
+No replay cache, revision cursor or synchronization protocol beyond that.
+Measure opening and reconnecting to a long coding session before deciding
+whether to optimize either operation.
+
+**Window.** Keep the GPUI Kit application, registration notice and reconnecting
+transport. Put sessions grouped by directory on the left and the selected
+conversation on the right. Use the first prompt as a short title. Don't steal
+selection or focus when another agent answers.
+
+- **New session…** or Command-N opens the directory chooser. Show the trust
+  warning before starting. Show the actual provider, model and reported
+  thinking level before enabling Send.
+- Render selectable Markdown and code. Give each thinking block and tool call
+  its own collapsed row. Show the tool, useful argument and outcome. Expand
+  to see arguments and result. Follow new output only from the bottom.
+- Enter sends, Shift-Enter inserts a newline. While working, offer Interrupt
+  instead of Send. Escape dismisses an overlay first, otherwise interrupts
+  when available. Confirm End by name and explain that it is final.
+- Show disconnection and disable commands while offline. Never automatically
+  resend. If a reply was lost, say the outcome is unknown and let the user
+  check the conversation. Unsent text need not survive closing the window or
+  installing a new build.
+
+### Tasks
+
+Run in order. Each task is one plan, work and review cycle. Apply the
+[project checks](../AGENTS.md), including proving each gate detects a broken
+implementation. Ordinary tests use private roots, controlled event order and
+no installed harness, credentials, external provider or GUI.
+
+#### 1. A conversation with Pi
+
+Implement the conversation items, session rules and Pi adapter in `urd`.
+Drive them with a small recording of real Pi traffic and hand-built cases for
+unusual orderings. Add `make test-pi` for the isolated loopback check in the
+[Pi reference](harnesses/pi.md). Record the version tested.
+
+Gate:
+
+- `make test-pi` shows a real file read, streamed answer, interrupt and
+  follow-up. The provider sees the file contents and earlier context
+- replay the recording without Pi. One prompt yields one user item, each call
+  gets its own result and the final answer doesn't repeat streamed text
+- distinguish reversed parallel results, reused call IDs in successive turns,
+  a call that never ran and an execution error. Handle a split record, split
+  surrogate escapes, a retry and an interrupted compaction
+- the shared session rules handle no prompt echo, no final text copy, work
+  without a submission and cancellation without a reply. A stale interrupt
+  never stops new work. No shared code matches on Pi events
+
+#### 2. Concurrent sessions and history
+
+Connect the holder, adapter, session and SQLite store. Add session operations
+to the socket. Use a scripted child speaking recorded Pi RPC for daemon tests.
+Keep the counter tests separate from real sessions.
+
+Gate:
+
+- two sessions in one checkout and one in another can work independently.
+  Check working directories, including a path with spaces. Stderr between two
+  halves of a stdout record doesn't change the record
+- race two Sends. Only one starts. Interrupt and follow up on the same PID.
+  End a session during work and verify the saved history after reopening
+- a missing program, startup failure, blocked or broken stdin, bad output or
+  unexpected exit doesn't prevent another session from working
+- kill the daemon without preparing an upgrade. The database opens, completed
+  history is readable and no prompt is automatically sent again. Don't assert
+  how much unfinished text survives
+
+#### 3. Planned handoff
+
+Add preparation to the installer and daemon. Exercise it against a real holder
+and scripted child before involving signing or launchd.
+
+Gate:
+
+- try to prepare during startup and during a pending command. The installer
+  stops before replacement and the old session remains usable. Abandon a
+  prepared install and check that work and input resume
+- hand over during an answer and during a tool call. Hold half a record across
+  the handoff and let the child emit more output while the daemon is down.
+  The new daemon completes the original items, without losing or duplicating
+  text, a call or a prompt. The same child accepts a follow-up
+- the Milestone 1.5 adoption check and `make test-skip-adoption` still pass
+  without a counter archive
+
+#### 4. Conversation window
+
+Serve the listing and conversation streams. Replace the monitor and update
+`make test-client-window` to use the scripted child and private roots.
+
+Gate:
+
+- create, switch, send, inspect, interrupt and end by keyboard and pointer.
+  Cancel before launch. Check the trust notice, model, focus, scrolling,
+  background output and ended history
+- disconnect mid-answer, reconnect and switch sessions while output arrives.
+  A fresh window and the reconnected window show the same conversation. No
+  command repeats. A long title and a tool result over 1 MiB don't break it
+- inspect the native window on macOS in both appearances. Save screenshots.
+  Record transcript size, bytes transferred and time to display a long
+  conversation on open and reconnect. No timing threshold in the test
+
+#### 5. Installed upgrade
+
+Add `make test-pi-upgrade` using the signed install fixture, private settings,
+real Pi and the loopback provider. Run it, `make test-upgrade` and
+`make test-skip-setsid` separately, only with permission, on the Mac with the
+signing identity and no user holders. They replace the real app and login
+agent. Keep the recovery command and restore an ordinary install afterward.
+
+Gate:
+
+- the launch agent finds Pi and Node. Verify the test model before prompting.
+  Two sessions read different files. Check the contents in the model requests
+- pause one answer after a visible fragment. Quit the window and let the other
+  finish. Run `make install`. Check new client and daemon builds and PIDs,
+  unchanged holder and Pi PIDs, the unfinished answer and the completed one
+- release the response. Check one complete answer and a follow-up containing
+  pre-upgrade context. Start a new session on the new build and end all three.
+  The counter upgrade test and its negative control still pass
+
+### Milestone gate
+
+Use installed Ur and the intended Pi model for a real change in a trusted
+checkout. Inspect a call, interrupt and redirect the agent, reopen the window
+and upgrade during work. Continue without restating the task. Inspect the diff
+and run the project's checks. Record the task and anything that still needed Ox.
