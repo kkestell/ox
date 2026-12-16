@@ -116,13 +116,19 @@ directory at spawn. Resolve Pi and Node using the launch agent's absolute
 and `~/.cargo/bin`. Don't source shell startup files or search the project.
 Missing Pi must not prevent opening history.
 
-Keep the existing holder start and publication sequence. Add the working
-directory and separate stderr from stdout. Drain stderr and keep a short tail
-for diagnostics. Only stdout contributes to the protocol stream and offsets.
-Keep the existing input socket. One writer per session sends complete commands
-in order. Treat a permanent write failure as a failure of that session, not a
-reason to retry. If the holder can't forward input, stop the child and report
-why. A successful write isn't evidence that the agent acted on it.
+Keep the [holder start and publication sequence](../crates/ur-hold/src/lib.rs).
+Add the working directory and separate stderr from stdout. Drain stderr and
+keep a short tail for diagnostics. Only stdout contributes to the protocol
+stream and offsets. Bump the holder format from version 2, which mixes the two
+streams. Update the crate docs and fixtures. Reject old formats without
+deleting them.
+
+Keep one writer per session. The holder reads one connection to `in` at a
+time. Send complete commands in order. Dropping the connection lets the next
+daemon write without giving Pi EOF. Use Stop on `ctl` for End. A successful
+write isn't evidence that the agent acted on it. A permanent write failure
+ends the session. Don't retry the command. If the holder can't forward input,
+stop the child and report why rather than just dropping the input socket.
 
 **History.** SQLite holds sessions and their ordered conversation items. Pi
 holds its own model context. Never reconstruct one by prompting it with the
@@ -135,9 +141,10 @@ On an ordinary interruption or exit save useful partial output with its actual
 outcome. A rejected prompt gets an explanation, not an invented answer.
 A tool that never ran is different from one whose outcome is unknown.
 
-There is no write to SQLite per token. As the adapter finishes records, remove
-closed holder segments it no longer needs. A daemon crash can lose in-memory
-content. That is the trade for not making every display update a transaction.
+There is no write to SQLite per token. Retire closed segments through the last
+complete record, not through the last byte read. Keep the latest segment until
+cleanup. A daemon crash can lose in-memory content. That is the trade for not
+making every display update a transaction.
 
 **Planned upgrade.** Borrow the [separation between a surviving process and
 its replaceable owner](prior-art/README.md) from Orca. Milestone 1 already has
@@ -160,10 +167,11 @@ small amount of live state **once, at install time**.
    fails or the installer goes away while the old daemon is still serving,
    discard the handoff before resuming. Otherwise use the existing bundle swap,
    registration and client relaunch.
-4. The new daemon takes the existing daemon lock, restores the saved sessions
-   and follows each matching holder from its saved offset. Consume the handoff
-   once. Never prompt Pi again to recover an answer. Output produced during
-   the gap is just more input to the same adapter.
+4. The new daemon takes the existing daemon lock and reads the handoff before
+   starting any drains. Restore the saved sessions and follow each matching
+   holder from its saved record boundary, even if the child exited during the
+   gap. Consume the handoff once. Never prompt Pi again to recover an answer.
+   Output produced during the gap is just more input to the same adapter.
 
 Without a valid handoff, don't pretend to know the state of an interrupted
 conversation. Mark it interrupted, retain saved items and stop any remaining
@@ -171,15 +179,19 @@ agent through its verified holder. The counter checks from Milestone 1.5
 prove that the process machinery works, not that Ur can reconstruct a Pi
 conversation after an arbitrary kill.
 
-Milestone 1 counters are disposable. Stop them, uninstall the old build and
-move its roots aside before the first Milestone 2 install. No counter migration.
+Before the first Milestone 2 install or signed test, get permission to stop
+the test counters, run `make uninstall` on the old build and move its roots
+aside. Start with fresh roots. Don't migrate or delete an old counter database.
+
 Preserve real conversation history. If a new build can't read the live holder
 or handoff format, refuse before the swap and explain which sessions must end
 first. When a format changes, check the previous build's data, not just a
 reinstall of the same source.
 
 **Client.** Keep the local socket, handshake, request IDs, errors and 1 MiB
-JSON line limit. Replace the counter monitor with these operations:
+JSON line limit. Bump the protocol from version 2 for the session requests.
+Keep `list_clients` and the holder operations for the installation and counter
+checks. Replace the counter monitor in the window with these operations:
 
 | Request | Result |
 | --- | --- |
@@ -220,9 +232,10 @@ selection or focus when another agent answers.
 ### Tasks
 
 Run in order. Each task is one plan, work and review cycle. Apply the
-[project checks](../AGENTS.md), including proving each gate detects a broken
-implementation. Ordinary tests use private roots, controlled event order and
-no installed harness, credentials, external provider or GUI.
+[project checks](../AGENTS.md). Test each gate's behavior directly. Ordinary
+tests use private roots, controlled event order and no installed harness,
+credentials, external provider or GUI. Use `scripts/test-named.sh` for targets
+that select ignored tests by name.
 
 #### 1. A conversation with Pi
 
@@ -246,19 +259,31 @@ Gate:
 
 #### 2. Concurrent sessions and history
 
-Connect the holder, adapter, session and SQLite store. Add session operations
-to the socket. Use a scripted child speaking recorded Pi RPC for daemon tests.
-Keep the counter tests separate from real sessions.
+Add SQLite to `urd` and build the conversation store at `Paths::database()`
+(`ur.db`). Give it a schema version distinct from the counter database. Open
+it under the daemon lock. Connect the holder, adapter and session and add the
+session commands to the socket. Update the wire examples and mismatch tests.
+Use a scripted child speaking recorded Pi RPC for daemon tests.
+
+Give each holder one reader. On start and adoption, including a start that
+publishes late, route agent output to the session, never to the counter drain.
+Only the counter drain discards bytes from `first_retained()`. Keep counters
+out of history. Allow a conversation database in the replacement and signed
+install tests. Keep the signed fixture's check for fresh roots before install.
 
 Gate:
 
 - two sessions in one checkout and one in another can work independently.
   Check working directories, including a path with spaces. Stderr between two
-  halves of a stdout record doesn't change the record
+  halves of a stdout record doesn't change the record or its offsets. Keep
+  the holder's output grace test working with stdout alone
 - race two Sends. Only one starts. Interrupt and follow up on the same PID.
   End a session during work and verify the saved history after reopening
 - a missing program, startup failure, blocked or broken stdin, bad output or
-  unexpected exit doesn't prevent another session from working
+  unexpected exit doesn't prevent another session from working. Have a child
+  close stdin and stay alive, then send enough to break the pipe. Verify the
+  holder stops it and Ur reports the input failure without retrying
+- in a separate test, refuse an incompatible `ur.db` without changing it
 - kill the daemon without preparing an upgrade. The database opens, completed
   history is readable and no prompt is automatically sent again. Don't assert
   how much unfinished text survives
@@ -273,26 +298,31 @@ Gate:
 - try to prepare during startup and during a pending command. The installer
   stops before replacement and the old session remains usable. Abandon a
   prepared install and check that work and input resume
-- hand over during an answer and during a tool call. Hold half a record across
-  the handoff and let the child emit more output while the daemon is down.
-  The new daemon completes the original items, without losing or duplicating
-  text, a call or a prompt. The same child accepts a follow-up
-- the Milestone 1.5 adoption check and `make test-skip-adoption` still pass
-  without a counter archive
+- hand over during an answer and during a tool call. Leave an incomplete
+  record spanning two segments. Let the child finish it and emit more output
+  while the daemon is down. The new daemon completes the original items,
+  without losing or duplicating text, a call or a prompt. The same child
+  accepts a follow-up
+- the replacement daemon's holder watch still reports the offline ticker exit
+  and the survivor's new `exit 7` after rotation. `make test-skip-adoption`
+  still distinguishes the builds by whether they list an independent ticker
 
 #### 4. Conversation window
 
-Serve the listing and conversation streams. Replace the monitor and update
-`make test-client-window` to use the scripted child and private roots.
+Build the session watch and the selected conversation's item stream in `urd`,
+`ur-protocol` and `ur`. Don't send holder bytes to the window. Replace the
+monitor and its one-watch test. Use the scripted child and private roots in
+`make test-client-window`.
 
 Gate:
 
 - create, switch, send, inspect, interrupt and end by keyboard and pointer.
   Cancel before launch. Check the trust notice, model, focus, scrolling,
   background output and ended history
-- disconnect mid-answer, reconnect and switch sessions while output arrives.
-  A fresh window and the reconnected window show the same conversation. No
-  command repeats. A long title and a tool result over 1 MiB don't break it
+- disconnect the client mid-answer without killing `urd`. Reconnect and switch
+  sessions while output arrives. A fresh window and the reconnected window
+  show the same conversation. No command repeats. A long title and a tool
+  result over 1 MiB don't break it
 - inspect the native window on macOS in both appearances. Save screenshots.
   Record transcript size, bytes transferred and time to display a long
   conversation on open and reconnect. No timing threshold in the test
@@ -300,10 +330,12 @@ Gate:
 #### 5. Installed upgrade
 
 Add `make test-pi-upgrade` using the signed install fixture, private settings,
-real Pi and the loopback provider. Run it, `make test-upgrade` and
-`make test-skip-setsid` separately, only with permission, on the Mac with the
-signing identity and no user holders. They replace the real app and login
-agent. Keep the recovery command and restore an ordinary install afterward.
+real Pi and the loopback provider. Give the test launch agent the isolated Pi
+environment from the [Pi reference](harnesses/pi.md) on both installs. Run
+this check, `make test-upgrade` and `make test-skip-setsid` separately, only
+with permission, on the Mac with the signing identity and no user holders.
+They replace the real app and login agent. Keep the recovery command and
+restore an ordinary install afterward, without the test environment.
 
 Gate:
 
@@ -314,7 +346,8 @@ Gate:
   unchanged holder and Pi PIDs, the unfinished answer and the completed one
 - release the response. Check one complete answer and a follow-up containing
   pre-upgrade context. Start a new session on the new build and end all three.
-  The counter upgrade test and its negative control still pass
+- the counter upgrade and its `setsid` negative control still pass, as does
+  the separate launchd restart check in `make test-upgrade`
 
 ### Milestone gate
 
