@@ -1,6 +1,5 @@
 //! The holder's single-threaded event loop. Only this thread signals and reaps the child.
 
-use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, PipeReader, Read, Write};
 use std::os::fd::{AsRawFd, IntoRawFd};
@@ -30,19 +29,25 @@ const OUTPUT_BUFFER: usize = 64 * 1024;
 
 /// Runs a holder: the whole of the `ur-hold` binary.
 ///
-/// Arguments: `[--segment-size <bytes>] [--kill-delay <milliseconds>]`
+/// Arguments: `[--current-dir <dir>] [--segment-size <bytes>] [--kill-delay <milliseconds>]`
 /// `[--output-grace <milliseconds>] <holders> <id> <program> [<argument>...]`.
 /// Call once, in a dedicated process: this creates a session, installs a `SIGCHLD`
 /// handler, closes inherited descriptors above 2 and redirects standard error on publication.
 pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut args = args.as_slice();
+    let mut current_dir = None;
     let mut size = SEGMENT_SIZE;
     let mut kill_delay = KILL_DELAY;
     let mut output_grace = OUTPUT_GRACE;
     while let [flag, value, rest @ ..] = args
         && flag.as_encoded_bytes().starts_with(b"--")
     {
+        args = rest;
+        if flag == "--current-dir" {
+            current_dir = Some(value);
+            continue;
+        }
         let Some(n) = value.to_str().and_then(|s| s.parse().ok()) else {
             return usage();
         };
@@ -52,21 +57,22 @@ pub fn run() -> ExitCode {
             Some("--output-grace") => output_grace = Duration::from_millis(n),
             _ => return usage(),
         }
-        args = rest;
     }
-    let [holders, id, command @ ..] = args else {
+    let [holders, id, program, args @ ..] = args else {
         return usage();
     };
     let Some(id) = id.to_str().and_then(|s| s.parse().ok()) else {
         return usage();
     };
-    if command.is_empty() {
-        return usage();
+    let mut command = Command::new(program);
+    command.args(args);
+    if let Some(dir) = current_dir {
+        command.current_dir(dir);
     }
     match start(
         Path::new(holders),
         &id,
-        command,
+        &mut command,
         size,
         kill_delay,
         output_grace,
@@ -81,7 +87,7 @@ pub fn run() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: ur-hold [--segment-size <bytes>] [--kill-delay <milliseconds>] \
+        "usage: ur-hold [--current-dir <dir>] [--segment-size <bytes>] [--kill-delay <milliseconds>] \
                [--output-grace <milliseconds>] <holders> <id> <program> [<argument>...]"
     );
     ExitCode::from(2)
@@ -111,7 +117,7 @@ fn close_inherited() -> io::Result<()> {
 fn start(
     holders: &Path,
     id: &Id,
-    command: &[OsString],
+    command: &mut Command,
     size: u64,
     kill_delay: Duration,
     output_grace: Duration,
@@ -131,12 +137,10 @@ fn start(
     let segment = File::create_new(pending.join(layout::segment(0)))?;
     let null = File::options().write(true).open("/dev/null")?;
     let wake = child_notifications()?;
-    let (output, writer) = io::pipe()?;
-    let mut child = Command::new(&command[0])
-        .args(&command[1..])
+    let mut child = command
         .stdin(Stdio::piped())
-        .stdout(writer.try_clone()?)
-        .stderr(writer)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     let stdin = child.stdin.take().expect("spawned with piped stdin");
     let mut holder = Serve {
@@ -146,7 +150,6 @@ fn start(
         ctl,
         watchers: Vec::new(),
         input: Some(Input::new(stdin, input)),
-        output: Some(output),
         segment,
         size,
         end: 0,
@@ -172,7 +175,6 @@ struct Serve {
     ctl: UnixListener,
     watchers: Vec<Watcher>,
     input: Option<Input>,
-    output: Option<PipeReader>,
     segment: File,
     size: u64,
     end: u64,
@@ -195,12 +197,14 @@ impl Serve {
     fn serve(&mut self) -> io::Result<()> {
         let mut fds = Vec::new();
         let mut buf = vec![0; OUTPUT_BUFFER];
+        let mut tail = Vec::new();
+        let mut input_failed = false;
         loop {
             fds.clear();
             fds.push(readable(&self.wake));
-            if let Some(output) = &self.output {
-                fds.push(readable(output));
-            }
+            fds.extend(self.child.stdout.iter().map(readable));
+            let stderr_index = fds.len();
+            fds.extend(self.child.stderr.iter().map(readable));
             if let Some(input) = &self.input {
                 input.interests(&mut fds);
             }
@@ -217,16 +221,29 @@ impl Serve {
                 self.kill_at.or(self.exited.map(|(_, deadline)| deadline)),
             )?;
             if fds[0].revents != 0 {
+                self.wake.read_exact(&mut [0])?;
                 self.reap()?;
             }
-            if let Some(output) = &mut self.output
+            if let Some(stdout) = &mut self.child.stdout
                 && fds[1].revents != 0
             {
-                let n = output.read(&mut buf)?;
+                let n = stdout.read(&mut buf)?;
                 if n == 0 {
-                    self.output = None;
+                    self.child.stdout = None;
                 } else {
                     self.append(&buf[..n])?;
+                }
+            }
+            if let Some(stderr) = &mut self.child.stderr
+                && fds[stderr_index].revents != 0
+            {
+                let n = stderr.read(&mut buf)?;
+                if n == 0 {
+                    self.child.stderr = None;
+                } else {
+                    let take = n.min(layout::STDERR_LIMIT);
+                    tail.drain(..(tail.len() + take).saturating_sub(layout::STDERR_LIMIT));
+                    tail.extend_from_slice(&buf[n - take..n]);
                 }
             }
             self.control()?;
@@ -234,18 +251,24 @@ impl Serve {
                 && !input.pump()?
             {
                 self.input = None;
+                // The pipe may break before SIGCHLD wakes us for an ordinary exit.
+                self.reap()?;
+                input_failed = self.stop()?;
             }
             let now = Instant::now();
             if self.kill_at.is_some_and(|at| now >= at) {
                 self.signal(libc::SIGKILL)?;
                 self.kill_at = None;
+                self.input = None;
             }
             if let Some((exit, deadline)) = self.exited
-                && (self.output.is_none() || now >= deadline)
+                && ((self.child.stdout.is_none() && self.child.stderr.is_none()) || now >= deadline)
             {
+                fs::write(self.dir.join(layout::STDERR), tail)?;
                 return ExitRecord {
                     exit,
                     end: self.end,
+                    input_failed,
                 }
                 .publish(&self.dir);
             }
@@ -253,7 +276,6 @@ impl Serve {
     }
 
     fn reap(&mut self) -> io::Result<()> {
-        self.wake.read_exact(&mut [0])?;
         if self.exited.is_some() {
             return Ok(());
         }
@@ -304,11 +326,19 @@ impl Serve {
         let mut stop = false;
         self.watchers
             .retain_mut(|w| w.exchange(self.end, &mut stop));
-        if stop && self.exited.is_none() && self.kill_at.is_none() {
-            self.signal(libc::SIGTERM)?;
-            self.kill_at = Some(Instant::now() + self.kill_delay);
+        if stop {
+            self.stop()?;
         }
         Ok(())
+    }
+
+    fn stop(&mut self) -> io::Result<bool> {
+        if self.exited.is_some() || self.kill_at.is_some() {
+            return Ok(false);
+        }
+        self.signal(libc::SIGTERM)?;
+        self.kill_at = Some(Instant::now() + self.kill_delay);
+        Ok(true)
     }
 }
 
@@ -344,7 +374,7 @@ impl Input {
         }
     }
 
-    /// Returns false once the child has closed its input.
+    /// Returns false if the holder can no longer forward input.
     fn pump(&mut self) -> io::Result<bool> {
         while !self.pending.is_empty() {
             match self.stdin.write(&self.pending) {
@@ -353,8 +383,8 @@ impl Input {
                     self.pending.drain(..n);
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(false),
-                Err(e) => return Err(e),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return Ok(false),
             }
         }
         if self.writer.is_none() {

@@ -1,7 +1,7 @@
 //! Access to a published holder without relying on its PID for liveness.
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
@@ -121,7 +121,22 @@ impl Holder {
         UnixStream::connect(self.dir.join(INPUT))
     }
 
-    /// Follows the combined standard output and standard error from byte `offset`.
+    /// Returns the last 4 KiB of standard error after exit, replacing invalid UTF-8.
+    ///
+    /// # Errors
+    /// Returns an error if the tail cannot be read or exceeds the format limit.
+    pub fn stderr_tail(&self) -> io::Result<String> {
+        let mut bytes = Vec::new();
+        File::open(self.dir.join(layout::STDERR))?
+            .take(layout::STDERR_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > layout::STDERR_LIMIT {
+            return Err(layout::invalid());
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Follows the child's standard output from byte `offset`.
     ///
     /// # Errors
     /// Returns `NotFound` for discarded output or an error if the directory cannot be read.
@@ -197,7 +212,7 @@ mod tests {
             .unwrap();
         let copy = dir.path().join("fixture2");
         fs::create_dir(&copy).unwrap();
-        for entry in fs::read_dir("tests/fixtures/v2/fixture2").unwrap() {
+        for entry in fs::read_dir("tests/fixtures/v3/fixture2").unwrap() {
             let entry = entry.unwrap();
             fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
         }

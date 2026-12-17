@@ -1,4 +1,4 @@
-//! Holder directory names and version 2 metadata.
+//! Holder directory names and version 3 metadata.
 
 use std::fmt;
 use std::fs;
@@ -7,13 +7,15 @@ use std::path::Path;
 use std::str::FromStr;
 
 pub(crate) const VERSION: &str = "version";
-pub(crate) const FORMAT: &str = "2\n";
+pub(crate) const FORMAT: &str = "3\n";
 pub(crate) const BUILD: &str = "build";
 pub(crate) const PID: &str = "pid";
 pub(crate) const CHILD: &str = "child";
 pub(crate) const LOCK: &str = "lock";
 pub(crate) const INPUT: &str = "in";
 pub(crate) const CONTROL: &str = "ctl";
+pub(crate) const STDERR: &str = "stderr";
+pub(crate) const STDERR_LIMIT: usize = 4096;
 pub(crate) const EXIT: &str = "exit";
 pub(crate) const STOP: &[u8] = b"stop\n";
 

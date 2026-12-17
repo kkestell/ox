@@ -18,6 +18,8 @@ pub struct Starter {
     holders: PathBuf,
     program: OsString,
     args: Vec<OsString>,
+    current_dir: Option<PathBuf>,
+    search_path: Option<OsString>,
     segment_size: Option<u64>,
     kill_delay: Option<Duration>,
     output_grace: Option<Duration>,
@@ -35,6 +37,8 @@ impl Starter {
             holders: holders.into(),
             program: program.into(),
             args: Vec::new(),
+            current_dir: None,
+            search_path: None,
             segment_size: None,
             kill_delay: None,
             output_grace: None,
@@ -54,6 +58,18 @@ impl Starter {
         S: Into<OsString>,
     {
         self.args.extend(args.into_iter().map(Into::into));
+        self
+    }
+
+    /// Sets the child's working directory.
+    pub fn current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.current_dir = Some(dir.into());
+        self
+    }
+
+    /// Sets `PATH` for the holder and its child.
+    pub fn search_path(mut self, path: impl Into<OsString>) -> Self {
+        self.search_path = Some(path.into());
         self
     }
 
@@ -80,7 +96,7 @@ impl Starter {
     /// # Errors
     /// Returns an error if the holder cannot be launched, publish its directory or be opened.
     pub fn start(&self) -> io::Result<Holder> {
-        self.start_excluding(|_| false)
+        self.start_registered(|_| Ok(()))
     }
 
     /// Like [`Self::start`], but rejects an ID already used outside the holders directory.
@@ -88,14 +104,36 @@ impl Starter {
     /// # Errors
     /// Returns `AlreadyExists` for an excluded ID, or an error as for [`Self::start`].
     pub fn start_excluding(&self, reserved: impl FnOnce(&Id) -> bool) -> io::Result<Holder> {
+        self.start_registered(|id| {
+            if reserved(id) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            Ok(())
+        })
+    }
+
+    /// Registers the new ID after checking the directory and before launching `ur-hold`.
+    ///
+    /// # Errors
+    /// Returns the registration error without launching, or an error as for [`Self::start`].
+    pub fn start_registered(
+        &self,
+        register: impl FnOnce(&Id) -> io::Result<()>,
+    ) -> io::Result<Holder> {
         fs::create_dir_all(&self.holders)?;
         let id = Id::random()?;
         let dir = self.holders.join(id.as_str());
         let pending = self.holders.join(id.pending());
-        if reserved(&id) || dir.try_exists()? || pending.try_exists()? {
+        if dir.try_exists()? || pending.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let mut command = Command::new(&self.ur_hold);
+        if let Some(dir) = &self.current_dir {
+            command.arg("--current-dir").arg(dir);
+        }
+        if let Some(path) = &self.search_path {
+            command.env("PATH", path);
+        }
         if let Some(bytes) = self.segment_size {
             command.arg("--segment-size").arg(bytes.to_string());
         }
@@ -110,6 +148,7 @@ impl Starter {
                 .arg(grace.as_millis().to_string());
         }
         let (mut stderr, writer) = io::pipe()?;
+        register(&id)?;
         let mut process = command
             .arg(&self.holders)
             .arg(id.as_str())

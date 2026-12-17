@@ -100,7 +100,11 @@ fn rest(mut reader: impl Read) -> Vec<u8> {
 fn exited(holder: &Holder, exit: ChildExit, end: u64) {
     assert_eq!(
         holder.status().unwrap(),
-        Status::Exited(ExitRecord { exit, end })
+        Status::Exited(ExitRecord {
+            exit,
+            end,
+            input_failed: false,
+        })
     );
 }
 
@@ -139,6 +143,26 @@ fn reserved_id_is_rejected_before_launch() {
     assert_eq!(
         starter.start_excluding(|_| true).unwrap_err().kind(),
         io::ErrorKind::AlreadyExists
+    );
+}
+
+#[test]
+fn registered_child_sees_its_directory_and_search_path() {
+    let dir = directory();
+    let work = dir.path().join("working directory");
+    fs::create_dir(&work).unwrap();
+    let holder = shell(
+        &dir,
+        r#"read id < registered; echo "$id"; echo "$PATH"; pwd -P"#,
+    )
+    .current_dir(&work)
+    .search_path("/some/bin:/other/bin")
+    .start_registered(|id| fs::write(work.join("registered"), format!("{id}\n")))
+    .unwrap();
+    let cwd = work.canonicalize().unwrap();
+    assert_eq!(
+        rest(holder.follow(0).unwrap()),
+        format!("{}\n/some/bin:/other/bin\n{}\n", holder.id(), cwd.display()).as_bytes()
     );
 }
 
@@ -243,6 +267,27 @@ fn output_reads_back_from_every_offset_across_segments() {
 }
 
 #[test]
+fn stderr_between_stdout_fragments_is_drained_without_advancing_offsets() {
+    let dir = directory();
+    let (holder, _guard) = start(&shell(
+        &dir,
+        r"printf first; dd if=/dev/zero bs=65536 count=8 >&2 2>/dev/null
+          echo second; exec 1>&-; printf 'end\377' >&2",
+    ));
+    let mut output = holder.follow(0).unwrap();
+    guarded("draining stderr", move || {
+        assert_eq!(rest(&mut output), b"firstsecond\n");
+        assert_eq!(output.position(), 12);
+    });
+    exited(&holder, ChildExit::Code(0), 12);
+    assert_eq!(rest(holder.follow(5).unwrap()), b"second\n");
+    assert_eq!(
+        holder.stderr_tail().unwrap(),
+        "\0".repeat(4092) + "end\u{fffd}"
+    );
+}
+
+#[test]
 fn output_written_without_a_follower_reads_back_from_the_saved_offset() {
     let dir = directory();
     let (holder, _guard) = start(&quiet(&dir).segment_size(16));
@@ -321,6 +366,30 @@ fn input_connections_reach_the_same_child_in_order() {
         expect(&mut follower, b"caf\xc3\xa9 \xff\nqueued\nmarker\n");
     });
     assert_eq!(holder.status().unwrap(), Status::Running);
+}
+
+#[test]
+fn broken_input_stops_the_child_and_records_the_failure() {
+    let dir = directory();
+    let (holder, _guard) = start(&shell(
+        &dir,
+        "exec 0</dev/null; echo ready; exec tail -f /dev/null",
+    ));
+    let mut follower = holder.follow(0).unwrap();
+    expect(&mut follower, b"ready\n");
+    holder.input().unwrap().write_all(b"input\n").unwrap();
+    assert_eq!(
+        guarded("stopping on broken stdin", move || rest(follower)),
+        b""
+    );
+    assert_eq!(
+        holder.status().unwrap(),
+        Status::Exited(ExitRecord {
+            exit: ChildExit::Signal(15),
+            end: 6,
+            input_failed: true,
+        })
+    );
 }
 
 #[test]
@@ -479,9 +548,18 @@ fn format_1_fixture_is_rejected_and_kept() {
 }
 
 #[test]
-fn format_2_fixture_reads_as_an_exited_holder() {
+fn format_2_fixture_is_rejected_and_kept() {
+    let dir = Path::new("tests/fixtures/v2");
+    let error = Holder::open(dir, &"fixture2".parse().unwrap()).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert_eq!(fs::read(dir.join("fixture2/version")).unwrap(), b"2\n");
+}
+
+#[test]
+fn format_3_fixture_reads_as_an_exited_holder() {
     let holder =
-        Holder::open(Path::new("tests/fixtures/v2"), &"fixture2".parse().unwrap()).unwrap();
+        Holder::open(Path::new("tests/fixtures/v3"), &"fixture2".parse().unwrap()).unwrap();
+    assert_eq!(holder.stderr_tail().unwrap(), "diagnostic\n");
     assert_eq!(holder.pid(), 4242);
     assert_eq!(holder.child(), 4243);
     assert_eq!(holder.build(), "fixture");
@@ -510,7 +588,7 @@ fn stop_kills_a_child_that_ignores_sigterm() {
 #[test]
 fn exit_record_waits_the_output_grace_when_output_stays_open() {
     let dir = directory();
-    let holder = shell(&dir, "tail -f /dev/null & echo $! >&2; read line")
+    let holder = shell(&dir, "tail -f /dev/null 2>/dev/null & echo $!; read line")
         .output_grace(TIMER)
         .start()
         .unwrap();

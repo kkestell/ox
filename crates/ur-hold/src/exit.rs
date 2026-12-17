@@ -22,8 +22,10 @@ pub enum ChildExit {
 pub struct ExitRecord {
     /// How the child ended.
     pub exit: ChildExit,
-    /// End offset of the child's output: the number of bytes recorded.
+    /// Number of bytes recorded from the child's standard output.
     pub end: u64,
+    /// The holder stopped the child because it could not forward input.
+    pub input_failed: bool,
 }
 
 impl ExitRecord {
@@ -40,7 +42,11 @@ impl fmt::Display for ExitRecord {
             ChildExit::Code(code) => writeln!(f, "code {code}")?,
             ChildExit::Signal(signal) => writeln!(f, "signal {signal}")?,
         }
-        writeln!(f, "end {}", self.end)
+        writeln!(f, "end {}", self.end)?;
+        if self.input_failed {
+            writeln!(f, "input failed")?;
+        }
+        Ok(())
     }
 }
 
@@ -61,9 +67,12 @@ impl FromStr for ExitRecord {
             "signal" if number > 0 => ChildExit::Signal(number),
             _ => return Err(invalid()),
         };
+        let failure = end.strip_suffix("\ninput failed");
         let record = Self {
             exit,
-            end: end
+            input_failed: failure.is_some(),
+            end: failure
+                .unwrap_or(end)
                 .parse()
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
         };
