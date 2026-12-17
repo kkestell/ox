@@ -1,5 +1,7 @@
 //! `urd`, the per-user Ur daemon, serves clients on a private Unix socket.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "not connected to holders yet"))]
+mod conversation;
 mod holders;
 mod lock;
 mod log;

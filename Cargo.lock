@@ -7480,6 +7480,8 @@ dependencies = [
  "libc",
  "mimalloc",
  "rustix",
+ "serde",
+ "serde_json",
  "signal-hook",
  "tempfile",
  "ur-hold",

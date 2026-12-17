@@ -1,0 +1,408 @@
+use serde_json::{Value, json};
+
+use super::session::{Item, Outcome, ToolStatus};
+use super::*;
+
+fn written(command: Command) -> Value {
+    let Command::Write(bytes) = command else {
+        panic!("unexpected Stop")
+    };
+    assert!(bytes.ends_with(b"\n"));
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+const RECORDING: &str = include_str!("../../tests/fixtures/pi/1.10.0.jsonl");
+
+fn ready() -> Conversation {
+    let (mut c, _) = Conversation::start();
+    let reply = RECORDING.split_inclusive('\n').nth(1).unwrap();
+    assert_eq!(c.feed(reply.as_bytes()), None);
+    assert_eq!(c.session.state, State::Ready);
+    c
+}
+
+fn working() -> Conversation {
+    let mut c = ready();
+    c.send("hi").unwrap();
+    c
+}
+
+fn event(c: &mut Conversation, record: &str) {
+    assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
+}
+
+fn text(text: &str, complete: bool) -> Item {
+    Item::Text {
+        text: text.into(),
+        complete,
+        thinking: false,
+    }
+}
+
+#[test]
+fn recorded_reads() {
+    let mut lines = RECORDING.split_inclusive('\n');
+    let (mut c, start) = Conversation::start();
+    assert_eq!(
+        written(start),
+        serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
+    );
+    assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
+    assert_eq!(
+        c.session.model,
+        Some(("loopback".into(), "fixture".into(), "off".into()))
+    );
+    let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    let message = prompt["message"].as_str().unwrap();
+    assert_eq!(written(c.send(message).unwrap()), prompt);
+    assert_eq!(c.session.items, [Item::User(message.into())]);
+    let mut fragments = 0;
+    for line in lines {
+        assert_eq!(c.session.state, State::Working(1));
+        assert_eq!(c.feed(line.as_bytes()), None);
+        if line.contains("\"type\":\"text_delta\"") {
+            let expected = ["part ", "part two"][fragments];
+            assert_eq!(c.session.items[3], text(expected, false));
+            fragments += 1;
+        }
+    }
+    assert_eq!(fragments, 2);
+    let read = |path: &str, result: &str| Item::Tool {
+        name: "read".into(),
+        arguments: json!({"path":path}),
+        status: ToolStatus::Succeeded,
+        result: vec![json!({"type":"text","text":result})],
+    };
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User(message.into()),
+            read("first.txt", "part"),
+            read("second.txt", "two"),
+            text("part two", true),
+            Item::Outcome(Outcome::Completed)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+const STARTED: &str = r#"{"type":"response","command":"prompt","id":"2","success":true,"data":{"disposition":"started"}}"#;
+const ABORT: &str = r#"{"type":"response","command":"abort","id":"3","success":true}"#;
+const ABORTED: &str = r#"{"type":"agent_settled","aborted":true}"#;
+const SETTLED: &str = r#"{"type":"agent_settled","aborted":false}"#;
+const ANSWER: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}"#;
+
+#[test]
+fn interrupt_waits_for_the_right_reply_and_settlement() {
+    for [first, second] in [[ABORT, ABORTED], [ABORTED, ABORT]] {
+        let mut c = working();
+        event(&mut c, STARTED);
+        assert_eq!(
+            written(c.interrupt(1).unwrap()),
+            json!({"type":"abort","id":"3"})
+        );
+        event(&mut c, first);
+        event(&mut c, &ABORT.replace('3', "2"));
+        event(&mut c, &ABORT.replace("abort", "prompt"));
+        assert_eq!(c.session.state, State::Interrupting(1));
+        assert_eq!(c.send("too soon"), None);
+        event(&mut c, second);
+        assert_eq!(
+            c.session.items.last(),
+            Some(&Item::Outcome(Outcome::Interrupted))
+        );
+        c.send("again").unwrap();
+        assert_eq!(c.interrupt(1), None);
+        assert_eq!(c.session.state, State::Working(2));
+    }
+}
+
+#[test]
+fn preflight_interrupt_does_not_escape_a_refused_prompt() {
+    for compaction in [true, false] {
+        let mut c = working();
+        assert_eq!(c.interrupt(1), None);
+        if compaction {
+            let command = c.feed(b"{\"type\":\"compaction_start\"}\n").unwrap();
+            assert_eq!(written(command), json!({"type":"abort","id":"3"}));
+            event(&mut c, r#"{"type":"compaction_end","aborted":true}"#);
+        }
+        event(
+            &mut c,
+            r#"{"type":"response","command":"prompt","id":"2","success":false,"error":"denied"}"#,
+        );
+        if compaction {
+            assert_eq!(c.session.state, State::Interrupting(1));
+            event(&mut c, ABORT);
+        }
+        assert_eq!(
+            c.session.items[1],
+            Item::Outcome(Outcome::Failed("denied".into()))
+        );
+        c.send("next").unwrap();
+        event(&mut c, r#"{"type":"agent_start"}"#);
+        assert_eq!(c.session.state, State::Working(2));
+    }
+}
+
+#[test]
+fn interrupting_compaction_preserves_the_answer() {
+    let mut c = working();
+    event(&mut c, STARTED);
+    event(&mut c, ANSWER);
+    event(&mut c, r#"{"type":"agent_end"}"#);
+    event(&mut c, r#"{"type":"compaction_start"}"#);
+    c.interrupt(1).unwrap();
+    event(&mut c, ABORTED);
+    event(&mut c, ABORT);
+    assert_eq!(
+        c.session.items[1..],
+        [text("done", true), Item::Outcome(Outcome::Interrupted)]
+    );
+}
+
+#[test]
+fn retry_is_one_submission() {
+    for retry in [true, false] {
+        let mut c = working();
+        event(&mut c, STARTED);
+        event(
+            &mut c,
+            r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"busy"}}"#,
+        );
+        event(&mut c, r#"{"type":"agent_end"}"#);
+        assert_eq!(c.session.state, State::Working(1));
+        let mut expected = vec![Item::User("hi".into())];
+        if retry {
+            event(&mut c, r#"{"type":"auto_retry_start"}"#);
+            event(&mut c, r#"{"type":"agent_start"}"#);
+            event(&mut c, ANSWER);
+            expected.extend([text("done", true), Item::Outcome(Outcome::Completed)]);
+        } else {
+            expected.push(Item::Outcome(Outcome::Failed("busy".into())));
+        }
+        event(&mut c, SETTLED);
+        assert_eq!(c.session.items, expected);
+        assert_eq!(c.session.state, State::Ready);
+    }
+}
+
+#[test]
+fn tool_results_match_within_a_turn() {
+    let mut c = working();
+    event(&mut c, STARTED);
+    let turn = r#"{"type":"turn_start"}"#;
+    event(&mut c, turn);
+    event(
+        &mut c,
+        r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"read","arguments":{}},{"type":"toolCall","id":"b","name":"read","arguments":{}}]}}"#,
+    );
+    let start = r#"{"type":"tool_execution_start","toolCallId":"a"}"#;
+    event(&mut c, start);
+    event(&mut c, &start.replace("\"a\"", "\"b\""));
+    event(
+        &mut c,
+        r#"{"type":"tool_execution_end","toolCallId":"b","result":{"content":[{"text":"second"}]},"isError":false,"durationMs":1}"#,
+    );
+    assert!(matches!(
+        c.session.items[1],
+        Item::Tool {
+            status: ToolStatus::Running,
+            ..
+        }
+    ));
+    event(
+        &mut c,
+        r#"{"type":"tool_execution_end","toolCallId":"a","result":{"content":[{"text":"first"}]},"isError":true,"durationMs":0}"#,
+    );
+    event(&mut c, turn);
+    event(
+        &mut c,
+        r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"write","arguments":{}},{"type":"toolCall","id":"b","name":"write","arguments":{}}]}}"#,
+    );
+    event(&mut c, start);
+    event(
+        &mut c,
+        r#"{"type":"tool_execution_end","toolCallId":"a","result":{"content":[]},"isError":true}"#,
+    );
+    event(&mut c, &start.replace("\"a\"", "\"b\""));
+    event(
+        &mut c,
+        r#"{"type":"tool_execution_update","toolCallId":"b","partialResult":{"content":[{"text":"partial"}]}}"#,
+    );
+    c.exited(ChildExit::Code(1));
+    for (item, expected, body) in [
+        (1, ToolStatus::Failed, "first"),
+        (2, ToolStatus::Succeeded, "second"),
+        (3, ToolStatus::NotRun, ""),
+        (4, ToolStatus::Unknown, "partial"),
+    ] {
+        let Item::Tool { status, result, .. } = &c.session.items[item] else {
+            panic!()
+        };
+        assert_eq!(*status, expected);
+        if !body.is_empty() {
+            assert_eq!(result[0]["text"], body);
+        }
+    }
+    assert_eq!(
+        c.session.state,
+        State::Ended(End::Exited(ChildExit::Code(1)))
+    );
+    assert!(matches!(
+        c.session.items.last(),
+        Some(Item::Outcome(Outcome::Failed(_)))
+    ));
+}
+
+#[test]
+fn fragmented_records_and_split_surrogates() {
+    let records = concat!(
+        "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"thinking_delta\",\"contentIndex\":0,\"delta\":\"café\\n\"}}\r\n",
+        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"a\uD83D"}}"#,
+        "\n",
+        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"\uDE03b"}}"#,
+        "\n",
+    );
+    let mut c = working();
+    for byte in records.as_bytes() {
+        assert_eq!(c.feed(&[*byte]), None);
+    }
+    assert_eq!(
+        c.session.items[1],
+        Item::Text {
+            text: "café\n".into(),
+            thinking: true,
+            complete: false
+        }
+    );
+    assert_eq!(c.session.items[2], text("a😃b", false));
+    let mut together = working();
+    assert_eq!(together.feed(records.as_bytes()), None);
+    assert_eq!(together.session.items, c.session.items);
+    assert_eq!(c.feed(ANSWER.as_bytes()), None);
+    c.exited(ChildExit::Code(143));
+    assert_eq!(c.session.items[2], text("a😃b", false));
+    assert!(matches!(
+        c.session.items[3],
+        Item::Outcome(Outcome::Failed(_))
+    ));
+}
+
+#[test]
+fn only_a_complete_reply_releases_a_deferred_abort() {
+    let mut c = working();
+    let summary = format!(
+        r#"{{"messages":[{{"type":"agent_settled","text":"{}"}}],"type":"agent_end"}}"#,
+        "x".repeat(1 << 20)
+    );
+    event(&mut c, &summary);
+    assert_eq!(c.feed(STARTED.as_bytes()), None);
+    assert_eq!(c.interrupt(1), None);
+    assert!(matches!(c.feed(b"\n"), Some(Command::Write(_))));
+}
+
+#[test]
+fn prompt_reply_can_follow_settlement_or_report_no_work() {
+    let mut c = working();
+    event(&mut c, ANSWER);
+    event(&mut c, SETTLED);
+    assert_eq!(c.send("too soon"), None);
+    event(&mut c, STARTED);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(c.session.items[2], Item::Outcome(Outcome::Completed));
+    let mut c = working();
+    event(&mut c, &STARTED.replace("started", "handled"));
+    assert_eq!(c.session.state, State::Ready);
+    assert!(matches!(
+        c.session.items[1],
+        Item::Outcome(Outcome::Failed(_))
+    ));
+}
+
+#[test]
+fn malformed_work_stops_pi() {
+    for input in [
+        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"\uDE03"}}"#,
+        r#"{"type":"message_end","message":{"role":"assistant"}}"#,
+        r#"{"type":"tool_execution_end","toolCallId":"missing"}"#,
+        r#"{"type":"agent_settled"}"#,
+    ] {
+        let mut c = working();
+        assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
+        c.exited(ChildExit::Code(1));
+        assert!(matches!(c.session.state, State::Ended(End::Failed(_))));
+    }
+}
+
+#[test]
+fn unavailable_model_or_invalid_output_fails_startup() {
+    for input in [
+        "not JSON",
+        r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{}}"#,
+        r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{"model":{"provider":"unknown","id":"unknown"}}}"#,
+    ] {
+        let (mut c, _) = Conversation::start();
+        assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
+        assert_eq!(c.send("no"), None);
+        assert_eq!(c.end(), None);
+        c.exited(ChildExit::Code(0));
+        assert!(matches!(c.session.state, State::Ended(End::Failed(_))));
+    }
+}
+
+#[test]
+fn end_is_final_even_if_replies_arrive_before_exit() {
+    let mut interrupted = working();
+    assert_eq!(interrupted.interrupt(1), None);
+    for mut c in [Conversation::start().0, ready(), working(), interrupted] {
+        assert_eq!(c.end(), Some(Command::Stop));
+        assert!(matches!(c.session.state, State::Ending { .. }));
+        event(&mut c, STARTED);
+        assert_eq!(c.send("no"), None);
+        assert_eq!(c.interrupt(1), None);
+        c.exited(ChildExit::Code(0));
+        assert_eq!(c.session.state, State::Ended(End::User));
+        assert_eq!(c.send("no"), None);
+        assert_eq!(c.end(), None);
+    }
+}
+
+#[test]
+fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
+    let mut s = Session::new(true);
+    assert!(!s.begin(None));
+    s.state = State::Ready;
+    assert!(s.begin(Some("one")));
+    assert!(!s.begin(Some("two")));
+    assert_eq!(s.items, [Item::User("one".into())]);
+    assert!(s.interrupt(1));
+    assert!(!s.interrupt(1));
+    s.finish(Outcome::Interrupted);
+    assert!(s.begin(None));
+    assert_eq!(s.state, State::Working(2));
+    assert!(!s.interrupt(1));
+    let i = s.add(text("answer", false));
+    s.complete_text(i);
+    s.add(Item::Tool {
+        name: "read".into(),
+        arguments: json!({}),
+        status: ToolStatus::Pending,
+        result: vec![],
+    });
+    s.finish(Outcome::Completed);
+    assert_eq!(s.items[2], text("answer", true));
+    assert!(matches!(
+        s.items[3],
+        Item::Tool {
+            status: ToolStatus::NotRun,
+            ..
+        }
+    ));
+    assert_eq!(s.state, State::Ready);
+    let mut fixed = Session::new(false);
+    fixed.state = State::Ready;
+    assert!(fixed.begin(None));
+    assert!(!fixed.interrupt(1));
+    assert!(fixed.end(End::User));
+}
