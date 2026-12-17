@@ -27,7 +27,7 @@ Plans live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/
 ## Design
 
 7. Settle every decision yourself. Choose the design that leaves the codebase simplest overall, which may rewrite an abstraction or delete code rather than make the smallest change.
-8. Work out each of the following the change touches, and record it under Design:
+8. Work out each of the following, and record it under Design, saying why when the change touches none of it:
    - **Ownership.** The one component that owns each piece of state and decides each rule the change adds or moves. Every other component derives from it or asks it. In `oxd`, the goroutine that owns the state and the operations other code posts to it.
    - **Boundaries.** What crosses each interface the change touches, such as the protocol, the store, a harness, the MCP tools, or the web client's modules, and which side knows what. Where input is checked, once, and the type it is checked into.
    - **State.** Types for new or changed state that admit only valid values: fields valid only together, or only in one state, live in one value that exists only while they are valid; in TypeScript, a discriminated union. Name each state, the event that enters it, and the event that leaves it.

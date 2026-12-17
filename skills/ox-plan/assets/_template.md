@@ -1,6 +1,6 @@
 # Plan title
 
-Write the plan after settling the design. Delete unused headings and placeholder text, including this guidance.
+Write the plan after settling the design. Keep every heading. Delete placeholder text, including this guidance.
 
 ## Goal
 
@@ -12,7 +12,7 @@ State the problem and what is true when the work is done.
 
 ## Design
 
-Keep the subsections the change touches.
+Fill every subsection. Where the change touches none of it, write one line saying so and why, such as `None: the change adds no state.`
 
 ### Ownership
 
@@ -30,6 +30,10 @@ The new or changed types, written so they admit only valid values, and each stat
 type Example struct{}
 ```
 
+### Construction
+
+Where a type, an API, or an owner makes the wrong code impossible to write, in place of a check, guard, or test that catches it.
+
 ### Performance
 
 The cost of each path the change puts work on, at realistic sizes.
@@ -40,7 +44,7 @@ Each concrete failure and what the user sees.
 
 ## Decisions
 
-Choices the Design and tasks do not explain, with the constraint behind each.
+Choices the Design and tasks do not explain, with the constraint behind each, or `None.`
 
 ## Implementation plan
 
@@ -60,4 +64,4 @@ func Example(arg Type) (Result, error)
 
 ## Documentation updates
 
-- Each guide or developer document whose facts change, and the change. Omit this section if there is none.
+- Each guide or developer document whose facts change, and the change, or `None: <the guides and developer docs checked>.`
