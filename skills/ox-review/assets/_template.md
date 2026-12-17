@@ -2,36 +2,34 @@
 
 Delete placeholder text and unused sections, including this guidance. Give every finding an ID in severity order, most severe first: `F1`, `F2`, and so on. Each finding gets its own section. Do not put findings in bullets, and do not nest them under severity or category headings.
 
-Every finding is fixed during the review, so its fix label is `Fixed`.
-
 Severity describes the cost of leaving the finding unfixed. The levels, most severe first:
 
 - `High`: wrong results, lost or corrupted data, a crash, or a security hole that normal use can trigger.
-- `Medium`: wrong behavior that only an uncommon but realistic case triggers, or code that makes future changes materially riskier or more expensive.
+- `Medium`: wrong behavior that only an uncommon but realistic case triggers; a cost users notice at realistic sizes; or a design that makes future changes materially riskier, such as a fact with two sources, a type that admits invalid states the code must guard, or a detail that leaks across a boundary.
 - `Low`: an unlikely edge case, or no effect on behavior and little effect on future changes, such as unclear naming, stale comments, or minor duplication.
 
 Categories:
 
-- `Intent`: the brief's outcome, decisions, and scope.
+- `Intent`: the request and the plan's Goal and Design.
+- `Ownership`: one owner and one source for each fact and rule, with the rest derived.
+- `Boundaries`: each component's job, dependency direction, what crosses each interface, and input checked once at the boundary.
+- `State`: types that admit only valid values.
+- `Construction`: types, APIs, and owners that make a defect impossible to write instead of checks that catch it.
+- `Performance`: material costs at realistic sizes.
+- `Concurrency`: shared state, goroutine and task lifetime, and cancellation.
 - `Correctness`: required behavior and reachable state changes.
 - `Error handling`: failures, useful errors, cancellation, and partial effects.
 - `Resources`: resource ownership, lifetime, and cleanup.
-- `Concurrency`: shared state, task lifetime, and cancellation.
 - `Security`: trust boundaries, permissions, and secrets.
-- `Performance`: material costs for realistic inputs.
-- `API design`: caller contracts and shared interfaces.
-- `Architecture`: responsibilities, dependencies, and needless complexity.
 - `Dependencies`: library choices and integration costs.
 - `Simplicity`: less code and fewer concepts with behavior preserved.
-- `Readability`: clear control flow and local reasoning.
-- `Naming`: clear and consistent vocabulary.
-- `Comments`: useful explanations of intent, constraints, and consequences in the code.
-- `Documentation`: caller guidance and design documents associated with the code under review.
+- `Readability`: clear control flow, local reasoning, and consistent names.
+- `Documentation`: comments, caller guidance, user guides, and developer docs associated with the code under review.
 - `Testing`: behavior coverage and reliable assertions.
 
 ## Scope and coverage
 
-State what you reviewed in a short paragraph, and name the brief you checked it against, if any.
+State what you reviewed in a short paragraph, and name the plan you checked it against, if any.
 
 Gaps:
 
@@ -39,22 +37,22 @@ Gaps:
 
 ## Summary
 
-| ID | Severity | Category    | Fix   | Title                                |
-| -- | -------- | ----------- | ----- | ------------------------------------ |
-| F1 | High     | Correctness | Fixed | Parser drops the final token         |
-| F2 | Low      | Resources   | Fixed | Unclosed file handle on early return |
+| ID | Severity | Category  | Title                                   |
+| -- | -------- | --------- | --------------------------------------- |
+| F1 | High     | State     | Turn state admits a result with no turn |
+| F2 | Low      | Resources | Unclosed file handle on early return    |
 
 If there are no findings, replace the table with `No findings.` and omit the finding sections.
 
-## F1. Parser drops the final token
+## F1. Turn state admits a result with no turn
 
-High · Correctness · Fixed · `src/parser.rs:42`
+High · State · `internal/server/turn.go:42`
 
 What happens, when, and what it affects, in short paragraphs. Use a list only for a real enumeration, such as several locations.
 
 ### Evidence
 
-How you confirmed it: the trace, reproduction, test, or output. Omit this section when there is nothing beyond the description.
+How you confirmed it: the trace, reproduction, test, or output, or for a design finding, the concrete consequence. Omit this section when there is nothing beyond the description.
 
 ### Fix
 

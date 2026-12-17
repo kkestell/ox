@@ -1,6 +1,6 @@
 ---
 name: ox-review
-description: "Review code in staged changes, a diff, branch, commit, or specified files, fix every finding after asking the user for any decision a fix needs, write a review in Ox's records directory, and stage the fixes. Do not use for plan critiques or standalone documentation reviews. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it."
+description: "Review code in staged changes, a diff, branch, commit, or specified files for ownership, boundaries, state design, correctness by construction, performance, and correctness; fix every finding; write a review in Ox's records directory; and stage the fixes. Do not use for plan critiques or standalone documentation reviews. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it."
 argument-hint: "[review scope]"
 ---
 
@@ -8,9 +8,9 @@ Use this skill only when the user invokes it or explicitly asks for it, or when 
 
 ## Objective
 
-Review the code the user names, fix every finding, and stage the fixes. Decide every fix yourself except one that raises a product question, which the user decides.
+Review the code the user names, fix every finding, and stage the fixes. Judge the design first: who owns each fact, what crosses each boundary, whether the types admit invalid states, whether the code is correct by construction, and what it costs at realistic sizes. Then judge behavior.
 
-Briefs, plans, work logs, and reviews live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/agents/`, which every checkout shares. Paths such as `reviews/` below are relative to it.
+Plans, work logs, and reviews live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/agents/`, which every checkout shares. Paths such as `reviews/` below are relative to it.
 
 Correctness matters for what happens in normal use. Handling every case that could occur does not.
 
@@ -20,56 +20,63 @@ This skill and `reviews/` are for code reviews. Plan critiques and standalone do
 
 1. Read `<review_scope> $ARGUMENTS </review_scope>`. Ask for clarification only when the answer would change what you review.
 2. For staged changes, a diff, a branch, or a commit, inspect the changes and the code that calls or depends on them. For named files, directories, or the whole codebase, review that full scope. For a feature review, check other code the feature needs, even when it is outside the diff.
+3. Read the requirements that define the behavior: the request, and the plan in `plans/` when the scope names one. Check that the change delivers the plan's Goal and keeps its Design, and report each gap as an `Intent` finding. A departure the work log explains is a finding only when the result is worse than the plan.
+4. Read the sections of `docs/dev/architecture.md`, and of `docs/dev/web-client.md` for client code, that cover the code under review, and the Code rules in [`AGENTS.md`](../../AGENTS.md#code).
 
-## Review
+## Review the design
 
-3. Trace behavior through callers, state changes, resource lifetimes, and tests. For state the change holds, trace every update that changes it, including another client's actions that arrive as notifications. Judge implementation choices by their purpose and consequence. Do not treat a language feature or coding pattern as a defect on its own.
-4. Read the requirements that define the behavior. Read the sections of `docs/dev/architecture.md`, and of `docs/dev/web-client.md` for client code, that cover the code under review, and check that the code keeps each rule they state. If the user has approved a new design, review against that design. When the scope or the changes under review include a brief in `briefs/`, or a plan that links one, read the brief and check that the change delivers its Outcome, keeps each of its Decisions, and leaves out what it puts Out of scope. Report each gap as an `Intent` finding. A decision the user approved later, such as a changed Check your assumptions entry in the plan, overrides the brief. Flag complex or expensive code that adds no required behavior, including defensive or speculative code: redundant checks, fallbacks, retries, and recovery for failures that have not happened.
-5. Confirm each suspected bug by tracing the code, reproducing the behavior, or running a focused check before reporting it. If you cannot confirm it, leave it out. Do not report missing defensive code, and do not ask for tests of hypothetical edge cases. Choose checks that fit the repository. Do not require a fixed set of commands, and stay within the requested scope. Say when you reviewed only part of the code. Do not change the code under review until Fix. Revert any edit a check needs before you finish.
-6. A new test whose case an existing test's setup already reaches is a `Testing` finding; fix it by moving its assertions into that test.
+5. Trace each piece of state the change adds, holds, or moves: where it is written, who reads it, and every update that changes it, including another client's actions that arrive as notifications. Check each of the following, and report what fails:
+   - **Ownership.** Each fact has one source, and each rule is decided in one place, by the owner of the state; callers take its answer. A copy of a fact that one update can change without the other, a value stored that could be derived, or a rule decided in two places is a finding. In `oxd`, a session's state is touched only by its goroutine, and a harness reports only through `Events`.
+   - **Boundaries.** Each component does one job and knows only what its interface gives it. Input is checked once, at the boundary, into a type that holds only valid values. Harness payloads pass through the server untouched, `internal/agent` changes only for what a real harness needs, and the web client's decisions live in plain modules and hooks, not components. A dependency that points the wrong way, a detail that leaks across an interface, or a check repeated past the boundary is a finding.
+   - **State.** Fields valid only together, or only in one state, live in one value that exists only while they are valid; in TypeScript, a discriminated union. Parallel booleans, optional fields that must be set together, sentinel values, and a status field beside fields it governs are findings when they admit a combination the code must guard against or could reach.
+   - **Construction.** Where a type, an API, or an owner could make a defect impossible to write, a check, guard, comment, or test that catches it instead is a finding. So is an API that callers must use in an order it does not enforce, and a resource whose cleanup depends on every caller remembering it.
+   - **Performance.** Work at realistic sizes, such as long transcripts, many sessions, and frequent updates: repeated scans or queries per item, work that grows with history on a per-event path, blocking I/O on a session's goroutine, unbounded growth, protocol messages that resend unchanged state, and renders that redo work on every update.
+   - **Simplicity.** Code that adds no required behavior: defensive or speculative checks, fallbacks, retries, and recovery for failures that have not happened, abstractions with one use, and code the change made dead.
+6. Report a design problem in code outside the change only when the change builds on it or makes it worse.
 
-## Classify
+## Review the behavior
 
-7. Classify each finding for the Fix step:
-   - `Trivial`: the fix needs no decision from the user.
-   - `Needs decision`: the fix raises a product question, a choice that changes what the user sees or does in everyday use of the product, and the requirements, brief, plan, and approved decisions do not settle it.
+7. Trace behavior through callers, state changes, resource lifetimes, concurrency, and error paths. Judge implementation choices by their purpose and consequence. Do not treat a language feature or coding pattern as a defect on its own.
+8. Run each test the change adds against the code before the change, in a detached worktree of the base revision, and remove the worktree afterwards. A new test that passes there checks nothing the change did: report it as a `Testing` finding and fix it by deleting the test or making it assert the change's behavior. A test that cannot build against the base revision, because it uses an interface the change adds, needs no run. A new test whose case an existing test's setup already reaches is also a `Testing` finding; fix it by moving its assertions into that test.
 
-   Design, interface, and internal behavior choices are yours, and so is how a rare case behaves, such as a race, a crash, failures that coincide, or a state everyday use does not reach. Handle rare cases the simplest reasonable way. Severity, size, and file count alone do not make a fix non-trivial. An `Intent` fix is `Trivial` when the brief settles how to close the gap.
+## Confirm
+
+9. Confirm each finding before reporting it. For a bug, trace the code, reproduce the behavior, or run a focused check. For a design finding, show its concrete consequence: the invalid combination a type admits and the code that reaches it or must guard against it, the two places a fact lives and the update that changes one without the other, the detail that crosses a boundary and the component that now depends on it, or the hot path, the realistic input size, and the cost. If you cannot confirm a finding, leave it out. Do not report missing defensive code, and do not ask for tests of hypothetical edge cases.
+10. Choose checks that fit the repository, and stay within the requested scope. Say when you reviewed only part of the code. Do not change the code under review until Fix. Revert any edit a check needs before you finish.
 
 ## Fix
 
-8. Fix every `Trivial` finding. If a fix turns out to need a decision, revert it and mark the finding `Needs decision`.
-9. Ask the user about each `Needs decision` finding with the AskUserQuestion tool, as the user experiences the product: what they would see happen, the options as they would experience them, and a recommendation, without code names or internal mechanisms. Fix it as the user chooses. If a required decision remains open, stop and report the blocker instead of handing off a completed review.
-10. Validate each fix under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules before marking the finding `Fixed`.
+11. Fix every finding. A design finding's fix changes the design: move the fact to its owner, narrow the type, or change the API, and delete the guards and tests the new shape makes unnecessary. Decide each fix yourself, including how rare cases behave, such as a race, a crash, or failures that coincide; handle those the simplest reasonable way. Ask the user with the AskUserQuestion tool only when a fix would change what the user sees in everyday use and the request and plan do not settle it, as the user experiences the product, with a recommendation and without code names. If a required decision remains open, stop and report the blocker instead of handing off a completed review.
+12. Validate the fixes under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing.
 
 ## Report
 
-11. Read this skill's `assets/_template.md` and use it to write the review in `reviews/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
-12. State the scope, the brief you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table with its fix label. Give each finding its own section with its severity, category, fix label, source location, what can happen, the evidence, and the fix. Use `Fixed` for each validated fix and record any decision the user made in that finding’s Fix section. Record the checks you ran. If there are no findings, say so. End with a short verdict.
+13. Read this skill's `assets/_template.md` and use it to write the review in `reviews/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
+14. State the scope, the plan you checked against if any, and significant gaps in coverage. Give every finding an ID in severity order, most severe first, and list it in the summary table. Give each finding its own section with its severity, category, source location, what can happen, the evidence, and the fix, including any decision the user made. Record the checks you ran. If there are no findings, say so. End with a short verdict.
 
 ## Stage
 
-13. Stage the fixes. Do not stage anything else. Do not commit.
-14. Give the final response and stop.
+15. Stage the fixes. Do not stage anything else. Do not commit.
+16. Give the final response and stop.
 
 ## Final response
 
-When the review is written and the fixes are staged, reply in the form below and nothing else. Lead with the main point, write plainly, and leave out the checks that passed, the suspected bugs you ruled out, and the steps you took.
+When the review is written and the fixes are staged, reply in the form below and nothing else. Lead with the main point, write plainly, and leave out the checks that passed, the suspected problems you ruled out, and the steps you took.
 
 ```markdown
 One or two sentences giving the verdict and the number of findings by severity.
 
-| ID | Severity | Fix   | Title                           | Location           |
-| -- | -------- | ----- | ------------------------------- | ------------------ |
-| F1 | High     | Fixed | Parser drops the final token    | `src/parser.rs:42` |
-| F2 | Medium   | Fixed | Retry loop hides the real error | `src/fetch.rs:88`  |
+| ID | Severity | Category  | Title                                   | Location                       |
+| -- | -------- | --------- | --------------------------------------- | ------------------------------ |
+| F1 | High     | State     | Turn state admits a result with no turn | `internal/server/turn.go:42`   |
+| F2 | Medium   | Ownership | Client recomputes the server's queue    | `cmd/ox/web/src/queue.ts:88`   |
 
 **Review:** `~/.local/state/ox/agents/reviews/YYYY-MM-DD-NNN-slug.md` · **Lines:** code +80 / −40 (net +40) · tests +30 / −10 (net +20)
 
 **Files:**
 
-- `src/fetch.rs` (modified)
-- `src/parser.rs` (modified)
+- `internal/server/turn.go` (modified)
+- `cmd/ox/web/src/queue.ts` (modified)
 ```
 
 The table lists every finding, most severe first. If there are none, replace the table with `No findings.` Give the review's absolute path. Count the lines of the change under review including its fixes. For staged changes use `git diff --cached --numstat`; for a branch or commit compare the review base to the fixed result, excluding unrelated edits. Count lines in test files and in inline test modules as tests, and the rest as code. List every file the review's fixes created or modified, marked `(created)` or `(modified)`.

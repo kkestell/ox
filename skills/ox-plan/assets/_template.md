@@ -1,37 +1,63 @@
 # Plan title
 
-Write the plan after making the main decisions. Keep the sections needed to explain the change, the relevant code, the tasks, and the tests. Delete unused headings and placeholder text, including this guidance.
+Write the plan after settling the design. Delete unused headings and placeholder text, including this guidance.
 
 ## Goal
 
-State the problem and what should happen when the work is done. When the plan follows a brief, link it here and do not restate it.
-
-**Brief:** `~/.local/state/ox/agents/briefs/YYYY-MM-DD-NNN-slug.md`
+State the problem and what is true when the work is done.
 
 ## Related code
 
-- `path/to/file` — What this code does and why it matters to the change.
+- `path/to/file:42` — What this code does and why it matters to the change.
+
+## Design
+
+Keep the subsections the change touches.
+
+### Ownership
+
+Which component owns each piece of state and decides each rule the change adds or moves, and how the others derive from it or ask it.
+
+### Boundaries
+
+What crosses each interface the change touches, which side knows what, and where input is checked into which type.
+
+### State
+
+The new or changed types, written so they admit only valid values, and each state with the events that enter and leave it.
+
+```go
+type Example struct{}
+```
+
+### Performance
+
+The cost of each path the change puts work on, at realistic sizes.
+
+### Failures
+
+Each concrete failure and what the user sees.
 
 ## Decisions
 
-Record choices that may not be clear from the tasks. Explain any constraints needed to understand them.
+Choices the Design and tasks do not explain, with the constraint behind each.
 
-## Check your assumptions
+## Implementation plan
 
-Product questions only, most consequential first, or `None.`. Write them in the user's terms, without code names. Once the user has settled the list, mark each entry kept or changed, and to what.
+### 1. Task title
 
-1. **The choice, in a few plain words.**
-   - **Plan:** What the user will see or do with this choice, and why it was chosen, in a sentence or two.
-   - **Alternative:** What the user would see or do instead, and what it would cost them.
+Files: `path/to/file`, `path/to/other`
+
+- What to add, change, or remove: the type, function, field, or component, what it does, and the call sites it changes.
+
+```go
+func Example(arg Type) (Result, error)
+```
 
 ## Test plan
 
 - Expected behavior or error case, and the existing test that gets the assertion. For a new test, the behavior it guards and why no existing test can carry it.
 
-## Implementation plan
-
-- Task to complete, listed in the order it should be done.
-
 ## Documentation updates
 
-- Existing documentation to update because of this change. Omit this section if there is none.
+- Each guide or developer document whose facts change, and the change. Omit this section if there is none.

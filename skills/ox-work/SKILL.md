@@ -22,20 +22,21 @@ Plans, work logs, and reviews live in Ox's records directory, `${XDG_STATE_HOME:
 ## Implement
 
 3. Read the code the plan references before changing it. Carry out the plan's tasks in order and write the tests it names.
-4. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
-5. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements and accepted decisions, record material departures in the work log, and report them under Surprises.
-6. Decide implementation questions yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. When the change needs a product decision beyond the requirements and accepted decisions, ask the user with the AskUserQuestion tool, as the user experiences the product, without code names, and build what they choose.
-7. Validate the change under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing. Record each check, its result, and any visual verification left to the user in the work log.
+4. Build the ownership, boundaries, and types the plan's Design specifies. Where the plan leaves a shape open, follow the Code rules in [`AGENTS.md`](../../AGENTS.md#code): one owner for each fact and rule, input checked once at the boundary, and types that admit only valid states.
+5. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
+6. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements, record material departures in the work log, and report them under Surprises.
+7. Decide every question the work raises yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. Ask the user with the AskUserQuestion tool only when the request and the plan leave open what the user sees in everyday use, and build what they choose.
+8. Validate the change under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing. Record each check, its result, and any visual verification left to the user in the work log.
 
 ## Write the work log
 
-8. Read this skill's `assets/_template.md` and use it to write the work log in `work/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using today's date, the next sequence for the day, and the plan's slug.
-9. Keep the log concise. Record where the work departed from the plan and why, decisions made during the work, the checks that ran, manual verification with the commands to reproduce it, and follow-up work. Do not repeat the plan, the diff, or the conversation.
+9. Read this skill's `assets/_template.md` and use it to write the work log in `work/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using today's date, the next sequence for the day, and the plan's slug.
+10. Keep the log concise. Record where the work departed from the plan and why, decisions made during the work, the checks that ran, manual verification with the commands to reproduce it, and follow-up work. Do not repeat the plan, the diff, or the conversation.
 
 ## Stage
 
-10. Stage the implementation. Do not stage unrelated changes. Do not commit.
-11. Give the final response and stop.
+11. Stage the implementation. Do not stage unrelated changes. Do not commit.
+12. Give the final response and stop.
 
 ## Final response
 

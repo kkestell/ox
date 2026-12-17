@@ -31,7 +31,7 @@ Every stage session gets the appropriate message below and follows the installed
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage, or before the final response for the last stage.
 
-Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Check your assumptions or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration.
+Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Goal or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration.
 
 After you start a session, end your turn and wait for its final response. A progress report, interruption, or request for a decision is not a completed stage. If the user also prompted the child, its [final report](../../docs/dev/mcp-tools.md#session-reports) may contain only a notice. Recover the missing handoff from the stage's record or, if necessary, its final reply using `read_session`. Do not advance until you have the stage's required outcome. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
 
@@ -49,7 +49,7 @@ After you start a session, end your turn and wait for its final response. A prog
 
    > Run the installed `/ox-plan <task>`. When the plan is written, reply with that skill's final response.
 
-5. If the planner wrote a plan, take its path from the response and continue to step 6. If the planner instead requests a brief, archive the session. When size alone blocks planning, split the task, carry out the first part from step 4, and report the rest in your final response. Otherwise relay the request for a brief to the user and stop.
+5. Take the plan's path from the planner's response.
 
 ## Implement
 
@@ -94,12 +94,12 @@ Two to four sentences saying what was built, how, and whether the task's goal is
 
 **Surprises:**
 
-- A departure from the plan, a split-off part of the task, or follow-up work the sessions reported.
+- A departure from the plan or follow-up work the sessions reported.
 
-| ID | Severity | Fix   | Title                           | Location           |
-| -- | -------- | ----- | ------------------------------- | ------------------ |
-| F1 | High     | Fixed | Parser drops the final token    | `src/parser.rs:42` |
-| F2 | Low      | Fixed | Stale comment on the token loop | `src/parser.rs:57` |
+| ID | Severity | Category    | Title                           | Location           |
+| -- | -------- | ----------- | ------------------------------- | ------------------ |
+| F1 | High     | Correctness | Parser drops the final token    | `src/parser.rs:42` |
+| F2 | Low      | Readability | Stale comment on the token loop | `src/parser.rs:57` |
 
 **Plan:** `~/.local/state/ox/agents/plans/YYYY-MM-DD-NNN-slug.md` · **Work log:** `~/.local/state/ox/agents/work/YYYY-MM-DD-NNN-slug.md` · **Review:** `~/.local/state/ox/agents/reviews/YYYY-MM-DD-NNN-slug.md`
 
