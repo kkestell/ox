@@ -269,7 +269,7 @@ function OpenDialog({ dialog, link }: { dialog: Dialog; link: Link }): ReactElem
       return (
         <Confirmation
           title={`Archive “${dialog.label}” anyway?`}
-          message={`The ${dialog.reason}. Archiving deletes the worktree and this work. You can’t undo this action.`}
+          message={`The ${dialog.reason}. Archiving discards unsaved work in every worktree owned by this session or its descendants. You can’t undo this action.`}
           action="Archive"
           destructive
           onConfirm={() => archiveAnyway(dialog.session_id)}

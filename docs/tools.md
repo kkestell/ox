@@ -113,16 +113,19 @@ instruction or approval from you.
 ### `create_session`
 
 Starts a child session with a fresh conversation, gives it a task, and returns
-its session ID. Use it for bounded work that will contribute to the parent's
-result: investigation, implementation, or independent review. Ox instructs
-agents to start children only when you or their assigning session asks them to
-delegate.
+its session ID, working directory, and worktree path if it owns one. Use it for
+bounded work that will contribute to the parent's result: investigation,
+implementation, or independent review. Ox instructs agents to start children
+only when you or their assigning session asks them to delegate.
 
 The agent provides a unique child name, a sidebar title, and the first message.
-It can choose a different harness, model, effort, or existing working directory.
-Starting a child outside the agent's directory and its subdirectories requires
-approval in [Manual and Auto](permissions.md#permission-modes). The approval
-card shows the full destination path. See
+It can choose a different harness, model, or effort. The child shares the
+parent's directory by default. The agent can name another existing directory or
+request a new Git worktree from the parent's current commit, but not both.
+Creating a worktree or starting a child outside the agent's directory and its
+subdirectories requires approval in
+[Manual and Auto](permissions.md#permission-modes). The approval card shows the
+full destination path. See
 [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
 inherited settings and the limit on nesting children.
 
@@ -195,7 +198,9 @@ Archives one of the agent's direct children and all sessions beneath it when
 that work is done. An archive preserves the transcripts but prevents new
 messages and removes the family from `list_sessions`. Every member must be
 parked, idle, or running only background tasks. Pending input, a settings change
-in progress, or deletion blocks archiving the family.
+in progress, or deletion blocks archiving the family. The agent cannot discard
+unsaved work in any owned checkout. If cleanup is incomplete after archive, the
+result tells it which checkout needs attention.
 
 > Archive the finished review children; keep the implementation child active.
 

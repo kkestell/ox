@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"strings"
 
 	"github.com/kkestell/ox/internal/agent"
 )
@@ -17,7 +19,8 @@ type archiveResult struct {
 func (sess *session) archive(discardChanges bool) (archiveResult, error) {
 	family := sess.holdFamily()
 	defer family.release()
-	err := sess.markArchived(family, discardChanges)
+	owners := family.ownedWorktrees()
+	err := sess.markArchived(family, owners, discardChanges)
 	if err != nil {
 		family.apply(nil)
 		return archiveResult{}, err
@@ -26,29 +29,28 @@ func (sess *session) archive(discardChanges bool) (archiveResult, error) {
 	for _, reaped := range retired {
 		<-reaped
 	}
-	if sess.worktree != "" {
-		if err := sess.removeArchivedWorktree(discardChanges); err != nil {
+	var warnings []string
+	for _, w := range slices.Backward(owners) {
+		if err := w.remove(false, discardChanges); err != nil {
 			if coded, ok := errors.AsType[*codedError](err); ok && coded.code == worktreeUnsaved {
-				return archiveResult{fmt.Sprintf("Ox kept the checkout at %s: %v. You can unarchive the session to save the work.", sess.worktree, err)}, nil
+				warnings = append(warnings, fmt.Sprintf("Ox kept the checkout at %s: %v. You can unarchive the session to save the work.", w.owner.worktree, err))
+			} else {
+				warnings = append(warnings, fmt.Sprintf("Worktree cleanup failed at %s: %v. Inspect the folder and stop any process still writing there. If Git no longer recognizes it as the session’s worktree, move the entire folder to safety before unarchiving.", w.owner.worktree, err))
 			}
-			return archiveResult{fmt.Sprintf("Worktree cleanup failed at %s: %v. Inspect the folder and stop any process still writing there. If Git no longer recognizes it as the session’s worktree, move the entire folder to safety before unarchiving.", sess.worktree, err)}, nil
 		}
 	}
-	return archiveResult{}, nil
+	return archiveResult{strings.Join(warnings, "\n")}, nil
 }
 
 // markArchived archives the held family, once every member is free and,
-// without discardChanges, sess's worktree holds no work its removal would
+// without discardChanges, no owned checkout holds work its removal would
 // lose. It stores and sets the members' flags and tells every client.
-func (sess *session) markArchived(family familyHold, discardChanges bool) error {
+func (sess *session) markArchived(family familyHold, owners []ownedWorktree, discardChanges bool) error {
 	if !family.free() {
 		return agent.ErrBusy
 	}
-	// Only a top-level session has a worktree. A failed check, such as for a
-	// repository that was moved, comes back from the removal, after the
-	// family is archived.
-	if sess.worktree != "" && !discardChanges {
-		if err := unsavedRefusal(sess.worktree); err != nil {
+	if !discardChanges {
+		if err := sess.checkWorktrees(owners); err != nil {
 			return err
 		}
 	}
@@ -58,17 +60,33 @@ func (sess *session) markArchived(family familyHold, discardChanges bool) error 
 	return s.setArchivedLocked(family.members, true)
 }
 
-// removeArchivedWorktree records the worktree's branch before removing it.
-// The family's processes have already exited.
-func (sess *session) removeArchivedWorktree(discardChanges bool) error {
-	branch, err := worktreeBranchForArchive(sess.workspace, sess.worktree)
-	if err != nil {
+func (f familyHold) ownedWorktrees() []ownedWorktree {
+	s := f.members[0].server
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var owners []ownedWorktree
+	for _, m := range f.members {
+		if m.worktree != "" {
+			owners = append(owners, s.ownedWorktreeLocked(m))
+		}
+	}
+	return owners
+}
+
+func (sess *session) checkWorktrees(owners []ownedWorktree) error {
+	for _, w := range owners {
+		if err := unsavedRefusal(w.owner.worktree); err != nil {
+			return w.removalError(sess, err)
+		}
+	}
+	return nil
+}
+
+func (w ownedWorktree) removalError(target *session, err error) error {
+	if w.owner == target {
 		return err
 	}
-	if err := sess.recordWorktreeBranch(branch); err != nil {
-		return err
-	}
-	return removeWorktree(sess.id, sess.workspace, sess.worktree, discardChanges)
+	return fmt.Errorf("%w (%s)", err, w.owner.worktree)
 }
 
 func (sess *session) recordWorktreeBranch(branch string) error {
@@ -84,16 +102,6 @@ func (sess *session) recordWorktreeBranch(branch string) error {
 	}
 	sess.worktreeBranch = branch
 	return nil
-}
-
-// familyLocked is sess followed by every session beneath it, breadth-first.
-// The caller holds s.mu.
-func (s *Server) familyLocked(sess *session) []*session {
-	members := []*session{sess}
-	for i := 0; i < len(members); i++ {
-		members = append(members, s.children(members[i])...)
-	}
-	return members
 }
 
 func (sess *session) isArchived() bool {
@@ -119,13 +127,28 @@ func (sess *session) unarchive(reply func(error)) {
 		return
 	}
 	s.mu.Unlock()
+	family := sess.holdFamily()
+	defer family.release()
+	defer family.apply(nil)
+	if slices.ContainsFunc(family.members[1:], (*session).deleting) {
+		reply(errDeleting)
+		return
+	}
 	if _, err := sess.ensureDirectory(); err != nil {
 		reply(err)
 		return
 	}
+	for _, m := range family.members[1:] {
+		if m.worktree != "" {
+			if _, err := m.ensureDirectory(); err != nil {
+				reply(err)
+				return
+			}
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	reply(s.setArchivedLocked(s.familyLocked(sess), false))
+	reply(s.setArchivedLocked(family.members, false))
 }
 
 // setArchivedLocked stores and sets the members' archived flags and tells

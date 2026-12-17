@@ -92,16 +92,20 @@ is ready. A separate top-level session has no reporting parent. See
 
 ### Worktrees
 
-The top-level session owns an Ox-created worktree. Git owns its current branch
-and contents; Ox records which working copy belongs to the family and which
-branch to restore after archive. Starting a harness and browsing files acquire
-the same directory, so they agree about which working copy the session sees.
+The session created with a worktree owns it. Only that session and its
+descendants may start in it. Git owns the current branch and contents; Ox
+records the checkout and the branch to restore per owner. A child's checkout
+comes from its parent's working directory; a top-level checkout comes from its
+workspace. Starting a harness and browsing files acquire the same directory, so
+they agree about which working copy the session sees.
 
 Archive and deletion act on a family. The parent holds membership stable while
 the family stops: a new child cannot start in a directory about to disappear.
 Synchronous waits between session owners run only from ancestor to descendant.
-Worktree removal waits until the family's harnesses and shell processes have
-exited. Unarchive restores the directory before exposing the family again.
+Ox checks all owned worktrees before stopping the family and removes them
+deepest first after its harnesses and shell processes exit. Unarchive restores
+the target directory and owned worktrees ancestor-first before exposing the
+family again.
 
 ## Agents
 

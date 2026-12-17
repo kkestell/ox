@@ -434,8 +434,7 @@ func (sess *session) retire(a agent.Agent) {
 }
 
 // destroy holds the family through preflight so no child can join between
-// the check and its parent's entry into deleting. Only a top-level session
-// owns a worktree; all its descendants may be using it. Once deletion commits,
+// the check and its parent's entry into deleting. Once deletion commits,
 // each owner keeps running until its finishDelete, so those posts land and
 // Close waits for the outcome.
 func (sess *session) destroy(reply func(error)) {
@@ -460,12 +459,11 @@ func (sess *session) destroy(reply func(error)) {
 		}
 		return
 	}
-	if sess.worktree != "" {
-		if err := unsavedRefusal(sess.worktree); err != nil {
-			family.apply(nil)
-			reply(err)
-			return
-		}
+	owners := family.ownedWorktrees()
+	if err := sess.checkWorktrees(owners); err != nil {
+		family.apply(nil)
+		reply(err)
+		return
 	}
 	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(true) })
 	go func() {
@@ -473,8 +471,11 @@ func (sess *session) destroy(reply func(error)) {
 			<-reaped
 		}
 		var err error
-		if sess.worktree != "" {
-			err = deleteWorktree(sess.id, sess.workspace, sess.worktree)
+		for _, w := range slices.Backward(owners) {
+			if err = w.delete(); err != nil {
+				err = w.removalError(sess, err)
+				break
+			}
 		}
 		// A worktree refusal parks everyone without deleting a row. On
 		// success, remove children before their parent, on each owner.

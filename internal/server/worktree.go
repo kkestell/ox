@@ -49,6 +49,41 @@ func gitCommand(step string, cmd *exec.Cmd) (string, error) {
 	return stdout.String(), nil
 }
 
+// ownedWorktree captures the fixed source and the saved branch while the
+// owner's parent is a member, including when the owner is unpublished.
+type ownedWorktree struct {
+	owner          *session
+	source, branch string
+}
+
+func (s *Server) ownedWorktreeLocked(owner *session) ownedWorktree {
+	source := owner.workspace
+	if owner.child != nil {
+		source = s.sessions[owner.child.ParentID].directory
+	}
+	return ownedWorktree{owner, source, owner.worktreeBranch}
+}
+
+// Only acquire a source checkout when a missing checkout needs it. A valid
+// existing checkout can still run when its source directory is missing.
+func ensureContaining(dir string, owners []ownedWorktree) error {
+	for i, w := range owners {
+		if !withinDirectory(dir, w.owner.worktree) {
+			physical, err := filepath.EvalSymlinks(dir)
+			if err != nil || !withinDirectory(physical, w.owner.worktree) {
+				continue
+			}
+		}
+		if !exists(w.owner.worktree) && !exists(w.source) {
+			if err := ensureContaining(w.source, owners[i+1:]); err != nil {
+				return err
+			}
+		}
+		return ensureWorktree(w.owner.id, w.source, w.owner.worktree, w.owner.directory, w.branch)
+	}
+	return nil
+}
+
 // worktreeGit serializes Ox's git commands on a session's worktree: making,
 // restoring, and removing it, and reading its branch and unsaved work. git
 // worktree add reads every registered worktree's admin files, and fails on
@@ -185,19 +220,22 @@ func worktreePaths(step, dir string) ([]string, error) {
 	return paths, err
 }
 
-// worktreeBranchForArchive validates any present checkout, then reads the
+// branchBeforeRemoval validates any present checkout, then reads the
 // branch from Git's registration before cleanup can erase it.
-func worktreeBranchForArchive(workspace, root string) (string, error) {
-	present, err := probeWorktree(workspace, root, false)
+func branchBeforeRemoval(source, root string, deleting bool) (string, error) {
+	present, err := probeWorktree(source, root, deleting)
 	if err != nil {
 		return "", err
 	}
-	if !present && !exists(workspace) {
-		return "", nil // cleanup leaves the registration alone
+	if !exists(source) {
+		if !present {
+			return "", nil // cleanup leaves the registration alone
+		}
+		source = root
 	}
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
-	listed, err := worktreeList("read worktree branch", workspace)
+	listed, err := worktreeList("read worktree branch", source)
 	if err != nil {
 		return "", err
 	}
@@ -213,6 +251,29 @@ func worktreeBranchForArchive(workspace, root string) (string, error) {
 func within(path, dir string) bool {
 	sep := string(filepath.Separator)
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, sep)+sep)
+}
+
+// withinDirectory also recognizes a case alias on a case-insensitive volume.
+// The caller resolves any symlinks first when comparing different spellings.
+func withinDirectory(path, dir string) bool {
+	if within(path, dir) {
+		return true
+	}
+	for {
+		if strings.EqualFold(path, dir) {
+			a, err := os.Stat(path)
+			if err != nil {
+				return false
+			}
+			b, err := os.Stat(dir)
+			return err == nil && os.SameFile(a, b)
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
 }
 
 // exists reports whether path exists.
@@ -326,11 +387,79 @@ func repository(workspace, worktrees string) (prefix, physical string, err error
 		return "", "", err
 	}
 	for _, path := range listed {
-		if within(physical, path) {
+		if withinDirectory(physical, path) {
 			return "", "", fmt.Errorf("worktree directory %s is inside the repository at %s", worktrees, path)
 		}
 	}
 	return strings.TrimSuffix(prefix, "\n"), physical, nil
+}
+
+// A child branch must outlive removal of the checkout that supplied its
+// source. A nested repo, including an initialized submodule, can keep its Git
+// objects and refs in that checkout or in its per-worktree admin directory.
+func (wt childWorktree) checkSource(owner *session) error {
+	if owner == nil {
+		return nil
+	}
+	const step = "check child worktree source"
+	common, err := git(step, "-C", wt.source, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	common, err = filepath.EvalSymlinks(strings.TrimSuffix(common, "\n"))
+	if err != nil {
+		return err
+	}
+	admin, err := git(step, "-C", owner.worktree, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	admin, err = filepath.EvalSymlinks(strings.TrimSuffix(admin, "\n"))
+	if err != nil {
+		return err
+	}
+	if withinDirectory(common, owner.worktree) || withinDirectory(common, admin) {
+		return errors.New("the source repository is stored inside a session's worktree")
+	}
+	return nil
+}
+
+func (wt childWorktree) create(parentDir, directory string, owner *session) error {
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
+	if physical, err := filepath.EvalSymlinks(parentDir); err != nil || physical != wt.source {
+		return errors.New("dir changed before child start")
+	}
+	if err := wt.checkSource(owner); err != nil {
+		return err
+	}
+	if physical, err := physicalPath(wt.root); err != nil || physical != wt.root {
+		return fmt.Errorf("worktree destination changed: %s", wt.root)
+	}
+	// Git accepts an existing empty folder; it isn't ours to remove.
+	if _, err := os.Lstat(wt.root); err == nil {
+		return fmt.Errorf("worktree destination already exists: %s", wt.root)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return addWorktree(wt.source, wt.root, directory)
+}
+
+// discard removes only a verified, clean checkout after the unpublished
+// child's processes exited. An unmerged branch is left for the user.
+func (wt childWorktree) discard() error {
+	worktreeGit.Lock()
+	defer worktreeGit.Unlock()
+	if ready, err := probeWorktree(wt.source, wt.root, false); err != nil {
+		return err
+	} else if !ready {
+		return errors.New("new checkout is missing")
+	}
+	if err := removeWorktreeLocked(wt.id, wt.source, wt.root, false); err != nil {
+		return err
+	}
+	_, err := git("delete unpublished branch", "-C", wt.source, "branch", "-d", worktreeBranch(wt.root))
+	return err
 }
 
 // addWorktree makes the worktree at root of workspace's repository on a new
@@ -498,9 +627,13 @@ func clearMissingWorktree(step, workspace, root string) error {
 // worktree while it is present, so a removal needs no workspace folder, and
 // otherwise in the workspace.
 func removeWorktree(sessionID, workspace, root string, discard bool) error {
-	const step = "remove worktree"
 	worktreeGit.Lock()
 	defer worktreeGit.Unlock()
+	return removeWorktreeLocked(sessionID, workspace, root, discard)
+}
+
+func removeWorktreeLocked(sessionID, workspace, root string, discard bool) error {
+	const step = "remove worktree"
 	present := exists(root)
 	dir := root
 	if !present {
@@ -532,16 +665,25 @@ func removeWorktree(sessionID, workspace, root string, discard bool) error {
 	return nil
 }
 
-// deleteWorktree removes the worktree at root of the session sessionID for
-// session/destroy, as removeWorktree does without discard. A worktree whose repository
-// git can no longer reach, such as one that was moved, has its folder
-// removed, since git cannot check or remove it.
-func deleteWorktree(sessionID, workspace, root string) error {
-	if repositoryGone(root) {
-		log.Printf("session %s: repository of worktree %s is gone; removing the folder", sessionID, root)
-		return os.RemoveAll(root)
+// Explicit deletion also removes a disconnected checkout when Git cannot
+// reach its repository to inspect or remove it.
+func (w ownedWorktree) delete() error {
+	if repositoryGone(w.owner.worktree) {
+		log.Printf("session %s: repository of worktree %s is gone; removing the folder", w.owner.id, w.owner.worktree)
+		return os.RemoveAll(w.owner.worktree)
 	}
-	return removeWorktree(sessionID, workspace, root, false)
+	return w.remove(true, false)
+}
+
+func (w ownedWorktree) remove(deleting, discard bool) error {
+	branch, err := branchBeforeRemoval(w.source, w.owner.worktree, deleting)
+	if err != nil {
+		return err
+	}
+	if err := w.owner.recordWorktreeBranch(branch); err != nil {
+		return err
+	}
+	return removeWorktree(w.owner.id, w.source, w.owner.worktree, discard)
 }
 
 // repositoryGone reports whether the worktree at root is present and its .git

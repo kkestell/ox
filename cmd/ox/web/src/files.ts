@@ -40,7 +40,7 @@ export function sessionFileLinks(listing: readonly Workspace[] | undefined, id: 
     if (!canBrowseFiles(session)) break;
     const checkouts = new Set([workspace.path]);
     for (const peer of workspace.sessions) {
-      if (!peer.child && peer.worktree && !peer.archived) checkouts.add(peer.directory);
+      if (peer.worktree && !peer.archived) checkouts.add(peer.directory);
     }
     const links = {
       session: id,
