@@ -7,15 +7,17 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
+rusqlite.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["raw_value", "std"] }
 signal-hook = { workspace = true, features = ["iterator"] }
 ur-hold.workspace = true
 ur-protocol.workspace = true
 
-# mimalloc needs a C compiler the Linux lint on macOS lacks.
+# Both mimalloc and bundled SQLite need a C compiler the Linux lint on macOS lacks.
 [target.'cfg(target_os = "macos")'.dependencies]
 mimalloc.workspace = true
+rusqlite = { workspace = true, features = ["bundled"] }
 
 [dev-dependencies]
 libc.workspace = true

@@ -145,6 +145,7 @@ impl Pi {
                 if event.r#type == "tool_execution_start" {
                     ensure!(*status == ToolStatus::Pending, "unexpected Pi tool start");
                     *status = ToolStatus::Running;
+                    session.dirty.push(ix);
                 } else {
                     ensure!(*status == ToolStatus::Running, "Pi tool not running");
                     if event.r#type == "tool_execution_update" {
@@ -160,6 +161,7 @@ impl Pi {
                             true => ToolStatus::Failed,
                         };
                         *result = content;
+                        session.dirty.push(ix);
                     }
                 }
             }

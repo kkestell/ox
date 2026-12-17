@@ -299,6 +299,13 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
         log.ends_with(" wait here\n").then_some(log)
     });
     assert_eq!(before.lines().count(), 2);
+    until("saving one result while the other tool runs", || {
+        let items = server.items(session);
+        (items.len() == 6
+            && items[4]["Tool"]["status"] == "Succeeded"
+            && items[5]["Tool"]["status"] == "Running")
+            .then_some(())
+    });
     drop(server);
     let reopened = serve(&paths);
     assert_eq!(reopened.ended(session), "Interrupted");
@@ -309,4 +316,7 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
     let items = reopened.items(session);
     assert_eq!(items[..3], work("done", "Completed"));
     assert_eq!(items[3], json!({"User":"wait here"}));
+    assert_eq!(items[4]["Tool"]["result"][0]["text"], "part");
+    assert_eq!(items[5]["Tool"]["status"], "Unknown");
+    assert_eq!(items[6], json!({"Outcome":"Interrupted"}));
 }

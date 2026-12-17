@@ -39,17 +39,17 @@ fn exited(exit: ChildExit) -> HolderStatus {
 #[test]
 fn only_a_complete_read_removes_an_adopted_directory() {
     let (_dir, paths) = roots();
-    let known = fixture(&paths, "fixture2", "v2");
-    let future = fixture(&paths, "fixture3", "v2");
+    let known = fixture(&paths, "fixture2", "v3");
+    let future = fixture(&paths, "fixture3", "v3");
     fs::write(future.join("version"), "999\n").unwrap();
-    let malformed = fixture(&paths, "fixture4", "v2");
+    let malformed = fixture(&paths, "fixture4", "v3");
     fs::write(malformed.join("exit"), "code three\n").unwrap();
     // This exit parses, but its end is before the first retained byte.
-    let wrong_end = fixture(&paths, "fixture5", "v2");
+    let wrong_end = fixture(&paths, "fixture5", "v3");
     let old = fixture(&paths, "fixture6", "v1");
     fs::remove_file(wrong_end.join("out-0")).unwrap();
     fs::write(wrong_end.join("exit"), "code 3\nend 13\n").unwrap();
-    let short_end = fixture(&paths, "fixture7", "v2");
+    let short_end = fixture(&paths, "fixture7", "v3");
     fs::write(short_end.join("exit"), "code 3\nend 20\n").unwrap();
     let failed = paths.holders().join(".start-abcdefgh");
     fs::create_dir(&failed).unwrap();
@@ -111,7 +111,7 @@ fn only_a_complete_read_removes_an_adopted_directory() {
 #[test]
 fn holder_published_after_urd_starts_is_adopted() {
     let (_dir, paths) = roots();
-    let pending = fixture(&paths, ".start-fixture2", "v2");
+    let pending = fixture(&paths, ".start-fixture2", "v3");
     let lock = File::open(pending.join("lock")).unwrap();
     lock.lock().unwrap();
     let mut daemon = Daemon::start(&paths);
@@ -204,8 +204,7 @@ fn replacement_urd_adopts_a_live_and_an_exited_holder() {
     });
     first.signal(Signal::TERM);
     assert_eq!(first.wait().code(), Some(0));
-    assert!(fs::read_dir(paths.data()).unwrap().next().is_none());
-    fs::write(paths.database(), SENTINEL).unwrap();
+    assert!(paths.database().is_file());
     leaving.input().unwrap().write_all(b"exit 3\n").unwrap();
     until("waiting for the exit without urd", || {
         matches!(leaving.status().unwrap(), Status::Exited(_)).then_some(())
@@ -245,15 +244,66 @@ fn replacement_urd_adopts_a_live_and_an_exited_holder() {
     assert_same_processes(&entry, &survivor);
     assert_exit(&entry, ChildExit::Code(7));
     assert!(fs::read_dir(paths.holders()).unwrap().next().is_none());
-    let data: Vec<_> = fs::read_dir(paths.data())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    assert_eq!(data, [paths.database()]);
-    assert_eq!(fs::read(paths.database()).unwrap(), SENTINEL);
+    let db = rusqlite::Connection::open(paths.database()).unwrap();
+    assert!(
+        !db.prepare("SELECT 1 FROM sessions")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
 }
 
-const SENTINEL: &[u8] = b"not a database\n";
+#[test]
+fn incompatible_database_is_refused_without_changes() {
+    let (_dir, paths) = roots();
+    fs::create_dir_all(paths.data()).unwrap();
+    let path = paths.database();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE holders(id TEXT); PRAGMA user_version=1;")
+        .unwrap();
+    drop(db);
+    let original = fs::read(&path).unwrap();
+    let mut daemon = Daemon::start(&paths);
+    assert_eq!(daemon.wait().code(), Some(1));
+    assert!(
+        fs::read_to_string(paths.log())
+            .unwrap()
+            .contains("unsupported ur.db version 1")
+    );
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn a_late_session_holder_is_stopped_not_drained_as_a_counter() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let mut first = Daemon::start(&paths);
+    first.connect(&paths);
+    first.signal(Signal::TERM);
+    assert!(first.wait().success());
+    let holder = independent_ticker(urd().parent().unwrap(), &paths);
+    let id = holder.id().as_str();
+    let db = rusqlite::Connection::open(paths.database()).unwrap();
+    db.execute(
+        "INSERT INTO sessions (directory, holder, state) VALUES ('/tmp', ?, '\"Starting\"')",
+        [id],
+    )
+    .unwrap();
+    let published = paths.holders().join(id);
+    let pending = paths.holders().join(format!(".start-{id}"));
+    fs::rename(&published, &pending).unwrap();
+    let mut second = Daemon::start(&paths);
+    second.connect(&paths);
+    fs::rename(pending, &published).unwrap();
+    until("stopping the late session holder", || {
+        (!published.exists()).then_some(())
+    });
+    assert_eq!(watch(&paths).1, []);
+    let state: String = db
+        .query_row("SELECT state FROM sessions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(state, r#"{"Ended":"Interrupted"}"#);
+}
 
 /// Writes `list_clients` requests without reading replies until the socket is full.
 fn stall(paths: &Paths) -> UnixStream {

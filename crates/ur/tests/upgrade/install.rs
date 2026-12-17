@@ -389,10 +389,7 @@ impl Fixture {
             .filter_map(|line| line.strip_prefix("Installed Ur build: "));
         let expected = ids.next().expect("make did not report a build");
         assert!(!expected.is_empty() && expected != "dev" && ids.next().is_none());
-        let installation = Installation::observe(&self.paths, expected);
-        // The ordinary roots may hold an older build's database; the private ones never do.
-        assert!(!self.paths.database().try_exists().unwrap());
-        installation
+        Installation::observe(&self.paths, expected)
     }
 
     pub(super) fn restore(&self) {

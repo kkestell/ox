@@ -1,5 +1,9 @@
 mod pi;
+mod run;
 mod session;
+mod store;
+
+pub(crate) use run::{Action, Sessions};
 
 #[cfg(test)]
 mod live;
@@ -7,7 +11,7 @@ mod live;
 mod tests;
 
 use session::{End, Session, State};
-use ur_hold::ChildExit;
+use ur_protocol::ChildExit;
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -71,6 +75,6 @@ impl Conversation {
     }
 
     fn exited(&mut self, exit: ChildExit) {
-        self.session.exited(exit);
+        self.session.closed(End::Exited(exit));
     }
 }

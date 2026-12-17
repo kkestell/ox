@@ -1,7 +1,8 @@
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_hold::ChildExit;
+use ur_protocol::ChildExit;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum State {
     Starting,
     Ready,
@@ -11,14 +12,16 @@ pub(super) enum State {
     Ended(End),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum End {
     User,
+    Interrupted,
+    Lost,
     Failed(String),
     Exited(ChildExit),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum Outcome {
     Completed,
     Interrupted,
@@ -26,7 +29,7 @@ pub(super) enum Outcome {
     Failed(String),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum ToolStatus {
     Pending,
     Running,
@@ -36,7 +39,7 @@ pub(super) enum ToolStatus {
     Unknown,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum Item {
     User(String),
     Text {
@@ -53,10 +56,29 @@ pub(super) enum Item {
     Outcome(Outcome),
 }
 
+impl Item {
+    pub fn close(&mut self) -> bool {
+        match self {
+            Self::Tool { status, .. } if *status == ToolStatus::Pending => {
+                *status = ToolStatus::NotRun;
+            }
+            Self::Tool { status, .. } if *status == ToolStatus::Running => {
+                *status = ToolStatus::Unknown;
+            }
+            Self::Text {
+                complete: false, ..
+            } => (),
+            _ => return false,
+        }
+        true
+    }
+}
+
 pub(super) struct Session {
     pub state: State,
     pub model: Option<(String, String, String)>,
     pub items: Vec<Item>,
+    pub dirty: Vec<usize>,
     interruptible: bool,
     next_work: usize,
 }
@@ -67,6 +89,7 @@ impl Session {
             state: State::Starting,
             model: None,
             items: Vec::new(),
+            dirty: Vec::new(),
             interruptible,
             next_work: 1,
         }
@@ -79,7 +102,7 @@ impl Session {
         self.state = State::Working(self.next_work);
         self.next_work += 1;
         if let Some(prompt) = prompt {
-            self.items.push(Item::User(prompt.to_owned()));
+            self.add(Item::User(prompt.to_owned()));
         }
         true
     }
@@ -93,30 +116,31 @@ impl Session {
     }
 
     pub fn add(&mut self, item: Item) -> usize {
+        let index = self.items.len();
+        if !matches!(item, Item::Text { .. }) {
+            self.dirty.push(index);
+        }
         self.items.push(item);
-        self.items.len() - 1
+        index
     }
 
     pub fn complete_text(&mut self, index: usize) {
         if let Item::Text { complete, .. } = &mut self.items[index] {
             *complete = true;
+            self.dirty.push(index);
         }
     }
 
     pub fn finish(&mut self, outcome: Outcome) {
-        for item in self.items.iter_mut().rev() {
-            match item {
-                Item::Outcome(_) => break,
-                Item::Tool { status, .. } if *status == ToolStatus::Pending => {
-                    *status = ToolStatus::NotRun;
-                }
-                Item::Tool { status, .. } if *status == ToolStatus::Running => {
-                    *status = ToolStatus::Unknown;
-                }
-                _ => {}
+        for (index, item) in self.items.iter_mut().enumerate().rev() {
+            if matches!(item, Item::Outcome(_)) {
+                break;
+            }
+            if item.close() {
+                self.dirty.push(index);
             }
         }
-        self.items.push(Item::Outcome(outcome));
+        self.add(Item::Outcome(outcome));
         if let State::Ending { working, .. } = &mut self.state {
             *working = false;
         } else {
@@ -134,15 +158,22 @@ impl Session {
         true
     }
 
-    pub fn exited(&mut self, exit: ChildExit) {
-        self.end(End::Exited(exit));
+    pub fn closed(&mut self, end: End) {
+        if end == End::Lost
+            && let State::Ending { reason, .. } = &mut self.state
+        {
+            *reason = End::Lost;
+        } else {
+            self.end(end);
+        }
         if let State::Ending {
             reason,
             working: true,
         } = &self.state
         {
             self.finish(match reason {
-                End::User => Outcome::Interrupted,
+                End::User | End::Interrupted => Outcome::Interrupted,
+                End::Lost => Outcome::Failed("Lost contact with the holder".into()),
                 End::Failed(error) => Outcome::Failed(error.clone()),
                 End::Exited(_) => Outcome::Failed("Agent exited during work".into()),
             });

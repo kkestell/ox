@@ -1,5 +1,4 @@
-//! Adopt published directories before serving. Each live holder has one drain,
-//! which discards counter output and reports how the holder ended.
+//! Route each published holder to one session or counter drain.
 
 use std::io::Read;
 use std::path::Path;
@@ -11,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{ChildExit, HolderInfo, HolderStatus, Paths};
 
-use crate::log::Log;
+use crate::{conversation::Sessions, log::Log};
 
 struct Entry {
     info: HolderInfo,
@@ -31,6 +30,7 @@ impl List {
 }
 
 pub struct Holders {
+    pub sessions: Arc<Sessions>,
     log: Log,
     starter: Starter,
     list: Mutex<List>,
@@ -49,6 +49,7 @@ impl Holders {
             starter = starter.segment_size(size);
         }
         let holders = Arc::new(Self {
+            sessions: Sessions::open(paths, log.clone(), segment_size)?,
             log,
             starter,
             list: Mutex::new(List {
@@ -69,7 +70,7 @@ impl Holders {
         for id in &listing.published {
             let result = Holder::open(dir, id)
                 .map_err(Into::into)
-                .and_then(|holder| self.track(holder));
+                .and_then(|holder| self.adopt_holder(holder));
             if let Err(error) = result {
                 self.log.line(&format!("holder {id}: {error:#}"));
             }
@@ -88,8 +89,34 @@ impl Holders {
 
     fn resolve_start(self: &Arc<Self>, dir: &Path, id: &ur_hold::Id) -> Result<()> {
         if let Some(holder) = ur_hold::wait_for_start(dir, id)? {
-            self.track(holder)?;
+            self.adopt_holder(holder)?;
         }
+        Ok(())
+    }
+
+    fn adopt_holder(self: &Arc<Self>, holder: Holder) -> Result<()> {
+        if !self.sessions.owns(holder.id())? {
+            self.track(holder)?;
+            return Ok(());
+        }
+        // No handoff: the previous owner's in-flight input and parser state are unknown.
+        let log = self.log.clone();
+        thread::Builder::new().spawn(move || {
+            let stop = || {
+                if holder.is_running()? {
+                    if let Err(error) = holder.stop()
+                        && holder.is_running()?
+                    {
+                        return Err(error);
+                    }
+                    holder.wait_for_release()?;
+                }
+                holder.remove()
+            };
+            if let Err(error) = stop() {
+                log.line(&format!("holder {}: {error}", holder.id()));
+            }
+        })?;
         Ok(())
     }
 
@@ -160,11 +187,14 @@ impl Holders {
 
     pub fn start(self: &Arc<Self>, args: &[String]) -> Result<HolderInfo> {
         // An ended holder stays listed after its directory is gone.
-        let holder = self
-            .starter
-            .clone()
-            .args(args)
-            .start_excluding(|id| self.list.lock().unwrap().index(id.as_str()).is_some())?;
+        let holder = self.starter.clone().args(args).start_registered(|id| {
+            if self.list.lock().unwrap().index(id.as_str()).is_some()
+                || self.sessions.owns(id).map_err(std::io::Error::other)?
+            {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            Ok(())
+        })?;
         self.track(holder)
     }
 

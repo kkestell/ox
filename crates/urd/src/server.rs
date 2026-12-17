@@ -13,7 +13,7 @@ use ur_protocol::{
     Welcome, read_message, write_message,
 };
 
-use crate::{BUILD_ID, holders::Holders, log::Log};
+use crate::{BUILD_ID, conversation::Action, holders::Holders, log::Log};
 
 /// Publish a listening socket in one rename, replacing even a dead daemon's socket.
 pub fn bind(paths: &Paths) -> Result<UnixListener> {
@@ -165,6 +165,7 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     };
     write_message(stream, &HelloReply::Welcome(welcome))?;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
+        let sessions = &client.holders.sessions;
         let result = match body {
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients
@@ -188,6 +189,18 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
                 .holders
                 .stop(&holder)
                 .map(|()| ResponseBody::Stopping),
+            RequestBody::StartSession { directory } => sessions
+                .start(&directory)
+                .map(|session| ResponseBody::SessionStarted { session }),
+            RequestBody::Send { session, text } => sessions
+                .request(session, Action::Send(text))
+                .map(|()| ResponseBody::Accepted),
+            RequestBody::Interrupt { session, work } => sessions
+                .request(session, Action::Interrupt(work))
+                .map(|()| ResponseBody::Accepted),
+            RequestBody::EndSession { session } => sessions
+                .request(session, Action::End)
+                .map(|()| ResponseBody::Accepted),
         };
         client.send(id, result.unwrap_or_else(|error| refusal(&error)))?;
     }
