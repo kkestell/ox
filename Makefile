@@ -21,6 +21,10 @@ lint:
 test:
 	cargo test --workspace --all-features --locked
 
+.PHONY: test-pi
+test-pi:
+	scripts/test-named.sh '-p urd --bin urd' conversation::live::read_interrupt_follow_up
+
 # Isolated debug stack, but a real window on the current macOS desktop.
 .PHONY: test-client-window
 test-client-window:
