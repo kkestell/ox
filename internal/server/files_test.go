@@ -88,7 +88,7 @@ func TestSessionFiles(t *testing.T) {
 	st := openStore(t)
 	storeParked(t, st, dir,
 		&store.Session{ID: "s", Harness: "fake"},
-		&store.Session{ID: "w", Harness: "fake", Directory: checkout, Worktree: checkout},
+		&store.Session{ID: "w", Harness: "fake", Directory: checkout, Worktree: checkout, Child: &store.Child{ParentID: "s", Name: "worker", Title: "Worker"}},
 		&store.Session{ID: "x", Harness: "fake", Directory: archived, Worktree: archived},
 		&store.Session{ID: "r", Harness: "fake", Directory: replaced, Worktree: replaced},
 	)

@@ -44,9 +44,7 @@ type session struct {
 	// child. Guarded by Server.mu.
 	pinned bool
 	paused bool // written by run, read under Server.mu by other goroutines
-	// worktreeBranch is the branch archive last saved for restoration, or "".
-	// Written by archive on the top-level session's goroutine and read by
-	// any family member's start, under Server.mu.
+	// worktreeBranch is the last branch saved before cleanup, guarded by Server.mu.
 	worktreeBranch string
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.
@@ -355,13 +353,15 @@ func (sess *session) availableDirectory() (string, error) {
 func (sess *session) ensureDirectory() (string, error) {
 	s := sess.server
 	s.mu.Lock()
-	top, _ := s.topLocked(sess)
-	root, branch, directory := top.worktree, top.worktreeBranch, top.directory
-	s.mu.Unlock()
-	if root != "" && within(sess.directory, root) {
-		if err := ensureWorktree(sess.id, sess.workspace, root, directory, branch); err != nil {
-			return "", err
+	var owners []ownedWorktree
+	for ancestor := range s.ancestorsLocked(sess) {
+		if ancestor.worktree != "" {
+			owners = append(owners, s.ownedWorktreeLocked(ancestor))
 		}
+	}
+	s.mu.Unlock()
+	if err := ensureContaining(sess.directory, owners); err != nil {
+		return "", err
 	}
 	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("session directory %s no longer exists", sess.directory)

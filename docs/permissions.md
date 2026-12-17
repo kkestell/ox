@@ -33,6 +33,10 @@ harness.
 | **Auto**   | Every call except a question for you, creating a top-level session, creating a child session outside the agent's directory, stopping or writing to a shell process, a shell command that [Auto's shell checks](#how-auto-checks-shell-commands) do not clear, and a file tool call that [Auto's file checks](#how-auto-checks-file-tools) do not clear. |
 | **YOLO**   | Every call except a question for you.                                                                                                                                                                                                                                                                                                                   |
 
+Starting a child in its own new worktree counts as an outside start. In Manual
+and Auto, the approval shows the planned destination directory before Ox makes
+it.
+
 Ox tool permissions are the same in every harness. Which native calls ask in
 **Manual** differs by harness;
 [Harness differences](harness-support.md#in-a-session) lists them. A new draft

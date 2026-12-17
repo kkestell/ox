@@ -46,8 +46,7 @@ type Session struct {
 	// Title is a top-level session's title: the one the session that started
 	// it gave it, or else its generated title, empty until it has one.
 	Title string
-	// Worktree is the root of the git worktree a top-level session was
-	// created in, empty for a session without one. Fixed at creation.
+	// Worktree is the root of the git worktree the session owns, empty for a non-owner. Fixed at creation.
 	Worktree string
 	// WorktreeBranch is the branch archive last saved for restoration, or empty.
 	WorktreeBranch string
@@ -278,9 +277,6 @@ func (s *Store) SetWorkspaceName(workspaceID, name string) error {
 func (s *Store) AddSession(workspaceID string, r *Session) error {
 	if !filepath.IsAbs(r.Directory) {
 		return errors.New("session directory must be an absolute path")
-	}
-	if r.Child != nil && r.Worktree != "" {
-		return errors.New("a child session cannot have a worktree")
 	}
 	return withTx(s.db, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT INTO sessions (id, workspace_id, harness, model, effort, permission_mode, resume_token, created_at, directory)

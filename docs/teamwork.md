@@ -76,10 +76,11 @@ name each child by the short name its parent gave it.
   instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
-  parent's directory unless the agent names another existing directory. In
-  [Manual and Auto](permissions.md#permission-modes), starting a child outside
-  the parent's directory and its subdirectories requires your approval. A child
-  cannot start in a different family's Ox worktree.
+  parent's directory unless the agent names another existing directory or asks
+  for a new worktree. In [Manual and Auto](permissions.md#permission-modes),
+  starting a child outside the parent's directory and its subdirectories,
+  including in a new worktree, requires your approval. A child can use an
+  existing Ox worktree only if its parent or another ancestor owns it.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
@@ -94,7 +95,17 @@ the same directory:
 > Start a fresh child session on Pi with GPT-6.2 Sol to review the uncommitted
 > changes here. Have it report findings without editing files.
 
-The reviewer reads the code itself, not the parent's reasoning about it.
+The reviewer reads the code itself, not the parent's reasoning about it. To let
+a child edit independently instead, ask:
+
+> Start a child in its own worktree from your current commit. Have it implement
+> the parser and report the branch when it's ready.
+
+The child gets its own branch and the corresponding subfolder of the parent's
+checkout. It does not inherit the parent's uncommitted edits. Its report does
+not merge its branch. If the source repository keeps its Git data in a session's
+worktree, as an initialized submodule can, use a separate clone as the source.
+That keeps the child's branch from being removed with the source checkout.
 
 ## Start a separate top-level session
 
@@ -131,38 +142,41 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 If your workspace is a subfolder of a repository, Ox checks out the repository
 and starts in the corresponding subfolder. That folder must exist in the commit.
 If it contains only untracked files, choose **Work Locally** instead. Children
-share the worktree unless you ask for another directory.
+share the worktree unless you ask for another directory or a new worktree.
 
 ### Finish or restore work in a worktree
 
-Before archiving or deleting the top-level session, copy out any files Git
-ignores. **Ignored files disappear with the worktree without a warning**,
-including edits to a copied `.env`.
+Before archiving or deleting a session, copy out any files Git ignores.
+**Ignored files disappear with the worktree without a warning**, including edits
+to a copied `.env`.
 
 Commit changes you want to keep on a branch. If `HEAD` is detached, create a
 branch at that commit. Push any local submodule commits to their remotes.
 
-Choose **Archive** from the session menu. Ox normally removes the worktree but
-keeps the branch. If it finds uncommitted changes, unpushed submodule commits,
-or a detached `HEAD`, it asks first. Choose **Archive** in that dialog only if
-you are willing to lose that work. **Delete…** refuses instead with **Can’t
-Delete Session**. Save the work as above before trying again.
+Choose **Archive** from the session menu. Ox normally removes every worktree
+owned by the session and its descendants but keeps their branches. A borrowed
+ancestor checkout stays in place. If it finds uncommitted changes, unpushed
+submodule commits, or a detached `HEAD`, it asks first. Choose **Archive** in
+that dialog only if you are willing to discard unsaved work in all those
+checkouts. **Delete…** refuses instead with **Can’t Delete Session**. Save the
+work as above before trying again.
 
 **Session Archived — Worktree Cleanup Incomplete** means the session is already
 in **Archived**. Inspect the folder named in the warning. If work appeared while
 the family was stopping, the checkout is still there: unarchive the session to
 save it. If Git failed during removal, only part of the folder may remain.
 
-Unarchiving restores a missing worktree from the branch it was on when archived.
-If you removed the folder before archiving, Ox uses the branch Git still lists
-for that worktree, even if you renamed it. If that branch is gone, Ox starts a
-new branch from the workspace's current commit. If Ox cannot restore the
-directory, the family stays archived. If a folder remains at the session path
-but Git no longer recognizes it as the session's worktree, Ox leaves it
-untouched. Stop any process still writing there, move the entire folder
-(including hidden files) to a safe location outside the session path, then
-unarchive to get a fresh checkout. [Session cleanup](storage.md#session-cleanup)
-lists what each action leaves.
+Unarchiving restores each owned worktree from the branch it was on when
+archived, before making any session in the family available. If you removed the
+folder before archiving, Ox uses the branch Git still lists for that worktree,
+even if you renamed it. If that branch is gone, Ox starts a new branch from the
+source checkout's current commit (the parent's checkout for a child). If Ox
+cannot restore the directory, the family stays archived. If a folder remains at
+the session path but Git no longer recognizes it as the session's worktree, Ox
+leaves it untouched. Stop any process still writing there, move the entire
+folder (including hidden files) to a safe location outside the session path,
+then unarchive to get a fresh checkout.
+[Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
 

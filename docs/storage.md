@@ -86,16 +86,16 @@ disk so parked sessions resume cleanly:
 
 ## Session cleanup
 
-| Action      | In `ox.db`                                                                   | Worktree session's folder and branch              | Harness's files |
-| ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------- | --------------- |
-| **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays. | Kept            |
-| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.          | Kept            |
+| Action      | In `ox.db`                                                                   | Each worktree owned by the session or its descendants | Harness's files |
+| ----------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- | --------------- |
+| **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays.     | Kept            |
+| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.              | Kept            |
 
 Removing a worktree deletes ignored files too. Changes to those files are not on
 the branch. See
 [Finish or restore work in a worktree](teamwork.md#finish-or-restore-work-in-a-worktree)
-before removing one. Archiving or deleting a child leaves its parent's worktree
-in place.
+before removing one. Archiving or deleting a child leaves any worktree it
+borrows from an ancestor in place.
 
 If archiving reports incomplete worktree cleanup, some or all of the folder's
 contents can remain. A session in a workspace's own folder, rather than a

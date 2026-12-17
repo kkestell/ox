@@ -88,7 +88,7 @@ type fileContent struct {
 
 type fileCheckout struct {
 	directory string
-	peer      *session
+	peer      *ownedWorktree
 }
 
 // readFile returns the text or raster image of a regular file in the checkout.
@@ -118,12 +118,12 @@ func (checkout fileCheckout) readFile(file string) (fileContent, error) {
 		if physical != dir || !os.SameFile(info, current) {
 			return fileContent{}, errors.New("worktree checkout no longer names its directory")
 		}
-		ready, err := worktreeMade(peer.workspace, peer.worktree)
+		ready, err := worktreeMade(peer.source, peer.owner.worktree)
 		if err != nil {
 			return fileContent{}, err
 		}
 		if !ready {
-			return fileContent{}, fmt.Errorf("worktree checkout %s is not available", peer.worktree)
+			return fileContent{}, fmt.Errorf("worktree checkout %s is not available", peer.owner.worktree)
 		}
 	}
 	info, err := root.Stat(file)
@@ -228,8 +228,9 @@ func (sess *session) checkoutFile(dir, path string) (checkout fileCheckout, file
 	s := sess.server
 	s.mu.Lock()
 	for _, peer := range s.workspaceOf(sess).sessions {
-		if peer.child == nil && peer.worktree != "" && !peer.archived && !peer.deleting() {
-			consider(fileCheckout{directory: peer.directory, peer: peer})
+		if peer.worktree != "" && !peer.archived && !peer.deleting() {
+			owner := s.ownedWorktreeLocked(peer)
+			consider(fileCheckout{directory: peer.directory, peer: &owner})
 		}
 	}
 	s.mu.Unlock()

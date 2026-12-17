@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log"
 	"net"
 	"slices"
@@ -51,10 +52,11 @@ type Server struct {
 	// sees both in one order. Nothing launches a harness or hands an agent
 	// input while holding it, and the only post made under it is a new
 	// session's first operation, which its just-started goroutine takes.
-	mu         sync.Mutex
-	workspaces []*workspace
-	sessions   map[string]*session
-	closed     bool
+	mu                sync.Mutex
+	workspaces        []*workspace
+	sessions          map[string]*session
+	startingWorktrees map[*session]struct{} // unpublished owners; placement checks only
+	closed            bool
 
 	connsMu sync.Mutex // guards conns; taken after mu
 	conns   map[*conn]struct{}
@@ -98,7 +100,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 	}
 	s := &Server{
 		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, worktrees: worktrees, skills: skills, openrouter: key, ask: titler,
-		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
+		sessions: make(map[string]*session), startingWorktrees: make(map[*session]struct{}), conns: make(map[*conn]struct{}),
 	}
 	s.decider = autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	for _, w := range stored {
@@ -342,12 +344,27 @@ func (s *Server) workspaceOf(sess *session) *workspace {
 	return nil
 }
 
-// worktreeOwnerLocked returns the session whose worktree holds the physical
-// path dir, or nil. The caller holds s.mu.
-func (s *Server) worktreeOwnerLocked(dir string) *session {
+// worktreeOwner finds the owner of an existing, symlink-resolved directory.
+// A new checkout is reserved before it exists, so the snapshot includes any
+// unpublished checkout the caller could already have found on disk.
+func (s *Server) worktreeOwner(dir string) *session {
+	if dir == "" {
+		return nil
+	}
+	s.mu.Lock()
+	var owners []*session
 	for _, sess := range s.sessions {
-		if sess.worktree != "" && within(dir, sess.worktree) {
-			return sess
+		if sess.worktree != "" {
+			owners = append(owners, sess)
+		}
+	}
+	for sess := range s.startingWorktrees {
+		owners = append(owners, sess)
+	}
+	s.mu.Unlock()
+	for _, owner := range owners {
+		if withinDirectory(dir, owner.worktree) {
+			return owner
 		}
 	}
 	return nil
@@ -364,16 +381,14 @@ func (s *Server) children(parent *session) []*session {
 	return children
 }
 
-// topLocked is sess's top-level ancestor (or sess itself) and the number
-// of its ancestors. Children are deleted first, so every
-// ancestor of a member is a member. The caller holds s.mu.
-func (s *Server) topLocked(sess *session) (*session, int) {
-	depth := 0
-	for sess.child != nil {
-		sess = s.sessions[sess.child.ParentID]
-		depth++
+// ancestorsLocked yields sess first, even before publication. Its ancestors
+// are members until after it is deleted. The caller holds s.mu.
+func (s *Server) ancestorsLocked(sess *session) iter.Seq[*session] {
+	return func(yield func(*session) bool) {
+		for yield(sess) && sess.child != nil {
+			sess = s.sessions[sess.child.ParentID]
+		}
 	}
-	return sess, depth
 }
 
 func (s *Server) broadcast(method string, params any) {

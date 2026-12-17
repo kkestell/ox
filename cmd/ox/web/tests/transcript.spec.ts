@@ -191,8 +191,13 @@ test.describe("file links", () => {
           name: "atlas",
           ago: 60,
           sessions: [
-            { id: "Aa1", label: "Review rate changes", state: "idle", ago: 5 },
-            { id: "Bb2", label: "Review notes", state: "idle", worktree: true, ago: 3 },
+            {
+              id: "Aa1",
+              label: "Review rate changes",
+              state: "idle",
+              ago: 5,
+              children: [{ id: "Bb2", label: "Review notes", state: "idle", worktree: true, ago: 3 }],
+            },
             { id: "Cc3", label: "Check notes", state: "idle", ago: 4 },
           ],
         },

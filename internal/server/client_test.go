@@ -447,10 +447,11 @@ type childResult struct {
 	Harness   string `json:"harness"`
 	agent.Settings
 	Directory string `json:"directory"`
+	Worktree  string `json:"worktree,omitempty"`
 }
 
 // child calls create_session as c's session and fails unless it succeeds.
-func (c *client) child(arguments map[string]string) childResult {
+func (c *client) child(arguments any) childResult {
 	c.t.Helper()
 	text, refused := c.tool("create_session", arguments)
 	var child childResult

@@ -87,7 +87,10 @@ it("derives stable link scope from the original checkout and active worktrees of
     created_at: "",
     sessions: [
       viewer,
-      session("active", "/worktrees/active/project", { worktree: "/worktrees/active" }),
+      session("active", "/worktrees/active/project", {
+        worktree: "/worktrees/active",
+        child: { parent_id: "viewer", name: "active", title: "Active" },
+      }),
       session("archived", "/worktrees/archived", { worktree: "/worktrees/archived", archived: true }),
       session("child", "/other", { child: { parent_id: "viewer", name: "child", title: "Child" } }),
     ],

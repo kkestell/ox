@@ -441,13 +441,14 @@ func (s *Server) addWorkspace(path string) (*workspace, error) {
 	s.addingWorkspace.Lock()
 	defer s.addingWorkspace.Unlock()
 	match := s.workspaceAt(info)
+	owner := s.worktreeOwner(physical)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return nil, errShuttingDown
 	}
-	if s.worktreeOwnerLocked(physical) != nil {
+	if owner != nil {
 		return nil, &codedError{jsonrpc.InvalidParams, "path is inside a session's worktree"}
 	}
 	if match != nil && slices.Contains(s.workspaces, match) {
