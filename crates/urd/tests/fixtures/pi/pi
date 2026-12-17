@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+
+IFS= read -r hello
+{
+    IFS= read -r request
+    IFS= read -r state
+} < "$PI_RECORDING"
+[ "$hello" = "$request" ] || exit 1
+case ${PWD##*/} in
+    startup) echo 'fixture startup failed' >&2; exit 1 ;;
+    broken) exec 0<&- ;;
+esac
+printf '%s' "${state%%fixture*}"
+echo 'not protocol' >&2
+printf 'fixture%s\n' "${state#*fixture}"
+case ${PWD##*/} in
+    broken) exec /bin/sleep 600 ;;
+    blocked) /bin/dd bs=1 count=1 of=received; exec /bin/sleep 600 ;;
+esac
+
+while IFS= read -r line; do
+    id=${line#*'"id":"'}
+    id=${id%%\"*}
+    case $line in
+        *'"type":"abort"'*)
+            echo '{"type":"agent_settled","aborted":true}'
+            printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
+            continue ;;
+        *'"type":"prompt"'*)
+            prompt=${line#*'"message":"'}
+            prompt=${prompt%%\"*} ;;
+        *) exit 2 ;;
+    esac
+    printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
+    echo '{"type":"agent_start"}'
+    case $prompt in
+        bad) echo 'not JSON'; continue ;;
+        quit) exit 7 ;;
+    esac
+    printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"%s"}}\n' "$prompt"
+    printf '%s %s\n' "$$" "$prompt" >> received
+    case $prompt in wait*) continue ;; esac
+    printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"%s"}]}}\n' "$prompt"
+    echo '{"type":"agent_settled","aborted":false}'
+done
