@@ -100,8 +100,7 @@ fn client_with_another_protocol_version_is_refused() {
     let (_dir, paths) = roots();
     let mut daemon = Daemon::start(&paths);
     let mut connection = daemon.connect(&paths);
-    // The previous version and a future one.
-    for protocol in [1, PROTOCOL + 1] {
+    for protocol in [PROTOCOL - 1, PROTOCOL + 1] {
         let hello = Hello {
             protocol,
             name: "other".into(),

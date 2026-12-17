@@ -1,6 +1,7 @@
 //! Paths, messages, line framing and a blocking client for the Ur daemon.
 //!
-//! Clients can list clients and watch, start or stop holders.
+//! Clients can start sessions, send prompts, interrupt work and end sessions.
+//! They can also list clients and watch, start or stop holders.
 //!
 //! # Examples
 //! Connect to `urd` and list its clients, including this connection:
@@ -19,6 +20,22 @@
 //! }
 //! # Ok::<(), std::io::Error>(())
 //! ```
+//!
+//! Session requests and successful replies in protocol 3, one JSON line per message:
+//!
+//! ```text
+//! {"id":1,"type":"start_session","directory":"/tmp/my project"}
+//! {"id":1,"type":"session_started","session":42}
+//! {"id":2,"type":"send","session":42,"text":"Read README.md"}
+//! {"id":2,"type":"accepted"}
+//! {"id":3,"type":"interrupt","session":42,"work":1}
+//! {"id":3,"type":"accepted"}
+//! {"id":4,"type":"end_session","session":42}
+//! {"id":4,"type":"accepted"}
+//! ```
+//!
+//! `accepted` does not mean the operation has finished. A refusal returns
+//! [`ResponseBody::Error`] with the request ID and a reason.
 
 mod connection;
 mod frame;

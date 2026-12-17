@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +120,30 @@ pub enum RequestBody {
         /// Holder ID.
         holder: String,
     },
+    /// Start a session in a trusted directory.
+    StartSession {
+        /// Working directory for the agent.
+        directory: String,
+    },
+    /// Submit a prompt to a ready session.
+    Send {
+        /// Session ID.
+        session: i64,
+        /// User's prompt.
+        text: String,
+    },
+    /// Interrupt the specified work without ending the session.
+    Interrupt {
+        /// Session ID.
+        session: i64,
+        /// Work ID, so a late interrupt cannot stop the next answer.
+        work: usize,
+    },
+    /// Stop the agent and keep the conversation.
+    EndSession {
+        /// Session ID.
+        session: i64,
+    },
 }
 
 /// One response from `urd`.
@@ -151,13 +175,20 @@ pub enum ResponseBody {
         /// New or changed entry.
         holder: HolderInfo,
     },
-    /// A start succeeded.
+    /// A holder start succeeded.
     Started {
         /// Published holder.
         holder: HolderInfo,
     },
     /// The stop command was sent. Watch for the exit.
     Stopping,
+    /// A new session was created.
+    SessionStarted {
+        /// Session ID.
+        session: i64,
+    },
+    /// The session accepted Send, Interrupt or End. This does not imply completion.
+    Accepted,
     /// Request failed, connection remains open.
     Error {
         /// Reason for failure.
@@ -188,13 +219,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":2,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":3,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":3,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":4,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 3,
+                protocol: 4,
                 ..hello
             }
         );
@@ -204,7 +235,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":2,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":3,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -233,6 +264,60 @@ mod tests {
             r#"{"id":7,"type":"clients","clients":[{"name":"ur","build":"<id>","pid":123}]}"#,
         );
         holder_messages();
+    }
+
+    #[test]
+    fn session_messages_have_their_wire_form() {
+        wire(
+            &Request {
+                id: 1,
+                body: RequestBody::StartSession {
+                    directory: "/tmp/my project".into(),
+                },
+            },
+            r#"{"id":1,"type":"start_session","directory":"/tmp/my project"}"#,
+        );
+        wire(
+            &Response {
+                id: 1,
+                body: ResponseBody::SessionStarted { session: 42 },
+            },
+            r#"{"id":1,"type":"session_started","session":42}"#,
+        );
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::Send {
+                    session: 42,
+                    text: "Read README.md".into(),
+                },
+            },
+            r#"{"id":2,"type":"send","session":42,"text":"Read README.md"}"#,
+        );
+        wire(
+            &Response {
+                id: 2,
+                body: ResponseBody::Accepted,
+            },
+            r#"{"id":2,"type":"accepted"}"#,
+        );
+        wire(
+            &Request {
+                id: 3,
+                body: RequestBody::Interrupt {
+                    session: 42,
+                    work: 1,
+                },
+            },
+            r#"{"id":3,"type":"interrupt","session":42,"work":1}"#,
+        );
+        wire(
+            &Request {
+                id: 4,
+                body: RequestBody::EndSession { session: 42 },
+            },
+            r#"{"id":4,"type":"end_session","session":42}"#,
+        );
     }
 
     fn holder_messages() {
