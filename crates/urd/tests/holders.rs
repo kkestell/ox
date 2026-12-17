@@ -49,6 +49,8 @@ fn only_a_complete_read_removes_an_adopted_directory() {
     let old = fixture(&paths, "fixture6", "v1");
     fs::remove_file(wrong_end.join("out-0")).unwrap();
     fs::write(wrong_end.join("exit"), "code 3\nend 13\n").unwrap();
+    let short_end = fixture(&paths, "fixture7", "v2");
+    fs::write(short_end.join("exit"), "code 3\nend 20\n").unwrap();
     let failed = paths.holders().join(".start-abcdefgh");
     fs::create_dir(&failed).unwrap();
     File::create(failed.join("lock")).unwrap();
@@ -56,12 +58,12 @@ fn only_a_complete_read_removes_an_adopted_directory() {
     daemon.connect(&paths);
     let (mut watch, entries) = watch(&paths);
     let ids: Vec<_> = entries.iter().map(|e| e.id.as_str()).collect();
-    assert_eq!(ids, ["fixture2", "fixture4", "fixture5"]);
+    assert_eq!(ids, ["fixture2", "fixture4", "fixture5", "fixture7"]);
     let mut ended: Vec<_> = entries
         .into_iter()
         .filter(|e| e.status != HolderStatus::Running)
         .collect();
-    while ended.len() < 3 {
+    while ended.len() < 4 {
         ended.push(change(&mut watch));
     }
     ended.sort_by(|a, b| a.id.cmp(&b.id));
@@ -78,22 +80,24 @@ fn only_a_complete_read_removes_an_adopted_directory() {
             entry("fixture2", exited(ChildExit::Code(3))),
             entry("fixture4", HolderStatus::Lost),
             entry("fixture5", HolderStatus::Lost),
+            entry("fixture7", HolderStatus::Lost),
         ]
     );
     assert!(!known.exists());
     assert!(malformed.join("out-14").exists());
     assert!(wrong_end.join("out-14").exists());
+    assert_eq!(short_end.join("out-14").metadata().unwrap().len(), 12);
     until("removing failed start", || (!failed.exists()).then_some(()));
     for (dir, version) in [(&future, "999\n"), (&old, "1\n")] {
         assert_eq!(fs::read_to_string(dir.join("version")).unwrap(), version);
         assert!(dir.join("out-14").exists());
     }
     let log = fs::read_to_string(paths.log()).unwrap();
-    for id in ["fixture3", "fixture4", "fixture5", "fixture6"] {
+    for id in ["fixture3", "fixture4", "fixture5", "fixture6", "fixture7"] {
         assert!(log.contains(&format!("holder {id}:")));
     }
     // KillHolders would signal the fixtures' recorded PIDs.
-    for dir in [future, malformed, wrong_end, old] {
+    for dir in [future, malformed, wrong_end, old, short_end] {
         fs::remove_dir_all(dir).unwrap();
     }
     let _guard = KillHolders(paths.holders());

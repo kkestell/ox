@@ -85,14 +85,14 @@ impl Follower {
     fn finish(&mut self) -> io::Result<()> {
         let lock = File::open(self.dir.join(LOCK))?;
         lock.lock_shared()?;
-        self.end = if let Some(record) = read_exit(&self.dir)? {
-            record.end
-        } else {
-            let start = *layout::segments(&self.dir)?.last().ok_or_else(invalid)?;
-            start
-                .checked_add(fs::metadata(self.dir.join(segment(start)))?.len())
-                .ok_or_else(invalid)?
-        };
+        let start = *layout::segments(&self.dir)?.last().ok_or_else(invalid)?;
+        let end = start
+            .checked_add(fs::metadata(self.dir.join(segment(start)))?.len())
+            .ok_or_else(invalid)?;
+        if read_exit(&self.dir)?.is_some_and(|record| record.end != end) {
+            return Err(invalid());
+        }
+        self.end = end;
         self.ctl = None;
         Ok(())
     }
