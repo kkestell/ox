@@ -103,6 +103,14 @@ impl Holder {
         }
     }
 
+    /// Waits for the holder to release its lock without reading the exit record.
+    ///
+    /// # Errors
+    /// Returns an error if the lock cannot be opened or acquired.
+    pub fn wait_for_release(&self) -> io::Result<()> {
+        File::open(self.dir.join(LOCK))?.lock_shared()
+    }
+
     /// Connects to `in`. Bytes written to the stream go to the child's standard input.
     /// The holder reads one connection at a time. Dropping the stream lets the next
     /// writer proceed without closing the child's input.

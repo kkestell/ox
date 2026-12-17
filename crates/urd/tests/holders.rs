@@ -325,17 +325,17 @@ fn failed_drain_leaves_a_live_holder_stoppable() {
         let log = fs::read_to_string(paths.log()).unwrap();
         log.contains(&format!("holder {id}:")).then_some(())
     });
-    let (_, entries) = watch(&paths);
-    assert_eq!(find(&entries, id).status, HolderStatus::Running);
+    let (mut watch, entries) = watch(&paths);
+    let entry = find(&entries, id);
+    assert_eq!(entry.status, HolderStatus::Running);
     Client::new(&paths).stop_holder(id);
-    let exit = until("stopping after a failed read", || {
-        match holder.status().unwrap() {
-            Status::Running => None,
-            Status::Exited(record) => Some(record.exit),
-            Status::Lost => panic!("lost the holder"),
-        }
-    });
-    assert_eq!(exit, ur_hold::ChildExit::Signal(15));
+    let lost = change(&mut watch);
+    assert_same_processes(&lost, entry);
+    assert_eq!(lost.status, HolderStatus::Lost);
+    let Status::Exited(record) = holder.status().unwrap() else {
+        panic!("expected the holder to have recorded the child's exit");
+    };
+    assert_eq!(record.exit, ur_hold::ChildExit::Signal(15));
     assert!(dir.join("out-0").is_file());
     fs::remove_dir_all(dir).unwrap();
 }

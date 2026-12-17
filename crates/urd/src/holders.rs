@@ -124,7 +124,7 @@ impl Holders {
     }
 
     /// Removes the directory only after a complete read. After a failed one,
-    /// a free lock means the holder is lost; a held lock leaves it running.
+    /// the holder stays running until it releases its lock, then is reported lost.
     fn drain(&self, index: usize, holder: &Holder) {
         let id = holder.id();
         match discard_output(holder) {
@@ -138,11 +138,9 @@ impl Holders {
                 self.ended(index, status);
             }
             Err(error) => {
-                let running = holder.is_running();
                 self.log.line(&format!("holder {id}: {error:#}"));
-                match running {
-                    Ok(true) => {}
-                    Ok(false) => self.ended(index, HolderStatus::Lost),
+                match holder.wait_for_release() {
+                    Ok(()) => self.ended(index, HolderStatus::Lost),
                     Err(error) => self.log.line(&format!("holder {id}: {error:#}")),
                 }
             }
