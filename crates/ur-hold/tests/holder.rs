@@ -445,6 +445,25 @@ fn child_that_ignores_input_still_writes_and_stops() {
 }
 
 #[test]
+fn holder_releases_its_lock_before_closing_control_connections() {
+    let dir = directory();
+    let (holder, _guard) = start(&shell(&dir, "read line"));
+    let path = dir.path().join(holder.id().as_str());
+    guarded("waiting for control EOF", move || {
+        let lock = fs::File::open(path.join("lock")).unwrap();
+        let mut watchers = Vec::new();
+        for _ in 0..32 {
+            let mut stream = UnixStream::connect(path.join("ctl")).unwrap();
+            expect(&mut stream, b"0\n");
+            watchers.push(stream);
+        }
+        holder.input().unwrap().write_all(b"done\n").unwrap();
+        assert_eq!(watchers[0].read(&mut [0]).unwrap(), 0);
+        lock.try_lock_shared().unwrap();
+    });
+}
+
+#[test]
 fn stop_ends_the_child_and_the_exit_record_follows_its_output() {
     let dir = directory();
     let (holder, _guard) = start(&Starter::new(HOLD, dir.path(), TICKER).args(["--interval", "1"]));

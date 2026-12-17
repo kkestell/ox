@@ -165,6 +165,7 @@ fn start(
         let _ = holder.child.kill();
         let _ = holder.child.wait();
     }
+    drop(lock);
     result
 }
 
