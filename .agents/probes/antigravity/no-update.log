@@ -1,0 +1,7 @@
+0.000 no-update {'HOME': '/private/tmp/agy-ngyttp_b/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-ngyttp_b/config', 'TMPDIR': '/private/tmp/agy-ngyttp_b/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-ngyttp_b/project
+0.000 AGY_CLI_DISABLE_AUTO_UPDATE=true
+0.000 agy models
+0.259 stdout b''
+0.259 stderr b'Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.\n'
+0.259 exit 1
+0.264 generated paths ['home/.gemini/antigravity-cli/cache/default_project_id.txt', 'home/.gemini/antigravity-cli/cli.log', 'home/.gemini/antigravity-cli/conversation_summaries.db', 'home/.gemini/antigravity-cli/conversation_summaries.db-shm', 'home/.gemini/antigravity-cli/conversation_summaries.db-wal', 'home/.gemini/antigravity-cli/installation_id', 'home/.gemini/antigravity-cli/jetski_state.pbtxt', 'home/.gemini/antigravity-cli/log/cli-20261215_191424.log', 'home/.gemini/config/.migrated', 'home/.gemini/config/config.json', 'home/.gemini/config/mcp_config.json', 'home/.gemini/config/projects/default-cli-project.json']

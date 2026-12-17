@@ -1,0 +1,8 @@
+0.000 pipe {'HOME': '/private/tmp/agy-j05whde8/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-j05whde8/config', 'TMPDIR': '/private/tmp/agy-j05whde8/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-j05whde8/project
+0.000 agy acp
+0.001 client closed stdout reader
+0.001 stdin b'{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"probe","version":"1"}},"id":1}\n'
+2.076 exited before EOF False
+2.077 close stdin
+2.077 stderr b''
+2.091 exit 0 shell status 0

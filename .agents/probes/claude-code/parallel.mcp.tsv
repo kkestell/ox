@@ -1,0 +1,11 @@
+1214643.859475	client	{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.348","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"},"io.modelcontextprotocol/clientCapabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}},"extensions":{"io.modelcontextprotocol/tasks":{}}}}}}
+1214643.859601	server	{"jsonrpc": "2.0", "id": "server-discover-probe-1", "result": {}}
+1214643.861412	client	{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.348","description":"Anthropic's agentic coding tool","websiteUrl":"https://claude.com/claude-code"}},"jsonrpc":"2.0","id":0}
+1214643.861618	server	{"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "probe", "version": "1.0"}}}
+1214643.862834	client	{"jsonrpc":"2.0","method":"notifications/initialized"}
+1214643.862906	client	{"method":"tools/list","jsonrpc":"2.0","id":1}
+1214643.862960	server	{"jsonrpc": "2.0", "id": 1, "result": {"tools": [{"name": "slow", "description": "Return a test string.", "annotations": {"readOnlyHint": true}, "inputSchema": {"type": "object", "properties": {}}}, {"name": "fast", "description": "Return a test string.", "annotations": {"readOnlyHint": true}, "inputSchema": {"type": "object", "properties": {}}}]}}
+1214644.599554	client	{"method":"tools/call","params":{"name":"slow","arguments":{},"_meta":{"claudecode/toolUseId":"toolu_01Fz361RYUxhAHwZezGFd8HP","progressToken":2}},"jsonrpc":"2.0","id":2}
+1214644.614307	client	{"method":"tools/call","params":{"name":"fast","arguments":{},"_meta":{"claudecode/toolUseId":"toolu_01S1LgcyjSkj8iGVn1un6s37","progressToken":3}},"jsonrpc":"2.0","id":3}
+1214644.614603	server	{"jsonrpc": "2.0", "id": 3, "result": {"content": [{"type": "text", "text": "fast done"}]}}
+1214645.664561	server	{"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "slow done"}]}}

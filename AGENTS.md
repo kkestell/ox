@@ -2,6 +2,20 @@
 
 The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
 
+## Scope
+
+- Make the smallest change that does what was asked. Leave surrounding code as it is.
+- Add docs, comments, error handling, logging, options, and refactors only when the task asks for them.
+- Add a function, type, trait, or parameter only when this change needs it. Code with one caller stays inline.
+- Validate input only at the trust boundaries below. Everything past them is valid.
+- A plan lists the files to change and what changes in each. Anything beyond the request goes in a separate list for the user to approve.
+- Before finishing, read the full diff and delete every line the task does not need.
+
+## Trust boundaries
+
+- Untrusted: lines read from the `urd` socket, which any process of the user's, from any build, can send; holder directories on disk, which may come from another build, an older format, or a crash; harness process output; `UR_STATE_DIR` and `UR_DATA_DIR`.
+- Trusted: a `Hello` or `Request` returned by `read_message` after the handshake's protocol check; holder metadata returned by `ur-hold`'s `layout` readers; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
+
 ## Checks
 
 - `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting.
@@ -19,6 +33,8 @@ Both `make lint` and `make test` pass before a change is done.
 - A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
 - Every gate item has a test that asserts the behavior itself, so the test fails if the behavior is missing.
 - Tests check mechanisms and order, not elapsed time. A deadline only catches a hang, is at least 10 s, and its failure says the test hung. A timer is tested with a short duration passed in by the test, asserting only that it did not fire early.
+- An existing test changes only when the behavior it checks changes on purpose. When a test contradicts the task, stop and report the conflict.
+- Code behaves the same whether or not a test is running, and handles inputs beyond the ones the tests use.
 - `make test-load` passes before any change to tests is done. A test that fails and then passes on a rerun is fixed or deleted.
 - A live test starts with no process or state left from an earlier build.
 - A report states what was not checked.

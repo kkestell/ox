@@ -1,42 +1,68 @@
-# Driving Pi from Ur
+---
+covers: >-
+  Pi's RPC mode as observed: its launch flags, commands, records, and
+  behavior, each with the version it was observed in.
+does_not_belong:
+  - >-
+    Advice to the program driving Pi.
+  - >-
+    Behavior that was not observed.
+  - >-
+    Behavior stated without the version it was observed in.
+---
 
-Pi 1.10.0. This is the contract for the Pi adapter in [Milestone 2](../roadmap-2.md),
-not the interface other [harnesses](README.md) must implement. Sources are the
-installed Pi distribution (`docs/cli.md`, `rpc.md`, `rpc-commands.md`, `json.md`,
-`message-types.md`, `security.md` and `settings.md` under `docs/`), Ox's Pi
-adapter and the local RPC checks below.
+# Pi
 
-## Starting Pi
+The [Pi 1.10.0 probes](../../.agents/probes/pi/index.md) ran on macOS over
+stdio against a loopback test provider. Each used a temporary home,
+`PI_CODING_AGENT_DIR` and project.
 
-Run in the chosen directory, without a shell:
+## Launch
+
+### Flags
 
 ```sh
 pi --mode rpc --no-session --no-extensions --no-mcp \
   --no-skills --no-prompt-templates --tools read,bash,edit,write
 ```
 
-The process keeps context between prompts. `--no-session` disables the Pi
-history file, not conversation memory. These flags keep user logins, model
-settings, ordinary project trust decisions and context files such as
-`AGENTS.md`. They exclude providers supplied by extensions. `--tools` alone
-doesn't exclude MCP. The four tools run as the user, without an approval
-step or a sandbox. `--approve` concerns loading project resources and is not
-a switch for tool approval.
+Pi used the launch directory for the system prompt and `bash`. One process
+served one active conversation at a time and could switch conversations.
+Even with `--no-session`, a follow-up sent to the same PID carried the earlier
+conversation in its provider request.
 
-Use the model Pi reports, not a guessed default. Without a configured default
-Pi may pick a different available provider under launchd than in Terminal.
-A shell-only key may be absent. Show the actual provider, model and thinking
-level before the first Send. Don't persist the whole model object. A model
-selection isn't proof that a request will authenticate. Idle Pi processes can
-still warm eligible provider caches according to the user's `cacheWarming`
-setting. This can incur usage; don't turn it into conversation activity.
+| Input while idle or after one text delta | Process status in both cases |
+| --- | --- |
+| Close stdin | Exit 0 |
+| SIGTERM | Exit 143 |
+| SIGINT | Terminated by signal 2 (Python return code −2, no normal exit code) |
 
-## Commands
+In all three mid-answer cases the text delta was the last record. None
+produced the settlement or acknowledgment seen with [RPC abort](#interrupt).
 
-Each direction is UTF-8 JSON, one object per LF. Accept CRLF. Stderr is not
-protocol data. Commands have string IDs chosen by the adapter. Responses echo
-`id` and `command`; session events generally have no command ID. These are
-examples of separate commands, not a batch:
+### Environment
+
+The temporary `models.json` defined an `openai-completions` provider named
+`loopback`, a dummy key, a loopback `/v1` base URL and model `fixture`.
+`settings.json` made these the defaults and disabled retries and cache warming.
+
+| Variable | Observation |
+| --- | --- |
+| `HOME` | Without `PI_CODING_AGENT_DIR`, Pi found the model and reported a session path under `$HOME/.pi/agent`. |
+| `PI_CODING_AGENT_DIR` | Pi read the two files there and used its `sessions` subdirectory. |
+| `PI_CODING_AGENT_SESSION_DIR` | Pi placed the session file directly in this directory. `--session-dir` overrode it. |
+| `PI_OFFLINE=1` | Pi still sent requests to the loopback provider. |
+| `PROBE_KEY` | With `apiKey` set to `$PROBE_KEY`, the provider received the variable's dummy value as a bearer token. The bare name `PROBE_KEY` did not give that value. |
+
+The model's `bash` command also saw `AI_AGENT=pi`, `PI_CODING_AGENT=true`,
+`PI_PROVIDER`, `PI_MODEL`, `PI_REASONING_LEVEL`, `PI_SESSION_ID` and, in a
+saved session, `PI_SESSION_FILE`.
+
+## Wire protocol
+
+Each direction is UTF-8 JSON, one object per LF. Commands carry string IDs
+chosen by the client. Responses echo `id` and `command`; session events carry
+no command ID. Separate commands:
 
 ```jsonl
 {"id":"inspect","type":"get_state"}
@@ -44,125 +70,321 @@ examples of separate commands, not a batch:
 {"id":"stop-1","type":"abort"}
 ```
 
-- `get_state`: require success and `data.model.provider` and `data.model.id`.
-  Record `data.thinkingLevel` when supplied. A missing model, refusal, or one
-  minute without a startup reply fails the start. Start the wait after writing
-  the command. Don't prepare an upgrade during startup.
-- `prompt`: omit `streamingBehavior`. A `success: false` response carries an
-  error. A successful `data.disposition` of `started` means Pi accepted work.
-  The user `message_start` marks uptake. Never insert a second prompt.
-  `handled` need not start a run: report that no message was added. `queued`
-  is outside this launch contract; don't guess which prompt an event belongs to.
-- `abort`: see below. An RPC ID routes the response. It does not make a second
-  submission safe. Keep pending replies and interrupt intent in memory.
+Pi also accepted CRLF input. A malformed line yielded a failed `response`
+with `command: "parse"` and no ID; the next command worked. Startup warnings
+and errors went to stderr. On stdout, `agent_start` occupied 22 bytes and an
+`agent_end` with the expanded tool list occupied 11,954 bytes, excluding LF.
 
-## One read and one answer
+### Records
 
-Observed with the real CLI, a local provider and a temporary file. Some
-adjacent records are grouped. One user submission produced two Pi turns.
-
-```text
-response prompt started
-agent_start
-  turn_start
-    message_start/end system
-    message_start/end user
-    message_start assistant
-    message_update toolcall_start, toolcall_delta, toolcall_end
-    message_end assistant stopReason=toolUse
-    tool_execution_start call_1234 read
-    tool_execution_end call_1234 result.content=[text] isError=false
-    message_start/end toolResult
-  turn_end
-  turn_start
-    message_start assistant
-    message_update text_start, text_delta, text_delta, text_end
-    message_end assistant stopReason=stop
-  turn_end
-agent_end
-agent_settled aborted=false
-```
-
-- Ignore system messages. Within an assistant message, map each
-  `assistantMessageEvent.contentIndex` to its own transcript item. Append
-  `text_delta` and visible `thinking_delta`. Reconcile `text_end`, `thinking_end`
-  and the authoritative `message_end.message` with the existing items. Publish
-  corrections only when content differs. Never expose `thinkingSignature`.
-- A provider split an emoji across JSON strings in two deltas. The wire bytes
-  were valid ASCII but each escaped UTF-16 surrogate alone failed Rust string
-  decoding. Buffer the pair or defer that fragment until the complete block.
-  Don't weaken ID validation or fail the conversation for a display fragment.
-- A `toolcall_delta` is not a complete argument object. Match the call's `id`
-  to `toolCallId` within **one Pi turn**, not the whole submission. A later
-  turn can reuse an ID; allocate a new Ur item. Parallel calls can finish in
-  either order.
-- `tool_execution_start` precedes validation. Even a truncated `write` that
-  Pi refuses to run can have both start and end events. On `tool_execution_end`,
-  absent `durationMs` means the tool didn't run; zero means it did. For an
-  attempted call, `isError` distinguishes failure from success. No end event
-  and no evidence of rejection means the outcome is unknown on process loss.
-  See Pi's `docs/json.md` and `pi-agent-core/dist/agent-loop.js`.
-- Show final `result.content` text and a marker for non-text content. No live
-  tool output yet. `toolResult`, `turn_end` and `agent_end` can repeat calls,
-  results or whole messages. Don't add them again. Summaries can dwarf the
-  constituent records. Scan incrementally, skipping redundant bodies without
-  applying the client line limit or mistaking result text for a record type.
-- `agent_end` can be followed by retry or compaction. Wait for `agent_settled`.
-  Track the last assistant outcome, including `errorMessage`, truncation and
-  abort. A failed attempt followed by a successful retry isn't a failed turn.
-  Preserve visible earlier output; don't create empty assistant entries.
-
-## Interruption
-
-The local Pi checks produced these orderings. Guard them in the adapter tests:
-
-| Observation | Consequence |
+| RPC stdout type | Contents |
 | --- | --- |
-| During text: `message_end` aborted, `agent_settled` aborted, then the `abort` response. | Retain partial text. Don't admit another prompt until both work and control have finished. |
-| During an incomplete `read`: `toolcall_end` with `argumentsError` and `{}`, then an aborted message. No execution records. | Show the call as not run, not a completed read or an active spinner. |
-| Compaction started before the `prompt` reply. An abort stopped compaction, then Pi replied `started`, settled aborted and answered the abort. | Track both replies. Waiting for prompt acceptance before interrupting compaction defeats the interrupt. |
-| A complete `stop` answer was followed by compaction and `agent_settled` aborted after an interrupt. | Keep the completed answer; it was the subsequent work that stopped. |
+| `response` | [Command result](#wire-protocol), including a separate [abort reply](#interrupt) |
+| `session_info_changed` | [Session name](#conversations) |
+| `thinking_level_changed` | [Effective level](#models-and-effort) |
+| `queue_update` | [Pending prompts](#prompts) |
+| `agent_start`, `turn_start`, `message_start`, `message_update`, `message_end` | [Message stream](#output) |
+| `tool_execution_start`, `tool_execution_update`, `tool_execution_end` | [Tool activity](#tool-calls) |
+| `turn_end`, `agent_end`, `agent_settled` | [Turn, run and settlement](#end-of-work) |
+| `auto_retry_start`, `entry_appended`, `auto_retry_end` | [Retry and context edit](#end-of-work) |
+| `compaction_start`, `compaction_end` | [Compaction before or after an answer](#interrupt) |
 
-If interruption is requested before evidence of a run, remember it. Send the
-abort when pre-prompt compaction or a started run establishes a target. A
-refusal with no run clears the intent. A refused interrupt doesn't establish
-that work stopped. Don't let a late response act on the next submission.
-See Pi's `dist/core/agent-session.js`, `_startRun`, `_prepareRun` and `abort`.
+## Startup
 
-## Planned upgrade
+There was no handshake. Pi emitted nothing and made no provider request in
+one second without input. A `prompt` worked as the first command. In three
+other launches, a `get_state` sent immediately got the first stdout record
+180–184 ms after process launch, without a provider request.
 
-Pi's `prompt` reply usually says `started` before the first answer fragment.
-Once it has arrived, Ur can hand over a stream or a running tool without
-waiting for `agent_settled`. Decline preparation while a command reply or an
-interrupt is outstanding. Don't serialize commands for retry.
+`get_state` returned success with `data.model.provider`, `data.model.id`,
+`data.thinkingLevel`, session ID, streaming and compaction flags, queue modes
+and message counts. [Available models](#models-and-effort) and
+[commands](#skills-and-commands) came from separate requests.
 
-Between records, save the open blocks and their content indexes, the current
-turn's call IDs and Ur item IDs, and whatever the adapter still needs to
-interpret the next record, such as a pending surrogate or retry outcome. Do
-this once on preparation, not on each event. The new daemon resumes reading
-at the saved record boundary. It doesn't send another `prompt` or `abort`.
+## Conversations
 
-For End, `SIGTERM` can unsubscribe from events before disposal and skip the
-final stdout flush (`dist/modes/rpc/rpc-mode.js`, `shutdown`). Don't wait for
-settlement after exit. Ur upgrades do not replace the separately installed Pi
-package. End sessions before upgrading Pi itself; modules can load lazily.
+On a fresh launch, `get_state` returned a new UUID in `data.sessionId`, even
+with `--no-session`. One PID handled all these commands:
 
-## Repeatable check
+| Command | Observed effect |
+| --- | --- |
+| `set_session_name` with `name` | `session_info_changed` preceded the reply. `get_state` exposed `sessionName`. |
+| `get_fork_messages` | Returned user texts `one` and `two`, each with an `entryId`. |
+| `fork` with the second `entryId` | Returned text `two` and `cancelled: false`. The new session kept the exchange for `one`, not `two`. Its header's `parentSession` named the source file. |
+| `new_session` | New ID and file path; `get_messages` returned an empty array of messages. |
+| `switch_session` with `sessionPath` | Restored the original ID, file and name. |
+| `clone` | New ID and path, same name and both original exchanges. |
 
-Use a new temporary home, `PI_CODING_AGENT_DIR` and project. Set `PI_OFFLINE=1`
-to suppress startup network checks. It does **not** disable provider requests.
-Supply a temporary `models.json` with an `openai-completions` test provider,
-dummy key, loopback `/v1` base URL and model `fixture`. Set the provider and
-model defaults in `settings.json`. Exclude real credentials and check the
-selected test provider and model before sending. Disable retries and cache
-warming for deterministic request counts. For the signed upgrade check only,
-set `httpIdleTimeoutMs` to `"disabled"` in the temporary settings. Pi's default
-five-minute idle timeout can expire while the test holds a response open
-across a build.
+Closing stdin ended the process without deleting the saved conversation.
 
-Stream a `read` call, verify the next request contains the actual fixture
-contents, then stream two answer fragments. Hold the next response after one
-fragment until cancellation. Send a follow-up to the same PID and check the
-earlier conversation is in the provider request. Closing stdin while idle
-exited with status 0. Record version changes and new orderings here, not as
-rules in the session engine.
+### Storage
+
+`get_state` omitted `sessionFile` with `--no-session`. Otherwise it gave an
+absolute path before the file existed. After the exchanges the file was
+JSONL under `sessions/--private-tmp-…-project--/` in the agent directory,
+named with a timestamp and session ID. Its version 3 `session` header held
+`id`, `timestamp` and `cwd`. Subsequent entries had `id` and `parentId`;
+`get_entries` returned entries and a `leafId`.
+
+| New process | Result |
+| --- | --- |
+| `--session ID` in the original directory | Same ID, name and history. |
+| `--session /absolute/file.jsonl` in another directory | Same session; `bash` ran in the stored directory. |
+| `--session ID` in another directory | Pi asked on stderr whether to fork. With a `get_state` line on stdin it printed `Aborted.` and exited 0 without an RPC reply. |
+| `--session /absolute/file.jsonl` after deleting the stored directory | Diagnostic on stderr naming the missing directory, file and current directory; exit 1. |
+| `--fork /absolute/file.jsonl` in another directory, both before and after deletion | New ID and file with the earlier history and name. `bash` ran in the new directory. |
+
+## Models and effort
+
+`pi --list-models loopback` printed provider, model, context, maximum output,
+thinking and image support. `get_available_models` returned `data.models`
+with both model definitions, including the API, URL, input types, costs and
+token limits.
+
+| Selection | Result |
+| --- | --- |
+| `--provider loopback --model reflect --thinking low` | `get_state` reported `reflect` and `low`. `get_available_thinking_levels` listed `off`, `minimal`, `low`, `medium`, `high`. |
+| `set_thinking_level` with `level: "high"` | `thinking_level_changed` preceded the success reply. The request carried `reasoning_effort: "high"`. |
+| Same command with `xhigh`, then `bogus` | Both succeeded. The effective level stayed `high` for `xhigh`, then changed to `off` for `bogus`. |
+| `set_model` with `provider: "loopback"`, `modelId: "absent"` | `success: false`, `Model not found: loopback/absent`. The model stayed `reflect`. |
+| Same command with `modelId: "fixture"` | Returned the model definition. Only `off` was available; the next provider request used `fixture`. |
+
+`--thinking bogus` warned on stderr and started with `fixture` at `off`.
+Unknown model IDs at launch behaved differently [with and without a provider](#errors-and-exit).
+
+## Prompts
+
+An idle `prompt` with a string `message` and no `streamingBehavior` returned
+`data.disposition: "started"`, usually before the first answer fragment.
+The user `message_start` followed it and carried the submitted content.
+With `images` containing an object with `type: "image"`, `mimeType: "image/png"`
+and base64 `data`, that content was a text block and an image block. The
+provider received text and an `image_url` with a PNG data URL.
+
+With a text response held open after its first delta:
+
+1. A plain second prompt failed with `Agent is already processing.` and a
+   request to specify `streamingBehavior`.
+2. Two more `prompt` commands set `streamingBehavior` to `"followUp"` and
+   then `"steer"`. Each produced `queue_update` before the reply `queued`.
+   `get_state` showed `isStreaming: true` and `pendingMessageCount: 2`.
+3. After the answer, the steering message reached the provider first, then
+   the follow-up. Each had its own turn with a queue update and user message.
+   All three turns shared one `agent_start` and one `agent_settled`.
+
+## Output
+
+The provider streamed a `read` call; the next request contained the fixture
+file's contents. It then streamed two answer fragments.
+
+One user submission asking for a `read` produced two Pi turns. Adjacent
+records are grouped below.
+
+1. `response` for `prompt` (`started`), `agent_start`, `turn_start`.
+2. `message_start` and `message_end` for system, then for user.
+3. Assistant `message_start`, `message_update` events (`toolcall_start`,
+   `toolcall_delta`, `toolcall_end`), `message_end` with `stopReason: "toolUse"`.
+4. `tool_execution_start` for `call_1234` (`read`), `tool_execution_end` with
+   text in `result.content` and `isError: false`, `toolResult` message start
+   and end, `turn_end`.
+5. `turn_start`, assistant `message_start`, updates (`text_start`, two
+   `text_delta`, `text_end`), `message_end` with `stopReason: "stop"`.
+6. `turn_end`, `agent_end`, `agent_settled` with `aborted: false`.
+
+Within an assistant message, `assistantMessageEvent.contentIndex` numbers
+blocks. `text_delta` and `thinking_delta` carried fragments. `text_end` and
+`thinking_end` closed the blocks; text started before thinking ended in the
+reasoning probe. `message_end.message` held the complete message. The final
+answer was in its text content; `get_last_assistant_text` also returned it
+as `data.text`.
+
+The provider split an emoji across two deltas. The wire bytes were valid ASCII,
+with each half an escaped UTF-16 surrogate in its own JSON string, so neither
+delta decodes as a Rust string by itself. `text_end` contained the whole emoji.
+
+## Tool calls
+
+`toolcall_delta` carries an argument fragment. On `toolcall_end`,
+`assistantMessageEvent.toolCall` held `name`, `arguments` and an `id`
+matching `toolCallId` on the execution records.
+`tool_execution_update` carried partial `bash` output in `partialResult`.
+`tool_execution_end` carried the final `result.content` and `isError`.
+
+| Three parallel calls | Order |
+| --- | --- |
+| `tool_execution_start` | Slow `bash` (`call_1`), fast `bash` (`call_2`), missing-file `read` (`call_3`) |
+| `tool_execution_end` | `call_3` (`ENOENT`), `call_2`, `call_1` |
+| `toolResult` messages and results in the next provider request | `call_1`, `call_2`, `call_3` |
+
+The next turn reused `call_1` and `call_2` for writes. A `write` missing
+`content` had start and end events but failed validation and made no file.
+Both failures had `isError: true`; only the missing-file read had `durationMs`.
+Pi sent both errors back to the provider and continued.
+
+The `toolResult` message repeats the result. `turn_end` and `agent_end` repeat
+calls, results or whole messages already sent, and can be much larger than
+the records they repeat.
+
+### Built-in tools
+
+With no tool flags or configured servers, the provider saw `read`, `bash`,
+`edit` and `write`, the same four as in [Launch](#launch). An explicit
+`--tools` list also exposed `grep`, `find`, `ls`, `powershell`, `codemode`
+and `tool_search`.
+
+## End of work
+
+`turn_end` closed one turn. `agent_end` closed a run, not necessarily the
+work: [compaction](#interrupt) or a retry could precede `agent_settled`.
+After the queued turns settled, `get_state` reported `isStreaming: false`,
+`isCompacting: false` and no pending messages.
+
+With `set_auto_retry` enabled, one retry configured and no provider-level
+retries, Pi produced these sequences:
+
+1. HTTP 429: assistant error, `turn_end`, `agent_end`, `auto_retry_start`
+   (`attempt: 1`, `maxAttempts: 1`, `delayMs: 100`), `entry_appended` with a
+   `context_edit`, then another `agent_start` for the same prompt.
+2. Successful retry: assistant `stop`, `auto_retry_end` with `success: true`,
+   `turn_end`, `agent_end`, `agent_settled`.
+3. In a separate prompt, two HTTP 503s exhausted the retry. The second
+   `agent_end` preceded `auto_retry_end` with `success: false` and `finalError`,
+   then `agent_settled`. Both outcomes settled with `aborted: false`.
+
+## Interrupt
+
+`abort` had its own `response` with the command ID and `success: true`.
+It arrived after `agent_settled` with `aborted: true`.
+
+| Interrupted | Observed order |
+| --- | --- |
+| Text output | `message_end` aborted, `agent_settled` aborted, then the `abort` response. |
+| An incomplete `read` call | `toolcall_end` with `argumentsError` and arguments `{}`, then an aborted message. No execution records. |
+| Running `bash` after it wrote a start marker | `tool_execution_end` with prior output, `Command aborted` and `isError: true`; `toolResult`; `turn_end`; a new turn with an aborted assistant message; `agent_end`, settlement, reply. |
+| A `followUp` queued during text | The active answer stopped. After the abort reply `pendingMessageCount` was still 1. The next fresh prompt ran first, then the queued prompt. |
+| `compaction_start` before the `prompt` reply | `compaction_end` reported aborted. Pi then replied `started` to the prompt, settled aborted and answered the abort. |
+| `compaction_start` after a complete `stop` answer and `agent_end` | The answer stayed complete; `compaction_end` and `agent_settled` reported aborted. |
+
+After the `bash` interruption, the next prompt in the same process ran to
+`stop` and settled with `aborted: false`.
+
+## Permissions
+
+With default tools and no project resources, Pi executed the two `bash`
+commands, attempted the `read` and wrote `written` to a project file without
+another line on stdin. There was no permission request to answer, deny,
+leave pending or interrupt.
+
+## Questions
+
+Neither [provider tool list](#built-in-tools) included a tool to ask the
+user a question. No question, answer, decline or cancel record appeared.
+
+## Background work and schedules
+
+The `bash` tool ran a subshell with `&` and redirected descriptors. The
+shell reported `launched`; Pi returned that output and settled while the
+child was waiting for a file. After the client created the file, the child
+wrote a completion marker. There was no new event or turn, and `get_state`
+showed no pending messages before or after the marker. Neither tool list
+included a timer or recurring-job tool.
+
+## Subagents
+
+Neither [provider tool list](#built-in-tools) included a tool for starting
+an agent. There were no child-agent messages or child permission requests.
+
+## MCP servers
+
+`pi mcp` printed usage. `pi mcp add probe -- python3` followed by the server
+script and log paths wrote `command` and `args` under `mcpServers.probe` in
+the agent directory's `mcp.json`.
+`pi mcp list` reported one connected tool, `echo`, with `codemode` exposure.
+With extensions and MCP enabled, the provider saw `codemode` and a system
+prompt naming the `mcp__probe` namespace, not an `echo` tool declaration.
+
+With `exposure: "direct"` and `timeout: 1` on that server:
+
+1. The stdio server received JSON-RPC `initialize` with protocol `2025-11-25`,
+   `capabilities.roots: {}` and client name `pi` with the installed version.
+   After its reply came `notifications/initialized` and `tools/list`.
+2. The provider called `mcp__probe__echo`. The server saw this line:
+
+   ```jsonl
+   {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"text":"test"},"_meta":{"progressToken":3}}}
+   ```
+
+3. `tool_execution_end` carried `echo test` and `result.details` naming the
+   server and tool. The next provider request contained that text.
+4. The server left call 4 unanswered. It received `notifications/cancelled`
+   with `requestId: 4` and reason `Request timed out`. Pi reported `isError: true`
+   and sent `MCP request timed out after 1000ms` back to the provider.
+
+## Instructions and customization
+
+### Instruction files
+
+From a project subdirectory, the system prompt contained `AGENTS.md` files
+in this order, with both `--approve` and `--no-approve`:
+
+1. Agent directory.
+2. Project root, which also had a `CLAUDE.md` whose contents did not appear.
+3. Current subdirectory.
+
+### Skills and commands
+
+With `--approve` and `.pi` in the working directory, `get_commands` included
+these additions with source, path and description:
+
+| File under `.pi` | Result of sending the command as `prompt.message` |
+| --- | --- |
+| `skills/probe-skill/SKILL.md` | The system prompt listed the skill name, description and location, not its body. `/skill:probe-skill argument` put the body and argument in the user message. |
+| `prompts/template.md` | `/template argument` reached the provider as `template body argument`. |
+| `extensions/probe.ts` | The extension added a marker to the system prompt. Its `/probe` command returned `handled` without starting a turn or contacting the provider. |
+
+With `--no-approve`, or with those files only in the parent project's `.pi`,
+`get_commands` listed only the built-in extensions' `llama` and `mcp`
+commands. With the [launch flags](#launch) it returned an empty list.
+
+## Usage and limits
+
+In the parallel-call probe the provider reported 100 prompt tokens (30 cached)
+and 20 completion tokens per turn. `message_update.usage` started at zero.
+Later updates and the assistant's `message_end.message.usage` reported 70
+input, 30 cache read, zero cache write, 20 output and 120 total.
+At the fixture rates `cost.total` was 0.00025 with `totalFromProvider: false`.
+
+After three turns, `get_session_stats` counted one user message, three
+assistant messages, five calls and five results. `tokens.total` was 360 and
+`cost` was 0.00075. `contextUsage` was **120** tokens out of a `contextWindow`
+of 60,000 (`percent: 0.2`), not the session total. `get_commands` listed no
+quota command. The simulated rate limit surfaced as an HTTP 429
+[error](#errors-and-exit) or [retry](#end-of-work).
+
+## Errors and exit
+
+| Condition | Observed result |
+| --- | --- |
+| Unknown `--model` without `--provider` | Model-not-found error on stderr, no RPC reply, exit 1. |
+| Unknown `--model` with `--provider loopback` | Warning on stderr, successful `get_state` with the custom ID, exit 0 on EOF. |
+| No credentials or model config | Warning on stderr; `get_state` succeeded with provider and ID both `unknown`. `get_available_models` returned an empty array. |
+| Missing credentials, including an unset variable referenced by `apiKey` | `prompt` failed with `No API key found for the selected model.` No turn or provider request; exit 0 on EOF. |
+| Provider HTTP 401, 429 or 503, retries off | One successful `started` reply, then assistant `stopReason: "error"` and `errorMessage` with status and provider text. Pi settled with `aborted: false`. A later prompt worked; exit 0 on EOF. |
+
+[Closing stdin or sending a signal](#launch) during a stream ended the
+process without a final message.
+
+## Other modes
+
+### JSON
+
+With `--mode json` and a prompt argument, stdout began with a version 3
+`session` record, then the agent, turn, message and tool events through
+`agent_settled`, without RPC replies. Both a successful answer and a provider
+401 exited 0. The 401 appeared in the assistant error message.
+
+### Print
+
+With `-p` and the same prompt, the provider saw the `bash` result but stdout
+contained only `part final` and a newline. Exit was 0. A provider 401 gave
+an error on stderr, empty stdout and exit 1.

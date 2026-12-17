@@ -67,9 +67,10 @@ One loop owns each live session. A slow child or client must not hold up a
 second session. SQLite belongs to `urd`. No database or socket operations in
 the Pi parser. Implement Pi as a module, not a plugin system.
 
-**The harness boundary.** Start with the [three conversations Ox already
-handles](harnesses/README.md). They explain why the shared operations are
-Send, Interrupt and End, not RPC requests with matching replies.
+**The harness boundary.** Start with the observed behavior of
+[Pi](harnesses/pi.md), [Claude Code](harnesses/claude-code.md) and
+[Antigravity](harnesses/antigravity.md). It explains why the shared operations
+are Send, Interrupt and End, not RPC requests with matching replies.
 
 | Observation | Consequence for Ur |
 | --- | --- |

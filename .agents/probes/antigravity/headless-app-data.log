@@ -1,0 +1,6 @@
+0.000 headless-app-data {'HOME': '/private/tmp/agy-7kgcfn70/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-7kgcfn70/config', 'TMPDIR': '/private/tmp/agy-7kgcfn70/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-7kgcfn70/project
+0.000 agy --app_data_dir /private/tmp/agy-7kgcfn70/testdata --input-format stream-json --output-format stream-json --model gemini-4-hydrogen-low --effort low
+0.054 stdout b''
+0.054 stderr b'Failed to start: must not be absolute: /private/tmp/agy-7kgcfn70/testdata\n'
+0.054 exit 1
+0.054 generated paths ['home/.gemini/private/tmp/agy-7kgcfn70/testdata/cli.log', 'home/.gemini/private/tmp/agy-7kgcfn70/testdata/log/cli-20261215_191318.log']

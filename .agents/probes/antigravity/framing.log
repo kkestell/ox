@@ -1,0 +1,13 @@
+0.000 framing {'HOME': '/private/tmp/agy-c9t06ovt/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-c9t06ovt/config', 'TMPDIR': '/private/tmp/agy-c9t06ovt/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-c9t06ovt/project
+0.000 agy acp
+0.566 ready before input False
+0.566 stdin b'{broken}\n\n{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"probe","version":"1"}},"id":1}'
+1.073 ready before LF False
+1.073 stdin b'\n'
+1.074 stdout 1053 b'{"jsonrpc":"2.0","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"load_session":true,"promptCapabilities":{"image":true,"audio":true,"embeddedContext":true},"sessionCapabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{},"fork":{}},"session_capabilities":{"resume":{},"close":{},"load":{},"list":{},"additionalDirectories":{},"fork":{}},"mcpCapabilities":{"http":true},"mcp_capabilities":{"http":true},"auth":{"logout":{}},"_meta":{"antigravity":{"tier":true,"systemPrompt":{"append":true},"autoReview":true,"turnUsage":true}}},"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.31"},"authMethods":[{"id":"oauth-personal","name":"Continue with Google","description":"Log in with your Google account"},{"id":"gemini-api-key","name":"Gemini API key","description":"Use an API key with Gemini Developer API"},{"id":"agent-platform","name":"Gemini Enterprise Agent Platform","description":"Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"}]},"id":1}\n'
+1.074 stdin b'{"jsonrpc":"2.0","method":"probe/one","params":{},"id":"first"}\n{"jsonrpc":"2.0","method":"probe/two","params":{},"id":3}\n'
+1.074 stdout 95 b'{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: probe/one"},"id":"first"}\n'
+1.074 stdout 89 b'{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: probe/two"},"id":3}\n'
+1.074 close stdin
+1.074 stderr b''
+1.083 exit 0 shell status 0

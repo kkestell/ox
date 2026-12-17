@@ -1,0 +1,920 @@
+---
+covers: >-
+  Claude Code's CLI as observed: its flags, its stream-json protocol, and its
+  behavior, each with the version it was observed in.
+does_not_belong:
+  - >-
+    Advice to the program driving Claude Code.
+  - >-
+    Behavior that was not observed.
+  - >-
+    Behavior stated without the version it was observed in.
+---
+
+# Claude Code: `claude -p` with stream-json
+
+The [Claude Code 2.1.348 probes](../../.agents/probes/claude-code/commands.txt)
+ran on macOS 27.2.1 (arm64) with a Claude subscription and Haiku 5.5 at low
+effort. Each probe of pending permissions, parallel calls and MCP timeouts
+ran `claude -p` from a fresh project with its own temporary home and
+`CLAUDE_CONFIG_DIR`. The host exchanged stream-json over pipes and recorded
+both sides of each local stdio MCP exchange. Unless marked 2.1.348, the
+observations come from 2.1.312 through 2.1.345 (October–December 2026).
+
+## Launch
+
+One process serves a conversation across turns while its stdin stays open.
+Closing stdin lets Claude exit on its own once no foreground tool runs; while
+one runs, Claude keeps running (2.1.331). `claude -p` with empty stdin exits 1.
+
+Each Bash tool call, foreground or background, runs in its own session
+(`setsid`), outside Claude's process group. SIGTERM to Claude alone ends them
+with Claude, which exits within about a second (2.1.331).
+
+SIGINT can exit 0 with empty stdout; SIGTERM exits 143.
+
+### Flags
+
+Launch forms observed:
+
+```
+claude -p \
+  --input-format stream-json --output-format stream-json --verbose \
+  --include-partial-messages \
+  [--thinking-display summarized] \
+  --replay-user-messages \
+  --permission-mode <mode> --permission-prompt-tool stdio \
+  --system-prompt-snapshot off \
+  --model <model> --effort <level> \
+  [--append-system-prompt <text>] \
+  [--allowedTools=mcp__<server>__<tool>,...] \
+  [--disallowedTools=<tool>,...] \
+  [--settings <json>] \
+  [--mcp-config '{"mcpServers":{...}}'] \
+  (--session-id <uuid> | --resume <uuid> | --resume <parent> --fork-session --session-id <uuid>)
+```
+
+- `--verbose` is required with `--output-format stream-json`.
+- `--include-partial-messages` adds `stream_event` lines carrying raw Anthropic
+  SSE events (text and thinking deltas).
+- `--thinking-display summarized` streams Claude's summary of its thinking in
+  `thinking_delta`. It is accepted though absent from `--help` (2.1.330).
+- `--replay-user-messages` echoes each prompt back as a `user` line with
+  `isReplay: true` and the prompt's `uuid` once Claude takes it into a turn.
+- `--permission-prompt-tool stdio` routes permission prompts to the host as
+  `can_use_tool` control requests on stdout. The alternative is
+  `--permission-prompt-tool mcp__server__tool`.
+- `--system-prompt-snapshot`: by default Claude records the fully composed
+  system prompt on the first request and reuses it, including across `--resume`,
+  until compaction, so a later launch's `--append-system-prompt` has no effect.
+  With `off`, it takes effect.
+- `--allowedTools` and `--disallowedTools` are variadic and consume every
+  following argument that is not a flag.
+- `-p` skips the trust dialog and silently drops invalid non-managed settings.
+- Settings files reload while running; model and effort changes need control
+  requests.
+- `--help` omits some documented flags, including `--permission-prompt-tool`,
+  `--max-turns`, and `--system-prompt-file`.
+
+**Cross-session messages (2.1.328).**
+
+- Every process, `-p` included, listens on `/tmp/cc-socks/<pid>.sock`
+  (`$XDG_RUNTIME_DIR/cc-socks/` when that is set) for cross-session messages
+  from the user's other local Claude Code sessions. The model gets `ListAgents`
+  and `SendMessage`, which list and message those sessions. Other sessions list
+  a `-p` process as `interactive`, named after its working directory (2.1.328).
+- `--disallowedTools=SendMessage,ListAgents` removes both tools from the main
+  thread and its subagents; the socket stays bound (2.1.328).
+- The `crossSessionInbound` setting takes `accept`, `hold`, or `refuse`. Unset,
+  a message is delivered only when the sender's permission-mode class matches
+  the receiver's. `--settings '{"crossSessionInbound":"refuse"}'` outranks
+  `accept` in project settings, and managed settings can only make it stricter.
+  With `refuse`, the process stays listed and the sender's `SendMessage`
+  succeeds. The sender then gets a `[Cross-session delivery notice]` that the
+  message was refused, and the receiving process writes nothing and starts no
+  turn (2.1.328).
+
+An accepted message starts a turn in an idle process:
+
+1. `command_lifecycle started` with the `uuid` of an `isMeta` user entry as
+   `command_uuid`.
+2. `system init`, the reply and `result`.
+3. `command_lifecycle completed`.
+
+Without `--replay-user-messages`, stdout carried no `user` line with the
+message. The transcript held it as `<cross-session-message from="uds:<socket>"
+from-name="<name>" from-mode="prompting">…</cross-session-message>`, with
+`origin.kind` `"peer"`.
+
+**Tool and permission flags.**
+
+- The `init` line lists the subagent tool as `Task`. `--disallowedTools=Agent`
+  or `=Task`, or a bare `Agent` in `permissions.deny`, removes it from the
+  model's tool list. Skills with `context: fork` still run in their subagent
+  (2.1.330).
+- `--disallowedTools=EnterWorktree,ExitWorktree` drops both tools from the
+  `init` line's tool list (2.1.331).
+- `auto` runs an MCP tool `--allowedTools` names, read-only or not, without
+  asking and without a classifier refusal (2.1.328).
+- `--permission-mode=manual` holds over a `permissions.defaultMode` in the
+  user's settings, including `"auto"` (2.1.332).
+- `--disallowedTools=EnterPlanMode,ExitPlanMode` drops both tools from the
+  `init` line's tool list, and `ToolSearch` cannot load them. A `/plan` prompt
+  then changes no mode (2.1.332).
+
+### Environment
+
+- `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` enables
+  [`session_state_changed`](#startup) events.
+- `CLAUDE_CODE_BG_TASKS_REPORT_RUNNING=0` makes Claude report `idle` at the end
+  of a turn while background tasks keep running, then `running` when a turn they
+  trigger begins. With the default, a background subagent keeps the state at
+  `running` until it finishes, and the follow-up turn gets no fresh `running`.
+  Background Bash and Monitor report `idle` either way.
+- Claude reads inherited variables that override flags and subscription login:
+  - In `-p` mode an inherited `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
+    always used instead of the subscription.
+    `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR` and `ANTHROPIC_UNIX_SOCKET` are other
+    credential sources.
+  - `CLAUDE_CODE_EFFORT_LEVEL` overrides `--effort` and the
+    `apply_flag_settings` effort (2.1.331: with `CLAUDE_CODE_EFFORT_LEVEL=low`
+    and `--effort=high`, Bash's `CLAUDE_EFFORT` read `low`).
+  - `CLAUDE_CODE_OAUTH_TOKEN` supplies a subscription login.
+- A user, project, or local settings file's `env` block and `apiKeyHelper` set
+  the same overrides. `--settings` outranks them; in it, `"apiKeyHelper": ""`
+  and an `env` block mapping a variable to `""` unset each one. An `env` block
+  names variables one by one and cannot blank a prefix (2.1.332, observed).
+- `CLAUDE_CONFIG_DIR` (default `~/.claude`) isolates settings, history, plugins
+  and most auth. `~/.claude.json` still holds global trust, account and MCP
+  state.
+- Claude sets `CLAUDE_CODE_SESSION_ID` in its tools' environment, so the agent
+  can read its own conversation ID.
+- Retry and timeout knobs: `API_TIMEOUT_MS` (default 600000),
+  `CLAUDE_CODE_MAX_RETRIES` (default 10, max 15),
+  `CLAUDE_ENABLE_STREAM_WATCHDOG=0`.
+
+## Wire protocol
+
+Stdin and stdout carry one JSON object per line, terminated by `\n`. The last
+line can end at EOF. Base64 images and large tool results produce long lines.
+`stream_event` lines carry an SSE event in `.event`. On
+[failure](#errors-and-exit), stdout can carry plain text. Stderr carries
+invalid-option errors and warnings about an unknown effort level.
+
+In the seven 2.1.348 runs, the longest recorded stdout line was the `initialize`
+response: 21,517 bytes after redacting `account` and re-encoding as compact
+ASCII JSON, excluding the newline. Stderr was empty.
+
+Control envelope: `{"type":"control_request","request_id":"<unique>","request":{...}}`.
+Each response carries its request's `request_id`; unrelated `control_response`
+lines arrive interleaved. The table shows request and response fragments.
+
+| Request                                                                              | Effect                                                                                                                                         |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{"subtype":"initialize"}`                                                           | Handshake; commands and models.                                                                                                                |
+| `{"subtype":"interrupt"}`                                                            | Stops the running turn and its tools. Response: `{"still_queued":[...]}`.                                                                      |
+| `{"subtype":"interrupt","cancel_queued":true}`                                       | Also drops prompts Claude has not taken yet.                                                                                                   |
+| `{"subtype":"set_model","model":"haiku"}`                                            | Changes the model. Does not change effort.                                                                                                     |
+| `{"subtype":"set_permission_mode","mode":"acceptEdits"}`                             | Changes the permission mode. Response: `{"mode":<mode>}`, with `default` for `manual`.                                                         |
+| `{"subtype":"apply_flag_settings","settings":{"model":"haiku","effortLevel":"max"}}` | In-process flag override (no settings file write). Can affect the next model call within the running turn. `"effortLevel":null` clears effort. |
+| `{"subtype":"reload_skills"}`                                                        | Rescans skills; response `{"skills":[...]}`. Skills added after `initialize` are neither listed nor invocable until this runs.                 |
+| `{"subtype":"reload_plugins"}`                                                       | Response has a refreshed `commands` list in the `initialize` shape.                                                                            |
+
+Response examples:
+
+```json
+{"type":"control_response","response":{"subtype":"success","request_id":"..."}}
+{"type":"control_response","response":{"subtype":"error","request_id":"...","error":"bad model"}}
+```
+
+Claude waits for a `control_response` to its requests. An error response has
+this shape:
+
+```json
+{"type":"control_response","response":{"subtype":"error","request_id":"<id>","error":"Unsupported control request"}}
+```
+
+`{"type":"control_cancel_request","request_id":"..."}` withdraws a pending
+`can_use_tool`.
+
+### Records
+
+- [`system`](#startup): initialization, status, tasks and session state.
+- [`user`](#prompts): prompt echoes and [tool results](#tool-calls).
+- [`stream_event` and `assistant`](#output): deltas and complete blocks.
+- [`tool_progress`](#mcp-servers): heartbeats during long MCP calls (2.1.348).
+- [`control_request` and `control_response`](#wire-protocol): commands and
+  replies, including [permission requests](#permissions).
+- [`control_cancel_request`](#interrupt): withdrawal of a pending request.
+- [`command_lifecycle` and `result`](#end-of-work): prompt state and turn result.
+- [`rate_limit_event`](#usage-and-limits): subscription windows.
+- [`conversation_reset`](#conversations): `/clear`.
+
+## Startup
+
+The `initialize` control request:
+
+```json
+{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}
+```
+
+The response carries the slash-command catalog and the model list. No model turn
+runs and no conversation is created. In seven fresh processes (2.1.348), the
+response was the first stdout line, 387–444 ms after the host sent the request.
+It included a `capabilities` list with entries such as `ui_surface_v1` and
+`mcp_call_result_not_for_model_v1`.
+
+Response fragment:
+
+```json
+{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{
+  "commands":[{"name":"probe:probe-skill","description":"(probe) Review","argumentHint":"file","aliases":["probe-skill"]},
+              {"name":"clear","description":"Clear","argumentHint":"","builtin":true}],
+  "models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)",
+             "supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+            {"value":"haiku","resolvedModel":"claude-haiku-5-5","displayName":"Haiku", "...":"..."}]}}}
+```
+
+- A refusal is `{"subtype":"error","request_id":"initialize","error":"..."}`.
+- The response carries `session_state` (`idle` or `running`). Sent during a
+  turn, `initialize` is answered at once with `running` (2.1.331).
+- `initialize` waits for SessionStart hooks to finish but not for MCP servers
+  to connect. The first turn waits for the servers (2.1.331).
+- `claude -p --safe-mode --input-format stream-json --output-format stream-json
+  --verbose`, with no `--model` and no MCP config, answered `initialize` and
+  exited 0 about a second after stdin closed. With `--safe-mode`, Claude lists
+  the same models and runs no hooks (2.1.332).
+
+**`system` records.**
+
+- `init`: `session_id`, `model` (resolved ID), `tools`, `mcp_servers`,
+  `slash_commands`, `skills`, `permissionMode` (the mode the turn runs in, with
+  `manual` reported as `default`). Emitted at the start of every turn, including
+  turns Claude starts itself. [`initialize`](#startup) supplies startup
+  data. Each `mcp_servers` entry is `{name, status, source}`, with `status`
+  `connected`, `failed`, or `needs-auth`; a server whose command is missing or
+  whose `initialize` fails is `failed`, and Claude runs without its tools.
+- `status`: `status` and `permissionMode`, emitted after every permission mode
+  change, such as a `set_permission_mode` (after its `control_response`).
+- `session_state_changed`: `state` is `running`, `requires_action` (just before
+  a `can_use_tool` request) or `idle`. Earlier records carried
+  `"sdk_host_only":true`; the 2.1.348 permission probes omitted that field.
+  `idle` arrives after the turn's `result` is flushed.
+- `commands_changed`: `commands` replaces the slash-command catalog (possibly
+  with an empty list).
+- `task_started`: `task_id`, `tool_use_id`, `is_backgrounded`. Foreground tasks
+  get this too but never join the live set.
+- `task_updated`: task progress.
+- `task_notification`: `task_id`, `tool_use_id`, `status` (`completed` /
+  `stopped` / `failed`), `summary`.
+- `background_tasks_changed`: `tasks[]` is the complete live set, each item
+  carrying `task_id`. Not emitted at startup.
+- `turn_preempted` (`preempted_by_uuid`) is sent only when `initialize` declares
+  `rapidFollowupPreempt`. Without that declaration a running turn is never
+  preempted by a new prompt.
+
+## Conversations
+
+`--session-id <uuid>` sets a new conversation's ID. `--resume <uuid>` continues
+it; `--resume <parent> --fork-session --session-id <uuid>` forks it under a
+new ID. `--session-id` requires a UUID.
+
+A resumed process uses its own flags, not the previous process's `--mcp-config`,
+`--settings`, `--plugin-dir`, `--add-dir`, `--fallback-model`,
+`--append-system-prompt`, model, effort or permission mode. Both `system init`'s
+`permissionMode` and approval requests follow the new `--permission-mode`
+(`default` without one), whatever mode the transcript was written in (2.1.327).
+
+A new process can `--resume` a conversation at once after the process running it
+receives SIGTERM, while that process is still exiting; the resumed conversation
+keeps the earlier turns (2.1.329).
+
+`--resume` finds a conversation by its ID from a working directory other than
+the one it started in, even after that directory is deleted, and the resumed
+conversation keeps the earlier turns (2.1.336, Haiku).
+
+`--resume` needs a saved transcript. `command_lifecycle started` and
+`system/init` come before the first user entry is written; `system/init` can
+already have a transcript file with only metadata. In a new Haiku conversation
+on 2.1.328, the prompt was on disk by the first model stream event, before an
+approval and before any `result`. A fork also needs its first saved turn.
+
+`/clear` emits `conversation_reset` under the old `session_id`. The following
+`system/init` and empty successful `result` carry the new `session_id`, whose
+transcript has user entries by that result (2.1.328). `--resume` can continue
+that new conversation. The `new_conversation_id` in the reset event is not the
+new `session_id`.
+
+### Storage
+
+- Path: `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/<uuid>.jsonl`.
+- Subagents: `<uuid>/subagents/agent-<id>.jsonl` beside `agent-<id>.meta.json`
+  holding `{"toolUseId": ...}`. In the main file, subagent entries have
+  `isSidechain: true`.
+- Entries carry ISO `timestamp` (the first few may lack one), `cwd`, `uuid`, and
+  `entrypoint` on an early entry: `cli` (terminal), `claude-desktop`, or
+  `sdk-cli` (`claude -p` and the Agent SDK). `sdk-cli` transcripts also carry
+  `promptSource:"sdk"`.
+- The entry `uuid` of a user message is the prompt's `uuid`. Tool calls without
+  a result belong to interrupted turns.
+- Titles: `{"type":"custom-title","customTitle":...}` from `/rename` and
+  `{"type":"ai-title","aiTitle":...}`, repeated through the file; the last of
+  each wins, custom over generated.
+- Slash commands appear in transcripts and replayed prompts as
+  `<command-message>…</command-message><command-name>/…</command-name><command-args>…</command-args>`,
+  without the rendered skill body.
+- Transcripts are deleted after `cleanupPeriodDays` (default 30); after that the
+  conversation cannot be resumed.
+
+## Models and effort
+
+- `models[].value` is the identifier accepted by `--model` and runtime model
+  changes. `resolvedModel` is the model an alias selects.
+  `supportedEffortLevels` lists the effort choices for models with
+  `supportsEffort`.
+- Logged in, `models` lists the aliases and full model IDs. Among them,
+  `claude-haiku-4-5-20251001` has no `supportsEffort`, and `claude-opus-4-6` and
+  `claude-sonnet-4-6` take only `low`, `medium`, `high`, and `max`. Logged out,
+  `initialize` still succeeds and lists only the aliases, each with its
+  `resolvedModel`; a built-in ID such as `claude-opus-5-5` appears only as an
+  alias's `resolvedModel` (2.1.332).
+- Given `--effort` with a model that takes no effort, such as Haiku 4.5, Claude
+  runs without effort and reports none.
+- Claude accepts any model in `--model` or a runtime change and fails only on
+  the next prompt. An unknown `--effort` value produces a stderr warning, and
+  Claude runs at its default effort.
+
+The [control requests](#wire-protocol) `set_model` and `apply_flag_settings`
+change the model at runtime. Only the latter also sets effort.
+
+## Prompts
+
+`user` record fragment:
+
+```json
+{"type":"user","uuid":"<your id>","session_id":"","message":{"role":"user","content":[...]},"parent_tool_use_id":null,"priority":"next"}
+```
+
+- `content` may be a string or content blocks:
+  - `{"type":"text","text":"..."}`
+  - `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
+    (PNG, JPEG, GIF, WebP). A prompt of image blocks, with or without a text
+    block, is taken as a text prompt is: `command_lifecycle` reports it the same
+    way, and its replay echo carries the image blocks. Claude normalizes the
+    images itself: a 6.75 MB PNG, a 9000×100 PNG, and JPEG data labeled
+    `image/png` all succeed, and later turns and `--resume` still work
+    (2.1.331).
+  - `{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"..."}}`
+- Claude reports the prompt's `uuid` back when it takes the prompt into a turn
+  (see [End of work](#end-of-work)).
+- A `user` line whose `content` is a plain string, or one with `isReplay: true`,
+  is the prompt echo.
+- A message cannot be withdrawn once written, short of an interrupt with
+  `cancel_queued`.
+- Slash commands and user-invocable skills are plain prompt text: `/review
+  src/main.rs`. Local commands such as `/model` and `/clear` complete without a
+  model call. `/model sonnet` and `/effort high` change the process's settings
+  with confirmation in reply text, not a structured settings acknowledgement
+  (2.1.328). An unknown command reaches the model as ordinary text.
+  `--disable-slash-commands` disables both commands and skills; streamed
+  `client_composed: true` bypasses slash dispatch.
+
+An idle process reports `session_state_changed running` within milliseconds of
+receiving a prompt, before taking it (2.1.328). Either
+[`command_lifecycle started`](#end-of-work) or the [prompt echo](#flags) shows
+that Claude took the prompt. Output and completion arrive separately.
+
+The default `priority` depends on Claude's feature flags (2.1.326). With
+`"priority":"next"`, a prompt sent during a turn joins it at the next
+opportunity (steering) or runs as its own turn (2.1.328):
+
+| When the prompt arrives | Order |
+| --- | --- |
+| A tool is running | `tool_result`, then `command_lifecycle started` for the new prompt. No new `system init`; the turn ends with one `result`. |
+| `can_use_tool` is pending | The prompt waits for the answer, then for its `tool_result`, before Claude takes it. |
+| No more tools run | The turn's `result`, then `started`, a new `system init` and a separate `result` for the new prompt. `idle` follows only the last turn. |
+
+## Output
+
+**`stream_event` fragment.**
+
+```json
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"The command"}},
+ "session_id":"...","parent_tool_use_id":null,"api_message_id":"msg_..."}
+```
+
+- Text and thinking arrive as `content_block_delta` with `delta.type`
+  `text_delta` (`.text`) or `thinking_delta` (`.thinking`).
+- Without `--thinking-display summarized` every `thinking_delta` is empty (with
+  `estimated_tokens`), and the final thinking block is
+  `{"type":"thinking","thinking":""}`. With it, `thinking_delta` streams
+  summarized text, and the final block carries that text with a `signature`.
+  `showThinkingSummaries` in `--settings` changes neither (2.1.330).
+- `api_message_id` identifies the message and `index` the block’s position
+  within it.
+- Subagent lines arrive as complete messages, without `stream_event`s.
+
+**`assistant`.**
+
+`message.{id, model, content[], usage}` plus `parent_tool_use_id` and
+`session_id`.
+
+- One API message arrives as several `assistant` lines sharing `message.id`,
+  each carrying only its newest block (for example a thinking line, then a text
+  line). A block's position among the lines sharing its `message.id` equals its
+  `stream_event.index`; empty thinking blocks count, so text after them is
+  index 1.
+- Each split line repeats the same `usage`.
+- `message.stop_reason` is always `null` here.
+- The complete message repeats text and thinking already streamed as deltas.
+- `tool_use` blocks: `id`, `name`, `input`. Claude-generated synthetic messages
+  use `"model":"<synthetic>"`.
+- `isMeta: true` marks notes Claude adds for the model.
+
+The final text is in [`result.result`](#end-of-work).
+
+## Tool calls
+
+An `assistant` line carries a `tool_use` block with `id`, `name` and `input`.
+A `user` line carries the result, whose `tool_use_id` matches that `id`.
+
+- Tool result block (fragment):
+  `{"type":"tool_result","tool_use_id":"...","is_error":false,"content":...}`.
+  `content` is a string or an array of `text`, `image` (base64 or `url` source),
+  `tool_reference` and other blocks.
+- A Read of an image file answers with an array of one base64 `image` block,
+  `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`,
+  and no text (2.1.332, Haiku).
+- An MCP tool result with `isError: true` arrives as a `tool_result` with
+  `is_error: true` and the result's text (2.1.328).
+- Structured tool output is on the line as `tool_use_result` (in transcripts:
+  `toolUseResult`). It belongs to the line, so it is ambiguous when one line
+  carries several `tool_result` blocks.
+
+Two [MCP](#mcp-servers) calls in one model message ran in parallel. The server
+advertised both tools with `readOnlyHint: true` and received both calls before
+answering either. Results arrived in completion order, not call order (2.1.348):
+
+| Order | Claude stdout |
+| --- | --- |
+| 1 | `assistant` with `tool_use` for `mcp__probe__slow`. |
+| 2 | `assistant` with the same `message.id` but a different `tool_use.id` for `mcp__probe__fast`. |
+| 3 | `user` with the fast call's `tool_result`, before `message_stop`. |
+| 4 | `user` with the slow call's `tool_result`, after `message_stop` and before the next model message. |
+
+For calls in successive steps of one turn (2.1.331, Haiku):
+
+1. `tool_use` for `send_message`, then the server's answer, then `tool_result`.
+2. `tool_use` for `list_sessions`, then its answer and `tool_result`.
+
+### Built-in tools
+
+Observed in 2.1.319:
+
+`Bash{command,description}`, `PowerShell`, `Monitor{command}`,
+`Read{file_path,offset}`, `Write`, `Edit{file_path,old_string,new_string}`,
+`NotebookEdit{notebook_path}`, `Glob{pattern,path}`, `Grep{pattern,path,glob}`,
+`LSP{operation,filePath,line}`, `WebFetch{url,prompt}`, `WebSearch{query}`,
+`Agent`/`Task{subagent_type,description,prompt}`, `Skill{skill,args}`,
+`ToolSearch{query,max_results}`, `TodoWrite{todos}`, `TaskCreate`, `TaskGet`,
+`TaskList`, `TaskUpdate`, `TaskStop`, `CronCreate`, `CronDelete`, `CronList`,
+`ScheduleWakeup{delaySeconds,reason,prompt}`, `EnterPlanMode`,
+`ExitPlanMode{plan}`, `EnterWorktree`, `ExitWorktree`, `ListMcpResourcesTool`,
+`ReadMcpResourceTool`, `ReadMcpResourceDirTool`, `ListAgents{cursor}`,
+`SendMessage{to,message,summary,notify_when_idle}`, `PushNotification{message}`,
+`AskUserQuestion{questions}`.
+
+## End of work
+
+`{"type":"command_lifecycle","command_uuid":"<your uuid>","state":"started"}`
+marks a prompt taken into a turn. The same line with `queued` marks a prompt
+received but not yet taken, which a prompt written during a turn gets at once;
+with `cancelled` a prompt an interrupt dropped or stopped; and with `completed`
+a prompt whose turn finished, around the turn's `result`. A prompt steered into
+a turn completes before the turn's original prompt (2.1.328).
+
+`result` ends a model turn but does not mean Claude is idle. With a background
+subagent:
+
+1. The main `result` arrives while the subagent runs. Subagent lines continue.
+2. A new `system/init` starts an automatic main turn.
+3. Its `result` is followed by an empty bookkeeping `result`.
+4. `session_state_changed idle` arrives.
+
+- `idle` marks the end of the turn and can arrive directly after a cancellation.
+  A background subagent can still be waiting for a permission answer after a
+  main-thread `result`.
+- A resumed conversation can start a turn during startup, for example to handle
+  a background task notification.
+- A resumed process starts its restored schedules once its SessionStart hooks
+  finish, whether or not the host has sent `initialize`. Without `initialize` a
+  due job runs a full turn, approval requests included, and the hooks
+  `initialize` would declare are not called. `interrupt` before `initialize`
+  stops such a turn exactly as after it. A host that writes `initialize` at
+  spawn gets the response before any scheduled turn (2.1.331).
+
+**`result` fragment.**
+
+```json
+{"type":"result","subtype":"success","is_error":false,"result":"<final text>","terminal_reason":"completed",
+ "session_id":"...","total_cost_usd":0.0058,"num_turns":1,"duration_ms":0,
+ "usage":{},"modelUsage":{"claude-haiku-5-5":{"contextWindow":1000000}}}
+```
+
+- `terminal_reason` values seen: `completed`, `aborted_tools`,
+  `aborted_streaming`, `model_error`, `api_error`. An `aborted` reason marks an
+  interrupted turn; the reason alone does not identify who stopped it.
+- `subtype` values: `success`, `error_during_execution`, `error_max_turns`.
+- `is_error: true` can occur with `subtype: "success"`, e.g. `"result":"API
+  Error: 529 overloaded","terminal_reason":"model_error"`; `api_error` also
+  comes with it, for authentication and provider errors.
+- Error text is in `result`, or in `errors[]` when `result` is empty. `errors`
+  can hold diagnostics such as `"[ede_diagnostic] result_type=user
+  last_content_type=n/a stop_reason=tool_use"`.
+- An empty bookkeeping result (`"result":""`, no `terminal_reason`) can follow
+  an automatic turn.
+- A local command can return text in a successful `result` without any
+  `text_delta` lines, as `/cost` and `/effort` usage do (2.1.328).
+- `total_cost_usd` is a running total for the process.
+- `modelUsage` is cumulative, keyed by resolved model ID, and gains an entry per
+  model used (including subagents' and after model switches).
+
+## Interrupt
+
+`interrupt` during a running Bash tool produces:
+
+1. `control_response` for the interrupt.
+2. The running tool's `tool_result`, `is_error: true`, text starting "The user
+   doesn't want to proceed with this tool use…".
+3. Synthetic `user` text `[Request interrupted by user for tool use]`.
+4. `result` with `subtype:"error_during_execution"`, `is_error:true`,
+   `terminal_reason:"aborted_tools"`.
+5. `session_state_changed idle`.
+
+The stopped turn stays in the transcript.
+
+With `Write` waiting for a `can_use_tool` answer, the host sent `interrupt`
+instead of answering. Claude did not create the file. After the model's
+`message_stop` and `rate_limit_event`, stdout carried (2.1.348):
+
+1. `control_cancel_request` with the permission request's `request_id`.
+2. A successful `control_response` with the interrupt's `request_id` and
+   `{"still_queued":[]}`.
+3. `session_state_changed running`.
+4. A `tool_result` with the `Write` call's ID and `is_error: true`, followed by
+   `user` text `[Request interrupted by user for tool use]`.
+5. `result` with `subtype:"error_during_execution"`, `is_error:true` and
+   `terminal_reason:"aborted_tools"`.
+6. `command_lifecycle cancelled` for the prompt, then `session_state_changed idle`.
+
+The next prompt in that process returned `READY` with `terminal_reason:"completed"`
+(2.1.348).
+
+For a prompt Claude had received but not taken (2.1.328):
+
+| Request | Order |
+| --- | --- |
+| `interrupt` | Reply `{"still_queued":["<uuid>"]}`, then `command_lifecycle started`, synthetic `user` text `[Request interrupted by user]`, `result` with `terminal_reason:"aborted_streaming"` and no API call, `command_lifecycle cancelled`, `idle`. |
+| `interrupt` with `cancel_queued: true` | `command_lifecycle cancelled`, reply `{"still_queued":[],"cancelled":["<uuid>"]}`, `idle`. No turn or `result`. |
+| Same request just as Claude takes the prompt | Claude stops it at once as without `cancel_queued`: `command_lifecycle started`, an error `result`, then `idle`. |
+| Same request with a prompt queued during a running turn | `command_lifecycle cancelled` for the queued prompt, reply `{"still_queued":[],"cancelled":["<uuid>"]}`, then the running tool's error, synthetic interruption text and error `result` as for Bash above. `command_lifecycle cancelled` for the running turn's prompt, then `idle`. |
+
+## Permissions
+
+Permission modes: `manual` (alias `default`), `auto`, `acceptEdits`, `plan`,
+`dontAsk`, `bypassPermissions`. In `auto`, requests the classifier rejects never
+reach the host.
+
+`can_use_tool` request fragment:
+
+```json
+{"type":"control_request","request_id":"1561f8fc-...","request":{"subtype":"can_use_tool",
+ "tool_name":"Bash","display_name":"Bash","title":"...","description":"...",
+ "input":{"command":"echo hi there","description":"..."},
+ "permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"echo hi *"}],
+                            "behavior":"allow","destination":"localSettings"}],
+ "suppress_always_allow_rule":false,"decision_reason_type":"subcommandResults","tool_use_id":"toolu_..."}}
+```
+
+An MCP tool's request also carries `mcp_server` `{name, source}` and
+`display_name`.
+
+In `manual`, Claude runs `Read`, read-only Bash such as `ls -la`, `cat`, `find`,
+`grep`, and `git status`, and calls a settings `allow` rule matches, without a
+request, and asks for `touch`, `rm`, `rm -f`, and `Write` (Haiku, 2.1.332).
+
+In `manual`, `Read`, `Glob`, and `Grep` outside the working directory send
+`can_use_tool`, as does `Write` inside it. Observed inputs (Haiku, 2.1.345):
+
+| `tool_name` | `input`                                                             |
+| ----------- | ------------------------------------------------------------------- |
+| `Read`      | `{"file_path":"/etc/hosts","limit":1}`                              |
+| `Glob`      | `{"pattern":"*.conf","path":"/etc"}`                                |
+| `Grep`      | `{"pattern":"localhost","path":"/etc/hosts","output_mode":"count"}` |
+| `Write`     | `{"file_path":"/private/tmp/f3probe/notes.txt","content":"hi"}`     |
+
+Order on stdout:
+
+1. `assistant` with the `tool_use`.
+2. `session_state_changed requires_action`.
+3. `control_request` with `subtype:"can_use_tool"`.
+4. `session_state_changed running` after the answer.
+
+Claude kept a `Write` request pending for 240 seconds in one run and 600
+seconds in another (2.1.348). Neither request timed out or repeated. In both
+runs Claude echoed the host's `allow` response on stdout before returning to
+`running`, created the file with the requested contents and finished with
+`terminal_reason:"completed"`. An [interrupt](#interrupt) instead withdrew
+the pending request.
+
+Allow, with the original input byte-for-byte as `updatedInput` (fragment):
+
+```json
+{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{
+  "behavior":"allow","updatedInput":<the original input, byte-for-byte>,
+  "toolUseID":"toolu_...","decisionClassification":"user_temporary"}}}
+```
+
+"Allow always" is `"decisionClassification":"user_permanent"` plus
+`"updatedPermissions": <permission_suggestions>`. The suggestions'
+`destination` is typically `localSettings`, so this writes
+`.claude/settings.local.json`.
+
+Deny (fragment):
+
+```json
+{"behavior":"deny","message":"Permission denied by client","toolUseID":"toolu_...","decisionClassification":"user_reject"}
+```
+
+A deny becomes a tool error whose text is the deny's `message`, and the model
+continues. Text typed by the user goes in `message` and reaches the model as
+written; a deny with `"message":"Do not create files."` produced this fragment:
+
+```json
+{"type":"tool_result","content":"Do not create files.","is_error":true,"tool_use_id":"toolu_..."}
+```
+
+Setting `interrupt: true` on the deny stops the turn instead.
+
+## Questions
+
+`AskUserQuestion` arrives twice: as an assistant `tool_use` and as `can_use_tool` with
+`tool_name:"AskUserQuestion"` and `"requires_user_interaction":true`.
+
+Input: `questions[]` (1–4), each `{question, header (≤12 chars), options:
+[{label, description}] (2–4), multiSelect}`.
+
+An allow whose `updatedInput` is the original input plus `answers`, keyed by
+question text, answers all the questions at once (fragment):
+
+```json
+{"behavior":"allow","updatedInput":{"questions":[...],"answers":{"Which color?":"Red","Which sections?":"Introduction, Conclusion, Appendix"}}}
+```
+
+- An answer is an option label or free text. A multi-select answer joins labels
+  and free text with `", "`.
+- The tool result joins the `"<question>"="<answer>"` pairs in `answers` with
+  `", "`:
+  - every answer an option label, or for multi-select every part a label: `Your
+    questions have been answered: "Which color?"="Red". You can now continue
+    with these answers in mind.`
+  - any free text: `The user answered: "Which color?"="Teal". Read the answers
+    carefully — they may request clarification, changes, or that you not proceed
+    — and follow what they actually say.`
+  - no answers: `The user did not answer the questions.`
+- `--disallowedTools AskUserQuestion` makes Claude ask in plain text instead.
+
+## Background work and schedules
+
+- Background Bash, Monitor and background subagents appear in
+  `background_tasks_changed`. A task's tool call gets its `tool_result` when the
+  task starts; the task ends at its `task_notification`, and a turn's `result`
+  does not end it.
+- When a task ends:
+  1. `task_updated`.
+  2. `task_notification`.
+  3. `background_tasks_changed` without the task.
+  4. A turn Claude starts itself with no user prompt.
+- `background_tasks_changed` can arrive before the `task_started` that maps
+  `task_id` to `tool_use_id`.
+- The Stop hook reports pending schedules. With
+  `"hooks":{"Stop":[{"hookCallbackIds":["stop"]}]}` in `initialize`, at the end
+  of each completed turn, before `result` and `idle`, Claude sends
+  `{"type":"control_request","request_id":"<id>","request":{"subtype":"hook_callback","callback_id":"stop","input":{"hook_event_name":"Stop","background_tasks":[],"session_crons":[{"id":"4dc9d149","schedule":"*/30 * * *
+  *","recurring":true,"prompt":"say hi"}]}}}` and waits for
+  `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{}}}`.
+  - `session_crons` is the complete list of `CronCreate` jobs, `ScheduleWakeup`
+    wakeups and `/loop` jobs, including those a foreground subagent created;
+    `[]` means none. A wakeup appears as a one-shot entry whose cron string
+    encodes its fire minute. Each `prompt` is capped at 1000 characters.
+  - `SubagentStop` (same declaration shape) carries the same field when a
+    subagent finishes.
+  - A turn that ends by interrupt or error sends no Stop callback (an API error
+    fires `StopFailure`, which has no `session_crons`), and a resumed process
+    reports its restored jobs only when its first turn ends. No startup line,
+    `initialize` response included, names them (2.1.331).
+  - A fired one-shot job or wakeup is gone from the list at the end of its fire
+    turn.
+- The tool calls and their structured results describe each schedule:
+  - `CronCreate` input `{cron, prompt, recurring?, durable?}`, result `{id,
+    humanSchedule, recurring, durable?, nextFireAt, maxAgeMs?}` (epoch ms;
+    `maxAgeMs` on recurring jobs).
+  - A `/loop` with an interval schedules its job with a main-thread `CronCreate`
+    call (2.1.331).
+  - `CronDelete` input `{id}`.
+  - `ScheduleWakeup` input `{delaySeconds?, reason?, prompt?, stop?}`, result
+    `{scheduledFor, clampedDelaySeconds, wasClamped, stopped?,
+    cancelledWakeups?}`.
+  - Times may be floats.
+- Rules: recurring jobs expire 30 days after creation (2.1.331, the result's
+  `maxAgeMs`), deleted after their final fire; a one-shot job is done once a
+  turn starting at or after its fire time ends; in `-p` mode a dynamic `/loop`
+  ends when a wakeup turn schedules nothing (2.1.327);
+  `ScheduleWakeup{stop:true}` clears wakeups only once its result is successful.
+- A turn Claude starts for a schedule carries `wakeup_source` on its
+  `command_lifecycle` `started` line: `schedule_wakeup` for a cron job, or
+  `loop_wakeup` with `scheduled_for` (epoch ms) for a dynamic `/loop` wakeup.
+- `CronCreate` with `durable:true` returns `durable:false` (2.1.327, 2.1.331);
+  durable persistence is unavailable.
+- `claude --resume` restores unexpired main-thread recurring jobs and future
+  one-shot jobs, not wakeups or jobs created by subagents. Durable jobs of other
+  sessions in `.claude/scheduled_tasks.json` are not visible. The transcript's
+  only record of a job is its `CronCreate` call and result, and a restored job
+  keeps its `id` across successive resumes. A missed fire is not caught up: a
+  recurring job next fires at its next scheduled time (2.1.331).
+
+## Subagents
+
+- Subagent lines carry `parent_tool_use_id` (the `Agent`/`Task` tool_use ID),
+  and also `agent_id`, `subagent_type`, `task_description`.
+- They interleave with main-thread streaming and continue after the main
+  `result`.
+- The `Agent` tool can return immediately ("Async agent launched successfully…
+  agentId… output_file…"); its findings arrive later in an automatic main turn.
+- A subagent tool requiring permission arrives as an ordinary `can_use_tool`.
+- `--forward-subagent-text` forwards subagent text, which is otherwise not
+  streamed.
+
+## MCP servers
+
+- `--mcp-config` accepts inline JSON. Shape:
+  `{"mcpServers":{"<name>":{"command":"/abs/path","args":[],"env":{}}}}`. MCP
+  tools are named `mcp__<server>__<tool>`. The servers it names are added to the
+  user's, plugin and claude.ai servers, which keep loading without
+  `--strict-mcp-config`; an added server reports `source: "dynamic"`.
+- When tool search is on, MCP tools are deferred: the model sees only their
+  names until it calls `ToolSearch`, and the transcript lists them in a
+  `deferred_tools_delta` attachment. `ToolSearch` with `select:<name>` needs
+  no approval. A resumed conversation that already loaded the tool can call
+  it without another search. `"alwaysLoad": true` in a server's
+  `--mcp-config` entry sends that server's full tool schemas with the first
+  request instead (2.1.345).
+- `--allowedTools=mcp__<server>__<tool>` pre-approves one MCP tool; several go
+  comma-separated in one flag. `--allowedTools` auto-approves without
+  restricting the tool catalog; `--tools` restricts built-in tools and does not
+  cover MCP tools.
+- An MCP `tools/call` request carries
+  `"_meta":{"claudecode/toolUseId":"<id>","progressToken":<n>}`, where `<id>` is
+  the `id` of the call's `tool_use` on stdout (2.1.331).
+- An MCP tool's text result of about 38,000 characters reaches the model whole,
+  and the `tool_result` the stream reports carries all of it (2.1.329).
+
+The stdio server `probe` saw this handshake (2.1.348):
+
+1. `server/discover` with protocol version `2026-07-28` in `params._meta`.
+   The server returned an empty result object.
+2. `initialize` with `protocolVersion:"2025-11-25"`, `clientInfo.name` set to
+   `claude-code`, and `roots` and `elicitation` capabilities. The server echoed
+   the protocol version and advertised `tools`.
+3. `notifications/initialized`, then `tools/list`.
+
+No `mcp__probe__wait` call timed out with the server's reply delayed by 150,
+300 or 900 seconds in separate runs (2.1.348). In each, the server received one
+`tools/call` for `wait` and sent no progress notifications. The `tool_result`
+carried the server's `wait done` text and the turn ended with
+`terminal_reason:"completed"`.
+
+While the server stayed silent, Claude emitted `tool_progress` on stdout every
+30 seconds (5, 10 and 30 records respectively, 2.1.348). Each record carried
+`heartbeat:true` and `elapsed_time_seconds`. Its `parent_tool_use_id` was the
+call's `tool_use.id`; its own `tool_use_id` appended `-heartbeat-0`,
+`-heartbeat-1`, and so on.
+
+## Instructions and customization
+
+### Instruction files
+
+Claude loads instruction files into an `instructions` attachment in its
+transcript (2.1.335):
+
+1. `$CLAUDE_CONFIG_DIR/CLAUDE.md` (or `~/.claude/CLAUDE.md`).
+2. For each directory from `/` down to the working directory, its `CLAUDE.md`,
+   `.claude/CLAUDE.md`, and `CLAUDE.local.md`, in that order.
+
+When no directory on that path has any of those three, Claude loads each
+one's `AGENTS.md` instead, root first; otherwise it loads no `AGENTS.md`.
+A Git repository changes nothing.
+
+### Skills and commands
+
+- `--add-dir DIR` loads skills from `DIR/.claude/skills/`, not from
+  `DIR/<name>/SKILL.md`.
+- `--plugin-dir DIR`, where `DIR/.claude-plugin/plugin.json` is
+  `{"name":"probe","version":"0.0.1"}` and `DIR/skills` is a symlink to a raw
+  skills directory, loads each `<name>/SKILL.md` there. `initialize.commands`
+  lists each as `{"name":"probe:<name>",...,"aliases":["<name>"]}` with its
+  description prefixed `(probe) `, `system/init.skills` as `probe:<name>`, and
+  `system/init.plugins` the plugin with `source: "probe@inline"`. The prompt
+  `/probe:<name> <args>` runs the skill with `$ARGUMENTS` replaced by `<args>`. A
+  `skills` symlink to a missing or empty directory loads the plugin with no
+  skills; the process starts and answers prompts without warnings (2.1.334).
+- A plugin skill's name is its frontmatter `name` when that is nonblank and has
+  no whitespace, with the directory's name as an alias; otherwise it is the
+  directory's name. Other characters are kept (`UpperCase`, `under_score`,
+  `dot.name`, `colon:name`). A `SKILL.md` without frontmatter, or whose
+  frontmatter is not valid YAML, is still a skill under its directory's name.
+  Quoted values are unquoted, and a folded `description: >` joins its lines with
+  spaces (2.1.334).
+- `user-invocable: false` disables direct `/name` dispatch and leaves the skill
+  out of `initialize.commands`, as does any other value but `true`, `yes`, `on`,
+  or `1` in any case, including `no`, `off`, `0`, and an empty value (2.1.334);
+  `disable-model-invocation: true` disables only model invocation.
+- `system/init.slash_commands` and `.skills` carry names only; descriptions and
+  argument hints come from `initialize.commands`.
+
+## Usage and limits
+
+- Context in use is `input_tokens + cache_read_input_tokens +
+  cache_creation_input_tokens` of the latest main-thread assistant message.
+- `result.modelUsage[<resolved model>].contextWindow` is that model's context
+  window. `system/init.model` and main-thread `message.model` name the current
+  model.
+- Cost comes from [`result.total_cost_usd`](#end-of-work).
+- `--max-budget-usd` (print only) is a client estimate that counts subagents and
+  can overshoot.
+
+**`rate_limit_event`.**
+
+Earlier runs showed one event per turn, after the assistant message and before
+the result; nothing before the first turn. The 900-second MCP turn (2.1.348)
+had two: one after the tool call's `message_stop` and one after the final
+answer's `message_stop`. Subscription auth only. Fragment:
+
+```json
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1793767800,"rateLimitType":"five_hour",
+ "overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,
+ "unifiedWindows":{"five_hour":{"utilization":0.01,"resetsAt":1793767800,"status":"allowed"},
+                   "seven_day":{"utilization":0.39,"resetsAt":1794193200,"status":"allowed"}}}}
+```
+
+`utilization` is a fraction; `resetsAt` is Unix seconds. Windows are 300 and
+10080 minutes.
+
+## Errors and exit
+
+- A bad `--resume` prints a `result` before, or instead of, the `initialize`
+  response, then exits 1 (fragment):
+  ```json
+  {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"1111...","total_cost_usd":0,"modelUsage":{},
+   "errors":["No conversation found with session ID: 1111..."]}
+  ```
+  No `session_state_changed` precedes it (2.1.331).
+- Claude can exit before reading `initialize`; the write can then fail with
+  EPIPE while the error result is still readable.
+- Claude can emit an error `result` while a prompt is waiting to enter a turn.
+- Failures can appear as plain text on stdout: `Not logged in · Please run
+  /login`, `API Error: Connection refused`, or an unknown-model message (exit
+  1).
+- An invalid option prints only on stderr, with empty stdout, and exits 1:
+  `error: option '--permission-mode <mode>' argument 'acceptEdit' is invalid.
+  Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk,
+  plan.`
+- A child that inherits an output descriptor can delay EOF after Claude exits.
+- Claude's final lines can still be buffered when the process exits.
+
+## Other modes
+
+### One-shot calls
+
+A process with no session persistence, tools, MCP servers or slash commands:
+
+```
+claude -p --input-format stream-json --output-format stream-json --verbose \
+  --safe-mode --no-session-persistence --tools '' --disallowedTools 'mcp__*' \
+  --strict-mcp-config --disable-slash-commands \
+  --system-prompt 'Reply with only what the request asks for.' --model haiku --effort low
+```
+
+- `--bare` rejects subscription login (bare accepts only `ANTHROPIC_API_KEY` or
+  `apiKeyHelper`). `--safe-mode` keeps the normal login and skips CLAUDE.md,
+  AGENTS.md and hooks.
+- `--tools ''` leaves MCP tools; `--disallowedTools 'mcp__*'` removes them. With
+  these flags `init` reports empty `tools`, `mcp_servers` and `skills`.
+- `--no-session-persistence` does not stop global cache or telemetry writes.
+- Structured output: `--output-format json --json-schema '<schema>'` returns
+  `structured_output` in the result (with `num_turns: 2`, `stop_reason:
+  "tool_use"`).
+- `--output-format json` with the prompt on stdin, in place of stream-json,
+  prints one `result` object. An unknown model gives a `result` with `is_error:
+  true` and its reason in `result`, and exits 1 (2.1.331).
+- Concurrent one-shot calls can run in parallel.

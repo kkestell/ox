@@ -1,0 +1,7 @@
+0.000 preinit {'HOME': '/private/tmp/agy-zpcnaa1x/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-zpcnaa1x/config', 'TMPDIR': '/private/tmp/agy-zpcnaa1x/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-zpcnaa1x/project
+0.000 agy acp
+0.002 stdin b'{"jsonrpc":"2.0","method":"session/new","params":{"cwd":"/private/tmp/agy-zpcnaa1x/project","mcpServers":[]},"id":2}\n'
+0.127 stdout 85 b'{"jsonrpc":"2.0","error":{"code":-32000,"message":"Authentication required"},"id":2}\n'
+0.127 close stdin
+0.294 stderr b''
+0.310 exit 0 shell status 0

@@ -1,0 +1,39 @@
+Antigravity CLI 1.5.31, macOS. One invocation per case:
+
+    python3 probe.py CASE > CASE.log
+
+The .log files include the agy commands, environment, cwd, input, output and
+exit status. Times are seconds since the start of the driver. b'...' is Python
+bytes repr, including line endings. The number after stdout in interactive ACP
+runs is the byte count including LF, before omitting the subscription tier.
+Only the storage probe runs a second process on the same data. generated paths
+lists files in the probe tree, excluding bundled tools under builtin/.
+
+Cases:
+    version help acp-help                 Installed CLI and launch flags
+    flags acp-path invalid stdin-eof      Startup diagnostics and empty pipes
+    framing sigint sigterm pipe           Line breaks, request IDs, signals, closed stdout
+    auth preinit headless                 No login, with and without initialize
+    env env-models paths no-update        Config, data and updater paths
+    dirs dirs-relative                    ACP --gemini-dir and --app-data-dir
+    dirs-headless dirs-relative-headless  Headless --gemini-dir
+    headless-underscore headless-app-data Headless --gemini_dir and --app_data_dir
+
+Signed-in cases, personal subscription. HOME retained for login only; each run
+redirected agy config and data to its fresh temporary home using --gemini-dir
+(ACP) or --gemini_dir (headless). Model calls used gemini-4-hydrogen-low.
+    normal-login                          ACP handshake and model selection
+    provider                              HTTPS_PROXY bound to a port with no listener
+    storage                               On-disk paths, SQLite tables, replay
+    cancel                                Cancel on the first text chunk, next prompt
+    delegate                              Default agent, child command and permission
+    tools                                 Headless init.tools
+
+Five exploratory runs of tools before the signed-in setup all exited 1. Each
+used the headless command and stdin in its log with temporary HOME. Their logs
+retain the original case name tools. Private setup is not in the replay driver:
+    no-login.log  CLI onboarding state only
+    scope.log     Login scope marker only
+    user.log      Scope marker with USER, LOGNAME and SHELL inherited
+    seed.log      As user, plus CLI installation ID and onboarding state
+    profile.log   ANTIGRAVITY_CREDENTIAL_SCOPE set to the profile's scope

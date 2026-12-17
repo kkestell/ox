@@ -1,0 +1,7 @@
+0.000 env-models {'HOME': '/private/tmp/agy-lzkem554/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-lzkem554/config', 'TMPDIR': '/private/tmp/agy-lzkem554/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-lzkem554/project
+0.000 additional env {'ANTIGRAVITY_GEMINI_DIR': 'alternate', 'ANTIGRAVITY_APP_DATA_DIR': 'probe-state', 'ANTIGRAVITY_CONFIG_REL_DIR': 'probe-config'}
+0.000 agy models
+0.234 stdout b''
+0.234 stderr b'Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.\n'
+0.234 exit 1
+0.237 generated paths ['home/.gemini/antigravity-cli/cache/default_project_id.txt', 'home/.gemini/antigravity-cli/cli.log', 'home/.gemini/antigravity-cli/conversation_summaries.db', 'home/.gemini/antigravity-cli/conversation_summaries.db-shm', 'home/.gemini/antigravity-cli/conversation_summaries.db-wal', 'home/.gemini/antigravity-cli/installation_id', 'home/.gemini/antigravity-cli/jetski_state.pbtxt', 'home/.gemini/antigravity-cli/last_check.timestamp', 'home/.gemini/antigravity-cli/log/cli-20261215_191209.log', 'home/.gemini/antigravity-cli/updater/update.lock', 'home/.gemini/config/.migrated', 'home/.gemini/config/config.json', 'home/.gemini/config/mcp_config.json', 'home/.gemini/config/projects/default-cli-project.json']

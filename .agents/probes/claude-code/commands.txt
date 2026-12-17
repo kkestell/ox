@@ -1,0 +1,30 @@
+Claude Code 2.1.348, darwin-arm64, macOS 27.2.1, 2026-12-15
+https://downloads.claude.ai/claude-code-releases/2.1.348/darwin-arm64/claude
+SHA256 a95db1e78c6bc8c8554f5b88f3db8876b0990f60947bfc394bfd6aab237dedfc
+
+From this directory, with CLAUDE_CODE_OAUTH_TOKEN supplied in the environment
+from the active Claude subscription (credential not recorded):
+
+    export CLAUDE_BIN=/tmp/ur-harness.Zd4c6zKN/claude-2.1.348/claude
+    shasum -a 256 "$CLAUDE_BIN"
+    sh probe.sh
+
+probe.sh ran the seven cases concurrently. run.py records the complete Claude
+argument vector, stdin, stdout, stderr (if any), exit status and Write outcome.
+Each case has a new temporary HOME, CLAUDE_CONFIG_DIR, working directory, runtime
+and temp directories. server.py is the local MCP stdio fixture.
+
+*.tsv: monotonic seconds, source, one line. For stdout the initialize account
+field and rate_limit_event's private window data are replaced with [redacted].
+Local user home paths in argv are shown with a $HOME prefix (the launcher's
+home, not the temporary home assigned to Claude).
+*.mcp.tsv: same clock, client (Claude) or server (probe), one JSON-RPC line.
+The clock is shared across processes. Wait times start at can_use_tool or
+at the MCP server's tools/call, not at process startup.
+
+2.1.347/ contains the preliminary run with the installed binary before switching
+to 2.1.348. Same seven `python3 run.py CASE > CASE.tsv` commands in parallel,
+using claude-ox-original from PATH instead of CLAUDE_BIN. The parallel and
+interrupt probes finished. The driver sent SIGTERM to the five waiting Claude
+PIDs from their initialize responses before restarting on the newer release;
+their logs end early (143). No 2.1.347 capture is used for 2.1.348 results.

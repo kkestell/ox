@@ -1,0 +1,5 @@
+0.000 stdin-eof {'HOME': '/private/tmp/agy-qben7hgk/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-qben7hgk/config', 'TMPDIR': '/private/tmp/agy-qben7hgk/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-qben7hgk/project
+0.000 agy acp
+0.059 stdout b''
+0.059 stderr b''
+0.059 exit 0
