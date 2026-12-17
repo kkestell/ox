@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
-use ur_protocol::{Connection, Paths};
+use ur_protocol::{Connection, HANDOFF, Paths, Request, RequestBody, Response, ResponseBody};
 
 use crate::{BUILD_ID, client, service};
 
@@ -18,11 +18,14 @@ const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 
 /// A bundle left at the staging path until its replacement has started.
 #[derive(Debug)]
-struct ReplacedBundle(PathBuf);
+struct ReplacedBundle {
+    path: PathBuf,
+    _handoff: Option<Connection>,
+}
 
 impl ReplacedBundle {
     fn remove(self) -> io::Result<()> {
-        fs::remove_dir_all(self.0)
+        fs::remove_dir_all(self.path)
     }
 }
 
@@ -34,8 +37,13 @@ pub fn install() -> Result<()> {
         .join("Applications");
     fs::create_dir_all(&applications).context("creating ~/Applications")?;
     let installed = applications.join("Ur.app");
-    let replaced = place_bundle(&source, &applications.join(".Ur.staged"), &installed)
-        .context("installing the bundle")?;
+    let replaced = place_bundle(
+        &source,
+        &applications.join(".Ur.staged"),
+        &installed,
+        &Paths::from_env()?,
+    )
+    .context("installing the bundle")?;
 
     // SMAppService registers the agent belonging to the *calling* bundle.
     let registered = Command::new(installed.join("Contents/MacOS/ur"))
@@ -111,14 +119,59 @@ fn place_bundle(
     source: &Path,
     staging: &Path,
     installed: &Path,
-) -> io::Result<Option<ReplacedBundle>> {
+    paths: &Paths,
+) -> Result<Option<ReplacedBundle>> {
     if staging.try_exists()? {
         fs::remove_dir_all(staging)?;
     }
     copy_tree(source, staging)?;
     if installed.try_exists()? {
+        let mut offline = None;
+        let handoff = match Connection::connect_with_timeout(
+            paths.socket(),
+            "ur-install",
+            BUILD_ID,
+            HANDSHAKE_WAIT,
+        ) {
+            Ok(mut daemon) => {
+                daemon.send(&Request {
+                    id: 1,
+                    body: RequestBody::Prepare { format: HANDOFF },
+                })?;
+                match daemon.receive()? {
+                    Some(Response {
+                        id: 1,
+                        body: ResponseBody::Accepted,
+                    }) => Some(daemon),
+                    Some(Response {
+                        body: ResponseBody::Error { message },
+                        ..
+                    }) => bail!(message),
+                    _ => bail!("urd did not confirm preparation; try again"),
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                if paths.lock().try_exists()? {
+                    let lock = fs::File::open(paths.lock())?;
+                    lock.try_lock_shared()
+                        .context("urd is starting; try again")?;
+                    offline = Some(lock);
+                }
+                None
+            }
+            Err(error) => return Err(error.into()),
+        };
         renameat_with(CWD, staging, CWD, installed, RenameFlags::EXCHANGE)?;
-        Ok(Some(ReplacedBundle(staging.to_owned())))
+        drop(offline);
+        Ok(Some(ReplacedBundle {
+            path: staging.to_owned(),
+            _handoff: handoff,
+        }))
     } else {
         fs::rename(staging, installed)?;
         Ok(None)
@@ -162,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn first_install_moves_a_copy_into_place() -> io::Result<()> {
+    fn first_install_moves_a_copy_into_place() -> Result<()> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("built.app");
         let staging = root.path().join(".Ur.staged");
@@ -173,7 +226,8 @@ mod tests {
         fs::write(source.join("Contents/Info.plist"), b"plist")?;
         assert_eq!(app_bundle(&source.join(EXECUTABLE)), Some(source.as_path()));
 
-        assert!(place_bundle(&source, &staging, &installed)?.is_none());
+        let paths = Paths::new(root.path().join("state"), root.path().join("data"));
+        assert!(place_bundle(&source, &staging, &installed, &paths)?.is_none());
         assert!(!staging.try_exists()?);
         assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"new");
         let copy = fs::metadata(installed.join(EXECUTABLE))?;
@@ -184,7 +238,69 @@ mod tests {
     }
 
     #[test]
-    fn replacing_keeps_the_previous_bundle_until_removed() -> io::Result<()> {
+    fn swap_requires_acceptance_and_keeps_the_connection_open() -> Result<()> {
+        use std::io::{BufReader, Read};
+        use std::os::unix::net::UnixListener;
+        use ur_protocol::{Hello, HelloReply, PROTOCOL, Welcome, read_message, write_message};
+
+        let root = tempfile::tempdir_in("/tmp")?;
+        let paths = Paths::new(root.path().join("state"), root.path().join("data"));
+        let source = root.path().join("built.app");
+        let staging = root.path().join(".Ur.staged");
+        let installed = root.path().join("Ur.app");
+        bundle(&source, b"new")?;
+        bundle(&installed, b"old")?;
+        fs::create_dir(paths.state())?;
+        let listener = UnixListener::bind(paths.socket())?;
+        let daemon = thread::spawn(move || {
+            let reply = |body| {
+                let (socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&socket);
+                read_message::<Hello>(&mut reader).unwrap().unwrap();
+                write_message(
+                    &socket,
+                    &HelloReply::Welcome(Welcome {
+                        protocol: PROTOCOL,
+                        pid: 1,
+                        build: "old".into(),
+                    }),
+                )
+                .unwrap();
+                let request = read_message::<Request>(&mut reader).unwrap().unwrap();
+                assert_eq!(request.body, RequestBody::Prepare { format: HANDOFF });
+                write_message(
+                    &socket,
+                    &Response {
+                        id: request.id,
+                        body,
+                    },
+                )
+                .unwrap();
+                socket
+            };
+            reply(ResponseBody::Error {
+                message: "session starting; try again".into(),
+            });
+            reply(ResponseBody::Accepted)
+        });
+        let refusal = place_bundle(&source, &staging, &installed, &paths).unwrap_err();
+        assert_eq!(refusal.to_string(), "session starting; try again");
+        assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"old");
+        let replaced = place_bundle(&source, &staging, &installed, &paths)?.unwrap();
+        assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"new");
+        let mut socket = daemon.join().unwrap();
+        socket.set_nonblocking(true)?;
+        assert_eq!(
+            socket.read(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        replaced.remove()?;
+        assert_eq!(socket.read(&mut [0])?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn replacing_keeps_the_previous_bundle_until_removed() -> Result<()> {
         let root = tempfile::tempdir()?;
         let source = root.path().join("built.app");
         let staging = root.path().join(".Ur.staged");
@@ -194,7 +310,9 @@ mod tests {
         bundle(&installed, b"old")?;
         let original = fs::metadata(installed.join(EXECUTABLE))?.ino();
 
-        let replaced = place_bundle(&source, &staging, &installed)?.expect("previous bundle");
+        let paths = Paths::new(root.path().join("state"), root.path().join("data"));
+        let replaced =
+            place_bundle(&source, &staging, &installed, &paths)?.expect("previous bundle");
         assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"new");
         let copy = fs::metadata(installed.join(EXECUTABLE))?.ino();
         assert_ne!(copy, original);

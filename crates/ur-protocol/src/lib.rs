@@ -48,7 +48,7 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Request,
+    ChildExit, ClientInfo, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Request,
     RequestBody, Response, ResponseBody, Welcome,
 };
 #[doc(inline)]

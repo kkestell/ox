@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -166,7 +166,35 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     write_message(stream, &HelloReply::Welcome(welcome))?;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
         let sessions = &client.holders.sessions;
+        if let RequestBody::Prepare { format } = body {
+            let Ok(exclusive) = sessions.commands.try_write() else {
+                client.send(id, refusal(&anyhow::anyhow!("command pending; try again")))?;
+                continue;
+            };
+            match sessions.prepare(format) {
+                Ok(paused) => {
+                    let result = client
+                        .send(id, ResponseBody::Accepted)
+                        .and_then(|()| reader.read(&mut [0]).map(|_| ()));
+                    sessions.resume(paused);
+                    return result;
+                }
+                Err(error) => {
+                    drop(exclusive);
+                    client.send(id, refusal(&error))?;
+                    continue;
+                }
+            }
+        }
+        let Ok(command) = sessions.commands.try_read() else {
+            client.send(
+                id,
+                refusal(&anyhow::anyhow!("installation in progress; try again")),
+            )?;
+            continue;
+        };
         let result = match body {
+            RequestBody::Prepare { .. } => unreachable!(),
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients
                     .lock()
@@ -202,6 +230,7 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
                 .request(session, Action::End)
                 .map(|()| ResponseBody::Accepted),
         };
+        drop(command);
         client.send(id, result.unwrap_or_else(|error| refusal(&error)))?;
     }
     Ok(())

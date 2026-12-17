@@ -3,8 +3,10 @@ use std::sync::Mutex;
 
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
+use ur_protocol::HANDOFF;
 
-use super::session::{End, Item, Outcome, Session, State};
+use super::Conversation;
+use super::session::{End, Item, Outcome, Session, State, ToolStatus};
 
 const SCHEMA: &str = "
 CREATE TABLE sessions (
@@ -24,8 +26,53 @@ PRAGMA user_version = 2;";
 
 pub(super) struct Store(Mutex<Connection>);
 
+pub(super) struct Snapshot {
+    offset: u64,
+    live: String,
+    open: Vec<(usize, String)>,
+}
+
+impl Conversation {
+    pub fn snapshot(&self, id: i64, offset: u64, pending: usize) -> Result<Snapshot> {
+        ensure!(
+            matches!(self.session.state, State::Ready | State::Working(_))
+                && pending == 0
+                && self.pi.can_handoff(),
+            "session {id} not ready for handoff; try again"
+        );
+        let mut open = Vec::new();
+        for (index, item) in self.session.items.iter().enumerate().rev() {
+            match item {
+                Item::Outcome(_) => break,
+                Item::Text {
+                    complete: false, ..
+                }
+                | Item::Tool {
+                    status: ToolStatus::Running,
+                    ..
+                } => {
+                    open.push((index, serde_json::to_string(item)?));
+                }
+                _ => (),
+            }
+        }
+        Ok(Snapshot {
+            offset,
+            live: serde_json::to_string(self)?,
+            open,
+        })
+    }
+}
+
+pub(super) struct Resume {
+    pub id: i64,
+    pub holder: ur_hold::Id,
+    pub conversation: Conversation,
+    pub offset: u64,
+}
+
 impl Store {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<(Self, Vec<Resume>)> {
         let mut db = Connection::open(path)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let tx = db.transaction()?;
@@ -33,15 +80,52 @@ impl Store {
             tx.execute_batch(SCHEMA)?;
         } else {
             ensure!(version == 2, "unsupported ur.db version {version}");
+        }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS handoff (
+            session INTEGER PRIMARY KEY REFERENCES sessions(id),
+            format INTEGER NOT NULL, offset INTEGER NOT NULL, live TEXT NOT NULL
+        ) STRICT;",
+        )?;
+        let mut resume = Vec::new();
+        {
             let mut query = tx.prepare(
-                "SELECT id, state FROM sessions WHERE json_type(state, '$.Ended') IS NULL",
+                "SELECT id, state, holder, offset, live FROM sessions
+                 LEFT JOIN handoff ON session=id AND format=?
+                 WHERE json_type(state, '$.Ended') IS NULL",
             )?;
             let open = query
-                .query_map([], |row| {
-                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                .query_map([HANDOFF], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            for (id, state) in open {
+            for (id, state, holder, offset, live) in open {
+                if let (Some(offset), Some(live)) = (offset, live)
+                    && let Ok(offset) = u64::try_from(offset)
+                    && let Ok(mut conversation) = serde_json::from_str::<Conversation>(&live)
+                {
+                    let mut items =
+                        tx.prepare("SELECT body FROM items WHERE session=? ORDER BY position")?;
+                    for row in items.query_map([id], |row| row.get::<_, String>(0))? {
+                        conversation
+                            .session
+                            .items
+                            .push(serde_json::from_str(&row?)?);
+                    }
+                    resume.push(Resume {
+                        id,
+                        holder: holder.parse()?,
+                        conversation,
+                        offset,
+                    });
+                    continue;
+                }
                 let state = serde_json::from_str::<State>(&state)?;
                 if matches!(
                     state,
@@ -83,8 +167,33 @@ impl Store {
                 )?;
             }
         }
+        tx.execute("DELETE FROM handoff", [])?;
         tx.commit()?;
-        Ok(Self(Mutex::new(db)))
+        Ok((Self(Mutex::new(db)), resume))
+    }
+
+    pub fn prepare(&self, snapshots: Vec<(i64, Snapshot)>) -> Result<()> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        for (id, snapshot) in snapshots {
+            tx.execute(
+                "INSERT INTO handoff VALUES (?, ?, ?, ?)",
+                params![id, HANDOFF, i64::try_from(snapshot.offset)?, snapshot.live],
+            )?;
+            for (index, item) in snapshot.open {
+                tx.execute(
+                    "INSERT OR REPLACE INTO items VALUES (?, ?, ?)",
+                    params![id, i64::try_from(index)?, item],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn discard(&self) -> Result<()> {
+        self.0.lock().unwrap().execute("DELETE FROM handoff", [])?;
+        Ok(())
     }
 
     pub fn owns(&self, holder: &str) -> Result<bool> {

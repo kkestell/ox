@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 /// The protocol version this build speaks.
 pub const PROTOCOL: u32 = 3;
 
+/// Compatibility version of the live holder and saved conversation state together.
+pub const HANDOFF: u32 = 1;
+
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -106,6 +109,11 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RequestBody {
+    /// Pause sessions for replacement until this connection closes or the daemon exits.
+    Prepare {
+        /// Handoff format the replacement can read.
+        format: u32,
+    },
     /// List clients, including the connection making this request.
     ListClients,
     /// List holders, then report additions and status changes.
@@ -187,7 +195,7 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// The session accepted Send, Interrupt or End. This does not imply completion.
+    /// Preparation completed, or a session accepted Send, Interrupt or End.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -268,6 +276,13 @@ mod tests {
 
     #[test]
     fn session_messages_have_their_wire_form() {
+        wire(
+            &Request {
+                id: 5,
+                body: RequestBody::Prepare { format: HANDOFF },
+            },
+            r#"{"id":5,"type":"prepare","format":1}"#,
+        );
         wire(
             &Request {
                 id: 1,

@@ -5,18 +5,19 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
 use anyhow::{Context, Result, bail, ensure};
 use ur_hold::{Holder, Starter, Status};
-use ur_protocol::Paths;
+use ur_protocol::{HANDOFF, Paths};
 
-use super::store::Store;
+use super::store::{Snapshot, Store};
 use super::{ChildExit, Command, Conversation, End, State, pi};
 use crate::log::Log;
 
 pub(crate) struct Sessions {
+    pub commands: RwLock<()>,
     store: Store,
     holders: PathBuf,
     segment_size: Option<u64>,
@@ -34,7 +35,9 @@ enum Input {
     Request(Action, Sender<Result<()>>),
     Output(Vec<u8>, u64),
     Eof(io::Result<Status>),
+    Written,
     WriteFailed(io::Error),
+    Pause(Sender<Result<Snapshot>>, Receiver<()>),
 }
 
 fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
@@ -61,14 +64,70 @@ fn find_pi(path: &OsStr) -> Result<PathBuf> {
 }
 
 impl Sessions {
-    pub fn open(paths: &Paths, log: Log, segment_size: Option<u64>) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self {
-            store: Store::open(&paths.database()).context("opening ur.db")?,
+    pub fn open(
+        paths: &Paths,
+        log: Log,
+        segment_size: Option<u64>,
+        listing: &mut ur_hold::Listing,
+    ) -> Result<Arc<Self>> {
+        let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
+        let sessions = Arc::new(Self {
+            commands: RwLock::new(()),
+            store,
             holders: paths.holders(),
             segment_size,
             active: Mutex::new(HashMap::new()),
             log,
-        }))
+        });
+        for mut saved in resume {
+            listing.published.retain(|id| id != &saved.holder);
+            match Holder::open(&sessions.holders, &saved.holder) {
+                Ok(holder) => {
+                    sessions.launch(saved.id, holder, saved.conversation, saved.offset, None);
+                }
+                Err(error) => {
+                    sessions
+                        .log
+                        .line(&format!("holder {}: {error}", saved.holder));
+                    saved.conversation.session.closed(End::Lost);
+                    sessions
+                        .store
+                        .save(saved.id, &mut saved.conversation.session)?;
+                }
+            }
+        }
+        Ok(sessions)
+    }
+
+    pub fn prepare(&self, format: u32) -> Result<Vec<Sender<()>>> {
+        let active = self.active.lock().unwrap().clone();
+        ensure!(
+            active.is_empty() || format == HANDOFF,
+            "incompatible handoff; end sessions {:?} before installing",
+            active.keys()
+        );
+        let mut paused = Vec::new();
+        let mut snapshots = Vec::new();
+        for (id, session) in active {
+            let (reply, snapshot) = mpsc::channel();
+            let (resume, wait) = mpsc::channel();
+            session
+                .send(Input::Pause(reply, wait))
+                .map_err(|_closed| anyhow::anyhow!("session {id} ended; try again"))?;
+            let saved = snapshot.recv().context("session ended; try again")??;
+            snapshots.push((id, saved));
+            paused.push(resume);
+        }
+        self.store.prepare(snapshots)?;
+        Ok(paused)
+    }
+
+    pub fn resume(&self, paused: Vec<Sender<()>>) {
+        if let Err(error) = self.store.discard() {
+            self.log.line(&format!("cannot discard handoff: {error:#}"));
+            std::process::exit(1);
+        }
+        drop(paused);
     }
 
     pub fn owns(&self, id: &ur_hold::Id) -> Result<bool> {
@@ -117,12 +176,23 @@ impl Sessions {
             }
         };
         let id = registered.expect("registered before launch");
+        self.launch(id, holder, conversation, 0, Some(first));
+        Ok(id)
+    }
+
+    fn launch(
+        self: &Arc<Self>,
+        id: i64,
+        holder: Holder,
+        mut conversation: Conversation,
+        offset: u64,
+        first: Option<Command>,
+    ) {
         let (tx, rx) = mpsc::sync_channel(4);
         self.active.lock().unwrap().insert(id, tx.clone());
         let sessions = Arc::clone(self);
         thread::spawn(move || {
-            let result = conversation.run(&sessions.store, id, &holder, first, tx, &rx);
-            sessions.active.lock().unwrap().remove(&id);
+            let result = conversation.run(&sessions.store, id, &holder, first, offset, (tx, rx));
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 let _ = holder.stop();
@@ -135,8 +205,8 @@ impl Sessions {
                     .log
                     .line(&format!("session {id}: removing holder: {error}"));
             }
+            sessions.active.lock().unwrap().remove(&id);
         });
-        Ok(id)
     }
 
     pub fn request(&self, id: i64, action: Action) -> Result<()> {
@@ -155,12 +225,12 @@ impl Sessions {
     }
 }
 
-fn pipes(holder: &Holder, tx: SyncSender<Input>) -> Result<Sender<Vec<u8>>> {
+fn pipes(holder: &Holder, tx: SyncSender<Input>, offset: u64) -> Result<Sender<Vec<u8>>> {
     let source = holder.clone();
     let output = tx.clone();
     thread::Builder::new().spawn(move || {
         let read = || {
-            let mut reader = source.follow(0)?;
+            let mut reader = source.follow(offset)?;
             let mut bytes = vec![0; 64 * 1024];
             loop {
                 let n = reader.read(&mut bytes)?;
@@ -178,9 +248,15 @@ fn pipes(holder: &Holder, tx: SyncSender<Input>) -> Result<Sender<Vec<u8>>> {
     let target = holder.clone();
     thread::Builder::new().spawn(move || {
         let send = || {
+            let Ok(first) = commands.recv() else {
+                return Ok(());
+            };
             let mut stream = target.input()?;
-            for bytes in commands {
+            for bytes in std::iter::once(first).chain(commands) {
                 stream.write_all(&bytes)?;
+                if tx.send(Input::Written).is_err() {
+                    break;
+                }
             }
             Ok(())
         };
@@ -197,20 +273,30 @@ impl Conversation {
         store: &Store,
         id: i64,
         holder: &Holder,
-        first: Command,
-        tx: SyncSender<Input>,
-        rx: &Receiver<Input>,
+        first: Option<Command>,
+        mut offset: u64,
+        (tx, rx): (SyncSender<Input>, Receiver<Input>),
     ) -> Result<()> {
-        let write = pipes(holder, tx)?;
-        let Command::Write(start) = first else {
-            unreachable!()
-        };
-        let _ = write.send(start);
+        let write = pipes(holder, tx, offset)?;
+        let mut pending = 0;
+        if let Some(Command::Write(start)) = first {
+            pending += 1;
+            let _ = write.send(start);
+        }
         loop {
             let before = self.session.state.clone();
             let mut reply = None;
             let mut through = None;
             let command = match rx.recv()? {
+                Input::Written => {
+                    pending -= 1;
+                    continue;
+                }
+                Input::Pause(reply, wait) => {
+                    let _ = reply.send(self.snapshot(id, offset, pending));
+                    let _ = wait.recv();
+                    continue;
+                }
                 Input::Request(action, result) => {
                     let command = match action {
                         Action::Send(text) => self.send(&text),
@@ -268,6 +354,7 @@ impl Conversation {
             }
             match command {
                 Some(Command::Write(bytes)) => {
+                    pending += 1;
                     let _ = write.send(bytes);
                 }
                 Some(Command::Stop) => {
@@ -283,6 +370,7 @@ impl Conversation {
                 let _ = reply.send(Ok(()));
             }
             if let Some(through) = through {
+                offset = through;
                 holder.remove_closed_segments(through)?;
             }
         }

@@ -11,17 +11,22 @@ use std::thread;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use ur_protocol::{Paths, RequestBody, ResponseBody};
+use ur_hold::{Holder, Status};
+use ur_protocol::{HANDOFF, Paths, RequestBody, ResponseBody};
 
 use common::{Client, Daemon, KillHolders, roots, until, urd};
 
 struct Server<'a> {
     paths: &'a Paths,
     db: Connection,
-    _daemon: Daemon,
+    daemon: Daemon,
 }
 
 fn serve(paths: &Paths) -> Server<'_> {
+    serve_with(paths, &[])
+}
+
+fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi");
     fs::create_dir_all(paths.state()).unwrap();
     let pi = paths.state().join("pi");
@@ -30,6 +35,7 @@ fn serve(paths: &Paths) -> Server<'_> {
     }
     let mut daemon = Daemon(
         Command::new(urd())
+            .args(args)
             .env_clear()
             .env("HOME", paths.state())
             .env("UR_STATE_DIR", paths.state())
@@ -43,7 +49,7 @@ fn serve(paths: &Paths) -> Server<'_> {
     Server {
         paths,
         db: Connection::open(paths.database()).unwrap(),
-        _daemon: daemon,
+        daemon,
     }
 }
 
@@ -98,6 +104,11 @@ impl Server<'_> {
 
     fn holder(&self, session: i64) -> PathBuf {
         self.paths.holders().join(self.field(session, "holder"))
+    }
+
+    fn open_holder(&self, session: i64) -> Holder {
+        let id = self.field(session, "holder").parse().unwrap();
+        Holder::open(&self.paths.holders(), &id).unwrap()
     }
 
     fn items(&self, session: i64) -> Vec<Value> {
@@ -282,6 +293,208 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     assert_eq!(server.state(blocked), json!({"Working":1}));
     server.end(blocked);
     server.end(healthy);
+}
+
+const PREPARE: RequestBody = RequestBody::Prepare { format: HANDOFF };
+
+fn prepared(paths: &Paths) -> Client {
+    let mut installer = Client::named(paths, "ur-install");
+    installer.send(1, PREPARE);
+    assert_eq!(installer.reply(1), ResponseBody::Accepted);
+    installer
+}
+
+fn spool(holder: &Holder, paths: &Paths) -> Option<(u64, Vec<u8>)> {
+    let first = holder.first_retained().ok()?;
+    let dir = paths.holders().join(holder.id().as_str());
+    let mut bytes = Vec::new();
+    while let Ok(segment) = fs::read(dir.join(format!("out-{}", first + bytes.len() as u64))) {
+        if segment.is_empty() {
+            break;
+        }
+        bytes.extend(segment);
+    }
+    Some((first, bytes))
+}
+
+fn split_record(holder: &Holder, paths: &Paths) -> u64 {
+    until(
+        "retiring through the prefix and retaining the split record",
+        || {
+            let (first, bytes) = spool(holder, paths)?;
+            let lf = bytes.iter().rposition(|&b| b == b'\n')?;
+            (lf < 256
+                && bytes[..lf].ends_with(b"prefix \"}}")
+                && bytes[lf + 1..].starts_with(b"{")
+                && bytes.ends_with(b"mid")
+                && bytes.len() - lf > 256)
+                .then_some(first + lf as u64 + 1)
+        },
+    )
+}
+
+fn finished_offline(holder: &Holder, paths: &Paths) {
+    until("holder collecting the end of the answer", || {
+        let (_, bytes) = spool(holder, paths)?;
+        bytes
+            .ends_with(b"{\"type\":\"agent_settled\",\"aborted\":false}\n")
+            .then_some(())
+    });
+}
+
+fn stream_items(prompt: &str) -> [Value; 3] {
+    let mut items = work("prefix middle end", "Completed");
+    items[0] = json!({"User":prompt});
+    items
+}
+
+#[test]
+fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let server = serve_with(&paths, &["--segment-size", "256"]);
+    let session = server.start("delayed");
+    let dir = paths.state().join("delayed");
+    let holder = server.open_holder(session);
+    let refused = |body| {
+        let ResponseBody::Error { message } = request(&paths, body) else {
+            panic!("expected refusal")
+        };
+        assert!(message.contains("try again"), "{message}");
+    };
+    assert_eq!(server.state(session), "Starting");
+    refused(PREPARE);
+    fs::write(dir.join("start"), []).unwrap();
+    server.send(session, "pending");
+    until("Pi withholding the prompt reply", || {
+        dir.join("pending").exists().then_some(())
+    });
+    refused(PREPARE);
+    fs::write(dir.join("reply"), []).unwrap();
+    split_record(&holder, &paths);
+    let ResponseBody::Error { message } = request(
+        &paths,
+        RequestBody::Prepare {
+            format: HANDOFF + 1,
+        },
+    ) else {
+        panic!("incompatible format accepted")
+    };
+    assert!(
+        message.contains(&format!("end sessions [{session}]")),
+        "{message}"
+    );
+    let installer = prepared(&paths);
+    refused(RequestBody::StartSession {
+        directory: dir.display().to_string(),
+    });
+    refused(RequestBody::EndSession { session });
+    refused(PREPARE);
+    fs::write(dir.join("finish"), []).unwrap();
+    finished_offline(&holder, &paths);
+    assert_eq!(server.state(session), json!({"Working":1}));
+    drop(installer);
+    server.ready(session);
+    assert_eq!(server.items(session), stream_items("pending"));
+    assert!(
+        !server
+            .db
+            .prepare("SELECT 1 FROM handoff")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    server.send(session, "resumed");
+    server.ready(session);
+    assert_eq!(server.items(session)[3..], work("resumed", "Completed"));
+    server.end(session);
+}
+
+#[test]
+fn replacement_continues_stream_and_tool_and_drains_an_offline_exit() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let mut server = serve_with(&paths, &["--segment-size", "256"]);
+    let start = |dir, prompt| {
+        let id = server.start(dir);
+        server.send(id, prompt);
+        (id, server.open_holder(id))
+    };
+    let (stream, a) = start("answer", "stream");
+    let (tool, b) = start("read", "tool");
+    let (offline, c) = start("offline", "stream");
+    let offset = split_record(&a, &paths);
+    split_record(&c, &paths);
+    until("one completed and one running tool", || {
+        let items = server.items(tool);
+        (items.len() == 3
+            && items[1]["Tool"]["status"] == "Succeeded"
+            && items[2]["Tool"]["status"] == "Running")
+            .then_some(())
+    });
+    let installer = prepared(&paths);
+    let saved: i64 = server
+        .db
+        .query_row(
+            "SELECT offset FROM handoff WHERE session=?",
+            [stream],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(u64::try_from(saved).unwrap(), offset);
+    assert_eq!(server.items(stream)[1]["Text"]["text"], "prefix ");
+    server.daemon.signal(rustix::process::Signal::TERM);
+    assert!(server.daemon.wait().success());
+    drop(server);
+    drop(installer);
+    for dir in ["answer", "read", "offline"] {
+        fs::write(paths.state().join(dir).join("finish"), []).unwrap();
+    }
+    finished_offline(&a, &paths);
+    finished_offline(&b, &paths);
+    until("child exiting during replacement", || {
+        matches!(c.status().unwrap(), Status::Exited(_)).then_some(())
+    });
+    let next = serve(&paths);
+    assert_eq!(next.ended(offline), json!({"Exited":{"code":7}}));
+    assert_eq!(next.items(offline), stream_items("stream"));
+    next.ready(stream);
+    next.ready(tool);
+    assert_eq!(next.items(stream), stream_items("stream"));
+    assert_eq!(
+        next.items(tool),
+        [
+            json!({"User":"tool"}),
+            json!({"Tool":{"name":"read","arguments":{"path":"first.txt"},"status":"Succeeded","result":[{"type":"text","text":"part"}]}}),
+            json!({"Tool":{"name":"read","arguments":{"path":"second.txt"},"status":"Succeeded","result":[{"type":"text","text":"two"}]}}),
+            json!({"Text":{"text":"part two","thinking":false,"complete":true}}),
+            json!({"Outcome":"Completed"}),
+        ]
+    );
+    for (id, old, dir, prompt) in [(stream, a, "answer", "stream"), (tool, b, "read", "tool")] {
+        let current = next.open_holder(id);
+        assert_eq!(
+            (current.id(), current.pid(), current.child()),
+            (old.id(), old.pid(), old.child())
+        );
+        next.send(id, "follow up");
+        next.ready(id);
+        let pid = old.child();
+        assert_eq!(
+            fs::read_to_string(paths.state().join(dir).join("received")).unwrap(),
+            format!("{pid} {prompt}\n{pid} follow up\n")
+        );
+        assert!(next.items(id).ends_with(&work("follow up", "Completed")));
+    }
+    next.send(tool, "wait here");
+    assert_eq!(next.state(tool), json!({"Working":3}));
+    next.end(tool);
+    drop(next);
+    let crash = serve(&paths);
+    assert_eq!(crash.ended(stream), "Interrupted");
+    until("stopping the agent after an unprepared restart", || {
+        (!crash.holder(stream).exists()).then_some(())
+    });
 }
 
 #[test]

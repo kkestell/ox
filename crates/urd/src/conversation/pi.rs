@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 
 use super::Command;
@@ -22,8 +22,9 @@ pub(super) const ARGS: &[&str] = &[
 // Pi repeats the entire run in one agent_end record.
 const MAX_RECORD: usize = 64 << 20;
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Pi {
+    #[serde(skip)]
     line: Vec<u8>,
     serial: u64,
     prompt: Option<String>,
@@ -35,7 +36,7 @@ pub(super) struct Pi {
     calls: HashMap<String, usize>,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Default, PartialEq, Serialize, Deserialize)]
 enum Run {
     #[default]
     Idle,
@@ -43,7 +44,7 @@ enum Run {
     Settled,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 enum Abort {
     #[default]
     None,
@@ -64,6 +65,10 @@ impl Pi {
             ..Self::default()
         };
         (pi, write(&json!({"id":"1", "type":"get_state"})))
+    }
+
+    pub fn can_handoff(&self) -> bool {
+        self.prompt.is_none() && matches!(self.abort, Abort::None)
     }
 
     pub fn prompt(&mut self, prompt: &str) -> Command {

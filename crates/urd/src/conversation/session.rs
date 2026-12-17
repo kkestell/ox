@@ -74,10 +74,13 @@ impl Item {
     }
 }
 
+#[derive(Serialize, Deserialize)]
 pub(super) struct Session {
     pub state: State,
     pub model: Option<(String, String, String)>,
+    #[serde(skip)]
     pub items: Vec<Item>,
+    #[serde(skip)]
     pub dirty: Vec<usize>,
     interruptible: bool,
     next_work: usize,

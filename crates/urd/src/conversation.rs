@@ -19,6 +19,7 @@ enum Command {
     Stop,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Conversation {
     session: Session,
     pi: pi::Pi,

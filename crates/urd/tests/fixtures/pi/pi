@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 
+await() {
+    while [ ! -f "$1" ]; do /bin/sleep 0.05; done
+}
+
 IFS= read -r hello
 {
     IFS= read -r request
@@ -9,6 +13,7 @@ IFS= read -r hello
 [ "$hello" = "$request" ] || exit 1
 case ${PWD##*/} in
     startup) echo 'fixture startup failed' >&2; exit 1 ;;
+    delayed) await start ;;
     broken) exec 0<&- ;;
 esac
 printf '%s' "${state%%fixture*}"
@@ -32,14 +37,33 @@ while IFS= read -r line; do
             prompt=${prompt%%\"*} ;;
         *) exit 2 ;;
     esac
+    if [ "$prompt" = pending ]; then
+        : > pending
+        await reply
+    fi
     printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
     echo '{"type":"agent_start"}'
     case $prompt in
         bad) echo 'not JSON'; continue ;;
         quit) exit 7 ;;
-        'wait here')
+        'wait here'|tool)
             /usr/bin/awk '/"type":"turn_start"/{print_run=1} print_run{print} /"type":"tool_execution_end"/{exit}' "$PI_RECORDING"
             printf '%s %s\n' "$$" "$prompt" >> received
+            if [ "$prompt" = tool ]; then
+                await finish
+                /usr/bin/awk '/"type":"tool_execution_end"/{n++} n==2{print}' "$PI_RECORDING"
+            fi
+            continue ;;
+        stream|pending)
+            printf '%s %s\n' "$$" "$prompt" >> received
+            printf '%256s%s\n' '' '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"prefix "}}'
+            printf '{%256s%s' '' '"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"mid'
+            await finish
+            echo 'dle"}}'
+            echo '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":" end"}}'
+            echo '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[]}}'
+            echo '{"type":"agent_settled","aborted":false}'
+            if [ "${PWD##*/}" = offline ]; then exit 7; fi
             continue ;;
     esac
     printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"%s"}}\n' "$prompt"

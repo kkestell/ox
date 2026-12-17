@@ -48,8 +48,13 @@ impl Holders {
         if let Some(size) = segment_size {
             starter = starter.segment_size(size);
         }
+        let mut listing = if cfg!(ur_skip_adoption) {
+            ur_hold::Listing::default()
+        } else {
+            ur_hold::list(&paths.holders())?
+        };
         let holders = Arc::new(Self {
-            sessions: Sessions::open(paths, log.clone(), segment_size)?,
+            sessions: Sessions::open(paths, log.clone(), segment_size, &mut listing)?,
             log,
             starter,
             list: Mutex::new(List {
@@ -58,15 +63,11 @@ impl Holders {
             }),
             changed: Condvar::new(),
         });
-        holders.adopt(&paths.holders())?;
+        holders.adopt(&paths.holders(), listing)?;
         Ok(holders)
     }
 
-    fn adopt(self: &Arc<Self>, dir: &Path) -> Result<()> {
-        if cfg!(ur_skip_adoption) {
-            return Ok(());
-        }
-        let listing = ur_hold::list(dir)?;
+    fn adopt(self: &Arc<Self>, dir: &Path, listing: ur_hold::Listing) -> Result<()> {
         for id in &listing.published {
             let result = Holder::open(dir, id)
                 .map_err(Into::into)
