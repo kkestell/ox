@@ -178,7 +178,7 @@ var worktreeConfig = &config.Config{
 // worktrees.
 func worktreeServer(t *testing.T, st *store.Store, worktrees string) *Server {
 	t.Helper()
-	s, err := open(st, worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
+	s, err := open(st, worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func recordingServer(t *testing.T, st *store.Store, worktrees string) (*Server, 
 		starts <- [2]string{options.SessionID, options.Workspace}
 		return fake.Start(options)
 	}
-	s, err := open(st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
+	s, err := open(st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,7 +846,7 @@ func TestFamilyDeleteWaitsForGrandchild(t *testing.T) {
 		}
 		return a, err
 	}
-	s, err := open(openStore(t), lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -979,7 +979,7 @@ func TestWorktreeUnarchiveDuringDestroy(t *testing.T) {
 		a, err := fake.Start(o)
 		return gatedReap{a, gate}, err
 	}
-	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1306,7 +1306,7 @@ func archiveLateChanges(t *testing.T, path string) {
 		a, err := fake.Start(o)
 		return gatedReap{a, gate}, err
 	}
-	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

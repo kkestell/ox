@@ -11,6 +11,8 @@ import (
 	"iter"
 	"log"
 	"net"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -31,6 +33,7 @@ type Server struct {
 	parkAfter  time.Duration
 	mcp        MCP
 	worktrees  string // the absolute directory new worktrees are made in
+	shells     string // the absolute directory of shell commands' full output
 	skills     string // the user's skills directory
 	openrouter openrouter.Key
 	decider    autocheck.Decider
@@ -78,8 +81,21 @@ type MCP struct{ Forwarder, Socket string }
 // after the time cfg sets. skill/list serves the skills in
 // skills, paired holds the pairing for remote clients and is nil when cfg sets
 // no remote port, and the openrouter/ methods read and change key.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
-	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, skills, key)
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, shells, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
+	// An oxd that stopped without closing its sessions left their output.
+	if err := os.MkdirAll(shells, 0o700); err != nil {
+		return nil, err
+	}
+	stale, err := filepath.Glob(filepath.Join(shells, "*.log"))
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range stale {
+		if err := os.Remove(file); err != nil {
+			return nil, err
+		}
+	}
+	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, shells, skills, key)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +105,7 @@ func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness
 }
 
 // open is New with parkAfter in place of cfg's time.
-func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, skills string, key openrouter.Key) (*Server, error) {
+func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, shells, skills string, key openrouter.Key) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)
@@ -99,7 +115,7 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 		return nil, err
 	}
 	s := &Server{
-		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, worktrees: worktrees, skills: skills, openrouter: key, ask: titler,
+		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, worktrees: worktrees, shells: shells, skills: skills, openrouter: key, ask: titler,
 		sessions: make(map[string]*session), startingWorktrees: make(map[*session]struct{}), conns: make(map[*conn]struct{}),
 	}
 	s.decider = autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}

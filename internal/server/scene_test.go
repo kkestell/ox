@@ -125,7 +125,7 @@ func (sc scene) serve(t *testing.T, dir string) string {
 		sceneCheck(t, err)
 	}
 	path := filepath.Join(dir, "oxd.sock")
-	s, err := New(st, &cfg, harnesses, MCP{Socket: path}, filepath.Join(dir, "worktrees"), filepath.Join(dir, "skills"), paired, key)
+	s, err := New(st, &cfg, harnesses, MCP{Socket: path}, filepath.Join(dir, "worktrees"), filepath.Join(dir, "shell-output"), filepath.Join(dir, "skills"), paired, key)
 	sceneCheck(t, err)
 	t.Cleanup(s.Close)
 	s.host = func() (string, error) { return sc.Host, nil }

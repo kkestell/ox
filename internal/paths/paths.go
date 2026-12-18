@@ -53,6 +53,12 @@ func Worktrees() (string, error) {
 	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "worktrees")
 }
 
+// ShellOutput is the directory of shell commands' full output, beneath
+// $XDG_STATE_HOME or ~/.local/state.
+func ShellOutput() (string, error) {
+	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "shell-output")
+}
+
 // Socket is oxd's socket, beneath $XDG_RUNTIME_DIR, or beside the database
 // when that is unset, as it is on macOS.
 func Socket() (string, error) {

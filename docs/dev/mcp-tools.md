@@ -81,8 +81,12 @@ the launch. The command reads end-of-file from stdin unless `stdin` is `true`.
 
 The result is a JSON [process row](protocol.md#sessionget) with `output`. For
 combined stdout and stderr over 16 KiB, `output` keeps the first and last 8 KiB
-separated by `[... N bytes omitted ...]`. Invalid UTF-8 is replaced with `�`.
-Reads and completion notices use the same output limit.
+separated by `[... N bytes omitted; full output in PATH ...]`, where `PATH` is
+`<process_id>.log` in the [shell output directory](../storage.md#ox-files). When
+saving fails, the note reads `full output not saved: ERROR` instead. Invalid
+UTF-8 is replaced with `�`. Reads and completion notices use the same output
+limit. Ox removes the file when the process leaves the session's list or the
+session's shells close; `oxd` removes leftover files when it starts.
 
 An inline nonzero exit or signal sets `isError` and still returns the row. After
 five seconds, or immediately with `background:true`, the result identifies a

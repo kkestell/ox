@@ -22,25 +22,29 @@ and pairing credentials in standard XDG directories on your Mac.
 
 ## Ox files
 
-| File                      | Default location                                                                                                                | `oxd` flag   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Configuration             | `$XDG_CONFIG_HOME/ox/config.json` (`~/.config/ox/config.json`)                                                                  | `-config`    |
-| Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |              |
-| Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`        |
-| Skill records             | `$XDG_STATE_HOME/ox/agents/` (`~/.local/state/ox/agents/`)                                                                      |              |
-| Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`   |
-| Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`    |
-| Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees` |
-| Claude's generated plugin | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)                                                                       | `-plugin`    |
-| Pi's generated extension  | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)                                                                     | `-pi`        |
-| `agy`'s custom agent      | `$XDG_DATA_HOME/ox/agy/` (`~/.local/share/ox/agy/`)                                                                             | `-agy`       |
-| `oxd` log                 | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)                                                                      |              |
-| `ox` log                  | `$XDG_STATE_HOME/ox/ox.log` (`~/.local/state/ox/ox.log`)                                                                        |              |
-| Installed binaries        | `$XDG_DATA_HOME/ox/bin/` (`~/.local/share/ox/bin/`)                                                                             |              |
-| Launch agents             | `~/Library/LaunchAgents/org.kestell.oxd.plist` and `org.kestell.ox.plist`                                                       |              |
+| File                      | Default location                                                                                                                | `oxd` flag      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Configuration             | `$XDG_CONFIG_HOME/ox/config.json` (`~/.config/ox/config.json`)                                                                  | `-config`       |
+| Skills                    | `$XDG_CONFIG_HOME/ox/skills/` (`~/.config/ox/skills/`)                                                                          |                 |
+| Database                  | `$XDG_STATE_HOME/ox/ox.db` (`~/.local/state/ox/ox.db`)                                                                          | `-db`           |
+| Skill records             | `$XDG_STATE_HOME/ox/agents/` (`~/.local/state/ox/agents/`)                                                                      |                 |
+| Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`      |
+| Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`       |
+| Shell output              | `$XDG_STATE_HOME/ox/shell-output/` (`~/.local/state/ox/shell-output/`)                                                          | `-shell-output` |
+| Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees`    |
+| Claude's generated plugin | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)                                                                       | `-plugin`       |
+| Pi's generated extension  | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)                                                                     | `-pi`           |
+| `agy`'s custom agent      | `$XDG_DATA_HOME/ox/agy/` (`~/.local/share/ox/agy/`)                                                                             | `-agy`          |
+| `oxd` log                 | `$XDG_STATE_HOME/ox/oxd.log` (`~/.local/state/ox/oxd.log`)                                                                      |                 |
+| `ox` log                  | `$XDG_STATE_HOME/ox/ox.log` (`~/.local/state/ox/ox.log`)                                                                        |                 |
+| Installed binaries        | `$XDG_DATA_HOME/ox/bin/` (`~/.local/share/ox/bin/`)                                                                             |                 |
+| Launch agents             | `~/Library/LaunchAgents/org.kestell.oxd.plist` and `org.kestell.ox.plist`                                                       |                 |
 
 - **Pairing:** holds the self-signed TLS certificate, private key, and 32-byte
   secret created when `remote_port` is first configured.
+- **Shell output:** the full output of each command an agent runs with the
+  [`shell` tool](tools.md#shell), removed when the session is archived or
+  deleted, when the process leaves the session's list, or when `oxd` starts.
 - **Logs:** the launch agents `make install` loads append each run's output to
   `oxd.log` and `ox.log`.
 - **Installed binaries and launch agents:** see

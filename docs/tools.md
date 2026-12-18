@@ -47,9 +47,9 @@ background immediately. A process ID alone means the command started, not that
 it succeeded or is ready. Ox delivers the final status and output when the
 command ends, so the agent need not poll for completion.
 
-For long output, Ox keeps only the beginning and end, with the omitted byte
-count in between. If the agent needs the full log, ask it to save the output to
-a file when it runs the command.
+For long output, the agent sees the beginning and end, with a note in between
+naming the file that holds all of it. Ox deletes the file when the session is
+archived or deleted, or when the process leaves the session's list of 16.
 
 > Run the unit tests in the background and review the documentation while they
 > run.

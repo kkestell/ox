@@ -33,7 +33,7 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 		}
 		harnesses["titler"] = agent.Harness{Ask: fake.Ask}
 	}
-	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
+	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 }
 
 // fakeConfig offers the fake harness's model m and allows children down to

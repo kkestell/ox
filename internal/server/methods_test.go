@@ -347,7 +347,7 @@ func TestSkillListServesSkills(t *testing.T) {
 		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
 		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
 	} {
-		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
+		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), dir, openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -417,7 +417,7 @@ func TestOpenRouterKey(t *testing.T) {
 func TestOpenRouterKeyFailure(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
 	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
+	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), "", failingKey{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +619,7 @@ func TestUserCommandsResolveBeforeDelivery(t *testing.T) {
 			}
 			cfg := fakeConfig(0)
 			cfg.Titling.Harness = "titler"
-			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), tc.dir, openrouter.NewMemory(""))
+			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), os.TempDir(), tc.dir, openrouter.NewMemory(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1630,7 +1630,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
+	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err == nil || !strings.Contains(err.Error(), `"fake"`) {
 		t.Fatalf("New returned %v", err)
 	}

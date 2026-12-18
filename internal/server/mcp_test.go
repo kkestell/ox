@@ -1513,7 +1513,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	st := openStore(t)
 	serve := func() (*Server, *client) {
 		t.Helper()
-		s, err := open(st, cfg, 0, harnesses, MCP{}, worktrees, "", openrouter.NewMemory(""))
+		s, err := open(st, cfg, 0, harnesses, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}

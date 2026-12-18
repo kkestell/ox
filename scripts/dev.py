@@ -37,6 +37,7 @@ OXD_ARGS = [
     f"-pi={STATE / 'pi' / 'ox.js'}",
     f"-agy={STATE / 'agy'}",
     f"-pairing={STATE / 'pairing.json'}",
+    f"-shell-output={STATE / 'shell-output'}",
     f"-worktrees={Path(tempfile.gettempdir()) / 'ox-dev-worktrees'}",
     f"-initial-workspace={CHECKOUT}",
     f"-initial-workspace={CHECKOUT / 'cmd' / 'ox' / 'web'}",
