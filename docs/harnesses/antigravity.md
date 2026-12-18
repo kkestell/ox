@@ -14,8 +14,7 @@ does_not_belong:
 
 # Google Antigravity CLI
 
-The [agy 1.5.31 probes](../../.agents/probes/antigravity/commands.txt) ran on
-macOS over stdio in December 2026, each with a fresh project, configuration
+The agy 1.5.31 probes ran on macOS over stdio in December 2026, each with a fresh project, configuration
 and data directory. Signed-in runs used a personal subscription and Gemini 4
 Hydrogen Low. They kept the login `HOME` and redirected `.gemini` to the
 temporary home; the rest used a temporary `HOME`. Unmarked observations are

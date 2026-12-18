@@ -13,8 +13,7 @@ does_not_belong:
 
 # Claude Code: `claude -p` with stream-json
 
-The [Claude Code 2.1.348 probes](../../.agents/probes/claude-code/commands.txt)
-ran on macOS 27.2.1 (arm64) with a Claude subscription and Haiku 5.5 at low
+The Claude Code 2.1.348 probes ran on macOS 27.2.1 (arm64) with a Claude subscription and Haiku 5.5 at low
 effort. Each probe of pending permissions, parallel calls and MCP timeouts
 ran `claude -p` from a fresh project with its own temporary home and
 `CLAUDE_CONFIG_DIR`. The host exchanged stream-json over pipes and recorded

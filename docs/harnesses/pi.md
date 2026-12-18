@@ -13,8 +13,7 @@ does_not_belong:
 
 # Pi
 
-The [Pi 1.10.0 probes](../../.agents/probes/pi/index.md) ran on macOS over
-stdio against a loopback test provider. Each used a temporary home,
+The Pi 1.10.0 probes ran on macOS over stdio against a loopback test provider. Each used a temporary home,
 `PI_CODING_AGENT_DIR` and project.
 
 ## Launch

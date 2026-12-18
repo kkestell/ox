@@ -1,6 +1,0 @@
-0.000 invalid {'HOME': '/private/tmp/agy-3bq3um1l/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-3bq3um1l/config', 'TMPDIR': '/private/tmp/agy-3bq3um1l/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-3bq3um1l/project
-0.000 agy acp
-0.000 stdin b'{broken}\n'
-0.059 stdout b''
-0.059 stderr b''
-0.059 exit 0

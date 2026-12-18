@@ -1,5 +1,0 @@
-0.001 version {'HOME': '/private/tmp/agy-8srp84dg/home', 'XDG_CONFIG_HOME': '/private/tmp/agy-8srp84dg/config', 'TMPDIR': '/private/tmp/agy-8srp84dg/tmp/', 'PATH': '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'} cwd /private/tmp/agy-8srp84dg/project
-0.001 agy --version
-0.066 stdout b'1.5.31\n'
-0.066 stderr b''
-0.066 exit 0
