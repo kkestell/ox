@@ -29,7 +29,7 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 
 ## Checks
 
-Every commit passes `make lint` and `make test`. `make format` fixes formatting. Lint needs `rustup target add x86_64-unknown-linux-gnu` once.
+Every commit that changes code, tests, build files or data the build reads passes `make lint` and `make test`. A commit that only changes documentation runs no checks. `make format` fixes formatting. Lint needs `rustup target add x86_64-unknown-linux-gnu` once.
 
 Also run, when the change touches:
 
