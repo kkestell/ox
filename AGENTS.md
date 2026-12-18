@@ -5,8 +5,8 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 ## Workflow
 
 - Work directly by default. For copy, styling, straightforward behavior changes and fixes with a known cause, edit the code, read the diff, run the required checks and commit. No child sessions, plans, work logs or review documents.
-- Use `/ox-task` (`/ox-plan`, `/ox-work`, `/ox-review`) only for substantial changes with an unresolved design decision or when the user requests it. Keep stage records outside the repository in Ox's records directory.
-- A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the fix in `@` against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
+- Use staged work (Plan, Work, Review) only for substantial changes with an unresolved design decision or when the user requests it. Keep stage records outside the repository in Ox's records directory.
+- A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. A Review session then reviews the fix in `@` against that work log, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
 - For staged work, the coordinator starts each stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
 - For staged work, the coordinator reads any plan before implementation, reviews the full diff against the stage records, runs every required check itself and commits the verified result.
 - Each stage session runs with this harness, model, and effort:
@@ -21,7 +21,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Task workspaces
 
-Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`). Where a stage skill calls for staged changes, use `@`.
+Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`).
 
 1. From the main workspace, the coordinator creates one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. All stages of that task share this directory. Independent tasks get separate workspaces.
 2. Stages leave their changes in `@` for the next stage. The coordinator checks `jj st` and `jj diff` in the task workspace, resolves any conflicts, verifies the result and runs `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
