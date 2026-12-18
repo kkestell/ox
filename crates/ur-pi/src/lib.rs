@@ -1,4 +1,4 @@
-//! Pi's RPC commands and the conversation changes reported by its output.
+//! Pi's RPC commands, the conversation changes reported by its output and the models it offers.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -9,7 +9,9 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
-use ur_harness::{Change, Item, Launch, Outcome, Phase, ToolStatus};
+use ur_harness::{
+    Change, Discovered, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus,
+};
 
 /// Ur's ID for Pi, also the name of its directory.
 pub const ID: &str = "pi";
@@ -23,7 +25,7 @@ pub const PROGRAM: &str = "pi";
 /// Whether Pi can interrupt work without exiting.
 pub const INTERRUPTIBLE: bool = true;
 
-/// Launch arguments for one conversation over RPC, before `--session <file>`.
+/// Launch arguments over RPC, before those that name the conversation and model.
 const ARGS: &[&str] = &[
     "--mode",
     "rpc",
@@ -51,6 +53,11 @@ pub struct Pi {
     /// Steers Pi has not taken.
     steers: usize,
     abort: Abort,
+    /// ID of the configuration command Pi has not answered, and the level to set once
+    /// `set_model` succeeds.
+    configure: Option<(String, Option<String>)>,
+    /// A configuration command to write after the entire read.
+    deferred: Vec<u8>,
     run: Run,
     outcome: Option<Outcome>,
     blocks: HashMap<usize, usize>,
@@ -95,35 +102,94 @@ fn write(command: &Value) -> Vec<u8> {
     line
 }
 
+/// Runs Pi with its files in `home`, ignoring the user's Pi configuration and the inherited
+/// `PI_*` variables, and sends `get_state` first.
+fn launch(home: &Path, args: Vec<OsString>) -> Launch {
+    let inherited = env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")));
+    Launch {
+        program: PROGRAM,
+        args: ARGS.iter().map(OsString::from).chain(args).collect(),
+        env: inherited
+            .map(|key| (key, None))
+            .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
+            .collect(),
+        first: write(&json!({"id":"1", "type":"get_state"})),
+    }
+}
+
+/// The model, as `provider/id`, and thinking level in a `get_state` reply.
+fn settings(state: &Value) -> Result<Settings> {
+    fn available(s: &Value) -> Result<&str> {
+        s.as_str()
+            .filter(|v| !v.is_empty() && *v != "unknown")
+            .context("Pi has no model")
+    }
+    let model = &state["model"];
+    Ok(Settings {
+        model: format!(
+            "{}/{}",
+            available(&model["provider"])?,
+            available(&model["id"])?
+        ),
+        effort: state["thinkingLevel"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    })
+}
+
 impl Pi {
-    /// Start or resume the conversation of `session`.
+    /// Start or resume the conversation of `session` with `settings`, or with the model and
+    /// thinking level Pi chooses.
     ///
     /// Pi keeps its settings, logins, models and conversations in `home`, a directory of its
-    /// own, and ignores the user's Pi configuration and the inherited `PI_*` variables.
+    /// own.
+    ///
+    /// # Panics
+    /// If the model ID does not name a provider, as `provider/id`.
     #[must_use]
-    pub fn start(session: i64, home: &Path) -> (Self, Launch) {
+    pub fn start(session: i64, home: &Path, settings: Option<&Settings>) -> (Self, Launch) {
         let pi = Self {
             serial: 1,
             ..Self::default()
         };
         let file = home.join("sessions").join(format!("{session}.jsonl"));
-        let inherited = env::vars_os()
-            .map(|(key, _)| key)
-            .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")));
-        let launch = Launch {
-            program: PROGRAM,
-            args: ARGS
-                .iter()
-                .map(OsString::from)
-                .chain(["--session".into(), file.into()])
-                .collect(),
-            env: inherited
-                .map(|key| (key, None))
-                .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
-                .collect(),
-            first: write(&json!({"id":"1", "type":"get_state"})),
-        };
-        (pi, launch)
+        let mut args = vec!["--session".into(), file.into()];
+        if let Some(Settings { model, effort }) = settings {
+            let (provider, model) = model.split_once('/').expect("Pi model IDs name a provider");
+            args.extend(
+                [
+                    "--provider",
+                    provider,
+                    "--model",
+                    model,
+                    "--thinking",
+                    effort,
+                ]
+                .map(OsString::from),
+            );
+        }
+        (pi, launch(home, args))
+    }
+
+    /// Encode a change to `settings`. Pi reports [`Change::Configured`] once it applies or
+    /// refuses them.
+    ///
+    /// # Panics
+    /// If the model ID does not name a provider, as `provider/id`.
+    pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
+        let (provider, model) = settings
+            .model
+            .split_once('/')
+            .expect("Pi model IDs name a provider");
+        self.serial += 1;
+        let id = self.serial.to_string();
+        let command = json!({"id":id, "type":"set_model", "provider":provider, "modelId":model});
+        // Pi runs commands concurrently, and `set_model` chooses its own level.
+        self.configure = Some((id, Some(settings.effort.clone())));
+        write(&command)
     }
 
     /// Encode a prompt and remember the reply to expect.
@@ -162,12 +228,14 @@ impl Pi {
         Some(command)
     }
 
-    /// Release a pending interrupt if the run is active after the entire read.
-    pub fn deferred_interrupt(&mut self) -> Option<Vec<u8>> {
+    /// Release, after an entire read, the next configuration command and a pending interrupt
+    /// if the run is active.
+    pub fn deferred(&mut self) -> Vec<u8> {
+        let mut bytes = std::mem::take(&mut self.deferred);
         if matches!(self.abort, Abort::Deferred) && self.run == Run::Active {
-            return self.interrupt();
+            bytes.extend(self.interrupt().into_iter().flatten());
         }
-        None
+        bytes
     }
 
     /// Consume through the next LF, buffering any unfinished record.
@@ -301,21 +369,25 @@ impl Pi {
         match reply.command.as_str() {
             "get_state" if id == "1" && phase == Phase::Starting => {
                 ensure!(reply.success, "Pi startup failed");
-                let model = &reply.data["model"];
-                let available = |s: &Value| {
-                    s.as_str()
-                        .filter(|v| !v.is_empty() && *v != "unknown")
-                        .map(str::to_owned)
-                        .context("Pi has no model")
-                };
-                out.changes.push(Change::Ready((
-                    available(&model["provider"])?,
-                    available(&model["id"])?,
-                    reply.data["thinkingLevel"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                )));
+                out.changes.push(Change::Ready(settings(&reply.data)?));
+            }
+            "set_model" | "set_thinking_level"
+                if self.configure.as_ref().is_some_and(|(sent, _)| sent == id) =>
+            {
+                match (reply.success, self.configure.take().unwrap().1) {
+                    (true, Some(level)) => {
+                        self.serial += 1;
+                        let id = self.serial.to_string();
+                        self.deferred.extend(write(
+                            &json!({"id":id, "type":"set_thinking_level", "level":level}),
+                        ));
+                        self.configure = Some((id, None));
+                    }
+                    (true, None) => out.changes.push(Change::Configured(Ok(()))),
+                    (false, _) => out.changes.push(Change::Configured(Err(reply
+                        .error
+                        .unwrap_or_else(|| "Pi refused the model".into())))),
+                }
             }
             "prompt" if self.prompt.as_deref() == Some(id) => {
                 self.prompt = None;
@@ -511,6 +583,97 @@ impl Pi {
             _ => bail!("unexpected Pi stop reason"),
         };
         Ok(())
+    }
+}
+
+/// Asks Pi, one command at a time, for its default settings, its models and each model's
+/// thinking levels.
+#[derive(Debug, Default)]
+pub struct Discovery {
+    serial: u64,
+    default: Option<Settings>,
+    /// Models not yet asked about, each with the command selecting it, the one being asked
+    /// about last.
+    pending: Vec<(Value, Model)>,
+    models: Vec<Model>,
+}
+
+impl Discovery {
+    /// Discover the models Pi offers with its files in `home`, without a conversation.
+    #[must_use]
+    pub fn start(home: &Path) -> (Self, Launch) {
+        let discovery = Self {
+            serial: 1,
+            ..Self::default()
+        };
+        (discovery, launch(home, vec!["--no-session".into()]))
+    }
+
+    /// Read one line of Pi's output.
+    ///
+    /// # Errors
+    /// Invalid output, or a refused command other than selecting a model.
+    pub fn feed(&mut self, line: &str) -> Result<Discovered> {
+        let record: Value = serde_json::from_str(line).context("invalid Pi record")?;
+        if record["type"] != "response" {
+            return Ok(Discovered::Read);
+        }
+        let reply: Reply = serde_json::from_value(record)?;
+        ensure!(
+            reply.success || reply.command == "set_model",
+            "Pi refused {}: {}",
+            reply.command,
+            reply.error.unwrap_or_default()
+        );
+        match reply.command.as_str() {
+            "get_state" => {
+                self.default = Some(settings(&reply.data)?);
+                return Ok(self.command(json!({"type":"get_available_models"})));
+            }
+            "get_available_models" => {
+                let models = reply.data["models"]
+                    .as_array()
+                    .context("missing Pi models")?;
+                for model in models.iter().rev() {
+                    let field = |key| model[key].as_str().context("invalid Pi model");
+                    let (provider, id) = (field("provider")?, field("id")?);
+                    self.pending.push((
+                        json!({"type":"set_model", "provider":provider, "modelId":id}),
+                        Model {
+                            id: format!("{provider}/{id}"),
+                            name: format!("{} ({provider})", field("name").unwrap_or(id)),
+                            efforts: Vec::new(),
+                        },
+                    ));
+                }
+            }
+            // A model Pi lists but refuses to select is not offered.
+            "set_model" if !reply.success => {
+                self.pending.pop();
+            }
+            "set_model" => {
+                return Ok(self.command(json!({"type":"get_available_thinking_levels"})));
+            }
+            "get_available_thinking_levels" => {
+                let (_, mut model) = self.pending.pop().context("unexpected Pi levels")?;
+                model.efforts = serde_json::from_value(reply.data["levels"].clone())?;
+                self.models.push(model);
+            }
+            _ => return Ok(Discovered::Read),
+        }
+        let Some((command, _)) = self.pending.last() else {
+            return Ok(Discovered::Done(Models {
+                models: std::mem::take(&mut self.models),
+                default: self.default.take().context("Pi listed models first")?,
+            }));
+        };
+        Ok(self.command(command.clone()))
+    }
+
+    fn command(&mut self, mut command: Value) -> Discovered {
+        self.serial += 1;
+        command["id"] = self.serial.to_string().into();
+        Discovered::Write(write(&command))
     }
 }
 

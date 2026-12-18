@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -14,10 +14,12 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
+use ur_agents::Discovery;
+use ur_harness::{Discovered, Launch, Models};
 use ur_protocol::{Paths, ResponseBody, SessionInfo, SessionState};
 
 use super::store::{Stopped, Store};
-use super::{Agent, ChildExit, Command, Conversation, Harness, State, Stop};
+use super::{Agent, ChildExit, Command, Conversation, Harness, Settings, State, Stop};
 use crate::log::Log;
 use crate::server::Watch;
 
@@ -26,6 +28,12 @@ const CONTINUE: &str = "Ur restarted during your work. Continue where you left o
 
 /// Bytes of an agent's standard error kept to explain a failed start.
 const STDERR_TAIL: usize = 4096;
+
+/// How long a harness has to list its models.
+const DISCOVERY: Duration = Duration::from_secs(60);
+
+/// Bytes of output a harness may write while listing its models.
+const DISCOVERY_OUTPUT: u64 = 64 << 20;
 
 pub(crate) struct Sessions {
     store: Store,
@@ -36,6 +44,8 @@ pub(crate) struct Sessions {
     agents: Mutex<HashMap<i64, Pid>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
+    /// What each harness offered when first asked, for as long as urd runs.
+    models: Mutex<HashMap<Harness, Models>>,
     log: Log,
 }
 
@@ -46,6 +56,7 @@ struct Summaries {
 
 pub(crate) enum Action {
     Send(String),
+    Configure(Settings),
     Interrupt(usize),
     Stop,
     Archive(bool),
@@ -83,6 +94,29 @@ fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
         .with_context(|| format!("{program} not found on PATH"))
 }
 
+/// The command that runs `launch` in `directory`, with piped standard streams.
+fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
+    let path = search_path(
+        &env::var_os("PATH").unwrap_or_default(),
+        env::home_dir().as_deref(),
+    )?;
+    let mut command = process::Command::new(find(&path, launch.program)?);
+    command
+        .args(&launch.args)
+        .current_dir(directory)
+        .env("PATH", path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in &launch.env {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    Ok(command)
+}
+
 impl Sessions {
     pub fn open(paths: &Paths, log: Log, park_after: Duration) -> Result<Arc<Self>> {
         let (store, working) = Store::open(&paths.database()).context("opening ur.db")?;
@@ -97,6 +131,7 @@ impl Sessions {
             active: Mutex::new(HashMap::new()),
             agents: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashMap::new()),
+            models: Mutex::new(HashMap::new()),
             log,
         });
         for id in working {
@@ -186,7 +221,7 @@ impl Sessions {
             directory: directory.into(),
             harness: harness.name().into(),
             title: String::new(),
-            model: None,
+            settings: None,
             archived: false,
             state: SessionState::Stopped(Stop::Parked),
         };
@@ -198,11 +233,81 @@ impl Sessions {
         Ok(id)
     }
 
+    /// Each harness keeps its files in a directory of its own.
+    fn home(&self, harness: Harness) -> Result<PathBuf> {
+        let home = self.data.join(harness.id());
+        fs::create_dir_all(&home)?;
+        Ok(home)
+    }
+
+    /// The models `harness` offers, asking it the first time.
+    pub fn models(&self, harness: Harness) -> Result<Models> {
+        let mut models = self.models.lock().unwrap();
+        if let Some(offered) = models.get(&harness) {
+            return Ok(offered.clone());
+        }
+        let offered = self.discover(harness).map_err(|error| {
+            anyhow!("Couldn’t list the models of {}: {error:#}", harness.name())
+        })?;
+        models.insert(harness, offered.clone());
+        Ok(offered)
+    }
+
+    fn discover(&self, harness: Harness) -> Result<Models> {
+        let home = self.home(harness)?;
+        let (mut discovery, launch) = Discovery::start(harness, &home);
+        let mut child = command(&launch, &home)?.stderr(Stdio::null()).spawn()?;
+        let pid = Pid::from_child(&child);
+        let (finished, deadline) = mpsc::channel::<()>();
+        let watchdog = thread::spawn(move || {
+            if deadline.recv_timeout(DISCOVERY) == Err(RecvTimeoutError::Timeout) {
+                let _ = kill_process(pid, Signal::KILL);
+            }
+        });
+        let mut stdin = child.stdin.take().expect("spawned with piped stdin");
+        let stdout = child.stdout.take().expect("spawned with piped stdout");
+        let result = (|| {
+            stdin.write_all(&launch.first)?;
+            for line in BufReader::new(stdout.take(DISCOVERY_OUTPUT)).lines() {
+                match discovery.feed(&line?)? {
+                    Discovered::Read => {}
+                    Discovered::Write(bytes) => stdin.write_all(&bytes)?,
+                    Discovered::Done(models) => return Ok(models),
+                }
+            }
+            bail!("it exited or did not answer in time")
+        })();
+        drop(finished);
+        watchdog.join().expect("the watchdog does not panic");
+        // Not yet reaped, so the PID is still the child's.
+        let _ = kill_process(pid, Signal::KILL);
+        child.wait()?;
+        result
+    }
+
+    /// Change the settings of session `id` to ones its harness offers.
+    pub fn configure(self: &Arc<Self>, id: i64, settings: Settings) -> Result<()> {
+        let harness = self.store.harness(id)?;
+        ensure!(
+            self.models(harness)?.offers(&settings),
+            "{} does not offer {} with effort \"{}\"",
+            harness.name(),
+            settings.model,
+            settings.effort
+        );
+        self.request(id, Action::Configure(settings))
+    }
+
     pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
         let mut active = self.active.lock().unwrap();
         let Some(session) = active.get(&id).cloned() else {
             return match action {
                 Action::Send(text) => self.start_agent(&mut active, id, text),
+                Action::Configure(settings) => {
+                    self.store.configure(id, &settings)?;
+                    self.publish(id, |info| info.settings = Some(settings));
+                    Ok(())
+                }
                 Action::Archive(archived) => {
                     self.store.archive(id, archived)?;
                     self.publish(id, |info| info.archived = archived);
@@ -228,39 +333,20 @@ impl Sessions {
         let Stopped {
             directory,
             harness,
-            model,
+            settings,
             saved,
             items,
         } = self.store.load(id)?;
-        let path = search_path(
-            &env::var_os("PATH").unwrap_or_default(),
-            env::home_dir().as_deref(),
-        )?;
-        // Each harness keeps its files in a directory of its own.
-        let home = self.data.join(harness.id());
-        fs::create_dir_all(&home)?;
-        let (agent, launch) = Agent::start(harness, id, saved, &home);
-        let mut command = process::Command::new(find(&path, launch.program)?);
-        command
-            .args(launch.args)
-            .current_dir(directory)
-            .env("PATH", path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (key, value) in launch.env {
-            match value {
-                Some(value) => command.env(key, value),
-                None => command.env_remove(key),
-            };
-        }
+        let home = self.home(harness)?;
+        let (agent, launch) = Agent::start(harness, id, saved, &home, settings.as_ref());
+        let mut command = command(&launch, Path::new(&directory))?;
         let mut child = {
             let mut agents = self.agents.lock().unwrap();
             let child = command.spawn()?;
             agents.insert(id, Pid::from_child(&child));
             child
         };
-        let mut conversation = Conversation::start(agent, model, items);
+        let mut conversation = Conversation::start(agent, settings, items);
         let (tx, rx) = mpsc::sync_channel(4);
         active.insert(id, tx.clone());
         conversation.session.watchers =
@@ -348,8 +434,11 @@ impl Conversation {
         let mut stderr = Some(stderr);
         let _ = write.send(first);
         let mut held = Some(text);
+        // Answered once the agent applies or refuses the settings.
+        let mut configuring = None;
         loop {
             let before = self.session.state.clone();
+            let settings = self.session.settings.clone();
             let mut reply = None;
             let input = match held.take_if(|_| before == State::Ready) {
                 Some(text) => Input::Request(Action::Send(text), mpsc::channel().0),
@@ -366,8 +455,10 @@ impl Conversation {
                     continue;
                 }
                 Input::Request(action, result) => {
+                    let configure = matches!(action, Action::Configure(_));
                     let command = match action {
                         Action::Send(text) => self.send(&text),
+                        Action::Configure(settings) => self.configure(settings),
                         Action::Interrupt(work) => self.interrupt(work),
                         Action::Stop => self.stop(),
                         Action::Archive(true) => self.archive(),
@@ -380,7 +471,11 @@ impl Conversation {
                         )));
                         continue;
                     }
-                    reply = Some(result);
+                    if configure {
+                        configuring = Some(result);
+                    } else {
+                        reply = Some(result);
+                    }
                     command
                 }
                 Input::Output(bytes) => self.feed(&bytes),
@@ -408,15 +503,21 @@ impl Conversation {
                 }
                 Input::Park => self.park(),
             };
-            if self.session.state != before || !self.session.dirty.is_empty() {
+            let summary = self.session.state != before || self.session.settings != settings;
+            if summary || !self.session.dirty.is_empty() {
                 sessions.store.save(id, &mut self.session)?;
             }
             self.session.publish();
-            if self.session.state != before {
+            if summary {
                 if matches!(self.session.state, State::Stopped(_)) {
                     return Ok(());
                 }
                 sessions.publish(id, |info| self.session.summarize(info));
+            }
+            // After the summary, so the requester sees the settings it is told were applied.
+            if let Some(outcome) = self.session.configured.take() {
+                let reply: Sender<Result<()>> = configuring.take().expect("requested settings");
+                let _ = reply.send(outcome.map_err(|error| anyhow!(error)));
             }
             match command {
                 Some(Command::Write(bytes)) => {

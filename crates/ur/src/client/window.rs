@@ -11,6 +11,7 @@ use gpui_kit::component::{
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
     menu::DropdownMenu,
+    select::{Select, SelectItem},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
@@ -20,7 +21,9 @@ use gpui_kit::{
     Styled, TestSupportExt, WeakEntity, Window, WindowBounds, WindowOptions, actions, div, px,
     rems, size,
 };
-use ur_protocol::{ChildExit, HarnessInfo, RequestBody, SessionInfo, SessionState, Stop};
+use ur_protocol::{
+    ChildExit, HarnessInfo, Models, RequestBody, SessionInfo, SessionState, Settings, Stop,
+};
 
 use super::{Client, Daemon, conversation, watch};
 use crate::BUILD_ID;
@@ -64,6 +67,27 @@ pub(super) fn options(cx: &App) -> WindowOptions {
         ..Default::default()
     }
 }
+
+/// An option of the model or effort select.
+#[derive(Clone, PartialEq)]
+pub(super) struct Choice {
+    value: String,
+    title: SharedString,
+}
+
+impl SelectItem for Choice {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &String {
+        &self.value
+    }
+}
+
+pub(super) type Choices = Vec<Choice>;
 
 pub(super) struct Folders {
     pub client: WeakEntity<Client>,
@@ -342,19 +366,227 @@ impl Client {
         sidebar.child(footer)
     }
 
-    fn header(&self, info: &SessionInfo, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let harness = &info.harness;
-        let model = match &info.model {
-            Some((provider, model, level)) => {
-                let thinking = if level.is_empty() {
-                    "not reported"
-                } else {
-                    level
-                };
-                format!("{harness} · {provider} · {model} · Thinking: {thinking}")
-            }
-            None => harness.clone(),
+    /// The models and efforts to offer for `info`, and the settings to show.
+    fn choices(&self, info: &SessionInfo) -> (Choices, Choices, Option<Settings>) {
+        let settings = self.settings(info);
+        let offered = match self.models(info) {
+            Some(Ok(models)) => &*models.models,
+            _ => &[],
         };
+        let mut models: Choices = offered
+            .iter()
+            .map(|model| Choice {
+                value: model.id.clone(),
+                title: model.name.clone().into(),
+            })
+            .collect();
+        let mut efforts = Vec::new();
+        if let Some(settings) = &settings {
+            if let Some(model) = offered.iter().find(|model| model.id == settings.model) {
+                efforts.clone_from(&model.efforts);
+            } else {
+                // Settings in use before urd lists the models, or that it doesn't list.
+                models.push(Choice {
+                    value: settings.model.clone(),
+                    title: settings.model.clone().into(),
+                });
+                efforts.extend(Some(settings.effort.clone()).filter(|e| !e.is_empty()));
+            }
+        }
+        let efforts = efforts
+            .into_iter()
+            .map(|effort| {
+                let mut chars = effort.chars();
+                let title = chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().chain(chars).collect()
+                });
+                Choice {
+                    value: effort,
+                    title: title.into(),
+                }
+            })
+            .collect();
+        (models, efforts, settings)
+    }
+
+    /// Set the selects to the selected session's choices, when those changed.
+    pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = (self.selected)
+            .and_then(|id| self.sessions.get(&id))
+            .map(|info| self.choices(info));
+        if shown == self.shown {
+            return;
+        }
+        let (models, efforts, settings) = shown.clone().unwrap_or_default();
+        for (select, items, value) in [
+            (&self.model, models, settings.as_ref().map(|s| &s.model)),
+            (&self.effort, efforts, settings.as_ref().map(|s| &s.effort)),
+        ] {
+            select.update(cx, |state, cx| {
+                state.set_items(items, window, cx);
+                match value {
+                    Some(value) => state.set_selected_value(value, window, cx),
+                    None => state.set_selected_index(None, window, cx),
+                }
+            });
+        }
+        self.shown = shown;
+    }
+
+    pub(super) fn choose_model(
+        &mut self,
+        model: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.configure(
+            |models, shown| {
+                let efforts = &models.models.iter().find(|m| m.id == model)?.efforts;
+                Some(Settings {
+                    model: model.into(),
+                    // Keep the effort where the new model takes it.
+                    effort: if efforts.contains(&shown.effort) {
+                        shown.effort
+                    } else {
+                        efforts.first().cloned().unwrap_or_default()
+                    },
+                })
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn choose_effort(
+        &mut self,
+        effort: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.configure(
+            |_, shown| {
+                Some(Settings {
+                    effort: effort.into(),
+                    ..shown
+                })
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Ask urd for the settings `choose` makes of those shown, or show those again.
+    fn configure(
+        &mut self,
+        choose: impl FnOnce(&Models, Settings) -> Option<Settings>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let request = self.action_target().and_then(|info| {
+            let shown = self.settings(info)?;
+            let settings = choose(self.models(info)?.as_ref().ok()?, shown.clone())?;
+            (settings != shown).then_some(RequestBody::Configure {
+                session: info.id,
+                settings,
+            })
+        });
+        if let Some(body) = request {
+            self.command(body, cx);
+        }
+        // The select shows the choice already, which urd has yet to accept.
+        self.shown = None;
+        self.show_settings(window, cx);
+    }
+
+    /// The message composer and the session's settings beneath it.
+    fn composer(&self, info: &SessionInfo, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let session = info.id;
+        let interrupt = match info.state {
+            SessionState::Working {
+                work,
+                interruptible,
+            } => Some(
+                Button::new("interrupt")
+                    .label("Interrupt")
+                    .disabled(!interruptible || self.action_target().is_none())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.interrupt(Some((session, work)), cx);
+                    })),
+            ),
+            _ => None,
+        };
+        let send = if interrupt.is_some() { "Steer" } else { "Send" };
+        let unlisted = match self.models(info) {
+            Some(Err(message)) => Some(message.clone()),
+            _ => None,
+        };
+        let fixed = self.action_target().is_none()
+            || matches!(info.state, SessionState::Starting | SessionState::Stopping)
+            || !matches!(self.models(info), Some(Ok(_)));
+        let effort = (self.shown.as_ref()).is_some_and(|(_, efforts, _)| !efforts.is_empty());
+        let composer = h_flex()
+            .items_end()
+            .gap_2()
+            .child(
+                div().flex_1().min_w_0().child(
+                    Textarea::new(&self.composer)
+                        .aria_label("Message")
+                        .readonly(
+                            self.action_target().is_none() || !watch::accepts_send(&info.state),
+                        ),
+                ),
+            )
+            .children(interrupt)
+            .child(
+                Button::new("send")
+                    .primary()
+                    .label(send)
+                    .disabled(!self.can_send(cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+            );
+        let settings = h_flex()
+            .gap_2()
+            .child(
+                // A select fills its parent.
+                div().w(rems(16.)).child(
+                    Select::new(&self.model)
+                        .id("model")
+                        .small()
+                        .accessibility_label("Model")
+                        .placeholder("Model")
+                        .disabled(fixed),
+                ),
+            )
+            .when(effort, |row| {
+                row.child(
+                    div().w(rems(8.)).child(
+                        Select::new(&self.effort)
+                            .id("effort")
+                            .small()
+                            .accessibility_label("Effort")
+                            .disabled(fixed),
+                    ),
+                )
+            })
+            .when_some(unlisted, |row, message| {
+                row.child(
+                    label("unlisted", message)
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                )
+            });
+        v_flex()
+            .w_full()
+            .max_w(conversation::MAX_WIDTH)
+            .mx_auto()
+            .p_4()
+            .gap_2()
+            .child(composer)
+            .child(settings)
+    }
+
+    fn header(&self, info: &SessionInfo, cx: &Context<Self>) -> impl IntoElement + use<> {
         h_flex()
             .px_4()
             .py_3()
@@ -368,7 +600,7 @@ impl Client {
                     .gap_1()
                     .child(label("title", title(info)))
                     .child(
-                        label("model", model)
+                        label("harness", info.harness.clone())
                             .text_sm()
                             .text_color(cx.theme().muted_foreground),
                     ),
@@ -462,49 +694,7 @@ impl Client {
             });
         }
         if !info.archived {
-            let session = info.id;
-            let interrupt = match info.state {
-                SessionState::Working {
-                    work,
-                    interruptible,
-                } => Some(
-                    Button::new("interrupt")
-                        .label("Interrupt")
-                        .disabled(!interruptible || self.action_target().is_none())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.interrupt(Some((session, work)), cx);
-                        })),
-                ),
-                _ => None,
-            };
-            let send = if interrupt.is_some() { "Steer" } else { "Send" };
-            body = body.child(
-                h_flex()
-                    .items_end()
-                    .w_full()
-                    .max_w(conversation::MAX_WIDTH)
-                    .mx_auto()
-                    .p_4()
-                    .gap_2()
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Textarea::new(&self.composer)
-                                .aria_label("Message")
-                                .readonly(
-                                    self.action_target().is_none()
-                                        || !watch::accepts_send(&info.state),
-                                ),
-                        ),
-                    )
-                    .children(interrupt)
-                    .child(
-                        Button::new("send")
-                            .primary()
-                            .label(send)
-                            .disabled(!self.can_send(cx))
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-                    ),
-            );
+            body = body.child(self.composer(info, cx));
         }
         body
     }

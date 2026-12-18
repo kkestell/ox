@@ -97,6 +97,7 @@ fn accept(listener: &TcpListener) -> (TcpStream, Value) {
         }
     });
     let body = loopback::request(&mut stream);
+    assert_eq!(body["model"], "fixture");
     (stream, body)
 }
 

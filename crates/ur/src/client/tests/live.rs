@@ -117,7 +117,9 @@ impl Driver {
             relay.bytes.load(Ordering::Relaxed),
             start.elapsed()
         );
-        self.expect("id:model", "Pi · loopback · fixture · Thinking: off");
+        self.expect("id:harness", "Pi");
+        self.expect("id:model", "fixture (loopback)");
+        self.expect("id:effort", "Off");
         relay
     }
 }

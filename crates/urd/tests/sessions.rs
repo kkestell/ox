@@ -16,7 +16,7 @@ use std::thread;
 use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
-use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Stop};
+use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Settings, Stop};
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
 use loopback::{chunk, has};
@@ -159,10 +159,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     fs::write(paths.state().join("delayed/start"), []).unwrap();
     let ready = summary();
     assert_eq!(ready.state, SessionState::Ready);
-    assert_eq!(
-        ready.model,
-        Some(("loopback".into(), "fixture".into(), "off".into()))
-    );
+    assert_eq!(ready.settings, Some(settings("loopback/fixture", "off")));
     let working = summary();
     assert_eq!(working.title, "stream");
     assert_eq!(
@@ -340,8 +337,8 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
         assert_eq!(reopened.items(session), work(prompt, "Interrupted"));
     }
     assert_eq!(
-        reopened.field(c, "model"),
-        r#"["loopback","fixture","off"]"#
+        reopened.field(c, "settings"),
+        r#"{"model":"loopback/fixture","effort":"off"}"#
     );
     assert_eq!(reopened.items(c), work("third", "Completed"));
 }
@@ -754,6 +751,7 @@ fn pi_resumes_its_context() {
     chunk(&mut stream, &json!({"tool_calls":[call]}), None);
     chunk(&mut stream, &json!({}), Some("tool_calls"));
     let (mut stream, body) = pi.accept();
+    assert_eq!(body["model"], "fixture");
     assert!(has(&body, "tool", contents), "{body}");
     pi.answer(&mut stream, "Red maple.");
     assert!(
@@ -771,6 +769,26 @@ fn pi_resumes_its_context() {
     assert_eq!(next_stop(&mut list, session), (Stop::User, false));
     let body = pi.ask("Which tree?", "A maple.");
     assert!(context(&body, "Red maple."), "{body}");
+    // The running agent takes chosen settings for its next request, and a stopped one
+    // starts with them.
+    let configure = |model, effort| {
+        let settings = settings(model, effort);
+        request(&paths, RequestBody::Configure { session, settings })
+    };
+    let chosen =
+        |body: &Value, effort| body["model"] == "reflect" && body["reasoning_effort"] == effort;
+    assert_eq!(configure("loopback/reflect", "low"), ResponseBody::Accepted);
+    let body = pi.ask("Think a little.", "Done.");
+    assert!(chosen(&body, "low"), "{body}");
+    let stop = RequestBody::StopSession { session };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    assert_eq!(
+        configure("loopback/reflect", "high"),
+        ResponseBody::Accepted
+    );
+    let body = pi.ask("Think more.", "Done.");
+    assert!(chosen(&body, "high"), "{body}");
     drop(daemon);
 
     let _daemon = pi_daemon(root, &paths, &["--park-after", "100"]);
@@ -797,7 +815,7 @@ fn pi_resumes_its_context() {
     while let ResponseBody::Item { .. } = view.reply(1) {
         items += 1;
     }
-    assert_eq!(items, 13);
+    assert_eq!(items, 19);
     assert_eq!(archive(false), ResponseBody::Accepted);
     let body = pi.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
@@ -893,14 +911,23 @@ fn claude_resumes_its_context() {
     claude.answer(&mut stream, "Red maple.");
     // The daemon's `CLAUDE_CODE_EFFORT_LEVEL=low` never reached Claude.
     let db = Connection::open(paths.database()).unwrap();
-    let sql = "SELECT model FROM sessions WHERE id=?";
-    let model: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
+    let sql = "SELECT settings FROM sessions WHERE id=?";
+    let settings: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
     assert_ne!(
-        serde_json::from_str::<Value>(&model).unwrap()[2],
+        serde_json::from_str::<Value>(&settings).unwrap()["effort"],
         "low",
-        "{model}"
+        "{settings}"
     );
     assert!(paths.data().join("claude").join("projects").is_dir());
+    // The running agent takes chosen settings for its next request.
+    let haiku = RequestBody::Configure {
+        session,
+        settings: self::settings("claude-haiku-5-5", "high"),
+    };
+    assert_eq!(request(&paths, haiku), ResponseBody::Accepted);
+    let body = claude.ask("Answer briefly.", "Briefly.");
+    assert_eq!(body["model"], "claude-haiku-5-5", "{body}");
+    assert_eq!(body["output_config"]["effort"], "high", "{body}");
     let context = |body: &Value, answer| {
         let messages = body["messages"].to_string();
         messages.contains(answer) && messages.contains(contents)
@@ -917,4 +944,97 @@ fn claude_resumes_its_context() {
     let body = claude.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
     claude.steer("Count to two.", "Skip the comma.");
+}
+
+fn settings(model: &str, effort: &str) -> Settings {
+    Settings {
+        model: model.into(),
+        effort: effort.into(),
+    }
+}
+
+#[test]
+fn settings_launch_stopped_agents_and_apply_to_running_ones() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let ResponseBody::Models(models) = request(
+        &paths,
+        RequestBody::ListModels {
+            harness: "pi".into(),
+        },
+    ) else {
+        panic!("Pi listed no models")
+    };
+    let ids: Vec<_> = models.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["loopback/fixture", "loopback/reflect"]);
+    assert_eq!(models.models[1].efforts.len(), 5);
+    assert_eq!(models.default, settings("loopback/fixture", "off"));
+    // The scripted daemon's search path holds no Claude Code.
+    let claude = RequestBody::ListModels {
+        harness: "claude".into(),
+    };
+    assert!(matches!(
+        request(&paths, claude),
+        ResponseBody::Error { .. }
+    ));
+
+    let configure = |session, model, effort| {
+        let settings = settings(model, effort);
+        request(&paths, RequestBody::Configure { session, settings })
+    };
+    let stored =
+        |session| -> Value { serde_json::from_str(&server.field(session, "settings")).unwrap() };
+    let id = server.start("chosen");
+    assert!(matches!(
+        configure(id, "loopback/fixture", "high"),
+        ResponseBody::Error { .. }
+    ));
+    assert_eq!(
+        configure(id, "loopback/reflect", "low"),
+        ResponseBody::Accepted
+    );
+    assert_eq!(
+        stored(id),
+        json!({"model":"loopback/reflect", "effort":"low"})
+    );
+    server.send(id, "wait");
+    let checkout = paths.state().join("chosen");
+    let launched = fs::read_to_string(checkout.join("launched")).unwrap();
+    assert!(
+        launched.ends_with(".jsonl --provider loopback --model reflect --thinking low\n"),
+        "{launched}"
+    );
+    // During the run, Pi selects the model before the level, which selecting resets.
+    assert_eq!(
+        configure(id, "loopback/reflect", "medium"),
+        ResponseBody::Accepted
+    );
+    assert_eq!(
+        stored(id),
+        json!({"model":"loopback/reflect", "effort":"medium"})
+    );
+    let configured = fs::read_to_string(checkout.join("configured")).unwrap();
+    let commands: Vec<Value> = configured
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(commands[0]["type"], "set_model");
+    assert_eq!(commands[0]["modelId"], "reflect");
+    assert_eq!(commands[1]["type"], "set_thinking_level");
+    assert_eq!(commands[1]["level"], "medium");
+    server.stop(id);
+
+    let refused = server.start("refuse");
+    server.send(refused, "hello");
+    server.ready(refused);
+    assert_eq!(
+        configure(refused, "loopback/reflect", "low"),
+        ResponseBody::Error {
+            message: "Model refused".into()
+        }
+    );
+    assert_eq!(
+        stored(refused),
+        json!({"model":"loopback/fixture", "effort":"off"})
+    );
 }

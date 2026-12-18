@@ -27,8 +27,9 @@ use gpui_kit::{
 };
 use serde_json::json;
 use ur_protocol::{
-    HarnessInfo, Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, SessionState, Stop, Welcome, read_message, write_message,
+    HarnessInfo, Hello, HelloReply, Item, Model, Models, PROTOCOL, Paths, Request, RequestBody,
+    Response, ResponseBody, SessionInfo, SessionState, Settings, Stop, Welcome, read_message,
+    write_message,
 };
 
 fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
@@ -265,7 +266,8 @@ impl Ui {
                 && client
                     .action_target()
                     .is_some_and(|s| s.state == SessionState::Ready)
-                && w.find("model").label() == Some("Pi · loopback · fixture · Thinking: off")
+                && w.find("harness").label() == Some("Pi")
+                && w.find("model").value() == Some("fixture (loopback)")
         });
     }
 
@@ -545,21 +547,27 @@ impl Peer {
             },
         );
         let list = self.expect(ui, cx, &RequestBody::WatchSessions);
+        let models = RequestBody::ListModels {
+            harness: "pi".into(),
+        };
+        let models = self.expect(ui, cx, &models);
+        let model = |id: &str, name: &str, efforts: &[&str]| Model {
+            id: id.into(),
+            name: name.into(),
+            efforts: efforts.iter().map(|&e| e.into()).collect(),
+        };
+        self.reply(
+            models,
+            ResponseBody::Models(Models {
+                models: vec![
+                    model("loopback/fixture", "fixture (loopback)", &["off"]),
+                    model("loopback/reflect", "Reflect (loopback)", &["off", "low"]),
+                ],
+                default: settings("loopback/fixture", "off"),
+            }),
+        );
         for id in [1, 2] {
-            self.reply(
-                list,
-                ResponseBody::Session {
-                    session: SessionInfo {
-                        id,
-                        directory: "/project".into(),
-                        harness: "Pi".into(),
-                        title: format!("Prompt {id}"),
-                        model: Some(("loopback".into(), "fixture".into(), "off".into())),
-                        archived: false,
-                        state: SessionState::Ready,
-                    },
-                },
-            );
+            self.reply(list, ResponseBody::Session { session: info(id) });
         }
         self.reply(list, ResponseBody::SnapshotEnd);
         let open = self.expect(ui, cx, &RequestBody::OpenConversation { session: 2 });
@@ -575,6 +583,91 @@ impl Peer {
             Ok(request) => panic!("unexpected command: {request:?}"),
         }
     }
+}
+
+fn settings(model: &str, effort: &str) -> Settings {
+    Settings {
+        model: model.into(),
+        effort: effort.into(),
+    }
+}
+
+fn info(id: i64) -> SessionInfo {
+    SessionInfo {
+        id,
+        directory: "/project".into(),
+        harness: "Pi".into(),
+        title: format!("Prompt {id}"),
+        settings: Some(settings("loopback/fixture", "off")),
+        archived: false,
+        state: SessionState::Ready,
+    }
+}
+
+#[gpui_kit::test]
+async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
+    let (_dir, paths) = roots();
+    let listening = Peer::listen(&paths);
+    let ui = Ui::open(cx, &paths, None).await;
+    let peer = ui.next(cx, &listening);
+    peer.open(&ui, cx);
+    let choose_next = |cx: &mut TestAppContext, select: &str| {
+        ui.frame(cx, |w, cx| {
+            w.click(select.to_owned(), cx);
+            w.press("down", cx);
+            w.press("enter", cx);
+        });
+    };
+    let reflect = RequestBody::Configure {
+        session: 2,
+        settings: settings("loopback/reflect", "off"),
+    };
+    choose_next(cx, "model");
+    let refused = peer.expect(&ui, cx, &reflect);
+    ui.frame(cx, |w, _| {
+        assert_eq!(w.find("model").value(), Some("Reflect (loopback)"));
+        for id in ["model", "send"] {
+            assert_eq!(w.find(id).disabled(), Some(true), "{id} while applying");
+        }
+    });
+    let message = "Model not found: loopback/reflect";
+    peer.reply(
+        refused,
+        ResponseBody::Error {
+            message: message.into(),
+        },
+    );
+    ui.wait(cx, "previous model", |w, _| {
+        w.find("model").value() == Some("fixture (loopback)")
+            && w.debug_a11y_tree_json().unwrap().contains(message)
+    });
+    choose_next(cx, "model");
+    let accepted = peer.expect(&ui, cx, &reflect);
+    let applied = SessionInfo {
+        settings: Some(settings("loopback/reflect", "off")),
+        ..info(2)
+    };
+    peer.reply(
+        super::watch::LIST,
+        ResponseBody::Session { session: applied },
+    );
+    peer.reply(accepted, ResponseBody::Accepted);
+    ui.wait(cx, "applied model", |w, _| {
+        w.find("model").value() == Some("Reflect (loopback)")
+            && w.find("effort").value() == Some("Off")
+            && w.find("model").disabled() != Some(true)
+    });
+    choose_next(cx, "effort");
+    peer.expect(
+        &ui,
+        cx,
+        &RequestBody::Configure {
+            session: 2,
+            settings: settings("loopback/reflect", "low"),
+        },
+    );
+    ui.close(cx);
+    peer.closed();
 }
 
 #[gpui_kit::test]
@@ -682,16 +775,11 @@ async fn steer_working_session_and_show_it_until_taken(cx: &mut TestAppContext) 
     let peer = ui.next(cx, &listening);
     let open = peer.open(&ui, cx);
     let working = SessionInfo {
-        id: 2,
-        directory: "/project".into(),
-        harness: "Pi".into(),
-        title: "Prompt 2".into(),
-        model: Some(("loopback".into(), "fixture".into(), "off".into())),
-        archived: false,
         state: SessionState::Working {
             work: 1,
             interruptible: true,
         },
+        ..info(2)
     };
     peer.reply(
         super::watch::LIST,
@@ -753,7 +841,7 @@ async fn scrolling_up_stops_following_the_answer(cx: &mut TestAppContext) {
         ui.frame(cx, |w, _| {
             assert_eq!(
                 w.find("title").bounds().left(),
-                w.find("model").bounds().left()
+                w.find("harness").bounds().left()
             );
             assert_eq!(
                 w.find("send").bounds().right(),

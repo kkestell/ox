@@ -217,7 +217,7 @@ lines arrive interleaved. The table shows request and response fragments.
 | `{"subtype":"interrupt","cancel_queued":true}`                                       | Also drops prompts Claude has not taken yet.                                                                                                   |
 | `{"subtype":"set_model","model":"haiku"}`                                            | Changes the model. Does not change effort.                                                                                                     |
 | `{"subtype":"set_permission_mode","mode":"acceptEdits"}`                             | Changes the permission mode. Response: `{"mode":<mode>}`, with `default` for `manual`.                                                         |
-| `{"subtype":"apply_flag_settings","settings":{"model":"haiku","effortLevel":"max"}}` | In-process flag override (no settings file write). Can affect the next model call within the running turn. `"effortLevel":null` clears effort. |
+| `{"subtype":"apply_flag_settings","settings":{"model":"haiku","effortLevel":"max"}}` | In-process flag override (no settings file write). See [Models and effort](#models-and-effort). `"effortLevel":null` clears effort.             |
 | `{"subtype":"reload_skills"}`                                                        | Rescans skills; response `{"skills":[...]}`. Skills added after `initialize` are neither listed nor invocable until this runs.                 |
 | `{"subtype":"reload_plugins"}`                                                       | Response has a refreshed `commands` list in the `initialize` shape.                                                                            |
 
@@ -431,6 +431,34 @@ new `session_id`.
 
 The [control requests](#wire-protocol) `set_model` and `apply_flag_settings`
 change the model at runtime. Only the latter also sets effort.
+
+2.1.351, logged out with an API key against a loopback provider:
+
+- With `--safe-mode`, `initialize` named the models `Default (recommended)`,
+  `Opus`, `Fable`, `Sonnet` and `Haiku` in `displayName`. `default` and `opus`
+  resolved to `claude-opus-5-5`, `fable` to `claude-fable-5-2`, `sonnet` to
+  `claude-sonnet-5-5` and `haiku` to `claude-haiku-5-5`. Each had
+  `supportsEffort` and the levels `low`, `medium`, `high`, `xhigh` and `max`.
+- In a session process that had not sent `initialize`, `get_settings` reported
+  `applied.model` `claude-opus-5-5` at `medium`. `apply_flag_settings` with
+  `claude-haiku-5-5` at `high` succeeded; `get_settings` then reported both,
+  and the next API request carried `model` and `output_config.effort`.
+- `apply_flag_settings` with model `bogus-model` succeeded and `applied.model`
+  became `bogus-model`. An unknown `effortLevel` succeeded and left the effort
+  unchanged. Model `sonnet` was reported as `claude-sonnet-5-5`.
+  `"effortLevel":null` returned the effort to `medium`. `set_model` replied with
+  `response.model`.
+- Once the conversation had a turn, each `apply_flag_settings` that changed the
+  model was followed by a `user` record with `isReplay: true`,
+  `local_command_run` and the content
+  `` <local-command-stdout>Set model to `claude-sonnet-5-5`</local-command-stdout> ``,
+  before the success reply, whether idle or mid-turn. Before the first turn
+  there was none.
+- Applied while a turn waited on a tool result, `claude-opus-5-5` at `max` took
+  the turn's next request to `claude-opus-5-5` at the earlier effort `low`. The
+  next turn ran at `max`.
+- Launched with `--model=claude-haiku-5-5 --effort=xhigh`, `get_settings`
+  reported both. With `--model` alone, the effort was `medium`.
 
 ## Prompts
 

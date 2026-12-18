@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::session::{Item, Outcome, State, ToolStatus};
-use super::{Agent, Command, Conversation, Harness};
+use super::{Agent, Command, Conversation, Harness, Settings};
 
 #[path = "../../tests/common/loopback.rs"]
 mod loopback;
@@ -104,6 +104,7 @@ impl Pi {
             Err(e) => panic!("{e}"),
         });
         let body = loopback::request(&mut stream);
+        assert_eq!(body["model"], "fixture");
         (stream, body)
     }
 }
@@ -133,7 +134,7 @@ fn read_interrupt_follow_up() {
     listener.set_nonblocking(true).unwrap();
     let home = root.join("agent");
     configure(root, &home, &listener);
-    let (agent, launch) = Agent::start(Harness::Pi, 1, false, &home);
+    let (agent, launch) = Agent::start(Harness::Pi, 1, false, &home, None);
     let version = isolated(root, launch.program).arg("--version").status();
     assert!(version.unwrap().success());
 
@@ -161,8 +162,11 @@ fn read_interrupt_follow_up() {
     pi.write(Command::Write(launch.first));
     pi.ready(&mut c, &[]);
     assert_eq!(
-        c.session.model,
-        Some(("loopback".into(), "fixture".into(), "off".into()))
+        c.session.settings,
+        Some(Settings {
+            model: "loopback/fixture".into(),
+            effort: "off".into()
+        })
     );
 
     let prompt = "Read a.txt and b.txt.";

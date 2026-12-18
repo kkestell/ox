@@ -5,6 +5,7 @@ await() {
     while [ ! -f "$1" ]; do /bin/sleep 0.05; done
 }
 
+printf '%s\n' "$*" >> launched
 IFS= read -r hello
 {
     IFS= read -r request
@@ -32,6 +33,28 @@ while IFS= read -r line; do
         *'"type":"abort"'*)
             echo '{"type":"agent_settled","aborted":true}'
             printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
+            continue ;;
+        *'"type":"get_available_models"'*)
+            printf '{"type":"response","command":"get_available_models","id":"%s","success":true,"data":{"models":[{"provider":"loopback","id":"fixture","name":"fixture"},{"provider":"loopback","id":"reflect","name":"Reflect"}]}}\n' "$id"
+            continue ;;
+        *'"type":"set_model"'*)
+            if [ "${PWD##*/}" = refuse ]; then
+                printf '{"type":"response","command":"set_model","id":"%s","success":false,"error":"Model refused"}\n' "$id"
+                continue
+            fi
+            case $line in
+                *'"modelId":"reflect"'*) levels='["off","minimal","low","medium","high"]' ;;
+                *) levels='["off"]' ;;
+            esac
+            printf '%s\n' "$line" >> configured
+            printf '{"type":"response","command":"set_model","id":"%s","success":true}\n' "$id"
+            continue ;;
+        *'"type":"get_available_thinking_levels"'*)
+            printf '{"type":"response","command":"get_available_thinking_levels","id":"%s","success":true,"data":{"levels":%s}}\n' "$id" "$levels"
+            continue ;;
+        *'"type":"set_thinking_level"'*)
+            printf '%s\n' "$line" >> configured
+            printf '{"type":"response","command":"set_thinking_level","id":"%s","success":true}\n' "$id"
             continue ;;
         *'"type":"clear_queue"'*)
             printf '{"type":"response","command":"clear_queue","id":"%s","success":true}\n' "$id"

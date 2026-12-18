@@ -40,7 +40,8 @@ pub fn configure(root: &Path, agent: &Path, listener: &TcpListener) {
     }
     let models = json!({"providers":{"loopback":{
         "baseUrl": format!("http://{}/v1", listener.local_addr().unwrap()),
-        "api":"openai-completions", "apiKey":"fixture-key", "models":[{"id":"fixture"}]
+        "api":"openai-completions", "apiKey":"fixture-key",
+        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true}]
     }}});
     let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
         "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
@@ -65,7 +66,6 @@ pub fn request(stream: &mut TcpStream) -> Value {
     }
     let body: Value = serde_json::from_reader(reader.take(length.unwrap()))
         .expect("test hung or failed reading request body");
-    assert_eq!(body["model"], "fixture");
     write!(
         stream,
         "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"

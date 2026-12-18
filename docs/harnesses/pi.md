@@ -152,6 +152,24 @@ token limits.
 `--thinking bogus` warned on stderr and started with `fixture` at `off`.
 Unknown model IDs at launch behaved differently [with and without a provider](#errors-and-exit).
 
+Further 1.10.0 probes:
+
+- Started with `--no-session`, `get_state` reported `fixture` at `off`.
+  `get_available_models` listed each model's `provider`, `id`, `name` and
+  `reasoning`. After `set_model`, `get_available_thinking_levels` listed `off`
+  for `fixture` and `off`, `minimal`, `low`, `medium`, `high` for `reflect`.
+  `set_model` left `settings.json` unchanged.
+- After `set_model` to `reflect`, the level was `off`. Pi's RPC mode hands each
+  input line to `void handleInputLine(line)` without awaiting the previous one,
+  so a `set_thinking_level` written right after `set_model` can run before the
+  model changes.
+- During a run held on a tool call, `set_model` and `set_thinking_level`
+  succeeded, `thinking_level_changed` followed, and the run's next provider
+  request carried the new model and `reasoning_effort: "low"`.
+- A resumed `--session` restored the model and level its conversation last
+  used. `--provider` and `--model` given on resume overrode them. A new session
+  started on `reflect` with `--thinking xhigh` ran at `high`.
+
 ## Prompts
 
 An idle `prompt` with a string `message` and no `streamingBehavior` returned

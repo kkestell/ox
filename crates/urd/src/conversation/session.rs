@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
-pub(super) use ur_harness::{Item, Outcome, ToolStatus};
+pub(super) use ur_harness::{Item, Outcome, Settings, ToolStatus};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{ResponseBody, SessionInfo, SessionState};
 
@@ -30,6 +30,11 @@ pub(super) enum State {
 }
 
 impl State {
+    /// Whether the agent takes commands, neither starting nor stopping.
+    pub fn running(&self) -> bool {
+        matches!(self, Self::Ready | Self::Working(_) | Self::Interrupting(_))
+    }
+
     pub fn summary(&self, interruptible: bool) -> SessionState {
         match self {
             Self::Starting => SessionState::Starting,
@@ -66,7 +71,11 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
 
 pub(super) struct Session {
     pub state: State,
-    pub model: Option<(String, String, String)>,
+    pub settings: Option<Settings>,
+    /// Settings the agent has yet to apply or refuse.
+    pub configuring: Option<Settings>,
+    /// The agent's answer to the last configuration, not yet given to the requester.
+    pub configured: Option<Result<(), String>>,
     pub items: Vec<Item>,
     pub dirty: Vec<usize>,
     // First unsent byte for growing text; None replaces the whole item.
@@ -85,18 +94,16 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn new(
-        interruptible: bool,
-        model: Option<(String, String, String)>,
-        items: Vec<Item>,
-    ) -> Self {
+    pub fn new(interruptible: bool, settings: Option<Settings>, items: Vec<Item>) -> Self {
         let next_work = 1 + items
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
             .count();
         Self {
             state: State::Starting,
-            model,
+            settings,
+            configuring: None,
+            configured: None,
             items,
             dirty: Vec::new(),
             changed: BTreeMap::new(),
@@ -113,9 +120,7 @@ impl Session {
     pub fn summarize(&self, info: &mut SessionInfo) {
         info.state = self.state.summary(self.interruptible);
         info.archived = self.archived;
-        if self.model.is_some() {
-            info.model.clone_from(&self.model);
-        }
+        info.settings.clone_from(&self.settings);
         if info.title.is_empty()
             && let Some(Item::User(text)) = self.items.last()
         {
@@ -202,9 +207,16 @@ impl Session {
 
     pub fn apply(&mut self, change: Change) {
         match change {
-            Change::Ready(model) => {
-                self.model = Some(model);
+            Change::Ready(settings) => {
+                self.settings = Some(settings);
                 self.state = State::Ready;
+            }
+            Change::Configured(result) => {
+                let settings = self.configuring.take();
+                if result.is_ok() {
+                    self.settings = settings;
+                }
+                self.configured = Some(result);
             }
             Change::Begin => {
                 self.begin(None);

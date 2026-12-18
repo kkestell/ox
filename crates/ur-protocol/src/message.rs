@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
-use ur_harness::Item;
+use ur_harness::{Item, Models, Settings};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,8 +82,8 @@ pub struct SessionInfo {
     pub harness: String,
     /// Short title from the first prompt, empty before one arrives.
     pub title: String,
-    /// Provider, model and reported thinking level.
-    pub model: Option<(String, String, String)>,
+    /// Model and effort the agent reported or the user chose last, if either happened.
+    pub settings: Option<Settings>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
     /// Current state and available actions.
@@ -145,6 +145,11 @@ pub enum RequestBody {
     ListClients,
     /// List the agent programs `urd` can run.
     ListHarnesses,
+    /// List the models an agent program offers.
+    ListModels {
+        /// ID of an agent program from `Harnesses`.
+        harness: String,
+    },
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -166,6 +171,14 @@ pub enum RequestBody {
         session: i64,
         /// User's prompt.
         text: String,
+    },
+    /// Change the model and effort of a session that is not starting or stopping: a stopped
+    /// one starts with them, and a running one passes them to its agent at once.
+    Configure {
+        /// Session ID.
+        session: i64,
+        /// Settings its agent program offers.
+        settings: Settings,
     },
     /// Interrupt the specified work without ending the session.
     Interrupt {
@@ -212,6 +225,8 @@ pub enum ResponseBody {
         /// One entry per program.
         harnesses: Vec<HarnessInfo>,
     },
+    /// The models an agent program offers.
+    Models(Models),
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -246,7 +261,7 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// A session accepted Send, Interrupt, Stop or Archive.
+    /// A session accepted Send, Interrupt, Stop or Archive, or applied Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -260,6 +275,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
+    use ur_harness::Model;
 
     use super::*;
 
@@ -278,13 +294,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":9,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":10,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":10,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":11,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 10,
+                protocol: 11,
                 ..hello
             }
         );
@@ -294,7 +310,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":9,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":10,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -381,6 +397,19 @@ mod tests {
         );
         wire(
             &Request {
+                id: 3,
+                body: RequestBody::Configure {
+                    session: 42,
+                    settings: Settings {
+                        model: "claude-haiku-5-5".into(),
+                        effort: "low".into(),
+                    },
+                },
+            },
+            r#"{"id":3,"type":"configure","session":42,"settings":{"model":"claude-haiku-5-5","effort":"low"}}"#,
+        );
+        wire(
+            &Request {
                 id: 4,
                 body: RequestBody::StopSession { session: 42 },
             },
@@ -424,6 +453,27 @@ mod tests {
             r#"{"id":1,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"}]}"#,
         );
         request(
+            RequestBody::ListModels {
+                harness: "pi".into(),
+            },
+            r#"{"id":1,"type":"list_models","harness":"pi"}"#,
+        );
+        let fixture = Settings {
+            model: "loopback/fixture".into(),
+            effort: "off".into(),
+        };
+        response(
+            ResponseBody::Models(Models {
+                models: vec![Model {
+                    id: fixture.model.clone(),
+                    name: "fixture (loopback)".into(),
+                    efforts: vec!["off".into()],
+                }],
+                default: fixture,
+            }),
+            r#"{"id":1,"type":"models","models":[{"id":"loopback/fixture","name":"fixture (loopback)","efforts":["off"]}],"default":{"model":"loopback/fixture","effort":"off"}}"#,
+        );
+        request(
             RequestBody::WatchSessions,
             r#"{"id":1,"type":"watch_sessions"}"#,
         );
@@ -434,7 +484,10 @@ mod tests {
                     directory: "/tmp".into(),
                     harness: "Pi".into(),
                     title: "Read".into(),
-                    model: Some(("loopback".into(), "fixture".into(), "off".into())),
+                    settings: Some(Settings {
+                        model: "loopback/fixture".into(),
+                        effort: "off".into(),
+                    }),
                     archived: false,
                     state: SessionState::Working {
                         work: 2,
@@ -442,7 +495,7 @@ mod tests {
                     },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Pi","title":"Read","model":["loopback","fixture","off"],"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Pi","title":"Read","settings":{"model":"loopback/fixture","effort":"off"},"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

@@ -4,11 +4,11 @@ use std::path::Path;
 
 use anyhow::Result;
 use ur_claude::Claude;
-use ur_harness::{Change, Item, Launch, Phase};
+use ur_harness::{Change, Discovered, Item, Launch, Phase, Settings};
 use ur_pi::Pi;
 
 /// An agent program this build runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Harness {
     /// Pi.
     Pi,
@@ -64,19 +64,35 @@ pub enum Agent {
 }
 
 impl Agent {
-    /// Start or resume the conversation of `session` in `home`, the harness's own directory.
-    /// `saved` is whether an earlier run reported [`Change::Saved`].
+    /// Start or resume the conversation of `session` in `home`, the harness's own directory,
+    /// with `settings` or the harness's own choice. `saved` is whether an earlier run
+    /// reported [`Change::Saved`].
     #[must_use]
-    pub fn start(harness: Harness, session: i64, saved: bool, home: &Path) -> (Self, Launch) {
+    pub fn start(
+        harness: Harness,
+        session: i64,
+        saved: bool,
+        home: &Path,
+        settings: Option<&Settings>,
+    ) -> (Self, Launch) {
         match harness {
             Harness::Pi => {
-                let (pi, launch) = Pi::start(session, home);
+                let (pi, launch) = Pi::start(session, home, settings);
                 (Self::Pi(pi), launch)
             }
             Harness::Claude => {
-                let (claude, launch) = Claude::start(session, saved, home);
+                let (claude, launch) = Claude::start(session, saved, home, settings);
                 (Self::Claude(claude), launch)
             }
+        }
+    }
+
+    /// Encode a change to settings the harness offers. The agent reports
+    /// [`Change::Configured`] once it applies or refuses them.
+    pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
+        match self {
+            Self::Pi(pi) => pi.configure(settings),
+            Self::Claude(claude) => claude.configure(settings),
         }
     }
 
@@ -106,8 +122,7 @@ impl Agent {
         }
     }
 
-    /// Encode an interrupt, or `None` when the agent sends it later from
-    /// [`Self::deferred_interrupt`].
+    /// Encode an interrupt, or `None` when the agent sends it later from [`Self::deferred`].
     pub fn interrupt(&mut self) -> Option<Vec<u8>> {
         match self {
             Self::Pi(pi) => pi.interrupt(),
@@ -115,11 +130,11 @@ impl Agent {
         }
     }
 
-    /// Release an interrupt deferred until the agent can take it, after an entire read.
-    pub fn deferred_interrupt(&mut self) -> Option<Vec<u8>> {
+    /// Release, after an entire read, commands deferred until the agent can take them.
+    pub fn deferred(&mut self) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.deferred_interrupt(),
-            Self::Claude(_) => None,
+            Self::Pi(pi) => pi.deferred(),
+            Self::Claude(_) => Vec::new(),
         }
     }
 
@@ -138,6 +153,43 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
             Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
+        }
+    }
+}
+
+/// Discovery of the models a harness offers.
+#[derive(Debug)]
+pub enum Discovery {
+    /// Pi's discovery.
+    Pi(ur_pi::Discovery),
+    /// Claude Code's discovery.
+    Claude(ur_claude::Discovery),
+}
+
+impl Discovery {
+    /// Discover the models `harness` offers with its files in `home`.
+    #[must_use]
+    pub fn start(harness: Harness, home: &Path) -> (Self, Launch) {
+        match harness {
+            Harness::Pi => {
+                let (pi, launch) = ur_pi::Discovery::start(home);
+                (Self::Pi(pi), launch)
+            }
+            Harness::Claude => {
+                let (claude, launch) = ur_claude::Discovery::start(home);
+                (Self::Claude(claude), launch)
+            }
+        }
+    }
+
+    /// Read one line of the harness's output.
+    ///
+    /// # Errors
+    /// Invalid output or a failure the harness reports.
+    pub fn feed(&mut self, line: &str) -> Result<Discovered> {
+        match self {
+            Self::Pi(pi) => pi.feed(line),
+            Self::Claude(claude) => claude.feed(line),
         }
     }
 }

@@ -9,7 +9,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use session::{Item, Session, State, Stop};
+use session::{Item, Session, Settings, State, Stop};
 use ur_agents::Agent;
 pub(crate) use ur_agents::Harness;
 use ur_harness::Phase;
@@ -27,9 +27,9 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn start(agent: Agent, model: Option<(String, String, String)>, items: Vec<Item>) -> Self {
+    fn start(agent: Agent, settings: Option<Settings>, items: Vec<Item>) -> Self {
         Self {
-            session: Session::new(agent.harness().interruptible(), model, items),
+            session: Session::new(agent.harness().interruptible(), settings, items),
             agent,
         }
     }
@@ -49,6 +49,17 @@ impl Conversation {
             return None;
         }
         self.agent.interrupt().map(Command::Write)
+    }
+
+    /// Ask a running agent that is not applying other settings to apply `settings`, which
+    /// its harness offers. The session reports the outcome in `configured`.
+    fn configure(&mut self, settings: Settings) -> Option<Command> {
+        if !self.session.state.running() || self.session.configuring.is_some() {
+            return None;
+        }
+        let command = Command::Write(self.agent.configure(&settings));
+        self.session.configuring = Some(settings);
+        Some(command)
     }
 
     fn stop(&mut self) -> Option<Command> {
@@ -98,10 +109,11 @@ impl Conversation {
                     .then_some(Command::Stop);
             }
         }
-        if !matches!(self.session.state, State::Interrupting(_)) {
+        if !self.session.state.running() {
             return None;
         }
-        self.agent.deferred_interrupt().map(Command::Write)
+        let deferred = self.agent.deferred();
+        (!deferred.is_empty()).then_some(Command::Write(deferred))
     }
 
     fn exited(&mut self, exit: ChildExit) {

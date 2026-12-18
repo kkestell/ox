@@ -1,13 +1,14 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use ur_harness::Change;
+use ur_agents::Discovery;
+use ur_harness::{Change, Discovered, Model, Models};
 
 use super::session::{Outcome, ToolStatus};
 use super::*;
 
 fn start() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Pi, 1, false, Path::new("/pi"));
+    let (agent, launch) = Agent::start(Harness::Pi, 1, false, Path::new("/pi"), None);
     assert_eq!(
         launch.args[launch.args.len() - 2..],
         ["--session", "/pi/sessions/1.jsonl"]
@@ -93,8 +94,8 @@ fn recorded_reads() {
     );
     assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
     assert_eq!(
-        c.session.model,
-        Some(("loopback".into(), "fixture".into(), "off".into()))
+        c.session.settings,
+        Some(settings("loopback/fixture", "off"))
     );
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"].as_str().unwrap();
@@ -505,7 +506,7 @@ fn stop_is_final_even_if_replies_arrive_before_exit() {
 }
 
 fn startup() -> Change {
-    Change::Ready(("loopback".into(), "fixture".into(), "off".into()))
+    Change::Ready(settings("loopback/fixture", "off"))
 }
 
 #[test]
@@ -592,7 +593,7 @@ fn reopen_keeps_a_requested_call_as_unknown() {
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
 
 fn start_claude() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Claude, 1, false, Path::new("/claude"));
+    let (agent, launch) = Agent::start(Harness::Claude, 1, false, Path::new("/claude"), None);
     assert_eq!(
         launch.args.last().unwrap(),
         "--session-id=00000000-0000-4000-8000-000000000001"
@@ -625,12 +626,8 @@ fn claude_recorded_read() {
     );
     assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
     assert_eq!(
-        c.session.model,
-        Some((
-            "anthropic".into(),
-            "claude-opus-5-5".into(),
-            "medium".into()
-        ))
+        c.session.settings,
+        Some(settings("claude-opus-5-5", "medium"))
     );
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"]["content"].as_str().unwrap();
@@ -831,4 +828,265 @@ fn claude_failure_before_ready_fails_startup() {
         c.exited(ChildExit::Code(1));
         assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
     }
+}
+
+fn settings(model: &str, effort: &str) -> Settings {
+    Settings {
+        model: model.into(),
+        effort: effort.into(),
+    }
+}
+
+fn reply(c: &mut Conversation, record: &Value) -> Option<Command> {
+    c.feed(format!("{record}\n").as_bytes())
+}
+
+#[test]
+fn pi_starts_with_settings_and_applies_a_model_before_its_level() {
+    let chosen = settings("loopback/reflect", "low");
+    let (_, launch) = Agent::start(Harness::Pi, 1, true, Path::new("/pi"), Some(&chosen));
+    assert_eq!(
+        launch.args[launch.args.len() - 6..],
+        [
+            "--provider",
+            "loopback",
+            "--model",
+            "reflect",
+            "--thinking",
+            "low"
+        ]
+    );
+    let mut c = working();
+    let set_model = written(c.configure(chosen.clone()).unwrap());
+    assert_eq!(
+        set_model,
+        json!({"id":"3", "type":"set_model", "provider":"loopback", "modelId":"reflect"})
+    );
+    assert_eq!(c.configure(chosen.clone()), None, "one change at a time");
+    // Pi resets the level as it selects the model, so the level waits for the reply.
+    let level = reply(
+        &mut c,
+        &json!({"type":"response", "id":"3", "command":"set_model", "success":true}),
+    );
+    assert_eq!(
+        written(level.unwrap()),
+        json!({"id":"4", "type":"set_thinking_level", "level":"low"})
+    );
+    assert_eq!(c.session.configured, None);
+    let done = json!({"type":"response", "id":"4", "command":"set_thinking_level", "success":true});
+    assert_eq!(reply(&mut c, &done), None);
+    assert_eq!(c.session.configured, Some(Ok(())));
+    assert_eq!(c.session.settings, Some(chosen));
+    assert_eq!(c.session.state, State::Working(1));
+}
+
+#[test]
+fn pi_refusing_a_model_keeps_the_settings() {
+    let mut c = ready();
+    c.configure(settings("loopback/absent", "off")).unwrap();
+    let refused = json!({"type":"response", "id":"2", "command":"set_model", "success":false,
+        "error":"Model not found: loopback/absent"});
+    assert_eq!(reply(&mut c, &refused), None);
+    assert_eq!(
+        c.session.configured,
+        Some(Err("Model not found: loopback/absent".into()))
+    );
+    assert_eq!(
+        c.session.settings,
+        Some(settings("loopback/fixture", "off"))
+    );
+    c.configure(settings("loopback/fixture", "off")).unwrap();
+}
+
+#[test]
+fn starting_or_stopping_agents_refuse_settings() {
+    let (mut starting, _) = start();
+    assert_eq!(
+        starting.configure(settings("loopback/fixture", "off")),
+        None
+    );
+    let mut stopping = ready();
+    stopping.stop().unwrap();
+    assert_eq!(
+        stopping.configure(settings("loopback/fixture", "off")),
+        None
+    );
+}
+
+#[test]
+fn claude_starts_with_settings_and_applies_both_at_once() {
+    let chosen = settings("claude-haiku-5-5", "high");
+    let (_, launch) = Agent::start(
+        Harness::Claude,
+        1,
+        false,
+        Path::new("/claude"),
+        Some(&chosen),
+    );
+    let args = &launch.args[launch.args.len() - 3..];
+    assert_eq!(args[..2], ["--model=claude-haiku-5-5", "--effort=high"]);
+    for (response, outcome) in [
+        (json!({"subtype":"success"}), Ok(())),
+        (
+            json!({"subtype":"error", "error":"no such model"}),
+            Err("no such model".to_owned()),
+        ),
+    ] {
+        let mut c = claude_working();
+        let request = written(c.configure(chosen.clone()).unwrap());
+        let id = request["request_id"].as_str().unwrap().to_owned();
+        assert_eq!(
+            request["request"],
+            json!({"subtype":"apply_flag_settings",
+                "settings":{"model":"claude-haiku-5-5", "effortLevel":"high"}})
+        );
+        let mut response = response;
+        response["request_id"] = id.into();
+        let record = json!({"type":"control_response", "response":response});
+        assert_eq!(reply(&mut c, &record), None);
+        let applied = outcome.is_ok();
+        assert_eq!(c.session.configured, Some(outcome));
+        let expected = if applied {
+            chosen.clone()
+        } else {
+            settings("claude-opus-5-5", "medium")
+        };
+        assert_eq!(c.session.settings, Some(expected));
+    }
+}
+
+#[test]
+fn claude_replays_a_model_change_as_command_output_outside_a_run() {
+    let (mut c, _) = start_claude();
+    let reply_line = CLAUDE.split_inclusive('\n').nth(1).unwrap();
+    assert_eq!(c.feed(reply_line.as_bytes()), None);
+    let output = "<local-command-stdout>Set model to `claude-haiku-5-5`</local-command-stdout>";
+    let replay = json!({"type":"user", "isReplay":true, "local_command_run":{"command":"model"},
+        "message":{"role":"user", "content":output}});
+    assert_eq!(reply(&mut c, &replay), None);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(c.session.items, []);
+}
+
+fn discover(harness: Harness, replies: &[Value]) -> (Vec<Value>, Models) {
+    let (mut discovery, launch) = Discovery::start(harness, Path::new("/home"));
+    let mut written = vec![launch.first];
+    for reply in replies {
+        match discovery.feed(&reply.to_string()).unwrap() {
+            Discovered::Read => {}
+            Discovered::Write(bytes) => written.push(bytes),
+            Discovered::Done(models) => {
+                let lines = written.concat();
+                let lines = lines.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
+                return (
+                    lines.map(|l| serde_json::from_slice(l).unwrap()).collect(),
+                    models,
+                );
+            }
+        }
+    }
+    panic!("discovery did not finish")
+}
+
+fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
+    Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|&e| e.into()).collect(),
+    }
+}
+
+#[test]
+fn pi_lists_the_models_it_selects_with_their_levels() {
+    let state: Value = serde_json::from_str(RECORDING.lines().nth(1).unwrap()).unwrap();
+    let ok = |id: &str, command: &str, data: Value| json!({"type":"response", "id":id, "command":command, "success":true, "data":data});
+    let models = json!({"models":[
+        {"provider":"loopback", "id":"fixture", "name":"fixture"},
+        {"provider":"loopback", "id":"gone", "name":"Gone"},
+        {"provider":"loopback", "id":"reflect", "name":"Reflect"},
+    ]});
+    let (written, offered) = discover(
+        Harness::Pi,
+        &[
+            state,
+            ok("2", "get_available_models", models),
+            ok("3", "set_model", json!({})),
+            ok(
+                "4",
+                "get_available_thinking_levels",
+                json!({"levels":["off"]}),
+            ),
+            json!({"type":"response", "id":"5", "command":"set_model", "success":false,
+                "error":"Model not found: loopback/gone"}),
+            ok("6", "set_model", json!({})),
+            ok(
+                "7",
+                "get_available_thinking_levels",
+                json!({"levels":["off", "low", "high"]}),
+            ),
+        ],
+    );
+    let set = |id: &str, model: &str| json!({"id":id, "type":"set_model", "provider":"loopback", "modelId":model});
+    let levels = |id: &str| json!({"id":id, "type":"get_available_thinking_levels"});
+    assert_eq!(
+        written,
+        [
+            json!({"id":"1", "type":"get_state"}),
+            json!({"id":"2", "type":"get_available_models"}),
+            set("3", "fixture"),
+            levels("4"),
+            set("5", "gone"),
+            set("6", "reflect"),
+            levels("7"),
+        ]
+    );
+    assert_eq!(
+        offered,
+        Models {
+            models: vec![
+                model("loopback/fixture", "fixture (loopback)", &["off"]),
+                model(
+                    "loopback/reflect",
+                    "Reflect (loopback)",
+                    &["off", "low", "high"]
+                ),
+            ],
+            default: settings("loopback/fixture", "off"),
+        }
+    );
+}
+
+#[test]
+fn claude_lists_models_once_with_aliases_named_for_the_last() {
+    let settings_reply: Value = serde_json::from_str(CLAUDE.lines().nth(1).unwrap()).unwrap();
+    let mut settings_reply = settings_reply;
+    settings_reply["response"]["request_id"] = "2".into();
+    let efforts = json!(["low", "high"]);
+    let initialize = json!({"type":"control_response", "response":{"subtype":"success",
+    "request_id":"1", "response":{"models":[
+        {"value":"default", "resolvedModel":"claude-opus-5-5", "displayName":"Default (recommended)",
+            "supportsEffort":true, "supportedEffortLevels":efforts},
+        {"value":"opus", "resolvedModel":"claude-opus-5-5", "displayName":"Opus",
+            "supportsEffort":true, "supportedEffortLevels":efforts},
+        {"value":"haiku", "resolvedModel":"claude-haiku-5-5", "displayName":"Haiku",
+            "supportsEffort":false},
+    ]}}});
+    let (written, offered) = discover(Harness::Claude, &[initialize, settings_reply]);
+    assert_eq!(
+        written
+            .iter()
+            .map(|w| &w["request"]["subtype"])
+            .collect::<Vec<_>>(),
+        ["initialize", "get_settings"]
+    );
+    assert_eq!(
+        offered,
+        Models {
+            models: vec![
+                model("claude-opus-5-5", "Opus", &["low", "high"]),
+                model("claude-haiku-5-5", "Haiku", &[]),
+            ],
+            default: settings("claude-opus-5-5", "medium"),
+        }
+    );
 }

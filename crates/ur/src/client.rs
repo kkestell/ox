@@ -18,6 +18,7 @@ use gpui_kit::component::{
     Theme,
     input::{InputEvent, TextareaState},
     list::{ListEvent, ListState},
+    select::{SelectEvent, SelectState},
 };
 use gpui_kit::{
     App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Subscription, Task, TaskExt,
@@ -28,12 +29,13 @@ use objc2_foundation::NSString;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getpid, kill_process, test_kill_process};
 
-use ur_protocol::{Paths, Request, RequestBody, SessionInfo};
+use ur_protocol::{Paths, Request, RequestBody, SessionInfo, Settings};
 
 use crate::{BUNDLE_ID, install, service};
 use conversation::Transcript;
 use transport::{Connected, Link};
-use watch::Watch;
+use watch::{Pending, Watch};
+use window::Choices;
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -91,6 +93,10 @@ struct Client {
     show_archived: bool,
     transcript: Transcript,
     composer: Entity<TextareaState>,
+    model: Entity<SelectState<Choices>>,
+    effort: Entity<SelectState<Choices>>,
+    /// What the selects were last set to show.
+    shown: Option<(Choices, Choices, Option<Settings>)>,
     launch_notice: Option<String>,
     command_notice: Option<String>,
     focus: FocusHandle,
@@ -142,6 +148,18 @@ impl Client {
             InputEvent::Change => cx.notify(),
             _ => (),
         });
+        let model = cx.new(|cx| SelectState::<Choices>::new(Vec::new(), None, window, cx));
+        let model_chosen = cx.subscribe_in(&model, window, |this, _, event, window, cx| {
+            if let SelectEvent::Confirm(Some(model)) = event {
+                this.choose_model(model, window, cx);
+            }
+        });
+        let effort = cx.new(|cx| SelectState::<Choices>::new(Vec::new(), None, window, cx));
+        let effort_chosen = cx.subscribe_in(&effort, window, |this, _, event, window, cx| {
+            if let SelectEvent::Confirm(Some(effort)) = event {
+                this.choose_effort(effort, window, cx);
+            }
+        });
         let connection = cx.spawn_in(window, async move |this, cx| {
             loop {
                 let failure = match transport::connect(socket.clone()).await {
@@ -168,10 +186,20 @@ impl Client {
             show_archived: false,
             transcript: Transcript::default(),
             composer,
+            model,
+            effort,
+            shown: None,
             launch_notice: notice,
             command_notice: None,
             focus,
-            _subscriptions: vec![focus_lost, appearance, selection, input],
+            _subscriptions: vec![
+                focus_lost,
+                appearance,
+                selection,
+                input,
+                model_chosen,
+                effort_chosen,
+            ],
             _connection: connection,
         }
     }
@@ -226,7 +254,7 @@ impl Client {
 
     fn disconnected(&mut self, reason: String, cx: &mut Context<Self>) {
         if let Daemon::Online { watch, .. } = &self.daemon
-            && !watch.pending.is_empty()
+            && (watch.pending.values()).any(|p| !matches!(p, Pending::Models { .. }))
         {
             self.command_notice =
                 Some("Command outcome unknown. Check the conversation before trying again.".into());
