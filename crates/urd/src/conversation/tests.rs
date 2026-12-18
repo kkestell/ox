@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use ur_harness::{Change, Model, Models};
+use ur_harness::{Change, Choice};
 
 use super::session::{Outcome, ToolStatus};
 use super::*;
@@ -15,14 +15,13 @@ fn goose() -> Harness {
     }
 }
 
-fn start_with(conversation: Option<&str>, settings: Option<&Settings>) -> (Conversation, Command) {
+fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation, Command) {
     let (agent, launch) = Agent::start(
         &goose(),
         1,
         conversation,
         Path::new("/project"),
         Path::new("/goose"),
-        settings,
     );
     assert_eq!(
         (&*launch.program, &*launch.args),
@@ -33,13 +32,13 @@ fn start_with(conversation: Option<&str>, settings: Option<&Settings>) -> (Conve
         [("GOOSE_PATH_ROOT".into(), Some("/goose".into()))]
     );
     (
-        Conversation::start(agent, None, Vec::new()),
+        Conversation::start(agent, stored, Vec::new()),
         Command::Write(launch.first),
     )
 }
 
 fn start() -> (Conversation, Command) {
-    start_with(None, None)
+    start_with(None, Vec::new())
 }
 
 fn written(command: Command) -> Value {
@@ -169,7 +168,14 @@ fn recorded_reads() {
     }
     let session = c.session;
     assert_eq!(session.conversation.as_deref(), Some("20261218_3"));
-    assert_eq!(session.settings, Some(settings("fixture", "off")));
+    assert_eq!(
+        values(&session.settings),
+        [
+            ("provider", "openai"),
+            ("model", "fixture"),
+            ("thinking_effort", "off")
+        ]
+    );
     let read = |file: &str, result: &str| Item::Tool {
         name: format!("shell · cat {file}"),
         arguments: json!({"command":format!("cat {file}")}),
@@ -448,7 +454,7 @@ fn failed_or_unresumable_startup_stops_the_agent() {
         (Some("s"), unresumable),
         (Some("s"), unknown),
     ] {
-        let (mut c, _) = start_with(conversation, None);
+        let (mut c, _) = start_with(conversation, Vec::new());
         assert_eq!(input(&mut c), Some(Command::Stop));
         assert_eq!(c.send("no"), None);
         assert_eq!(c.stop(), None);
@@ -459,7 +465,7 @@ fn failed_or_unresumable_startup_stops_the_agent() {
 
 #[test]
 fn resuming_loads_the_conversation_without_replaying_it() {
-    let (mut c, _) = start_with(Some("s"), None);
+    let (mut c, _) = start_with(Some("s"), Vec::new());
     let load = written(reply(&mut c, 1, &initialized()).unwrap());
     assert_eq!(
         load,
@@ -473,7 +479,10 @@ fn resuming_loads_the_conversation_without_replaying_it() {
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(c.session.items, []);
     assert_eq!(c.session.conversation, None);
-    assert_eq!(c.session.settings, Some(settings("reflect", "low")));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "reflect"), ("effort", "low")]
+    );
 }
 
 #[test]
@@ -494,12 +503,12 @@ fn stop_is_final_even_if_replies_arrive_before_exit() {
 }
 
 fn startup() -> Change {
-    Change::Ready(settings("fixture", "off"))
+    Change::Ready(Vec::new())
 }
 
 #[test]
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
-    let mut s = Session::new(None, Vec::new());
+    let mut s = Session::new(Vec::new(), Vec::new());
     assert!(!s.begin(None));
     s.apply(startup());
     assert!(s.begin(Some("one")));
@@ -542,7 +551,7 @@ fn reopen_keeps_a_requested_call_as_unknown() {
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
         let id = store.start("/project", "goose").unwrap();
-        let mut s = Session::new(None, Vec::new());
+        let mut s = Session::new(Vec::new(), Vec::new());
         s.apply(startup());
         assert!(s.begin(Some("first")));
         s.apply(Change::Finish(Outcome::Completed));
@@ -576,10 +585,61 @@ fn reopen_keeps_a_requested_call_as_unknown() {
     );
 }
 
+/// The ID and value of each setting.
+fn values(settings: &[Setting]) -> Vec<(&str, &str)> {
+    (settings.iter())
+        .map(|s| (s.id.as_str(), s.value.as_str()))
+        .collect()
+}
+
+/// The settings `options` reports.
+fn reported(options: &Value) -> Vec<Setting> {
+    let mut c = ready();
+    let changed = json!({"sessionUpdate":"config_option_update", "configOptions":options});
+    update(&mut c, &changed);
+    c.session.settings
+}
+
 #[test]
-fn starts_with_settings_and_applies_a_model_before_its_effort() {
-    let chosen = settings("reflect", "low");
-    let (mut c, _) = start_with(None, Some(&chosen));
+fn settings_are_the_select_options_but_the_mode() {
+    let options = json!([
+        {"id":"provider", "name":"Provider", "type":"select", "currentValue":"local",
+            "options":[{"value":"local", "name":"Local"}]},
+        {"id":"mode", "name":"Mode", "category":"mode", "type":"select", "currentValue":"auto",
+            "options":[{"value":"auto", "name":"Auto"}]},
+        {"id":"fast", "name":"Fast", "type":"boolean", "currentValue":false},
+        {"id":"model", "name":"Model", "category":"model", "type":"select", "currentValue":"terra",
+            "options":[{"group":"a", "name":"A", "options":[{"value":"opus", "name":"Opus"}]},
+                {"group":"o", "name":"O", "options":[{"value":"terra", "name":"Terra"}]}]},
+    ]);
+    let choice = |value: &str, name: &str| Choice {
+        value: value.into(),
+        name: name.into(),
+    };
+    assert_eq!(
+        reported(&options),
+        [
+            Setting {
+                id: "provider".into(),
+                name: "Provider".into(),
+                value: "local".into(),
+                choices: vec![choice("local", "Local")],
+            },
+            Setting {
+                id: "model".into(),
+                name: "Model".into(),
+                value: "terra".into(),
+                choices: vec![choice("opus", "Opus"), choice("terra", "Terra")],
+            },
+        ]
+    );
+}
+
+#[test]
+fn startup_applies_the_stored_values_the_agent_offers_in_order() {
+    let mut stored = reported(&options("reflect", &["off", "high"]));
+    stored[1].value = "high".into();
+    let (mut c, _) = start_with(None, stored);
     reply(&mut c, 1, &initialized()).unwrap();
     let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
     let model = written(reply(&mut c, 2, &new).unwrap());
@@ -588,51 +648,79 @@ fn starts_with_settings_and_applies_a_model_before_its_effort() {
         json!({"jsonrpc":"2.0", "id":3, "method":"session/set_config_option",
             "params":{"sessionId":"s", "configId":"model", "value":"reflect"}})
     );
-    let selected = json!({"configOptions":options("reflect", &["off", "low"])});
-    let effort = written(reply(&mut c, 3, &selected).unwrap());
-    assert_eq!(effort["params"]["configId"], "effort");
-    assert_eq!(effort["params"]["value"], "low");
     assert_eq!(c.session.state, State::Starting);
-    let applied = json!({"configOptions":options("reflect", &["low", "off"])});
-    assert_eq!(reply(&mut c, 4, &applied), None);
+    // An agent that ends startup now leaves the stored values to apply next time.
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "reflect"), ("effort", "high")]
+    );
+    let selected = json!({"configOptions":options("reflect", &["low", "high"])});
+    let effort = written(reply(&mut c, 3, &selected).unwrap());
+    assert_eq!(
+        effort,
+        json!({"jsonrpc":"2.0", "id":4, "method":"session/set_config_option",
+            "params":{"sessionId":"s", "configId":"effort", "value":"high"}})
+    );
+    assert_eq!(c.session.state, State::Starting);
+    let selected = json!({"configOptions":options("reflect", &["high", "low"])});
+    assert_eq!(reply(&mut c, 4, &selected), None);
     assert_eq!(c.session.state, State::Ready);
-    assert_eq!(c.session.settings, Some(chosen.clone()));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "reflect"), ("effort", "high")]
+    );
 
-    let mut c = working();
-    let model = written(c.configure(chosen.clone()).unwrap());
-    assert_eq!(model["id"], 4);
-    assert_eq!(c.configure(chosen.clone()), None, "one change at a time");
-    // Selecting the model resets the effort, so the effort waits for the reply.
-    written(reply(&mut c, 4, &selected).unwrap());
-    assert_eq!(c.session.configured, None);
-    assert_eq!(reply(&mut c, 5, &applied), None);
-    assert_eq!(c.session.configured, Some(Ok(())));
-    assert_eq!(c.session.settings, Some(chosen));
-    assert_eq!(c.session.state, State::Working(1));
+    // The agent refuses the stored model, and its own doesn't offer the stored effort.
+    let stored = reported(&options("reflect", &["max"]));
+    let (mut c, _) = start_with(None, stored);
+    reply(&mut c, 1, &initialized()).unwrap();
+    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
+    reply(&mut c, 2, &new).unwrap();
+    assert_eq!(refuse(&mut c, 3, "Invalid params"), None);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "fixture"), ("effort", "off")]
+    );
 }
 
 #[test]
-fn refused_settings_keep_the_settings_or_fail_startup() {
+fn running_agents_apply_one_setting_at_a_time() {
+    let mut c = working();
+    let model = written(c.configure("model", "reflect").unwrap());
+    assert_eq!(
+        model,
+        json!({"jsonrpc":"2.0", "id":4, "method":"session/set_config_option",
+            "params":{"sessionId":"s", "configId":"model", "value":"reflect"}})
+    );
+    assert_eq!(c.configure("effort", "off"), None, "one change at a time");
+    let selected = json!({"configOptions":options("reflect", &["low", "high"])});
+    assert_eq!(reply(&mut c, 4, &selected), None);
+    assert_eq!(c.session.configured, Some(Ok(())));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "reflect"), ("effort", "low")]
+    );
+    assert_eq!(c.session.state, State::Working(1));
+
     let mut c = ready();
-    c.configure(settings("absent", "off")).unwrap();
+    c.configure("model", "reflect").unwrap();
     assert_eq!(refuse(&mut c, 3, "Invalid params"), None);
     assert_eq!(c.session.configured, Some(Err("Invalid params".into())));
-    assert_eq!(c.session.settings, Some(settings("fixture", "off")));
-    c.configure(settings("fixture", "off")).unwrap();
-
-    let (mut c, _) = start_with(None, Some(&settings("absent", "off")));
-    reply(&mut c, 1, &initialized()).unwrap();
-    reply(&mut c, 2, &json!({"sessionId":"s"})).unwrap();
-    assert_eq!(refuse(&mut c, 3, "Invalid params"), Some(Command::Stop));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "fixture"), ("effort", "off")]
+    );
+    c.configure("model", "reflect").unwrap();
 }
 
 #[test]
 fn starting_or_stopping_agents_refuse_settings() {
     let (mut starting, _) = start();
-    assert_eq!(starting.configure(settings("fixture", "off")), None);
+    assert_eq!(starting.configure("model", "reflect"), None);
     let mut stopping = ready();
     stopping.stop().unwrap();
-    assert_eq!(stopping.configure(settings("fixture", "off")), None);
+    assert_eq!(stopping.configure("model", "reflect"), None);
 }
 
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
@@ -644,7 +732,6 @@ fn start_claude() -> (Conversation, Command) {
         None,
         Path::new("/project"),
         Path::new("/claude"),
-        None,
     );
     assert_eq!(
         launch.args.last().unwrap(),
@@ -655,15 +742,31 @@ fn start_claude() -> (Conversation, Command) {
         &("CLAUDE_CONFIG_DIR".into(), Some("/claude".into()))
     );
     (
-        Conversation::start(agent, None, Vec::new()),
+        Conversation::start(agent, Vec::new(), Vec::new()),
         Command::Write(launch.first),
     )
 }
 
-fn claude_working() -> Conversation {
+/// Claude's models: Opus, under two aliases, and Haiku, which takes no effort.
+const CLAUDE_MODELS: &str = r#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"models":[
+    {"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},
+    {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},
+    {"value":"haiku","resolvedModel":"claude-haiku-5-5","displayName":"Haiku","supportsEffort":false}]}}}"#;
+
+/// Claude after the replies to its startup requests.
+fn claude_ready() -> Conversation {
     let (mut c, _) = start_claude();
     let reply = CLAUDE.split_inclusive('\n').nth(1).unwrap();
     assert_eq!(c.feed(reply.as_bytes()), None);
+    assert_eq!(c.session.state, State::Starting);
+    let models = CLAUDE_MODELS.replace('\n', "");
+    claude_event(&mut c, &models);
+    assert_eq!(c.session.state, State::Ready);
+    c
+}
+
+fn claude_working() -> Conversation {
+    let mut c = claude_ready();
     c.send("slow").unwrap();
     c
 }
@@ -671,15 +774,25 @@ fn claude_working() -> Conversation {
 #[test]
 fn claude_recorded_read() {
     let mut lines = CLAUDE.split_inclusive('\n');
-    let (mut c, start) = start_claude();
+    let (_, start) = start_claude();
+    let Command::Write(start) = start else {
+        panic!("unexpected Stop")
+    };
+    let start: Vec<Value> = (start.trim_ascii_end().split(|&b| b == b'\n'))
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
     assert_eq!(
-        written(start),
-        serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
+        start,
+        [
+            serde_json::from_str::<Value>(lines.next().unwrap()).unwrap(),
+            json!({"type":"control_request", "request_id":"2", "request":{"subtype":"initialize"}})
+        ]
     );
-    assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
+    lines.next();
+    let mut c = claude_ready();
     assert_eq!(
-        c.session.settings,
-        Some(settings("claude-opus-5-5", "medium"))
+        values(&c.session.settings),
+        [("model", "claude-opus-5-5"), ("effort", "medium")]
     );
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"]["content"].as_str().unwrap();
@@ -734,13 +847,13 @@ fn claude_interrupt_leaves_a_stopped_call_unknown() {
     claude_event(&mut c, CLAUDE_CALL);
     assert_eq!(
         written(c.interrupt(1).unwrap()),
-        json!({"type":"control_request","request_id":"2",
+        json!({"type":"control_request","request_id":"3",
             "request":{"subtype":"interrupt", "cancel_queued":true}})
     );
     assert_eq!(c.session.state, State::Interrupting(1));
     claude_event(
         &mut c,
-        r#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"still_queued":[]}}}"#,
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"3","response":{"still_queued":[]}}}"#,
     );
     claude_event(
         &mut c,
@@ -864,7 +977,7 @@ fn claude_refused_interrupt_resumes_work() {
     c.interrupt(1).unwrap();
     claude_event(
         &mut c,
-        r#"{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"no"}}"#,
+        r#"{"type":"control_response","response":{"subtype":"error","request_id":"3","error":"no"}}"#,
     );
     assert_eq!(c.session.state, State::Working(1));
 }
@@ -886,30 +999,38 @@ fn claude_event(c: &mut Conversation, record: &str) {
     assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
 }
 
-fn settings(model: &str, effort: &str) -> Settings {
-    Settings {
-        model: model.into(),
-        effort: effort.into(),
-    }
-}
-
 fn claude_reply(c: &mut Conversation, record: &Value) -> Option<Command> {
     c.feed(format!("{record}\n").as_bytes())
 }
 
 #[test]
-fn claude_starts_with_settings_and_applies_both_at_once() {
-    let chosen = settings("claude-haiku-5-5", "high");
-    let (_, launch) = Agent::start(
-        &Harness::Claude,
-        1,
-        None,
-        Path::new("/project"),
-        Path::new("/claude"),
-        Some(&chosen),
+fn claude_lists_models_once_with_aliases_named_for_the_last() {
+    let c = claude_ready();
+    let names = |setting: &Setting| -> Vec<(String, String)> {
+        (setting.choices.iter())
+            .map(|c| (c.value.clone(), c.name.clone()))
+            .collect()
+    };
+    let pair = |value: &str, name: &str| (value.to_owned(), name.to_owned());
+    assert_eq!(
+        names(&c.session.settings[0]),
+        [
+            pair("claude-opus-5-5", "Opus"),
+            pair("claude-haiku-5-5", "Haiku")
+        ]
     );
-    let args = &launch.args[launch.args.len() - 3..];
-    assert_eq!(args[..2], ["--model=claude-haiku-5-5", "--effort=high"]);
+    assert_eq!(
+        names(&c.session.settings[1]),
+        [
+            pair("low", "Low"),
+            pair("medium", "Medium"),
+            pair("high", "High")
+        ]
+    );
+}
+
+#[test]
+fn claude_applies_a_setting_and_reports_what_it_left() {
     for (response, outcome) in [
         (json!({"subtype":"success"}), Ok(())),
         (
@@ -918,160 +1039,54 @@ fn claude_starts_with_settings_and_applies_both_at_once() {
         ),
     ] {
         let mut c = claude_working();
-        let request = written(c.configure(chosen.clone()).unwrap());
-        let id = request["request_id"].as_str().unwrap().to_owned();
+        let request = written(c.configure("model", "claude-haiku-5-5").unwrap());
+        assert_eq!(request["request_id"], "3");
+        // Haiku takes no effort, so Claude chooses.
         assert_eq!(
             request["request"],
             json!({"subtype":"apply_flag_settings",
-                "settings":{"model":"claude-haiku-5-5", "effortLevel":"high"}})
+                "settings":{"model":"claude-haiku-5-5", "effortLevel":null}})
         );
         let mut response = response;
-        response["request_id"] = id.into();
+        response["request_id"] = "3".into();
         let record = json!({"type":"control_response", "response":response});
-        assert_eq!(claude_reply(&mut c, &record), None);
         let applied = outcome.is_ok();
-        assert_eq!(c.session.configured, Some(outcome));
-        let expected = if applied {
-            chosen.clone()
+        if applied {
+            let reread = written(claude_reply(&mut c, &record).unwrap());
+            assert_eq!(
+                reread,
+                json!({"type":"control_request", "request_id":"4",
+                    "request":{"subtype":"get_settings"}})
+            );
+            assert_eq!(c.session.configured, None);
+            let settings = json!({"type":"control_response", "response":{"subtype":"success",
+                "request_id":"4", "response":{"applied":{"model":"claude-haiku-5-5"}}}});
+            assert_eq!(claude_reply(&mut c, &settings), None);
+            assert_eq!(values(&c.session.settings), [("model", "claude-haiku-5-5")]);
         } else {
-            settings("claude-opus-5-5", "medium")
-        };
-        assert_eq!(c.session.settings, Some(expected));
+            assert_eq!(claude_reply(&mut c, &record), None);
+            assert_eq!(
+                values(&c.session.settings),
+                [("model", "claude-opus-5-5"), ("effort", "medium")]
+            );
+        }
+        assert_eq!(c.session.configured, Some(outcome));
     }
+    let mut c = claude_ready();
+    let request = written(c.configure("effort", "high").unwrap());
+    assert_eq!(
+        request["request"]["settings"],
+        json!({"model":"claude-opus-5-5", "effortLevel":"high"})
+    );
 }
 
 #[test]
 fn claude_replays_a_model_change_as_command_output_outside_a_run() {
-    let (mut c, _) = start_claude();
-    let reply_line = CLAUDE.split_inclusive('\n').nth(1).unwrap();
-    assert_eq!(c.feed(reply_line.as_bytes()), None);
+    let mut c = claude_ready();
     let output = "<local-command-stdout>Set model to `claude-haiku-5-5`</local-command-stdout>";
     let replay = json!({"type":"user", "isReplay":true, "local_command_run":{"command":"model"},
         "message":{"role":"user", "content":output}});
     assert_eq!(claude_reply(&mut c, &replay), None);
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(c.session.items, []);
-}
-
-/// The queries `harness` is sent to discover its models, and the models in `replies`.
-fn discover(harness: &Harness, replies: &[Value]) -> (Vec<Value>, Models) {
-    let mut sent = harness.discover(Path::new("/home")).first;
-    let replies = replies.iter().map(|reply| Ok(reply.to_string()));
-    let models = harness
-        .models(Path::new("/home"), replies, &mut sent)
-        .unwrap();
-    let sent = sent.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
-    (
-        sent.map(|l| serde_json::from_slice(l).unwrap()).collect(),
-        models,
-    )
-}
-
-fn model(id: &str, provider: &str, name: &str, efforts: &[&str]) -> Model {
-    Model {
-        id: id.into(),
-        provider: provider.into(),
-        name: name.into(),
-        efforts: efforts.iter().map(|&e| e.into()).collect(),
-    }
-}
-
-#[test]
-fn acp_lists_models_by_group_with_the_efforts_each_offers_and_restores_the_default() {
-    let reply = |id: u64, result: Value| json!({"jsonrpc":"2.0", "id":id, "result":result});
-    let grouped = json!([
-        {"id":"model", "category":"model", "type":"select", "currentValue":"fixture",
-            "options":[{"group":"loopback", "name":"Loopback", "options":[
-                {"value":"fixture", "name":"Fixture"}, {"value":"reflect", "name":"Reflect"}]}]},
-        {"id":"effort", "category":"thought_level", "type":"select", "currentValue":"off",
-            "options":[{"value":"off", "name":"Off"}]},
-    ]);
-    let replies = [
-        reply(1, initialized()),
-        reply(2, json!({"sessionId":"s", "configOptions":grouped})),
-        reply(3, json!({"configOptions":options("fixture", &["off"])})),
-        reply(
-            4,
-            json!({"configOptions":options("reflect", &["low", "high"])}),
-        ),
-        reply(5, json!({"configOptions":options("fixture", &["off"])})),
-        reply(6, json!({"configOptions":options("fixture", &["off"])})),
-    ];
-    let (sent, offered) = discover(&goose(), &replies);
-    let select =
-        |config: &str, value: &str| json!({"sessionId":"s", "configId":config, "value":value});
-    assert_eq!(
-        sent.iter()
-            .map(|s| (&s["method"], &s["params"]))
-            .collect::<Vec<_>>(),
-        [
-            (
-                &json!("initialize"),
-                &json!({"protocolVersion":1, "clientCapabilities":{}})
-            ),
-            (
-                &json!("session/new"),
-                &json!({"cwd":"/home", "mcpServers":[]})
-            ),
-            (
-                &json!("session/set_config_option"),
-                &select("model", "fixture")
-            ),
-            (
-                &json!("session/set_config_option"),
-                &select("model", "reflect")
-            ),
-            (
-                &json!("session/set_config_option"),
-                &select("model", "fixture")
-            ),
-            (
-                &json!("session/set_config_option"),
-                &select("effort", "off")
-            ),
-        ]
-    );
-    assert_eq!(
-        offered,
-        Models {
-            models: vec![
-                model("fixture", "Loopback", "Fixture", &["off"]),
-                model("reflect", "Loopback", "Reflect", &["low", "high"]),
-            ],
-            default: settings("fixture", "off"),
-        }
-    );
-}
-
-#[test]
-fn claude_lists_models_once_with_aliases_named_for_the_last() {
-    let settings_reply: Value = serde_json::from_str(CLAUDE.lines().nth(1).unwrap()).unwrap();
-    let efforts = json!(["low", "high"]);
-    let initialize = json!({"type":"control_response", "response":{"subtype":"success",
-    "request_id":"2", "response":{"models":[
-        {"value":"default", "resolvedModel":"claude-opus-5-5", "displayName":"Default (recommended)",
-            "supportsEffort":true, "supportedEffortLevels":efforts},
-        {"value":"opus", "resolvedModel":"claude-opus-5-5", "displayName":"Opus",
-            "supportsEffort":true, "supportedEffortLevels":efforts},
-        {"value":"haiku", "resolvedModel":"claude-haiku-5-5", "displayName":"Haiku",
-            "supportsEffort":false},
-    ]}}});
-    let (written, offered) = discover(&Harness::Claude, &[initialize, settings_reply]);
-    assert_eq!(
-        written
-            .iter()
-            .map(|w| &w["request"]["subtype"])
-            .collect::<Vec<_>>(),
-        ["get_settings", "initialize"]
-    );
-    assert_eq!(
-        offered,
-        Models {
-            models: vec![
-                model("claude-opus-5-5", "anthropic", "Opus", &["low", "high"]),
-                model("claude-haiku-5-5", "anthropic", "Haiku", &[]),
-            ],
-            default: settings("claude-opus-5-5", "medium"),
-        }
-    );
 }

@@ -9,7 +9,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use session::{Item, Session, Settings, State, Stop};
+use session::{Item, Session, Setting, State, Stop};
 use ur_agents::Agent;
 pub(crate) use ur_agents::Harness;
 use ur_harness::Phase;
@@ -27,7 +27,7 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn start(agent: Agent, settings: Option<Settings>, items: Vec<Item>) -> Self {
+    fn start(agent: Agent, settings: Vec<Setting>, items: Vec<Item>) -> Self {
         Self {
             session: Session::new(settings, items),
             agent,
@@ -51,15 +51,14 @@ impl Conversation {
         Some(Command::Write(self.agent.interrupt()))
     }
 
-    /// Ask a running agent that is not applying other settings to apply `settings`, which
-    /// its harness offers. The session reports the outcome in `configured`.
-    fn configure(&mut self, settings: Settings) -> Option<Command> {
-        if !self.session.state.running() || self.session.configuring.is_some() {
+    /// Ask a running agent that is not applying another setting to change `setting` to
+    /// `value`, which it offers. The session reports the outcome in `configured`.
+    fn configure(&mut self, setting: &str, value: &str) -> Option<Command> {
+        if !self.session.state.running() || self.session.configuring {
             return None;
         }
-        let command = Command::Write(self.agent.configure(&settings));
-        self.session.configuring = Some(settings);
-        Some(command)
+        self.session.configuring = true;
+        Some(Command::Write(self.agent.configure(setting, value)))
     }
 
     fn stop(&mut self) -> Option<Command> {
@@ -115,7 +114,10 @@ impl Conversation {
         ) {
             return None;
         }
-        let deferred = self.agent.deferred();
+        let mut deferred = self.agent.deferred();
+        if let Some((setting, value)) = self.session.next.take() {
+            deferred.extend(self.agent.configure(&setting, &value));
+        }
         (!deferred.is_empty()).then_some(Command::Write(deferred))
     }
 

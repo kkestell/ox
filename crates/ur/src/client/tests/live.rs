@@ -118,8 +118,8 @@ impl Driver {
             start.elapsed()
         );
         self.expect("id:harness", "Fixture");
-        self.expect("id:model", "fixture");
-        self.expect("id:effort", "Off");
+        self.expect("id:setting-model", "fixture");
+        self.expect("id:setting-effort", "off");
         relay
     }
 }

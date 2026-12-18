@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
-use ur_harness::{Item, Models, Settings};
+use ur_harness::{Item, Setting};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 12;
+pub const PROTOCOL: u32 = 13;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,8 +82,9 @@ pub struct SessionInfo {
     pub harness: String,
     /// Short title from the first prompt, empty before one arrives.
     pub title: String,
-    /// Model and effort the agent reported or the user chose last, if either happened.
-    pub settings: Option<Settings>,
+    /// Settings as the agent last reported them, with the values the user chose since, in
+    /// the agent's order. Empty before the agent first starts.
+    pub settings: Vec<Setting>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
     /// Current state and available actions.
@@ -143,11 +144,6 @@ pub enum RequestBody {
     ListClients,
     /// List the agent programs `urd` can run.
     ListHarnesses,
-    /// List the models an agent program offers.
-    ListModels {
-        /// ID of an agent program from `Harnesses`.
-        harness: String,
-    },
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -155,7 +151,7 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
-    /// Create a stopped session in a trusted directory; the first Send starts the agent.
+    /// Create a session in a trusted directory and start its agent.
     StartSession {
         /// Working directory for the agent.
         directory: String,
@@ -170,13 +166,16 @@ pub enum RequestBody {
         /// User's prompt.
         text: String,
     },
-    /// Change the model and effort of a session that is not starting or stopping: a stopped
-    /// one starts with them, and a running one passes them to its agent at once.
+    /// Change a setting of a session that is not starting or stopping: a stopped one applies
+    /// it when its agent next starts, if the agent still offers it, and a running one passes
+    /// it to its agent at once.
     Configure {
         /// Session ID.
         session: i64,
-        /// Settings its agent program offers.
-        settings: Settings,
+        /// ID of one of the session's settings.
+        setting: String,
+        /// One of the setting's choices.
+        value: String,
     },
     /// Interrupt the specified work without ending the session.
     Interrupt {
@@ -223,8 +222,6 @@ pub enum ResponseBody {
         /// One entry per program.
         harnesses: Vec<HarnessInfo>,
     },
-    /// The models an agent program offers.
-    Models(Models),
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -273,7 +270,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::Model;
+    use ur_harness::Choice;
 
     use super::*;
 
@@ -292,13 +289,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":12,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":13,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":13,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":14,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 13,
+                protocol: 14,
                 ..hello
             }
         );
@@ -308,7 +305,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":12,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":13,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -398,13 +395,11 @@ mod tests {
                 id: 3,
                 body: RequestBody::Configure {
                     session: 42,
-                    settings: Settings {
-                        model: "claude-haiku-5-5".into(),
-                        effort: "low".into(),
-                    },
+                    setting: "model".into(),
+                    value: "claude-haiku-5-5".into(),
                 },
             },
-            r#"{"id":3,"type":"configure","session":42,"settings":{"model":"claude-haiku-5-5","effort":"low"}}"#,
+            r#"{"id":3,"type":"configure","session":42,"setting":"model","value":"claude-haiku-5-5"}"#,
         );
         wire(
             &Request {
@@ -451,28 +446,6 @@ mod tests {
             r#"{"id":1,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"}]}"#,
         );
         request(
-            RequestBody::ListModels {
-                harness: "goose".into(),
-            },
-            r#"{"id":1,"type":"list_models","harness":"goose"}"#,
-        );
-        let fixture = Settings {
-            model: "fixture".into(),
-            effort: "off".into(),
-        };
-        response(
-            ResponseBody::Models(Models {
-                models: vec![Model {
-                    id: fixture.model.clone(),
-                    provider: "loopback".into(),
-                    name: "fixture".into(),
-                    efforts: vec!["off".into()],
-                }],
-                default: fixture,
-            }),
-            r#"{"id":1,"type":"models","models":[{"id":"fixture","provider":"loopback","name":"fixture","efforts":["off"]}],"default":{"model":"fixture","effort":"off"}}"#,
-        );
-        request(
             RequestBody::WatchSessions,
             r#"{"id":1,"type":"watch_sessions"}"#,
         );
@@ -483,15 +456,20 @@ mod tests {
                     directory: "/tmp".into(),
                     harness: "Goose".into(),
                     title: "Read".into(),
-                    settings: Some(Settings {
-                        model: "fixture".into(),
-                        effort: "off".into(),
-                    }),
+                    settings: vec![Setting {
+                        id: "model".into(),
+                        name: "Model".into(),
+                        value: "fixture".into(),
+                        choices: vec![Choice {
+                            value: "fixture".into(),
+                            name: "Fixture".into(),
+                        }],
+                    }],
                     archived: false,
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Goose","title":"Read","settings":{"model":"fixture","effort":"off"},"archived":false,"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

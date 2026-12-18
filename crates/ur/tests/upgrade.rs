@@ -179,6 +179,7 @@ fn goose_upgrade(fixture: &Fixture) {
         let ResponseBody::SessionStarted { session } = reply else {
             panic!("start failed: {reply:?}")
         };
+        wait_for(paths, session, &SessionState::Ready);
         session
     };
     let [a, b] = [(); 2].map(|()| start());

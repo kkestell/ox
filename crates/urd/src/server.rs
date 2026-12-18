@@ -184,19 +184,12 @@ fn requests(
                     })
                     .collect(),
             }),
-            RequestBody::ListModels { harness } => {
-                // Asking a harness takes seconds, so later requests don't wait for it.
-                let client = Arc::clone(client);
-                thread::Builder::new().spawn(move || {
-                    let sessions = &client.sessions;
-                    let result = (sessions.harness(&harness)).and_then(|h| sessions.models(h));
-                    let body = result.map_or_else(|error| refusal(&error), ResponseBody::Models);
-                    let _ = client.send(id, body);
-                })?;
-                continue;
-            }
-            RequestBody::Configure { session, settings } => sessions
-                .configure(session, settings)
+            RequestBody::Configure {
+                session,
+                setting,
+                value,
+            } => sessions
+                .configure(session, setting, value)
                 .map(|()| ResponseBody::Accepted),
             RequestBody::StartSession { directory, harness } => (sessions.harness(&harness))
                 .and_then(|harness| sessions.start(&directory, harness))

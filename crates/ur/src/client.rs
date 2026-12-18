@@ -18,24 +18,23 @@ use gpui_kit::component::{
     Theme,
     input::{InputEvent, TextareaState},
     list::{ListEvent, ListState},
-    select::{SelectEvent, SelectState},
 };
 use gpui_kit::{
-    App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Pixels, Subscription, Task,
-    TaskExt, WeakEntity, Window, px,
+    App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Subscription, Task, TaskExt,
+    WeakEntity, Window, px,
 };
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getpid, kill_process, test_kill_process};
 
-use ur_protocol::{Paths, Request, RequestBody, SessionInfo, Settings};
+use ur_protocol::{Paths, Request, RequestBody, SessionInfo, Setting};
 
 use crate::{BUNDLE_ID, install, service};
 use conversation::Transcript;
 use transport::{Connected, Link};
-use watch::{Pending, Watch};
-use window::{Choice, Offered};
+use watch::Watch;
+use window::Picker;
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -93,12 +92,10 @@ struct Client {
     show_archived: bool,
     transcript: Transcript,
     composer: Entity<TextareaState>,
-    model: Entity<SelectState<Offered>>,
-    effort: Entity<SelectState<Vec<Choice>>>,
-    /// The harness, count of models listed and settings the selects were last set to show.
-    shown: Option<(String, usize, Option<Settings>)>,
-    /// Width of the model menu, set with the models it lists.
-    model_menu: Pixels,
+    /// A select for each setting shown.
+    pickers: Vec<Picker>,
+    /// The settings the pickers were last set to show.
+    shown: Option<Vec<Setting>>,
     launch_notice: Option<String>,
     command_notice: Option<String>,
     focus: FocusHandle,
@@ -150,19 +147,6 @@ impl Client {
             InputEvent::Change => cx.notify(),
             _ => (),
         });
-        let model =
-            cx.new(|cx| SelectState::new(Offered::new([]), None, window, cx).searchable(true));
-        let model_chosen = cx.subscribe_in(&model, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(model)) = event {
-                this.choose(Some(model), None, window, cx);
-            }
-        });
-        let effort = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
-        let effort_chosen = cx.subscribe_in(&effort, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(effort)) = event {
-                this.choose(None, Some(effort), window, cx);
-            }
-        });
         let connection = cx.spawn_in(window, async move |this, cx| {
             loop {
                 let failure = match transport::connect(socket.clone()).await {
@@ -189,21 +173,12 @@ impl Client {
             show_archived: false,
             transcript: Transcript::default(),
             composer,
-            model,
-            effort,
+            pickers: Vec::new(),
             shown: None,
-            model_menu: px(0.),
             launch_notice: notice,
             command_notice: None,
             focus,
-            _subscriptions: vec![
-                focus_lost,
-                appearance,
-                selection,
-                input,
-                model_chosen,
-                effort_chosen,
-            ],
+            _subscriptions: vec![focus_lost, appearance, selection, input],
             _connection: connection,
         }
     }
@@ -258,7 +233,7 @@ impl Client {
 
     fn disconnected(&mut self, reason: String, cx: &mut Context<Self>) {
         if let Daemon::Online { watch, .. } = &self.daemon
-            && (watch.pending.values()).any(|p| !matches!(p, Pending::Models { .. }))
+            && !watch.pending.is_empty()
         {
             self.command_notice =
                 Some("Command outcome unknown. Check the conversation before trying again.".into());

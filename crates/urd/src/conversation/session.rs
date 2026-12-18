@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
-pub(super) use ur_harness::{Item, Outcome, Settings, ToolStatus};
+pub(super) use ur_harness::{Item, Outcome, Setting, ToolStatus};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{ResponseBody, SessionInfo, SessionState};
 
@@ -68,10 +68,17 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
 
 pub(super) struct Session {
     pub state: State,
-    pub settings: Option<Settings>,
-    /// Settings the agent has yet to apply or refuse.
-    pub configuring: Option<Settings>,
-    /// The agent's answer to the last configuration, not yet given to the requester.
+    /// Stored settings until startup ends, then those the agent reports.
+    pub settings: Vec<Setting>,
+    /// Settings the agent reported during startup.
+    reported: Vec<Setting>,
+    /// Stored values to apply, in order, once the agent starts.
+    unapplied: VecDeque<(String, String)>,
+    /// The stored value to ask the starting agent for next.
+    pub next: Option<(String, String)>,
+    /// Whether the agent has yet to apply or refuse a setting.
+    pub configuring: bool,
+    /// The agent's answer to the requested setting, not yet given to the requester.
     pub configured: Option<Result<(), String>>,
     pub items: Vec<Item>,
     pub dirty: Vec<usize>,
@@ -90,15 +97,20 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn new(settings: Option<Settings>, items: Vec<Item>) -> Self {
+    pub fn new(settings: Vec<Setting>, items: Vec<Item>) -> Self {
         let next_work = 1 + items
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
             .count();
         Self {
             state: State::Starting,
+            unapplied: (settings.iter())
+                .map(|s| (s.id.clone(), s.value.clone()))
+                .collect(),
             settings,
-            configuring: None,
+            reported: Vec::new(),
+            next: None,
+            configuring: false,
             configured: None,
             items,
             dirty: Vec::new(),
@@ -203,15 +215,21 @@ impl Session {
     pub fn apply(&mut self, change: Change) {
         match change {
             Change::Ready(settings) => {
-                self.settings = Some(settings);
-                self.state = State::Ready;
+                self.reported = settings;
+                self.apply_stored();
             }
+            Change::Settings(settings) if self.state == State::Starting => {
+                self.reported = settings;
+            }
+            Change::Settings(settings) => self.settings = settings,
+            // A stored value the agent refuses at startup is dropped.
             Change::Configured(result) => {
-                let settings = self.configuring.take();
-                if result.is_ok() {
-                    self.settings = settings;
+                self.configuring = false;
+                if self.state == State::Starting {
+                    self.apply_stored();
+                } else {
+                    self.configured = Some(result);
                 }
-                self.configured = Some(result);
             }
             Change::Begin => {
                 self.begin(None);
@@ -279,6 +297,22 @@ impl Session {
             Change::Finish(outcome) => self.finish(outcome),
             Change::Saved(conversation) => self.conversation = Some(conversation),
         }
+    }
+
+    /// Ask the started agent for the next stored value it offers and lacks, or end startup.
+    fn apply_stored(&mut self) {
+        while let Some((id, value)) = self.unapplied.pop_front() {
+            let offered = self.reported.iter().any(|s| {
+                s.id == id && s.value != value && s.choices.iter().any(|c| c.value == value)
+            });
+            if offered {
+                self.next = Some((id, value));
+                self.configuring = true;
+                return;
+            }
+        }
+        self.settings = std::mem::take(&mut self.reported);
+        self.state = State::Ready;
     }
 
     fn add(&mut self, item: Item) {

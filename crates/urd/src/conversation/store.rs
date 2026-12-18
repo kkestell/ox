@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OptionalExtension, params};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, params};
 use ur_protocol::{ResponseBody, SessionInfo};
 
-use super::session::{Item, Outcome, Session, Settings, State, Stop};
+use super::session::{Item, Outcome, Session, Setting, State, Stop};
 
 const SCHEMA: &str = "
 CREATE TABLE sessions (
@@ -14,7 +14,7 @@ CREATE TABLE sessions (
     directory TEXT NOT NULL,
     harness TEXT NOT NULL,
     state TEXT NOT NULL,
-    settings TEXT,
+    settings TEXT NOT NULL DEFAULT '[]',
     conversation TEXT,
     archived INTEGER NOT NULL DEFAULT 0
 ) STRICT;
@@ -24,14 +24,14 @@ CREATE TABLE items (
     body TEXT NOT NULL,
     PRIMARY KEY(session, position)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 8;";
+PRAGMA user_version = 9;";
 
 pub(super) struct Store(Mutex<Connection>);
 
 pub(super) struct Stopped {
     pub directory: String,
     pub harness: String,
-    pub settings: Option<Settings>,
+    pub settings: Vec<Setting>,
     pub conversation: Option<String>,
     pub items: Vec<Item>,
 }
@@ -42,7 +42,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 8,
+        version == 9,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -139,11 +139,7 @@ impl Store {
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
             let state = serde_json::from_str::<State>(&row.get::<_, String>(3)?)?;
-            let settings = row
-                .get::<_, Option<String>>(4)?
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()?;
+            let settings = serde_json::from_str(&row.get::<_, String>(4)?)?;
             let mut info = SessionInfo {
                 id,
                 directory: row.get(1)?,
@@ -207,7 +203,7 @@ impl Store {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
                     row.get::<_, bool>(4)?,
                 ))
@@ -217,21 +213,14 @@ impl Store {
         Ok(Stopped {
             directory,
             harness,
-            settings: settings.as_deref().map(serde_json::from_str).transpose()?,
+            settings: serde_json::from_str(&settings)?,
             conversation,
             items: items(&db, id)?,
         })
     }
 
-    pub fn harness(&self, id: i64) -> Result<String> {
-        let db = self.0.lock().unwrap();
-        let sql = "SELECT harness FROM sessions WHERE id=?";
-        let harness: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
-        harness.with_context(|| format!("no session {id}"))
-    }
-
-    /// Store the settings a stopped session starts with.
-    pub fn configure(&self, id: i64, settings: &Settings) -> Result<()> {
+    /// Store the settings a stopped session applies when its agent next starts.
+    pub fn configure(&self, id: i64, settings: &[Setting]) -> Result<()> {
         let changed = self.0.lock().unwrap().execute(
             "UPDATE sessions SET settings=? WHERE id=? AND NOT archived",
             params![serde_json::to_string(settings)?, id],
@@ -258,11 +247,7 @@ impl Store {
             "UPDATE sessions SET state=?, settings=?, conversation=COALESCE(?, conversation), archived=? WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
-                session
-                    .settings
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()?,
+                serde_json::to_string(&session.settings)?,
                 session.conversation,
                 session.archived,
                 id

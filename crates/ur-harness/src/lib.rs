@@ -1,4 +1,4 @@
-//! How to run an agent, conversation items, models and the changes an agent reports to a
+//! How to run an agent, conversation items, settings and the changes an agent reports to a
 //! session.
 
 use std::ffi::OsString;
@@ -64,55 +64,36 @@ pub enum Item {
     Outcome(Outcome),
 }
 
-/// A model and effort level, by the harness's own IDs.
+/// A value a setting takes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Settings {
-    /// Model ID.
-    pub model: String,
-    /// Effort level, empty for a model that takes none.
-    pub effort: String,
-}
-
-/// A model a harness offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Model {
+pub struct Choice {
     /// ID to choose it by.
-    pub id: String,
-    /// Who serves it, as the harness names it.
-    pub provider: String,
+    pub value: String,
     /// Name to show.
     pub name: String,
-    /// Effort levels it takes, none if it takes no effort.
-    pub efforts: Vec<String>,
 }
 
-/// The models a harness offers and the settings it starts with when given none.
+/// A setting of a conversation, as its agent reports it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Models {
-    /// Every model, in the harness's order.
-    pub models: Vec<Model>,
-    /// Settings of a session started without any.
-    pub default: Settings,
-}
-
-impl Models {
-    /// Whether the harness offers `settings`.
-    #[must_use]
-    pub fn offers(&self, settings: &Settings) -> bool {
-        self.models.iter().any(|model| {
-            model.id == settings.model
-                && (model.efforts.contains(&settings.effort)
-                    || model.efforts.is_empty() && settings.effort.is_empty())
-        })
-    }
+pub struct Setting {
+    /// ID to change it by.
+    pub id: String,
+    /// Name to show.
+    pub name: String,
+    /// The current value.
+    pub value: String,
+    /// The values it takes, in the agent's order.
+    pub choices: Vec<Choice>,
 }
 
 /// Apply in order. Positions count from zero in the session's item list.
 #[derive(Debug)]
 pub enum Change {
     /// Startup succeeded with these settings.
-    Ready(Settings),
-    /// The agent applied the settings last configured, or refused them for this reason.
+    Ready(Vec<Setting>),
+    /// The agent reports its settings changed to these.
+    Settings(Vec<Setting>),
+    /// The agent applied the setting last configured, or refused it for this reason.
     Configured(Result<(), String>),
     /// Work began, possibly without a user prompt.
     Begin,
@@ -151,7 +132,7 @@ pub struct Launch {
     pub args: Vec<OsString>,
     /// Variables to set, or to remove when `None`, in order.
     pub env: Vec<(OsString, Option<OsString>)>,
-    /// First input: a query whose reply continues startup, or the first queries of discovery.
+    /// First input: the queries whose replies continue startup.
     pub first: Vec<u8>,
 }
 

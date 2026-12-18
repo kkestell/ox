@@ -3,8 +3,7 @@ use std::io;
 
 use gpui_kit::{Context, Focusable, ScrollStrategy, Window};
 use ur_protocol::{
-    HarnessInfo, Models, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
-    Settings,
+    HarnessInfo, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Setting,
 };
 
 use super::{Client, Daemon, Link, Transcript};
@@ -20,19 +19,14 @@ pub(super) enum Pending {
         session: i64,
         open: u64,
         send: bool,
-        /// Settings shown until urd applies or refuses them.
-        settings: Option<Settings>,
-    },
-    Models {
-        harness: String,
+        /// A setting and the value shown for it until urd applies or refuses it.
+        setting: Option<(String, String)>,
     },
 }
 
 pub(super) struct Watch {
     next: u64,
     pub harnesses: Vec<HarnessInfo>,
-    /// What each harness offers, or why it couldn't say, by harness name.
-    pub models: HashMap<String, Result<Models, String>>,
     snapshot: Option<BTreeMap<i64, SessionInfo>>,
     open: Option<u64>,
     loading: Option<Transcript>,
@@ -45,7 +39,6 @@ impl Default for Watch {
         Self {
             next: HARNESSES + 1,
             harnesses: Vec::new(),
-            models: HashMap::new(),
             snapshot: Some(BTreeMap::new()),
             open: None,
             loading: None,
@@ -109,30 +102,26 @@ impl Client {
         self.sessions.get(&id)
     }
 
-    /// The settings to show for `info`: those requested, those in use, or the harness's default.
-    pub(super) fn settings(&self, info: &SessionInfo) -> Option<Settings> {
+    /// The settings to show for `info`, with the value requested for a setting.
+    pub(super) fn settings(&self, info: &SessionInfo) -> Vec<Setting> {
+        let mut settings = info.settings.clone();
         let Daemon::Online { watch, .. } = &self.daemon else {
-            return info.settings.clone();
+            return settings;
         };
         let requested = watch.pending.values().find_map(|p| match p {
             Pending::Action {
                 session,
-                settings: Some(settings),
+                setting: Some(setting),
                 ..
-            } if *session == info.id => Some(settings),
+            } if *session == info.id => Some(setting),
             _ => None,
         });
-        let default = self.models(info).and_then(|m| m.as_ref().ok());
-        let default = default.map(|m| &m.default);
-        requested.or(info.settings.as_ref()).or(default).cloned()
-    }
-
-    /// What the harness of `info` offers, or why it couldn't say.
-    pub(super) fn models(&self, info: &SessionInfo) -> Option<&Result<Models, String>> {
-        match &self.daemon {
-            Daemon::Online { watch, .. } => watch.models.get(&info.harness),
-            _ => None,
+        if let Some((id, value)) = requested
+            && let Some(setting) = settings.iter_mut().find(|s| s.id == *id)
+        {
+            setting.value.clone_from(value);
         }
+        settings
     }
 
     pub(super) fn can_send(&self, cx: &Context<Self>) -> bool {
@@ -182,8 +171,10 @@ impl Client {
                 session: *session,
                 open: watch.open.unwrap(),
                 send: matches!(body, RequestBody::Send { .. }),
-                settings: match &body {
-                    RequestBody::Configure { settings, .. } => Some(settings.clone()),
+                setting: match &body {
+                    RequestBody::Configure { setting, value, .. } => {
+                        Some((setting.clone(), value.clone()))
+                    }
                     _ => None,
                 },
             },
@@ -258,7 +249,7 @@ impl Client {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
-        let Daemon::Online { link, watch, .. } = &mut self.daemon else {
+        let Daemon::Online { watch, .. } = &mut self.daemon else {
             return Err(io::Error::other("connection retired"));
         };
         let Response { id, body } = reply;
@@ -267,13 +258,6 @@ impl Client {
             let ResponseBody::Harnesses { harnesses } = body else {
                 return Err(io::Error::other("expected harnesses"));
             };
-            for harness in &harnesses {
-                let body = RequestBody::ListModels {
-                    harness: harness.id.clone(),
-                };
-                let harness = harness.name.clone();
-                watch.send(link, body, Pending::Models { harness })?;
-            }
             watch.harnesses = harnesses;
         } else if id == LIST {
             match body {
@@ -359,12 +343,6 @@ impl Client {
             return Err(io::Error::other("connection retired"));
         };
         match (pending, body) {
-            (Pending::Models { harness }, ResponseBody::Models(models)) => {
-                watch.models.insert(harness, Ok(models));
-            }
-            (Pending::Models { harness }, ResponseBody::Error { message }) => {
-                watch.models.insert(harness, Err(message));
-            }
             (Pending::Action { open, .. }, _) if Some(open) != watch.open => (),
             (Pending::Start { select: false }, _) => (),
             (Pending::Start { .. }, ResponseBody::SessionStarted { session }) => {

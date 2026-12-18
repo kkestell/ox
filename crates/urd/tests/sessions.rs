@@ -16,7 +16,7 @@ use std::thread;
 use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
-use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Settings, Stop};
+use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Setting, Stop};
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
 use loopback::{chunk, has};
@@ -40,24 +40,44 @@ fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
     }
 }
 
+/// Creates a session for the scripted agent in `checkout`.
+fn create(paths: &Paths, checkout: &str) -> ResponseBody {
+    let dir = paths.state().join(checkout);
+    fs::create_dir_all(&dir).unwrap();
+    request(
+        paths,
+        RequestBody::StartSession {
+            directory: dir.display().to_string(),
+            harness: "fixture".into(),
+        },
+    )
+}
+
+/// The ID and value of each setting.
+fn values(settings: &[Setting]) -> Vec<(&str, &str)> {
+    (settings.iter())
+        .map(|s| (s.id.as_str(), s.value.as_str()))
+        .collect()
+}
+
 impl Server<'_> {
-    fn start(&self, checkout: &str) -> i64 {
-        let dir = self.paths.state().join(checkout);
-        fs::create_dir_all(&dir).unwrap();
-        let reply = request(
-            self.paths,
-            RequestBody::StartSession {
-                directory: dir.display().to_string(),
-                harness: "fixture".into(),
-            },
-        );
+    /// Creates a session whose agent is starting.
+    fn create(&self, checkout: &str) -> i64 {
+        let reply = create(self.paths, checkout);
         let ResponseBody::SessionStarted { session } = reply else {
             panic!("start failed: {reply:?}")
         };
         assert_eq!(
             PathBuf::from(self.field(session, "directory")),
-            dir.canonicalize().unwrap()
+            self.paths.state().join(checkout).canonicalize().unwrap()
         );
+        session
+    }
+
+    /// Creates a session and waits for its agent.
+    fn start(&self, checkout: &str) -> i64 {
+        let session = self.create(checkout);
+        self.ready(session);
         session
     }
 
@@ -73,9 +93,20 @@ impl Server<'_> {
     fn ready(&self, session: i64) {
         until("waiting for Ready", || {
             let state = self.state(session);
-            assert!(state["Stopped"].is_null(), "{state}");
+            // A starting agent's session may still be stored as parked.
+            assert!(
+                state["Stopped"].is_null() || state["Stopped"] == "Parked",
+                "{state}"
+            );
             (state == "Ready").then_some(())
         });
+    }
+
+    /// The ID and value of each stored setting.
+    fn stored(&self, session: i64) -> Vec<(String, String)> {
+        let settings: Vec<Setting> =
+            serde_json::from_str(&self.field(session, "settings")).unwrap();
+        (settings.into_iter()).map(|s| (s.id, s.value)).collect()
     }
 
     fn stopped(&self, session: i64) -> Value {
@@ -140,7 +171,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let mut list = Client::new(&paths);
     list.send(9, RequestBody::WatchSessions);
     assert_eq!(list.reply(9), ResponseBody::SnapshotEnd);
-    let id = server.start("delayed");
+    let id = server.create("delayed");
     let mut summary = || {
         let ResponseBody::Session { session } = list.reply(9) else {
             panic!("expected summary")
@@ -149,17 +180,20 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         session
     };
     assert_eq!(summary().state, SessionState::Stopped(Stop::Parked));
+    assert_eq!(summary().state, SessionState::Starting);
     let mut view = Client::new(&paths);
     view.send(10, RequestBody::OpenConversation { session: id });
     assert_eq!(view.reply(10), ResponseBody::SnapshotEnd);
-    let text = "stream".into();
-    let send = RequestBody::Send { session: id, text };
-    assert_eq!(request(&paths, send), ResponseBody::Accepted);
-    assert_eq!(summary().state, SessionState::Starting);
     fs::write(paths.state().join("delayed/start"), []).unwrap();
     let ready = summary();
     assert_eq!(ready.state, SessionState::Ready);
-    assert_eq!(ready.settings, Some(settings("fixture", "off")));
+    assert_eq!(
+        values(&ready.settings),
+        [("model", "fixture"), ("effort", "off")]
+    );
+    let text = "stream".into();
+    let send = RequestBody::Send { session: id, text };
+    assert_eq!(request(&paths, send), ResponseBody::Accepted);
     let working = summary();
     assert_eq!(working.title, "stream");
     assert_eq!(working.state, SessionState::Working { work: 1 });
@@ -331,8 +365,11 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
         assert_eq!(reopened.items(session), work(prompt, "Interrupted"));
     }
     assert_eq!(
-        reopened.field(c, "settings"),
-        r#"{"model":"fixture","effort":"off"}"#
+        reopened.stored(c),
+        [
+            ("model".into(), "fixture".into()),
+            ("effort".into(), "off".into())
+        ]
     );
     assert_eq!(reopened.items(c), work("third", "Completed"));
 }
@@ -360,7 +397,6 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
     let session = server.start("resume");
-    assert_eq!(server.state(session), json!({"Stopped":"Parked"}));
     let mut list = watch(&paths);
     server.send(session, "one");
     server.ready(session);
@@ -434,8 +470,13 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
 fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    // The agent stays starting, so a losing Send cannot become a steer.
-    let session = server.start("delayed");
+    let session = server.create("delayed");
+    let start = paths.state().join("delayed/start");
+    fs::write(&start, []).unwrap();
+    server.ready(session);
+    server.stop(session);
+    // The next agent stays starting, so a losing Send cannot become a steer.
+    fs::remove_file(&start).unwrap();
     let barrier = Barrier::new(2);
     let send = |mut client: Client, prompt: &str| {
         barrier.wait();
@@ -459,7 +500,7 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
             replies => panic!("expected one accepted Send: {replies:?}"),
         }
     });
-    fs::write(paths.state().join("delayed/start"), []).unwrap();
+    fs::write(&start, []).unwrap();
     until("submitting the winning prompt", || {
         (server.state(session) == json!({"Working":1})).then_some(())
     });
@@ -524,18 +565,12 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     assert_eq!(items[0]["User"], large);
     assert_eq!(items[1]["Outcome"], failure);
 
-    let first = |session| RequestBody::Send {
-        session,
-        text: "first".into(),
-    };
-    let session = server.start("startup");
-    let mut list = watch(&paths);
-    assert_eq!(request(&paths, first(session)), ResponseBody::Accepted);
-    let (startup, _) = next_stop(&mut list, session);
-    assert!(
-        matches!(&startup, Stop::Failed(m) if m.contains("fixture startup failed")),
-        "{startup:?}"
-    );
+    let session = server.create("startup");
+    let startup = until("failing to start", || {
+        let state = server.state(session);
+        state["Stopped"]["Failed"].as_str().map(String::from)
+    });
+    assert!(startup.contains("fixture startup failed"), "{startup}");
     let bad = server.start("malformed");
     server.send(bad, "bad");
     assert!(
@@ -555,9 +590,8 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
     fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
     fs::rename(broken_exe, paths.state().join("agent")).unwrap();
-    let interpreter = first(server.start("interpreter"));
     assert!(matches!(
-        request(&paths, interpreter),
+        create(&paths, "interpreter"),
         ResponseBody::Error { .. }
     ));
     assert_eq!(server.state(blocked), json!({"Working":1}));
@@ -645,6 +679,12 @@ impl<'a> Agent<'a> {
         let ResponseBody::SessionStarted { session } = request(paths, start) else {
             panic!("start failed")
         };
+        let db = Connection::open(paths.database()).unwrap();
+        until("waiting for the agent", || {
+            let sql = "SELECT state FROM sessions WHERE id=?";
+            let state: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
+            (state == r#""Ready""#).then_some(())
+        });
         Self {
             paths,
             listener,
@@ -762,9 +802,16 @@ fn goose_resumes_its_context() {
     assert!(context(&body, "Red maple."), "{body}");
     // The running agent takes chosen settings for its next request, and a stopped one
     // starts with them.
-    let configure = |model| {
-        let settings = settings(model, "off");
-        request(&paths, RequestBody::Configure { session, settings })
+    let configure = |model: &str| {
+        let (setting, value) = ("model".into(), model.into());
+        request(
+            &paths,
+            RequestBody::Configure {
+                session,
+                setting,
+                value,
+            },
+        )
     };
     assert_eq!(configure("reflect"), ResponseBody::Accepted);
     let body = goose.ask("Think a little.", "Done.");
@@ -899,18 +946,22 @@ fn claude_resumes_its_context() {
     let db = Connection::open(paths.database()).unwrap();
     let sql = "SELECT settings FROM sessions WHERE id=?";
     let settings: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
-    assert_ne!(
-        serde_json::from_str::<Value>(&settings).unwrap()["effort"],
-        "low",
-        "{settings}"
+    let settings: Vec<Setting> = serde_json::from_str(&settings).unwrap();
+    assert!(
+        !values(&settings).contains(&("effort", "low")),
+        "{settings:?}"
     );
     assert!(paths.data().join("claude").join("projects").is_dir());
     // The running agent takes chosen settings for its next request.
-    let haiku = RequestBody::Configure {
-        session,
-        settings: self::settings("claude-haiku-5-5", "high"),
-    };
-    assert_eq!(request(&paths, haiku), ResponseBody::Accepted);
+    for (setting, value) in [("model", "claude-haiku-5-5"), ("effort", "high")] {
+        let (setting, value) = (setting.into(), value.into());
+        let configure = RequestBody::Configure {
+            session,
+            setting,
+            value,
+        };
+        assert_eq!(request(&paths, configure), ResponseBody::Accepted);
+    }
     let body = claude.ask("Answer briefly.", "Briefly.");
     assert_eq!(body["model"], "claude-haiku-5-5", "{body}");
     assert_eq!(body["output_config"]["effort"], "high", "{body}");
@@ -932,56 +983,40 @@ fn claude_resumes_its_context() {
     claude.steer("Count to two.", "Skip the comma.");
 }
 
-fn settings(model: &str, effort: &str) -> Settings {
-    Settings {
-        model: model.into(),
-        effort: effort.into(),
-    }
-}
-
 #[test]
-fn settings_launch_stopped_agents_and_apply_to_running_ones() {
+fn settings_apply_to_running_agents_and_when_stopped_ones_start() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let ResponseBody::Models(models) = request(
-        &paths,
-        RequestBody::ListModels {
-            harness: "fixture".into(),
-        },
-    ) else {
-        panic!("the agent listed no models")
+    let configure = |session, setting: &str, value: &str| {
+        let (setting, value) = (setting.into(), value.into());
+        request(
+            &paths,
+            RequestBody::Configure {
+                session,
+                setting,
+                value,
+            },
+        )
     };
-    let ids: Vec<_> = models.models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["fixture", "reflect"]);
-    assert_eq!(models.models[1].efforts.len(), 5);
-    assert_eq!(models.default, settings("fixture", "off"));
-    // The scripted daemon's search path holds no Claude Code.
-    let claude = RequestBody::ListModels {
-        harness: "claude".into(),
-    };
-    assert!(matches!(
-        request(&paths, claude),
-        ResponseBody::Error { .. }
-    ));
-
-    let configure = |session, model, effort| {
-        let settings = settings(model, effort);
-        request(&paths, RequestBody::Configure { session, settings })
-    };
-    let stored =
-        |session| -> Value { serde_json::from_str(&server.field(session, "settings")).unwrap() };
+    let pair = |id: &str, value: &str| (id.to_owned(), value.to_owned());
     let id = server.start("chosen");
     assert!(matches!(
-        configure(id, "fixture", "high"),
+        configure(id, "effort", "high"),
         ResponseBody::Error { .. }
     ));
-    assert_eq!(configure(id, "reflect", "low"), ResponseBody::Accepted);
-    assert_eq!(stored(id), json!({"model":"reflect", "effort":"low"}));
+    server.stop(id);
+    assert_eq!(configure(id, "model", "reflect"), ResponseBody::Accepted);
+    assert_eq!(
+        server.stored(id),
+        [pair("model", "reflect"), pair("effort", "off")]
+    );
+    // The agent starts with the stored model, then takes an effort during the run.
     server.send(id, "wait");
-    // The agent starts with the stored settings, then takes new ones during the run. It
-    // selects the model before the effort, which selecting resets.
-    assert_eq!(configure(id, "reflect", "medium"), ResponseBody::Accepted);
-    assert_eq!(stored(id), json!({"model":"reflect", "effort":"medium"}));
+    assert_eq!(configure(id, "effort", "medium"), ResponseBody::Accepted);
+    assert_eq!(
+        server.stored(id),
+        [pair("model", "reflect"), pair("effort", "medium")]
+    );
     let checkout = paths.state().join("chosen");
     let configured = fs::read_to_string(checkout.join("configured")).unwrap();
     let selected: Vec<_> = configured
@@ -995,21 +1030,20 @@ fn settings_launch_stopped_agents_and_apply_to_running_ones() {
         selected,
         [
             (json!("model"), json!("reflect")),
-            (json!("effort"), json!("low")),
-            (json!("model"), json!("reflect")),
             (json!("effort"), json!("medium")),
         ]
     );
     server.stop(id);
 
     let refused = server.start("refuse");
-    server.send(refused, "hello");
-    server.ready(refused);
     assert_eq!(
-        configure(refused, "reflect", "low"),
+        configure(refused, "model", "reflect"),
         ResponseBody::Error {
             message: "Model refused".into()
         }
     );
-    assert_eq!(stored(refused), json!({"model":"fixture", "effort":"off"}));
+    assert_eq!(
+        server.stored(refused),
+        [pair("model", "fixture"), pair("effort", "off")]
+    );
 }

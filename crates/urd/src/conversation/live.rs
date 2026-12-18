@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::session::{Item, Outcome, State, ToolStatus};
-use super::{Agent, Command, Conversation, Harness, Settings};
+use super::{Agent, Command, Conversation, Harness};
 
 #[path = "../../tests/common/loopback.rs"]
 mod loopback;
@@ -149,7 +149,7 @@ fn read_interrupt_follow_up() {
         env: BTreeMap::new(),
     };
     let project = root.join("project");
-    let (agent, launch) = Agent::start(&goose, 1, None, &project, &root.join("home"), None);
+    let (agent, launch) = Agent::start(&goose, 1, None, &project, &root.join("home"));
     let version = isolated(root, &listener, &launch.program)
         .arg("--version")
         .status();
@@ -168,16 +168,11 @@ fn read_interrupt_follow_up() {
         output,
         listener,
     };
-    let mut c = Conversation::start(agent, None, Vec::new());
+    let mut c = Conversation::start(agent, Vec::new(), Vec::new());
     goose.write(Command::Write(launch.first));
     goose.ready(&mut c, &[]);
-    assert_eq!(
-        c.session.settings,
-        Some(Settings {
-            model: "fixture".into(),
-            effort: "off".into()
-        })
-    );
+    let model = c.session.settings.iter().find(|s| s.id == "model");
+    assert_eq!(model.unwrap().value, "fixture");
 
     let prompt = "Read a.txt and b.txt.";
     let (mut stream, first) = goose.prompt(&mut c, prompt);

@@ -11,20 +11,18 @@ use gpui_kit::component::{
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
     menu::DropdownMenu,
-    searchable_list::{SearchableGroup, SearchableVec},
-    select::{Select, SelectItem},
+    searchable_list::SearchableVec,
+    select::{Select, SelectEvent, SelectItem, SelectState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Action, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu, MenuItem,
-    ParentElement, PathPromptOptions, Pixels, Rems, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, TextStyle, WeakEntity, Window,
-    WindowBounds, WindowOptions, actions, div, px, rems, size,
+    Action, App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, KeyBinding,
+    Menu, MenuItem, ParentElement, PathPromptOptions, Pixels, Rems, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, TestSupportExt, TextStyle, WeakEntity,
+    Window, WindowBounds, WindowOptions, actions, div, px, rems, size,
 };
-use ur_protocol::{
-    ChildExit, HarnessInfo, Model, RequestBody, SessionInfo, SessionState, Settings, Stop,
-};
+use ur_protocol::{ChildExit, HarnessInfo, RequestBody, SessionInfo, SessionState, Stop};
 
 use super::{Client, Daemon, conversation, watch};
 use crate::BUILD_ID;
@@ -69,9 +67,9 @@ pub(super) fn options(cx: &App) -> WindowOptions {
     }
 }
 
-/// An option of a settings select.
+/// An option of a setting's select.
 #[derive(Clone)]
-pub(super) struct Choice {
+struct Choice {
     value: String,
     title: SharedString,
 }
@@ -88,13 +86,31 @@ impl SelectItem for Choice {
     }
 }
 
-/// The models to choose from, by name under their providers.
-pub(super) type Offered = SearchableVec<SearchableGroup<Choice>>;
+type Choices = SearchableVec<Choice>;
 
-/// Width of the model select.
-const MODEL: Rems = rems(20.);
+/// The select of one setting.
+pub(super) struct Picker {
+    id: String,
+    name: SharedString,
+    /// The value, shown when it is not among the choices.
+    value: SharedString,
+    /// Whether the menu has a search field, fixed when the select is made.
+    searchable: bool,
+    /// Width of the select, which fits most choices.
+    width: Pixels,
+    /// Width of the menu, which fits every choice.
+    menu: Pixels,
+    state: Entity<SelectState<Choices>>,
+    chosen: Subscription,
+}
 
-/// Room in the model menu beside a name, for the menu's padding and check mark.
+/// Choices above which a menu has a search field.
+const SEARCHABLE: usize = 8;
+
+/// Narrowest and widest a select is.
+const SELECT: (Rems, Rems) = (rems(8.), rems(20.));
+
+/// Room in a select or its menu beside a name, for padding and the check mark or chevron.
 const MENU_ROOM: Rems = rems(3.);
 
 pub(super) struct Folders {
@@ -374,75 +390,13 @@ impl Client {
         sidebar.child(footer)
     }
 
-    /// The models the harness of `info` lists, none before urd answers or if it couldn't.
-    fn listed(&self, info: &SessionInfo) -> &[Model] {
-        match self.models(info) {
-            Some(Ok(models)) => &models.models,
-            _ => &[],
-        }
-    }
-
-    /// The effort levels to offer with `settings`: those of its model, or its own effort if
-    /// urd doesn't list the model.
-    fn efforts(&self, info: &SessionInfo, settings: &Settings) -> Vec<String> {
-        let listed = self.listed(info).iter().find(|m| m.id == settings.model);
-        listed.map_or_else(
-            || {
-                Some(settings.effort.clone())
-                    .filter(|e| !e.is_empty())
-                    .into_iter()
-                    .collect()
-            },
-            |model| model.efforts.clone(),
-        )
-    }
-
-    /// Set the selects to the selected session's choices, when those changed.
+    /// Set the pickers to the selected session's settings, when those changed.
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let info = self.selected.and_then(|id| self.sessions.get(&id));
-        // Urd lists a harness's models once per connection.
-        let shown = info.map(|info| {
-            (
-                info.harness.clone(),
-                self.listed(info).len(),
-                self.settings(info),
-            )
-        });
-        if shown == self.shown {
+        let settings = info.map(|info| self.settings(info)).unwrap_or_default();
+        if self.shown.as_ref() == Some(&settings) {
             return;
         }
-        let mut groups: Vec<SearchableGroup<Choice>> = Vec::new();
-        for model in info.map_or(&[][..], |info| self.listed(info)) {
-            let choice = Choice {
-                value: model.id.clone(),
-                title: model.name.clone().into(),
-            };
-            match groups
-                .iter_mut()
-                .find(|group| group.title == model.provider)
-            {
-                Some(group) => group.items.push(choice),
-                None => groups.push(SearchableGroup::new(model.provider.clone()).item(choice)),
-            }
-        }
-        let settings = shown.as_ref().and_then(|(_, _, settings)| settings.clone());
-        let efforts: Vec<Choice> = info
-            .zip(settings.as_ref())
-            .map(|(info, settings)| self.efforts(info, settings))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|effort| {
-                let mut chars = effort.chars();
-                let title = chars.next().map_or_else(String::new, |first| {
-                    first.to_uppercase().chain(chars).collect()
-                });
-                Choice {
-                    value: effort,
-                    title: title.into(),
-                }
-            })
-            .collect();
-        // As wide as its longest name, like a native popup menu, and no narrower than the select.
         let rem = window.rem_size();
         // The menu's small text.
         let size = rems(0.875).to_pixels(rem);
@@ -450,60 +404,94 @@ impl Client {
             font_family: cx.theme().font_family.clone(),
             ..TextStyle::default()
         };
-        let widest = (groups.iter().flat_map(|group| &group.items))
-            .map(|model| {
-                let run = text.to_run(model.title.len());
-                let line = window
-                    .text_system()
-                    .shape_line(model.title.clone(), size, &[run], None);
-                line.width
-            })
-            .fold(px(0.), Pixels::max);
-        self.model_menu = (widest + MENU_ROOM.to_pixels(rem)).max(MODEL.to_pixels(rem));
-        self.model.update(cx, |state, cx| {
-            state.set_items(SearchableVec::new(groups), window, cx);
-            match &settings {
-                Some(settings) => state.set_selected_value(&settings.model, window, cx),
-                None => state.set_selected_index(None, window, cx),
-            }
-        });
-        self.effort.update(cx, |state, cx| {
-            state.set_items(efforts, window, cx);
-            match &settings {
-                Some(settings) => state.set_selected_value(&settings.effort, window, cx),
-                None => state.set_selected_index(None, window, cx),
-            }
-        });
-        self.shown = shown;
+        let mut previous = std::mem::take(&mut self.pickers);
+        for setting in &settings {
+            let choices: Vec<Choice> = (setting.choices.iter())
+                .map(|choice| Choice {
+                    value: choice.value.clone(),
+                    title: choice.name.clone().into(),
+                })
+                .collect();
+            let searchable = choices.len() > SEARCHABLE;
+            // As wide as its longest name, like a native popup menu.
+            let widest = (choices.iter())
+                .map(|choice| {
+                    let run = text.to_run(choice.title.len());
+                    let line =
+                        window
+                            .text_system()
+                            .shape_line(choice.title.clone(), size, &[run], None);
+                    line.width
+                })
+                .fold(px(0.), Pixels::max);
+            let menu = widest + MENU_ROOM.to_pixels(rem);
+            let width = menu.clamp(SELECT.0.to_pixels(rem), SELECT.1.to_pixels(rem));
+            let kept = (previous.iter())
+                .position(|picker| picker.id == setting.id && picker.searchable == searchable);
+            let (state, chosen) = if let Some(ix) = kept {
+                let picker = previous.swap_remove(ix);
+                (picker.state, picker.chosen)
+            } else {
+                let state = cx.new(|cx| {
+                    SelectState::new(Choices::new([]), None, window, cx).searchable(searchable)
+                });
+                let id = setting.id.clone();
+                let chosen = cx.subscribe_in(
+                    &state,
+                    window,
+                    move |this, _, event: &SelectEvent<Choices>, window, cx| {
+                        if let SelectEvent::Confirm(Some(value)) = event {
+                            this.choose(id.clone(), value.clone(), window, cx);
+                        }
+                    },
+                );
+                (state, chosen)
+            };
+            let listed = choices.iter().any(|choice| choice.value == setting.value);
+            state.update(cx, |state, cx| {
+                state.set_items(Choices::new(choices), window, cx);
+                if listed {
+                    state.set_selected_value(&setting.value, window, cx);
+                } else {
+                    state.set_selected_index(None, window, cx);
+                }
+            });
+            self.pickers.push(Picker {
+                id: setting.id.clone(),
+                name: setting.name.clone().into(),
+                value: setting.value.clone().into(),
+                searchable,
+                width,
+                menu: menu.max(width),
+                state,
+                chosen,
+            });
+        }
+        self.shown = Some(settings);
     }
 
-    /// Ask urd for the shown settings with the `model` or `effort` chosen, keeping the effort
-    /// where the model takes it, then show those urd has yet to apply.
-    pub(super) fn choose(
+    /// Ask urd to change `setting` to `value`, then show the value urd has yet to apply.
+    fn choose(
         &mut self,
-        model: Option<&String>,
-        effort: Option<&String>,
+        setting: String,
+        value: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let request = self.action_target().and_then(|info| {
-            let shown = self.settings(info)?;
-            let model = model.unwrap_or(&shown.model);
-            let efforts = &self.listed(info).iter().find(|m| &m.id == model)?.efforts;
-            let effort = (effort.or(Some(&shown.effort)))
-                .filter(|effort| efforts.contains(effort))
-                .or(efforts.first());
-            let settings = Settings {
-                model: model.clone(),
-                effort: effort.cloned().unwrap_or_default(),
-            };
-            (settings != shown).then_some(RequestBody::Configure {
-                session: info.id,
-                settings,
-            })
+        let session = self.action_target().and_then(|info| {
+            let settings = self.settings(info);
+            let changed = settings.iter().any(|s| s.id == setting && s.value != value);
+            changed.then_some(info.id)
         });
-        if let Some(body) = request {
-            self.command(body, cx);
+        if let Some(session) = session {
+            self.command(
+                RequestBody::Configure {
+                    session,
+                    setting,
+                    value,
+                },
+                cx,
+            );
         }
         // The select shows the choice already, which urd has yet to accept.
         self.shown = None;
@@ -525,17 +513,8 @@ impl Client {
             _ => None,
         };
         let send = if interrupt.is_some() { "Steer" } else { "Send" };
-        let unlisted = match self.models(info) {
-            Some(Err(message)) => Some(message.clone()),
-            _ => None,
-        };
         let fixed = self.action_target().is_none()
-            || matches!(info.state, SessionState::Starting | SessionState::Stopping)
-            || !matches!(self.models(info), Some(Ok(_)));
-        let settings = self.settings(info);
-        let effort = (settings.as_ref()).is_some_and(|s| !self.efforts(info, s).is_empty());
-        // Shows a model urd doesn't list, which the select has no option for.
-        let model = settings.map_or_else(|| "Model".into(), |settings| settings.model);
+            || matches!(info.state, SessionState::Starting | SessionState::Stopping);
         let composer = h_flex()
             .items_end()
             .gap_2()
@@ -556,40 +535,18 @@ impl Client {
                     .disabled(!self.can_send(cx))
                     .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
             );
-        let settings = h_flex()
-            .gap_2()
-            .child(
-                // A select fills its parent.
-                div().w(MODEL).child(
-                    Select::new(&self.model)
-                        .id("model")
-                        .small()
-                        .accessibility_label("Model")
-                        .placeholder(model)
-                        .search_placeholder("Search models")
-                        .menu_width(self.model_menu)
-                        .disabled(fixed),
-                ),
+        let settings = h_flex().gap_2().children(self.pickers.iter().map(|picker| {
+            // A select fills its parent.
+            div().w(picker.width).child(
+                Select::new(&picker.state)
+                    .id(SharedString::from(format!("setting-{}", picker.id)))
+                    .small()
+                    .accessibility_label(picker.name.clone())
+                    .placeholder(picker.value.clone())
+                    .menu_width(picker.menu)
+                    .disabled(fixed),
             )
-            .when(effort, |row| {
-                row.child(
-                    div().w(rems(8.)).child(
-                        Select::new(&self.effort)
-                            .id("effort")
-                            .small()
-                            .accessibility_label("Effort")
-                            .disabled(fixed),
-                    ),
-                )
-            })
-            .when_some(unlisted, |row, message| {
-                row.child(
-                    label("unlisted", message)
-                        .min_w_0()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground),
-                )
-            });
+        }));
         v_flex()
             .w_full()
             .max_w(conversation::MAX_WIDTH)

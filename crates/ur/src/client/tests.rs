@@ -27,9 +27,8 @@ use gpui_kit::{
 };
 use serde_json::json;
 use ur_protocol::{
-    HarnessInfo, Hello, HelloReply, Item, Model, Models, PROTOCOL, Paths, Request, RequestBody,
-    Response, ResponseBody, SessionInfo, SessionState, Settings, Stop, Welcome, read_message,
-    write_message,
+    Choice, HarnessInfo, Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, SessionState, Setting, Stop, Welcome, read_message, write_message,
 };
 
 fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
@@ -49,7 +48,16 @@ fn session(paths: &Paths, dir: &Path) -> i64 {
     ) else {
         panic!("failed to start")
     };
-    session
+    let mut list = Observer::new(paths);
+    list.send(9, RequestBody::WatchSessions);
+    loop {
+        if let ResponseBody::Session { session: info } = list.reply(9)
+            && info.id == session
+            && info.state == SessionState::Ready
+        {
+            return session;
+        }
+    }
 }
 
 fn send(paths: &Paths, session: i64, text: &str) {
@@ -269,13 +277,6 @@ impl Ui {
         received.unwrap()
     }
 
-    fn parked(&self, cx: &mut TestAppContext, session: i64) {
-        self.wait(cx, "parked conversation", |w, cx| {
-            self.view.read(cx).selected == Some(session)
-                && w.find("state").value() == Some("Parked")
-        });
-    }
-
     fn ready(&self, cx: &mut TestAppContext, session: i64) {
         self.wait(cx, "ready conversation", |w, cx| {
             let client = self.view.read(cx);
@@ -284,7 +285,7 @@ impl Ui {
                     .action_target()
                     .is_some_and(|s| s.state == SessionState::Ready)
                 && w.find("harness").label() == Some("Fixture")
-                && w.find("model").value() == Some("fixture")
+                && w.find("setting-model").value() == Some("fixture")
         });
     }
 
@@ -368,7 +369,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     let listening = Relay::listen(&paths, &front);
     let ui = Ui::open(cx, &front, None).await;
     let relay = ui.next(cx, &listening);
-    ui.parked(cx, id);
+    ui.ready(cx, id);
     let prompt = format!("inspect {}", "🌲".repeat(300));
     send(&paths, id, &prompt);
     inspect_answer(&ui, cx, id, &prompt, &dir);
@@ -391,7 +392,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
             && matches!(&client.transcript.rows[LAST].item, Item::Text {text, complete:false, ..} if text == PREFIX)
     });
     ui.click(cx, "session-1");
-    ui.parked(cx, other);
+    ui.ready(cx, other);
     ui.frame(cx, |w, cx| w.input("my draft", cx));
     fs::write(dir.join("finish"), []).unwrap();
     ui.wait(cx, "background completion", |_, cx| {
@@ -564,26 +565,6 @@ impl Peer {
             },
         );
         let list = self.expect(ui, cx, &RequestBody::WatchSessions);
-        let models = RequestBody::ListModels {
-            harness: "fixture".into(),
-        };
-        let models = self.expect(ui, cx, &models);
-        let model = |id: &str, name: &str, efforts: &[&str]| Model {
-            id: id.into(),
-            provider: String::new(),
-            name: name.into(),
-            efforts: efforts.iter().map(|&e| e.into()).collect(),
-        };
-        self.reply(
-            models,
-            ResponseBody::Models(Models {
-                models: vec![
-                    model("fixture", "fixture", &["off"]),
-                    model("reflect", "Reflect", &["off", "low"]),
-                ],
-                default: settings("fixture", "off"),
-            }),
-        );
         for id in [1, 2] {
             self.reply(list, ResponseBody::Session { session: info(id) });
         }
@@ -603,11 +584,35 @@ impl Peer {
     }
 }
 
-fn settings(model: &str, effort: &str) -> Settings {
-    Settings {
-        model: model.into(),
-        effort: effort.into(),
-    }
+/// The scripted agent's settings, with Reflect's efforts once it is the model.
+fn settings(model: &str, effort: &str) -> Vec<Setting> {
+    let choices = |choices: &[(&str, &str)]| {
+        (choices.iter())
+            .map(|&(value, name)| Choice {
+                value: value.into(),
+                name: name.into(),
+            })
+            .collect()
+    };
+    let efforts: &[_] = if model == "reflect" {
+        &[("off", "Off"), ("low", "Low")]
+    } else {
+        &[("off", "Off")]
+    };
+    vec![
+        Setting {
+            id: "model".into(),
+            name: "Model".into(),
+            value: model.into(),
+            choices: choices(&[("fixture", "fixture"), ("reflect", "Reflect")]),
+        },
+        Setting {
+            id: "effort".into(),
+            name: "Effort".into(),
+            value: effort.into(),
+            choices: choices(efforts),
+        },
+    ]
 }
 
 fn info(id: i64) -> SessionInfo {
@@ -616,7 +621,7 @@ fn info(id: i64) -> SessionInfo {
         directory: "/project".into(),
         harness: "Fixture".into(),
         title: format!("Prompt {id}"),
-        settings: Some(settings("fixture", "off")),
+        settings: settings("fixture", "off"),
         archived: false,
         state: SessionState::Ready,
     }
@@ -638,17 +643,14 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     };
     let reflect = RequestBody::Configure {
         session: 2,
-        settings: settings("reflect", "off"),
+        setting: "model".into(),
+        value: "reflect".into(),
     };
-    ui.frame(cx, |w, cx| {
-        w.click("model", cx);
-        w.input("refl", cx);
-        w.press("enter", cx);
-    });
+    choose_next(cx, "setting-model");
     let refused = peer.expect(&ui, cx, &reflect);
     ui.frame(cx, |w, _| {
-        assert_eq!(w.find("model").value(), Some("Reflect"));
-        for id in ["model", "send"] {
+        assert_eq!(w.find("setting-model").value(), Some("Reflect"));
+        for id in ["setting-model", "send"] {
             assert_eq!(w.find(id).disabled(), Some(true), "{id} while applying");
         }
     });
@@ -660,13 +662,13 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
         },
     );
     ui.wait(cx, "previous model", |w, _| {
-        w.find("model").value() == Some("fixture")
+        w.find("setting-model").value() == Some("fixture")
             && w.debug_a11y_tree_json().unwrap().contains(message)
     });
-    choose_next(cx, "model");
+    choose_next(cx, "setting-model");
     let accepted = peer.expect(&ui, cx, &reflect);
     let applied = SessionInfo {
-        settings: Some(settings("reflect", "off")),
+        settings: settings("reflect", "off"),
         ..info(2)
     };
     peer.reply(
@@ -675,17 +677,18 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     );
     peer.reply(accepted, ResponseBody::Accepted);
     ui.wait(cx, "applied model", |w, _| {
-        w.find("model").value() == Some("Reflect")
-            && w.find("effort").value() == Some("Off")
-            && w.find("model").disabled() != Some(true)
+        w.find("setting-model").value() == Some("Reflect")
+            && w.find("setting-effort").value() == Some("Off")
+            && w.find("setting-model").disabled() != Some(true)
     });
-    choose_next(cx, "effort");
+    choose_next(cx, "setting-effort");
     peer.expect(
         &ui,
         cx,
         &RequestBody::Configure {
             session: 2,
-            settings: settings("reflect", "low"),
+            setting: "effort".into(),
+            value: "low".into(),
         },
     );
     ui.close(cx);
@@ -919,7 +922,7 @@ async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     ui.press(cx, "cmd-n");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| Some(vec![dir.clone()]));
-    ui.parked(cx, 1);
+    ui.ready(cx, 1);
     ui.frame(cx, |w, cx| {
         assert_eq!(ui.view.read(cx).sessions.len(), 1);
         assert!(ui.view.read(cx).composer.focus_handle(cx).is_focused(w));

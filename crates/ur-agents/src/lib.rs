@@ -1,15 +1,14 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use ur_acp::Acp;
 use ur_claude::Claude;
-use ur_harness::{Change, Item, Launch, Models, Phase, Settings};
+use ur_harness::{Change, Item, Launch, Phase};
 
 /// An agent program this build runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,11 +44,6 @@ struct Entry {
     command: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
-}
-
-fn variables(env: &BTreeMap<String, String>) -> Vec<(OsString, Option<OsString>)> {
-    let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
-    env.iter().map(variable).collect()
 }
 
 impl Harness {
@@ -118,35 +112,6 @@ impl Harness {
             Self::Claude => ur_claude::NAME,
         }
     }
-
-    /// How to ask the harness, with its files in `home`, for its models.
-    #[must_use]
-    pub fn discover(&self, home: &Path) -> Launch {
-        match self {
-            Self::Acp { command, env, .. } => Launch {
-                env: variables(env),
-                ..ur_acp::discover(command)
-            },
-            Self::Claude => ur_claude::discover(home),
-        }
-    }
-
-    /// The models in the output of [`Self::discover`], run in `home`, asking further on
-    /// `input` as the harness needs.
-    ///
-    /// # Errors
-    /// Invalid output, a failure the harness reports, or output that ends first.
-    pub fn models(
-        &self,
-        home: &Path,
-        lines: impl Iterator<Item = io::Result<String>>,
-        input: impl Write,
-    ) -> Result<Models> {
-        match self {
-            Self::Acp { .. } => ur_acp::models(home, lines, input),
-            Self::Claude => ur_claude::models(lines),
-        }
-    }
 }
 
 /// Live protocol state for one agent process.
@@ -160,8 +125,8 @@ pub enum Agent {
 
 impl Agent {
     /// Start the conversation of `session` in `directory`, or resume `conversation`, the
-    /// one an earlier run reported with [`Change::Saved`], with `settings` or the harness's
-    /// own choice. `home` is the harness's own directory.
+    /// one an earlier run reported with [`Change::Saved`]. `home` is the harness's own
+    /// directory.
     #[must_use]
     pub fn start(
         harness: &Harness,
@@ -169,28 +134,27 @@ impl Agent {
         conversation: Option<&str>,
         directory: &Path,
         home: &Path,
-        settings: Option<&Settings>,
     ) -> (Self, Launch) {
         match harness {
             Harness::Acp { command, env, .. } => {
-                let (acp, launch) = Acp::start(command, conversation, directory, settings);
-                let env = variables(env);
+                let (acp, launch) = Acp::start(command, conversation, directory);
+                let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
+                let env = env.iter().map(variable).collect();
                 (Self::Acp(acp), Launch { env, ..launch })
             }
             Harness::Claude => {
-                let saved = conversation.is_some();
-                let (claude, launch) = Claude::start(session, saved, home, settings);
+                let (claude, launch) = Claude::start(session, conversation.is_some(), home);
                 (Self::Claude(claude), launch)
             }
         }
     }
 
-    /// Encode a change to settings the harness offers. The agent reports
-    /// [`Change::Configured`] once it applies or refuses them.
-    pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
+    /// Encode a change of `setting` to `value`, one the agent reported it offers. The agent
+    /// reports [`Change::Configured`] once it applies or refuses it.
+    pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
         match self {
-            Self::Acp(acp) => acp.configure(settings),
-            Self::Claude(claude) => claude.configure(settings),
+            Self::Acp(acp) => acp.configure(setting, value),
+            Self::Claude(claude) => claude.configure(setting, value),
         }
     }
 
@@ -226,7 +190,7 @@ impl Agent {
     pub fn deferred(&mut self) -> Vec<u8> {
         match self {
             Self::Acp(acp) => acp.deferred(),
-            Self::Claude(_) => Vec::new(),
+            Self::Claude(claude) => claude.deferred(),
         }
     }
 

@@ -1,14 +1,13 @@
-//! The Agent Client Protocol: the requests Ur sends an agent, the conversation changes
-//! reported by its output and the models it offers.
+//! The Agent Client Protocol: the requests Ur sends an agent and the conversation changes
+//! reported by its output.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus};
+use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolStatus};
 
 /// The protocol version Ur speaks.
 const VERSION: u64 = 1;
@@ -17,14 +16,12 @@ const VERSION: u64 = 1;
 const MAX_RECORD: usize = 64 << 20;
 
 /// What a request Ur sent is for.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 enum Pending {
     Initialize,
     /// Starting or resuming the conversation.
     Session,
-    /// Selecting a model, then this effort unless it is empty.
-    Model(String),
-    Effort,
+    Configure,
     Prompt,
 }
 
@@ -36,11 +33,7 @@ pub struct Acp {
     directory: PathBuf,
     /// The conversation to resume, or the one the agent started.
     session: Option<String>,
-    /// Settings to apply before startup ends.
-    settings: Option<Settings>,
     pending: HashMap<u64, Pending>,
-    /// The agent's configuration options, as it last reported them.
-    options: Vec<Value>,
     /// Messages to write after the entire read.
     deferred: Vec<u8>,
     /// Steers to send, oldest first, each as a prompt once the one before ends.
@@ -72,25 +65,6 @@ fn line(message: &Value) -> Vec<u8> {
     line
 }
 
-fn initialize() -> Value {
-    json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
-        "params":{"protocolVersion":VERSION, "clientCapabilities":{}}})
-}
-
-/// Runs `command`, which names the program and its arguments, with `first` as its input.
-///
-/// # Panics
-/// If `command` is empty.
-fn launch(command: &[String], first: Vec<u8>) -> Launch {
-    let (program, args) = command.split_first().expect("a command names its program");
-    Launch {
-        program: program.clone(),
-        args: args.iter().map(OsString::from).collect(),
-        env: Vec::new(),
-        first,
-    }
-}
-
 fn error_text(error: &Value) -> String {
     let message = error["message"].as_str().unwrap_or("The agent failed");
     match error["data"].as_str() {
@@ -99,40 +73,38 @@ fn error_text(error: &Value) -> String {
     }
 }
 
-/// The first select option of `category`.
-fn option<'a>(options: &'a [Value], category: &str) -> Option<&'a Value> {
-    options
-        .iter()
-        .find(|option| option["category"] == category && option["type"] == "select")
-}
-
-/// The values of a select option, each with the name of its group, if any.
-fn choices(option: &Value) -> Vec<(&str, &Value)> {
-    let mut choices = Vec::new();
-    for entry in option["options"].as_array().into_iter().flatten() {
-        match entry["options"].as_array() {
-            Some(values) => {
-                let group = entry["name"].as_str().unwrap_or_default();
-                choices.extend(values.iter().map(|value| (group, value)));
-            }
-            None => choices.push(("", entry)),
-        }
-    }
-    choices
-}
-
-/// The current model and effort, empty where the agent offers no choice.
-fn settings(options: &[Value]) -> Settings {
-    let current = |category| {
-        option(options, category)
-            .and_then(|option| option["currentValue"].as_str())
-            .unwrap_or_default()
-            .to_owned()
+/// The select options among the configuration `options`, except the mode, which sets how
+/// the agent asks for permission. Grouped values are listed in their groups' order.
+fn settings(options: &Value) -> Result<Vec<Setting>> {
+    let text = |value: &Value| {
+        value
+            .as_str()
+            .map(String::from)
+            .context("invalid ACP option")
     };
-    Settings {
-        model: current("model"),
-        effort: current("thought_level"),
+    let mut settings = Vec::new();
+    for option in options.as_array().context("missing ACP options")? {
+        if option["type"] != "select" || option["category"] == "mode" {
+            continue;
+        }
+        let mut choices = Vec::new();
+        for entry in option["options"].as_array().context("invalid ACP option")? {
+            let group = entry["options"].as_array();
+            for value in group.map_or(std::slice::from_ref(entry), Vec::as_slice) {
+                choices.push(Choice {
+                    value: text(&value["value"])?,
+                    name: text(&value["name"])?,
+                });
+            }
+        }
+        settings.push(Setting {
+            id: text(&option["id"])?,
+            name: text(&option["name"])?,
+            value: text(&option["currentValue"])?,
+            choices,
+        });
     }
+    Ok(settings)
 }
 
 fn status(update: &Value) -> Result<Option<ToolStatus>> {
@@ -188,7 +160,7 @@ fn progress(ix: usize, update: &Value, out: &mut Record<'_>) -> Result<()> {
 
 impl Acp {
     /// Start the conversation of the agent `command` runs in `directory`, or resume
-    /// `conversation`, then apply `settings` if given.
+    /// `conversation`.
     ///
     /// # Panics
     /// If `command` is empty.
@@ -197,7 +169,6 @@ impl Acp {
         command: &[String],
         conversation: Option<&str>,
         directory: &Path,
-        settings: Option<&Settings>,
     ) -> (Self, Launch) {
         let mut pending = HashMap::new();
         pending.insert(1, Pending::Initialize);
@@ -205,11 +176,18 @@ impl Acp {
             serial: 1,
             directory: directory.into(),
             session: conversation.map(Into::into),
-            settings: settings.cloned(),
             pending,
             ..Self::default()
         };
-        (acp, launch(command, line(&initialize())))
+        let (program, args) = command.split_first().expect("a command names its program");
+        let launch = Launch {
+            program: program.clone(),
+            args: args.iter().map(OsString::from).collect(),
+            env: Vec::new(),
+            first: line(&json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
+                "params":{"protocolVersion":VERSION, "clientCapabilities":{}}})),
+        };
+        (acp, launch)
     }
 
     fn request(&mut self, pending: Pending, method: &str, params: &Value) -> Vec<u8> {
@@ -218,25 +196,11 @@ impl Acp {
         line(&json!({"jsonrpc":"2.0", "id":self.serial, "method":method, "params":params}))
     }
 
-    /// Select `value` for the option of `category`, or ask for an option named after the
-    /// category, which the agent refuses, if it offers none.
-    fn select(&mut self, category: &str, value: &str, pending: Pending) -> Vec<u8> {
-        let config = option(&self.options, category)
-            .and_then(|option| option["id"].as_str())
-            .unwrap_or(category)
-            .to_owned();
-        let params = json!({"sessionId":self.session, "configId":config, "value":value});
-        self.request(pending, "session/set_config_option", &params)
-    }
-
-    /// Encode a change to `settings`. The agent reports [`Change::Configured`] once it
-    /// applies or refuses them.
-    pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
-        self.select(
-            "model",
-            &settings.model,
-            Pending::Model(settings.effort.clone()),
-        )
+    /// Encode a change of `setting` to `value`. The agent reports [`Change::Configured`]
+    /// once it applies or refuses it.
+    pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
+        let params = json!({"sessionId":self.session, "configId":setting, "value":value});
+        self.request(Pending::Configure, "session/set_config_option", &params)
     }
 
     /// Encode a prompt.
@@ -307,9 +271,8 @@ impl Acp {
         ensure!(message.is_object(), "invalid ACP message");
         match (message.get("id"), message["method"].as_str()) {
             (Some(id), Some(method)) => self.answer(id, method, &message["params"]),
-            // A resumed conversation replays its history before startup ends.
-            (None, Some("session/update")) if phase == Phase::Busy => {
-                self.update(&message["params"]["update"], out)?;
+            (None, Some("session/update")) => {
+                self.update(&message["params"]["update"], phase, out)?;
             }
             (None, Some(_)) => {}
             (Some(id), None) => {
@@ -318,7 +281,7 @@ impl Acp {
                         Some(error) => Err(error_text(error)),
                         None => Ok(&message["result"]),
                     };
-                    self.reply(pending, result, phase, out)?;
+                    self.reply(pending, result, out)?;
                 }
             }
             (None, None) => bail!("invalid ACP message"),
@@ -350,7 +313,6 @@ impl Acp {
         &mut self,
         pending: Pending,
         result: Result<&Value, String>,
-        phase: Phase,
         out: &mut Record<'_>,
     ) -> Result<()> {
         match pending {
@@ -385,53 +347,24 @@ impl Acp {
                     self.session = Some(session.into());
                     out.changes.push(Change::Saved(session.into()));
                 }
-                if let Some(options) = result["configOptions"].as_array() {
-                    self.options.clone_from(options);
-                }
-                match self.settings.take() {
-                    Some(settings) => {
-                        let request = self.configure(&settings);
-                        self.deferred.extend(request);
-                    }
-                    None => out.changes.push(Change::Ready(settings(&self.options))),
-                }
-            }
-            Pending::Model(effort) => {
-                let result = result.map(|result| self.applied(result));
-                if result.is_ok() && !effort.is_empty() {
-                    let request = self.select("thought_level", &effort, Pending::Effort);
-                    self.deferred.extend(request);
+                // An agent without options may omit them.
+                let options = &result["configOptions"];
+                let settings = if options.is_null() {
+                    Vec::new()
                 } else {
-                    self.configured(result, phase, out)?;
+                    settings(options)?
+                };
+                out.changes.push(Change::Ready(settings));
+            }
+            Pending::Configure => match result {
+                Ok(result) => {
+                    let settings = settings(&result["configOptions"])?;
+                    out.changes.push(Change::Settings(settings));
+                    out.changes.push(Change::Configured(Ok(())));
                 }
-            }
-            Pending::Effort => {
-                let result = result.map(|result| self.applied(result));
-                self.configured(result, phase, out)?;
-            }
+                Err(error) => out.changes.push(Change::Configured(Err(error))),
+            },
             Pending::Prompt => self.end(result, out)?,
-        }
-        Ok(())
-    }
-
-    fn applied(&mut self, result: &Value) {
-        if let Some(options) = result["configOptions"].as_array() {
-            self.options.clone_from(options);
-        }
-    }
-
-    /// End a configuration: during startup, startup itself.
-    fn configured(
-        &self,
-        result: Result<(), String>,
-        phase: Phase,
-        out: &mut Record<'_>,
-    ) -> Result<()> {
-        if phase == Phase::Starting {
-            result.map_err(anyhow::Error::msg)?;
-            out.changes.push(Change::Ready(settings(&self.options)));
-        } else {
-            out.changes.push(Change::Configured(result));
         }
         Ok(())
     }
@@ -469,8 +402,14 @@ impl Acp {
         Ok(())
     }
 
-    fn update(&mut self, update: &Value, out: &mut Record<'_>) -> Result<()> {
+    fn update(&mut self, update: &Value, phase: Phase, out: &mut Record<'_>) -> Result<()> {
         match update["sessionUpdate"].as_str() {
+            Some("config_option_update") => {
+                let settings = settings(&update["configOptions"])?;
+                out.changes.push(Change::Settings(settings));
+            }
+            // A resumed conversation replays its history before startup ends.
+            _ if phase != Phase::Busy => {}
             Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
                 let content = &update["content"];
                 if content["type"] == "text" {
@@ -525,109 +464,6 @@ impl Acp {
             out.changes.push(Change::CompleteText(ix));
         }
     }
-}
-
-/// Asks the agent `command` runs for its models.
-///
-/// # Panics
-/// If `command` is empty.
-#[must_use]
-pub fn discover(command: &[String]) -> Launch {
-    launch(command, line(&initialize()))
-}
-
-struct Discovery<L, W> {
-    lines: L,
-    input: W,
-    serial: u64,
-}
-
-impl<L: Iterator<Item = io::Result<String>>, W: Write> Discovery<L, W> {
-    fn call(&mut self, method: &str, params: &Value) -> Result<Value> {
-        self.serial += 1;
-        let request = json!({"jsonrpc":"2.0", "id":self.serial, "method":method, "params":params});
-        self.input.write_all(&line(&request))?;
-        self.reply(self.serial)
-    }
-
-    fn reply(&mut self, id: u64) -> Result<Value> {
-        loop {
-            let line = self
-                .lines
-                .next()
-                .context("the agent exited before listing its models")??;
-            let message: Value = serde_json::from_str(&line).context("invalid ACP message")?;
-            if message["id"] == id && message.get("method").is_none() {
-                if let Some(error) = message.get("error") {
-                    bail!("{}", error_text(error));
-                }
-                return Ok(message["result"].clone());
-            }
-        }
-    }
-
-    fn select(&mut self, session: &Value, option: &Value, value: &Value) -> Result<Vec<Value>> {
-        let params = json!({"sessionId":session, "configId":option["id"], "value":value});
-        let result = self.call("session/set_config_option", &params)?;
-        let options = result["configOptions"].as_array();
-        Ok(options.context("missing ACP options")?.clone())
-    }
-}
-
-/// The models and default settings of the agent [`discover`] runs, which it gives in a new
-/// conversation in `directory`. Selecting each model there lists its efforts.
-///
-/// # Errors
-/// Invalid output, a refused request, or output that ends first.
-pub fn models(
-    directory: &Path,
-    lines: impl Iterator<Item = io::Result<String>>,
-    input: impl Write,
-) -> Result<Models> {
-    let mut agent = Discovery {
-        lines,
-        input,
-        serial: 1,
-    };
-    let version = agent.reply(1)?["protocolVersion"].clone();
-    ensure!(version == VERSION, "the agent speaks ACP version {version}");
-    let new = json!({"cwd":directory, "mcpServers":[]});
-    let result = agent.call("session/new", &new)?;
-    let session = &result["sessionId"];
-    let options = result["configOptions"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let default = settings(&options);
-    let Some(selector) = option(&options, "model") else {
-        return Ok(Models {
-            models: Vec::new(),
-            default,
-        });
-    };
-    let mut models = Vec::new();
-    for (provider, choice) in choices(selector) {
-        let value = &choice["value"];
-        let selected = agent.select(session, selector, value)?;
-        let efforts = option(&selected, "thought_level").map(choices);
-        models.push(Model {
-            id: value.as_str().context("invalid ACP model")?.into(),
-            provider: provider.into(),
-            name: choice["name"].as_str().context("invalid ACP model")?.into(),
-            efforts: (efforts.into_iter().flatten())
-                .map(|(_, effort)| effort["value"].as_str().map(String::from))
-                .collect::<Option<_>>()
-                .context("invalid ACP effort")?,
-        });
-    }
-    // An agent may keep the last selection as its default for new conversations.
-    let selected = agent.select(session, selector, &default.model.as_str().into())?;
-    if let Some(level) = option(&selected, "thought_level")
-        && !default.effort.is_empty()
-    {
-        agent.select(session, level, &default.effort.as_str().into())?;
-    }
-    Ok(Models { models, default })
 }
 
 #[test]

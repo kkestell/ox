@@ -1,15 +1,13 @@
-//! Claude Code's stream-json commands, the conversation changes reported by its output and
-//! the models it offers.
+//! Claude Code's stream-json commands and the conversation changes reported by its output.
 
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
-use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus};
+use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolStatus};
 
 /// Ur's ID for Claude Code, also the name of its directory.
 pub const ID: &str = "claude";
@@ -44,6 +42,15 @@ const ARGS: &[&str] = &[
 // Tool results can carry base64 images.
 const MAX_RECORD: usize = 64 << 20;
 
+/// A model Claude offers.
+#[derive(Debug)]
+struct Model {
+    id: String,
+    name: String,
+    /// Effort levels it takes, none if it takes no effort.
+    efforts: Vec<String>,
+}
+
 /// Live stream-json state for one Claude process.
 #[derive(Debug, Default)]
 pub struct Claude {
@@ -51,9 +58,16 @@ pub struct Claude {
     /// The conversation ID, until Claude saves the conversation.
     unsaved: Option<String>,
     serial: u64,
+    /// The model and effort Claude last reported.
+    applied: Option<(String, String)>,
+    models: Option<Vec<Model>>,
     interrupt: Option<String>,
     /// ID of the configuration Claude has not answered.
     configure: Option<String>,
+    /// ID of the request for the settings a configuration left.
+    reread: Option<String>,
+    /// Messages to write after the entire read.
+    deferred: Vec<u8>,
     interrupted: bool,
     outcome: Option<Outcome>,
     message: String,
@@ -99,163 +113,132 @@ fn error_text(result: &Value) -> String {
     result["subtype"].as_str().unwrap_or("Claude failed").into()
 }
 
-/// Asks Claude, without a conversation, for the settings it starts with and its models.
-#[must_use]
-pub fn discover(home: &Path) -> Launch {
-    let mut first = control("1", &json!({"subtype":"get_settings"}));
-    first.extend(control("2", &json!({"subtype":"initialize"})));
-    launch(home, Vec::new(), first)
-}
-
-/// The models and default settings in Claude's replies to [`discover`], all served by the
-/// provider its settings name.
-///
-/// # Errors
-/// Invalid output, a failure, a refused request, or output that ends before both replies.
-pub fn models(mut lines: impl Iterator<Item = io::Result<String>>) -> Result<Models> {
-    let mut found: (Option<Vec<Model>>, Option<(Settings, String)>) = (None, None);
-    loop {
-        if let (Some(mut models), Some((default, provider))) = found {
-            for model in &mut models {
-                model.provider.clone_from(&provider);
-            }
-            return Ok(Models { models, default });
-        }
-        let line = lines
-            .next()
-            .context("Claude exited before listing its models")??;
-        let Ok(record) = serde_json::from_str::<Value>(&line) else {
-            bail!("Claude: {}", line.trim());
-        };
-        match record["type"].as_str() {
-            Some("result") => bail!("{}", error_text(&record)),
-            Some("control_response") => {}
-            _ => continue,
-        }
-        let reply = &record["response"];
-        ensure!(
-            reply["subtype"] == "success",
-            "Claude refused: {}",
-            reply["error"].as_str().unwrap_or_default()
-        );
-        if reply["request_id"] == "1" {
-            let provider = match reply["response"]["applied"]["apiProvider"].as_str() {
-                Some("firstParty") | None => "anthropic",
-                Some(other) => other,
-            };
-            found.1 = Some((settings(reply)?, provider.to_owned()));
-            continue;
-        }
-        let mut models: Vec<Model> = Vec::new();
-        for entry in reply["response"]["models"]
-            .as_array()
-            .context("missing Claude models")?
-        {
-            let text = |key| entry[key].as_str().context("invalid Claude model");
-            // An alias such as `opus` lists the model it resolves to, which a session
-            // reports. Aliases share models: `default`, then `opus`, name Opus.
-            let id = text("resolvedModel").or_else(|_| text("value"))?;
-            let name = text("displayName")?.to_owned();
-            let efforts = if entry["supportsEffort"] == true {
-                serde_json::from_value(entry["supportedEffortLevels"].clone())?
-            } else {
-                Vec::new()
-            };
-            match models.iter_mut().find(|model| model.id == id) {
-                Some(model) => model.name = name,
-                None => models.push(Model {
-                    id: id.into(),
-                    provider: String::new(),
-                    name,
-                    efforts,
-                }),
-            }
-        }
-        found.0 = Some(models);
-    }
-}
-
 fn control(id: &str, request: &Value) -> Vec<u8> {
     write(&json!({"type":"control_request", "request_id":id, "request":request}))
 }
 
-/// Runs Claude with its configuration, login and conversations in `home`, ignoring the
-/// user's Claude settings and the inherited `ANTHROPIC_*` and `CLAUDE*` variables.
-fn launch(home: &Path, args: Vec<OsString>, first: Vec<u8>) -> Launch {
-    let inherited = env::vars_os().map(|(key, _)| key).filter(|key| {
-        key.to_str()
-            .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
-    });
-    Launch {
-        program: PROGRAM.into(),
-        args: ARGS.iter().map(OsString::from).chain(args).collect(),
-        env: inherited
-            .map(|key| (key, None))
-            .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
-            .collect(),
-        first,
-    }
-}
-
 /// The resolved model and effort in a `get_settings` reply.
-fn settings(reply: &Value) -> Result<Settings> {
+fn applied(reply: &Value) -> Result<(String, String)> {
     let applied = &reply["response"]["applied"];
-    Ok(Settings {
-        model: applied["model"]
-            .as_str()
-            .context("Claude has no model")?
-            .into(),
-        effort: applied["effort"].as_str().unwrap_or_default().into(),
-    })
+    let model = applied["model"].as_str().context("Claude has no model")?;
+    Ok((
+        model.into(),
+        applied["effort"].as_str().unwrap_or_default().into(),
+    ))
 }
 
 impl Claude {
-    /// Start the conversation of `session` with `settings`, or with the model and effort
-    /// Claude chooses, resuming it once an earlier run reported [`Change::Saved`].
+    /// Start the conversation of `session`, resuming it once an earlier run reported
+    /// [`Change::Saved`].
     ///
-    /// Claude keeps its files in `home`, a directory of its own. The conversation ID is a
-    /// UUID made from `session`.
+    /// Claude keeps its configuration, login and conversations in `home`, a directory of its
+    /// own, and ignores the user's Claude settings and the inherited `ANTHROPIC_*` and
+    /// `CLAUDE*` variables. The conversation ID is a UUID made from `session`.
     #[must_use]
-    pub fn start(
-        session: i64,
-        saved: bool,
-        home: &Path,
-        settings: Option<&Settings>,
-    ) -> (Self, Launch) {
+    pub fn start(session: i64, saved: bool, home: &Path) -> (Self, Launch) {
         let conversation = format!("00000000-0000-4000-8000-{session:012x}");
         let name = if saved {
             format!("--resume={conversation}")
         } else {
             format!("--session-id={conversation}")
         };
-        let mut args = Vec::new();
-        if let Some(Settings { model, effort }) = settings {
-            args.push(format!("--model={model}").into());
-            if !effort.is_empty() {
-                args.push(format!("--effort={effort}").into());
-            }
-        }
-        args.push(name.into());
-        let first = control("1", &json!({"subtype":"get_settings"}));
+        let mut first = control("1", &json!({"subtype":"get_settings"}));
+        first.extend(control("2", &json!({"subtype":"initialize"})));
         let claude = Self {
             unsaved: (!saved).then_some(conversation),
-            serial: 1,
+            serial: 2,
             ..Self::default()
         };
-        (claude, launch(home, args, first))
+        let inherited = env::vars_os().map(|(key, _)| key).filter(|key| {
+            key.to_str()
+                .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
+        });
+        let launch = Launch {
+            program: PROGRAM.into(),
+            args: ARGS
+                .iter()
+                .map(OsString::from)
+                .chain([name.into()])
+                .collect(),
+            env: inherited
+                .map(|key| (key, None))
+                .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
+                .collect(),
+            first,
+        };
+        (claude, launch)
     }
 
-    /// Encode a change to `settings`. Claude reports [`Change::Configured`] once it applies
-    /// or refuses them.
-    pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
+    /// The effort levels `model` takes.
+    fn efforts(&self, model: &str) -> &[String] {
+        let mut models = self.models.iter().flatten();
+        models.find(|m| m.id == model).map_or(&[], |m| &m.efforts)
+    }
+
+    /// The model and, if it takes one, the effort, as Claude last reported them.
+    fn settings(&self) -> Vec<Setting> {
+        let (model, effort) = self.applied.clone().expect("reported at startup");
+        let choices = self.models.iter().flatten();
+        let mut settings = vec![Setting {
+            id: "model".into(),
+            name: "Model".into(),
+            choices: (choices.map(|m| Choice {
+                value: m.id.clone(),
+                name: m.name.clone(),
+            }))
+            .collect(),
+            value: model,
+        }];
+        let efforts = self.efforts(&settings[0].value);
+        if !efforts.is_empty() {
+            let name = |effort: &String| {
+                let mut chars = effort.chars();
+                let first = chars.next().map(|c| c.to_uppercase().to_string());
+                first.unwrap_or_default() + chars.as_str()
+            };
+            settings.push(Setting {
+                id: "effort".into(),
+                name: "Effort".into(),
+                value: effort,
+                choices: (efforts.iter())
+                    .map(|e| Choice {
+                        value: e.clone(),
+                        name: name(e),
+                    })
+                    .collect(),
+            });
+        }
+        settings
+    }
+
+    /// Encode a change of `setting`, the model or the effort, to `value`. A new model keeps
+    /// the effort if it takes it. Claude reports [`Change::Configured`] once it applies or
+    /// refuses the change.
+    ///
+    /// # Panics
+    ///
+    /// If Claude has not reported [`Change::Ready`].
+    pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
+        let (model, effort) = self.applied.as_ref().expect("reported at startup");
+        let (model, effort) = if setting == "model" {
+            let kept = self.efforts(value).contains(effort);
+            (value, if kept { effort.as_str() } else { "" })
+        } else {
+            (model.as_str(), value)
+        };
+        // A null effort leaves it to Claude.
+        let effort = Some(effort).filter(|e| !e.is_empty());
+        let request = json!({"subtype":"apply_flag_settings",
+            "settings":{"model":model, "effortLevel":effort}});
         self.serial += 1;
         let id = self.serial.to_string();
-        // A null effort clears it for a model that takes none.
-        let effort = Some(&settings.effort).filter(|e| !e.is_empty());
-        let request = json!({"subtype":"apply_flag_settings",
-            "settings":{"model":settings.model, "effortLevel":effort}});
         self.configure = Some(id.clone());
         control(&id, &request)
+    }
+
+    /// Release, after an entire read, the messages the read made necessary.
+    pub fn deferred(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.deferred)
     }
 
     /// Encode a prompt.
@@ -334,7 +317,7 @@ impl Claude {
             .as_str()
             .context("missing Claude record type")?
         {
-            "control_response" => self.reply(&record["response"], phase, out)?,
+            "control_response" => self.reply(&record["response"], out)?,
             "result" if phase == Phase::Starting => bail!("{}", error_text(&record)),
             "result" => self.result(&record),
             "command_lifecycle" => {
@@ -388,25 +371,68 @@ impl Claude {
         Ok(())
     }
 
-    fn reply(&mut self, reply: &Value, phase: Phase, out: &mut Record<'_>) -> Result<()> {
+    fn reply(&mut self, reply: &Value, out: &mut Record<'_>) -> Result<()> {
         let id = reply["request_id"]
             .as_str()
             .context("missing Claude request ID")?;
         let success = reply["subtype"] == "success";
-        if id == "1" && phase == Phase::Starting {
+        if (id == "1" && self.applied.is_none()) || (id == "2" && self.models.is_none()) {
             ensure!(
                 success,
                 "Claude startup failed: {}",
                 reply["error"].as_str().unwrap_or_default()
             );
-            out.changes.push(Change::Ready(settings(reply)?));
+            if id == "1" {
+                self.applied = Some(applied(reply)?);
+            } else {
+                let mut models: Vec<Model> = Vec::new();
+                for entry in reply["response"]["models"]
+                    .as_array()
+                    .context("missing Claude models")?
+                {
+                    let text = |key| entry[key].as_str().context("invalid Claude model");
+                    // An alias such as `opus` lists the model it resolves to, which a session
+                    // reports. Aliases share models: `default`, then `opus`, name Opus.
+                    let id = text("resolvedModel").or_else(|_| text("value"))?;
+                    let name = text("displayName")?.to_owned();
+                    let efforts = if entry["supportsEffort"] == true {
+                        serde_json::from_value(entry["supportedEffortLevels"].clone())?
+                    } else {
+                        Vec::new()
+                    };
+                    match models.iter_mut().find(|model| model.id == id) {
+                        Some(model) => model.name = name,
+                        None => models.push(Model {
+                            id: id.into(),
+                            name,
+                            efforts,
+                        }),
+                    }
+                }
+                self.models = Some(models);
+            }
+            if self.applied.is_some() && self.models.is_some() {
+                out.changes.push(Change::Ready(self.settings()));
+            }
         } else if self.configure.as_deref() == Some(id) {
             self.configure = None;
-            out.changes.push(Change::Configured(if success {
-                Ok(())
+            if success {
+                // Claude reports what the change left, such as an effort it chose.
+                self.serial += 1;
+                let id = self.serial.to_string();
+                self.deferred
+                    .extend(control(&id, &json!({"subtype":"get_settings"})));
+                self.reread = Some(id);
             } else {
-                Err(reply["error"].as_str().unwrap_or("Claude refused").into())
-            }));
+                let error = reply["error"].as_str().unwrap_or("Claude refused");
+                out.changes.push(Change::Configured(Err(error.into())));
+            }
+        } else if self.reread.as_deref() == Some(id) {
+            self.reread = None;
+            ensure!(success, "Claude didn't report its settings");
+            self.applied = Some(applied(reply)?);
+            out.changes.push(Change::Settings(self.settings()));
+            out.changes.push(Change::Configured(Ok(())));
         } else if self.interrupt.as_deref() == Some(id) {
             self.interrupt = None;
             if !success {
