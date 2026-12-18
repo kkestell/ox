@@ -3,7 +3,7 @@
 Between [Milestone 2](roadmap-2.md) tasks 5 and 6, rewrite how Ur runs and
 how we test it. Every behavioral decision must be testable without running
 Ur. Keep the product, wire protocols, holder layout, database, handoff format
-and compatibility unchanged. Keep working pure code and its tests. Leave the
+and compatibility unchanged. Keep working pure code. Leave the
 remaining Milestone 2 changes, including unknown tool outcomes, for their tasks.
 
 ## Decisions
@@ -16,8 +16,8 @@ doesn't decide what happens next. Test the owner, not a second implementation,
 a mock runtime or a script that tries to win a race.
 
 Wire the decisions into production and replace their live behavior tests in
-that commit. Keep a test spanning tasks until the last owner is ready. In the
-work log account for each old guarantee and where it is now checked.
+that commit. Maintain coverage of required behavior across tasks as owners
+change. In the work log state where each required behavior is checked.
 
 ## Workflow
 

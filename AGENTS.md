@@ -27,7 +27,7 @@ For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its wo
 - Build all of what the task asks and nothing beyond it. Work the task does not ask for is left out and listed as follow-up work in the work log.
 - Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
 - Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
-- Handle the cases the task names and the cases a user can trigger in normal use. A case that needs precise timing or an unlikely sequence of events gets no code: its failure propagates with `?` or panics, with no retries, fallbacks, recovery, or guards.
+- Handle the cases the task names and all meaningful event orderings in normal use, regardless of timing or likelihood. For other failures, propagate with `?` or panic rather than add speculative retries, fallbacks, recovery, or guards.
 - Validate input only at the trust boundaries below. Everything past them is valid.
 - Update a comment or document when the change alters a fact it states. Write a new one only when the task asks for it.
 - Before finishing, read the full diff and delete every line the task does not need.
@@ -51,12 +51,12 @@ Each required check passes on the code that is committed.
 
 ## Verification
 
-- A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
-- Every behavior in a task's gate has a test that asserts the behavior itself, so the test fails if the behavior is missing.
-- Test decisions in the production code without running Ur. Supply events as values and assert state and ordered actions, including actions not taken. Try both orders of competing events and withhold each in turn. Assert timer requests and cancellations; deliver expiry by hand. Never use elapsed time to establish behavior.
-- Replace an existing test with equivalent deterministic coverage in the same change, retaining every guarantee and any necessary boundary check. Otherwise change a test only when its behavior changes on purpose. When a test contradicts the task, stop and report the conflict.
-- Code behaves the same whether or not a test is running, and handles inputs beyond the ones the tests use.
-- One run must be trustworthy. Fix or replace a flaky test; a passing rerun is not evidence of a fix.
-- Outside explicit environment checks, use a real process only to prove a kernel fact. Use one test per fact, isolate its children in their own process group and clean up on success or failure. A live test starts with no process or state left from an earlier build.
-- Wait for the event that establishes readiness, never a sleep. A test deadline only catches a hang, is at least 10 s, and its failure says what hung.
-- A report states what was not checked.
+- The roadmap defines the required behavior. Existing tests are evidence of intended behavior, not requirements in themselves.
+- Every behavioral decision lives in production code that tests can exercise directly, without I/O, a runtime or a clock.
+- Tests supply events and assert resulting state and actions. Cover meaningful event orderings, missing events and failure paths. Supply time explicitly.
+- Test each behavior at the cheapest layer that can establish it. Delete redundant tests.
+- Use real resources only to verify properties that depend on those resources. Isolate them, wait for observable events and clean up on success and failure.
+- A test's verdict must not depend on scheduling, machine speed or incidental event ordering. Deadlines detect hangs only.
+- Production code has no test-specific behavior.
+- One run must suffice. Repetition, retries and load testing do not establish correctness.
+- Verify the result in its intended environment. Report what was not checked.
