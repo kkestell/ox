@@ -1,9 +1,5 @@
 //! The holder's single-threaded event loop. Only this thread signals and reaps the child.
 
-mod lifetime;
-mod traffic;
-
-use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, PipeReader, Read, Write};
 use std::os::fd::{AsRawFd, IntoRawFd};
@@ -15,13 +11,19 @@ use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::layout::{self, CONTROL, INPUT, LOCK};
-use crate::{ChildExit, Id};
-use lifetime::{
-    Action, Cleanup, Event, Life, Limits, Pipe, Start, Started, Timer, Work, advance, turn,
-};
-use traffic::{Exchange, Forward, INPUT_READ, Input, Notify, Output, Pump, Source, Watcher};
+use crate::layout::{self, CONTROL, INPUT, LOCK, STOP};
+use crate::{ChildExit, ExitRecord, Id};
 
+/// Default maximum bytes per output segment.
+const SEGMENT_SIZE: u64 = 256 * 1024;
+/// Time between asking the child to terminate and killing it.
+const KILL_DELAY: Duration = Duration::from_secs(5);
+/// Maximum drain time when a descendant inherits the output pipe.
+const OUTPUT_GRACE: Duration = Duration::from_secs(1);
+/// Maximum input buffered while the child is not reading.
+const INPUT_BUFFER: usize = 64 * 1024;
+/// Maximum bytes in a control command, including the newline.
+const COMMAND_LIMIT: usize = 16;
 /// Maximum output copied per turn before servicing other descriptors.
 const OUTPUT_BUFFER: usize = 64 * 1024;
 
@@ -33,14 +35,48 @@ const OUTPUT_BUFFER: usize = 64 * 1024;
 /// handler, closes inherited descriptors above 2 and redirects standard error on publication.
 pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let Some(options) = options(&args) else {
-        eprintln!(
-            "usage: ur-hold [--current-dir <dir>] [--segment-size <bytes>] [--kill-delay <milliseconds>] \
-             [--output-grace <milliseconds>] <holders> <id> <program> [<argument>...]"
-        );
-        return ExitCode::from(2);
+    let mut args = args.as_slice();
+    let mut current_dir = None;
+    let mut size = SEGMENT_SIZE;
+    let mut kill_delay = KILL_DELAY;
+    let mut output_grace = OUTPUT_GRACE;
+    while let [flag, value, rest @ ..] = args
+        && flag.as_encoded_bytes().starts_with(b"--")
+    {
+        args = rest;
+        if flag == "--current-dir" {
+            current_dir = Some(value);
+            continue;
+        }
+        let Some(n) = value.to_str().and_then(|s| s.parse().ok()) else {
+            return usage();
+        };
+        match flag.to_str() {
+            Some("--segment-size") if n > 0 => size = n,
+            Some("--kill-delay") => kill_delay = Duration::from_millis(n),
+            Some("--output-grace") => output_grace = Duration::from_millis(n),
+            _ => return usage(),
+        }
+    }
+    let [holders, id, program, args @ ..] = args else {
+        return usage();
     };
-    match start(&options) {
+    let Some(id) = id.to_str().and_then(|s| s.parse().ok()) else {
+        return usage();
+    };
+    let mut command = Command::new(program);
+    command.args(args);
+    if let Some(dir) = current_dir {
+        command.current_dir(dir);
+    }
+    match start(
+        Path::new(holders),
+        &id,
+        &mut command,
+        size,
+        kill_delay,
+        output_grace,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("ur-hold: {error}");
@@ -49,49 +85,12 @@ pub fn run() -> ExitCode {
     }
 }
 
-struct Options<'a> {
-    holders: &'a Path,
-    id: Id,
-    program: &'a OsStr,
-    args: &'a [OsString],
-    current_dir: Option<&'a Path>,
-    limits: Limits,
-}
-
-fn options(mut args: &[OsString]) -> Option<Options<'_>> {
-    let mut current_dir = None;
-    let mut limits = Limits {
-        size: 256 * 1024,
-        kill_delay: Duration::from_secs(5),
-        output_grace: Duration::from_secs(1),
-    };
-    while let [flag, value, rest @ ..] = args
-        && flag.as_encoded_bytes().starts_with(b"--")
-    {
-        args = rest;
-        if flag == "--current-dir" {
-            current_dir = Some(Path::new(value));
-            continue;
-        }
-        let n = value.to_str()?.parse().ok()?;
-        match flag.to_str()? {
-            "--segment-size" if n > 0 => limits.size = n,
-            "--kill-delay" => limits.kill_delay = Duration::from_millis(n),
-            "--output-grace" => limits.output_grace = Duration::from_millis(n),
-            _ => return None,
-        }
-    }
-    let [holders, id, program, args @ ..] = args else {
-        return None;
-    };
-    Some(Options {
-        holders: Path::new(holders),
-        id: id.to_str()?.parse().ok()?,
-        program,
-        args,
-        current_dir,
-        limits,
-    })
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: ur-hold [--current-dir <dir>] [--segment-size <bytes>] [--kill-delay <milliseconds>] \
+               [--output-grace <milliseconds>] <holders> <id> <program> [<argument>...]"
+    );
+    ExitCode::from(2)
 }
 
 // A concurrent accept in the starter can leak a socket across exec on macOS.
@@ -115,27 +114,29 @@ fn close_inherited() -> io::Result<()> {
     Ok(())
 }
 
-fn start(options: &Options<'_>) -> io::Result<()> {
+fn start(
+    holders: &Path,
+    id: &Id,
+    command: &mut Command,
+    size: u64,
+    kill_delay: Duration,
+    output_grace: Duration,
+) -> io::Result<()> {
     close_inherited()?;
     #[cfg(not(ur_skip_setsid))]
     // SAFETY: setsid takes no arguments and changes only our own session.
     check(unsafe { libc::setsid() })?;
-    let pending = options.holders.join(options.id.pending());
-    let dir = options.holders.join(options.id.as_str());
+    let pending = holders.join(id.pending());
+    let dir = holders.join(id.as_str());
     DirBuilder::new().mode(0o700).create(&pending)?;
     let lock = File::create_new(pending.join(LOCK))?;
     lock.try_lock()?;
     layout::write_metadata(&pending)?;
-    let listener = listen(&pending.join(INPUT))?;
+    let input = listen(&pending.join(INPUT))?;
     let ctl = listen(&pending.join(CONTROL))?;
     let segment = File::create_new(pending.join(layout::segment(0)))?;
     let null = File::options().write(true).open("/dev/null")?;
     let wake = child_notifications()?;
-    let mut command = Command::new(options.program);
-    command.args(options.args);
-    if let Some(dir) = options.current_dir {
-        command.current_dir(dir);
-    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -148,50 +149,23 @@ fn start(options: &Options<'_>) -> io::Result<()> {
         wake,
         ctl,
         watchers: Vec::new(),
-        input: Some(InputIo {
-            stdin,
-            listener,
-            writer: None,
-            input: Input::new(),
-        }),
+        input: Some(Input::new(stdin, input)),
         segment,
-        output: Output::new(options.limits.size),
-        life: Life::new(options.limits),
-        deadline: None,
+        size,
+        end: 0,
+        kill_delay,
+        output_grace,
+        kill_at: None,
+        exited: None,
     };
-    let result = (|| {
-        let mut event = Started::Spawned(holder.child.id());
-        loop {
-            event = match advance(event) {
-                Start::SetUpChild(pid) => {
-                    nonblocking(&holder.input.as_ref().expect("input starts open").stdin)?;
-                    layout::write_child(&pending, pid)?;
-                    Started::ChildReady
-                }
-                Start::Rename => {
-                    fs::rename(&pending, &holder.dir)?;
-                    Started::Renamed
-                }
-                Start::Detach => {
-                    // SAFETY: null is open; we own standard error, the starter's readiness pipe.
-                    check(unsafe { libc::dup2(null.as_raw_fd(), libc::STDERR_FILENO) })?;
-                    Started::Detached
-                }
-                Start::Serve => return holder.serve(),
-            };
-        }
-    })();
-    let mut lock = Some(lock);
-    for action in holder.life.cleanup() {
-        match action {
-            Cleanup::KillAndWait => {
-                let _ = holder.child.kill();
-                let _ = holder.child.wait();
-            }
-            Cleanup::ReleaseLock => drop(lock.take()),
-            Cleanup::CloseControl => holder.watchers.clear(),
-        }
+    let result = holder
+        .publish(&pending, &null)
+        .and_then(|()| holder.serve());
+    if result.is_err() && holder.exited.is_none() {
+        let _ = holder.child.kill();
+        let _ = holder.child.wait();
     }
+    drop(lock);
     result
 }
 
@@ -200,154 +174,136 @@ struct Serve {
     child: Child,
     wake: PipeReader,
     ctl: UnixListener,
-    watchers: Vec<Control>,
-    input: Option<InputIo>,
+    watchers: Vec<Watcher>,
+    input: Option<Input>,
     segment: File,
-    output: Output,
-    life: Life,
-    deadline: Option<(Timer, Instant)>,
+    size: u64,
+    end: u64,
+    kill_delay: Duration,
+    output_grace: Duration,
+    kill_at: Option<Instant>,
+    exited: Option<(ChildExit, Instant)>,
 }
 
 impl Serve {
+    fn publish(&self, pending: &Path, null: &File) -> io::Result<()> {
+        nonblocking(&self.input.as_ref().expect("input starts open").stdin)?;
+        layout::write_child(pending, self.child.id())?;
+        fs::rename(pending, &self.dir)?;
+        // SAFETY: null is open; we own standard error, the starter's readiness pipe.
+        check(unsafe { libc::dup2(null.as_raw_fd(), libc::STDERR_FILENO) })?;
+        Ok(())
+    }
+
     fn serve(&mut self) -> io::Result<()> {
         let mut fds = Vec::new();
         let mut buf = vec![0; OUTPUT_BUFFER];
+        let mut tail = Vec::new();
+        let mut input_failed = false;
         loop {
             fds.clear();
             fds.push(readable(&self.wake));
             fds.extend(self.child.stdout.iter().map(readable));
             let stderr_index = fds.len();
             fds.extend(self.child.stderr.iter().map(readable));
-            if let Some(io) = &self.input {
-                let interests = io.input.interests(io.writer.is_some());
-                if interests.write_stdin {
-                    let mut fd = readable(&io.stdin);
-                    fd.events = libc::POLLOUT;
-                    fds.push(fd);
-                }
-                match interests.read {
-                    Some(Source::Listener) => fds.push(readable(&io.listener)),
-                    Some(Source::Writer) => {
-                        fds.push(readable(io.writer.as_ref().expect("connected writer")));
-                    }
-                    None => (),
-                }
+            if let Some(input) = &self.input {
+                input.interests(&mut fds);
             }
             fds.push(readable(&self.ctl));
-            for control in &self.watchers {
-                let mut fd = readable(&control.stream);
-                if control.watcher.wants_write() {
+            for watcher in &self.watchers {
+                let mut fd = readable(&watcher.stream);
+                if !watcher.unsent.is_empty() {
                     fd.events |= libc::POLLOUT;
                 }
                 fds.push(fd);
             }
-            wait(&mut fds, self.deadline.map(|(_, at)| at))?;
-            let work = turn(
-                fds[0].revents != 0,
-                self.child.stdout.is_some() && fds[1].revents != 0,
-                self.child.stderr.is_some() && fds[stderr_index].revents != 0,
-            );
-            for item in work {
-                let event = match item {
-                    Work::Wake => {
-                        self.wake.read_exact(&mut [0])?;
-                        Event::Wake
-                    }
-                    Work::Read(pipe) => {
-                        let n = match pipe {
-                            Pipe::Stdout => self
-                                .child
-                                .stdout
-                                .as_mut()
-                                .expect("polled stdout")
-                                .read(&mut buf)?,
-                            Pipe::Stderr => self
-                                .child
-                                .stderr
-                                .as_mut()
-                                .expect("polled stderr")
-                                .read(&mut buf)?,
-                        };
-                        if n > 0 {
-                            match pipe {
-                                Pipe::Stdout => self.append(&buf[..n])?,
-                                Pipe::Stderr => self.output.stderr(&buf[..n]),
-                            }
-                            continue;
-                        }
-                        Event::Eof(pipe)
-                    }
-                    Work::Control if self.control()? => Event::Stop,
-                    Work::Input
-                        if let Some(input) = &mut self.input
-                            && !input.pump()? =>
-                    {
-                        Event::InputFailed
-                    }
-                    Work::Control | Work::Input => continue,
-                    Work::EndTurn => Event::EndTurn {
-                        expired: self
-                            .deadline
-                            .take_if(|(_, at)| Instant::now() >= *at)
-                            .map(|(timer, _)| timer),
-                        end: self.output.end,
-                    },
-                };
-                if self.apply(event)? {
-                    return Ok(());
+            wait(
+                &mut fds,
+                self.kill_at.or(self.exited.map(|(_, deadline)| deadline)),
+            )?;
+            if fds[0].revents != 0 {
+                self.wake.read_exact(&mut [0])?;
+                self.reap()?;
+            }
+            if let Some(stdout) = &mut self.child.stdout
+                && fds[1].revents != 0
+            {
+                let n = stdout.read(&mut buf)?;
+                if n == 0 {
+                    self.child.stdout = None;
+                } else {
+                    self.append(&buf[..n])?;
                 }
+            }
+            if let Some(stderr) = &mut self.child.stderr
+                && fds[stderr_index].revents != 0
+            {
+                let n = stderr.read(&mut buf)?;
+                if n == 0 {
+                    self.child.stderr = None;
+                } else {
+                    let take = n.min(layout::STDERR_LIMIT);
+                    tail.drain(..(tail.len() + take).saturating_sub(layout::STDERR_LIMIT));
+                    tail.extend_from_slice(&buf[n - take..n]);
+                }
+            }
+            self.control()?;
+            if let Some(input) = &mut self.input
+                && !input.pump()?
+            {
+                self.input = None;
+                // The pipe may break before SIGCHLD wakes us for an ordinary exit.
+                self.reap()?;
+                input_failed = self.stop()?;
+            }
+            let now = Instant::now();
+            if self.kill_at.is_some_and(|at| now >= at) {
+                self.signal(libc::SIGKILL)?;
+                self.kill_at = None;
+                self.input = None;
+            }
+            if let Some((exit, deadline)) = self.exited
+                && ((self.child.stdout.is_none() && self.child.stderr.is_none()) || now >= deadline)
+            {
+                fs::write(self.dir.join(layout::STDERR), tail)?;
+                return ExitRecord {
+                    exit,
+                    end: self.end,
+                    input_failed,
+                }
+                .publish(&self.dir);
             }
         }
     }
 
-    fn apply(&mut self, event: Event) -> io::Result<bool> {
-        let mut next = Some(event);
-        while let Some(event) = next.take() {
-            for action in self.life.step(event) {
-                match action {
-                    Action::TryWait(check) => {
-                        let exit = self.child.try_wait()?.map(|status| match status.code() {
-                            Some(code) => ChildExit::Code(code),
-                            None => {
-                                ChildExit::Signal(status.signal().expect("terminated by a signal"))
-                            }
-                        });
-                        next = Some(Event::Checked(check, exit));
-                    }
-                    Action::Term => self.signal(libc::SIGTERM)?,
-                    Action::Kill => self.signal(libc::SIGKILL)?,
-                    Action::Arm(timer, delay) => {
-                        self.deadline = Some((timer, Instant::now() + delay));
-                    }
-                    Action::Cancel(timer) => {
-                        self.deadline.take_if(|(active, _)| *active == timer);
-                    }
-                    Action::CloseInput => self.input = None,
-                    Action::Close(Pipe::Stdout) => self.child.stdout = None,
-                    Action::Close(Pipe::Stderr) => self.child.stderr = None,
-                    Action::SaveStderr => {
-                        fs::write(self.dir.join(layout::STDERR), &self.output.tail)?;
-                        next = Some(Event::Saved);
-                    }
-                    Action::Publish(record) => {
-                        record.publish(&self.dir)?;
-                        next = Some(Event::Published);
-                    }
-                    Action::Finish => return Ok(true),
-                }
-            }
+    fn reap(&mut self) -> io::Result<()> {
+        if self.exited.is_some() {
+            return Ok(());
         }
-        Ok(false)
+        if let Some(status) = self.child.try_wait()? {
+            let exit = match status.code() {
+                Some(code) => ChildExit::Code(code),
+                None => ChildExit::Signal(status.signal().expect("terminated by a signal")),
+            };
+            self.exited = Some((exit, Instant::now() + self.output_grace));
+            self.input = None;
+            self.kill_at = None;
+        }
+        Ok(())
     }
 
     fn append(&mut self, mut bytes: &[u8]) -> io::Result<()> {
-        while let Some(piece) = self.output.append(bytes) {
-            if let Some(start) = piece.create {
-                self.segment = File::create_new(self.dir.join(layout::segment(start)))?;
+        while !bytes.is_empty() {
+            let used = self.end % self.size;
+            if used == 0 && self.end != 0 {
+                self.segment = File::create_new(self.dir.join(layout::segment(self.end)))?;
             }
-            self.segment.write_all(piece.bytes)?;
-            self.output.appended(piece.bytes.len());
-            bytes = &bytes[piece.bytes.len()..];
+            let n = bytes
+                .len()
+                .min(usize::try_from(self.size - used).unwrap_or(usize::MAX));
+            self.segment.write_all(&bytes[..n])?;
+            self.end += n as u64;
+            bytes = &bytes[n..];
         }
         Ok(())
     }
@@ -359,77 +315,160 @@ impl Serve {
         Ok(())
     }
 
-    fn control(&mut self) -> io::Result<bool> {
+    fn control(&mut self) -> io::Result<()> {
         while let Some(stream) = accept(&self.ctl)? {
-            self.watchers.push(Control {
+            self.watchers.push(Watcher {
                 stream,
-                watcher: Watcher::default(),
+                sent: None,
+                unsent: Vec::new(),
+                command: Vec::new(),
             });
         }
         let mut stop = false;
-        self.watchers.retain_mut(|Control { stream, watcher }| {
-            let mut buf = [0; 256];
-            let mut event = Exchange::Read(receive(stream, &mut buf));
-            loop {
-                let reply = watcher.step(self.output.end, event);
-                stop |= reply.stop;
-                event = match reply.next {
-                    Notify::Write => {
-                        Exchange::Written(stream.write(&watcher.unsent).map_err(|e| e.kind()))
-                    }
-                    Notify::LastRead => Exchange::LastRead(receive(stream, &mut buf)),
-                    Notify::Keep => return true,
-                    Notify::Drop => return false,
-                };
-            }
-        });
-        Ok(stop)
+        self.watchers
+            .retain_mut(|w| w.exchange(self.end, &mut stop));
+        if stop {
+            self.stop()?;
+        }
+        Ok(())
+    }
+
+    fn stop(&mut self) -> io::Result<bool> {
+        if self.exited.is_some() || self.kill_at.is_some() {
+            return Ok(false);
+        }
+        self.signal(libc::SIGTERM)?;
+        self.kill_at = Some(Instant::now() + self.kill_delay);
+        Ok(true)
     }
 }
 
-struct Control {
-    stream: UnixStream,
-    watcher: Watcher,
-}
-
-struct InputIo {
+/// Forwards one input connection at a time. Later connections wait in the socket backlog.
+struct Input {
     stdin: ChildStdin,
     listener: UnixListener,
     writer: Option<UnixStream>,
-    input: Input,
+    pending: Vec<u8>,
 }
 
-impl InputIo {
-    fn pump(&mut self) -> io::Result<bool> {
-        let mut buf = [0; INPUT_READ];
-        let mut event = Pump::Begin;
-        loop {
-            event = match self.input.step(self.writer.is_some(), event) {
-                Forward::Write => {
-                    Pump::Written(self.stdin.write(&self.input.pending).map_err(|e| e.kind()))
-                }
-                Forward::Accept => {
-                    self.writer = accept(&self.listener)?;
-                    Pump::Accepted
-                }
-                Forward::Read(limit) => {
-                    let writer = self.writer.as_mut().expect("connected writer");
-                    Pump::Read(receive(writer, &mut buf[..limit]))
-                }
-                Forward::DropWriter => {
-                    self.writer = None;
-                    return Ok(true);
-                }
-                Forward::Yield => return Ok(true),
-                Forward::Failed => return Ok(false),
-            };
+impl Input {
+    fn new(stdin: ChildStdin, listener: UnixListener) -> Self {
+        Self {
+            stdin,
+            listener,
+            writer: None,
+            pending: Vec::with_capacity(INPUT_BUFFER),
         }
+    }
+
+    fn interests(&self, fds: &mut Vec<libc::pollfd>) {
+        if !self.pending.is_empty() {
+            let mut fd = readable(&self.stdin);
+            fd.events = libc::POLLOUT;
+            fds.push(fd);
+        }
+        // A queued connection keeps the listener readable, so poll it only when idle.
+        match &self.writer {
+            None => fds.push(readable(&self.listener)),
+            Some(writer) if self.pending.len() < INPUT_BUFFER => fds.push(readable(writer)),
+            Some(_) => {}
+        }
+    }
+
+    /// Returns false if the holder can no longer forward input.
+    fn pump(&mut self) -> io::Result<bool> {
+        while !self.pending.is_empty() {
+            match self.stdin.write(&self.pending) {
+                Ok(0) => return Ok(false),
+                Ok(n) => {
+                    self.pending.drain(..n);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return Ok(false),
+            }
+        }
+        if self.writer.is_none() {
+            self.writer = accept(&self.listener)?;
+        }
+        let Some(writer) = &mut self.writer else {
+            return Ok(true);
+        };
+        let mut buf = [0; 8192];
+        while self.pending.len() < INPUT_BUFFER {
+            let room = buf.len().min(INPUT_BUFFER - self.pending.len());
+            match writer.read(&mut buf[..room]) {
+                Ok(n) if n > 0 => self.pending.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                _ => {
+                    self.writer = None;
+                    // Yield even if more connections are queued. Empty ones cost no buffer space.
+                    break;
+                }
+            }
+        }
+        Ok(true)
     }
 }
 
-fn receive<'a>(stream: &mut UnixStream, buf: &'a mut [u8]) -> Result<&'a [u8], io::ErrorKind> {
-    let n = stream.read(buf).map_err(|e| e.kind())?;
-    Ok(&buf[..n])
+struct Watcher {
+    stream: UnixStream,
+    sent: Option<u64>,
+    unsent: Vec<u8>,
+    command: Vec<u8>,
+}
+
+impl Watcher {
+    fn receive(&mut self, stop: &mut bool) -> bool {
+        let mut buf = [0; 256];
+        let n = match self.stream.read(&mut buf) {
+            Ok(0) => return false,
+            Ok(n) => n,
+            Err(e) => return e.kind() == io::ErrorKind::WouldBlock,
+        };
+        for &byte in &buf[..n] {
+            self.command.push(byte);
+            if self.command.len() > COMMAND_LIMIT {
+                return false;
+            }
+            if byte == b'\n' {
+                if self.command != STOP {
+                    return false;
+                }
+                *stop = true;
+                self.command.clear();
+            }
+        }
+        true
+    }
+
+    fn exchange(&mut self, end: u64, stop: &mut bool) -> bool {
+        if !self.receive(stop) {
+            return false;
+        }
+        // Finish a partial line before sending the newest offset to a slow follower.
+        loop {
+            if self.unsent.is_empty() {
+                if self.sent == Some(end) {
+                    return true;
+                }
+                self.unsent = format!("{end}\n").into_bytes();
+                self.sent = Some(end);
+            }
+            match self.stream.write(&self.unsent) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    self.unsent.drain(..n);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return true,
+                Err(_) => {
+                    // A one-shot client may have sent its command and closed during the write.
+                    self.receive(stop);
+                    return false;
+                }
+            }
+        }
+    }
 }
 
 fn listen(path: &Path) -> io::Result<UnixListener> {
@@ -531,83 +570,48 @@ fn child_notifications() -> io::Result<PipeReader> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::fd::OwnedFd;
+
     use super::*;
 
+    fn polled(input: &Input) -> Vec<i32> {
+        let mut fds = Vec::new();
+        input.interests(&mut fds);
+        fds.iter().map(|fd| fd.fd).collect()
+    }
+
     #[test]
-    fn holder_options_end_before_the_child_arguments() {
-        let defaults = ["root", "fixture2", "child"].map(Into::into);
-        let plain = options(&defaults).unwrap();
-        assert_eq!(plain.current_dir, None);
-        assert_eq!(
-            plain.limits,
-            Limits {
-                size: 262_144,
-                kill_delay: Duration::from_secs(5),
-                output_grace: Duration::from_secs(1)
-            }
-        );
-        let args = [
-            "--current-dir",
-            "/tmp/working directory",
-            "--segment-size",
-            "16",
-            "--kill-delay",
-            "31",
-            "--output-grace",
-            "47",
-            "/tmp/holders",
-            "fixture2",
-            "/bin/sh",
-            "-c",
-            "echo ok",
-            "--child",
-        ]
-        .map(Into::into);
-        let configured = options(&args).unwrap();
-        assert_eq!(
-            configured.current_dir,
-            Some(Path::new("/tmp/working directory"))
-        );
-        assert_eq!(
-            configured.limits,
-            Limits {
-                size: 16,
-                kill_delay: Duration::from_millis(31),
-                output_grace: Duration::from_millis(47)
-            }
-        );
-        assert_eq!(configured.holders, Path::new("/tmp/holders"));
-        assert_eq!(configured.id.as_str(), "fixture2");
-        assert_eq!(configured.program, "/bin/sh");
-        assert_eq!(configured.args, ["-c", "echo ok", "--child"]);
-        let zero = [
-            "--kill-delay",
-            "0",
-            "--output-grace",
-            "0",
-            "root",
-            "fixture2",
-            "child",
-        ]
-        .map(Into::into);
-        assert_eq!(
-            options(&zero).unwrap().limits,
-            Limits {
-                kill_delay: Duration::ZERO,
-                output_grace: Duration::ZERO,
-                ..plain.limits
-            }
-        );
-        for pair in [
-            ["--segment-size", "0"],
-            ["--unknown", "1"],
-            ["--kill-delay", "x"],
-        ] {
-            let mut args = pair.map(OsString::from).to_vec();
-            args.extend_from_slice(&defaults);
-            assert!(options(&args).is_none());
-        }
-        assert!(options(&["root", "bad", "child"].map(Into::into)).is_none());
-        assert!(options(&defaults[..2]).is_none());
+    fn input_polls_the_listener_only_without_a_connection() {
+        let dir = tempfile::Builder::new()
+            .prefix("ur-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join(INPUT);
+        let (mut reader, stdin) = io::pipe().unwrap();
+        nonblocking(&reader).unwrap();
+        let mut input = Input::new(OwnedFd::from(stdin).into(), listen(&path).unwrap());
+        let listener = input.listener.as_raw_fd();
+        assert_eq!(polled(&input), [listener]);
+        let mut first = UnixStream::connect(&path).unwrap();
+        let mut queued = UnixStream::connect(&path).unwrap();
+        assert!(input.pump().unwrap());
+        let writer = input.writer.as_ref().expect("accepted a connection");
+        assert_eq!(polled(&input), [writer.as_raw_fd()]);
+
+        first.write_all(b"first").unwrap();
+        queued.write_all(b"queued").unwrap();
+        drop(first);
+        drop(queued);
+        // The EOF and the first writer's last bytes are read in the same turn.
+        assert!(input.pump().unwrap());
+        assert_eq!(input.pending, b"first");
+        assert_eq!(polled(&input), [input.stdin.as_raw_fd(), listener]);
+        // The next connection stays queued until the following turn.
+        assert!(input.pump().unwrap());
+        assert_eq!(input.pending, b"queued");
+        assert!(input.pump().unwrap());
+        let mut bytes = [0; 11];
+        reader.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"firstqueued");
     }
 }

@@ -1,9 +1,9 @@
 //! Starts a holder and waits for publication without polling its directory.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -104,7 +104,12 @@ impl Starter {
     /// # Errors
     /// Returns `AlreadyExists` for an excluded ID, or an error as for [`Self::start`].
     pub fn start_excluding(&self, reserved: impl FnOnce(&Id) -> bool) -> io::Result<Holder> {
-        self.start_registered(|id| available(reserved(id)))
+        self.start_registered(|id| {
+            if reserved(id) {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            Ok(())
+        })
     }
 
     /// Registers the new ID after checking the directory and before launching `ur-hold`.
@@ -119,213 +124,59 @@ impl Starter {
         let id = Id::random()?;
         let dir = self.holders.join(id.as_str());
         let pending = self.holders.join(id.pending());
-        let request = self.candidate(&id, dir.try_exists()? || pending.try_exists()?)?;
-        let (mut stderr, writer) = io::pipe()?;
-        let registration = register(request.id);
-        let launch = request.registered(registration)?;
-        let mut command = Command::new(launch.executable);
-        if let Some(path) = launch.path {
+        if dir.try_exists()? || pending.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let mut command = Command::new(&self.ur_hold);
+        if let Some(dir) = &self.current_dir {
+            command.arg("--current-dir").arg(dir);
+        }
+        if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }
+        if let Some(bytes) = self.segment_size {
+            command.arg("--segment-size").arg(bytes.to_string());
+        }
+        if let Some(delay) = self.kill_delay {
+            command
+                .arg("--kill-delay")
+                .arg(delay.as_millis().to_string());
+        }
+        if let Some(grace) = self.output_grace {
+            command
+                .arg("--output-grace")
+                .arg(grace.as_millis().to_string());
+        }
+        let (mut stderr, writer) = io::pipe()?;
+        register(&id)?;
         let mut process = command
-            .args(launch.args)
+            .arg(&self.holders)
+            .arg(id.as_str())
+            .arg(&self.program)
+            .args(&self.args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(writer)
             .spawn()?;
         drop(command); // Only the holder should keep the readiness pipe open.
         let mut message = Vec::new();
-        let mut action = readiness(stderr.read_to_end(&mut message));
-        loop {
-            match action {
-                Ready::CheckPublished => action = publication(dir.try_exists().ok()),
-                Ready::WaitAndRemove => {
-                    process.wait()?;
-                    crate::layout::optional(fs::remove_dir_all(pending))?;
-                    return Err(failed_start(&message));
-                }
-                Ready::Reap(result) => {
-                    thread::spawn(move || {
-                        let _ = process.wait();
-                    });
-                    result?;
-                    return Holder::open(&self.holders, &id);
-                }
+        let result = stderr.read_to_end(&mut message);
+        if result.is_ok() && matches!(dir.try_exists(), Ok(false)) {
+            process.wait()?;
+            match fs::remove_dir_all(pending) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
             }
+            return Err(io::Error::other(if message.is_empty() {
+                "ur-hold exited before publication".to_owned()
+            } else {
+                String::from_utf8_lossy(&message).trim_end().to_owned()
+            }));
         }
-    }
-
-    fn candidate<'a>(&'a self, id: &'a Id, occupied: bool) -> io::Result<Register<'a>> {
-        available(occupied)?;
-        Ok(Register { starter: self, id })
-    }
-}
-
-fn available(occupied: bool) -> io::Result<()> {
-    if occupied {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    Ok(())
-}
-
-#[derive(Debug)]
-struct Register<'a> {
-    starter: &'a Starter,
-    id: &'a Id,
-}
-
-#[derive(Debug)]
-struct Launch<'a> {
-    executable: &'a Path,
-    args: Vec<OsString>,
-    path: Option<&'a OsStr>,
-}
-
-impl<'a> Register<'a> {
-    fn registered(self, result: io::Result<()>) -> io::Result<Launch<'a>> {
+        thread::spawn(move || {
+            let _ = process.wait();
+        });
         result?;
-        let starter = self.starter;
-        let mut args = Vec::new();
-        if let Some(dir) = &starter.current_dir {
-            args.extend(["--current-dir".into(), dir.into()]);
-        }
-        if let Some(bytes) = starter.segment_size {
-            args.extend(["--segment-size".into(), bytes.to_string().into()]);
-        }
-        if let Some(delay) = starter.kill_delay {
-            args.extend(["--kill-delay".into(), delay.as_millis().to_string().into()]);
-        }
-        if let Some(grace) = starter.output_grace {
-            args.extend([
-                "--output-grace".into(),
-                grace.as_millis().to_string().into(),
-            ]);
-        }
-        args.extend([
-            starter.holders.clone().into_os_string(),
-            self.id.as_str().into(),
-            starter.program.clone(),
-        ]);
-        args.extend_from_slice(&starter.args);
-        Ok(Launch {
-            executable: &starter.ur_hold,
-            args,
-            path: starter.search_path.as_deref(),
-        })
-    }
-}
-
-#[derive(Debug)]
-enum Ready {
-    CheckPublished,
-    WaitAndRemove,
-    Reap(io::Result<()>),
-}
-
-fn readiness(result: io::Result<usize>) -> Ready {
-    match result {
-        Ok(_) => Ready::CheckPublished,
-        Err(e) => Ready::Reap(Err(e)),
-    }
-}
-
-fn publication(exists: Option<bool>) -> Ready {
-    match exists {
-        Some(false) => Ready::WaitAndRemove,
-        Some(true) | None => Ready::Reap(Ok(())),
-    }
-}
-
-fn failed_start(message: &[u8]) -> io::Error {
-    io::Error::other(if message.is_empty() {
-        "ur-hold exited before publication".to_owned()
-    } else {
-        String::from_utf8_lossy(message).trim_end().to_owned()
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::ffi::OsStrExt;
-
-    #[test]
-    fn registration_precedes_launch() {
-        let id = "fixture2".parse().unwrap();
-        let starter = Starter::new("ur-hold", "/tmp/holders", "/bin/sh")
-            .current_dir("/tmp/working directory")
-            .search_path("/some/bin:/other/bin")
-            .segment_size(16)
-            .kill_delay(Duration::from_micros(31_999))
-            .output_grace(Duration::from_millis(47))
-            .args(["-c", "echo ok"]);
-        assert_eq!(
-            starter.candidate(&id, true).unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
-        );
-        let request = starter.candidate(&id, false).unwrap();
-        assert_eq!(request.id, &id);
-        let denied = io::ErrorKind::PermissionDenied;
-        assert_eq!(
-            request.registered(Err(denied.into())).unwrap_err().kind(),
-            denied
-        );
-        let launch = starter
-            .candidate(&id, false)
-            .unwrap()
-            .registered(Ok(()))
-            .unwrap();
-        assert_eq!(launch.executable, Path::new("ur-hold"));
-        assert_eq!(launch.path, Some(OsStr::new("/some/bin:/other/bin")));
-        assert_eq!(
-            launch.args,
-            [
-                "--current-dir",
-                "/tmp/working directory",
-                "--segment-size",
-                "16",
-                "--kill-delay",
-                "31",
-                "--output-grace",
-                "47",
-                "/tmp/holders",
-                "fixture2",
-                "/bin/sh",
-                "-c",
-                "echo ok"
-            ]
-        );
-        let raw = OsStr::from_bytes(b"\xff");
-        let plain = Starter::new("hold", "root", "child").arg(raw);
-        let launch = plain
-            .candidate(&id, false)
-            .unwrap()
-            .registered(Ok(()))
-            .unwrap();
-        assert_eq!(launch.path, None);
-        assert_eq!(
-            launch.args,
-            [
-                OsStr::new("root"),
-                "fixture2".as_ref(),
-                "child".as_ref(),
-                raw
-            ]
-        );
-    }
-
-    #[test]
-    fn only_confirmed_absence_allows_cleanup() {
-        let denied = io::ErrorKind::PermissionDenied;
-        assert!(matches!(readiness(Ok(0)), Ready::CheckPublished));
-        assert!(matches!(readiness(Err(denied.into())), Ready::Reap(Err(e)) if e.kind() == denied));
-        assert!(matches!(publication(Some(true)), Ready::Reap(Ok(()))));
-        assert!(matches!(publication(None), Ready::Reap(Ok(()))));
-        assert!(matches!(publication(Some(false)), Ready::WaitAndRemove));
-        assert_eq!(
-            failed_start(b"").to_string(),
-            "ur-hold exited before publication"
-        );
-        assert_eq!(failed_start(b"ur-hold: \xff \n").to_string(), "ur-hold: �");
+        Holder::open(&self.holders, &id)
     }
 }
