@@ -2,22 +2,18 @@
 
 The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
 
-## Workflow
-
-- Work directly by default. For copy, styling, straightforward behavior changes and fixes with a known cause, edit the code, read the diff, run the required checks and commit. No child sessions, plans, work logs or review documents.
-
 ## Task workspaces
 
 Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`).
 
-1. From the main workspace, the coordinator creates one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. All stages of that task share this directory. Independent tasks get separate workspaces.
-2. Stages leave their changes in `@` for the next stage. The coordinator checks `jj st` and `jj diff` in the task workspace, resolves any conflicts, verifies the result and runs `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
+1. From the main workspace, create one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. Independent tasks get separate workspaces.
+2. Check `jj st` and `jj diff` in the task workspace, resolve any conflicts, verify the result and run `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
 3. From a clean main workspace, use `jj new <change-id>` to advance to a direct successor, or `jj new <change-id-a> <change-id-b>` to combine independent checkpoints. Resolve conflicts in the files, confirm with `jj st` and run the required checks on the combined result before `jj commit -m "Merge <a> and <b>"`.
-4. Once the result is integrated and all stage sessions are finished, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace. Push only at the user's request.
+4. Once the result is integrated, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace. Push only at the user's request.
 
 ## Scope
 
-- Build all of what the task asks and nothing beyond it. If the task has a work log, list follow-up work there.
+- Build all of what the task asks and nothing beyond it.
 - Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
 - Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
 - Handle the requested behavior and failures that can affect it in normal use. Propagate other failures with `?` or panic. Don't expand the task to cover speculative edge cases.
@@ -33,23 +29,19 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 
 ## Checks
 
-- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-harness`, `ur-pi`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting. Required for every change.
-- `make test`: the workspace tests. Required for every change.
-- `make test-pi`: runs an installed Pi against a loopback provider in a fresh home, with no credentials: a file read, a streamed answer, an interrupt, and a follow-up. Needs Pi and Node on the `PATH`. Required for every change to the Pi adapter, the session rules, or the code that connects them.
-- `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths, and does not install a login item. The session that runs it opens every screenshot. Required for every change to the window or to the streams it reads.
-- `make test-skip-adoption`: starts a ticker without `urd`, then checks that an ordinary `urd` lists it and one that skips adoption doesn't. Required for every change to `urd`'s adoption or to `crates/urd/tests/holders.rs`.
-- `make test-upgrade`, `make test-skip-setsid` and `make test-pi-upgrade`: run one at a time on a real macOS desktop with the signing identity in the login keychain and no user holders. Each replaces `~/Applications/Ur.app` and its login agent, uses private test roots and restores an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. The third also needs Pi and Node on the `PATH`. It gives the login agent an isolated Pi and loopback provider, and checks that two Pi sessions, one mid-answer, survive an upgrade and continue on the new build. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders. Run when the task requires them.
-- `make format`: rewrites the code in the style `make lint` checks.
+Every commit passes `make lint` and `make test`. `make format` fixes formatting. Lint needs `rustup target add x86_64-unknown-linux-gnu` once.
 
-Each required check passes on the code that is committed.
+Also run, when the change touches:
+
+- The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
+- The window or the streams it reads: `make test-client-window`. Needs a GUI session. Open every screenshot it prints.
+- urd's adoption: `make test-skip-adoption`.
+- Holders, handoff, `ur.db` or installation: `make test-upgrade`, `make test-skip-setsid` and `make test-pi-upgrade`, one at a time. They replace `~/Applications/Ur.app` and need the signing identity; the Pi one also needs Pi and Node. If one is interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the recovery command it prints.
 
 ## Verification
 
-- Test what a user or caller can rely on. Assert order only when changing it would break that promise. A refactor that preserves behavior should leave the tests passing.
-- When fixing unreliable tests, identify how a correct build can fail or a broken one can pass. Fix that assumption in the existing test. Leave reliable coverage alone and delete duplicates.
-- Use the simplest check that catches the failure. Don't change production interfaces or build a test harness to observe internal steps. If a test needs either, reconsider what it should prove.
-- Use real resources only to verify properties that depend on those resources. Isolate them, wait for observable events and clean up on success and failure.
-- A test's verdict must not depend on scheduling, machine speed or incidental event ordering. Deadlines detect hangs only.
-- Production code has no test-specific behavior.
-- One run must suffice. Repetition, retries and load testing do not establish correctness.
-- Verify the result in its intended environment. Report what was not checked.
+- Test what callers rely on, with the simplest check that catches the failure. No test-only behavior or interfaces in production code.
+- A verdict must not depend on timing or scheduling. Deadlines only detect hangs. One run must suffice.
+- Use real resources only for properties that depend on them. Isolate them and clean up.
+- Fix a flaky test by correcting its false assumption, never by retrying.
+- Verify in the intended environment and report what you didn't check.
