@@ -122,7 +122,7 @@ fn a_late_session_holder_is_stopped() {
     let state: String = db
         .query_row("SELECT state FROM sessions", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(state, r#"{"Ended":"Interrupted"}"#);
+    assert_eq!(state, r#"{"Stopped":"Interrupted"}"#);
 }
 
 #[test]

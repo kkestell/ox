@@ -9,7 +9,7 @@ Ur is a native desktop app for working with coding agents. The window attaches t
 | 1. Live upgrades | Done. Ship a signed macOS app, register the login agent and keep child processes alive across replacement. |
 | 1.5. Simplify storage | Done. Keep the holder and its output spool. Remove the byte service, archive and tail viewer. |
 | 2. Use Pi to work on Ur | In progress. The signed upgrade is verified on macOS. The real-work check remains. |
-| 3. Session lifecycle | Next. Park idle sessions, resume stopped sessions with their harness context, and archive and unarchive. |
+| 3. Session lifecycle | Done. Idle sessions park, stopped sessions resume from Pi's saved context, and sessions archive and unarchive. `make test-pi` and `make test-pi-upgrade` prove the gate. |
 
 ## Milestone 2
 
@@ -44,22 +44,23 @@ Keep many sessions without keeping many agents running. A session outlives its p
 2. **Resume.** A stopped session accepts a new message and continues from the context the harness saved, not a replay of the displayed transcript. Pi drops `--no-session` and resumes its own session file; see [Pi session behavior](harnesses/pi.md).
 3. **Archive.** Hide a session from the sidebar, keep its transcript readable and refuse new messages. Unarchive returns it as a stopped session that can resume.
 
-### Open decisions
+### Decisions
 
-- Whether parking is automatic after an idle period, explicit, or both.
-- What a session shows and allows when its saved harness context is missing or its directory is gone.
+- Parking is automatic after 10 idle minutes.
+- A missing Pi file means Pi never saved a message, so Pi starts empty.
+- A missing directory fails startup with Pi's diagnostic and leaves the session stopped.
 
 ### Milestone gate
 
-Park a Pi session, then send a follow-up that depends on earlier context and get a correct answer without restating it. Repeat after End, after a daemon restart and after a signed upgrade. Archive the session, read its transcript, unarchive it and continue.
+Park a Pi session, then send a follow-up that depends on earlier context and get a correct answer without restating it. Repeat after Stop, after a daemon restart and after a signed upgrade. Archive the session, read its transcript, unarchive it and continue.
 
 ## Product decisions
 
 - **Ownership.** `ur` owns the window and installation. `ur-protocol` owns the socket messages. `urd` owns session rules, work IDs, persistence and streaming. `ur-harness` defines shared items and changes. `ur-pi` interprets Pi records and returns commands and changes; it never mutates a session. `ur-hold` owns child I/O, retained output and exit records. Harness crates have no daemon, database, socket or UI dependency.
-- **Sessions.** A stable session ID identifies history, not a process or native harness ID. Send only when ready. Interrupt targets a specific piece of work and leaves the conversation open. End stops the child and drains remaining output. Today, ended sessions are readable but cannot resume. Pi runs with `--no-session`; the displayed transcript is not its model context.
+- **Sessions.** A stable session ID identifies history, not a process or native harness ID. Send to a ready or stopped session. Interrupt targets a specific piece of work and leaves the conversation open. Stop ends the agent and drains its output. A stopped session resumes on the next message from the harness's own saved context; Pi runs with `--session` on a file Ur owns.
 - **History.** Save prompts, finished blocks, tool calls, results and outcomes, not raw RPC traffic or one transaction per token. Keep useful partial output on interruption. Never replay a command whose outcome is uncertain. Only report that a tool did not run when the agent rejected it or the work settled without a start.
 - **Window.** Switch or reconnect using a fresh snapshot followed by live changes without a gap. Ignore stale selections, keep focus when other sessions update and follow output only from the bottom. Disable commands while offline. Enter sends, Shift-Enter inserts a newline, Escape dismisses an overlay before interrupting. The selected folder is a working directory, not a sandbox.
-- **Installer compatibility.** Keep the installer hello, `Prepare` and its replies stable. Across protocol versions, only the installer can connect and only `Prepare` is allowed. With no live sessions any handoff format works. Otherwise refuse an incompatible format before replacement and name the sessions to end.
+- **Installer compatibility.** Keep the installer hello, `Prepare` and its replies stable. Across protocol versions, only the installer can connect and only `Prepare` is allowed. With no live sessions any handoff format works. Otherwise refuse an incompatible format before replacement and name the sessions to stop.
 - **Upgrade.** Block new commands, verify handoff readiness and pause between records, not until work ends. Save the open items, work, opaque adapter state and next unread offset together. Hold the installer connection through the swap. On abandonment discard the handoff and resume. The replacement takes the daemon lock, consumes the saved state once and continues from each offset, including output written during downtime. Until Ur is ready for real use, a saved format change has no migration and the old database is deleted.
 - **Crash.** Keep committed history. Without a valid handoff, mark unfinished work interrupted and stop remaining agents through verified holders. Never infer that a lost holder means its child stopped. No promise to preserve in-flight work across power loss, logout or reboot.
 

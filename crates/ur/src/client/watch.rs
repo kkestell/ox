@@ -72,9 +72,9 @@ impl Client {
     }
 
     pub(super) fn can_send(&self, cx: &Context<Self>) -> bool {
-        self.action_target()
-            .is_some_and(|s| s.state == SessionState::Ready && s.model.is_some())
-            && !self.composer.read(cx).value().trim().is_empty()
+        self.action_target().is_some_and(|s| {
+            !s.archived && matches!(s.state, SessionState::Ready | SessionState::Stopped(_))
+        }) && !self.composer.read(cx).value().trim().is_empty()
     }
 
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
@@ -115,7 +115,8 @@ impl Client {
             RequestBody::StartSession { .. } => Pending::Start { select: true },
             RequestBody::Send { session, .. }
             | RequestBody::Interrupt { session, .. }
-            | RequestBody::EndSession { session } => Pending::Action {
+            | RequestBody::StopSession { session }
+            | RequestBody::ArchiveSession { session, .. } => Pending::Action {
                 session,
                 open: watch.open.unwrap(),
                 send: matches!(body, RequestBody::Send { .. }),
@@ -180,7 +181,7 @@ impl Client {
                 list.scroll_to_item(ix, ScrollStrategy::Nearest, window, cx);
             }
         });
-        if focus && !matches!(self.sessions[&session].state, SessionState::Ended(_)) {
+        if focus && !self.sessions[&session].archived {
             self.composer.focus_handle(cx).focus(window, cx);
         }
         cx.notify();
@@ -212,7 +213,12 @@ impl Client {
                     if watch.started == Some(key) {
                         choose = Some((key, true));
                     }
-                    if self.sessions.insert(key, session).is_none() {
+                    let archived = session.archived;
+                    if self
+                        .sessions
+                        .insert(key, session)
+                        .is_none_or(|old| old.archived != archived)
+                    {
                         self.group(window, cx);
                     }
                 }
@@ -223,7 +229,8 @@ impl Client {
                         .ok_or_else(|| io::Error::other("unexpected session snapshot"))?;
                     self.group(window, cx);
                     let last = self.selected.filter(|id| self.sessions.contains_key(id));
-                    if let Some(key) = last.or_else(|| self.sessions.keys().next_back().copied()) {
+                    let newest = self.sessions.values().rev().find(|s| !s.archived);
+                    if let Some(key) = last.or(newest.map(|s| s.id)) {
                         choose = Some((key, last.is_none()));
                     } else {
                         self.selected = None;

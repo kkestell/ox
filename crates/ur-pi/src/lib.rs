@@ -14,11 +14,10 @@ pub const PROGRAM: &str = "pi";
 /// Whether Pi can interrupt work without exiting.
 pub const INTERRUPTIBLE: bool = true;
 
-/// Launch arguments for one conversation over RPC.
+/// Launch arguments for one conversation over RPC, before `--session <file>`.
 pub const ARGS: &[&str] = &[
     "--mode",
     "rpc",
-    "--no-session",
     "--no-extensions",
     "--no-mcp",
     "--no-skills",

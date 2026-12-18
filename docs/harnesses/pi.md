@@ -21,8 +21,8 @@ The Pi 1.10.0 probes ran on macOS over stdio against a loopback test provider. E
 ### Flags
 
 ```sh
-pi --mode rpc --no-session --no-extensions --no-mcp \
-  --no-skills --no-prompt-templates --tools read,bash,edit,write
+pi --mode rpc --no-extensions --no-mcp --no-skills --no-prompt-templates \
+  --tools read,bash,edit,write --session <data>/pi/<session>.jsonl
 ```
 
 Pi used the launch directory for the system prompt and `bash`. One process
@@ -131,6 +131,7 @@ named with a timestamp and session ID. Its version 3 `session` header held
 | `--session /absolute/file.jsonl` in another directory | Same session; `bash` ran in the stored directory. |
 | `--session ID` in another directory | Pi asked on stderr whether to fork. With a `get_state` line on stdin it printed `Aborted.` and exited 0 without an RPC reply. |
 | `--session /absolute/file.jsonl` after deleting the stored directory | Diagnostic on stderr naming the missing directory, file and current directory; exit 1. |
+| `--session /absolute/new.jsonl` naming a file that does not exist (1.10.0) | New ID; `get_state` reported that path as `sessionFile` with `messageCount: 0`; the file did not exist yet. |
 | `--fork /absolute/file.jsonl` in another directory, both before and after deletion | New ID and file with the earlier history and name. `bash` ran in the new directory. |
 
 ## Models and effort

@@ -10,7 +10,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use session::{End, Session, State};
+use session::{Item, Session, State, Stop};
 use ur_pi as pi;
 use ur_protocol::ChildExit;
 
@@ -27,11 +27,11 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn start() -> (Self, Command) {
+    fn start(model: Option<(String, String, String)>, items: Vec<Item>) -> (Self, Command) {
         let (pi, command) = pi::Pi::start();
         (
             Self {
-                session: Session::new(pi::INTERRUPTIBLE),
+                session: Session::new(pi::INTERRUPTIBLE, model, items),
                 pi,
             },
             Command::Write(command),
@@ -51,19 +51,31 @@ impl Conversation {
         self.pi.interrupt().map(Command::Write)
     }
 
-    fn end(&mut self) -> Option<Command> {
-        self.session.end(End::User).then_some(Command::Stop)
+    fn stop(&mut self) -> Option<Command> {
+        self.session.stop(Stop::User).then_some(Command::Stop)
+    }
+
+    fn park(&mut self) -> Option<Command> {
+        self.session.stop(Stop::Parked).then_some(Command::Stop)
+    }
+
+    fn archive(&mut self) -> Option<Command> {
+        if self.session.state != State::Ready {
+            return None;
+        }
+        self.session.archived = true;
+        self.stop()
     }
 
     fn feed(&mut self, mut bytes: &[u8]) -> Option<Command> {
         if matches!(
             self.session.state,
-            State::Ending { working: false, .. }
-                | State::Ending {
-                    reason: End::Failed(_),
+            State::Stopping { working: false, .. }
+                | State::Stopping {
+                    reason: Stop::Failed(_),
                     ..
                 }
-                | State::Ended(_)
+                | State::Stopped(_)
         ) {
             return None;
         }
@@ -83,7 +95,7 @@ impl Conversation {
             if let Err(error) = result {
                 return self
                     .session
-                    .end(End::Failed(error.to_string()))
+                    .stop(Stop::Failed(error.to_string()))
                     .then_some(Command::Stop);
             }
         }
@@ -94,6 +106,6 @@ impl Conversation {
     }
 
     fn exited(&mut self, exit: ChildExit) {
-        self.session.closed(End::Exited(exit));
+        self.session.closed(Stop::Exited(exit));
     }
 }

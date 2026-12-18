@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use gpui_kit::component::{
-    ActiveTheme, Disableable, IndexPath, Sizable, WindowExt,
+    ActiveTheme, Disableable, IndexPath, Selectable, Sizable, WindowExt,
     alert::Alert,
-    button::{Button, ButtonVariant, ButtonVariants},
+    button::{Button, ButtonVariants},
     empty::Empty,
     h_flex,
     input::Textarea,
@@ -19,7 +19,7 @@ use gpui_kit::{
     Styled, TestSupportExt, WeakEntity, Window, WindowBounds, WindowOptions, actions, div, px,
     rems, size,
 };
-use ur_protocol::{ChildExit, End, RequestBody, SessionInfo, SessionState};
+use ur_protocol::{ChildExit, RequestBody, SessionInfo, SessionState, Stop};
 
 use super::{Client, Daemon, conversation};
 use crate::BUILD_ID;
@@ -107,7 +107,7 @@ impl ListDelegate for Folders {
         let id = self.sections[ix.section].1[ix.row];
         let client = self.client.upgrade()?;
         let info = &client.read(cx).sessions[&id];
-        Some(format!("{} · {}", title(info), status(&info.state)).into())
+        Some(format!("{} · {}", title(info), status(info)).into())
     }
 
     fn render_item(
@@ -131,7 +131,7 @@ impl ListDelegate for Folders {
                         .min_w_0()
                         .gap_2()
                         .child(div().min_w_0().flex_1().truncate().child(title(info)))
-                        .child(div().flex_none().text_xs().child(status(&info.state))),
+                        .child(div().flex_none().text_xs().child(status(info))),
                 ),
         )
     }
@@ -167,14 +167,18 @@ fn title(info: &SessionInfo) -> String {
     }
 }
 
-fn status(state: &SessionState) -> &'static str {
-    match state {
+fn status(info: &SessionInfo) -> &'static str {
+    if info.archived {
+        return "Archived";
+    }
+    match info.state {
         SessionState::Starting => "Starting",
         SessionState::Ready => "Ready",
         SessionState::Working { .. } => "Working",
         SessionState::Interrupting(_) => "Interrupting",
-        SessionState::Ending => "Ending",
-        SessionState::Ended(_) => "Ended",
+        SessionState::Stopping => "Stopping",
+        SessionState::Stopped(Stop::Parked) => "Parked",
+        SessionState::Stopped(_) => "Stopped",
     }
 }
 
@@ -183,6 +187,9 @@ impl Client {
         let mut folders = BTreeMap::new();
         let mut names = HashMap::new();
         for info in self.sessions.values().rev() {
+            if info.archived != self.show_archived {
+                continue;
+            }
             let dir = &info.directory;
             let name = Path::new(dir)
                 .file_name()
@@ -242,36 +249,6 @@ impl Client {
         .detach();
     }
 
-    fn confirm_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(info) = self.action_target() else {
-            return;
-        };
-        let session = info.id;
-        let name = title(info);
-        let view = cx.weak_entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            alert
-                .confirm()
-                .title(format!("End “{name}”?"))
-                .description("You can still read this conversation, but you can’t resume it.")
-                .ok_text("End")
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text("Cancel")
-                .on_ok(move |_, _, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        if this.action_target().is_some_and(|s| {
-                            s.id == session
-                                && !matches!(s.state, SessionState::Ending | SessionState::Ended(_))
-                        }) {
-                            this.command(RequestBody::EndSession { session }, cx);
-                        }
-                    });
-                    true
-                })
-        });
-    }
-
     fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let sidebar = v_flex()
             .w(rems(16.))
@@ -281,13 +258,29 @@ impl Client {
             .border_r_1()
             .border_color(cx.theme().border)
             .child(
-                div().p_3().child(
-                    Button::new("new")
-                        .label("New session…")
-                        .w_full()
-                        .disabled(!self.can_start())
-                        .on_click(cx.listener(|this, _, window, cx| this.new_session(window, cx))),
-                ),
+                h_flex()
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        Button::new("new")
+                            .label("New session…")
+                            .flex_1()
+                            .disabled(!self.can_start())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.new_session(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("archived")
+                            .ghost()
+                            .label("Archived")
+                            .selected(self.show_archived)
+                            .toggled(self.show_archived)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.show_archived = !this.show_archived;
+                                this.group(window, cx);
+                            })),
+                    ),
             )
             .child(
                 div()
@@ -337,21 +330,36 @@ impl Client {
                         )
                     }),
             )
-            .child(
-                Label::new(status(&info.state))
-                    .id("state")
-                    .flex_none()
-                    .text_sm(),
-            )
-            .when(!matches!(info.state, SessionState::Ended(_)), |header| {
+            .child(Label::new(status(info)).id("state").flex_none().text_sm())
+            .when(!matches!(info.state, SessionState::Stopped(_)), |header| {
+                let session = info.id;
                 header.child(
-                    Button::new("end")
-                        .label("End…")
+                    Button::new("stop")
+                        .label("Stop")
                         .disabled(
-                            self.action_target().is_none() || info.state == SessionState::Ending,
+                            self.action_target().is_none() || info.state == SessionState::Stopping,
                         )
-                        .on_click(cx.listener(|this, _, window, cx| this.confirm_end(window, cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.command(RequestBody::StopSession { session }, cx);
+                        })),
                 )
+            })
+            .child({
+                let (session, archived) = (info.id, !info.archived);
+                let button = if info.archived {
+                    Button::new("unarchive").label("Unarchive")
+                } else {
+                    Button::new("archive").label("Archive")
+                };
+                button
+                    .disabled(
+                        self.action_target().is_none()
+                            || !matches!(info.state, SessionState::Stopped(_))
+                                && (info.archived || info.state != SessionState::Ready),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.command(RequestBody::ArchiveSession { session, archived }, cx);
+                    }))
             })
     }
 
@@ -369,19 +377,29 @@ impl Client {
                 )
             })
             .child(self.messages(info.id, cx));
-        if let SessionState::Ended(end) = &info.state {
-            let reason = match end {
-                End::User => "You ended this session.".into(),
-                End::Lost => "Lost contact with the agent. It may still be running.".into(),
-                End::Interrupted => "The daemon stopped. This session was interrupted.".into(),
-                End::Failed(message) => format!("Session failed: {message}"),
-                End::Exited(ChildExit::Code(code)) => format!("The agent exited with code {code}."),
-                End::Exited(ChildExit::Signal(signal)) => {
-                    format!("The agent exited on signal {signal}.")
+        if let SessionState::Stopped(stop) = &info.state {
+            let reason = match stop {
+                Stop::User | Stop::Parked => None,
+                Stop::Interrupted => Some("Ur restarted and stopped the agent.".into()),
+                Stop::Lost => Some("Lost contact with the agent. It may still be running.".into()),
+                Stop::Failed(message) => Some(format!("The agent failed: {message}")),
+                Stop::Exited(ChildExit::Code(code)) => {
+                    Some(format!("The agent exited with code {code}."))
+                }
+                Stop::Exited(ChildExit::Signal(signal)) => {
+                    Some(format!("The agent exited on signal {signal}."))
                 }
             };
-            body = body.child(label("ended", reason).p_4().text_sm());
-        } else {
+            body = body.when_some(reason, |body, reason| {
+                body.child(
+                    label("stopped", reason)
+                        .px_4()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                )
+            });
+        }
+        if !info.archived {
             let action = if let SessionState::Working {
                 work,
                 interruptible,
@@ -415,7 +433,10 @@ impl Client {
                                 .aria_label("Message")
                                 .readonly(
                                     self.action_target().is_none()
-                                        || info.state != SessionState::Ready,
+                                        || !matches!(
+                                            info.state,
+                                            SessionState::Ready | SessionState::Stopped(_)
+                                        ),
                                 ),
                         ),
                     )

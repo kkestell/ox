@@ -1,19 +1,27 @@
 //! Exercise session commands through a real daemon, holders and scripted Pi.
 
 mod common;
+#[path = "common/loopback.rs"]
+mod loopback;
 
 use std::fs;
+use std::io::ErrorKind;
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Barrier;
 use std::thread;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use ur_hold::{Holder, Status};
-use ur_protocol::{HANDOFF, PROTOCOL, Paths, RequestBody, ResponseBody};
+use ur_protocol::{
+    HANDOFF, Item, Outcome, PROTOCOL, Paths, RequestBody, ResponseBody, SessionState, Stop,
+};
 
-use common::{Client, Daemon, KillHolders, request, roots, until, urd};
+use common::{Client, Daemon, HANG, KillHolders, request, roots, until, urd};
+use loopback::{chunk, has};
 
 struct Server<'a> {
     paths: &'a Paths,
@@ -66,14 +74,14 @@ impl Server<'_> {
     fn ready(&self, session: i64) {
         until("waiting for Ready", || {
             let state = self.state(session);
-            assert!(state["Ended"].is_null(), "{state}");
+            assert!(state["Stopped"].is_null(), "{state}");
             (state == "Ready").then_some(())
         });
     }
 
-    fn ended(&self, session: i64) -> Value {
-        until("waiting for Ended", || {
-            self.state(session).get("Ended").cloned()
+    fn stopped(&self, session: i64) -> Value {
+        until("waiting for Stopped", || {
+            self.state(session).get("Stopped").cloned()
         })
     }
 
@@ -97,26 +105,29 @@ impl Server<'_> {
     }
 
     fn send(&self, session: i64, text: &str) {
-        self.ready(session);
         let send = RequestBody::Send {
             session,
             text: text.into(),
         };
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        until("submitting the prompt", || {
+            let items = self.items(session);
+            let last = items.iter().rev().find_map(|item| item.get("User"));
+            (last == Some(&json!(text))).then_some(())
+        });
     }
 
-    fn end(&self, session: i64) {
+    fn stop(&self, session: i64) {
         assert_eq!(
-            request(self.paths, RequestBody::EndSession { session }),
+            request(self.paths, RequestBody::StopSession { session }),
             ResponseBody::Accepted
         );
-        assert_eq!(self.ended(session), "User");
+        assert_eq!(self.stopped(session), "User");
     }
 }
 
 #[test]
 fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
-    use ur_protocol::{Item, Outcome, SessionState};
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
@@ -131,6 +142,13 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         assert_eq!(session.id, id);
         session
     };
+    assert_eq!(summary().state, SessionState::Stopped(Stop::Parked));
+    let mut view = Client::new(&paths);
+    view.send(10, RequestBody::OpenConversation { session: id });
+    assert_eq!(view.reply(10), ResponseBody::SnapshotEnd);
+    let text = "stream".into();
+    let send = RequestBody::Send { session: id, text };
+    assert_eq!(request(&paths, send), ResponseBody::Accepted);
     assert_eq!(summary().state, SessionState::Starting);
     fs::write(paths.state().join("delayed/start"), []).unwrap();
     let ready = summary();
@@ -139,10 +157,6 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         ready.model,
         Some(("loopback".into(), "fixture".into(), "off".into()))
     );
-    let mut view = Client::new(&paths);
-    view.send(10, RequestBody::OpenConversation { session: id });
-    assert_eq!(view.reply(10), ResponseBody::SnapshotEnd);
-    server.send(id, "stream");
     let working = summary();
     assert_eq!(working.title, "stream");
     assert_eq!(
@@ -196,15 +210,14 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         assert_eq!(reader.reply(request), outcome);
     }
     assert_eq!(summary().state, SessionState::Ready);
-    server.end(id);
-    assert_eq!(summary().state, SessionState::Ending);
-    let ended = summary();
-    assert_eq!(ended.state, SessionState::Ended(ur_protocol::End::User));
+    server.stop(id);
+    assert_eq!(summary().state, SessionState::Stopping);
+    let stopped = summary();
     drop(server);
     let _reopened = serve(&paths);
     let mut history = Client::new(&paths);
     history.send(5, RequestBody::WatchSessions);
-    assert_eq!(history.reply(5), ResponseBody::Session { session: ended });
+    assert_eq!(history.reply(5), ResponseBody::Session { session: stopped });
     assert_eq!(history.reply(5), ResponseBody::SnapshotEnd);
     history.send(6, RequestBody::OpenConversation { session: id });
     for expected in [
@@ -294,8 +307,8 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
     server.ready(id);
     drop(prepared(&paths));
     wait_for_commands(&paths);
-    server.end(id);
-    server.end(other);
+    server.stop(id);
+    server.stop(other);
 }
 
 fn work(prompt: &str, outcome: &str) -> [Value; 3] {
@@ -307,7 +320,7 @@ fn work(prompt: &str, outcome: &str) -> [Value; 3] {
 }
 
 #[test]
-fn independent_sessions_and_end_during_work_survive_reopen() {
+fn independent_sessions_and_stop_during_work_survive_reopen() {
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
@@ -326,7 +339,7 @@ fn independent_sessions_and_end_during_work_survive_reopen() {
     assert_eq!(server.state(a), json!({"Working":1}));
     assert_eq!(server.state(b), json!({"Working":1}));
     for session in [a, b, c] {
-        server.end(session);
+        server.stop(session);
     }
     assert!(
         fs::read_to_string(paths.state().join("other/received"))
@@ -336,7 +349,7 @@ fn independent_sessions_and_end_during_work_survive_reopen() {
     drop(server);
     let reopened = serve(&paths);
     for (session, prompt) in [(a, "wait a"), (b, "wait b")] {
-        assert_eq!(reopened.state(session), json!({"Ended":"User"}));
+        assert_eq!(reopened.state(session), json!({"Stopped":"User"}));
         assert_eq!(reopened.items(session), work(prompt, "Interrupted"));
     }
     assert_eq!(
@@ -346,14 +359,110 @@ fn independent_sessions_and_end_during_work_survive_reopen() {
     assert_eq!(reopened.items(c), work("third", "Completed"));
 }
 
+fn watch(paths: &Paths) -> Client {
+    let mut list = Client::new(paths);
+    list.send(9, RequestBody::WatchSessions);
+    while list.reply(9) != ResponseBody::SnapshotEnd {}
+    list
+}
+
+fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
+    loop {
+        if let ResponseBody::Session { session: info } = list.reply(9)
+            && info.id == session
+            && let SessionState::Stopped(stop) = info.state
+        {
+            return (stop, info.archived);
+        }
+    }
+}
+
+#[test]
+fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let server = serve(&paths);
+    let session = server.start("resume");
+    assert_eq!(server.state(session), json!({"Stopped":"Parked"}));
+    let column = |server: &Server, sql: &str| -> i64 {
+        let sql = format!("SELECT {sql} FROM sessions WHERE id=?");
+        server.db.query_row(&sql, [session], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(column(&server, "holder IS NULL"), 1);
+    assert!(!paths.holders().exists());
+    let mut list = watch(&paths);
+    server.send(session, "one");
+    server.ready(session);
+    let holder = server.holder(session);
+    let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
+    assert_eq!(archive(true), ResponseBody::Accepted);
+    assert_eq!(next_stop(&mut list, session), (Stop::User, true));
+    assert_eq!(column(&server, "archived"), 1);
+    assert!(!holder.exists());
+    let send = RequestBody::Send {
+        session,
+        text: "refused".into(),
+    };
+    let ResponseBody::Error { message } = request(&paths, send) else {
+        panic!("archived session accepted Send")
+    };
+    assert!(message.contains("archived"), "{message}");
+    let mut view = Client::new(&paths);
+    view.send(1, RequestBody::OpenConversation { session });
+    let mut history = Vec::new();
+    while let ResponseBody::Item { item, .. } = view.reply(1) {
+        history.push(serde_json::to_value(item).unwrap());
+    }
+    assert_eq!(history, work("one", "Completed"));
+    assert_eq!(archive(false), ResponseBody::Accepted);
+    server.send(session, "wait two");
+    assert_eq!(server.state(session), json!({"Working":2}));
+    drop(server);
+
+    let server = serve_with(&paths, &["--park-after", "100"]);
+    assert_eq!(server.state(session), json!({"Stopped":"Interrupted"}));
+    until("stopping the agent after an unprepared restart", || {
+        fs::read_dir(paths.holders())
+            .unwrap()
+            .next()
+            .is_none()
+            .then_some(())
+    });
+    let mut list = watch(&paths);
+    server.send(session, "three");
+    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
+    assert!(!server.holder(session).exists());
+    server.send(session, "four");
+    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
+    let received = fs::read_to_string(paths.state().join("resume/received")).unwrap();
+    let pids: Vec<_> = received
+        .lines()
+        .map(|l| l.split_once(' ').unwrap())
+        .collect();
+    assert_eq!(
+        pids.iter().map(|(_, prompt)| *prompt).collect::<Vec<_>>(),
+        ["one", "wait two", "three", "four"]
+    );
+    let distinct: std::collections::HashSet<_> = pids.iter().map(|(pid, _)| pid).collect();
+    assert_eq!(distinct.len(), 4, "{received}");
+    assert_eq!(
+        server.items(session),
+        [
+            &work("one", "Completed")[..],
+            &[json!({"User":"wait two"}), json!({"Outcome":"Interrupted"})],
+            &work("three", "Completed"),
+            &work("four", "Completed"),
+        ]
+        .concat()
+    );
+}
+
 #[test]
 fn competing_sends_interrupt_and_follow_up_reach_one_child() {
     let (_dir, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let session = server.start("race");
-    server.ready(session);
-    let pid = fs::read_to_string(server.holder(session).join("child")).unwrap();
     let barrier = Barrier::new(2);
     let send = |mut client: Client, prompt: &str| {
         barrier.wait();
@@ -377,13 +486,18 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
             replies => panic!("expected one accepted Send: {replies:?}"),
         }
     });
+    let pid = fs::read_to_string(server.holder(session).join("child")).unwrap();
+    until("submitting the winning prompt", || {
+        (server.state(session) == json!({"Working":1})).then_some(())
+    });
     assert_eq!(
         request(&paths, RequestBody::Interrupt { session, work: 1 }),
         ResponseBody::Accepted
     );
+    server.ready(session);
     server.send(session, "follow up");
     server.ready(session);
-    server.end(session);
+    server.stop(session);
     let pid = pid.trim();
     assert_eq!(
         fs::read_to_string(paths.state().join("race/received")).unwrap(),
@@ -407,10 +521,9 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
         (fs::read(paths.state().join("blocked/received")).ok()? == b"{").then_some(())
     });
     let broken = server.start("broken");
-    let holder = server.holder(broken);
-    assert!(holder.exists());
     server.send(broken, &large);
-    let failure = server.ended(broken);
+    let holder = server.holder(broken);
+    let failure = server.stopped(broken);
     assert!(
         failure["Failed"].as_str().unwrap().contains("input"),
         "{failure}"
@@ -423,35 +536,45 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     assert_eq!(items[0]["User"], large);
     assert_eq!(items[1]["Outcome"], failure);
 
-    let startup = server.ended(server.start("startup"));
+    let first = |session| RequestBody::Send {
+        session,
+        text: "first".into(),
+    };
+    let session = server.start("startup");
+    let mut list = watch(&paths);
+    assert_eq!(request(&paths, first(session)), ResponseBody::Accepted);
+    let (startup, _) = next_stop(&mut list, session);
     assert!(
-        startup["Failed"]
-            .as_str()
-            .unwrap()
-            .contains("fixture startup failed"),
-        "{startup}"
+        matches!(&startup, Stop::Failed(m) if m.contains("fixture startup failed")),
+        "{startup:?}"
     );
     let bad = server.start("malformed");
     server.send(bad, "bad");
-    assert!(server.ended(bad)["Failed"].as_str().unwrap().contains("Pi"));
+    assert!(
+        server.stopped(bad)["Failed"]
+            .as_str()
+            .unwrap()
+            .contains("Pi")
+    );
     let quit = server.start("unexpected");
     server.send(quit, "quit");
-    assert_eq!(server.ended(quit), json!({"Exited":{"code":7}}));
+    assert_eq!(server.stopped(quit), json!({"Exited":{"code":7}}));
+    server.send(healthy, "still here");
+    server.ready(healthy);
+    assert_eq!(server.items(healthy), work("still here", "Completed"));
 
     let broken_exe = paths.state().join("broken-exe");
     fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
     fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
     fs::rename(broken_exe, paths.state().join("pi")).unwrap();
-    let start = RequestBody::StartSession {
-        directory: paths.state().display().to_string(),
-    };
-    assert!(matches!(request(&paths, start), ResponseBody::Error { .. }));
-    server.send(healthy, "still here");
-    server.ready(healthy);
-    assert_eq!(server.items(healthy), work("still here", "Completed"));
+    let interpreter = first(server.start("interpreter"));
+    assert!(matches!(
+        request(&paths, interpreter),
+        ResponseBody::Error { .. }
+    ));
     assert_eq!(server.state(blocked), json!({"Working":1}));
-    server.end(blocked);
-    server.end(healthy);
+    server.stop(blocked);
+    server.stop(healthy);
 }
 
 const PREPARE: RequestBody = RequestBody::Prepare { format: HANDOFF };
@@ -544,17 +667,20 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
     let server = serve_with(&paths, &["--segment-size", "256"]);
     let session = server.start("delayed");
     let dir = paths.state().join("delayed");
-    let holder = server.open_holder(session);
     let refused = |body| {
         let ResponseBody::Error { message } = request(&paths, body) else {
             panic!("expected refusal")
         };
         assert!(message.contains("try again"), "{message}");
     };
-    assert_eq!(server.state(session), "Starting");
+    let text = "pending".into();
+    assert_eq!(
+        request(&paths, RequestBody::Send { session, text }),
+        ResponseBody::Accepted
+    );
+    let holder = server.open_holder(session);
     refused(PREPARE);
     fs::write(dir.join("start"), []).unwrap();
-    server.send(session, "pending");
     until("Pi withholding the prompt reply", || {
         dir.join("pending").exists().then_some(())
     });
@@ -572,14 +698,14 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
         panic!("incompatible format accepted")
     };
     assert!(
-        message.contains(&format!("end sessions [{session}]")),
+        message.contains(&format!("stop sessions [{session}]")),
         "{message}"
     );
     let installer = prepared(&paths);
     refused(RequestBody::StartSession {
         directory: dir.display().to_string(),
     });
-    refused(RequestBody::EndSession { session });
+    refused(RequestBody::StopSession { session });
     refused(PREPARE);
     fs::write(dir.join("finish"), []).unwrap();
     finished_offline(&holder, &paths);
@@ -599,7 +725,7 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
     server.send(session, "resumed");
     server.ready(session);
     assert_eq!(server.items(session)[3..], work("resumed", "Completed"));
-    server.end(session);
+    server.stop(session);
 }
 
 #[test]
@@ -648,7 +774,7 @@ fn replacement_continues_stream_and_tool_and_drains_an_offline_exit() {
         matches!(c.status().unwrap(), Status::Exited(_)).then_some(())
     });
     let next = serve(&paths);
-    assert_eq!(next.ended(offline), json!({"Exited":{"code":7}}));
+    assert_eq!(next.stopped(offline), json!({"Exited":{"code":7}}));
     assert_eq!(next.items(offline), stream_items("stream"));
     next.ready(stream);
     next.ready(tool);
@@ -680,10 +806,10 @@ fn replacement_continues_stream_and_tool_and_drains_an_offline_exit() {
     }
     next.send(tool, "wait here");
     assert_eq!(next.state(tool), json!({"Working":3}));
-    next.end(tool);
+    next.stop(tool);
     drop(next);
     let crash = serve(&paths);
-    assert_eq!(crash.ended(stream), "Interrupted");
+    assert_eq!(crash.stopped(stream), "Interrupted");
     until("stopping the agent after an unprepared restart", || {
         (!crash.holder(stream).exists()).then_some(())
     });
@@ -695,9 +821,10 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
     let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let session = server.start("crash");
-    let holder = server.holder(session);
     let received = paths.state().join("crash/received");
     server.send(session, "done");
+    let holder = server.holder(session);
+    server.ready(session);
     server.send(session, "wait here");
     let before = until("child receiving both prompts", || {
         let log = fs::read_to_string(&received).ok()?;
@@ -713,7 +840,7 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
     });
     drop(server);
     let reopened = serve(&paths);
-    assert_eq!(reopened.ended(session), "Interrupted");
+    assert_eq!(reopened.stopped(session), "Interrupted");
     until("stopping the abandoned agent", || {
         (!holder.exists()).then_some(())
     });
@@ -724,4 +851,147 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
     assert_eq!(items[4]["Tool"]["result"][0]["text"], "part");
     assert_eq!(items[5]["Tool"]["status"], "Unknown");
     assert_eq!(items[6], json!({"Outcome":"Interrupted"}));
+}
+
+fn pi_daemon(root: &Path, paths: &Paths, args: &[&str]) -> Daemon {
+    let mut daemon = Daemon(
+        Command::new(urd())
+            .args(args)
+            .env_clear()
+            .envs(loopback::environment(root))
+            .env("UR_STATE_DIR", paths.state())
+            .env("UR_DATA_DIR", paths.data())
+            .spawn()
+            .unwrap(),
+    );
+    daemon.connect(paths);
+    daemon
+}
+
+struct PiSession<'a> {
+    paths: &'a Paths,
+    listener: TcpListener,
+    id: i64,
+}
+
+impl PiSession<'_> {
+    fn accept(&self) -> (TcpStream, Value) {
+        let mut stream = until("waiting for a provider request", || {
+            match self.listener.accept() {
+                Ok((stream, _)) => Some(stream),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => None,
+                Err(e) => panic!("{e}"),
+            }
+        });
+        let body = loopback::request(&mut stream);
+        (stream, body)
+    }
+
+    fn send(&self, text: &str) -> (TcpStream, Value) {
+        let send = RequestBody::Send {
+            session: self.id,
+            text: text.into(),
+        };
+        assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        self.accept()
+    }
+
+    fn answer(&self, stream: &mut TcpStream, answer: &str) {
+        chunk(stream, &json!({"content":answer}), Some("stop"));
+        let db = Connection::open(self.paths.database()).unwrap();
+        until("waiting for the answer to settle", || {
+            let sql = "SELECT state FROM sessions WHERE id=?";
+            let state: String = db.query_row(sql, [self.id], |r| r.get(0)).unwrap();
+            (!state.contains("Working")).then_some(())
+        });
+    }
+
+    fn ask(&self, text: &str, answer: &str) -> Value {
+        let (mut stream, body) = self.send(text);
+        self.answer(&mut stream, answer);
+        body
+    }
+}
+
+#[test]
+#[ignore = "requires Pi and Node"]
+fn pi_resumes_its_context() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let _guard = KillHolders(paths.holders());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    loopback::configure(root, &listener);
+    let daemon = pi_daemon(root, &paths, &[]);
+    let directory = root.join("project").display().to_string();
+    let ResponseBody::SessionStarted { session } =
+        request(&paths, RequestBody::StartSession { directory })
+    else {
+        panic!("start failed")
+    };
+    let pi = PiSession {
+        paths: &paths,
+        listener,
+        id: session,
+    };
+    let (path, contents) = loopback::FILES[0];
+    let (mut stream, _) = pi.send(&format!("Read {path}."));
+    let call = json!({"index":0, "id":"call_0", "type":"function",
+        "function":{"name":"read", "arguments":json!({"path":path}).to_string()}});
+    chunk(&mut stream, &json!({"tool_calls":[call]}), None);
+    chunk(&mut stream, &json!({}), Some("tool_calls"));
+    let (mut stream, body) = pi.accept();
+    assert!(has(&body, "tool", contents), "{body}");
+    pi.answer(&mut stream, "Red maple.");
+    assert!(
+        paths
+            .pi_sessions()
+            .join(format!("{session}.jsonl"))
+            .exists()
+    );
+    let context =
+        |body: &Value, answer| has(body, "assistant", answer) && has(body, "tool", contents);
+    let mut list = watch(&paths);
+    let stop = RequestBody::StopSession { session };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    let body = pi.ask("Which tree?", "A maple.");
+    assert!(context(&body, "Red maple."), "{body}");
+    drop(daemon);
+
+    let _daemon = pi_daemon(root, &paths, &["--park-after", "100"]);
+    until("stopping the agent after an unprepared restart", || {
+        fs::read_dir(paths.holders())
+            .unwrap()
+            .next()
+            .is_none()
+            .then_some(())
+    });
+    let mut list = watch(&paths);
+    let body = pi.ask("Which color?", "Red.");
+    assert!(context(&body, "A maple."), "{body}");
+    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
+    let body = pi.ask("Again?", "Red maple.");
+    assert!(context(&body, "Red."), "{body}");
+    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
+    let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
+    assert_eq!(archive(true), ResponseBody::Accepted);
+    let refused = RequestBody::Send {
+        session,
+        text: "refused".into(),
+    };
+    assert!(matches!(
+        request(&paths, refused),
+        ResponseBody::Error { .. }
+    ));
+    let mut view = Client::new(&paths);
+    view.send(1, RequestBody::OpenConversation { session });
+    let mut items = 0;
+    while let ResponseBody::Item { .. } = view.reply(1) {
+        items += 1;
+    }
+    assert_eq!(items, 13);
+    assert_eq!(archive(false), ResponseBody::Accepted);
+    let body = pi.ask("And the color?", "Red.");
+    assert!(context(&body, "Red maple."), "{body}");
 }

@@ -6,16 +6,17 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, params};
 use ur_protocol::{HANDOFF, ResponseBody, SessionInfo};
 
-use super::session::{End, Item, Outcome, Session, State, ToolStatus};
+use super::session::{Item, Outcome, Session, State, Stop, ToolStatus};
 use super::{Conversation, pi};
 
 const SCHEMA: &str = "
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
     directory TEXT NOT NULL,
-    holder TEXT NOT NULL UNIQUE,
+    holder TEXT UNIQUE,
     state TEXT NOT NULL,
-    model TEXT
+    model TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE items (
     session INTEGER NOT NULL REFERENCES sessions(id),
@@ -23,9 +24,16 @@ CREATE TABLE items (
     body TEXT NOT NULL,
     PRIMARY KEY(session, position)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 2;";
+PRAGMA user_version = 3;";
 
 pub(super) struct Store(Mutex<Connection>);
+
+type Stopped = (
+    String,
+    Option<String>,
+    Option<(String, String, String)>,
+    Vec<Item>,
+);
 
 pub(super) struct Snapshot {
     offset: u64,
@@ -78,10 +86,19 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 2,
+        version == 3,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
+}
+
+fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
+    let mut query = db.prepare("SELECT body FROM items WHERE session=? ORDER BY position")?;
+    let mut items = Vec::new();
+    for row in query.query_map([id], |row| row.get::<_, String>(0))? {
+        items.push(serde_json::from_str(&row?)?);
+    }
+    Ok(items)
 }
 
 pub(crate) fn check_database(path: &Path) -> Result<()> {
@@ -108,7 +125,7 @@ impl Store {
             let mut query = tx.prepare(
                 "SELECT id, state, holder, offset, live FROM sessions
                  LEFT JOIN handoff ON session=id AND format=?
-                 WHERE json_type(state, '$.Ended') IS NULL",
+                 WHERE json_type(state, '$.Stopped') IS NULL",
             )?;
             let open = query
                 .query_map([HANDOFF], |row| {
@@ -126,14 +143,7 @@ impl Store {
                     && let Ok(offset) = u64::try_from(offset)
                     && let Ok(mut conversation) = serde_json::from_str::<Conversation>(&live)
                 {
-                    let mut items =
-                        tx.prepare("SELECT body FROM items WHERE session=? ORDER BY position")?;
-                    for row in items.query_map([id], |row| row.get::<_, String>(0))? {
-                        conversation
-                            .session
-                            .items
-                            .push(serde_json::from_str(&row?)?);
-                    }
+                    conversation.session.items = items(&tx, id)?;
                     resume.push(Resume {
                         id,
                         holder: holder.parse()?,
@@ -147,7 +157,7 @@ impl Store {
                     state,
                     State::Working(_)
                         | State::Interrupting(_)
-                        | State::Ending { working: true, .. }
+                        | State::Stopping { working: true, .. }
                 ) {
                     let mut items = tx.prepare(
                         "SELECT position, body FROM items WHERE session=? ORDER BY position DESC",
@@ -161,7 +171,7 @@ impl Store {
                         if matches!(item, Item::Outcome(_)) {
                             break;
                         }
-                        if super::session::close(&mut item, Some(&End::Interrupted)) {
+                        if super::session::close(&mut item, Some(&Stop::Interrupted)) {
                             tx.execute(
                                 "UPDATE items SET body=? WHERE session=? AND position=?",
                                 params![serde_json::to_string(&item)?, id, position],
@@ -179,7 +189,10 @@ impl Store {
                 }
                 tx.execute(
                     "UPDATE sessions SET state=? WHERE id=?",
-                    params![serde_json::to_string(&State::Ended(End::Interrupted))?, id],
+                    params![
+                        serde_json::to_string(&State::Stopped(Stop::Interrupted))?,
+                        id
+                    ],
                 )?;
             }
         }
@@ -193,7 +206,7 @@ impl Store {
         let mut query = db.prepare(
             "SELECT id, directory, state, model,
                 (SELECT body FROM items WHERE session=id AND json_type(body,'$.User') IS NOT NULL
-                 ORDER BY position LIMIT 1) FROM sessions",
+                 ORDER BY position LIMIT 1), archived FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -210,6 +223,7 @@ impl Store {
                 directory: row.get(1)?,
                 title: String::new(),
                 model,
+                archived: row.get(5)?,
                 state: state.summary(pi::INTERRUPTIBLE),
             };
             if let Some(body) = row.get::<_, Option<String>>(4)?
@@ -227,10 +241,10 @@ impl Store {
         let db = self.0.lock().unwrap();
         ensure!(
             db.prepare(
-                "SELECT 1 FROM sessions WHERE id=? AND json_type(state,'$.Ended') IS NOT NULL"
+                "SELECT 1 FROM sessions WHERE id=? AND json_type(state,'$.Stopped') IS NOT NULL"
             )?
             .exists([id])?,
-            "no ended session {id}"
+            "no stopped session {id}"
         );
         let mut query =
             db.prepare("SELECT position, body FROM items WHERE session=? ORDER BY position")?;
@@ -269,13 +283,52 @@ impl Store {
         Ok(())
     }
 
-    pub fn start(&self, directory: &str, holder: &str) -> Result<i64> {
+    pub fn start(&self, directory: &str) -> Result<i64> {
         let db = self.0.lock().unwrap();
         db.execute(
-            "INSERT INTO sessions(directory, holder, state) VALUES (?, ?, ?)",
-            params![directory, holder, serde_json::to_string(&State::Starting)?],
+            "INSERT INTO sessions(directory, state) VALUES (?, ?)",
+            params![
+                directory,
+                serde_json::to_string(&State::Stopped(Stop::Parked))?
+            ],
         )?;
         Ok(db.last_insert_rowid())
+    }
+
+    pub fn set_holder(&self, id: i64, holder: &str) -> Result<()> {
+        self.0.lock().unwrap().execute(
+            "UPDATE sessions SET holder=? WHERE id=?",
+            params![holder, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn load(&self, id: i64) -> Result<Stopped> {
+        let db = self.0.lock().unwrap();
+        let (directory, holder, model, archived) = db.query_row(
+            "SELECT directory, holder, model, archived FROM sessions WHERE id=?",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, bool>(3)?,
+                ))
+            },
+        )?;
+        ensure!(!archived, "session is archived");
+        let model = model.as_deref().map(serde_json::from_str).transpose()?;
+        Ok((directory, holder, model, items(&db, id)?))
+    }
+
+    pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
+        let changed = self.0.lock().unwrap().execute(
+            "UPDATE sessions SET archived=? WHERE id=?",
+            params![archived, id],
+        )?;
+        ensure!(changed == 1, "no session {id}");
+        Ok(())
     }
 
     pub fn save(&self, id: i64, session: &mut Session) -> Result<()> {
@@ -284,7 +337,7 @@ impl Store {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, model=? WHERE id=?",
+            "UPDATE sessions SET state=?, model=?, archived=? WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 session
@@ -292,6 +345,7 @@ impl Store {
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?,
+                session.archived,
                 id
             ],
         )?;

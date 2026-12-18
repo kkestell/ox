@@ -2,10 +2,10 @@ use serde::{Deserialize, Serialize};
 use ur_harness::Item;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// Compatibility version of the live holder and saved conversation state together.
-pub const HANDOFF: u32 = 1;
+pub const HANDOFF: u32 = 2;
 
 /// The `Hello` name of the installer, the same in all protocol versions.
 ///
@@ -82,11 +82,13 @@ pub struct SessionInfo {
     pub title: String,
     /// Provider, model and reported thinking level.
     pub model: Option<(String, String, String)>,
+    /// Hidden from the sidebar; readable, and refuses Send.
+    pub archived: bool,
     /// Current state and available actions.
     pub state: SessionState,
 }
 
-/// End is available except while ending and after exit.
+/// Stop is available while an agent runs, except while stopping.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
     /// Waiting for the agent.
@@ -103,15 +105,17 @@ pub enum SessionState {
     /// Waiting for this work to settle.
     Interrupting(usize),
     /// Draining the agent's output.
-    Ending,
-    /// Readable history only.
-    Ended(End),
+    Stopping,
+    /// No agent; Send starts one unless the session is archived.
+    Stopped(Stop),
 }
 
-/// Why a session ended.
+/// Why a session has no agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum End {
-    /// The user chose End.
+pub enum Stop {
+    /// Created, or idle for the park period.
+    Parked,
+    /// The user chose Stop or archived the session.
     User,
     /// The daemon stopped without a handoff.
     Interrupted,
@@ -153,12 +157,12 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
-    /// Start a session in a trusted directory.
+    /// Create a stopped session in a trusted directory; the first Send starts the agent.
     StartSession {
         /// Working directory for the agent.
         directory: String,
     },
-    /// Submit a prompt to a ready session.
+    /// Submit a prompt to a ready session, or start a stopped one and submit it once Pi is ready.
     Send {
         /// Session ID.
         session: i64,
@@ -172,10 +176,17 @@ pub enum RequestBody {
         /// Work ID, so a late interrupt cannot stop the next answer.
         work: usize,
     },
-    /// Stop the agent and keep the conversation.
-    EndSession {
+    /// Stop the agent and keep the conversation; the next Send resumes it.
+    StopSession {
         /// Session ID.
         session: i64,
+    },
+    /// Archive or unarchive a stopped session; archiving a ready session stops its agent first.
+    ArchiveSession {
+        /// Session ID.
+        session: i64,
+        /// Whether the session becomes archived.
+        archived: bool,
     },
 }
 
@@ -235,7 +246,7 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// Preparation completed, or a session accepted Send, Interrupt or End.
+    /// Preparation completed, or a session accepted Send, Interrupt, Stop or Archive.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -267,13 +278,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":4,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":5,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":5,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":6,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 5,
+                protocol: 6,
                 ..hello
             }
         );
@@ -283,7 +294,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":4,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":5,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -329,10 +340,10 @@ mod tests {
                 id: 5,
                 body: RequestBody::Prepare { format: HANDOFF },
             },
-            r#"{"id":5,"type":"prepare","format":1}"#,
+            r#"{"id":5,"type":"prepare","format":2}"#,
         );
         assert_eq!(
-            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":1,"extra":true}"#)
+            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":2,"extra":true}"#)
                 .unwrap(),
             Request {
                 id: 5,
@@ -385,12 +396,26 @@ mod tests {
         wire(
             &Request {
                 id: 4,
-                body: RequestBody::EndSession { session: 42 },
+                body: RequestBody::StopSession { session: 42 },
             },
-            r#"{"id":4,"type":"end_session","session":42}"#,
+            r#"{"id":4,"type":"stop_session","session":42}"#,
         );
         wire(
-            &End::Exited(ChildExit::Signal(15)),
+            &Request {
+                id: 5,
+                body: RequestBody::ArchiveSession {
+                    session: 42,
+                    archived: true,
+                },
+            },
+            r#"{"id":5,"type":"archive_session","session":42,"archived":true}"#,
+        );
+        wire(
+            &SessionState::Stopped(Stop::Parked),
+            r#"{"Stopped":"Parked"}"#,
+        );
+        wire(
+            &Stop::Exited(ChildExit::Signal(15)),
             r#"{"Exited":{"signal":15}}"#,
         );
     }
@@ -410,13 +435,14 @@ mod tests {
                     directory: "/tmp".into(),
                     title: "Read".into(),
                     model: Some(("loopback".into(), "fixture".into(), "off".into())),
+                    archived: false,
                     state: SessionState::Working {
                         work: 2,
                         interruptible: true,
                     },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","title":"Read","model":["loopback","fixture","off"],"state":{"Working":{"work":2,"interruptible":true}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","title":"Read","model":["loopback","fixture","off"],"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

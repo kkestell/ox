@@ -241,8 +241,11 @@ fn requests(
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))
                 .map(|()| ResponseBody::Accepted),
-            RequestBody::EndSession { session } => sessions
-                .request(session, Action::End)
+            RequestBody::StopSession { session } => sessions
+                .request(session, Action::Stop)
+                .map(|()| ResponseBody::Accepted),
+            RequestBody::ArchiveSession { session, archived } => sessions
+                .request(session, Action::Archive(archived))
                 .map(|()| ResponseBody::Accepted),
         };
         drop(command);

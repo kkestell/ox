@@ -123,25 +123,11 @@ impl Driver {
 
 const EARLIER: usize = 400;
 
-#[test]
-#[ignore = "opens a macOS window; run make test-client-window"]
-fn macos_conversation_window() {
-    let (root, paths) = roots();
-    let _guard = KillHolders(paths.holders());
-    let daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
-    let short = root.path().join("tests");
-    let other = session(&paths, &short);
-    story(&short, 0);
-    fs::write(short.join("finish"), []).unwrap();
-    let question = "inspect how the reader resumes after a restart";
-    send(&paths, other, question);
-    let dir = root.path().join("ur");
-    let id = session(&paths, &dir);
-    story(&dir, EARLIER);
-    let mut observer = Observer::new(&paths);
+fn observe(paths: &Paths, id: i64) {
+    let mut observer = Observer::new(paths);
     observer.send(8, RequestBody::OpenConversation { session: id });
     assert_eq!(observer.reply(8), ResponseBody::SnapshotEnd);
-    send(&paths, id, "inspect the reader");
+    send(paths, id, "inspect the reader");
     let mut sizes = vec![0; EARLIER + 5];
     let mut partial = 0;
     loop {
@@ -172,6 +158,24 @@ fn macos_conversation_window() {
         sizes.len(),
         sizes.iter().sum::<usize>()
     );
+}
+
+#[test]
+#[ignore = "opens a macOS window; run make test-client-window"]
+fn macos_conversation_window() {
+    let (root, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
+    let short = root.path().join("tests");
+    let other = session(&paths, &short);
+    story(&short, 0);
+    fs::write(short.join("finish"), []).unwrap();
+    let question = "inspect how the reader resumes after a restart";
+    send(&paths, other, question);
+    let dir = root.path().join("ur");
+    let id = session(&paths, &dir);
+    story(&dir, EARLIER);
+    observe(&paths, id);
     let front = Paths::new(root.path().join("window"), paths.data());
     let listening = Relay::listen(&paths, &front);
     let mut ui = Driver::launch(&front);
@@ -216,6 +220,20 @@ fn macos_conversation_window() {
     });
     ui.command("click id:interrupt");
     ui.expect("id:outcome", "Interrupted");
+    ui.expect("id:state", "Ready");
+    ui.command("click id:archive");
+    ui.expect("id:state", "Archived");
+    ui.capture("archived");
+    ui.command("click id:archived");
+    until("archived list", || {
+        (!ui.visible(&format!("id:session-{other}")).is_empty()).then_some(())
+    });
+    ui.capture("archived-list");
+    until("enabled unarchive", || {
+        (ui.visible("id:unarchive").first()?["disabled"] != true).then_some(())
+    });
+    ui.command("click id:unarchive");
+    ui.expect("id:state", "Stopped");
     ui.command("quit");
     assert!(until("debug client exit", || ui.child.try_wait().unwrap()).success());
     let log = fs::read_to_string(dir.join("received")).unwrap();
@@ -223,7 +241,6 @@ fn macos_conversation_window() {
     let log = fs::read_to_string(short.join("received")).unwrap();
     let prompts: Vec<_> = log.lines().map(|s| s.split_once(' ').unwrap().1).collect();
     assert_eq!(prompts, [question, "wait for review"]);
-    end(&paths, id);
-    end(&paths, other);
+    stop(&paths, id);
     clean(&paths);
 }

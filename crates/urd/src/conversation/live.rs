@@ -14,7 +14,7 @@ use super::{Command, Conversation, pi};
 
 #[path = "../../tests/common/loopback.rs"]
 mod loopback;
-use loopback::{FILES, chunk, configure, environment};
+use loopback::{FILES, chunk, configure, environment, has};
 
 const HANG: Duration = Duration::from_secs(30);
 
@@ -136,6 +136,8 @@ fn read_interrupt_follow_up() {
     output.set_nonblocking(true).unwrap();
     let child = isolated(root)
         .args(pi::ARGS)
+        .arg("--session")
+        .arg(root.join("x.jsonl"))
         .stdin(Stdio::piped())
         .stdout(OwnedFd::from(stdout))
         .spawn()
@@ -145,7 +147,7 @@ fn read_interrupt_follow_up() {
         output,
         listener,
     };
-    let (mut c, start) = Conversation::start();
+    let (mut c, start) = Conversation::start(None, Vec::new());
     pi.write(start);
     pi.ready(&mut c, &[]);
     assert_eq!(
@@ -196,12 +198,7 @@ fn read_interrupt_follow_up() {
 
     let follow = "How many?";
     let (mut stream, last) = pi.prompt(&mut c, follow);
-    let messages = last["messages"].as_array().unwrap();
-    assert!(
-        messages
-            .iter()
-            .any(|m| m["role"] == "assistant" && m["content"] == "Two trees.")
-    );
+    assert!(has(&last, "assistant", "Two trees."));
     chunk(&mut stream, &json!({"content":"Two."}), Some("stop"));
     expected.extend([
         Item::User(follow.into()),

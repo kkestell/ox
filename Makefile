@@ -24,6 +24,7 @@ test:
 .PHONY: test-pi
 test-pi:
 	scripts/test-named.sh '-p urd --bin urd' conversation::live::read_interrupt_follow_up
+	scripts/test-named.sh '-p urd --test sessions' pi_resumes_its_context
 
 # Isolated debug stack, but a real window on the current macOS desktop.
 .PHONY: test-client-window

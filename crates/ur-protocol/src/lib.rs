@@ -1,6 +1,6 @@
 //! Paths, messages, line framing and a blocking client for the Ur daemon.
 //!
-//! Clients can start sessions, send prompts, interrupt work and end sessions.
+//! Clients can start sessions, send prompts, interrupt work, stop, archive and resume sessions.
 //! They can also list clients.
 //!
 //! # Examples
@@ -21,7 +21,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 4, one JSON line per message:
+//! Session requests and successful replies in protocol 5, one JSON line per message:
 //!
 //! ```text
 //! {"id":1,"type":"start_session","directory":"/tmp/my project"}
@@ -30,10 +30,10 @@
 //! {"id":2,"type":"accepted"}
 //! {"id":3,"type":"interrupt","session":42,"work":1}
 //! {"id":3,"type":"accepted"}
-//! {"id":4,"type":"end_session","session":42}
+//! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"directory":"/tmp/my project","title":"Read README.md","model":["loopback","fixture","off"],"state":{"Ended":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"directory":"/tmp/my project","title":"Read README.md","model":["loopback","fixture","off"],"archived":false,"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
 //! {"id":6,"type":"item","position":0,"item":{"User":"Read README.md"}}
@@ -55,8 +55,8 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, INSTALLER, PROTOCOL, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, Welcome,
+    ChildExit, ClientInfo, HANDOFF, Hello, HelloReply, INSTALLER, PROTOCOL, Request, RequestBody,
+    Response, ResponseBody, SessionInfo, SessionState, Stop, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;

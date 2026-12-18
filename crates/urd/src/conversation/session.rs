@@ -4,8 +4,8 @@ use std::sync::{Arc, Weak};
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
 pub(super) use ur_harness::{Item, Outcome, ToolStatus};
-pub(super) use ur_protocol::End;
-use ur_protocol::{ResponseBody, SessionState};
+pub(super) use ur_protocol::Stop;
+use ur_protocol::{ResponseBody, SessionInfo, SessionState};
 
 use crate::server::Watch;
 
@@ -33,8 +33,8 @@ pub(super) enum State {
     Ready,
     Working(usize),
     Interrupting(usize),
-    Ending { reason: End, working: bool },
-    Ended(End),
+    Stopping { reason: Stop, working: bool },
+    Stopped(Stop),
 }
 
 impl State {
@@ -47,21 +47,21 @@ impl State {
                 interruptible,
             },
             Self::Interrupting(work) => SessionState::Interrupting(*work),
-            Self::Ending { .. } => SessionState::Ending,
-            Self::Ended(End::Failed(error)) => {
-                SessionState::Ended(End::Failed(error.chars().take(512).collect()))
+            Self::Stopping { .. } => SessionState::Stopping,
+            Self::Stopped(Stop::Failed(error)) => {
+                SessionState::Stopped(Stop::Failed(error.chars().take(512).collect()))
             }
-            Self::Ended(end) => SessionState::Ended(end.clone()),
+            Self::Stopped(stop) => SessionState::Stopped(stop.clone()),
         }
     }
 }
 
-pub(super) fn close(item: &mut Item, end: Option<&End>) -> bool {
+pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     match item {
         Item::Tool { status, .. } if *status == ToolStatus::Pending => {
-            *status = match end {
-                None | Some(End::User | End::Exited(_)) => ToolStatus::NotRun,
-                Some(End::Interrupted | End::Lost | End::Failed(_)) => ToolStatus::Unknown,
+            *status = match stop {
+                None | Some(Stop::Parked | Stop::User | Stop::Exited(_)) => ToolStatus::NotRun,
+                Some(Stop::Interrupted | Stop::Lost | Stop::Failed(_)) => ToolStatus::Unknown,
             };
         }
         Item::Tool { status, .. } if *status == ToolStatus::Running => {
@@ -87,22 +87,47 @@ pub(super) struct Session {
     #[serde(skip)]
     pub changed: BTreeMap<usize, Option<usize>>,
     #[serde(skip)]
-    watchers: Vec<Weak<Watch>>,
+    pub watchers: Vec<Weak<Watch>>,
+    #[serde(skip)]
+    pub archived: bool,
     pub interruptible: bool,
     next_work: usize,
 }
 
 impl Session {
-    pub fn new(interruptible: bool) -> Self {
+    pub fn new(
+        interruptible: bool,
+        model: Option<(String, String, String)>,
+        items: Vec<Item>,
+    ) -> Self {
+        let next_work = 1 + items
+            .iter()
+            .filter(|item| matches!(item, Item::Outcome(_)))
+            .count();
         Self {
             state: State::Starting,
-            model: None,
-            items: Vec::new(),
+            model,
+            items,
             dirty: Vec::new(),
             changed: BTreeMap::new(),
             watchers: Vec::new(),
+            archived: false,
             interruptible,
-            next_work: 1,
+            next_work,
+        }
+    }
+
+    pub fn summarize(&self, info: &mut SessionInfo) {
+        info.state = self.state.summary(self.interruptible);
+        info.archived = self.archived;
+        if self.model.is_some() {
+            info.model.clone_from(&self.model);
+            bound_model(&mut info.model);
+        }
+        if info.title.is_empty()
+            && let Some(Item::User(text)) = self.items.last()
+        {
+            info.title = title(text);
         }
     }
 
@@ -244,15 +269,15 @@ impl Session {
     }
 
     fn close_items(&mut self) {
-        let end = match &self.state {
-            State::Ending { reason, .. } => Some(reason),
+        let stop = match &self.state {
+            State::Stopping { reason, .. } => Some(reason),
             _ => None,
         };
         for (index, item) in self.items.iter_mut().enumerate().rev() {
             if matches!(item, Item::Outcome(_)) {
                 break;
             }
-            if close(item, end) {
+            if close(item, stop) {
                 if matches!(item, Item::Tool { .. }) {
                     self.changed.insert(index, None);
                 }
@@ -264,45 +289,45 @@ impl Session {
     fn finish(&mut self, outcome: Outcome) {
         self.close_items();
         self.add(Item::Outcome(outcome));
-        if let State::Ending { working, .. } = &mut self.state {
+        if let State::Stopping { working, .. } = &mut self.state {
             *working = false;
         } else {
             self.state = State::Ready;
         }
     }
 
-    pub fn end(&mut self, reason: End) -> bool {
+    pub fn stop(&mut self, reason: Stop) -> bool {
         let working = match self.state {
-            State::Ending { .. } | State::Ended(_) => return false,
+            State::Stopping { .. } | State::Stopped(_) => return false,
             State::Working(_) | State::Interrupting(_) => true,
             State::Starting | State::Ready => false,
         };
-        self.state = State::Ending { reason, working };
+        self.state = State::Stopping { reason, working };
         true
     }
 
-    pub fn closed(&mut self, end: End) {
-        if end == End::Lost
-            && let State::Ending { reason, .. } = &mut self.state
+    pub fn closed(&mut self, stop: Stop) {
+        if stop == Stop::Lost
+            && let State::Stopping { reason, .. } = &mut self.state
         {
-            *reason = End::Lost;
+            *reason = Stop::Lost;
         } else {
-            self.end(end);
+            self.stop(stop);
         }
-        if let State::Ending {
+        if let State::Stopping {
             reason,
             working: true,
         } = &self.state
         {
             self.finish(match reason {
-                End::User | End::Interrupted => Outcome::Interrupted,
-                End::Lost => Outcome::Failed("Lost contact with the holder".into()),
-                End::Failed(error) => Outcome::Failed(error.clone()),
-                End::Exited(_) => Outcome::Failed("Agent exited during work".into()),
+                Stop::Parked | Stop::User | Stop::Interrupted => Outcome::Interrupted,
+                Stop::Lost => Outcome::Failed("Lost contact with the holder".into()),
+                Stop::Failed(error) => Outcome::Failed(error.clone()),
+                Stop::Exited(_) => Outcome::Failed("Agent exited during work".into()),
             });
         }
-        if let State::Ending { reason, .. } = &self.state {
-            self.state = State::Ended(reason.clone());
+        if let State::Stopping { reason, .. } = &self.state {
+            self.state = State::Stopped(reason.clone());
         }
     }
 }

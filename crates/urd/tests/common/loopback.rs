@@ -72,6 +72,15 @@ pub fn request(stream: &mut TcpStream) -> Value {
     body
 }
 
+/// Whether a provider request carries a message with this role and content.
+pub fn has(body: &Value, role: &str, content: &str) -> bool {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["role"] == role && m["content"] == content)
+}
+
 pub fn chunk(stream: &mut TcpStream, delta: &Value, finish: Option<&str>) {
     let data = json!({"choices":[{"index":0, "delta":delta, "finish_reason":finish}]});
     write!(stream, "data: {data}\n\n").unwrap();

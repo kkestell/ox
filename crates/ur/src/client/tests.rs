@@ -28,7 +28,7 @@ use gpui_kit::{
 use serde_json::json;
 use ur_protocol::{
     Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, Welcome, read_message, write_message,
+    SessionInfo, SessionState, Stop, Welcome, read_message, write_message,
 };
 
 fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
@@ -47,16 +47,7 @@ fn session(paths: &Paths, dir: &Path) -> i64 {
     ) else {
         panic!("failed to start")
     };
-    let mut watch = Observer::new(paths);
-    watch.send(1, RequestBody::WatchSessions);
-    loop {
-        if let ResponseBody::Session { session: info } = watch.reply(1)
-            && info.id == session
-            && info.state == SessionState::Ready
-        {
-            return session;
-        }
-    }
+    session
 }
 
 fn send(paths: &Paths, session: i64, text: &str) {
@@ -72,9 +63,9 @@ fn send(paths: &Paths, session: i64, text: &str) {
     );
 }
 
-fn end(paths: &Paths, session: i64) {
+fn stop(paths: &Paths, session: i64) {
     assert_eq!(
-        request(paths, RequestBody::EndSession { session }),
+        request(paths, RequestBody::StopSession { session }),
         ResponseBody::Accepted
     );
 }
@@ -269,6 +260,13 @@ impl Ui {
         received.unwrap()
     }
 
+    fn parked(&self, cx: &mut TestAppContext, session: i64) {
+        self.wait(cx, "parked conversation", |w, cx| {
+            self.view.read(cx).selected == Some(session)
+                && w.find("state").value() == Some("Parked")
+        });
+    }
+
     fn ready(&self, cx: &mut TestAppContext, session: i64) {
         self.wait(cx, "ready conversation", |w, cx| {
             let client = self.view.read(cx);
@@ -361,7 +359,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     let listening = Relay::listen(&paths, &front);
     let ui = Ui::open(cx, &front, None).await;
     let relay = ui.next(cx, &listening);
-    ui.ready(cx, id);
+    ui.parked(cx, id);
     let prompt = format!("inspect {}", "🌲".repeat(300));
     send(&paths, id, &prompt);
     inspect_answer(&ui, cx, id, &prompt, &dir);
@@ -370,7 +368,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
         w.try_find("connection").is_some()
     });
     ui.frame(cx, |w, cx| {
-        for id in ["new", "end", "interrupt"] {
+        for id in ["new", "stop", "interrupt"] {
             assert_eq!(w.find(id).disabled(), Some(true));
         }
         w.press("escape", cx);
@@ -384,7 +382,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
             && matches!(&client.transcript.rows[LAST].item, Item::Text {text, complete:false, ..} if text == PREFIX)
     });
     ui.click(cx, "session-1");
-    ui.ready(cx, other);
+    ui.parked(cx, other);
     ui.frame(cx, |w, cx| w.input("my draft", cx));
     fs::write(dir.join("finish"), []).unwrap();
     ui.wait(cx, "background completion", |_, cx| {
@@ -424,12 +422,13 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
         1
     );
     ui.close(cx);
-    end(&paths, id);
-    end(&paths, other);
+    stop(&paths, id);
     clean(&paths);
     let fresh = Ui::open(cx, &paths, None).await;
-    fresh.wait(cx, "readable ended history", |w, _| {
-        w.try_find("ended").is_some() && w.try_find("item-44").is_some_and(|e| e.visible())
+    fresh.wait(cx, "readable stopped history", |w, cx| {
+        fresh.view.read(cx).sessions.get(&id).map(|s| &s.state)
+            == Some(&SessionState::Stopped(Stop::User))
+            && w.try_find("item-44").is_some_and(|e| e.visible())
     });
     fresh.frame(cx, |_, cx| {
         assert!(fresh.view.read(cx).transcript.rows[1].markdown.is_none());
@@ -555,6 +554,7 @@ impl Peer {
                         directory: "/project".into(),
                         title: format!("Prompt {id}"),
                         model: Some(("loopback".into(), "fixture".into(), "off".into())),
+                        archived: false,
                         state: SessionState::Ready,
                     },
                 },
@@ -705,7 +705,7 @@ async fn scrolling_up_stops_following_the_answer(cx: &mut TestAppContext) {
             );
             assert_eq!(
                 w.find("send").bounds().right(),
-                w.find("end").bounds().right()
+                w.find("archive").bounds().right()
             );
             assert!(w.find("item-59").bounds().bottom() <= w.find("send").bounds().top());
         });
@@ -744,7 +744,7 @@ async fn scrolling_up_stops_following_the_answer(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
+async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     let (_root, paths) = roots();
     let _guard = KillHolders(paths.holders());
     let _daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
@@ -760,7 +760,7 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
     ui.press(cx, "cmd-n");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| Some(vec![dir.clone()]));
-    ui.ready(cx, 1);
+    ui.parked(cx, 1);
     ui.frame(cx, |w, cx| {
         assert_eq!(ui.view.read(cx).sessions.len(), 1);
         assert!(ui.view.read(cx).composer.focus_handle(cx).is_focused(w));
@@ -768,8 +768,8 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
         w.input("wait here", cx);
         w.press("enter", cx);
     });
-    ui.wait(cx, "two tools and enabled End", |w, _| {
-        w.find_all("disclosure").len() == 2 && w.find("end").disabled() != Some(true)
+    ui.wait(cx, "two tools and enabled Stop", |w, _| {
+        w.find_all("disclosure").len() == 2 && w.find("stop").disabled() != Some(true)
     });
     ui.frame(cx, |w, cx| {
         assert_eq!(w.find("title").label(), Some("wait here"));
@@ -778,17 +778,11 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
         let button = w.within("item-1").find("disclosure");
         assert_eq!(button.expanded(), Some(false));
         assert_eq!(button.bounds().left(), w.find("title").bounds().left());
-        assert_eq!(button.bounds().right(), w.find("end").bounds().right());
+        assert_eq!(button.bounds().right(), w.find("archive").bounds().right());
         w.within("item-1").click("disclosure", cx);
         assert_eq!(w.within("item-1").find("disclosure").expanded(), Some(true));
         assert!(w.within("item-1").find("tool-details").visible());
         assert!(w.within("item-2").try_find("tool-details").is_none());
-    });
-    ui.click(cx, "end");
-    ui.frame(cx, |w, _| assert!(w.find("ok").visible()));
-    ui.press(cx, "escape");
-    ui.frame(cx, |w, _| {
-        assert!(w.try_find("ok").is_none());
         assert!(w.find("interrupt").visible());
         assert_ne!(w.find("interrupt").disabled(), Some(true));
     });
@@ -797,31 +791,54 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
     ui.wait(cx, "work outcome", |w, _| {
         w.try_find("outcome").is_some_and(|e| e.visible())
     });
-    ui.frame(cx, |w, cx| {
+    ui.frame(cx, |w, _| {
         assert!(w.find_by_label("Interrupted").visible());
         assert!(
             w.find_by_label("read · Outcome unknown  second.txt")
                 .visible()
         );
+    });
+    ui.click(cx, "stop");
+    ui.wait(cx, "stopped", |_, cx| {
+        ui.view.read(cx).action_target().map(|s| &s.state)
+            == Some(&SessionState::Stopped(Stop::User))
+    });
+    ui.frame(cx, |w, cx| {
+        assert!(w.try_find("stop").is_none());
+        assert_eq!(w.find("send").disabled(), Some(true));
         w.click("input-state", cx);
         w.input("wait more", cx);
+        assert_ne!(w.find("send").disabled(), Some(true));
         w.click("send", cx);
     });
-    ui.wait(cx, "working again", |w, _| {
-        w.try_find("interrupt")
-            .is_some_and(|e| e.disabled() != Some(true))
+    ui.wait(cx, "resumed and working", |w, cx| {
+        ui.view
+            .read(cx)
+            .transcript
+            .rows
+            .iter()
+            .any(|r| r.item == Item::User("wait more".into()))
+            && w.try_find("interrupt")
+                .is_some_and(|e| e.disabled() != Some(true))
     });
     ui.click(cx, "interrupt");
     ui.ready(cx, 1);
-    ui.click(cx, "end");
-    ui.click(cx, "ok");
-    ui.wait(cx, "ended", |w, _| {
-        w.try_find("ended").is_some_and(|e| e.visible())
+    ui.click(cx, "archive");
+    ui.wait(cx, "archived and stopped", |w, _| {
+        w.try_find("unarchive")
+            .is_some_and(|e| e.disabled() != Some(true))
     });
     ui.frame(cx, |w, _| {
-        assert!(w.try_find("send").is_none());
-        assert!(w.try_find("end").is_none());
+        assert!(w.try_find("session-1").is_none());
+        assert!(w.try_find("input-state").is_none());
     });
+    ui.click(cx, "archived");
+    ui.frame(cx, |w, _| {
+        assert!(w.find("session-1").visible());
+        assert_eq!(w.find("archived").checked(), Some(true));
+    });
+    ui.click(cx, "unarchive");
+    ui.wait(cx, "unarchived", |w, _| w.try_find("input-state").is_some());
     ui.close(cx);
     clean(&paths);
 }

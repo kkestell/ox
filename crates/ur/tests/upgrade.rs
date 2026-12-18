@@ -21,12 +21,12 @@ use rustix::process::{Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use ur_hold::{Holder, Status};
 use ur_protocol::{
-    End, Item, Outcome, Paths, RequestBody, ResponseBody, SessionInfo, SessionState, ToolStatus,
+    Item, Outcome, Paths, RequestBody, ResponseBody, SessionInfo, SessionState, Stop, ToolStatus,
 };
 
 use common::{Client, HANG, KillHolders, pid, request, until};
 use install::Fixture;
-use loopback::{FILES, chunk};
+use loopback::{FILES, chunk, has};
 
 fn gone(raw: u32) -> bool {
     match test_kill_process(pid(raw)) {
@@ -197,15 +197,14 @@ fn pi_handoff(fixture: &Fixture) {
         let ResponseBody::SessionStarted { session } = reply else {
             panic!("start failed: {reply:?}")
         };
-        let ready = wait_for(paths, session, &SessionState::Ready);
-        let model = ("loopback".into(), "fixture".into(), "off".into());
-        assert_eq!(ready.model, Some(model));
         session
     };
     // The new window opens on the latest session, so A, which pauses, starts last.
     let [b, a] = [(); 2].map(|()| start());
     let mut paused = read(paths, &listener, a, FILES[0]);
     let mut finishing = read(paths, &listener, b, FILES[1]);
+    let model = Some(("loopback".into(), "fixture".into(), "off".into()));
+    assert!([a, b].iter().all(|&id| session(paths, id).model == model));
     chunk(&mut paused, &json!({"content":"Partial"}), None);
     let partial = until("waiting for the visible fragment", || {
         let items = items(paths, a);
@@ -235,13 +234,18 @@ fn pi_handoff(fixture: &Fixture) {
     wait_for(paths, b, &SessionState::Ready);
     let finished = read_items(FILES[1], "White oak.");
     assert_eq!(items(paths, b), finished);
+    let stop = RequestBody::StopSession { session: b };
+    assert_eq!(request(paths, stop), ResponseBody::Accepted);
+    wait_for(paths, b, &SessionState::Stopped(Stop::User));
+    let holders = session_holders(paths);
+    assert_eq!(holders.len(), 1, "{holders:?}");
 
     let next = fixture.place(&next_build).replaces(&seed);
     assert_ne!(next.urd.build, seed.urd.build, "reused release ID");
     assert_eq!(session_holders(paths), holders);
     assert_eq!(session(paths, a).state, working);
     assert_eq!(items(paths, a), partial);
-    assert_eq!(session(paths, b).state, SessionState::Ready);
+    assert_eq!(session(paths, b).state, SessionState::Stopped(Stop::User));
     assert_eq!(items(paths, b), finished);
 
     chunk(&mut paused, &json!({"content":" rest."}), Some("stop"));
@@ -250,16 +254,8 @@ fn pi_handoff(fixture: &Fixture) {
     assert_eq!(items(paths, a), expected);
     let follow = "And then?";
     let (mut stream, body) = prompt(paths, &listener, a, follow);
-    let messages = body["messages"].as_array().unwrap();
-    let has = |role, content| {
-        messages
-            .iter()
-            .any(|m| m["role"] == role && m["content"] == content)
-    };
-    assert!(
-        has("assistant", "Partial rest.") && has("tool", FILES[0].1),
-        "{body}"
-    );
+    let context = has(&body, "assistant", "Partial rest.") && has(&body, "tool", FILES[0].1);
+    assert!(context, "{body}");
     chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
     wait_for(paths, a, &SessionState::Ready);
     expected.extend([
@@ -269,19 +265,25 @@ fn pi_handoff(fixture: &Fixture) {
     ]);
     assert_eq!(items(paths, a), expected);
 
+    let (mut stream, body) = prompt(paths, &listener, b, follow);
+    let context = has(&body, "assistant", "White oak.") && has(&body, "tool", FILES[1].1);
+    assert!(context, "{body}");
+    chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
+    wait_for(paths, b, &SessionState::Ready);
+
     let c = start();
-    let rows = session_holders(paths);
-    let fresh: Vec<_> = rows.iter().filter(|row| !holders.contains(row)).collect();
-    assert_eq!(fresh.len(), 1, "{rows:?}");
-    assert_eq!(fresh[0].3, next.urd.build);
     let (mut stream, _) = prompt(paths, &listener, c, "Hello.");
     chunk(&mut stream, &json!({"content":"Hi."}), Some("stop"));
     wait_for(paths, c, &SessionState::Ready);
+    let rows = session_holders(paths);
+    let fresh: Vec<_> = rows.iter().filter(|row| !holders.contains(row)).collect();
+    assert_eq!(fresh.len(), 2, "{rows:?}");
+    assert!(fresh.iter().all(|row| row.3 == next.urd.build), "{rows:?}");
 
     for session in [a, b, c] {
-        let end = RequestBody::EndSession { session };
-        assert_eq!(request(paths, end), ResponseBody::Accepted);
-        wait_for(paths, session, &SessionState::Ended(End::User));
+        let stop = RequestBody::StopSession { session };
+        assert_eq!(request(paths, stop), ResponseBody::Accepted);
+        wait_for(paths, session, &SessionState::Stopped(Stop::User));
     }
     until("waiting for the holders and Pi to exit", || {
         let empty = paths.holders().read_dir().unwrap().next().is_none();

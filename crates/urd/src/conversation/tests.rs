@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use ur_harness::Change;
 
-use super::session::{Item, Outcome, ToolStatus};
+use super::session::{Outcome, ToolStatus};
 use super::*;
 
 fn written(command: Command) -> Value {
@@ -15,7 +15,7 @@ fn written(command: Command) -> Value {
 const RECORDING: &str = include_str!("../../tests/fixtures/pi/1.10.0.jsonl");
 
 fn ready() -> Conversation {
-    let (mut c, _) = Conversation::start();
+    let (mut c, _) = Conversation::start(None, Vec::new());
     let reply = RECORDING.split_inclusive('\n').nth(1).unwrap();
     assert_eq!(c.feed(reply.as_bytes()), None);
     assert_eq!(c.session.state, State::Ready);
@@ -52,7 +52,7 @@ fn read_call(status: ToolStatus) -> Item {
 #[test]
 fn recorded_reads() {
     let mut lines = RECORDING.split_inclusive('\n');
-    let (mut c, start) = Conversation::start();
+    let (mut c, start) = Conversation::start(None, Vec::new());
     assert_eq!(
         written(start),
         serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
@@ -276,7 +276,7 @@ fn tool_results_match_within_a_turn() {
     }
     assert_eq!(
         c.session.state,
-        State::Ended(End::Exited(ChildExit::Code(1)))
+        State::Stopped(Stop::Exited(ChildExit::Code(1)))
     );
     assert!(matches!(
         c.session.items.last(),
@@ -337,7 +337,7 @@ fn prompt_reply_can_follow_settlement_or_report_no_work() {
     event(&mut c, REQUESTED);
     event(&mut c, SETTLED);
     assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
-    c.session.closed(End::Lost);
+    c.session.closed(Stop::Lost);
     assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
     let mut c = working();
     event(&mut c, ANSWER);
@@ -367,7 +367,7 @@ fn malformed_work_stops_pi() {
         event(&mut c, REQUESTED);
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         c.exited(ChildExit::Code(1));
-        assert!(matches!(c.session.state, State::Ended(End::Failed(_))));
+        assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
         assert_eq!(c.session.items[1], read_call(ToolStatus::Unknown));
     }
 }
@@ -379,29 +379,34 @@ fn unavailable_model_or_invalid_output_fails_startup() {
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{}}"#,
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{"model":{"provider":"unknown","id":"unknown"}}}"#,
     ] {
-        let (mut c, _) = Conversation::start();
+        let (mut c, _) = Conversation::start(None, Vec::new());
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         assert_eq!(c.send("no"), None);
-        assert_eq!(c.end(), None);
+        assert_eq!(c.stop(), None);
         c.exited(ChildExit::Code(0));
-        assert!(matches!(c.session.state, State::Ended(End::Failed(_))));
+        assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
     }
 }
 
 #[test]
-fn end_is_final_even_if_replies_arrive_before_exit() {
+fn stop_is_final_even_if_replies_arrive_before_exit() {
     let mut interrupted = working();
     assert_eq!(interrupted.interrupt(1), None);
-    for mut c in [Conversation::start().0, ready(), working(), interrupted] {
-        assert_eq!(c.end(), Some(Command::Stop));
-        assert!(matches!(c.session.state, State::Ending { .. }));
+    for mut c in [
+        Conversation::start(None, Vec::new()).0,
+        ready(),
+        working(),
+        interrupted,
+    ] {
+        assert_eq!(c.stop(), Some(Command::Stop));
+        assert!(matches!(c.session.state, State::Stopping { .. }));
         event(&mut c, STARTED);
         assert_eq!(c.send("no"), None);
         assert_eq!(c.interrupt(1), None);
         c.exited(ChildExit::Code(0));
-        assert_eq!(c.session.state, State::Ended(End::User));
+        assert_eq!(c.session.state, State::Stopped(Stop::User));
         assert_eq!(c.send("no"), None);
-        assert_eq!(c.end(), None);
+        assert_eq!(c.stop(), None);
     }
 }
 
@@ -411,7 +416,7 @@ fn startup() -> Change {
 
 #[test]
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
-    let mut s = Session::new(true);
+    let mut s = Session::new(true, None, Vec::new());
     assert!(!s.begin(None));
     s.apply(startup());
     assert!(s.begin(Some("one")));
@@ -434,17 +439,17 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     s.apply(Change::Begin);
     assert_eq!(s.state, State::Working(3));
     assert_eq!(s.items.len(), 5);
-    for ending in [false, true] {
-        let mut fixed = Session::new(false);
+    for stopping in [false, true] {
+        let mut fixed = Session::new(false, None, Vec::new());
         fixed.apply(startup());
         assert!(fixed.begin(None));
         assert!(!fixed.interrupt(1));
         fixed.apply(Change::Add(read_call(ToolStatus::Pending)));
-        if ending {
-            assert!(fixed.end(End::User));
+        if stopping {
+            assert!(fixed.stop(Stop::User));
         }
-        fixed.closed(End::Lost);
-        assert_eq!(fixed.state, State::Ended(End::Lost));
+        fixed.closed(Stop::Lost);
+        assert_eq!(fixed.state, State::Stopped(Stop::Lost));
         assert_eq!(
             fixed.items,
             [
@@ -461,8 +466,9 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
-        let id = store.start("/project", "fixture").unwrap();
-        let mut s = Session::new(true);
+        let id = store.start("/project").unwrap();
+        store.set_holder(id, "fixture").unwrap();
+        let mut s = Session::new(true, None, Vec::new());
         s.apply(startup());
         assert!(s.begin(Some("first")));
         s.apply(Change::Finish(Outcome::Completed));
@@ -475,7 +481,7 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
     assert!(resume.is_empty());
     assert_eq!(
         store.summaries().unwrap()[&id].state,
-        ur_protocol::SessionState::Ended(End::Interrupted)
+        ur_protocol::SessionState::Stopped(Stop::Interrupted)
     );
     let expected = [
         Item::User("first".into()),

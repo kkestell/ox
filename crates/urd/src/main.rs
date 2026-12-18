@@ -30,6 +30,9 @@ const BUILD_ID: &str = env!("UR_BUILD_ID");
 /// How long to wait for a running `urd` to release the daemon lock.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
+/// How long a ready session waits for input before urd parks it.
+const PARK_AFTER: Duration = Duration::from_mins(10);
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, path] = args.as_slice()
@@ -44,6 +47,7 @@ fn main() -> ExitCode {
     let mut flags = args.as_slice();
     let mut lock_wait = LOCK_WAIT;
     let mut segment_size = None;
+    let mut park_after = PARK_AFTER;
     while let [flag, value, rest @ ..] = flags {
         let Some(n) = value.to_str().and_then(|s| s.parse().ok()) else {
             return usage();
@@ -51,6 +55,7 @@ fn main() -> ExitCode {
         match flag.to_str() {
             Some("--lock-wait") => lock_wait = Duration::from_millis(n),
             Some("--segment-size") if n > 0 => segment_size = Some(n),
+            Some("--park-after") => park_after = Duration::from_millis(n),
             _ => return usage(),
         }
         flags = rest;
@@ -58,19 +63,19 @@ fn main() -> ExitCode {
     if !flags.is_empty() {
         return usage();
     }
-    daemon(lock_wait, segment_size)
+    daemon(lock_wait, segment_size, park_after)
 }
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>] | urd --check-database <path>"
+        "usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>] [--park-after <milliseconds>] | urd --check-database <path>"
     );
     ExitCode::from(2)
 }
 
 fn prepare() -> Result<(Paths, Log)> {
     let paths = Paths::from_env()?;
-    for dir in [paths.state(), paths.data()] {
+    for dir in [paths.state(), paths.data(), &paths.pi_sessions()] {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -83,7 +88,7 @@ fn prepare() -> Result<(Paths, Log)> {
     Ok((paths, log))
 }
 
-fn daemon(lock_wait: Duration, segment_size: Option<u64>) -> ExitCode {
+fn daemon(lock_wait: Duration, segment_size: Option<u64>, park_after: Duration) -> ExitCode {
     let (paths, log) = match prepare() {
         Ok(pair) => pair,
         Err(error) => {
@@ -91,19 +96,25 @@ fn daemon(lock_wait: Duration, segment_size: Option<u64>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = serve(&paths, &log, lock_wait, segment_size) {
+    if let Err(error) = serve(&paths, &log, lock_wait, segment_size, park_after) {
         log.line(&format!("{error:#}"));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64>) -> Result<()> {
+fn serve(
+    paths: &Paths,
+    log: &Log,
+    lock_wait: Duration,
+    segment_size: Option<u64>,
+    park_after: Duration,
+) -> Result<()> {
     let lock = lock::take(&paths.lock(), lock_wait, || {
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
-    let sessions = Sessions::open(paths, log.clone(), segment_size)?;
+    let sessions = Sessions::open(paths, log.clone(), segment_size, park_after)?;
     let listener = server::bind(paths)?;
     log.line("serving");
 
