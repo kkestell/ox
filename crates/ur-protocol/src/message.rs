@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ur_harness::{Item, Models, Settings};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,8 +101,6 @@ pub enum SessionState {
     Working {
         /// Work ID to target with Interrupt.
         work: usize,
-        /// Whether Interrupt is available.
-        interruptible: bool,
     },
     /// Waiting for this work to settle.
     Interrupting(usize),
@@ -294,13 +292,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":11,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":12,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":12,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":13,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 12,
+                protocol: 13,
                 ..hello
             }
         );
@@ -310,7 +308,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":11,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":12,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -446,20 +444,20 @@ mod tests {
         response(
             ResponseBody::Harnesses {
                 harnesses: vec![HarnessInfo {
-                    id: "pi".into(),
-                    name: "Pi".into(),
+                    id: "goose".into(),
+                    name: "Goose".into(),
                 }],
             },
-            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"}]}"#,
+            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"}]}"#,
         );
         request(
             RequestBody::ListModels {
-                harness: "pi".into(),
+                harness: "goose".into(),
             },
-            r#"{"id":1,"type":"list_models","harness":"pi"}"#,
+            r#"{"id":1,"type":"list_models","harness":"goose"}"#,
         );
         let fixture = Settings {
-            model: "loopback/fixture".into(),
+            model: "fixture".into(),
             effort: "off".into(),
         };
         response(
@@ -472,7 +470,7 @@ mod tests {
                 }],
                 default: fixture,
             }),
-            r#"{"id":1,"type":"models","models":[{"id":"loopback/fixture","provider":"loopback","name":"fixture","efforts":["off"]}],"default":{"model":"loopback/fixture","effort":"off"}}"#,
+            r#"{"id":1,"type":"models","models":[{"id":"fixture","provider":"loopback","name":"fixture","efforts":["off"]}],"default":{"model":"fixture","effort":"off"}}"#,
         );
         request(
             RequestBody::WatchSessions,
@@ -483,20 +481,17 @@ mod tests {
                 session: SessionInfo {
                     id: 42,
                     directory: "/tmp".into(),
-                    harness: "Pi".into(),
+                    harness: "Goose".into(),
                     title: "Read".into(),
                     settings: Some(Settings {
-                        model: "loopback/fixture".into(),
+                        model: "fixture".into(),
                         effort: "off".into(),
                     }),
                     archived: false,
-                    state: SessionState::Working {
-                        work: 2,
-                        interruptible: true,
-                    },
+                    state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Pi","title":"Read","settings":{"model":"loopback/fixture","effort":"off"},"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Goose","title":"Read","settings":{"model":"fixture","effort":"off"},"archived":false,"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

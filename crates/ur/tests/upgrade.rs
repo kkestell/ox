@@ -9,11 +9,9 @@ mod install;
 #[path = "../../urd/tests/common/loopback.rs"]
 mod loopback;
 
-use std::fs;
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
 use std::panic::{UnwindSafe, catch_unwind, resume_unwind};
-use std::path::Path;
 use std::process::Command;
 
 use rustix::io::Errno;
@@ -89,14 +87,13 @@ fn wait_for(paths: &Paths, id: i64, state: &SessionState) -> SessionInfo {
 }
 
 fn accept(listener: &TcpListener) -> (TcpStream, Value) {
-    let mut stream = until("waiting for a provider request", || {
+    let (stream, body) = until("waiting for a provider request", || {
         match listener.accept() {
-            Ok((stream, _)) => Some(stream),
+            Ok((mut stream, _)) => loopback::request(&mut stream).map(|body| (stream, body)),
             Err(e) if e.kind() == ErrorKind::WouldBlock => None,
             Err(e) => panic!("{e}"),
         }
     });
-    let body = loopback::request(&mut stream);
     assert_eq!(body["model"], "fixture");
     (stream, body)
 }
@@ -111,7 +108,7 @@ fn prompt(paths: &Paths, listener: &TcpListener, session: i64, text: &str) -> (T
     let (stream, body) = accept(listener);
     let last = body["messages"].as_array().unwrap().last().unwrap();
     assert_eq!(last["role"], "user");
-    assert_eq!(last["content"][0]["text"], text);
+    assert!(last["content"].to_string().contains(text), "{body}");
     (stream, body)
 }
 
@@ -125,14 +122,17 @@ fn read(
     let (mut stream, first) = prompt(paths, listener, session, &format!("Read {path}."));
     assert!(!first.to_string().contains(contents));
     let call = json!({"index":0, "id":"call_0", "type":"function",
-        "function":{"name":"read", "arguments":json!({"path":path}).to_string()}});
+        "function":{"name":"shell", "arguments":json!({"command":format!("cat {path}")}).to_string()}});
     chunk(&mut stream, &json!({"tool_calls":[call]}), None);
     chunk(&mut stream, &json!({}), Some("tool_calls"));
     let (stream, second) = accept(listener);
     let messages = second["messages"].as_array().unwrap();
     let results: Vec<_> = messages.iter().filter(|m| m["role"] == "tool").collect();
     assert_eq!(results.len(), 1, "{second}");
-    assert_eq!(results[0]["content"], contents);
+    assert!(
+        results[0]["content"].to_string().contains(contents),
+        "{second}"
+    );
     stream
 }
 
@@ -148,8 +148,8 @@ fn read_items((path, contents): (&str, &str), answer: &str) -> Vec<Item> {
     vec![
         Item::User(format!("Read {path}.")),
         Item::Tool {
-            name: "read".into(),
-            arguments: json!({"path":path}),
+            name: format!("shell · cat {path}"),
+            arguments: json!({"command":format!("cat {path}")}),
             status: ToolStatus::Succeeded,
             result: vec![json!({"type":"text", "text":contents})],
         },
@@ -158,34 +158,23 @@ fn read_items((path, contents): (&str, &str), answer: &str) -> Vec<Item> {
     ]
 }
 
-/// Configures the agent's Pi environment for a new loopback provider and checks
-/// that Pi runs in it before anything is installed.
-fn provider(pi: &Path, agent: &Path) -> TcpListener {
-    fs::create_dir(pi).unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    loopback::configure(pi, agent, &listener);
-    let mut version = Command::new("pi");
+/// An upgrade stops Goose mid-answer and at rest. The interrupted session continues on its
+/// own; the one at rest resumes its context on the next message.
+fn goose_upgrade(fixture: &Fixture) {
+    let paths = &fixture.paths;
+    let (goose, listener) = fixture.goose.as_ref().unwrap();
+    let mut version = Command::new("goose");
     version
         .arg("--version")
         .env_clear()
-        .envs(loopback::environment(pi));
+        .envs(loopback::environment(goose, listener));
     assert!(version.status().unwrap().success(), "{version:?}");
-    listener
-}
-
-/// An upgrade stops Pi mid-answer and at rest. The interrupted session continues on its own;
-/// the one at rest resumes its context on the next message.
-fn pi_upgrade(fixture: &Fixture) {
-    let paths = &fixture.paths;
-    let pi = fixture.pi.as_deref().unwrap();
-    let listener = provider(pi, &paths.data().join("pi"));
     let seed = fixture.first_install();
     // Build before any answer waits on the upgrade.
     let next_build = fixture.build();
-    let project = pi.join("project").display().to_string();
+    let project = goose.join("project").display().to_string();
     let start = || {
-        let (directory, harness) = (project.clone(), "pi".into());
+        let (directory, harness) = (project.clone(), "goose".into());
         let reply = request(paths, RequestBody::StartSession { directory, harness });
         let ResponseBody::SessionStarted { session } = reply else {
             panic!("start failed: {reply:?}")
@@ -193,8 +182,8 @@ fn pi_upgrade(fixture: &Fixture) {
         session
     };
     let [a, b] = [(); 2].map(|()| start());
-    let mut paused = read(paths, &listener, a, FILES[0]);
-    let mut finishing = read(paths, &listener, b, FILES[1]);
+    let mut paused = read(paths, listener, a, FILES[0]);
+    let mut finishing = read(paths, listener, b, FILES[1]);
     chunk(&mut paused, &json!({"content":"Partial"}), None);
     until("waiting for the visible fragment", || {
         (items(paths, a).last() == Some(&text("Partial", false))).then_some(())
@@ -210,13 +199,13 @@ fn pi_upgrade(fixture: &Fixture) {
 
     let next = fixture.place(&next_build).replaces(&seed);
     assert_ne!(next.urd.build, seed.urd.build, "reused release ID");
-    until("waiting for Pi to exit", || {
+    until("waiting for Goose to exit", || {
         running.iter().all(|&pid| gone(pid)).then_some(())
     });
-    let (mut stream, body) = accept(&listener);
+    let (mut stream, body) = accept(listener);
     let last = body["messages"].as_array().unwrap().last().unwrap();
-    assert_eq!(last["content"][0]["text"], CONTINUE);
-    assert!(has(&body, "tool", FILES[0].1), "{body}");
+    assert!(last["content"].to_string().contains(CONTINUE), "{body}");
+    assert!(has(&body, FILES[0].1), "{body}");
     chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
     wait_for(paths, a, &SessionState::Ready);
     // Text still streaming was never saved.
@@ -236,8 +225,8 @@ fn pi_upgrade(fixture: &Fixture) {
     assert_eq!(items(paths, b), read_items(FILES[1], "White oak."));
 
     let follow = "And then?";
-    let (mut stream, body) = prompt(paths, &listener, b, follow);
-    let context = has(&body, "assistant", "White oak.") && has(&body, "tool", FILES[1].1);
+    let (mut stream, body) = prompt(paths, listener, b, follow);
+    let context = has(&body, "White oak.") && has(&body, FILES[1].1);
     assert!(context, "{body}");
     chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
     wait_for(paths, b, &SessionState::Ready);
@@ -248,8 +237,8 @@ fn pi_upgrade(fixture: &Fixture) {
     }
 }
 
-fn run(pi: bool, scenario: impl FnOnce(&Fixture) + UnwindSafe) {
-    let fixture = Fixture::prepare(pi);
+fn run(goose: bool, scenario: impl FnOnce(&Fixture) + UnwindSafe) {
+    let fixture = Fixture::prepare(goose);
     let result = catch_unwind(|| scenario(&fixture));
     fixture.restore();
     result.unwrap_or_else(|error| resume_unwind(error));
@@ -264,7 +253,7 @@ fn launchd_restarts_a_killed_urd() {
 }
 
 #[test]
-#[ignore = "replaces the installed Ur.app and login agent; run make test-pi-upgrade"]
-fn installed_upgrade_continues_pi_work() {
-    run(true, pi_upgrade);
+#[ignore = "replaces the installed Ur.app and login agent; run make test-goose-upgrade"]
+fn installed_upgrade_continues_goose_work() {
+    run(true, goose_upgrade);
 }

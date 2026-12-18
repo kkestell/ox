@@ -117,7 +117,7 @@ impl Driver {
             relay.bytes.load(Ordering::Relaxed),
             start.elapsed()
         );
-        self.expect("id:harness", "Pi");
+        self.expect("id:harness", "Fixture");
         self.expect("id:model", "fixture");
         self.expect("id:effort", "Off");
         relay

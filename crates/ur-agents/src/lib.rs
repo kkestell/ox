@@ -1,76 +1,118 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use ur_acp::Acp;
 use ur_claude::Claude;
 use ur_harness::{Change, Item, Launch, Models, Phase, Settings};
-use ur_pi::Pi;
 
 /// An agent program this build runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Harness {
-    /// Pi.
-    Pi,
+    /// An agent the configuration lists, which speaks ACP.
+    Acp {
+        /// Stable ID, also the name of the agent's directory.
+        id: String,
+        /// Name to show.
+        name: String,
+        /// Program and arguments.
+        command: Vec<String>,
+    },
     /// Claude Code.
     Claude,
 }
 
-impl Harness {
-    /// Every harness, the default first.
-    pub const ALL: [Self; 2] = [Self::Pi, Self::Claude];
+/// The configuration file, which the user writes.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    #[serde(default)]
+    agents: Vec<Entry>,
+}
 
-    /// The harness with this ID.
-    #[must_use]
-    pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|harness| harness.id() == id)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    id: String,
+    name: String,
+    command: Vec<String>,
+}
+
+impl Harness {
+    /// The ACP agents the configuration at `config` lists, in its order, then Claude Code.
+    /// The first is the default. Without the file there are no ACP agents.
+    ///
+    /// # Errors
+    /// An unreadable or invalid configuration.
+    pub fn configured(config: &Path) -> Result<Vec<Self>> {
+        let text = match std::fs::read_to_string(config) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => "{}".into(),
+            text => text.with_context(|| format!("reading {}", config.display()))?,
+        };
+        let entries = serde_json::from_str::<Config>(&text)
+            .with_context(|| format!("invalid {}", config.display()))?
+            .agents;
+        let mut harnesses = Vec::new();
+        for Entry { id, name, command } in entries {
+            let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            ensure!(
+                !id.is_empty() && id.chars().all(valid),
+                "agent ID {id:?} is not letters, digits, - and _"
+            );
+            ensure!(
+                id != ur_claude::ID && harnesses.iter().all(|h: &Self| h.id() != id),
+                "two agents have the ID {id}"
+            );
+            ensure!(!command.is_empty(), "agent {id} has no command");
+            harnesses.push(Self::Acp { id, name, command });
+        }
+        harnesses.push(Self::Claude);
+        Ok(harnesses)
     }
 
     /// Stable ID, also the name of the harness's directory.
     #[must_use]
-    pub fn id(self) -> &'static str {
+    pub fn id(&self) -> &str {
         match self {
-            Self::Pi => ur_pi::ID,
+            Self::Acp { id, .. } => id,
             Self::Claude => ur_claude::ID,
         }
     }
 
     /// Name to show.
     #[must_use]
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
-            Self::Pi => ur_pi::NAME,
+            Self::Acp { name, .. } => name,
             Self::Claude => ur_claude::NAME,
         }
     }
 
-    /// Whether the harness can interrupt work without exiting.
+    /// How to ask the harness, with its files in `home`, for its models.
     #[must_use]
-    pub fn interruptible(self) -> bool {
+    pub fn discover(&self, home: &Path) -> Launch {
         match self {
-            Self::Pi => ur_pi::INTERRUPTIBLE,
-            Self::Claude => ur_claude::INTERRUPTIBLE,
-        }
-    }
-
-    /// How to ask the harness, with its files in `home`, for its models. Its output ends
-    /// with the replies [`Self::models`] reads.
-    #[must_use]
-    pub fn discover(self, home: &Path) -> Launch {
-        match self {
-            Self::Pi => ur_pi::discover(home),
+            Self::Acp { command, .. } => ur_acp::discover(command),
             Self::Claude => ur_claude::discover(home),
         }
     }
 
-    /// The models in the output of [`Self::discover`].
+    /// The models in the output of [`Self::discover`], run in `home`, asking further on
+    /// `input` as the harness needs.
     ///
     /// # Errors
     /// Invalid output, a failure the harness reports, or output that ends first.
-    pub fn models(self, lines: impl Iterator<Item = io::Result<String>>) -> Result<Models> {
+    pub fn models(
+        &self,
+        home: &Path,
+        lines: impl Iterator<Item = io::Result<String>>,
+        input: impl Write,
+    ) -> Result<Models> {
         match self {
-            Self::Pi => ur_pi::models(lines),
+            Self::Acp { .. } => ur_acp::models(home, lines, input),
             Self::Claude => ur_claude::models(lines),
         }
     }
@@ -79,30 +121,32 @@ impl Harness {
 /// Live protocol state for one agent process.
 #[derive(Debug)]
 pub enum Agent {
-    /// Pi's state.
-    Pi(Pi),
+    /// An ACP agent's state.
+    Acp(Acp),
     /// Claude Code's state.
     Claude(Claude),
 }
 
 impl Agent {
-    /// Start or resume the conversation of `session` in `home`, the harness's own directory,
-    /// with `settings` or the harness's own choice. `saved` is whether an earlier run
-    /// reported [`Change::Saved`].
+    /// Start the conversation of `session` in `directory`, or resume `conversation`, the
+    /// one an earlier run reported with [`Change::Saved`], with `settings` or the harness's
+    /// own choice. `home` is the harness's own directory.
     #[must_use]
     pub fn start(
-        harness: Harness,
+        harness: &Harness,
         session: i64,
-        saved: bool,
+        conversation: Option<&str>,
+        directory: &Path,
         home: &Path,
         settings: Option<&Settings>,
     ) -> (Self, Launch) {
         match harness {
-            Harness::Pi => {
-                let (pi, launch) = Pi::start(session, home, settings);
-                (Self::Pi(pi), launch)
+            Harness::Acp { command, .. } => {
+                let (acp, launch) = Acp::start(command, conversation, directory, settings);
+                (Self::Acp(acp), launch)
             }
             Harness::Claude => {
+                let saved = conversation.is_some();
                 let (claude, launch) = Claude::start(session, saved, home, settings);
                 (Self::Claude(claude), launch)
             }
@@ -113,24 +157,15 @@ impl Agent {
     /// [`Change::Configured`] once it applies or refuses them.
     pub fn configure(&mut self, settings: &Settings) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.configure(settings),
+            Self::Acp(acp) => acp.configure(settings),
             Self::Claude(claude) => claude.configure(settings),
-        }
-    }
-
-    /// The harness this agent runs.
-    #[must_use]
-    pub fn harness(&self) -> Harness {
-        match self {
-            Self::Pi(_) => Harness::Pi,
-            Self::Claude(_) => Harness::Claude,
         }
     }
 
     /// Encode a prompt.
     pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.prompt(prompt),
+            Self::Acp(acp) => acp.prompt(prompt),
             Self::Claude(claude) => claude.prompt(prompt),
         }
     }
@@ -139,23 +174,26 @@ impl Agent {
     /// takes the steer; [`Change::Finish`] drops steers not taken.
     pub fn steer(&mut self, steer: &str) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.steer(steer),
+            Self::Acp(acp) => {
+                acp.steer(steer);
+                Vec::new()
+            }
             Self::Claude(claude) => claude.steer(steer),
         }
     }
 
-    /// Encode an interrupt, or `None` when the agent sends it later from [`Self::deferred`].
-    pub fn interrupt(&mut self) -> Option<Vec<u8>> {
+    /// Encode an interrupt.
+    pub fn interrupt(&mut self) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.interrupt(),
-            Self::Claude(claude) => Some(claude.interrupt()),
+            Self::Acp(acp) => acp.interrupt(),
+            Self::Claude(claude) => claude.interrupt(),
         }
     }
 
-    /// Release, after an entire read, commands deferred until the agent can take them.
+    /// Release, after an entire read, what the agent must be sent in answer.
     pub fn deferred(&mut self) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.deferred(),
+            Self::Acp(acp) => acp.deferred(),
             Self::Claude(_) => Vec::new(),
         }
     }
@@ -173,7 +211,7 @@ impl Agent {
         changes: &mut Vec<Change>,
     ) -> Result<()> {
         match self {
-            Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
+            Self::Acp(acp) => acp.feed(bytes, phase, items, changes),
             Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
         }
     }

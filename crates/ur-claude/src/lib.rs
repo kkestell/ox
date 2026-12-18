@@ -20,9 +20,6 @@ pub const NAME: &str = "Claude Code";
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "claude";
 
-/// Whether Claude can interrupt work without exiting.
-pub const INTERRUPTIBLE: bool = true;
-
 /// Launch arguments, before the one that names the conversation.
 ///
 /// Claude marks the end of work only with session state events. Background tasks would
@@ -51,7 +48,8 @@ const MAX_RECORD: usize = 64 << 20;
 #[derive(Debug, Default)]
 pub struct Claude {
     line: Vec<u8>,
-    saved: bool,
+    /// The conversation ID, until Claude saves the conversation.
+    unsaved: Option<String>,
     serial: u64,
     interrupt: Option<String>,
     /// ID of the configuration Claude has not answered.
@@ -189,7 +187,7 @@ fn launch(home: &Path, args: Vec<OsString>, first: Vec<u8>) -> Launch {
             .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
     });
     Launch {
-        program: PROGRAM,
+        program: PROGRAM.into(),
         args: ARGS.iter().map(OsString::from).chain(args).collect(),
         env: inherited
             .map(|key| (key, None))
@@ -240,7 +238,7 @@ impl Claude {
         args.push(name.into());
         let first = control("1", &json!({"subtype":"get_settings"}));
         let claude = Self {
-            saved,
+            unsaved: (!saved).then_some(conversation),
             serial: 1,
             ..Self::default()
         };
@@ -356,9 +354,10 @@ impl Claude {
             "system" => match record["subtype"].as_str() {
                 Some("init") => out.changes.push(Change::Begin),
                 // By the first model request, the transcript holds the prompt.
-                Some("status") if record["status"] == "requesting" && !self.saved => {
-                    self.saved = true;
-                    out.changes.push(Change::Saved);
+                Some("status") if record["status"] == "requesting" => {
+                    if let Some(conversation) = self.unsaved.take() {
+                        out.changes.push(Change::Saved(conversation));
+                    }
                 }
                 // A steer that reached Claude as it went idle starts another turn.
                 Some("session_state_changed")

@@ -35,14 +35,11 @@ impl State {
         matches!(self, Self::Ready | Self::Working(_) | Self::Interrupting(_))
     }
 
-    pub fn summary(&self, interruptible: bool) -> SessionState {
+    pub fn summary(&self) -> SessionState {
         match self {
             Self::Starting => SessionState::Starting,
             Self::Ready => SessionState::Ready,
-            Self::Working(work) => SessionState::Working {
-                work: *work,
-                interruptible,
-            },
+            Self::Working(work) => SessionState::Working { work: *work },
             Self::Interrupting(work) => SessionState::Interrupting(*work),
             Self::Stopping { .. } => SessionState::Stopping,
             Self::Stopped(stop) => SessionState::Stopped(stop.clone()),
@@ -82,9 +79,8 @@ pub(super) struct Session {
     pub changed: BTreeMap<usize, Option<usize>>,
     pub watchers: Vec<Weak<Watch>>,
     pub archived: bool,
-    pub interruptible: bool,
-    /// Whether the agent reported a conversation to resume.
-    pub saved: bool,
+    /// The conversation the agent reported it saved, to resume.
+    pub conversation: Option<String>,
     /// Steers the agent has not taken, oldest first. Not saved.
     pub queued: Vec<String>,
     // Between publishes, Send only adds steers and agent output only removes them, so a
@@ -94,7 +90,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn new(interruptible: bool, settings: Option<Settings>, items: Vec<Item>) -> Self {
+    pub fn new(settings: Option<Settings>, items: Vec<Item>) -> Self {
         let next_work = 1 + items
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
@@ -109,8 +105,7 @@ impl Session {
             changed: BTreeMap::new(),
             watchers: Vec::new(),
             archived: false,
-            interruptible,
-            saved: false,
+            conversation: None,
             queued: Vec::new(),
             published: 0,
             next_work,
@@ -118,7 +113,7 @@ impl Session {
     }
 
     pub fn summarize(&self, info: &mut SessionInfo) {
-        info.state = self.state.summary(self.interruptible);
+        info.state = self.state.summary();
         info.archived = self.archived;
         info.settings.clone_from(&self.settings);
         if info.title.is_empty()
@@ -198,7 +193,7 @@ impl Session {
     }
 
     pub fn interrupt(&mut self, work: usize) -> bool {
-        if !self.interruptible || self.state != State::Working(work) {
+        if self.state != State::Working(work) {
             return false;
         }
         self.state = State::Interrupting(work);
@@ -282,7 +277,7 @@ impl Session {
             }
             Change::CloseItems => self.close_items(),
             Change::Finish(outcome) => self.finish(outcome),
-            Change::Saved => self.saved = true,
+            Change::Saved(conversation) => self.conversation = Some(conversation),
         }
     }
 

@@ -36,6 +36,8 @@ const DISCOVERY_OUTPUT: u64 = 64 << 20;
 
 pub(crate) struct Sessions {
     store: Store,
+    /// The harnesses this urd runs, the default first.
+    harnesses: Vec<Harness>,
     data: PathBuf,
     park_after: Duration,
     active: Mutex<HashMap<i64, SyncSender<Input>>>,
@@ -43,8 +45,8 @@ pub(crate) struct Sessions {
     agents: Mutex<HashMap<i64, Pid>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
-    /// What each harness offered when first asked, for as long as urd runs.
-    models: Mutex<HashMap<Harness, Models>>,
+    /// What each harness offered when first asked, by ID, for as long as urd runs.
+    models: Mutex<HashMap<String, Models>>,
     log: Log,
 }
 
@@ -84,6 +86,9 @@ fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
 }
 
 fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
+    if Path::new(program).is_absolute() {
+        return Ok(program.into());
+    }
     env::split_paths(path)
         .map(|dir| dir.join(program))
         .find(|file| {
@@ -99,7 +104,7 @@ fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
         &env::var_os("PATH").unwrap_or_default(),
         env::home_dir().as_deref(),
     )?;
-    let mut command = process::Command::new(find(&path, launch.program)?);
+    let mut command = process::Command::new(find(&path, &launch.program)?);
     command
         .args(&launch.args)
         .current_dir(directory)
@@ -117,14 +122,24 @@ fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
 }
 
 impl Sessions {
-    pub fn open(paths: &Paths, log: Log, park_after: Duration) -> Result<Arc<Self>> {
+    pub fn open(
+        paths: &Paths,
+        harnesses: Vec<Harness>,
+        log: Log,
+        park_after: Duration,
+    ) -> Result<Arc<Self>> {
         let (store, working) = Store::open(&paths.database()).context("opening ur.db")?;
+        let name = |id: &str| {
+            let harness = harnesses.iter().find(|harness| harness.id() == id);
+            harness.map_or(id, Harness::name).to_owned()
+        };
         let sessions = Arc::new(Self {
             summaries: Mutex::new(Summaries {
-                rows: store.summaries()?,
+                rows: store.summaries(name)?,
                 watchers: Vec::new(),
             }),
             store,
+            harnesses,
             data: paths.data().into(),
             park_after,
             active: Mutex::new(HashMap::new()),
@@ -207,14 +222,25 @@ impl Sessions {
         }
     }
 
-    pub fn start(&self, directory: &str, harness: Harness) -> Result<i64> {
+    /// The harnesses this urd runs, the default first.
+    pub fn harnesses(&self) -> &[Harness] {
+        &self.harnesses
+    }
+
+    /// The harness with ID `id`, which the configuration may no longer list.
+    pub fn harness(&self, id: &str) -> Result<&Harness> {
+        let harness = self.harnesses.iter().find(|harness| harness.id() == id);
+        harness.with_context(|| format!("no agent {id} is configured"))
+    }
+
+    pub fn start(&self, directory: &str, harness: &Harness) -> Result<i64> {
         let directory = Path::new(directory);
         ensure!(directory.is_absolute(), "expected an absolute directory");
         let dir = directory.canonicalize()?;
         ensure!(dir.is_dir(), "not a directory");
         let directory = dir.to_str().context("directory is not UTF-8")?;
         let mut list = self.summaries.lock().unwrap();
-        let id = self.store.start(directory, harness)?;
+        let id = self.store.start(directory, harness.id())?;
         let info = SessionInfo {
             id,
             directory: directory.into(),
@@ -233,26 +259,26 @@ impl Sessions {
     }
 
     /// Each harness keeps its files in a directory of its own.
-    fn home(&self, harness: Harness) -> Result<PathBuf> {
+    fn home(&self, harness: &Harness) -> Result<PathBuf> {
         let home = self.data.join(harness.id());
         fs::create_dir_all(&home)?;
         Ok(home)
     }
 
     /// The models `harness` offers, asking it the first time.
-    pub fn models(&self, harness: Harness) -> Result<Models> {
+    pub fn models(&self, harness: &Harness) -> Result<Models> {
         let mut models = self.models.lock().unwrap();
-        if let Some(offered) = models.get(&harness) {
+        if let Some(offered) = models.get(harness.id()) {
             return Ok(offered.clone());
         }
         let offered = self.discover(harness).map_err(|error| {
             anyhow!("Couldn’t list the models of {}: {error:#}", harness.name())
         })?;
-        models.insert(harness, offered.clone());
+        models.insert(harness.id().into(), offered.clone());
         Ok(offered)
     }
 
-    fn discover(&self, harness: Harness) -> Result<Models> {
+    fn discover(&self, harness: &Harness) -> Result<Models> {
         let home = self.home(harness)?;
         let launch = harness.discover(&home);
         let mut child = command(&launch, &home)?.stderr(Stdio::null()).spawn()?;
@@ -265,10 +291,11 @@ impl Sessions {
         });
         let mut stdin = child.stdin.take().expect("spawned with piped stdin");
         let stdout = child.stdout.take().expect("spawned with piped stdout");
+        let lines = BufReader::new(stdout.take(DISCOVERY_OUTPUT)).lines();
         let result = stdin
             .write_all(&launch.first)
             .map_err(Into::into)
-            .and_then(|()| harness.models(BufReader::new(stdout.take(DISCOVERY_OUTPUT)).lines()));
+            .and_then(|()| harness.models(&home, lines, &mut stdin));
         drop(finished);
         watchdog.join().expect("the watchdog does not panic");
         // Not yet reaped, so the PID is still the child's.
@@ -279,7 +306,7 @@ impl Sessions {
 
     /// Change the settings of session `id` to ones its harness offers.
     pub fn configure(self: &Arc<Self>, id: i64, settings: Settings) -> Result<()> {
-        let harness = self.store.harness(id)?;
+        let harness = self.harness(&self.store.harness(id)?)?;
         ensure!(
             self.models(harness)?.offers(&settings),
             "{} does not offer {} with effort \"{}\"",
@@ -326,11 +353,19 @@ impl Sessions {
             directory,
             harness,
             settings,
-            saved,
+            conversation,
             items,
         } = self.store.load(id)?;
+        let harness = self.harness(&harness)?;
         let home = self.home(harness)?;
-        let (agent, launch) = Agent::start(harness, id, saved, &home, settings.as_ref());
+        let (agent, launch) = Agent::start(
+            harness,
+            id,
+            conversation.as_deref(),
+            Path::new(&directory),
+            &home,
+            settings.as_ref(),
+        );
         let mut command = command(&launch, Path::new(&directory))?;
         let mut child = {
             let mut agents = self.agents.lock().unwrap();
@@ -345,8 +380,10 @@ impl Sessions {
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
         self.publish(id, |info| conversation.session.summarize(info));
         let sessions = Arc::clone(self);
+        let name = harness.name().to_owned();
         thread::spawn(move || {
-            let result = conversation.run(&sessions, id, &mut child, launch.first, text, (tx, &rx));
+            let start = (&*name, launch.first, text);
+            let result = conversation.run(&sessions, id, &mut child, start, (tx, &rx));
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 conversation.session.closed(Stop::Failed(error.to_string()));
@@ -418,8 +455,7 @@ impl Conversation {
         sessions: &Sessions,
         id: i64,
         child: &mut Child,
-        first: Vec<u8>,
-        text: String,
+        (harness, first, text): (&str, Vec<u8>, String),
         (tx, rx): (SyncSender<Input>, &Receiver<Input>),
     ) -> Result<()> {
         let (write, stderr) = pipes(child, tx)?;
@@ -485,8 +521,7 @@ impl Conversation {
                     if self.session.state == State::Starting {
                         let stderr = stderr.take().expect("one end of output").join();
                         self.session.stop(Stop::Failed(format!(
-                            "{} exited during startup: {exit:?} {}",
-                            self.agent.harness().name(),
+                            "{harness} exited during startup: {exit:?} {}",
                             stderr.unwrap_or_default().trim()
                         )));
                     }
@@ -526,7 +561,7 @@ impl Conversation {
 }
 
 #[test]
-fn pi_search_uses_absolute_directories_in_order() {
+fn search_uses_absolute_directories_in_order() {
     let path = search_path(
         OsStr::new(":.:bin:/agent/bin:/usr/bin"),
         Some(Path::new("/home/user")),
@@ -537,5 +572,5 @@ fn pi_search_uses_absolute_directories_in_order() {
         "/agent/bin:/usr/bin:/home/user/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/user/.cargo/bin"
     );
     let empty = tempfile::tempdir().unwrap();
-    find(empty.path().as_os_str(), "pi").unwrap_err();
+    find(empty.path().as_os_str(), "agent").unwrap_err();
 }

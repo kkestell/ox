@@ -138,20 +138,20 @@ pub enum Change {
     CloseItems,
     /// Close open items, drop steers not taken and end the current work.
     Finish(Outcome),
-    /// The agent saved its conversation; later launches resume it.
-    Saved,
+    /// The agent saved its conversation under this ID; later launches resume it.
+    Saved(String),
 }
 
 /// How to run one agent.
 #[derive(Debug)]
 pub struct Launch {
-    /// Executable to find on the search path.
-    pub program: &'static str,
+    /// Executable, found on the search path unless absolute.
+    pub program: String,
     /// Arguments.
     pub args: Vec<OsString>,
     /// Variables to set, or to remove when `None`, in order.
     pub env: Vec<(OsString, Option<OsString>)>,
-    /// First input: a query whose reply ends startup, or every query of discovery.
+    /// First input: a query whose reply continues startup, or the first queries of discovery.
     pub first: Vec<u8>,
 }
 

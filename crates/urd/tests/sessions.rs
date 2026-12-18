@@ -1,4 +1,4 @@
-//! Exercise session commands through a real daemon and scripted Pi.
+//! Exercise session commands through a real daemon and a scripted ACP agent.
 
 mod common;
 #[path = "common/loopback.rs"]
@@ -48,7 +48,7 @@ impl Server<'_> {
             self.paths,
             RequestBody::StartSession {
                 directory: dir.display().to_string(),
-                harness: "pi".into(),
+                harness: "fixture".into(),
             },
         );
         let ResponseBody::SessionStarted { session } = reply else {
@@ -118,7 +118,7 @@ impl Server<'_> {
 
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
 
-/// The PID of the scripted Pi that received `prompt` in `checkout`.
+/// The PID of the scripted agent that received `prompt` in `checkout`.
 fn agent(paths: &Paths, checkout: &str, prompt: &str) -> u32 {
     let received = fs::read_to_string(paths.state().join(checkout).join("received")).unwrap();
     let mut lines = received.lines();
@@ -159,16 +159,10 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     fs::write(paths.state().join("delayed/start"), []).unwrap();
     let ready = summary();
     assert_eq!(ready.state, SessionState::Ready);
-    assert_eq!(ready.settings, Some(settings("loopback/fixture", "off")));
+    assert_eq!(ready.settings, Some(settings("fixture", "off")));
     let working = summary();
     assert_eq!(working.title, "stream");
-    assert_eq!(
-        working.state,
-        SessionState::Working {
-            work: 1,
-            interruptible: true
-        }
-    );
+    assert_eq!(working.state, SessionState::Working { work: 1 });
     let user = ResponseBody::Item {
         position: 0,
         item: Item::User("stream".into()),
@@ -240,10 +234,10 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     let id = server.start("big");
     let dir = paths.state().join("big");
     let huge = "\u{1}\n\\\"🌲".repeat(160_000);
-    let message = json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":huge}});
+    let message = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"s",
+        "update":{"sessionUpdate":"agent_message_chunk", "content":{"type":"text", "text":huge}}}});
     fs::write(dir.join("events"), format!("{message}\n")).unwrap();
-    let done = json!({"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[]}});
-    fs::write(dir.join("answer"), format!("{message}\n{done}\n")).unwrap();
+    fs::write(dir.join("answer"), format!("{message}\n")).unwrap();
     let mut stalled = Client::new(&paths);
     stalled.send(1, RequestBody::OpenConversation { session: id });
     assert_eq!(stalled.reply(1), ResponseBody::SnapshotEnd);
@@ -338,7 +332,7 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
     }
     assert_eq!(
         reopened.field(c, "settings"),
-        r#"{"model":"loopback/fixture","effort":"off"}"#
+        r#"{"model":"fixture","effort":"off"}"#
     );
     assert_eq!(reopened.items(c), work("third", "Completed"));
 }
@@ -437,7 +431,7 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
 }
 
 #[test]
-fn competing_sends_steer_interrupt_and_follow_up_reach_one_child() {
+fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
     // The agent stays starting, so a losing Send cannot become a steer.
@@ -472,18 +466,27 @@ fn competing_sends_steer_interrupt_and_follow_up_reach_one_child() {
     let mut view = Client::new(&paths);
     view.send(1, RequestBody::OpenConversation { session });
     while view.reply(1) != ResponseBody::SnapshotEnd {}
-    server.send(session, "steer");
+    let steer = RequestBody::Send {
+        session,
+        text: "steer".into(),
+    };
+    assert_eq!(request(&paths, steer), ResponseBody::Accepted);
     let mut queues = Vec::new();
+    while queues.is_empty() {
+        if let ResponseBody::Queued { texts } = view.reply(1) {
+            queues.push(texts);
+        }
+    }
+    assert_eq!(
+        request(&paths, RequestBody::Interrupt { session, work: 1 }),
+        ResponseBody::Accepted
+    );
     while queues.last() != Some(&Vec::new()) {
         if let ResponseBody::Queued { texts } = view.reply(1) {
             queues.push(texts);
         }
     }
     assert_eq!(queues, [vec!["steer".to_owned()], vec![]]);
-    assert_eq!(
-        request(&paths, RequestBody::Interrupt { session, work: 1 }),
-        ResponseBody::Accepted
-    );
     server.ready(session);
     server.send(session, "follow up");
     server.ready(session);
@@ -494,9 +497,8 @@ fn competing_sends_steer_interrupt_and_follow_up_reach_one_child() {
         format!("{pid} {winner}\n{pid} follow up\n")
     );
     let items = server.items(session);
-    let [user, text, outcome] = work(winner, "Interrupted");
-    assert_eq!(items[..4], [user, text, json!({"User":"steer"}), outcome]);
-    assert_eq!(items[4..], work("follow up", "Completed"));
+    assert_eq!(items[..3], work(winner, "Interrupted"));
+    assert_eq!(items[3..], work("follow up", "Completed"));
 }
 
 #[test]
@@ -540,7 +542,7 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
         server.stopped(bad)["Failed"]
             .as_str()
             .unwrap()
-            .contains("Pi")
+            .contains("ACP")
     );
     let quit = server.start("unexpected");
     server.send(quit, "quit");
@@ -552,7 +554,7 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     let broken_exe = paths.state().join("broken-exe");
     fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
     fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::rename(broken_exe, paths.state().join("pi")).unwrap();
+    fs::rename(broken_exe, paths.state().join("agent")).unwrap();
     let interpreter = first(server.start("interpreter"));
     assert!(matches!(
         request(&paths, interpreter),
@@ -611,12 +613,12 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert_eq!(items[7..], work(CONTINUE, "Completed"));
 }
 
-fn pi_daemon(root: &Path, paths: &Paths, args: &[&str]) -> Daemon {
+fn goose_daemon(root: &Path, paths: &Paths, listener: &TcpListener, args: &[&str]) -> Daemon {
     let mut daemon = Daemon(
         Command::new(urd())
             .args(args)
             .env_clear()
-            .envs(loopback::environment(root))
+            .envs(loopback::environment(root, listener))
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
             .spawn()
@@ -652,15 +654,13 @@ impl<'a> Agent<'a> {
     }
 
     fn accept(&self) -> (TcpStream, Value) {
-        let mut stream = until("waiting for a provider request", || {
+        until("waiting for a provider request", || {
             match self.listener.accept() {
-                Ok((stream, _)) => Some(stream),
+                Ok((mut stream, _)) => loopback::request(&mut stream).map(|body| (stream, body)),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => None,
                 Err(e) => panic!("{e}"),
             }
-        });
-        let body = loopback::request(&mut stream);
-        (stream, body)
+        })
     }
 
     fn send(&self, text: &str) -> (TcpStream, Value) {
@@ -674,7 +674,7 @@ impl<'a> Agent<'a> {
 
     fn stream(&self, stream: &mut TcpStream, answer: &str) {
         match self.harness {
-            "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
+            "goose" => chunk(stream, &json!({"content":answer}), Some("stop")),
             _ => anthropic(stream, &json!({"type":"text", "text":answer})),
         }
     }
@@ -732,71 +732,56 @@ impl<'a> Agent<'a> {
 }
 
 #[test]
-#[ignore = "requires Pi and Node"]
-fn pi_resumes_its_context() {
+#[ignore = "requires Goose"]
+fn goose_resumes_its_context() {
     let (dir, paths) = roots();
     let root = dir.path();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    // Ur's Pi configuration points at the loopback provider. The daemon's own
-    // `PI_CODING_AGENT_DIR` names a directory that does not exist.
-    loopback::configure(root, &paths.data().join("pi"), &listener);
-    let daemon = pi_daemon(root, &paths, &[]);
-    let pi = Agent::start(&paths, listener, root, "pi");
-    let session = pi.id;
+    loopback::configure(root);
+    let daemon = goose_daemon(root, &paths, &listener, &[]);
+    let goose = Agent::start(&paths, listener, root, "goose");
+    let session = goose.id;
     let (path, contents) = loopback::FILES[0];
-    let (mut stream, _) = pi.send(&format!("Read {path}."));
+    let (mut stream, _) = goose.send(&format!("Read {path}."));
     let call = json!({"index":0, "id":"call_0", "type":"function",
-        "function":{"name":"read", "arguments":json!({"path":path}).to_string()}});
+        "function":{"name":"shell", "arguments":json!({"command":format!("cat {path}")}).to_string()}});
     chunk(&mut stream, &json!({"tool_calls":[call]}), None);
     chunk(&mut stream, &json!({}), Some("tool_calls"));
-    let (mut stream, body) = pi.accept();
+    let (mut stream, body) = goose.accept();
     assert_eq!(body["model"], "fixture");
-    assert!(has(&body, "tool", contents), "{body}");
-    pi.answer(&mut stream, "Red maple.");
-    assert!(
-        paths
-            .data()
-            .join("pi/sessions")
-            .join(format!("{session}.jsonl"))
-            .exists()
-    );
-    let context =
-        |body: &Value, answer| has(body, "assistant", answer) && has(body, "tool", contents);
+    assert!(has(&body, contents), "{body}");
+    goose.answer(&mut stream, "Red maple.");
+    let context = |body: &Value, answer| has(body, answer) && has(body, contents);
     let mut list = watch(&paths);
     let stop = RequestBody::StopSession { session };
     assert_eq!(request(&paths, stop), ResponseBody::Accepted);
     assert_eq!(next_stop(&mut list, session), (Stop::User, false));
-    let body = pi.ask("Which tree?", "A maple.");
+    let body = goose.ask("Which tree?", "A maple.");
     assert!(context(&body, "Red maple."), "{body}");
     // The running agent takes chosen settings for its next request, and a stopped one
     // starts with them.
-    let configure = |model, effort| {
-        let settings = settings(model, effort);
+    let configure = |model| {
+        let settings = settings(model, "off");
         request(&paths, RequestBody::Configure { session, settings })
     };
-    let chosen =
-        |body: &Value, effort| body["model"] == "reflect" && body["reasoning_effort"] == effort;
-    assert_eq!(configure("loopback/reflect", "low"), ResponseBody::Accepted);
-    let body = pi.ask("Think a little.", "Done.");
-    assert!(chosen(&body, "low"), "{body}");
+    assert_eq!(configure("reflect"), ResponseBody::Accepted);
+    let body = goose.ask("Think a little.", "Done.");
+    assert_eq!(body["model"], "reflect", "{body}");
     let stop = RequestBody::StopSession { session };
     assert_eq!(request(&paths, stop), ResponseBody::Accepted);
     assert_eq!(next_stop(&mut list, session), (Stop::User, false));
-    assert_eq!(
-        configure("loopback/reflect", "high"),
-        ResponseBody::Accepted
-    );
-    let body = pi.ask("Think more.", "Done.");
-    assert!(chosen(&body, "high"), "{body}");
+    assert_eq!(configure("fixture"), ResponseBody::Accepted);
+    let body = goose.ask("Think more.", "Done.");
+    assert_eq!(body["model"], "fixture", "{body}");
     drop(daemon);
 
-    let _daemon = pi_daemon(root, &paths, &["--park-after", "100"]);
+    let _daemon = goose_daemon(root, &paths, &goose.listener, &["--park-after", "100"]);
     let mut list = watch(&paths);
-    let body = pi.ask("Which color?", "Red.");
+    let body = goose.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
     assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
-    let body = pi.ask("Again?", "Red maple.");
+    let body = goose.ask("Again?", "Red maple.");
     assert!(context(&body, "Red."), "{body}");
     assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
     let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
@@ -817,9 +802,9 @@ fn pi_resumes_its_context() {
     }
     assert_eq!(items, 19);
     assert_eq!(archive(false), ResponseBody::Accepted);
-    let body = pi.ask("And the color?", "Red.");
+    let body = goose.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
-    pi.steer("Count to two.", "Skip the comma.");
+    goose.steer("Count to two.", "Skip the comma.");
 }
 
 /// Streams one Anthropic message holding `block` and ends the response.
@@ -883,7 +868,7 @@ fn claude_resumes_its_context() {
     let root = dir.path();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    loopback::configure(root, &root.join("agent"), &listener);
+    loopback::configure(root);
     fs::create_dir(root.join("bin")).unwrap();
     std::os::unix::fs::symlink(claude, root.join("bin/claude")).unwrap();
     // Ur's Claude configuration points at the loopback provider.
@@ -960,15 +945,15 @@ fn settings_launch_stopped_agents_and_apply_to_running_ones() {
     let ResponseBody::Models(models) = request(
         &paths,
         RequestBody::ListModels {
-            harness: "pi".into(),
+            harness: "fixture".into(),
         },
     ) else {
-        panic!("Pi listed no models")
+        panic!("the agent listed no models")
     };
     let ids: Vec<_> = models.models.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(ids, ["loopback/fixture", "loopback/reflect"]);
+    assert_eq!(ids, ["fixture", "reflect"]);
     assert_eq!(models.models[1].efforts.len(), 5);
-    assert_eq!(models.default, settings("loopback/fixture", "off"));
+    assert_eq!(models.default, settings("fixture", "off"));
     // The scripted daemon's search path holds no Claude Code.
     let claude = RequestBody::ListModels {
         harness: "claude".into(),
@@ -986,55 +971,44 @@ fn settings_launch_stopped_agents_and_apply_to_running_ones() {
         |session| -> Value { serde_json::from_str(&server.field(session, "settings")).unwrap() };
     let id = server.start("chosen");
     assert!(matches!(
-        configure(id, "loopback/fixture", "high"),
+        configure(id, "fixture", "high"),
         ResponseBody::Error { .. }
     ));
-    assert_eq!(
-        configure(id, "loopback/reflect", "low"),
-        ResponseBody::Accepted
-    );
-    assert_eq!(
-        stored(id),
-        json!({"model":"loopback/reflect", "effort":"low"})
-    );
+    assert_eq!(configure(id, "reflect", "low"), ResponseBody::Accepted);
+    assert_eq!(stored(id), json!({"model":"reflect", "effort":"low"}));
     server.send(id, "wait");
+    // The agent starts with the stored settings, then takes new ones during the run. It
+    // selects the model before the effort, which selecting resets.
+    assert_eq!(configure(id, "reflect", "medium"), ResponseBody::Accepted);
+    assert_eq!(stored(id), json!({"model":"reflect", "effort":"medium"}));
     let checkout = paths.state().join("chosen");
-    let launched = fs::read_to_string(checkout.join("launched")).unwrap();
-    assert!(
-        launched.ends_with(".jsonl --provider loopback --model reflect --thinking low\n"),
-        "{launched}"
-    );
-    // During the run, Pi selects the model before the level, which selecting resets.
-    assert_eq!(
-        configure(id, "loopback/reflect", "medium"),
-        ResponseBody::Accepted
-    );
-    assert_eq!(
-        stored(id),
-        json!({"model":"loopback/reflect", "effort":"medium"})
-    );
     let configured = fs::read_to_string(checkout.join("configured")).unwrap();
-    let commands: Vec<Value> = configured
+    let selected: Vec<_> = configured
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|l| {
+            let params = serde_json::from_str::<Value>(l).unwrap()["params"].take();
+            (params["configId"].clone(), params["value"].clone())
+        })
         .collect();
-    assert_eq!(commands[0]["type"], "set_model");
-    assert_eq!(commands[0]["modelId"], "reflect");
-    assert_eq!(commands[1]["type"], "set_thinking_level");
-    assert_eq!(commands[1]["level"], "medium");
+    assert_eq!(
+        selected,
+        [
+            (json!("model"), json!("reflect")),
+            (json!("effort"), json!("low")),
+            (json!("model"), json!("reflect")),
+            (json!("effort"), json!("medium")),
+        ]
+    );
     server.stop(id);
 
     let refused = server.start("refuse");
     server.send(refused, "hello");
     server.ready(refused);
     assert_eq!(
-        configure(refused, "loopback/reflect", "low"),
+        configure(refused, "reflect", "low"),
         ResponseBody::Error {
             message: "Model refused".into()
         }
     );
-    assert_eq!(
-        stored(refused),
-        json!({"model":"loopback/fixture", "effort":"off"})
-    );
+    assert_eq!(stored(refused), json!({"model":"fixture", "effort":"off"}));
 }

@@ -514,13 +514,10 @@ impl Client {
     fn composer(&self, info: &SessionInfo, cx: &Context<Self>) -> impl IntoElement + use<> {
         let session = info.id;
         let interrupt = match info.state {
-            SessionState::Working {
-                work,
-                interruptible,
-            } => Some(
+            SessionState::Working { work } => Some(
                 Button::new("interrupt")
                     .label("Interrupt")
-                    .disabled(!interruptible || self.action_target().is_none())
+                    .disabled(self.action_target().is_none())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.interrupt(Some((session, work)), cx);
                     })),

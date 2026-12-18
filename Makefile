@@ -16,20 +16,20 @@ BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(she
 # Only ur-agents may depend on a harness crate, so harness details stay out of the rest.
 lint:
 	cargo fmt --all --check
-	@for harness in ur-pi ur-claude; do \
+	@for harness in ur-acp ur-claude; do \
 		users=$$(cargo tree --locked -i $$harness -e normal,build,dev --depth 1 --prefix none --format '{p}' | tail -n +2 | cut -d' ' -f1 | sort -u | paste -sd' ' -); \
 		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-pi -p ur-claude -p ur-agents -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-acp -p ur-claude -p ur-agents -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked
 
-.PHONY: test-pi
-test-pi:
+.PHONY: test-goose
+test-goose:
 	scripts/test-named.sh '-p urd --bin urd' conversation::live::read_interrupt_follow_up
-	scripts/test-named.sh '-p urd --test sessions' pi_resumes_its_context
+	scripts/test-named.sh '-p urd --test sessions' goose_resumes_its_context
 
 # CLAUDE names the Claude Code executable, which must run with a private HOME.
 CLAUDE ?= $(shell command -v claude)
@@ -72,9 +72,9 @@ uninstall:
 	"$(INSTALLED)/Contents/MacOS/ur" uninstall
 
 # These gates replace the real Ur.app. Keep the ordinary bundle for recovery.
-.PHONY: test-upgrade test-pi-upgrade
+.PHONY: test-upgrade test-goose-upgrade
 test-upgrade: bundle
 	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' launchd_restarts_a_killed_urd
 
-test-pi-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_continues_pi_work
+test-goose-upgrade: bundle
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_continues_goose_work

@@ -17,7 +17,8 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use ur_protocol::Paths;
 
-use crate::{conversation::Sessions, log::Log};
+use crate::conversation::{Harness, Sessions};
+use crate::log::Log;
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
@@ -78,7 +79,9 @@ fn serve(paths: &Paths, log: &Log, park_after: Duration) -> Result<()> {
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
-    let sessions = Sessions::open(paths, log.clone(), park_after)?;
+    let home = std::env::home_dir().context("no home directory")?;
+    let harnesses = Harness::configured(&home.join(".config/ur/config.json"))?;
+    let sessions = Sessions::open(paths, harnesses, log.clone(), park_after)?;
     let listener = server::bind(paths)?;
     log.line("serving");
 

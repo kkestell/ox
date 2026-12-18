@@ -18,7 +18,7 @@ use ur_protocol::{
 
 use crate::{
     BUILD_ID,
-    conversation::{Action, Harness, Sessions},
+    conversation::{Action, Sessions},
     log::Log,
 };
 
@@ -177,20 +177,19 @@ fn requests(
                 continue;
             }
             RequestBody::ListHarnesses => Ok(ResponseBody::Harnesses {
-                harnesses: Harness::ALL
+                harnesses: (sessions.harnesses().iter())
                     .map(|harness| HarnessInfo {
                         id: harness.id().into(),
                         name: harness.name().into(),
                     })
-                    .into(),
+                    .collect(),
             }),
             RequestBody::ListModels { harness } => {
                 // Asking a harness takes seconds, so later requests don't wait for it.
                 let client = Arc::clone(client);
                 thread::Builder::new().spawn(move || {
-                    let result = Harness::from_id(&harness)
-                        .with_context(|| format!("unknown harness {harness}"))
-                        .and_then(|harness| client.sessions.models(harness));
+                    let sessions = &client.sessions;
+                    let result = (sessions.harness(&harness)).and_then(|h| sessions.models(h));
                     let body = result.map_or_else(|error| refusal(&error), ResponseBody::Models);
                     let _ = client.send(id, body);
                 })?;
@@ -199,8 +198,7 @@ fn requests(
             RequestBody::Configure { session, settings } => sessions
                 .configure(session, settings)
                 .map(|()| ResponseBody::Accepted),
-            RequestBody::StartSession { directory, harness } => Harness::from_id(&harness)
-                .with_context(|| format!("unknown harness {harness}"))
+            RequestBody::StartSession { directory, harness } => (sessions.harness(&harness))
                 .and_then(|harness| sessions.start(&directory, harness))
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::Send { session, text } => sessions

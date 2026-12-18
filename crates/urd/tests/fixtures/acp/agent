@@ -1,0 +1,139 @@
+#!/bin/sh
+# A scripted ACP agent. The name of its directory and each prompt choose what it does.
+set -eu
+
+await() {
+    while [ ! -f "$1" ]; do /bin/sleep 0.05; done
+}
+
+# The first value of the number or string field $1 in $line.
+field() {
+    value=${line#*\"$1\":}
+    case $value in
+        \"*) value=${value#\"}; printf '%s' "${value%%\"*}" ;;
+        *) printf '%s' "${value%%[,\}]*}" ;;
+    esac
+}
+
+reply() {
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$1" "$2"
+}
+
+update() {
+    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"
+}
+
+chunk() {
+    update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}}"
+}
+
+call() {
+    update "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$1\",\"title\":\"read\",\"rawInput\":{\"path\":\"$2\"}}"
+}
+
+result() {
+    update "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"$1\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"$2\"}}]}"
+}
+
+# The configuration options, with Reflect's efforts once it is the model.
+options() {
+    efforts='{"value":"off","name":"off"}'
+    if [ "$model" = reflect ]; then
+        for level in minimal low medium high; do
+            efforts="$efforts,{\"value\":\"$level\",\"name\":\"$level\"}"
+        done
+    fi
+    printf '"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"%s","options":[{"value":"fixture","name":"fixture"},{"value":"reflect","name":"Reflect"}]},{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"%s","options":[%s]}]' "$model" "$effort" "$efforts"
+}
+
+end() {
+    reply "$prompt_id" '{"stopReason":"end_turn"}'
+}
+
+printf '%s\n' "$*" >> launched
+model=fixture
+effort=off
+IFS= read -r line
+case ${PWD##*/} in
+    startup) echo 'fixture startup failed' >&2; exit 1 ;;
+    delayed) await start ;;
+esac
+reply "$(field id)" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
+IFS= read -r line
+case $line in
+    *'"method":"session/new"'*) session=$(reply "$(field id)" "{\"sessionId\":\"s\",$(options)}") ;;
+    *'"method":"session/load"'*) session=$(reply "$(field id)" "{$(options)}") ;;
+    *) exit 2 ;;
+esac
+# Split the reply around a line on standard error.
+printf '%s' "${session%%fixture*}"
+echo 'not protocol' >&2
+printf 'fixture%s\n' "${session#*fixture}"
+case ${PWD##*/} in
+    broken) exec 0<&- /bin/sleep 600 ;;
+    blocked) /bin/dd bs=1 count=1 of=received; exec /bin/sleep 600 ;;
+    crash) trap ': > terminated; await release; exit 0' TERM ;;
+esac
+
+prompt_id=
+while IFS= read -r line; do
+    case $line in
+        *'"method":"session/cancel"'*)
+            reply "$prompt_id" '{"stopReason":"cancelled"}'
+            continue ;;
+        *'"method":"session/set_config_option"'*)
+            if [ "${PWD##*/}" = refuse ]; then
+                printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"Model refused"}}\n' "$(field id)"
+                continue
+            fi
+            printf '%s\n' "$line" >> configured
+            case $(field configId) in
+                model) model=$(field value); effort=off ;;
+                *) effort=$(field value) ;;
+            esac
+            reply "$(field id)" "{$(options)}"
+            continue ;;
+        *'"method":"session/prompt"'*)
+            prompt_id=$(field id)
+            prompt=$(field text) ;;
+        *) exit 2 ;;
+    esac
+    if [ "$prompt" = pending ]; then
+        : > pending
+        await reply
+    fi
+    case $prompt in
+        bad) echo 'not JSON'; continue ;;
+        inspect*)
+            printf '%s %s\n' "$$" "$prompt" >> received
+            /bin/cat events
+            await finish
+            /bin/cat answer
+            end
+            continue ;;
+        quit) exit 7 ;;
+        'wait here')
+            call a first.txt
+            call b second.txt
+            update '{"sessionUpdate":"tool_call_update","toolCallId":"a","status":"in_progress"}'
+            update '{"sessionUpdate":"tool_call_update","toolCallId":"b","status":"in_progress"}'
+            result a part
+            printf '%s %s\n' "$$" "$prompt" >> received
+            continue ;;
+        stream|pending)
+            printf '%s %s\n' "$$" "$prompt" >> received
+            printf '%256s' ''
+            chunk 'prefix '
+            printf '{%256s%s' '' '"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"mid'
+            await finish
+            echo 'dle"}}}}'
+            chunk ' end'
+            end
+            if [ "${PWD##*/}" = offline ]; then exit 7; fi
+            continue ;;
+    esac
+    chunk "$prompt"
+    printf '%s %s\n' "$$" "$prompt" >> received
+    case $prompt in wait*) continue ;; esac
+    end
+done

@@ -1,5 +1,5 @@
-//! An isolated Pi environment and the loopback provider it talks to. Included
-//! only by tests that run a real Pi.
+//! An isolated Goose environment and the loopback provider it talks to. Included
+//! only by tests that run a real agent.
 
 use std::ffi::OsString;
 use std::fs;
@@ -13,9 +13,10 @@ use super::HANG;
 
 pub const FILES: [(&str, &str); 2] = [("a.txt", "red maple"), ("b.txt", "white oak")];
 
-/// The whole environment of a Pi using the private home and agent directory under `root`.
-/// Ur replaces the agent directory with its own.
-pub fn environment(root: &Path) -> [(&'static str, OsString); 5] {
+/// The whole environment of a Goose using the private home under `root` and the
+/// provider at `listener`.
+pub fn environment(root: &Path, listener: &TcpListener) -> [(&'static str, OsString); 9] {
+    let address = listener.local_addr().unwrap();
     [
         ("HOME", root.join("home").into()),
         ("TMPDIR", root.join("tmp").into()),
@@ -23,69 +24,98 @@ pub fn environment(root: &Path) -> [(&'static str, OsString); 5] {
             "PATH",
             "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin".into(),
         ),
-        ("PI_OFFLINE", "1".into()),
-        ("PI_CODING_AGENT_DIR", root.join("agent").into()),
+        ("GOOSE_PROVIDER", "openai".into()),
+        ("GOOSE_MODEL", "fixture".into()),
+        ("GOOSE_DISABLE_KEYRING", "1".into()),
+        ("GOOSE_TELEMETRY_ENABLED", "false".into()),
+        ("OPENAI_API_KEY", "fixture-key".into()),
+        ("OPENAI_HOST", format!("http://{address}").into()),
     ]
 }
 
-/// Creates the directories of `environment` and a project holding `FILES`, and
-/// points the default model of the Pi using `agent` at `listener`.
-pub fn configure(root: &Path, agent: &Path, listener: &TcpListener) {
-    for name in ["home", "project", "tmp"] {
-        fs::create_dir(root.join(name)).unwrap();
+/// Creates the directories of `environment`, a project holding `FILES` and Ur's
+/// configuration of Goose.
+pub fn configure(root: &Path) {
+    for name in ["home/.config/ur", "project", "tmp"] {
+        fs::create_dir_all(root.join(name)).unwrap();
     }
-    fs::create_dir_all(agent).unwrap();
     for (path, contents) in FILES {
         fs::write(root.join("project").join(path), contents).unwrap();
     }
-    let models = json!({"providers":{"loopback":{
-        "baseUrl": format!("http://{}/v1", listener.local_addr().unwrap()),
-        "api":"openai-completions", "apiKey":"fixture-key",
-        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true}]
-    }}});
-    let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
-        "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
-    fs::write(agent.join("models.json"), models.to_string()).unwrap();
-    fs::write(agent.join("settings.json"), settings.to_string()).unwrap();
+    let config = json!({"agents":[{"id":"goose", "name":"Goose", "command":["goose", "acp"]}]});
+    fs::write(root.join("home/.config/ur/config.json"), config.to_string()).unwrap();
 }
 
-/// Reads one accepted request and starts its event stream.
-pub fn request(stream: &mut TcpStream) -> Value {
+/// Reads one accepted request and starts its event stream, or answers it if Goose asks
+/// for the provider's models or a title.
+pub fn request(stream: &mut TcpStream) -> Option<Value> {
     stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(HANG)).unwrap();
     let mut reader = BufReader::new(&*stream);
-    let mut length = None;
-    for line in reader.by_ref().lines() {
+    let mut lines = reader.by_ref().lines();
+    let start = lines.next().unwrap().expect("test hung reading a request");
+    let mut length = 0;
+    for line in lines {
         let line = line.expect("test hung or failed reading request headers");
         if line.is_empty() {
             break;
         }
         if let Some(len) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            length = Some(len.trim().parse().unwrap());
+            length = len.trim().parse().unwrap();
         }
     }
-    let body: Value = serde_json::from_reader(reader.take(length.unwrap()))
+    if start.starts_with("GET ") && start.contains("/models ") {
+        let models = json!({"data":[{"id":"fixture"}, {"id":"reflect"}]});
+        respond(stream, "application/json", &models.to_string());
+        return None;
+    }
+    let body: Value = serde_json::from_reader(reader.take(length))
         .expect("test hung or failed reading request body");
+    if body.to_string().contains("Generate a short title") {
+        let title = if body["stream"] == true {
+            let delta = json!({"role":"assistant", "content":"Title"});
+            let data = event(&delta, Some("stop"));
+            (
+                "text/event-stream",
+                format!("data: {data}\n\ndata: [DONE]\n\n"),
+            )
+        } else {
+            let message = json!({"role":"assistant", "content":"Title"});
+            let data = json!({"choices":[{"index":0, "message":message, "finish_reason":"stop"}]});
+            ("application/json", data.to_string())
+        };
+        respond(stream, title.0, &title.1);
+        return None;
+    }
     write!(
         stream,
         "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
     )
     .unwrap();
-    body
+    Some(body)
 }
 
-/// Whether a provider request carries a message with this role and content.
-pub fn has(body: &Value, role: &str, content: &str) -> bool {
-    body["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|m| m["role"] == role && m["content"] == content)
+fn respond(stream: &mut TcpStream, kind: &str, body: &str) {
+    write!(
+        stream,
+        "HTTP/1.0 200 OK\r\nContent-Type: {kind}\r\n\r\n{body}"
+    )
+    .unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+}
+
+/// Whether a provider request carries `text` anywhere in its messages.
+pub fn has(body: &Value, text: &str) -> bool {
+    body["messages"].to_string().contains(text)
+}
+
+fn event(delta: &Value, finish: Option<&str>) -> Value {
+    json!({"id":"fixture", "object":"chat.completion.chunk", "created":0, "model":"fixture",
+        "choices":[{"index":0, "delta":delta, "finish_reason":finish}]})
 }
 
 pub fn chunk(stream: &mut TcpStream, delta: &Value, finish: Option<&str>) {
-    let data = json!({"choices":[{"index":0, "delta":delta, "finish_reason":finish}]});
-    write!(stream, "data: {data}\n\n").unwrap();
+    write!(stream, "data: {}\n\n", event(delta, finish)).unwrap();
     if finish.is_some() {
         write!(stream, "data: [DONE]\n\n").unwrap();
         stream.shutdown(Shutdown::Write).unwrap();

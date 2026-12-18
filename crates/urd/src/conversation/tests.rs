@@ -6,16 +6,35 @@ use ur_harness::{Change, Model, Models};
 use super::session::{Outcome, ToolStatus};
 use super::*;
 
-fn start() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Pi, 1, false, Path::new("/pi"), None);
+fn goose() -> Harness {
+    Harness::Acp {
+        id: "goose".into(),
+        name: "Goose".into(),
+        command: vec!["goose".into(), "acp".into()],
+    }
+}
+
+fn start_with(conversation: Option<&str>, settings: Option<&Settings>) -> (Conversation, Command) {
+    let (agent, launch) = Agent::start(
+        &goose(),
+        1,
+        conversation,
+        Path::new("/project"),
+        Path::new("/goose"),
+        settings,
+    );
     assert_eq!(
-        launch.args[launch.args.len() - 2..],
-        ["--session", "/pi/sessions/1.jsonl"]
+        (&*launch.program, &*launch.args),
+        ("goose", &["acp".into()][..])
     );
     (
         Conversation::start(agent, None, Vec::new()),
         Command::Write(launch.first),
     )
+}
+
+fn start() -> (Conversation, Command) {
+    start_with(None, None)
 }
 
 fn written(command: Command) -> Value {
@@ -26,44 +45,71 @@ fn written(command: Command) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-/// Asserts that `command` clears Pi's queue with `id`, then aborts with the next ID.
-fn clears_and_aborts(command: Command, id: u64) {
-    let Command::Write(bytes) = command else {
-        panic!("unexpected Stop")
-    };
-    let lines: Vec<Value> = bytes
-        .strip_suffix(b"\n")
-        .unwrap()
-        .split(|&b| b == b'\n')
-        .map(|line| serde_json::from_slice(line).unwrap())
-        .collect();
-    assert_eq!(
-        lines,
-        [
-            json!({"type":"clear_queue", "id":id.to_string()}),
-            json!({"type":"abort", "id":(id + 1).to_string()})
-        ]
+fn event(c: &mut Conversation, record: &Value) {
+    assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
+}
+
+fn reply(c: &mut Conversation, id: u64, result: &Value) -> Option<Command> {
+    let record = json!({"jsonrpc":"2.0", "id":id, "result":result});
+    c.feed(format!("{record}\n").as_bytes())
+}
+
+fn refuse(c: &mut Conversation, id: u64, message: &str) -> Option<Command> {
+    let record = json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32603, "message":message}});
+    c.feed(format!("{record}\n").as_bytes())
+}
+
+fn update(c: &mut Conversation, update: &Value) {
+    let params = json!({"sessionId":"s", "update":update});
+    event(
+        c,
+        &json!({"jsonrpc":"2.0", "method":"session/update", "params":params}),
     );
 }
 
-const RECORDING: &str = include_str!("../../tests/fixtures/pi/1.10.0.jsonl");
+fn chunk(c: &mut Conversation, kind: &str, text: &str) {
+    update(
+        c,
+        &json!({"sessionUpdate":kind, "content":{"type":"text", "text":text}}),
+    );
+}
+
+/// Configuration options with the model `model`, offering `efforts`, at the first effort.
+fn options(model: &str, efforts: &[&str]) -> Value {
+    let values = |values: &[&str]| -> Vec<Value> {
+        values
+            .iter()
+            .map(|v| json!({"value":v, "name":v}))
+            .collect()
+    };
+    json!([
+        {"id":"model", "name":"Model", "category":"model", "type":"select",
+            "currentValue":model, "options":values(&["fixture", "reflect"])},
+        {"id":"effort", "name":"Effort", "category":"thought_level", "type":"select",
+            "currentValue":efforts[0], "options":values(efforts)},
+    ])
+}
+
+const INITIALIZED: &str = r#"{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}"#;
+
+fn initialized() -> Value {
+    serde_json::from_str(INITIALIZED).unwrap()
+}
 
 fn ready() -> Conversation {
     let (mut c, _) = start();
-    let reply = RECORDING.split_inclusive('\n').nth(1).unwrap();
-    assert_eq!(c.feed(reply.as_bytes()), None);
+    reply(&mut c, 1, &initialized()).unwrap();
+    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
+    assert_eq!(reply(&mut c, 2, &new), None);
     assert_eq!(c.session.state, State::Ready);
     c
 }
 
+/// Working on the prompt "hi", which has the ID 3.
 fn working() -> Conversation {
     let mut c = ready();
     c.send("hi").unwrap();
     c
-}
-
-fn event(c: &mut Conversation, record: &str) {
-    assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
 }
 
 fn text(text: &str, complete: bool) -> Item {
@@ -83,371 +129,212 @@ fn read_call(status: ToolStatus) -> Item {
     }
 }
 
+fn requested(c: &mut Conversation) {
+    let call = json!({"sessionUpdate":"tool_call", "toolCallId":"a", "title":"read",
+        "rawInput":{"path":"file.txt"}});
+    update(c, &call);
+}
+
+const END: &str = r#"{"stopReason":"end_turn"}"#;
+const CANCELLED: &str = r#"{"stopReason":"cancelled"}"#;
+
+fn end(c: &mut Conversation, id: u64, result: &str) -> Option<Command> {
+    reply(c, id, &serde_json::from_str(result).unwrap())
+}
+
+const RECORDING: &str = include_str!("../../tests/fixtures/goose/1.63.0.jsonl");
+
 #[test]
 fn recorded_reads() {
-    let mut lines = RECORDING.split_inclusive('\n');
     let (mut c, start) = start();
-    assert_eq!(
-        written(start),
-        serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
-    );
-    assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
-    assert_eq!(
-        c.session.settings,
-        Some(settings("loopback/fixture", "off"))
-    );
-    let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
-    let message = prompt["message"].as_str().unwrap();
-    assert_eq!(written(c.send(message).unwrap()), prompt);
-    assert_eq!(c.session.items, [Item::User(message.into())]);
-    let mut fragments = 0;
-    for line in lines {
-        assert_eq!(c.session.state, State::Working(1));
-        assert_eq!(c.feed(line.as_bytes()), None);
-        if line.contains("\"type\":\"text_delta\"") {
-            let expected = ["part ", "part two"][fragments];
-            assert_eq!(c.session.items[3], text(expected, false));
-            fragments += 1;
+    let mut sent = Some(written(start));
+    for line in RECORDING.split_inclusive('\n') {
+        let message: Value = serde_json::from_str(line).unwrap();
+        if message.get("id").is_some() && message.get("method").is_some() {
+            let prompt = &message["params"]["prompt"][0]["text"];
+            let sent = sent
+                .take()
+                .unwrap_or_else(|| written(c.send(prompt.as_str().unwrap()).unwrap()));
+            assert_eq!(sent, message);
+            continue;
+        }
+        if let Some(command) = c.feed(line.as_bytes()) {
+            sent = Some(written(command));
         }
     }
-    assert_eq!(fragments, 2);
-    let read = |path: &str, result: &str| Item::Tool {
-        name: "read".into(),
-        arguments: json!({"path":path}),
+    let session = c.session;
+    assert_eq!(session.conversation.as_deref(), Some("20261218_3"));
+    assert_eq!(session.settings, Some(settings("fixture", "off")));
+    let read = |file: &str, result: &str| Item::Tool {
+        name: format!("shell · cat {file}"),
+        arguments: json!({"command":format!("cat {file}")}),
         status: ToolStatus::Succeeded,
         result: vec![json!({"type":"text","text":result})],
     };
     assert_eq!(
-        c.session.items,
+        session.items,
         [
-            Item::User(message.into()),
+            Item::User("Read first.txt and second.txt.".into()),
             read("first.txt", "part"),
             read("second.txt", "two"),
             text("part two", true),
             Item::Outcome(Outcome::Completed)
         ]
     );
-    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(session.state, State::Ready);
 }
 
-const STARTED: &str = r#"{"type":"response","command":"prompt","id":"2","success":true,"data":{"disposition":"started"}}"#;
-const ABORT: &str = r#"{"type":"response","command":"abort","id":"4","success":true}"#;
-const ABORTED: &str = r#"{"type":"agent_settled","aborted":true}"#;
-const SETTLED: &str = r#"{"type":"agent_settled","aborted":false}"#;
-const REQUESTED: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"read","arguments":{"path":"file.txt"}}]}}"#;
-const ANSWER: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}"#;
-
 #[test]
-fn corrected_final_text_supersedes_appends_in_the_same_read() {
+fn thoughts_answers_and_calls_take_turns() {
     let mut c = working();
-    event(&mut c, STARTED);
-    let delta = r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"wrong prefix"}}"#;
-    event(&mut c, delta);
-    c.session.publish();
-    assert_eq!(c.feed(format!("{delta}\n{ANSWER}\n").as_bytes()), None);
-    assert_eq!(c.session.items[1], text("done", true));
-    assert_eq!(c.session.changed[&1], None);
-}
-
-#[test]
-fn interrupt_waits_for_the_right_reply_and_settlement() {
-    for (first, status, second) in [
-        (ABORT, ToolStatus::Pending, ABORTED),
-        (ABORTED, ToolStatus::NotRun, ABORT),
-    ] {
-        let mut c = working();
-        event(&mut c, STARTED);
-        event(&mut c, REQUESTED);
-        clears_and_aborts(c.interrupt(1).unwrap(), 3);
-        event(&mut c, first);
-        assert_eq!(c.session.items[1], read_call(status));
-        event(&mut c, &ABORT.replace('4', "2"));
-        event(&mut c, &ABORT.replace("abort", "prompt"));
-        assert_eq!(c.session.state, State::Interrupting(1));
-        assert_eq!(c.send("too soon"), None);
-        event(&mut c, second);
-        assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
-        assert_eq!(
-            c.session.items.last(),
-            Some(&Item::Outcome(Outcome::Interrupted))
-        );
-        c.send("again").unwrap();
-        assert_eq!(c.interrupt(1), None);
-        assert_eq!(c.session.state, State::Working(2));
-    }
-}
-
-#[test]
-fn preflight_interrupt_does_not_escape_a_refused_prompt() {
-    for compaction in [true, false] {
-        let mut c = working();
-        assert_eq!(c.interrupt(1), None);
-        if compaction {
-            let command = c.feed(b"{\"type\":\"compaction_start\"}\n").unwrap();
-            clears_and_aborts(command, 3);
-            event(&mut c, r#"{"type":"compaction_end","aborted":true}"#);
-        }
-        event(
-            &mut c,
-            r#"{"type":"response","command":"prompt","id":"2","success":false,"error":"denied"}"#,
-        );
-        if compaction {
-            assert_eq!(c.session.state, State::Interrupting(1));
-            event(&mut c, ABORT);
-        }
-        assert_eq!(
-            c.session.items[1],
-            Item::Outcome(Outcome::Failed("denied".into()))
-        );
-        c.send("next").unwrap();
-        event(&mut c, r#"{"type":"agent_start"}"#);
-        assert_eq!(c.session.state, State::Working(2));
-    }
-}
-
-#[test]
-fn interrupting_compaction_preserves_the_answer() {
-    let mut c = working();
-    event(&mut c, STARTED);
-    event(&mut c, ANSWER);
-    event(&mut c, r#"{"type":"agent_end"}"#);
-    event(&mut c, r#"{"type":"compaction_start"}"#);
-    c.interrupt(1).unwrap();
-    event(&mut c, ABORTED);
-    event(&mut c, ABORT);
+    chunk(&mut c, "agent_thought_chunk", "look");
+    chunk(&mut c, "agent_thought_chunk", "ing");
+    chunk(&mut c, "agent_message_chunk", "an");
+    requested(&mut c);
+    chunk(&mut c, "agent_message_chunk", "swer");
+    // A user message is the prompt echoed, which the session already holds.
+    chunk(&mut c, "user_message_chunk", "hi");
+    assert_eq!(end(&mut c, 3, END), None);
     assert_eq!(
-        c.session.items[1..],
-        [text("done", true), Item::Outcome(Outcome::Interrupted)]
+        c.session.items,
+        [
+            Item::User("hi".into()),
+            Item::Text {
+                text: "looking".into(),
+                thinking: true,
+                complete: true
+            },
+            text("an", true),
+            read_call(ToolStatus::NotRun),
+            text("swer", true),
+            Item::Outcome(Outcome::Completed),
+        ]
     );
 }
 
 #[test]
-fn retry_is_one_submission() {
-    for retry in [true, false] {
-        let mut c = working();
-        event(&mut c, STARTED);
-        event(
-            &mut c,
-            r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"busy"}}"#,
-        );
-        event(&mut c, r#"{"type":"agent_end"}"#);
-        assert_eq!(c.session.state, State::Working(1));
-        let mut expected = vec![Item::User("hi".into())];
-        if retry {
-            event(&mut c, r#"{"type":"auto_retry_start"}"#);
-            event(&mut c, r#"{"type":"agent_start"}"#);
-            event(&mut c, ANSWER);
-            expected.extend([text("done", true), Item::Outcome(Outcome::Completed)]);
-        } else {
-            expected.push(Item::Outcome(Outcome::Failed("busy".into())));
-        }
-        event(&mut c, SETTLED);
-        assert_eq!(c.session.items, expected);
-        assert_eq!(c.session.state, State::Ready);
-    }
-}
-
-#[test]
-fn tool_results_match_within_a_turn() {
+fn tool_updates_track_each_call() {
     let mut c = working();
-    event(&mut c, STARTED);
-    let turn = r#"{"type":"turn_start"}"#;
-    event(&mut c, turn);
-    event(
+    let call = |id: &str, status: &str| {
+        json!({"sessionUpdate":"tool_call", "toolCallId":id, "title":"read",
+            "rawInput":{"path":"file.txt"}, "status":status})
+    };
+    let progress = |id: &str, fields: Value| {
+        let mut update = json!({"sessionUpdate":"tool_call_update", "toolCallId":id});
+        update
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        update
+    };
+    let output = |text: &str| json!([{"type":"content", "content":{"type":"text", "text":text}}]);
+    update(&mut c, &call("a", "pending"));
+    update(&mut c, &call("b", "in_progress"));
+    update(&mut c, &progress("a", json!({"status":"in_progress"})));
+    update(&mut c, &progress("b", json!({"content":output("partial")})));
+    update(
         &mut c,
-        r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"read","arguments":{}},{"type":"toolCall","id":"b","name":"read","arguments":{}}]}}"#,
-    );
-    let start = r#"{"type":"tool_execution_start","toolCallId":"a"}"#;
-    event(&mut c, start);
-    event(&mut c, &start.replace("\"a\"", "\"b\""));
-    event(
-        &mut c,
-        r#"{"type":"tool_execution_end","toolCallId":"b","result":{"content":[{"text":"second"}]},"isError":false,"durationMs":1}"#,
+        &progress("a", json!({"status":"failed", "content":output("first")})),
     );
     assert!(matches!(
-        c.session.items[1],
+        c.session.items[2],
         Item::Tool {
             status: ToolStatus::Running,
             ..
         }
     ));
-    event(
+    let diff = json!({"type":"diff", "path":"/project/file.txt", "newText":"x"});
+    update(
         &mut c,
-        r#"{"type":"tool_execution_end","toolCallId":"a","result":{"content":[{"text":"first"}]},"isError":true,"durationMs":0}"#,
+        &progress("b", json!({"status":"completed", "content":[diff]})),
     );
-    event(&mut c, turn);
-    event(
+    update(&mut c, &call("c", "pending"));
+    update(&mut c, &call("d", "pending"));
+    update(
         &mut c,
-        r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"write","arguments":{}},{"type":"toolCall","id":"b","name":"write","arguments":{}}]}}"#,
+        &progress(
+            "d",
+            json!({"status":"in_progress", "content":output("partial")}),
+        ),
     );
-    event(&mut c, start);
-    event(
-        &mut c,
-        r#"{"type":"tool_execution_end","toolCallId":"a","result":{"content":[]},"isError":true}"#,
-    );
-    event(&mut c, &start.replace("\"a\"", "\"b\""));
-    event(
-        &mut c,
-        r#"{"type":"tool_execution_update","toolCallId":"b","partialResult":{"content":[{"text":"partial"}]}}"#,
-    );
-    c.exited(ChildExit::Code(1));
-    for (item, expected, body) in [
-        (1, ToolStatus::Failed, "first"),
-        (2, ToolStatus::Succeeded, "second"),
-        (3, ToolStatus::NotRun, ""),
-        (4, ToolStatus::Unknown, "partial"),
+    c.interrupt(1).unwrap();
+    assert_eq!(end(&mut c, 3, CANCELLED), None);
+    for (item, expected, result) in [
+        (
+            1,
+            ToolStatus::Failed,
+            json!([{"type":"text", "text":"first"}]),
+        ),
+        (2, ToolStatus::Succeeded, json!([diff])),
+        (3, ToolStatus::NotRun, json!([])),
+        (
+            4,
+            ToolStatus::Unknown,
+            json!([{"type":"text", "text":"partial"}]),
+        ),
     ] {
-        let Item::Tool { status, result, .. } = &c.session.items[item] else {
+        let Item::Tool {
+            status,
+            result: actual,
+            ..
+        } = &c.session.items[item]
+        else {
             panic!()
         };
-        assert_eq!(*status, expected);
-        if !body.is_empty() {
-            assert_eq!(result[0]["text"], body);
-        }
+        assert_eq!((*status, json!(actual)), (expected, result));
     }
-    assert_eq!(
-        c.session.state,
-        State::Stopped(Stop::Exited(ChildExit::Code(1)))
-    );
-    assert!(matches!(
-        c.session.items.last(),
-        Some(Item::Outcome(Outcome::Failed(_)))
-    ));
-}
-
-#[test]
-fn fragmented_records_and_split_surrogates() {
-    let records = concat!(
-        "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"thinking_delta\",\"contentIndex\":0,\"delta\":\"café\\n\"}}\r\n",
-        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"a\uD83D"}}"#,
-        "\n",
-        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":1,"delta":"\uDE03b"}}"#,
-        "\n",
-    );
-    let mut c = working();
-    for byte in records.as_bytes() {
-        assert_eq!(c.feed(&[*byte]), None);
-    }
-    assert_eq!(
-        c.session.items[1],
-        Item::Text {
-            text: "café\n".into(),
-            thinking: true,
-            complete: false
-        }
-    );
-    assert_eq!(c.session.items[2], text("a😃b", false));
-    let mut together = working();
-    assert_eq!(together.feed(records.as_bytes()), None);
-    assert_eq!(together.session.items, c.session.items);
-    assert_eq!(c.feed(ANSWER.as_bytes()), None);
-    c.exited(ChildExit::Code(143));
-    assert_eq!(c.session.items[2], text("a😃b", false));
-    assert!(matches!(
-        c.session.items[3],
-        Item::Outcome(Outcome::Failed(_))
-    ));
-}
-
-#[test]
-fn only_a_complete_reply_releases_a_deferred_abort() {
-    let mut c = working();
-    let summary = format!(
-        r#"{{"messages":[{{"type":"agent_settled","text":"{}"}}],"type":"agent_end"}}"#,
-        "x".repeat(1 << 20)
-    );
-    event(&mut c, &summary);
-    assert_eq!(c.feed(STARTED.as_bytes()), None);
-    assert_eq!(c.interrupt(1), None);
-    assert!(matches!(c.feed(b"\n"), Some(Command::Write(_))));
-}
-
-#[test]
-fn prompt_reply_can_follow_settlement_or_report_no_work() {
-    let mut c = working();
-    event(&mut c, REQUESTED);
-    event(&mut c, SETTLED);
-    assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
-    c.session.closed(Stop::Interrupted);
-    assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
-    let mut c = working();
-    event(&mut c, ANSWER);
-    event(&mut c, SETTLED);
-    assert_eq!(c.session.state, State::Working(1));
-    event(&mut c, STARTED);
-    assert_eq!(c.session.state, State::Ready);
-    assert_eq!(c.session.items[2], Item::Outcome(Outcome::Completed));
-    let mut c = working();
-    event(&mut c, &STARTED.replace("started", "handled"));
-    assert_eq!(c.session.state, State::Ready);
-    assert!(matches!(
-        c.session.items[1],
-        Item::Outcome(Outcome::Failed(_))
-    ));
-}
-
-const USER: &str = r#"{"type":"message_start","message":{"role":"user"}}"#;
-
-#[test]
-fn pi_takes_steers_in_order_and_interrupt_drops_the_rest() {
-    let mut c = working();
-    event(&mut c, STARTED);
-    event(&mut c, USER);
-    for (id, steer) in [("3", "left"), ("4", "right")] {
-        assert_eq!(
-            written(c.send(steer).unwrap()),
-            json!({"id":id, "type":"prompt", "message":steer, "streamingBehavior":"steer"})
-        );
-        event(
-            &mut c,
-            &STARTED.replace('2', id).replace("started", "queued"),
-        );
-    }
-    assert_eq!(c.session.queued, ["left", "right"]);
-    event(&mut c, REQUESTED);
-    event(&mut c, USER);
-    assert_eq!(
-        c.session.items,
-        [
-            Item::User("hi".into()),
-            read_call(ToolStatus::Pending),
-            Item::User("left".into())
-        ]
-    );
-    assert_eq!(c.session.queued, ["right"]);
-    clears_and_aborts(c.interrupt(1).unwrap(), 5);
-    assert_eq!(c.send("too late"), None);
-    event(&mut c, ABORTED);
-    event(&mut c, &ABORT.replace('4', "6"));
-    assert_eq!(c.session.queued, [] as [String; 0]);
     assert_eq!(
         c.session.items.last(),
         Some(&Item::Outcome(Outcome::Interrupted))
     );
-    assert_eq!(c.session.state, State::Ready);
 }
 
 #[test]
-fn pi_steer_after_settling_continues_the_work() {
+fn interrupt_cancels_and_leaves_the_answer_incomplete() {
     let mut c = working();
-    event(&mut c, STARTED);
-    event(&mut c, USER);
-    event(&mut c, ANSWER);
-    c.send("late").unwrap();
-    event(&mut c, SETTLED);
+    chunk(&mut c, "agent_message_chunk", "Partial");
+    assert_eq!(
+        written(c.interrupt(1).unwrap()),
+        json!({"jsonrpc":"2.0", "method":"session/cancel", "params":{"sessionId":"s"}})
+    );
+    assert_eq!(c.session.state, State::Interrupting(1));
+    assert_eq!(c.send("too soon"), None);
+    assert_eq!(end(&mut c, 3, CANCELLED), None);
+    assert_eq!(
+        c.session.items[1..],
+        [text("Partial", false), Item::Outcome(Outcome::Interrupted)]
+    );
+    c.send("again").unwrap();
+    assert_eq!(c.interrupt(1), None);
+    assert_eq!(c.session.state, State::Working(2));
+}
+
+#[test]
+fn steers_follow_the_turn_in_order_and_interrupt_drops_the_rest() {
+    let mut c = working();
+    for steer in ["left", "right"] {
+        assert_eq!(c.send(steer), Some(Command::Write(Vec::new())));
+    }
+    assert_eq!(c.session.queued, ["left", "right"]);
+    chunk(&mut c, "agent_message_chunk", "done");
+    let next = written(end(&mut c, 3, END).unwrap());
+    assert_eq!(
+        next,
+        json!({"jsonrpc":"2.0", "id":4, "method":"session/prompt",
+            "params":{"sessionId":"s", "prompt":[{"type":"text", "text":"left"}]}})
+    );
+    assert_eq!(c.session.queued, ["right"]);
     assert_eq!(c.session.state, State::Working(1));
-    event(&mut c, &STARTED.replace('2', "3"));
-    event(&mut c, r#"{"type":"agent_start"}"#);
-    event(&mut c, USER);
-    event(&mut c, ANSWER);
-    event(&mut c, SETTLED);
+    c.interrupt(1).unwrap();
+    // The turn ended before the agent saw the cancellation.
+    assert_eq!(end(&mut c, 4, END), None);
+    assert_eq!(c.session.queued, [] as [String; 0]);
     assert_eq!(
         c.session.items,
         [
             Item::User("hi".into()),
             text("done", true),
-            Item::User("late".into()),
-            text("done", true),
+            Item::User("left".into()),
             Item::Outcome(Outcome::Completed)
         ]
     );
@@ -455,15 +342,85 @@ fn pi_steer_after_settling_continues_the_work() {
 }
 
 #[test]
-fn malformed_work_stops_pi() {
-    for input in [
-        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"\uDE03"}}"#,
-        r#"{"type":"message_end","message":{"role":"assistant"}}"#,
-        r#"{"type":"tool_execution_end","toolCallId":"missing"}"#,
-        r#"{"type":"agent_settled"}"#,
+fn turns_end_with_the_stop_reason_or_error() {
+    for (result, outcome) in [
+        (json!({"stopReason":"max_tokens"}), Outcome::Truncated),
+        (
+            json!({"stopReason":"refusal"}),
+            Outcome::Failed("The agent refused".into()),
+        ),
     ] {
         let mut c = working();
-        event(&mut c, REQUESTED);
+        assert_eq!(reply(&mut c, 3, &result), None);
+        assert_eq!(c.session.items[1], Item::Outcome(outcome));
+    }
+    let mut c = working();
+    let error = json!({"jsonrpc":"2.0", "id":3,
+        "error":{"code":-32603, "message":"Internal error", "data":"HTTP 429"}});
+    event(&mut c, &error);
+    assert_eq!(
+        c.session.items[1],
+        Item::Outcome(Outcome::Failed("Internal error: HTTP 429".into()))
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+#[test]
+fn permission_requests_are_allowed_and_other_requests_refused() {
+    let mut c = working();
+    let options = json!([{"optionId":"no", "kind":"reject_once"},
+        {"optionId":"always", "kind":"allow_always"}, {"optionId":"yes", "kind":"allow_once"}]);
+    let ask = json!({"jsonrpc":"2.0", "id":"p", "method":"session/request_permission",
+        "params":{"sessionId":"s", "options":options, "toolCall":{"toolCallId":"a"}}});
+    let read = json!({"jsonrpc":"2.0", "id":7, "method":"fs/read_text_file", "params":{}});
+    let bytes = format!("{ask}\n{read}\n");
+    let Some(Command::Write(answers)) = c.feed(bytes.as_bytes()) else {
+        panic!("no answers")
+    };
+    let answers: Vec<Value> = answers
+        .trim_ascii_end()
+        .split(|&b| b == b'\n')
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            json!({"jsonrpc":"2.0", "id":"p",
+                "result":{"outcome":{"outcome":"selected", "optionId":"yes"}}}),
+            json!({"jsonrpc":"2.0", "id":7,
+                "error":{"code":-32601, "message":"Method not found"}}),
+        ]
+    );
+}
+
+#[test]
+fn fragmented_records() {
+    let records = concat!(
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a\uD83D\uDE03"}}}}"#,
+        "\r\n",
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"café\n"}}}}"#,
+        "\n",
+    );
+    let mut c = working();
+    for byte in records.as_bytes() {
+        assert_eq!(c.feed(&[*byte]), None);
+    }
+    assert_eq!(c.session.items[1], text("a😃café\n", false));
+    let mut together = working();
+    assert_eq!(together.feed(records.as_bytes()), None);
+    assert_eq!(together.session.items, c.session.items);
+}
+
+#[test]
+fn malformed_work_stops_the_agent() {
+    for input in [
+        "not JSON",
+        "[]",
+        r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"bored"}}"#,
+        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"missing"}}}"#,
+    ] {
+        let mut c = working();
+        requested(&mut c);
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         c.exited(ChildExit::Code(1));
         assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
@@ -472,14 +429,22 @@ fn malformed_work_stops_pi() {
 }
 
 #[test]
-fn unavailable_model_or_invalid_output_fails_startup() {
-    for input in [
-        "not JSON",
-        r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{}}"#,
-        r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{"model":{"provider":"unknown","id":"unknown"}}}"#,
+fn failed_or_unresumable_startup_stops_the_agent() {
+    let refused = |c: &mut Conversation| refuse(c, 1, "Authentication required");
+    let version = |c: &mut Conversation| reply(c, 1, &json!({"protocolVersion":2}));
+    let unresumable = |c: &mut Conversation| reply(c, 1, &json!({"protocolVersion":1}));
+    let unknown = |c: &mut Conversation| {
+        reply(c, 1, &initialized()).unwrap();
+        refuse(c, 2, "Resource not found")
+    };
+    for (conversation, input) in [
+        (None, refused as fn(&mut Conversation) -> Option<Command>),
+        (None, version),
+        (Some("s"), unresumable),
+        (Some("s"), unknown),
     ] {
-        let (mut c, _) = start();
-        assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
+        let (mut c, _) = start_with(conversation, None);
+        assert_eq!(input(&mut c), Some(Command::Stop));
         assert_eq!(c.send("no"), None);
         assert_eq!(c.stop(), None);
         c.exited(ChildExit::Code(0));
@@ -488,13 +453,32 @@ fn unavailable_model_or_invalid_output_fails_startup() {
 }
 
 #[test]
+fn resuming_loads_the_conversation_without_replaying_it() {
+    let (mut c, _) = start_with(Some("s"), None);
+    let load = written(reply(&mut c, 1, &initialized()).unwrap());
+    assert_eq!(
+        load,
+        json!({"jsonrpc":"2.0", "id":2, "method":"session/load",
+            "params":{"sessionId":"s", "cwd":"/project", "mcpServers":[]}})
+    );
+    chunk(&mut c, "user_message_chunk", "earlier");
+    chunk(&mut c, "agent_message_chunk", "reply");
+    let loaded = json!({"configOptions":options("reflect", &["low", "high"])});
+    assert_eq!(reply(&mut c, 2, &loaded), None);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(c.session.items, []);
+    assert_eq!(c.session.conversation, None);
+    assert_eq!(c.session.settings, Some(settings("reflect", "low")));
+}
+
+#[test]
 fn stop_is_final_even_if_replies_arrive_before_exit() {
     let mut interrupted = working();
-    assert_eq!(interrupted.interrupt(1), None);
+    interrupted.interrupt(1).unwrap();
     for mut c in [start().0, ready(), working(), interrupted] {
         assert_eq!(c.stop(), Some(Command::Stop));
         assert!(matches!(c.session.state, State::Stopping { .. }));
-        event(&mut c, STARTED);
+        assert_eq!(end(&mut c, 3, END), None);
         assert_eq!(c.send("no"), None);
         assert_eq!(c.interrupt(1), None);
         c.exited(ChildExit::Code(0));
@@ -505,12 +489,12 @@ fn stop_is_final_even_if_replies_arrive_before_exit() {
 }
 
 fn startup() -> Change {
-    Change::Ready(settings("loopback/fixture", "off"))
+    Change::Ready(settings("fixture", "off"))
 }
 
 #[test]
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
-    let mut s = Session::new(true, None, Vec::new());
+    let mut s = Session::new(None, Vec::new());
     assert!(!s.begin(None));
     s.apply(startup());
     assert!(s.begin(Some("one")));
@@ -533,16 +517,12 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     s.apply(Change::Begin);
     assert_eq!(s.state, State::Working(3));
     assert_eq!(s.items.len(), 5);
-    let mut fixed = Session::new(false, None, Vec::new());
-    fixed.apply(startup());
-    assert!(fixed.begin(None));
-    assert!(!fixed.interrupt(1));
-    fixed.apply(Change::Add(read_call(ToolStatus::Pending)));
+    s.apply(Change::Add(read_call(ToolStatus::Pending)));
     let failed = Stop::Failed("broken pipe".into());
-    fixed.closed(failed.clone());
-    assert_eq!(fixed.state, State::Stopped(failed));
+    s.closed(failed.clone());
+    assert_eq!(s.state, State::Stopped(failed));
     assert_eq!(
-        fixed.items,
+        s.items[5..],
         [
             read_call(ToolStatus::Unknown),
             Item::Outcome(Outcome::Failed("broken pipe".into()))
@@ -556,8 +536,8 @@ fn reopen_keeps_a_requested_call_as_unknown() {
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
-        let id = store.start("/project", Harness::Pi).unwrap();
-        let mut s = Session::new(true, None, Vec::new());
+        let id = store.start("/project", "goose").unwrap();
+        let mut s = Session::new(None, Vec::new());
         s.apply(startup());
         assert!(s.begin(Some("first")));
         s.apply(Change::Finish(Outcome::Completed));
@@ -568,8 +548,10 @@ fn reopen_keeps_a_requested_call_as_unknown() {
     };
     let (store, working) = store::Store::open(&path).unwrap();
     assert_eq!(working, [id]);
+    let summary = &store.summaries(str::to_uppercase).unwrap()[&id];
+    assert_eq!(summary.harness, "GOOSE");
     assert_eq!(
-        store.summaries().unwrap()[&id].state,
+        summary.state,
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
     );
     let expected = [
@@ -589,10 +571,76 @@ fn reopen_keeps_a_requested_call_as_unknown() {
     );
 }
 
+#[test]
+fn starts_with_settings_and_applies_a_model_before_its_effort() {
+    let chosen = settings("reflect", "low");
+    let (mut c, _) = start_with(None, Some(&chosen));
+    reply(&mut c, 1, &initialized()).unwrap();
+    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
+    let model = written(reply(&mut c, 2, &new).unwrap());
+    assert_eq!(
+        model,
+        json!({"jsonrpc":"2.0", "id":3, "method":"session/set_config_option",
+            "params":{"sessionId":"s", "configId":"model", "value":"reflect"}})
+    );
+    let selected = json!({"configOptions":options("reflect", &["off", "low"])});
+    let effort = written(reply(&mut c, 3, &selected).unwrap());
+    assert_eq!(effort["params"]["configId"], "effort");
+    assert_eq!(effort["params"]["value"], "low");
+    assert_eq!(c.session.state, State::Starting);
+    let applied = json!({"configOptions":options("reflect", &["low", "off"])});
+    assert_eq!(reply(&mut c, 4, &applied), None);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(c.session.settings, Some(chosen.clone()));
+
+    let mut c = working();
+    let model = written(c.configure(chosen.clone()).unwrap());
+    assert_eq!(model["id"], 4);
+    assert_eq!(c.configure(chosen.clone()), None, "one change at a time");
+    // Selecting the model resets the effort, so the effort waits for the reply.
+    written(reply(&mut c, 4, &selected).unwrap());
+    assert_eq!(c.session.configured, None);
+    assert_eq!(reply(&mut c, 5, &applied), None);
+    assert_eq!(c.session.configured, Some(Ok(())));
+    assert_eq!(c.session.settings, Some(chosen));
+    assert_eq!(c.session.state, State::Working(1));
+}
+
+#[test]
+fn refused_settings_keep_the_settings_or_fail_startup() {
+    let mut c = ready();
+    c.configure(settings("absent", "off")).unwrap();
+    assert_eq!(refuse(&mut c, 3, "Invalid params"), None);
+    assert_eq!(c.session.configured, Some(Err("Invalid params".into())));
+    assert_eq!(c.session.settings, Some(settings("fixture", "off")));
+    c.configure(settings("fixture", "off")).unwrap();
+
+    let (mut c, _) = start_with(None, Some(&settings("absent", "off")));
+    reply(&mut c, 1, &initialized()).unwrap();
+    reply(&mut c, 2, &json!({"sessionId":"s"})).unwrap();
+    assert_eq!(refuse(&mut c, 3, "Invalid params"), Some(Command::Stop));
+}
+
+#[test]
+fn starting_or_stopping_agents_refuse_settings() {
+    let (mut starting, _) = start();
+    assert_eq!(starting.configure(settings("fixture", "off")), None);
+    let mut stopping = ready();
+    stopping.stop().unwrap();
+    assert_eq!(stopping.configure(settings("fixture", "off")), None);
+}
+
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
 
 fn start_claude() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Claude, 1, false, Path::new("/claude"), None);
+    let (agent, launch) = Agent::start(
+        &Harness::Claude,
+        1,
+        None,
+        Path::new("/project"),
+        Path::new("/claude"),
+        None,
+    );
     assert_eq!(
         launch.args.last().unwrap(),
         "--session-id=00000000-0000-4000-8000-000000000001"
@@ -637,7 +685,7 @@ fn claude_recorded_read() {
         assert_eq!(c.session.state, State::Working(1));
         assert_eq!(c.feed(line.as_bytes()), None);
         requested |= line.contains(r#""status":"requesting""#);
-        assert_eq!(c.session.saved, requested);
+        assert_eq!(c.session.conversation.is_some(), requested);
         if line.contains(r#""type":"text_delta""#) {
             let Some(Item::Text { text, .. }) = c.session.items.last() else {
                 panic!("no text")
@@ -678,26 +726,26 @@ const CLAUDE_IDLE: &str = r#"{"type":"system","subtype":"session_state_changed",
 #[test]
 fn claude_interrupt_leaves_a_stopped_call_unknown() {
     let mut c = claude_working();
-    event(&mut c, CLAUDE_CALL);
+    claude_event(&mut c, CLAUDE_CALL);
     assert_eq!(
         written(c.interrupt(1).unwrap()),
         json!({"type":"control_request","request_id":"2",
             "request":{"subtype":"interrupt", "cancel_queued":true}})
     );
     assert_eq!(c.session.state, State::Interrupting(1));
-    event(
+    claude_event(
         &mut c,
         r#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"still_queued":[]}}}"#,
     );
-    event(
+    claude_event(
         &mut c,
         r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"stopped"}]}}"#,
     );
-    event(
+    claude_event(
         &mut c,
         r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","errors":["[ede_diagnostic]"]}"#,
     );
-    event(&mut c, CLAUDE_IDLE);
+    claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(
         c.session.items[1..],
@@ -732,18 +780,18 @@ fn claude_steer(c: &mut Conversation, steer: &str) -> impl Fn(&str) -> String + 
 #[test]
 fn claude_takes_a_steer_after_the_running_tool() {
     let mut c = claude_working();
-    event(&mut c, CLAUDE_CALL);
+    claude_event(&mut c, CLAUDE_CALL);
     let lifecycle = claude_steer(&mut c, "stop");
-    event(&mut c, &lifecycle("queued"));
+    claude_event(&mut c, &lifecycle("queued"));
     assert_eq!(c.session.queued, ["stop"]);
-    event(
+    claude_event(
         &mut c,
         r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"done"}]}}"#,
     );
-    event(&mut c, &lifecycle("started"));
+    claude_event(&mut c, &lifecycle("started"));
     assert_eq!(c.session.queued, [] as [String; 0]);
-    event(&mut c, CLAUDE_RESULT);
-    event(&mut c, CLAUDE_IDLE);
+    claude_event(&mut c, CLAUDE_RESULT);
+    claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(
         c.session.items,
         [
@@ -764,14 +812,14 @@ fn claude_takes_a_steer_after_the_running_tool() {
 #[test]
 fn claude_runs_a_late_steer_before_ending_the_work() {
     let mut c = claude_working();
-    event(&mut c, CLAUDE_RESULT);
+    claude_event(&mut c, CLAUDE_RESULT);
     let lifecycle = claude_steer(&mut c, "late");
-    event(&mut c, CLAUDE_IDLE);
+    claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(c.session.state, State::Working(1));
-    event(&mut c, &lifecycle("started"));
-    event(&mut c, r#"{"type":"system","subtype":"init"}"#);
-    event(&mut c, CLAUDE_RESULT);
-    event(&mut c, CLAUDE_IDLE);
+    claude_event(&mut c, &lifecycle("started"));
+    claude_event(&mut c, r#"{"type":"system","subtype":"init"}"#);
+    claude_event(&mut c, CLAUDE_RESULT);
+    claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(
         c.session.items,
         [
@@ -788,12 +836,12 @@ fn claude_interrupt_drops_steers_not_taken() {
     let mut c = claude_working();
     let lifecycle = claude_steer(&mut c, "never");
     c.interrupt(1).unwrap();
-    event(&mut c, &lifecycle("cancelled"));
-    event(
+    claude_event(&mut c, &lifecycle("cancelled"));
+    claude_event(
         &mut c,
         r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}"#,
     );
-    event(&mut c, CLAUDE_IDLE);
+    claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(c.session.queued, [] as [String; 0]);
     assert_eq!(
         c.session.items,
@@ -809,7 +857,7 @@ fn claude_interrupt_drops_steers_not_taken() {
 fn claude_refused_interrupt_resumes_work() {
     let mut c = claude_working();
     c.interrupt(1).unwrap();
-    event(
+    claude_event(
         &mut c,
         r#"{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"no"}}"#,
     );
@@ -829,6 +877,10 @@ fn claude_failure_before_ready_fails_startup() {
     }
 }
 
+fn claude_event(c: &mut Conversation, record: &str) {
+    assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
+}
+
 fn settings(model: &str, effort: &str) -> Settings {
     Settings {
         model: model.into(),
@@ -836,89 +888,18 @@ fn settings(model: &str, effort: &str) -> Settings {
     }
 }
 
-fn reply(c: &mut Conversation, record: &Value) -> Option<Command> {
+fn claude_reply(c: &mut Conversation, record: &Value) -> Option<Command> {
     c.feed(format!("{record}\n").as_bytes())
-}
-
-#[test]
-fn pi_starts_with_settings_and_applies_a_model_before_its_level() {
-    let chosen = settings("loopback/reflect", "low");
-    let (_, launch) = Agent::start(Harness::Pi, 1, true, Path::new("/pi"), Some(&chosen));
-    assert_eq!(
-        launch.args[launch.args.len() - 6..],
-        [
-            "--provider",
-            "loopback",
-            "--model",
-            "reflect",
-            "--thinking",
-            "low"
-        ]
-    );
-    let mut c = working();
-    let set_model = written(c.configure(chosen.clone()).unwrap());
-    assert_eq!(
-        set_model,
-        json!({"id":"3", "type":"set_model", "provider":"loopback", "modelId":"reflect"})
-    );
-    assert_eq!(c.configure(chosen.clone()), None, "one change at a time");
-    // Pi resets the level as it selects the model, so the level waits for the reply.
-    let level = reply(
-        &mut c,
-        &json!({"type":"response", "id":"3", "command":"set_model", "success":true}),
-    );
-    assert_eq!(
-        written(level.unwrap()),
-        json!({"id":"4", "type":"set_thinking_level", "level":"low"})
-    );
-    assert_eq!(c.session.configured, None);
-    let done = json!({"type":"response", "id":"4", "command":"set_thinking_level", "success":true});
-    assert_eq!(reply(&mut c, &done), None);
-    assert_eq!(c.session.configured, Some(Ok(())));
-    assert_eq!(c.session.settings, Some(chosen));
-    assert_eq!(c.session.state, State::Working(1));
-}
-
-#[test]
-fn pi_refusing_a_model_keeps_the_settings() {
-    let mut c = ready();
-    c.configure(settings("loopback/absent", "off")).unwrap();
-    let refused = json!({"type":"response", "id":"2", "command":"set_model", "success":false,
-        "error":"Model not found: loopback/absent"});
-    assert_eq!(reply(&mut c, &refused), None);
-    assert_eq!(
-        c.session.configured,
-        Some(Err("Model not found: loopback/absent".into()))
-    );
-    assert_eq!(
-        c.session.settings,
-        Some(settings("loopback/fixture", "off"))
-    );
-    c.configure(settings("loopback/fixture", "off")).unwrap();
-}
-
-#[test]
-fn starting_or_stopping_agents_refuse_settings() {
-    let (mut starting, _) = start();
-    assert_eq!(
-        starting.configure(settings("loopback/fixture", "off")),
-        None
-    );
-    let mut stopping = ready();
-    stopping.stop().unwrap();
-    assert_eq!(
-        stopping.configure(settings("loopback/fixture", "off")),
-        None
-    );
 }
 
 #[test]
 fn claude_starts_with_settings_and_applies_both_at_once() {
     let chosen = settings("claude-haiku-5-5", "high");
     let (_, launch) = Agent::start(
-        Harness::Claude,
+        &Harness::Claude,
         1,
-        false,
+        None,
+        Path::new("/project"),
         Path::new("/claude"),
         Some(&chosen),
     );
@@ -942,7 +923,7 @@ fn claude_starts_with_settings_and_applies_both_at_once() {
         let mut response = response;
         response["request_id"] = id.into();
         let record = json!({"type":"control_response", "response":response});
-        assert_eq!(reply(&mut c, &record), None);
+        assert_eq!(claude_reply(&mut c, &record), None);
         let applied = outcome.is_ok();
         assert_eq!(c.session.configured, Some(outcome));
         let expected = if applied {
@@ -962,19 +943,22 @@ fn claude_replays_a_model_change_as_command_output_outside_a_run() {
     let output = "<local-command-stdout>Set model to `claude-haiku-5-5`</local-command-stdout>";
     let replay = json!({"type":"user", "isReplay":true, "local_command_run":{"command":"model"},
         "message":{"role":"user", "content":output}});
-    assert_eq!(reply(&mut c, &replay), None);
+    assert_eq!(claude_reply(&mut c, &replay), None);
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(c.session.items, []);
 }
 
 /// The queries `harness` is sent to discover its models, and the models in `replies`.
-fn discover(harness: Harness, replies: &[Value]) -> (Vec<Value>, Models) {
-    let first = harness.discover(Path::new("/home")).first;
-    let first = first.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
+fn discover(harness: &Harness, replies: &[Value]) -> (Vec<Value>, Models) {
+    let mut sent = harness.discover(Path::new("/home")).first;
     let replies = replies.iter().map(|reply| Ok(reply.to_string()));
+    let models = harness
+        .models(Path::new("/home"), replies, &mut sent)
+        .unwrap();
+    let sent = sent.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
     (
-        first.map(|l| serde_json::from_slice(l).unwrap()).collect(),
-        harness.models(replies).unwrap(),
+        sent.map(|l| serde_json::from_slice(l).unwrap()).collect(),
+        models,
     )
 }
 
@@ -988,42 +972,68 @@ fn model(id: &str, provider: &str, name: &str, efforts: &[&str]) -> Model {
 }
 
 #[test]
-fn pi_lists_models_with_the_levels_their_map_allows() {
-    let state: Value = serde_json::from_str(RECORDING.lines().nth(1).unwrap()).unwrap();
-    let models = json!({"type":"response", "id":"2", "command":"get_available_models",
-        "success":true, "data":{"models":[
-        {"provider":"loopback", "id":"fixture", "name":"fixture", "reasoning":false},
-        {"provider":"loopback", "id":"reflect", "name":"Reflect", "reasoning":true},
-        {"provider":"other", "id":"mapped", "name":"Mapped", "reasoning":true,
-            "thinkingLevelMap":{"off":null, "minimal":"low", "xhigh":"xhigh", "max":null}},
-    ]}});
-    let (written, offered) = discover(Harness::Pi, &[models, state]);
+fn acp_lists_models_by_group_with_the_efforts_each_offers_and_restores_the_default() {
+    let reply = |id: u64, result: Value| json!({"jsonrpc":"2.0", "id":id, "result":result});
+    let grouped = json!([
+        {"id":"model", "category":"model", "type":"select", "currentValue":"fixture",
+            "options":[{"group":"loopback", "name":"Loopback", "options":[
+                {"value":"fixture", "name":"Fixture"}, {"value":"reflect", "name":"Reflect"}]}]},
+        {"id":"effort", "category":"thought_level", "type":"select", "currentValue":"off",
+            "options":[{"value":"off", "name":"Off"}]},
+    ]);
+    let replies = [
+        reply(1, initialized()),
+        reply(2, json!({"sessionId":"s", "configOptions":grouped})),
+        reply(3, json!({"configOptions":options("fixture", &["off"])})),
+        reply(
+            4,
+            json!({"configOptions":options("reflect", &["low", "high"])}),
+        ),
+        reply(5, json!({"configOptions":options("fixture", &["off"])})),
+        reply(6, json!({"configOptions":options("fixture", &["off"])})),
+    ];
+    let (sent, offered) = discover(&goose(), &replies);
+    let select =
+        |config: &str, value: &str| json!({"sessionId":"s", "configId":config, "value":value});
     assert_eq!(
-        written,
+        sent.iter()
+            .map(|s| (&s["method"], &s["params"]))
+            .collect::<Vec<_>>(),
         [
-            json!({"id":"1", "type":"get_state"}),
-            json!({"id":"2", "type":"get_available_models"}),
+            (
+                &json!("initialize"),
+                &json!({"protocolVersion":1, "clientCapabilities":{}})
+            ),
+            (
+                &json!("session/new"),
+                &json!({"cwd":"/home", "mcpServers":[]})
+            ),
+            (
+                &json!("session/set_config_option"),
+                &select("model", "fixture")
+            ),
+            (
+                &json!("session/set_config_option"),
+                &select("model", "reflect")
+            ),
+            (
+                &json!("session/set_config_option"),
+                &select("model", "fixture")
+            ),
+            (
+                &json!("session/set_config_option"),
+                &select("effort", "off")
+            ),
         ]
     );
     assert_eq!(
         offered,
         Models {
             models: vec![
-                model("loopback/fixture", "loopback", "fixture", &["off"]),
-                model(
-                    "loopback/reflect",
-                    "loopback",
-                    "Reflect",
-                    &["off", "minimal", "low", "medium", "high"]
-                ),
-                model(
-                    "other/mapped",
-                    "other",
-                    "Mapped",
-                    &["minimal", "low", "medium", "high", "xhigh"]
-                ),
+                model("fixture", "Loopback", "Fixture", &["off"]),
+                model("reflect", "Loopback", "Reflect", &["low", "high"]),
             ],
-            default: settings("loopback/fixture", "off"),
+            default: settings("fixture", "off"),
         }
     );
 }
@@ -1041,7 +1051,7 @@ fn claude_lists_models_once_with_aliases_named_for_the_last() {
         {"value":"haiku", "resolvedModel":"claude-haiku-5-5", "displayName":"Haiku",
             "supportsEffort":false},
     ]}}});
-    let (written, offered) = discover(Harness::Claude, &[initialize, settings_reply]);
+    let (written, offered) = discover(&Harness::Claude, &[initialize, settings_reply]);
     assert_eq!(
         written
             .iter()

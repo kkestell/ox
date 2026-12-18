@@ -6,7 +6,6 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ResponseBody, SessionInfo};
 
-use super::Harness;
 use super::session::{Item, Outcome, Session, Settings, State, Stop};
 
 const SCHEMA: &str = "
@@ -16,7 +15,7 @@ CREATE TABLE sessions (
     harness TEXT NOT NULL,
     state TEXT NOT NULL,
     settings TEXT,
-    saved INTEGER NOT NULL DEFAULT 0,
+    conversation TEXT,
     archived INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE items (
@@ -25,15 +24,15 @@ CREATE TABLE items (
     body TEXT NOT NULL,
     PRIMARY KEY(session, position)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 7;";
+PRAGMA user_version = 8;";
 
 pub(super) struct Store(Mutex<Connection>);
 
 pub(super) struct Stopped {
     pub directory: String,
-    pub harness: Harness,
+    pub harness: String,
     pub settings: Option<Settings>,
-    pub saved: bool,
+    pub conversation: Option<String>,
     pub items: Vec<Item>,
 }
 
@@ -43,7 +42,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 7,
+        version == 8,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -127,7 +126,8 @@ impl Store {
         Ok((Self(Mutex::new(db)), working))
     }
 
-    pub fn summaries(&self) -> Result<BTreeMap<i64, SessionInfo>> {
+    /// Every session, with the name `name` gives its harness's ID.
+    pub fn summaries(&self, name: impl Fn(&str) -> String) -> Result<BTreeMap<i64, SessionInfo>> {
         let db = self.0.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings,
@@ -138,7 +138,6 @@ impl Store {
         let mut result = BTreeMap::new();
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
-            let harness = Harness::from_id(&row.get::<_, String>(2)?).context("unknown harness")?;
             let state = serde_json::from_str::<State>(&row.get::<_, String>(3)?)?;
             let settings = row
                 .get::<_, Option<String>>(4)?
@@ -148,11 +147,11 @@ impl Store {
             let mut info = SessionInfo {
                 id,
                 directory: row.get(1)?,
-                harness: harness.name().into(),
+                harness: name(&row.get::<_, String>(2)?),
                 title: String::new(),
                 settings,
                 archived: row.get(6)?,
-                state: state.summary(harness.interruptible()),
+                state: state.summary(),
             };
             if let Some(body) = row.get::<_, Option<String>>(5)?
                 && let Item::User(text) = serde_json::from_str(&body)?
@@ -186,13 +185,13 @@ impl Store {
         Ok(result)
     }
 
-    pub fn start(&self, directory: &str, harness: Harness) -> Result<i64> {
+    pub fn start(&self, directory: &str, harness: &str) -> Result<i64> {
         let db = self.0.lock().unwrap();
         db.execute(
             "INSERT INTO sessions(directory, harness, state) VALUES (?, ?, ?)",
             params![
                 directory,
-                harness.id(),
+                harness,
                 serde_json::to_string(&State::Stopped(Stop::Parked))?
             ],
         )?;
@@ -201,15 +200,15 @@ impl Store {
 
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let db = self.0.lock().unwrap();
-        let (directory, harness, settings, saved, archived) = db.query_row(
-            "SELECT directory, harness, settings, saved, archived FROM sessions WHERE id=?",
+        let (directory, harness, settings, conversation, archived) = db.query_row(
+            "SELECT directory, harness, settings, conversation, archived FROM sessions WHERE id=?",
             [id],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
-                    row.get::<_, bool>(3)?,
+                    row.get::<_, Option<String>>(3)?,
                     row.get::<_, bool>(4)?,
                 ))
             },
@@ -217,19 +216,18 @@ impl Store {
         ensure!(!archived, "session is archived");
         Ok(Stopped {
             directory,
-            harness: Harness::from_id(&harness).context("unknown harness")?,
+            harness,
             settings: settings.as_deref().map(serde_json::from_str).transpose()?,
-            saved,
+            conversation,
             items: items(&db, id)?,
         })
     }
 
-    pub fn harness(&self, id: i64) -> Result<Harness> {
+    pub fn harness(&self, id: i64) -> Result<String> {
         let db = self.0.lock().unwrap();
         let sql = "SELECT harness FROM sessions WHERE id=?";
         let harness: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
-        Harness::from_id(&harness.with_context(|| format!("no session {id}"))?)
-            .context("unknown harness")
+        harness.with_context(|| format!("no session {id}"))
     }
 
     /// Store the settings a stopped session starts with.
@@ -257,7 +255,7 @@ impl Store {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, saved=saved OR ?, archived=? WHERE id=?",
+            "UPDATE sessions SET state=?, settings=?, conversation=COALESCE(?, conversation), archived=? WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 session
@@ -265,7 +263,7 @@ impl Store {
                     .as_ref()
                     .map(serde_json::to_string)
                     .transpose()?,
-                session.saved,
+                session.conversation,
                 session.archived,
                 id
             ],

@@ -2,6 +2,7 @@
 
 use std::env;
 use std::fs;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,8 +21,8 @@ pub(super) struct Installation {
 pub(super) struct Fixture {
     root: TempDir,
     pub paths: Paths,
-    /// Root of the isolated Pi environment the login agent runs with.
-    pub pi: Option<PathBuf>,
+    /// Root of the isolated Goose environment the login agent runs with, and its provider.
+    pub goose: Option<(PathBuf, TcpListener)>,
     ordinary: PathBuf,
 }
 
@@ -66,11 +67,12 @@ impl Installation {
 }
 
 /// Plists that point the window and `urd` at the fixture's state.
-fn test_plists(dir: &Path, paths: &Paths, pi: Option<&Path>) {
+fn test_plists(dir: &Path, paths: &Paths, goose: Option<&(PathBuf, TcpListener)>) {
     fs::create_dir(dir).unwrap();
     let app = serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
     let mut agent = app.clone();
-    for (key, value) in pi.map(loopback::environment).into_iter().flatten() {
+    let environment = goose.map(|(root, listener)| loopback::environment(root, listener));
+    for (key, value) in environment.into_iter().flatten() {
         agent[key] = value.to_str().unwrap().into();
     }
     for (name, key, environment) in [
@@ -87,11 +89,17 @@ fn test_plists(dir: &Path, paths: &Paths, pi: Option<&Path>) {
 }
 
 impl Fixture {
-    pub(super) fn prepare(pi: bool) -> Self {
+    pub(super) fn prepare(goose: bool) -> Self {
         let (root, paths) = roots();
         let ordinary = workspace().join(env::var_os("UR_RECOVERY_BUNDLE").expect("run via make"));
-        let pi = pi.then(|| root.path().join("pi"));
-        test_plists(&root.path().join("macos"), &paths, pi.as_deref());
+        let goose = goose.then(|| {
+            let goose = root.path().join("goose");
+            loopback::configure(&goose);
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            (goose, listener)
+        });
+        test_plists(&root.path().join("macos"), &paths, goose.as_ref());
         println!(
             "Recovery: \"{}/Contents/MacOS/ur\" install",
             ordinary.display()
@@ -99,7 +107,7 @@ impl Fixture {
         Self {
             root,
             paths,
-            pi,
+            goose,
             ordinary,
         }
     }

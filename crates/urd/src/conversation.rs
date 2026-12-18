@@ -29,7 +29,7 @@ struct Conversation {
 impl Conversation {
     fn start(agent: Agent, settings: Option<Settings>, items: Vec<Item>) -> Self {
         Self {
-            session: Session::new(agent.harness().interruptible(), settings, items),
+            session: Session::new(settings, items),
             agent,
         }
     }
@@ -48,7 +48,7 @@ impl Conversation {
         if !self.session.interrupt(work) {
             return None;
         }
-        self.agent.interrupt().map(Command::Write)
+        Some(Command::Write(self.agent.interrupt()))
     }
 
     /// Ask a running agent that is not applying other settings to apply `settings`, which
@@ -109,7 +109,10 @@ impl Conversation {
                     .then_some(Command::Stop);
             }
         }
-        if !self.session.state.running() {
+        if matches!(
+            self.session.state,
+            State::Stopping { .. } | State::Stopped(_)
+        ) {
             return None;
         }
         let deferred = self.agent.deferred();

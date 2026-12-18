@@ -155,10 +155,7 @@ impl Client {
 
     pub(super) fn interrupt(&mut self, displayed: Option<(i64, usize)>, cx: &mut Context<Self>) {
         if let Some(info) = self.action_target()
-            && let SessionState::Working {
-                work,
-                interruptible: true,
-            } = info.state
+            && let SessionState::Working { work } = info.state
             && displayed.is_none_or(|target| target == (info.id, work))
         {
             self.command(

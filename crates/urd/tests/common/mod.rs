@@ -56,12 +56,15 @@ pub fn pid(raw: u32) -> Pid {
 pub struct Daemon(pub Child);
 
 pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../urd/tests/fixtures/pi");
-    fs::create_dir_all(paths.state()).unwrap();
-    let pi = paths.state().join("pi");
-    if !pi.exists() {
-        fs::copy(fixtures.join("pi"), pi).unwrap();
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../urd/tests/fixtures/acp/agent");
+    let config = paths.state().join(".config/ur");
+    fs::create_dir_all(&config).unwrap();
+    let agent = paths.state().join("agent");
+    if !agent.exists() {
+        fs::copy(fixture, agent).unwrap();
     }
+    let agents = r#"{"agents":[{"id":"fixture","name":"Fixture","command":["agent"]}]}"#;
+    fs::write(config.join("config.json"), agents).unwrap();
     let mut daemon = Daemon(
         Command::new(urd)
             .args(args)
@@ -70,7 +73,6 @@ pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
             .env("PATH", paths.state())
-            .env("UR_TEST_RECORDING", fixtures.join("1.10.0.jsonl"))
             .spawn()
             .unwrap(),
     );

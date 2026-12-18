@@ -1,4 +1,4 @@
-//! Production windows and socket workers, private daemon and scripted Pi.
+//! Production windows and socket workers, private daemon and scripted agent.
 
 #[path = "../../../urd/tests/common/mod.rs"]
 pub(super) mod common;
@@ -44,7 +44,7 @@ fn session(paths: &Paths, dir: &Path) -> i64 {
         paths,
         RequestBody::StartSession {
             directory: dir.display().to_string(),
-            harness: "pi".into(),
+            harness: "fixture".into(),
         },
     ) else {
         panic!("failed to start")
@@ -76,47 +76,64 @@ const PREFIX: &str = "The **reader** keeps its place.\n\n```rust\nlet offset = r
 const SUFFIX: &str = " The answer is complete.";
 
 fn story(dir: &Path, earlier: usize) {
+    let update = |update: serde_json::Value| {
+        json!({"jsonrpc":"2.0", "method":"session/update",
+            "params":{"sessionId":"s", "update":update}})
+    };
+    let chunk = |kind: &str, text: &str| {
+        update(json!({"sessionUpdate":kind, "content":{"type":"text", "text":text}}))
+    };
+    let call = |id: &str, path: &str| {
+        update(
+            json!({"sessionUpdate":"tool_call", "toolCallId":id, "title":"read",
+            "rawInput":{"path":path}}),
+        )
+    };
+    let result = |id: &str, text: &str| {
+        update(
+            json!({"sessionUpdate":"tool_call_update", "toolCallId":id, "status":"completed",
+            "content":[{"type":"content", "content":{"type":"text", "text":text}}]}),
+        )
+    };
     let mut events = fs::File::create(dir.join("events")).unwrap();
     let mut emit = |event| writeln!(events, "{event}").unwrap();
     for n in 0..earlier {
-        let content = format!(
-            "### File {n}\n\n{}",
-            "Read the implementation and its tests. ".repeat(16)
-        );
-        emit(
-            json!({"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":content}]}}),
-        );
+        if n % 2 == 0 {
+            let content = format!(
+                "### File {n}\n\n{}",
+                "Read the implementation and its tests. ".repeat(16)
+            );
+            emit(chunk("agent_message_chunk", &content));
+        } else {
+            let id = format!("f{n}");
+            emit(call(&id, &format!("src/file{n}.rs")));
+            emit(result(&id, "fn main() {}"));
+        }
     }
-    emit(
-        json!({"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[
-            {"type":"thinking","thinking":"Check the saved position."},
-            {"type":"toolCall","id":"a","name":"read","arguments":{"path":"src/reader.rs"}},
-            {"type":"toolCall","id":"b","name":"read","arguments":{"path":"large.log"}}
-        ]}}),
-    );
+    emit(chunk("agent_thought_chunk", "Check the saved position."));
+    emit(call("a", "src/reader.rs"));
+    emit(call("b", "large.log"));
     let huge = if earlier == 0 {
         "reader: resumed at byte 4096".into()
     } else {
         "🌲\n\t\"\\\u{1}".repeat(140_000)
     };
-    for (id, text) in [
-        ("b", huge.as_str()),
-        ("a", "fn position(&self) -> u64 { self.offset }"),
-    ] {
-        emit(json!({"type":"tool_execution_start","toolCallId":id}));
-        emit(
-            json!({"type":"tool_execution_end","toolCallId":id,"durationMs":1,"isError":false,"result":{"content":[{"type":"text","text":text}]}}),
-        );
-    }
-    let delta = |s: &str| json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":s}});
-    emit(delta(if earlier == 0 {
-        "The reader saves its **byte offset** after each complete line.\n\n```rust\nlet offset = reader.position();\n```\n\nThe log shows it resumed at byte 4096."
+    emit(result("b", &huge));
+    emit(result("a", "fn position(&self) -> u64 { self.offset }"));
+    emit(chunk(
+        "agent_message_chunk",
+        if earlier == 0 {
+            "The reader saves its **byte offset** after each complete line.\n\n```rust\nlet offset = reader.position();\n```\n\nThe log shows it resumed at byte 4096."
+        } else {
+            PREFIX
+        },
+    ));
+    let answer = if earlier == 0 {
+        String::new()
     } else {
-        PREFIX
-    }));
-    let done = json!({"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[]}});
-    let suffix = if earlier == 0 { "" } else { SUFFIX };
-    fs::write(dir.join("answer"), format!("{}\n{done}\n", delta(suffix))).unwrap();
+        format!("{}\n", chunk("agent_message_chunk", SUFFIX))
+    };
+    fs::write(dir.join("answer"), answer).unwrap();
 }
 
 // Forward a single client connection. Dropping it cuts the window off while
@@ -266,7 +283,7 @@ impl Ui {
                 && client
                     .action_target()
                     .is_some_and(|s| s.state == SessionState::Ready)
-                && w.find("harness").label() == Some("Pi")
+                && w.find("harness").label() == Some("Fixture")
                 && w.find("model").value() == Some("fixture")
         });
     }
@@ -537,8 +554,8 @@ impl Peer {
     fn open(&self, ui: &Ui, cx: &mut TestAppContext) -> u64 {
         let harnesses = self.expect(ui, cx, &RequestBody::ListHarnesses);
         let harness = HarnessInfo {
-            id: "pi".into(),
-            name: "Pi".into(),
+            id: "fixture".into(),
+            name: "Fixture".into(),
         };
         self.reply(
             harnesses,
@@ -548,12 +565,12 @@ impl Peer {
         );
         let list = self.expect(ui, cx, &RequestBody::WatchSessions);
         let models = RequestBody::ListModels {
-            harness: "pi".into(),
+            harness: "fixture".into(),
         };
         let models = self.expect(ui, cx, &models);
         let model = |id: &str, name: &str, efforts: &[&str]| Model {
             id: id.into(),
-            provider: "loopback".into(),
+            provider: String::new(),
             name: name.into(),
             efforts: efforts.iter().map(|&e| e.into()).collect(),
         };
@@ -561,10 +578,10 @@ impl Peer {
             models,
             ResponseBody::Models(Models {
                 models: vec![
-                    model("loopback/fixture", "fixture", &["off"]),
-                    model("loopback/reflect", "Reflect", &["off", "low"]),
+                    model("fixture", "fixture", &["off"]),
+                    model("reflect", "Reflect", &["off", "low"]),
                 ],
-                default: settings("loopback/fixture", "off"),
+                default: settings("fixture", "off"),
             }),
         );
         for id in [1, 2] {
@@ -597,9 +614,9 @@ fn info(id: i64) -> SessionInfo {
     SessionInfo {
         id,
         directory: "/project".into(),
-        harness: "Pi".into(),
+        harness: "Fixture".into(),
         title: format!("Prompt {id}"),
-        settings: Some(settings("loopback/fixture", "off")),
+        settings: Some(settings("fixture", "off")),
         archived: false,
         state: SessionState::Ready,
     }
@@ -621,7 +638,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     };
     let reflect = RequestBody::Configure {
         session: 2,
-        settings: settings("loopback/reflect", "off"),
+        settings: settings("reflect", "off"),
     };
     ui.frame(cx, |w, cx| {
         w.click("model", cx);
@@ -635,7 +652,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
             assert_eq!(w.find(id).disabled(), Some(true), "{id} while applying");
         }
     });
-    let message = "Model not found: loopback/reflect";
+    let message = "Model refused";
     peer.reply(
         refused,
         ResponseBody::Error {
@@ -649,7 +666,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     choose_next(cx, "model");
     let accepted = peer.expect(&ui, cx, &reflect);
     let applied = SessionInfo {
-        settings: Some(settings("loopback/reflect", "off")),
+        settings: Some(settings("reflect", "off")),
         ..info(2)
     };
     peer.reply(
@@ -668,7 +685,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
         cx,
         &RequestBody::Configure {
             session: 2,
-            settings: settings("loopback/reflect", "low"),
+            settings: settings("reflect", "low"),
         },
     );
     ui.close(cx);
@@ -780,10 +797,7 @@ async fn steer_working_session_and_show_it_until_taken(cx: &mut TestAppContext) 
     let peer = ui.next(cx, &listening);
     let open = peer.open(&ui, cx);
     let working = SessionInfo {
-        state: SessionState::Working {
-            work: 1,
-            interruptible: true,
-        },
+        state: SessionState::Working { work: 1 },
         ..info(2)
     };
     peer.reply(
