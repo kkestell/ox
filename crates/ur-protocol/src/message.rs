@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ur_harness::{Item, Models, Settings};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,13 +294,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":10,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":11,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":11,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":12,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 11,
+                protocol: 12,
                 ..hello
             }
         );
@@ -310,7 +310,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":10,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":11,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -466,12 +466,13 @@ mod tests {
             ResponseBody::Models(Models {
                 models: vec![Model {
                     id: fixture.model.clone(),
-                    name: "fixture (loopback)".into(),
+                    provider: "loopback".into(),
+                    name: "fixture".into(),
                     efforts: vec!["off".into()],
                 }],
                 default: fixture,
             }),
-            r#"{"id":1,"type":"models","models":[{"id":"loopback/fixture","name":"fixture (loopback)","efforts":["off"]}],"default":{"model":"loopback/fixture","effort":"off"}}"#,
+            r#"{"id":1,"type":"models","models":[{"id":"loopback/fixture","provider":"loopback","name":"fixture","efforts":["off"]}],"default":{"model":"loopback/fixture","effort":"off"}}"#,
         );
         request(
             RequestBody::WatchSessions,

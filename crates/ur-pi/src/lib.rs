@@ -641,7 +641,8 @@ impl Discovery {
                         json!({"type":"set_model", "provider":provider, "modelId":id}),
                         Model {
                             id: format!("{provider}/{id}"),
-                            name: format!("{} ({provider})", field("name").unwrap_or(id)),
+                            provider: provider.into(),
+                            name: field("name").unwrap_or(id).into(),
                             efforts: Vec::new(),
                         },
                     ));

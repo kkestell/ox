@@ -553,6 +553,7 @@ impl Peer {
         let models = self.expect(ui, cx, &models);
         let model = |id: &str, name: &str, efforts: &[&str]| Model {
             id: id.into(),
+            provider: "loopback".into(),
             name: name.into(),
             efforts: efforts.iter().map(|&e| e.into()).collect(),
         };
@@ -560,8 +561,8 @@ impl Peer {
             models,
             ResponseBody::Models(Models {
                 models: vec![
-                    model("loopback/fixture", "fixture (loopback)", &["off"]),
-                    model("loopback/reflect", "Reflect (loopback)", &["off", "low"]),
+                    model("loopback/fixture", "fixture", &["off"]),
+                    model("loopback/reflect", "Reflect", &["off", "low"]),
                 ],
                 default: settings("loopback/fixture", "off"),
             }),
@@ -622,7 +623,11 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
         session: 2,
         settings: settings("loopback/reflect", "off"),
     };
-    choose_next(cx, "model");
+    ui.frame(cx, |w, cx| {
+        w.click("model", cx);
+        w.input("refl", cx);
+        w.press("enter", cx);
+    });
     let refused = peer.expect(&ui, cx, &reflect);
     ui.frame(cx, |w, _| {
         assert_eq!(w.find("model").value(), Some("Reflect (loopback)"));

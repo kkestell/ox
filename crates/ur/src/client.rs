@@ -35,7 +35,7 @@ use crate::{BUNDLE_ID, install, service};
 use conversation::Transcript;
 use transport::{Connected, Link};
 use watch::{Pending, Watch};
-use window::Choices;
+use window::{Choices, ModelChoice, Offered};
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -93,10 +93,10 @@ struct Client {
     show_archived: bool,
     transcript: Transcript,
     composer: Entity<TextareaState>,
-    model: Entity<SelectState<Choices>>,
+    model: Entity<SelectState<Offered>>,
     effort: Entity<SelectState<Choices>>,
     /// What the selects were last set to show.
-    shown: Option<(Choices, Choices, Option<Settings>)>,
+    shown: Option<(Vec<ModelChoice>, Choices, Option<Settings>)>,
     launch_notice: Option<String>,
     command_notice: Option<String>,
     focus: FocusHandle,
@@ -148,7 +148,9 @@ impl Client {
             InputEvent::Change => cx.notify(),
             _ => (),
         });
-        let model = cx.new(|cx| SelectState::<Choices>::new(Vec::new(), None, window, cx));
+        let model = cx.new(|cx| {
+            SelectState::new(Offered::new(Vec::new()), None, window, cx).searchable(true)
+        });
         let model_chosen = cx.subscribe_in(&model, window, |this, _, event, window, cx| {
             if let SelectEvent::Confirm(Some(model)) = event {
                 this.choose_model(model, window, cx);

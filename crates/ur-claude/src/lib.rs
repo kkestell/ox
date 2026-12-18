@@ -158,6 +158,7 @@ impl Discovery {
                         Some(model) => model.name = name,
                         None => models.push(Model {
                             id: id.into(),
+                            provider: String::new(),
                             name,
                             efforts,
                         }),

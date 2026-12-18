@@ -11,15 +11,16 @@ use gpui_kit::component::{
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
     menu::DropdownMenu,
+    searchable_list::{SearchableGroup, SearchableListDelegate, SearchableVec},
     select::{Select, SelectItem},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Action, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu, MenuItem,
-    ParentElement, PathPromptOptions, Render, Role, SharedString, StatefulInteractiveElement,
-    Styled, TestSupportExt, WeakEntity, Window, WindowBounds, WindowOptions, actions, div, px,
-    rems, size,
+    Action, AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu,
+    MenuItem, ParentElement, PathPromptOptions, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Task, TestSupportExt, WeakEntity, Window, WindowBounds,
+    WindowOptions, actions, div, px, rems, size,
 };
 use ur_protocol::{
     ChildExit, HarnessInfo, Models, RequestBody, SessionInfo, SessionState, Settings, Stop,
@@ -68,7 +69,7 @@ pub(super) fn options(cx: &App) -> WindowOptions {
     }
 }
 
-/// An option of the model or effort select.
+/// An option of the effort select.
 #[derive(Clone, PartialEq)]
 pub(super) struct Choice {
     value: String,
@@ -88,6 +89,88 @@ impl SelectItem for Choice {
 }
 
 pub(super) type Choices = Vec<Choice>;
+
+/// An option of the model select, listed by name under its provider and shown with it
+/// once chosen.
+#[derive(Clone, PartialEq)]
+pub(super) struct ModelChoice {
+    id: String,
+    provider: SharedString,
+    name: SharedString,
+}
+
+impl SelectItem for ModelChoice {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        if self.provider.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.provider).into()
+        }
+    }
+
+    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &String {
+        &self.id
+    }
+}
+
+/// The models to choose from, grouped by provider in the order the harness lists them.
+pub(super) struct Offered(SearchableVec<SearchableGroup<ModelChoice>>);
+
+impl Offered {
+    pub fn new(models: Vec<ModelChoice>) -> Self {
+        let mut groups: Vec<SearchableGroup<ModelChoice>> = Vec::new();
+        for model in models {
+            match groups
+                .iter_mut()
+                .find(|group| group.title == model.provider)
+            {
+                Some(group) => group.items.push(model),
+                None => groups.push(SearchableGroup::new(model.provider.clone()).item(model)),
+            }
+        }
+        Self(SearchableVec::new(groups))
+    }
+}
+
+impl SearchableListDelegate for Offered {
+    type Item = ModelChoice;
+
+    fn sections_count(&self, cx: &App) -> usize {
+        self.0.sections_count(cx)
+    }
+
+    /// The provider, or no header for models without one.
+    fn section(&self, section: usize) -> Option<AnyElement> {
+        let first = self.0.item(IndexPath::default().section(section))?;
+        (!first.provider.is_empty()).then(|| first.provider.clone().into_any_element())
+    }
+
+    fn items_count(&self, section: usize) -> usize {
+        self.0.items_count(section)
+    }
+
+    fn item(&self, ix: IndexPath) -> Option<&ModelChoice> {
+        self.0.item(ix)
+    }
+
+    fn position<V>(&self, value: &V) -> Option<IndexPath>
+    where
+        ModelChoice: SelectItem<Value = V>,
+        V: PartialEq,
+    {
+        self.0.position(value)
+    }
+
+    fn perform_search(&mut self, query: &str, window: &mut Window, cx: &mut App) -> Task<()> {
+        self.0.perform_search(query, window, cx)
+    }
+}
 
 pub(super) struct Folders {
     pub client: WeakEntity<Client>,
@@ -367,17 +450,18 @@ impl Client {
     }
 
     /// The models and efforts to offer for `info`, and the settings to show.
-    fn choices(&self, info: &SessionInfo) -> (Choices, Choices, Option<Settings>) {
+    fn choices(&self, info: &SessionInfo) -> (Vec<ModelChoice>, Choices, Option<Settings>) {
         let settings = self.settings(info);
         let offered = match self.models(info) {
             Some(Ok(models)) => &*models.models,
             _ => &[],
         };
-        let mut models: Choices = offered
+        let mut models: Vec<ModelChoice> = offered
             .iter()
-            .map(|model| Choice {
-                value: model.id.clone(),
-                title: model.name.clone().into(),
+            .map(|model| ModelChoice {
+                id: model.id.clone(),
+                provider: model.provider.clone().into(),
+                name: model.name.clone().into(),
             })
             .collect();
         let mut efforts = Vec::new();
@@ -386,10 +470,14 @@ impl Client {
                 efforts.clone_from(&model.efforts);
             } else {
                 // Settings in use before urd lists the models, or that it doesn't list.
-                models.push(Choice {
-                    value: settings.model.clone(),
-                    title: settings.model.clone().into(),
-                });
+                models.insert(
+                    0,
+                    ModelChoice {
+                        id: settings.model.clone(),
+                        provider: SharedString::default(),
+                        name: settings.model.clone().into(),
+                    },
+                );
                 efforts.extend(Some(settings.effort.clone()).filter(|e| !e.is_empty()));
             }
         }
@@ -418,18 +506,20 @@ impl Client {
             return;
         }
         let (models, efforts, settings) = shown.clone().unwrap_or_default();
-        for (select, items, value) in [
-            (&self.model, models, settings.as_ref().map(|s| &s.model)),
-            (&self.effort, efforts, settings.as_ref().map(|s| &s.effort)),
-        ] {
-            select.update(cx, |state, cx| {
-                state.set_items(items, window, cx);
-                match value {
-                    Some(value) => state.set_selected_value(value, window, cx),
-                    None => state.set_selected_index(None, window, cx),
-                }
-            });
-        }
+        self.model.update(cx, |state, cx| {
+            state.set_items(Offered::new(models), window, cx);
+            match &settings {
+                Some(settings) => state.set_selected_value(&settings.model, window, cx),
+                None => state.set_selected_index(None, window, cx),
+            }
+        });
+        self.effort.update(cx, |state, cx| {
+            state.set_items(efforts, window, cx);
+            match &settings {
+                Some(settings) => state.set_selected_value(&settings.effort, window, cx),
+                None => state.set_selected_index(None, window, cx),
+            }
+        });
         self.shown = shown;
     }
 
@@ -548,12 +638,14 @@ impl Client {
             .gap_2()
             .child(
                 // A select fills its parent.
-                div().w(rems(16.)).child(
+                div().w(rems(20.)).child(
                     Select::new(&self.model)
                         .id("model")
                         .small()
                         .accessibility_label("Model")
                         .placeholder("Model")
+                        .search_placeholder("Search models")
+                        .menu_width(rems(24.))
                         .disabled(fixed),
                 ),
             )

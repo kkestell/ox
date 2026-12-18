@@ -988,9 +988,10 @@ fn discover(harness: Harness, replies: &[Value]) -> (Vec<Value>, Models) {
     panic!("discovery did not finish")
 }
 
-fn model(id: &str, name: &str, efforts: &[&str]) -> Model {
+fn model(id: &str, provider: &str, name: &str, efforts: &[&str]) -> Model {
     Model {
         id: id.into(),
+        provider: provider.into(),
         name: name.into(),
         efforts: efforts.iter().map(|&e| e.into()).collect(),
     }
@@ -1044,10 +1045,11 @@ fn pi_lists_the_models_it_selects_with_their_levels() {
         offered,
         Models {
             models: vec![
-                model("loopback/fixture", "fixture (loopback)", &["off"]),
+                model("loopback/fixture", "loopback", "fixture", &["off"]),
                 model(
                     "loopback/reflect",
-                    "Reflect (loopback)",
+                    "loopback",
+                    "Reflect",
                     &["off", "low", "high"]
                 ),
             ],
@@ -1083,8 +1085,8 @@ fn claude_lists_models_once_with_aliases_named_for_the_last() {
         offered,
         Models {
             models: vec![
-                model("claude-opus-5-5", "Opus", &["low", "high"]),
-                model("claude-haiku-5-5", "Haiku", &[]),
+                model("claude-opus-5-5", "", "Opus", &["low", "high"]),
+                model("claude-haiku-5-5", "", "Haiku", &[]),
             ],
             default: settings("claude-opus-5-5", "medium"),
         }

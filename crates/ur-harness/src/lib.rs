@@ -78,6 +78,8 @@ pub struct Settings {
 pub struct Model {
     /// ID to choose it by.
     pub id: String,
+    /// Who serves it, as the harness names it, or empty when the harness names no one.
+    pub provider: String,
     /// Name to show.
     pub name: String,
     /// Effort levels it takes, none if it takes no effort.
