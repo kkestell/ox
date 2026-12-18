@@ -42,6 +42,10 @@ The cost of each path the change puts work on, at realistic sizes.
 
 Each concrete failure and what the user sees.
 
+## Additions
+
+- `Name` (type, function, signature change, format, or hook) — The requirement from the request or `AGENTS.md` it serves. Or `None.`
+
 ## Decisions
 
 Choices the Design and tasks do not explain, with the constraint behind each, or `None.`

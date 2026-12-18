@@ -35,17 +35,18 @@ Plans live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/
    - **Performance.** The cost at realistic sizes, such as long transcripts, many sessions, and frequent updates, of each path the change puts work on: an owner's loop, store queries, protocol messages, and renders. State the cost when the change touches a hot path.
    - **Failures.** Each concrete failure, such as a child process exiting or a client disconnecting mid-request, and what the user sees. Handle rare cases, such as races and failures that coincide, the simplest reasonable way. Plan no fallbacks, retries, or recovery for failures that have not happened.
 9. Plan the removal of every type, field, branch, and test the change makes dead.
+10. List under Additions every type, function, method, interface or signature change, wire or prompt format, and harness hook the change adds, each with the requirement from the request or the checkout's `AGENTS.md` that it serves. Cut any addition that names none, and any whose requirement an existing mechanism, including the harness's own behavior, already meets.
 
 ## Write
 
-10. Read this skill's `assets/_template.md` and use it to write the plan in `plans/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
-11. Write the Implementation plan as ordered tasks. Each task leaves the checkout building with its tests passing, names its files, and names each type, function, method, protocol field, store column, and component it adds, changes, or removes, with what each does in a sentence or two and the call sites it changes. Give proposed code for each new or changed type, interface, and signature. Give a function body only where its logic is the point, such as an invariant or an ordering between threads.
-12. In the Test plan, make each case an assertion in an existing test whose setup already reaches it, and add a new test only when none does. Choose the cheapest layer that observes the behavior. Name the behavior each new test guards and why no existing test can carry it. Each new test fails on the code before the change. A change that replaces behavior replaces the tests of the old behavior.
-13. List under Documentation updates each user guide and developer document that states a fact the change alters.
-14. Use the same names in plan tasks, proposed code, comments, and documentation. Do not give one concept several names or give an existing term a new meaning.
-15. Record under Decisions only choices the Design and tasks do not already explain. Do not repeat repository rules, standard validation commands, conversation history, rejected options, or work for a later change.
-16. Do not review the plan yourself or ask another agent to review it.
-17. Give the final response and stop.
+11. Read this skill's `assets/_template.md` and use it to write the plan in `plans/`, creating the directory if it does not exist. Name the file `YYYY-MM-DD-NNN-slug.md`, using the next sequence for the day.
+12. Write the Implementation plan as ordered tasks. Each task leaves the checkout building with its tests passing, names its files, and names each type, function, method, protocol field, store column, and component it adds, changes, or removes, with what each does in a sentence or two and the call sites it changes. Give proposed code for each new or changed type, interface, and signature. Give a function body only where its logic is the point, such as an invariant or an ordering between threads.
+13. In the Test plan, make each case an assertion in an existing test whose setup already reaches it, and add a new test only when none does. Choose the cheapest layer that observes the behavior. Name the behavior each new test guards and why no existing test can carry it. Each new test fails on the code before the change. A change that replaces behavior replaces the tests of the old behavior.
+14. List under Documentation updates each user guide and developer document that states a fact the change alters.
+15. Use the same names in plan tasks, proposed code, comments, and documentation. Do not give one concept several names or give an existing term a new meaning.
+16. Record under Decisions only choices the Design and tasks do not already explain. Do not repeat repository rules, standard validation commands, conversation history, rejected options, or work for a later change.
+17. Do not review the plan yourself or ask another agent to review it.
+18. Give the final response and stop.
 
 ## Final response
 

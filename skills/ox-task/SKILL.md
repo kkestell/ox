@@ -50,24 +50,26 @@ After you start a session, end your turn and wait for its final response. A prog
    > Run the installed `/ox-plan <task>`. When the plan is written, reply with that skill's final response.
 
 5. Take the plan's path from the planner's response.
+6. Read the plan's Additions before any code is written. Each entry must serve a requirement in the task or the checkout's `AGENTS.md`, and nothing in the request or the code may already meet that requirement, including the harness's own behavior the plan cites. If an entry fails, start a new planning session with the task, the plan's path, and the entries to cut and why; take its plan instead. When cutting one changes what the user sees, ask the user first with the AskUserQuestion tool.
 
 ## Implement
 
-6. Start the work session with this message:
+7. Start the work session with this message:
 
-   > Run the installed `/ox-work <plan path>`. When the work is staged, reply with that skill's final response.
+   > Run the installed `/ox-work <plan path>`. Build nothing the plan's Additions do not list. When the work is staged, reply with that skill's final response.
 
-7. Take the review scope from the Next line of its response.
+8. At the work session's first progress report, and at its final response, compare `git diff HEAD` with the plan's Additions. When the diff adds a type, function, interface or signature change, wire or prompt format, or harness hook the Additions do not list, interrupt the session with `interrupt_session` and a message naming each one to delete.
+9. Take the review scope from the Next line of its response.
 
 ## Review
 
-8. Start the review session with this message:
+10. Start the review session with this message:
 
    > Run the installed `/ox-review <review scope>`. Start no other sessions. When the review is written, reply with that skill's final response.
 
 ## Check the facts
 
-9. Check what the stages report against the result. Judging the design and the code is the review's job:
+11. Check what the stages report against the result. Judging the design and the code is the review's job:
     - Run the checks the checkout's `AGENTS.md` requires yourself, and keep the output of any failure, including the trace when the test runner writes one. If its rules require you to stop, follow them instead of starting Fix.
     - `git diff --cached` is the task's change. Read it and compare it with the stage reports. Resolve anything they do not explain before committing; do not include unrelated work.
     - The plan, the work log, and the review exist at the paths the stages reported.
@@ -75,15 +77,15 @@ After you start a session, end your turn and wait for its final response. A prog
 
 ## Fix
 
-10. If a test fails or a check above fails, start a fix session with this message:
+12. If a test fails or a check above fails, start a fix session with this message:
 
     > Fix these problems in the staged change for `<plan path, or the task>`: <failures and findings, with their evidence>. Read the plan, work log, and review first, where they exist. Stage the fixes, and reply with one or two sentences on what changed and the files you changed.
 
-11. Then start a new review session on the fix, unless the fix changed only a few lines. Check the facts again. After two rounds of fixes, ask the user with the AskUserQuestion tool about the remaining problems.
+13. Then start a new review session on the fix, unless the fix changed only a few lines. Check the facts again. After two rounds of fixes, ask the user with the AskUserQuestion tool about the remaining problems.
 
 ## Commit
 
-12. Commit everything staged in one commit. For a code change, use the plan's title as the subject; for documentation only, use the subject from step 3. The body is two or three sentences on what changed, taken from the sessions' responses.
+14. Commit everything staged in one commit. For a code change, use the plan's title as the subject; for documentation only, use the subject from step 3. The body is two or three sentences on what changed, taken from the sessions' responses.
 
 ## Final response
 
