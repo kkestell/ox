@@ -177,8 +177,9 @@ impl Client {
             IconName::ChevronRight
         };
         let trigger = Button::new("disclosure")
-            .ghost()
+            .text()
             .small()
+            .h_6()
             .w_full()
             .aria_expanded(row.expanded)
             .accessibility_label(label.clone())
