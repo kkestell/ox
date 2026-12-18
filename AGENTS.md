@@ -5,19 +5,6 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 ## Workflow
 
 - Work directly by default. For copy, styling, straightforward behavior changes and fixes with a known cause, edit the code, read the diff, run the required checks and commit. No child sessions, plans, work logs or review documents.
-- Use staged work (Plan, Work, Review) only for substantial changes with an unresolved design decision or when the user requests it. Keep stage records outside the repository in Ox's records directory.
-- A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. A Review session then reviews the fix in `@` against that work log, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
-- For staged work, the coordinator starts each stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
-- For staged work, the coordinator reads any plan before implementation, reviews the full diff against the stage records, runs every required check itself and commits the verified result.
-- Each stage session runs with this harness, model, and effort:
-
-  | Stage           | Harness  | Model                  | Effort |
-  | --------------- | -------- | ---------------------- | ------ |
-  | Plan, Work, Fix | `pi`     | `openai/gpt-6.3-astra` | `high` |
-  | Review          | `claude` | `claude-opus-5-5`      | `high` |
-
-- A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
-- If a required check cannot run, report it to the user and stop before starting the next task.
 
 ## Task workspaces
 
