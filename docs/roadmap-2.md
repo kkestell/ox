@@ -68,8 +68,7 @@ protocol, holder and harness crates still build for Linux.
 `urd` depends on `ur-harness` and `ur-pi`. `ur-pi` depends on `ur-harness`.
 Neither harness crate depends on `urd`, SQLite, the socket or the window, and
 Cargo enforces that. Conversation items have one definition, shared by the
-wire, the store and the adapter. `urd` calls `ur-pi` directly. A trait over
-harnesses, a registry and dynamic loading wait for a second harness.
+wire, the store and the adapter. `urd` calls `ur-pi` directly.
 
 One loop owns each live session. A slow child or client must not hold up a
 second session. SQLite belongs to `urd`.
@@ -88,8 +87,8 @@ are Send, Interrupt and End, not RPC requests with matching replies.
 
 The session tells the adapter to send text or interrupt and feeds it output
 and exit. The adapter returns bytes to write, changes to items and changes in
-readiness or outcome. It never holds the session. The session applies each
-change and derives from it what to save and what to stream. The adapter owns
+readiness or outcome. The session applies each change and derives from it
+what to save and what to stream. The adapter owns
 native IDs, outstanding replies and the launch arguments. Its live state is
 one value the session saves and restores at handoff without reading it. Test
 this boundary with ordinary conversation examples. Don't implement pretend
@@ -205,11 +204,10 @@ can't read the live holder or handoff format, refuse before the swap and
 explain which sessions must end first. When a format changes, check the
 previous build's data, not just a reinstall of the same source.
 
-The socket protocol version doesn't decide whether an install can proceed.
 The installer's hello, Prepare and its replies keep their wire form across
 protocol versions, and a daemon answers Prepare from an installer of any
-version. With no live session the install proceeds. With live sessions only
-the handoff format decides.
+version. With no live session the install proceeds. With live sessions the
+handoff format decides.
 
 **Client.** Keep the local socket, handshake, request IDs, errors and 1 MiB
 JSON line limit. Protocol 3 carries the session requests. Keep `list_clients`
@@ -272,7 +270,7 @@ task updates this table.
 | 2. Concurrent sessions and history | On `main`. |
 | 3. Planned handoff | On `main`. |
 | 4. Silent holder connections | On `main`. |
-| 5. Conversation window | Built on branch `ox/49kz9JjJZCX` at `840ca6b`. Not reviewed. |
+| 5. Conversation window | On branch `ox/49kz9JjJZCX`. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |
 | 8. Installed upgrade | Not started. |
@@ -371,10 +369,10 @@ Build the session watch and the selected conversation's item stream in `urd`,
 monitor and its one-watch test. Use the scripted child and private roots in
 `make test-client-window`.
 
-The implementation exists and has had no review, so this task starts at
-Review. Stage the branch on `main` with `git merge --squash ox/49kz9JjJZCX`.
-Run `/ox-review` on the staged changes against this gate and the Client and
-Window decisions. Then check the facts and commit as `/ox-task` does.
+This task starts at Review. Stage branch `ox/49kz9JjJZCX` on `main` with
+`git merge --squash`, run `/ox-review` on the staged changes against this
+gate and the Client and Window decisions, then check the facts and commit as
+`/ox-task` does.
 
 Gate:
 

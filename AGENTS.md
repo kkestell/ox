@@ -8,9 +8,9 @@ The [Milestone 2 roadmap](docs/roadmap-2.md) defines the tasks, their order, the
 
 - A change that adds or alters behavior is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the staged fix against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
-- The session that runs the cycle starts the stages, runs the checks, and commits. Only the stage sessions write plans, code, tests, work logs, and reviews.
+- The session that runs the cycle starts the stages, runs the checks, and commits. The stage sessions write the plans, code, tests, work logs, and reviews.
 - Before committing, the session that runs the cycle runs every check the change requires itself and reads the staged diff against the stage reports.
-- The session that runs the cycle and each stage run with this harness, model, and effort, whether `/ox-task` starts the stage or it runs on its own:
+- Each session runs with this harness, model, and effort:
 
   | Session         | Harness  | Model                  | Effort  |
   | --------------- | -------- | ---------------------- | ------- |
