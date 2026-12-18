@@ -9,6 +9,7 @@ Ur is a native desktop app for working with coding agents. The window attaches t
 | 1. Live upgrades | Done. Ship a signed macOS app, register the login agent and keep child processes alive across replacement. |
 | 1.5. Simplify storage | Done. Keep the holder and its output spool. Remove the byte service, archive and tail viewer. |
 | 2. Use Pi to work on Ur | In progress. The signed upgrade is verified on macOS. The real-work check remains. |
+| 3. Session lifecycle | Next. Park idle sessions, resume stopped sessions with their harness context, and archive and unarchive. |
 
 ## Milestone 2
 
@@ -33,6 +34,25 @@ The first-use fixes are on `main`. `5941fb43` starts a session from the folder p
 
 Use installed Ur and the intended Pi model for a real change in a trusted checkout. Inspect a call, interrupt and redirect the agent, reopen the window and upgrade during work. Continue without restating the task. Inspect the diff, run the project's checks and record anything that still required Ox.
 
+## Milestone 3
+
+Keep many sessions without keeping many agents running. A session outlives its process: park it when idle, stop it and come back later, archive it when the work is done. The agent's context survives each of these.
+
+### Scope
+
+1. **Park.** Stop the agent of an idle session and release its holder. The session stays listed and ready. The next message starts a new agent that resumes the saved context.
+2. **Resume.** A stopped session accepts a new message and continues from the context the harness saved, not a replay of the displayed transcript. Pi drops `--no-session` and resumes its own session file; see [Pi session behavior](harnesses/pi.md).
+3. **Archive.** Hide a session from the sidebar, keep its transcript readable and refuse new messages. Unarchive returns it as a stopped session that can resume.
+
+### Open decisions
+
+- Whether parking is automatic after an idle period, explicit, or both.
+- What a session shows and allows when its saved harness context is missing or its directory is gone.
+
+### Milestone gate
+
+Park a Pi session, then send a follow-up that depends on earlier context and get a correct answer without restating it. Repeat after End, after a daemon restart and after a signed upgrade. Archive the session, read its transcript, unarchive it and continue.
+
 ## Product decisions
 
 - **Ownership.** `ur` owns the window and installation. `ur-protocol` owns the socket messages. `urd` owns session rules, work IDs, persistence and streaming. `ur-harness` defines shared items and changes. `ur-pi` interprets Pi records and returns commands and changes; it never mutates a session. `ur-hold` owns child I/O, retained output and exit records. Harness crates have no daemon, database, socket or UI dependency.
@@ -43,9 +63,8 @@ Use installed Ur and the intended Pi model for a real change in a trusted checko
 - **Upgrade.** Block new commands, verify handoff readiness and pause between records, not until work ends. Save the open items, work, opaque adapter state and next unread offset together. Hold the installer connection through the swap. On abandonment discard the handoff and resume. The replacement takes the daemon lock, consumes the saved state once and continues from each offset, including output written during downtime. Check compatibility with the preceding build when a saved format changes.
 - **Crash.** Keep committed history. Without a valid handoff, mark unfinished work interrupted and stop remaining agents through verified holders. Never infer that a lost holder means its child stopped. No promise to preserve in-flight work across power loss, logout or reboot.
 
-## Beyond Milestone 2
+## Beyond Milestone 3
 
-- Park idle sessions and resume saved harness context on the next message. Keep archived transcripts readable.
 - Add [Claude Code](harnesses/claude-code.md) and [Antigravity](harnesses/antigravity.md) alongside [Pi](harnesses/pi.md). Choose harness, model, effort and permission mode per session.
 - Group sessions by workspace and recent activity. Support images, steering during work, slash commands, skills and nested subagent activity.
 - Answer approvals and questions in place of the composer. Notify the user when work finishes or needs attention.
