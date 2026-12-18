@@ -628,6 +628,20 @@ fn info(id: i64) -> SessionInfo {
 }
 
 #[gpui_kit::test]
+async fn sidebar_menu_stops_a_session_that_is_not_open(cx: &mut TestAppContext) {
+    let (_dir, paths) = roots();
+    let listening = Peer::listen(&paths);
+    let ui = Ui::open(cx, &paths, None).await;
+    let peer = ui.next(cx, &listening);
+    peer.open(&ui, cx);
+    ui.frame(cx, |w, cx| w.right_click("session-1", cx));
+    ui.frame(cx, |w, cx| w.within("popup-menu").click(0usize, cx));
+    peer.expect(&ui, cx, &RequestBody::StopSession { session: 1 });
+    ui.close(cx);
+    peer.closed();
+}
+
+#[gpui_kit::test]
 async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     let (_dir, paths) = roots();
     let listening = Peer::listen(&paths);

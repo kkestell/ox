@@ -17,7 +17,8 @@ pub(super) enum Pending {
     },
     Action {
         session: i64,
-        open: u64,
+        /// The conversation open when it was sent, if any.
+        open: Option<u64>,
         send: bool,
         /// A setting and the value shown for it until urd applies or refuses it.
         setting: Option<(String, String)>,
@@ -90,16 +91,19 @@ impl Client {
             return None;
         };
         let id = self.selected?;
-        if watch.open.is_none()
-            || watch.loading.is_some()
-            || watch
-                .pending
-                .values()
-                .any(|p| matches!(p, Pending::Action {session, ..} if *session == id))
-        {
+        if watch.open.is_none() || watch.loading.is_some() || self.acting(id) {
             return None;
         }
         self.sessions.get(&id)
+    }
+
+    /// Whether a command for session `id` awaits urd's reply.
+    pub(super) fn acting(&self, id: i64) -> bool {
+        let Daemon::Online { watch, .. } = &self.daemon else {
+            return false;
+        };
+        (watch.pending.values())
+            .any(|p| matches!(p, Pending::Action {session, ..} if *session == id))
     }
 
     /// The settings to show for `info`, with the value requested for a setting.
@@ -169,7 +173,7 @@ impl Client {
             | RequestBody::ArchiveSession { session, .. }
             | RequestBody::Configure { session, .. } => Pending::Action {
                 session: *session,
-                open: watch.open.unwrap(),
+                open: watch.open,
                 send: matches!(body, RequestBody::Send { .. }),
                 setting: match &body {
                     RequestBody::Configure { setting, value, .. } => {
@@ -343,7 +347,7 @@ impl Client {
             return Err(io::Error::other("connection retired"));
         };
         match (pending, body) {
-            (Pending::Action { open, .. }, _) if Some(open) != watch.open => (),
+            (Pending::Action { open, .. }, _) if open != watch.open => (),
             (Pending::Start { select: false }, _) => (),
             (Pending::Start { .. }, ResponseBody::SessionStarted { session }) => {
                 if self.sessions.contains_key(&session) {

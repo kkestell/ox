@@ -10,7 +10,8 @@ use gpui_kit::component::{
     input::Textarea,
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
-    menu::DropdownMenu,
+    menu::{ContextMenuExt, DropdownMenu, PopupMenuItem},
+    resizable::{h_resizable, resizable_panel},
     searchable_list::SearchableVec,
     select::{Select, SelectEvent, SelectItem, SelectState},
     v_flex,
@@ -113,6 +114,9 @@ const SELECT: (Rems, Rems) = (rems(8.), rems(20.));
 /// Room in a select or its menu beside a name, for padding and the check mark or chevron.
 const MENU_ROOM: Rems = rems(3.);
 
+/// Narrowest, initial and widest width of the sidebar.
+const SIDEBAR: (Rems, Rems, Rems) = (rems(12.5), rems(16.), rems(30.));
+
 pub(super) struct Folders {
     pub client: WeakEntity<Client>,
     pub sections: Vec<(String, Vec<i64>)>,
@@ -190,6 +194,25 @@ impl ListDelegate for Folders {
                         .child(div().flex_none().text_xs().child(status(info))),
                 ),
         )
+    }
+
+    fn render_empty(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) -> impl IntoElement {
+        let archived = (self.client.upgrade()).is_some_and(|client| client.read(cx).show_archived);
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(if archived {
+                "No archived sessions"
+            } else {
+                "No sessions"
+            })
     }
 
     fn set_selected_index(
@@ -323,12 +346,9 @@ impl Client {
 
     fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let sidebar = v_flex()
-            .w(rems(16.))
-            .flex_none()
+            .size_full()
             .bg(cx.theme().tokens.sidebar)
             .text_color(cx.theme().sidebar_foreground)
-            .border_r_1()
-            .border_color(cx.theme().border)
             .child(
                 h_flex()
                     .p_3()
@@ -373,10 +393,40 @@ impl Client {
             )
             .child(
                 div()
+                    .id("sessions")
                     .flex_1()
                     .min_h_0()
-                    .when(!self.sessions.is_empty(), |view| {
+                    .when(self.online() || !self.sessions.is_empty(), |view| {
                         view.child(List::new(&self.sidebar))
+                    })
+                    .context_menu({
+                        let (list, client) = (self.sidebar.clone(), cx.weak_entity());
+                        move |menu, _, cx| {
+                            let list = list.read(cx);
+                            let sections = &list.delegate().sections;
+                            let session = (list.right_clicked_index())
+                                .and_then(|ix| sections.get(ix.section)?.1.get(ix.row).copied());
+                            let (Some(session), Some(client)) = (session, client.upgrade()) else {
+                                return menu;
+                            };
+                            let this = client.read(cx);
+                            let state = &this.sessions[&session].state;
+                            if matches!(state, SessionState::Stopped(_)) {
+                                return menu;
+                            }
+                            let disabled = !this.online()
+                                || *state == SessionState::Stopping
+                                || this.acting(session);
+                            menu.item(
+                                PopupMenuItem::new("Stop Session")
+                                    .disabled(disabled)
+                                    .on_click(move |_, _, cx| {
+                                        client.update(cx, |this, cx| {
+                                            this.command(RequestBody::StopSession { session }, cx);
+                                        });
+                                    }),
+                            )
+                        }
                     }),
             );
         let mut footer = v_flex()
@@ -672,27 +722,36 @@ impl Client {
 }
 
 impl Render for Client {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let connection = match &self.daemon {
             Daemon::Connecting => Some("Connecting to urd"),
             Daemon::Retrying(reason) => Some(reason.as_str()),
             Daemon::Online { .. } if !self.online() => Some("Loading sessions"),
             Daemon::Online { .. } => None,
         };
-        let mut body = h_flex()
-            .items_stretch()
-            .flex_1()
-            .min_h_0()
-            .child(self.sidebar(cx));
+        let mut detail = resizable_panel();
         if let Some(info) = self.selected.and_then(|id| self.sessions.get(&id)) {
-            body = body.child(self.detail(info, cx));
+            detail = detail.child(self.detail(info, cx));
         } else if self.online() {
-            body = body.child(
+            detail = detail.child(
                 Empty::new()
                     .text_color(cx.theme().muted_foreground)
                     .child("Start a new session."),
             );
         }
+        let rem = window.rem_size();
+        let (min, initial, max) = SIDEBAR;
+        let body = div().flex_1().min_h_0().child(
+            h_resizable("shell")
+                .child(
+                    resizable_panel()
+                        .size(initial.to_pixels(rem))
+                        .size_range(min.to_pixels(rem)..max.to_pixels(rem))
+                        .fixed()
+                        .child(self.sidebar(cx)),
+                )
+                .child(detail),
+        );
         v_flex()
             .size_full()
             .bg(cx.theme().background)
