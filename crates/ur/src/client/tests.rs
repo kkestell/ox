@@ -27,8 +27,8 @@ use gpui_kit::{
 };
 use serde_json::json;
 use ur_protocol::{
-    Hello, HelloReply, Item, Outcome, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, SessionState, Welcome, read_message, write_message,
+    Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
+    SessionInfo, SessionState, Welcome, read_message, write_message,
 };
 
 fn bin_dir() -> &'static Path {
@@ -423,7 +423,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     assert!(
         matches!(&before[LAST].1, Item::Text {text, complete:true, ..} if text == &format!("{PREFIX}{SUFFIX}"))
     );
-    assert_eq!(before[LAST + 1].1, Item::Outcome(Outcome::Completed));
+    assert_eq!(before.len(), LAST + 1);
     assert_eq!(Observer::new(&paths).welcome.pid, daemon.pid());
     assert_eq!(
         fs::read_to_string(dir.join("received"))
@@ -438,7 +438,7 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     clean(&paths);
     let fresh = Ui::open(cx, &paths, None).await;
     fresh.wait(cx, "readable ended history", |w, _| {
-        w.try_find("ended").is_some() && w.try_find("outcome").is_some_and(|e| e.visible())
+        w.try_find("ended").is_some() && w.try_find("item-44").is_some_and(|e| e.visible())
     });
     fresh.frame(cx, |_, cx| {
         assert!(fresh.view.read(cx).transcript.rows[1].markdown.is_none());
@@ -766,24 +766,9 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
         assert!(opts.directories && !opts.files && !opts.multiple);
         None
     });
-    for launch in [false, true] {
-        ui.press(cx, "cmd-n");
-        assert!(cx.did_prompt_for_paths());
-        cx.simulate_path_prompt_response(|_| Some(vec![dir.clone()]));
-        ui.wait(cx, "trust warning", |w, _| {
-            w.try_find("trust").is_some_and(|e| e.visible())
-        });
-        ui.frame(cx, |w, _| {
-            let text = w.find("trust");
-            let text = text.label().unwrap();
-            assert!(
-                text.contains(dir.to_str().unwrap())
-                    && text.contains("run commands and change files as you without asking")
-                    && text.contains("not a sandbox")
-            );
-        });
-        ui.click(cx, if launch { "ok" } else { "cancel" });
-    }
+    ui.press(cx, "cmd-n");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![dir.clone()]));
     ui.ready(cx, 1);
     ui.frame(cx, |w, cx| {
         assert_eq!(ui.view.read(cx).sessions.len(), 1);

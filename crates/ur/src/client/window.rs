@@ -10,7 +10,6 @@ use gpui_kit::component::{
     input::Textarea,
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
-    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
@@ -157,8 +156,7 @@ fn label(
         .test_support()
         .aria_label(text.clone())
         .truncate()
-        .child(text.clone())
-        .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+        .child(text)
 }
 
 fn title(info: &SessionInfo) -> String {
@@ -229,7 +227,7 @@ impl Client {
                 return;
             };
             let Some(path) = paths.first() else { return };
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 if !this.can_start() {
                     return;
                 }
@@ -238,41 +236,7 @@ impl Client {
                     cx.notify();
                     return;
                 };
-                let view = cx.weak_entity();
-                window.open_alert_dialog(cx, move |alert, _, _| {
-                    let view = view.clone();
-                    let directory = directory.clone();
-                    let warning = format!(
-                        "{directory}\n\nOnly start Pi in a trusted folder. Pi can run commands \
-                         and change files as you without asking. This folder is not a sandbox."
-                    );
-                    alert
-                        .confirm()
-                        .title("Start Pi in this folder?")
-                        .description(
-                            div()
-                                .id("trust")
-                                .role(Role::Alert)
-                                .test_support()
-                                .aria_label(warning.clone())
-                                .child(warning),
-                        )
-                        .ok_text("Start")
-                        .cancel_text("Cancel")
-                        .on_ok(move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                if this.can_start() {
-                                    this.command(
-                                        RequestBody::StartSession {
-                                            directory: directory.clone(),
-                                        },
-                                        cx,
-                                    );
-                                }
-                            });
-                            true
-                        })
-                });
+                this.command(RequestBody::StartSession { directory }, cx);
             });
         })
         .detach();
@@ -290,7 +254,7 @@ impl Client {
             alert
                 .confirm()
                 .title(format!("End “{name}”?"))
-                .description("Pi will stop. You can read this conversation but cannot resume it.")
+                .description("You can still read this conversation, but you can’t resume it.")
                 .ok_text("End")
                 .ok_variant(ButtonVariant::Danger)
                 .cancel_text("Cancel")
@@ -408,11 +372,13 @@ impl Client {
         if let SessionState::Ended(end) = &info.state {
             let reason = match end {
                 End::User => "You ended this session.".into(),
-                End::Lost => "Lost contact with Pi. It may still be running.".into(),
+                End::Lost => "Lost contact with the agent. It may still be running.".into(),
                 End::Interrupted => "The daemon stopped. This session was interrupted.".into(),
                 End::Failed(message) => format!("Session failed: {message}"),
-                End::Exited(ChildExit::Code(code)) => format!("Pi exited with code {code}."),
-                End::Exited(ChildExit::Signal(signal)) => format!("Pi exited on signal {signal}."),
+                End::Exited(ChildExit::Code(code)) => format!("The agent exited with code {code}."),
+                End::Exited(ChildExit::Signal(signal)) => {
+                    format!("The agent exited on signal {signal}.")
+                }
             };
             body = body.child(label("ended", reason).p_4().text_sm());
         } else {
@@ -446,7 +412,7 @@ impl Client {
                     .child(
                         div().flex_1().min_w_0().child(
                             Textarea::new(&self.composer)
-                                .aria_label("Message Pi")
+                                .aria_label("Message")
                                 .readonly(
                                     self.action_target().is_none()
                                         || info.state != SessionState::Ready,
@@ -479,7 +445,7 @@ impl Render for Client {
             body = body.child(
                 Empty::new()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Start a new session to talk to Pi."),
+                    .child("Start a new session."),
             );
         }
         v_flex()

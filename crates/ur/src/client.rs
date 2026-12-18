@@ -133,7 +133,7 @@ impl Client {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
                 .submit_on_enter(true)
-                .placeholder("Message Pi")
+                .placeholder("Message")
         });
         let input = cx.subscribe_in(&composer, window, |this, _, event, _, cx| match event {
             InputEvent::PressEnter { shift: false, .. } => this.submit(cx),

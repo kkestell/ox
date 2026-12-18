@@ -45,6 +45,10 @@ impl Transcript {
         };
         let ix = self.rows.partition_point(|row| row.position < position);
         match body {
+            ResponseBody::Item {
+                item: Item::Outcome(Outcome::Completed),
+                ..
+            } => return Ok(()),
             ResponseBody::Item { item, .. } if ix == self.rows.len() => {
                 self.rows.push(Row {
                     position,
@@ -174,7 +178,6 @@ impl Client {
             .ghost()
             .small()
             .w_full()
-            .px_0()
             .aria_expanded(row.expanded)
             .accessibility_label(label.clone())
             .child(
@@ -248,7 +251,7 @@ impl Row {
             }
             Item::Outcome(outcome) => {
                 let text = match outcome {
-                    Outcome::Completed => "Completed",
+                    Outcome::Completed => unreachable!(),
                     Outcome::Interrupted => "Interrupted",
                     Outcome::Truncated => "Output limit reached",
                     Outcome::Failed(error) => error,

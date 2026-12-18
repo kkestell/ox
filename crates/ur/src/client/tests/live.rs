@@ -192,13 +192,12 @@ fn macos_conversation_window() {
     let _relay = ui.measure(&listening, "reconnect");
     assert_eq!(Observer::new(&paths).welcome.pid, daemon.pid());
     fs::write(dir.join("finish"), []).unwrap();
-    ui.expect("id:outcome", "Completed");
+    ui.expect("id:state", "Ready");
     ui.command("resize 720 440");
     ui.capture("minimum");
     ui.command("resize 1000 720");
     ui.command(&format!("click id:session-{other}"));
     ui.expect("id:title", question);
-    ui.expect("id:outcome", "Completed");
     until("short answer", || {
         (ui.visible("id:item-4").first()?["bounds"]["height"].as_f64()? > 80.).then_some(())
     });
