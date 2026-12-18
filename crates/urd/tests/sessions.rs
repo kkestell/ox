@@ -299,13 +299,7 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
     assert_eq!(suffix, huge);
     server.ready(id);
     drop(prepared(&paths));
-    until("resuming commands", || {
-        matches!(
-            request(&paths, RequestBody::ListClients),
-            ResponseBody::Clients { .. }
-        )
-        .then_some(())
-    });
+    wait_for_commands(&paths);
     server.end(id);
     server.end(other);
 }
@@ -470,9 +464,34 @@ const PREPARE: RequestBody = RequestBody::Prepare { format: HANDOFF };
 
 fn prepared(paths: &Paths) -> Client {
     let mut installer = Client::named(paths, "ur-install");
-    installer.send(1, PREPARE);
-    assert_eq!(installer.reply(1), ResponseBody::Accepted);
+    until("preparing handoff", || {
+        installer.send(1, PREPARE);
+        match installer.reply(1) {
+            ResponseBody::Accepted => Some(()),
+            ResponseBody::Error { message }
+                if message == "command pending; try again"
+                    || message.ends_with("not ready for handoff; try again") =>
+            {
+                None
+            }
+            reply => panic!("unexpected Prepare reply: {reply:?}"),
+        }
+    });
     installer
+}
+
+fn wait_for_commands(paths: &Paths) {
+    let mut client = Client::new(paths);
+    until("resuming commands", || {
+        client.send(1, RequestBody::ListClients);
+        match client.reply(1) {
+            ResponseBody::Clients { .. } => Some(()),
+            ResponseBody::Error { message } if message == "installation in progress; try again" => {
+                None
+            }
+            reply => panic!("unexpected ListClients reply: {reply:?}"),
+        }
+    });
 }
 
 fn spool(holder: &Holder, paths: &Paths) -> Option<(u64, Vec<u8>)> {
@@ -565,6 +584,7 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
     finished_offline(&holder, &paths);
     assert_eq!(server.state(session), json!({"Working":1}));
     drop(installer);
+    wait_for_commands(&paths);
     server.ready(session);
     assert_eq!(server.items(session), stream_items("pending"));
     assert!(

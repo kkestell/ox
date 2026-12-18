@@ -3,18 +3,17 @@
 mod common;
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
 use rustix::process::{Signal, kill_process};
 use ur_hold::{Holder, Status};
 use ur_protocol::{
-    ChildExit, HolderInfo, HolderStatus, Paths, Request, RequestBody, ResponseBody, write_message,
+    ChildExit, Connection, HolderInfo, HolderStatus, Paths, Request, RequestBody, ResponseBody,
 };
 
 use common::{
-    Client, Daemon, KillHolders, assert_exit, assert_same_processes, change, connect, find,
+    Client, Daemon, HANG, KillHolders, assert_exit, assert_same_processes, change, find,
     independent_ticker, pid, roots, until, urd, watch,
 };
 
@@ -309,42 +308,6 @@ fn a_late_session_holder_is_stopped_not_drained_as_a_counter() {
     assert_eq!(state, r#"{"Ended":"Interrupted"}"#);
 }
 
-/// Writes `list_clients` requests without reading replies until the socket is full.
-fn stall(paths: &Paths) -> UnixStream {
-    let (_, stream) = connect(paths, "stalled")
-        .expect("test hung or failed connecting stalled client")
-        .into_split()
-        .unwrap();
-    stream.set_nonblocking(true).unwrap();
-    let mut line = Vec::new();
-    write_message(
-        &mut line,
-        &Request {
-            id: 1,
-            body: RequestBody::ListClients,
-        },
-    )
-    .unwrap();
-    // Blocked means no byte accepted since the previous probe. Resume a
-    // partly written line, so the daemon never sees a malformed request.
-    let (mut sent, mut progressed) = (0, false);
-    until("filling the stalled client's socket", || {
-        loop {
-            match (&stream).write(&line[sent..]) {
-                Ok(n) => {
-                    sent = (sent + n) % line.len();
-                    progressed = true;
-                }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    return (!std::mem::replace(&mut progressed, false)).then_some(());
-                }
-                Err(e) => panic!("writing to urd: {e}"),
-            }
-        }
-    });
-    stream
-}
-
 #[test]
 fn stalled_client_does_not_block_others() {
     let (_dir, paths) = roots();
@@ -352,11 +315,21 @@ fn stalled_client_does_not_block_others() {
     let mut daemon = Daemon::start(&paths);
     daemon.connect(&paths);
     let (mut watch, _) = watch(&paths);
-    let _stalled = stall(&paths);
+    let mut stalled =
+        Connection::connect_with_timeout(paths.socket(), "stalled", &"x".repeat(900_000), HANG)
+            .unwrap();
+    stalled
+        .send(&Request {
+            id: 1,
+            body: RequestBody::ListClients,
+        })
+        .unwrap();
+    let (mut reader, _) = stalled.into_split().unwrap();
+    reader.get_ref().set_read_timeout(Some(HANG)).unwrap();
+    assert_ne!(reader.fill_buf().unwrap(), b"");
     let mut client = Client::new(&paths);
     let clients = client.list_clients();
-    // Still connected, so its replies are still pending.
-    assert!(clients.iter().any(|c| c.name == "stalled"), "{clients:?}");
+    assert!(clients.iter().any(|c| c.name == "stalled"));
     let entry = client.start_holder("3600000");
     assert_eq!(change(&mut watch), entry);
     client.stop_holder(&entry.id);
