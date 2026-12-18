@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{Client, RETRY, init, launch_notice, window};
-use crate::{BUILD_ID, service};
+use crate::{BUILD_ID, bin_dir, service};
 use common::{Client as Observer, HANG, KillHolders, roots, scripted, until};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Entity, Focusable, ScrollDelta, TestAppContext,
@@ -30,15 +30,6 @@ use ur_protocol::{
     Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
     SessionInfo, SessionState, Welcome, read_message, write_message,
 };
-
-fn bin_dir() -> &'static Path {
-    Path::new(env!("OUT_DIR"))
-        .ancestors()
-        .find(|dir| dir.ends_with("build"))
-        .unwrap()
-        .parent()
-        .unwrap()
-}
 
 fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     let mut client = Observer::new(paths);

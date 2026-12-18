@@ -75,7 +75,7 @@ fn rejects_the_retired_stand_in_commands() {
         assert_eq!(result.status.code(), Some(2));
         assert_eq!(
             result.stderr,
-            b"usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>]\n"
+            b"usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>] | urd --check-database <path>\n"
         );
         assert!(!dir.try_exists().unwrap());
     }

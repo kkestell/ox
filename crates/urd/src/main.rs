@@ -8,6 +8,7 @@ mod server;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
@@ -32,6 +33,15 @@ const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [flag, path] = args.as_slice()
+        && flag == "--check-database"
+    {
+        if let Err(error) = conversation::check_database(Path::new(path)) {
+            eprintln!("{error:#}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     let mut flags = args.as_slice();
     let mut lock_wait = LOCK_WAIT;
     let mut segment_size = None;
@@ -53,7 +63,9 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>]");
+    eprintln!(
+        "usage: urd [--lock-wait <milliseconds>] [--segment-size <bytes>] | urd --check-database <path>"
+    );
     ExitCode::from(2)
 }
 

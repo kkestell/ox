@@ -3,6 +3,7 @@ mod session;
 mod store;
 
 pub(crate) use run::{Action, Sessions};
+pub(crate) use store::check_database;
 
 #[cfg(test)]
 mod live;

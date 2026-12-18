@@ -121,6 +121,23 @@ fn place_bundle(
     installed: &Path,
     paths: &Paths,
 ) -> Result<Option<ReplacedBundle>> {
+    let database = paths.database();
+    let checking = || format!("checking {}", database.display());
+    if database.try_exists().with_context(checking)? {
+        let output = Command::new(source.join("Contents/MacOS/urd"))
+            .arg("--check-database")
+            .arg(&database)
+            .output()
+            .with_context(checking)?;
+        if !output.status.success() {
+            let message = String::from_utf8_lossy(&output.stderr);
+            if message.trim().is_empty() {
+                bail!("{}: {}", checking(), output.status);
+            }
+            bail!("{}: {}", checking(), message.trim());
+        }
+    }
+
     if staging.try_exists()? {
         fs::remove_dir_all(staging)?;
     }
@@ -228,12 +245,56 @@ mod tests {
 
         let paths = Paths::new(root.path().join("state"), root.path().join("data"));
         assert!(place_bundle(&source, &staging, &installed, &paths)?.is_none());
+        assert!(!paths.database().try_exists()?);
         assert!(!staging.try_exists()?);
         assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"new");
         let copy = fs::metadata(installed.join(EXECUTABLE))?;
         assert_eq!(copy.mode() & 0o777, 0o755);
         assert_ne!(copy.ino(), fs::metadata(source.join(EXECUTABLE))?.ino());
         assert_eq!(fs::read(source.join(EXECUTABLE))?, b"new");
+        Ok(())
+    }
+
+    #[test]
+    fn incompatible_database_blocks_first_install_and_upgrade() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let paths = Paths::new(root.path().join("state"), root.path().join("data"));
+        let source = root.path().join("built.app");
+        let staging = root.path().join(".Ur.staged");
+        let installed = root.path().join("Ur.app");
+        bundle(&source, b"new")?;
+        fs::copy(
+            crate::bin_dir().join("urd"),
+            source.join("Contents/MacOS/urd"),
+        )?;
+
+        fs::create_dir(paths.data())?;
+        let database = paths.database();
+        let status = Command::new("/usr/bin/sqlite3")
+            .env_clear()
+            .env("HOME", root.path())
+            .args(["-init", "/dev/null"])
+            .arg(&database)
+            .arg("CREATE TABLE holders(id TEXT); PRAGMA user_version=1;")
+            .status()?;
+        assert!(status.success());
+        let original = fs::read(&database)?;
+        let refused = || -> Result<()> {
+            let error = place_bundle(&source, &staging, &installed, &paths).unwrap_err();
+            let message = error.to_string();
+            assert!(
+                message.contains(&database.display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains("unsupported ur.db version 1"), "{message}");
+            assert_eq!(fs::read(&database)?, original);
+            Ok(())
+        };
+        refused()?;
+        assert!(!installed.try_exists()?);
+        bundle(&installed, b"old")?;
+        refused()?;
+        assert_eq!(fs::read(installed.join(EXECUTABLE))?, b"old");
         Ok(())
     }
 

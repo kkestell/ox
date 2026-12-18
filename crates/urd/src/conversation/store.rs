@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, params};
 use ur_protocol::{HANDOFF, ResponseBody, SessionInfo};
 
 use super::session::{End, Item, Outcome, Session, State, ToolStatus};
@@ -72,15 +72,30 @@ pub(super) struct Resume {
     pub offset: u64,
 }
 
+fn needs_schema(db: &Connection) -> Result<bool> {
+    let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version == 0 && !db.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
+        return Ok(true);
+    }
+    ensure!(
+        version == 2,
+        "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
+    );
+    Ok(false)
+}
+
+pub(crate) fn check_database(path: &Path) -> Result<()> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    needs_schema(&db)?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<(Self, Vec<Resume>)> {
         let mut db = Connection::open(path)?;
-        let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let tx = db.transaction()?;
-        if version == 0 && !tx.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
+        if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
-        } else {
-            ensure!(version == 2, "unsupported ur.db version {version}");
         }
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS handoff (

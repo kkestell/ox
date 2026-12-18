@@ -23,6 +23,16 @@ const BUILD_ID: &str = env!("UR_BUILD_ID");
 /// Bundle identifier of `Ur.app`, also the launch agent label.
 const BUNDLE_ID: &str = "org.kkestell.ur";
 
+#[cfg(test)]
+fn bin_dir() -> &'static std::path::Path {
+    std::path::Path::new(env!("OUT_DIR"))
+        .ancestors()
+        .find(|dir| dir.ends_with("build"))
+        .unwrap()
+        .parent()
+        .unwrap()
+}
+
 /// What one run of `ur` does, chosen by its first argument.
 enum Mode {
     Client,
