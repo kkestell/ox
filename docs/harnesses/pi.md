@@ -172,6 +172,13 @@ With a text response held open after its first delta:
    the follow-up. Each had its own turn with a queue update and user message.
    All three turns shared one `agent_start` and one `agent_settled`.
 
+With Pi idle:
+
+| Command | Observed |
+| --- | --- |
+| `prompt` with `streamingBehavior: "steer"` | Reply `started` before `agent_start`, then the user message and a run as for a plain prompt. |
+| `steer` with `message` | `queue_update` with the text in `steering`, then the reply `queued`. No provider request in two seconds. The next plain `prompt` replied `started`; its run had its user message, `queue_update` with nothing pending, then the steer's user message. Both reached the provider in one request. |
+
 ## Output
 
 The provider streamed a `read` call; the next request contained the fixture
@@ -262,11 +269,18 @@ It arrived after `agent_settled` with `aborted: true`.
 | An incomplete `read` call | `toolcall_end` with `argumentsError` and arguments `{}`, then an aborted message. No execution records. |
 | Running `bash` after it wrote a start marker | `tool_execution_end` with prior output, `Command aborted` and `isError: true`; `toolResult`; `turn_end`; a new turn with an aborted assistant message; `agent_end`, settlement, reply. |
 | A `followUp` queued during text | The active answer stopped. After the abort reply `pendingMessageCount` was still 1. The next fresh prompt ran first, then the queued prompt. |
+| A steer queued during text | The answer stopped and Pi settled aborted without a user message for the steer. The next prompt's run had its user message, `queue_update` with nothing pending, then the steer's user message; both reached the provider. |
+| A steer queued during a running `bash` | After the aborted `toolResult` and `turn_end`, a new turn had `queue_update` with nothing pending, the steer's user message and an aborted assistant message, then settlement and the reply. The next prompt's provider request included the steer. |
 | `compaction_start` before the `prompt` reply | `compaction_end` reported aborted. Pi then replied `started` to the prompt, settled aborted and answered the abort. |
 | `compaction_start` after a complete `stop` answer and `agent_end` | The answer stayed complete; `compaction_end` and `agent_settled` reported aborted. |
 
 After the `bash` interruption, the next prompt in the same process ran to
 `stop` and settled with `aborted: false`.
+
+`clear_queue` emitted `queue_update` with nothing pending, then a reply whose
+`data` listed the removed `steering` and `followUp` texts. Sent before `abort`
+in either steer case above, it left no user message for the steer in the
+aborted run or the next one.
 
 ## Permissions
 

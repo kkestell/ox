@@ -152,7 +152,7 @@ impl Pi {
             self.abort = Abort::Deferred;
             return None;
         }
-        // A plain abort takes the first queued steer into the aborted run.
+        // A plain abort leaves queued steers to the aborted run or the next one.
         self.serial += 2;
         let clear = (self.serial - 1).to_string();
         let id = self.serial.to_string();
