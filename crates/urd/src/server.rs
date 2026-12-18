@@ -1,3 +1,5 @@
+mod watch;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader, Read};
@@ -6,6 +8,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use watch::Streams;
+pub(crate) use watch::Watch;
 
 use anyhow::{Context, Result};
 use ur_protocol::{
@@ -164,9 +168,25 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
         pid: std::process::id(),
     };
     write_message(stream, &HelloReply::Welcome(welcome))?;
+    requests(client, clients, reader)
+}
+
+fn requests(
+    client: &Arc<Client>,
+    clients: &Mutex<Clients>,
+    mut reader: BufReader<&UnixStream>,
+) -> io::Result<()> {
+    let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
         let sessions = &client.holders.sessions;
         if let RequestBody::Prepare { format } = body {
+            if streams.is_some() {
+                client.send(
+                    id,
+                    refusal(&anyhow::anyhow!("prepare requires a separate connection")),
+                )?;
+                continue;
+            }
             let Ok(exclusive) = sessions.commands.try_write() else {
                 client.send(id, refusal(&anyhow::anyhow!("command pending; try again")))?;
                 continue;
@@ -209,6 +229,17 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
                 thread::Builder::new().spawn(move || client.watch(id))?;
                 continue;
             }
+            RequestBody::WatchSessions | RequestBody::OpenConversation { .. } => {
+                if streams.is_none() {
+                    streams = Some(Streams::new(client)?);
+                }
+                let session = match body {
+                    RequestBody::OpenConversation { session } => Some(session),
+                    _ => None,
+                };
+                streams.as_mut().unwrap().subscribe(client, id, session)?;
+                continue;
+            }
             RequestBody::StartHolder { args } => client
                 .holders
                 .start(&args)
@@ -231,7 +262,12 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
                 .map(|()| ResponseBody::Accepted),
         };
         drop(command);
-        client.send(id, result.unwrap_or_else(|error| refusal(&error)))?;
+        let body = result.unwrap_or_else(|error| refusal(&error));
+        if let Some(streams) = &streams {
+            streams.reply(id, body)?;
+        } else {
+            client.send(id, body)?;
+        }
     }
     Ok(())
 }

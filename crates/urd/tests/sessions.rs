@@ -5,7 +5,6 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Barrier;
 use std::thread;
 
@@ -27,25 +26,7 @@ fn serve(paths: &Paths) -> Server<'_> {
 }
 
 fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
-    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi");
-    fs::create_dir_all(paths.state()).unwrap();
-    let pi = paths.state().join("pi");
-    if !pi.exists() {
-        fs::copy(fixtures.join("pi"), pi).unwrap();
-    }
-    let mut daemon = Daemon(
-        Command::new(urd())
-            .args(args)
-            .env_clear()
-            .env("HOME", paths.state())
-            .env("UR_STATE_DIR", paths.state())
-            .env("UR_DATA_DIR", paths.data())
-            .env("PATH", paths.state())
-            .env("PI_RECORDING", fixtures.join("1.10.0.jsonl"))
-            .spawn()
-            .unwrap(),
-    );
-    daemon.connect(paths);
+    let daemon = common::scripted(urd(), paths, args);
     Server {
         paths,
         db: Connection::open(paths.database()).unwrap(),
@@ -137,6 +118,196 @@ impl Server<'_> {
         );
         assert_eq!(self.ended(session), "User");
     }
+}
+
+#[test]
+fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
+    use ur_protocol::{Item, Outcome, SessionState};
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let server = serve(&paths);
+    let mut list = Client::new(&paths);
+    list.send(9, RequestBody::WatchSessions);
+    assert_eq!(list.reply(9), ResponseBody::SnapshotEnd);
+    let id = server.start("delayed");
+    let mut summary = || {
+        let ResponseBody::Session { session } = list.reply(9) else {
+            panic!("expected summary")
+        };
+        assert_eq!(session.id, id);
+        session
+    };
+    assert_eq!(summary().state, SessionState::Starting);
+    fs::write(paths.state().join("delayed/start"), []).unwrap();
+    let ready = summary();
+    assert_eq!(ready.state, SessionState::Ready);
+    assert_eq!(
+        ready.model,
+        Some(("loopback".into(), "fixture".into(), "off".into()))
+    );
+    let mut view = Client::new(&paths);
+    view.send(10, RequestBody::OpenConversation { session: id });
+    assert_eq!(view.reply(10), ResponseBody::SnapshotEnd);
+    server.send(id, "stream");
+    let working = summary();
+    assert_eq!(working.title, "stream");
+    assert_eq!(
+        working.state,
+        SessionState::Working {
+            work: 1,
+            interruptible: true
+        }
+    );
+    let user = ResponseBody::Item {
+        position: 0,
+        item: Item::User("stream".into()),
+    };
+    let text = |s: &str, complete| ResponseBody::Item {
+        position: 1,
+        item: Item::Text {
+            text: s.into(),
+            thinking: false,
+            complete,
+        },
+    };
+    assert_eq!(view.reply(10), user);
+    assert_eq!(view.reply(10), text("prefix ", false));
+    let mut switched = Client::new(&paths);
+    switched.send(11, RequestBody::OpenConversation { session: id });
+    assert_eq!(switched.reply(11), user);
+    fs::write(paths.state().join("delayed/finish"), []).unwrap();
+    assert_eq!(switched.reply(11), text("prefix ", false));
+    assert_eq!(switched.reply(11), ResponseBody::SnapshotEnd);
+    let outcome = ResponseBody::Item {
+        position: 2,
+        item: Item::Outcome(Outcome::Completed),
+    };
+    for (mut reader, request) in [(view, 10), (switched, 11)] {
+        let mut tail = String::new();
+        loop {
+            let ResponseBody::Append {
+                position: 1,
+                text,
+                complete,
+            } = reader.reply(request)
+            else {
+                panic!("expected a text suffix")
+            };
+            tail.push_str(&text);
+            if complete {
+                break;
+            }
+        }
+        assert_eq!(tail, "middle end");
+        assert_eq!(reader.reply(request), outcome);
+    }
+    assert_eq!(summary().state, SessionState::Ready);
+    server.end(id);
+    assert_eq!(summary().state, SessionState::Ending);
+    let ended = summary();
+    assert_eq!(ended.state, SessionState::Ended(ur_protocol::End::User));
+    drop(server);
+    let _reopened = serve(&paths);
+    let mut history = Client::new(&paths);
+    history.send(5, RequestBody::WatchSessions);
+    assert_eq!(history.reply(5), ResponseBody::Session { session: ended });
+    assert_eq!(history.reply(5), ResponseBody::SnapshotEnd);
+    history.send(6, RequestBody::OpenConversation { session: id });
+    for expected in [
+        user,
+        text("prefix middle end", true),
+        outcome,
+        ResponseBody::SnapshotEnd,
+    ] {
+        assert_eq!(history.reply(6), expected);
+    }
+}
+
+#[test]
+fn stalled_conversation_does_not_block_output_commands_or_preparation() {
+    let (_dir, paths) = roots();
+    let _guard = KillHolders(paths.holders());
+    let server = serve(&paths);
+    let id = server.start("big");
+    let dir = paths.state().join("big");
+    let huge = "\u{1}\n\\\"🌲".repeat(160_000);
+    let message = json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":huge}});
+    fs::write(dir.join("events"), format!("{message}\n")).unwrap();
+    let done = json!({"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[]}});
+    fs::write(dir.join("answer"), format!("{message}\n{done}\n")).unwrap();
+    let mut stalled = Client::new(&paths);
+    stalled.send(1, RequestBody::OpenConversation { session: id });
+    assert_eq!(stalled.reply(1), ResponseBody::SnapshotEnd);
+    server.send(id, "inspect");
+    assert!(matches!(
+        stalled.reply(1),
+        ResponseBody::Item { position: 0, .. }
+    ));
+    assert!(matches!(
+        stalled.reply(1),
+        ResponseBody::ItemPart {
+            position: 1,
+            last: false,
+            ..
+        }
+    ));
+    let mut fast = Client::new(&paths);
+    fast.send(2, RequestBody::OpenConversation { session: id });
+    assert!(matches!(
+        fast.reply(2),
+        ResponseBody::Item { position: 0, .. }
+    ));
+    let mut json = String::new();
+    loop {
+        let ResponseBody::ItemPart {
+            position: 1,
+            json: part,
+            last,
+        } = fast.reply(2)
+        else {
+            panic!("missing fragment")
+        };
+        json.push_str(&part);
+        if last {
+            break;
+        }
+    }
+    assert_eq!(
+        serde_json::from_str::<Value>(&json).unwrap()["Text"]["text"],
+        huge
+    );
+    assert_eq!(fast.reply(2), ResponseBody::SnapshotEnd);
+    let other = server.start("other");
+    server.send(other, "text");
+    server.ready(other);
+    fs::write(dir.join("finish"), []).unwrap();
+    let mut suffix = String::new();
+    loop {
+        let ResponseBody::Append {
+            position: 1,
+            text,
+            complete,
+        } = fast.reply(2)
+        else {
+            panic!("expected a fragmented suffix")
+        };
+        suffix.push_str(&text);
+        if complete {
+            break;
+        }
+    }
+    assert_eq!(suffix, huge);
+    server.ready(id);
+    drop(prepared(&paths));
+    until("resuming commands", || {
+        matches!(
+            request(&paths, RequestBody::ListClients),
+            ResponseBody::Clients { .. }
+        )
+        .then_some(())
+    });
+    server.end(id);
+    server.end(other);
 }
 
 fn work(prompt: &str, outcome: &str) -> [Value; 3] {

@@ -1,20 +1,22 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::thread;
 
 use anyhow::{Context, Result, bail, ensure};
 use ur_hold::{Holder, Starter, Status};
-use ur_protocol::{HANDOFF, Paths};
+use ur_protocol::{HANDOFF, Item, Paths, ResponseBody, SessionInfo};
 
+use super::session::{Session, bound_model, title};
 use super::store::{Snapshot, Store};
 use super::{ChildExit, Command, Conversation, End, State, pi};
 use crate::log::Log;
+use crate::server::Watch;
 
 pub(crate) struct Sessions {
     pub commands: RwLock<()>,
@@ -22,7 +24,13 @@ pub(crate) struct Sessions {
     holders: PathBuf,
     segment_size: Option<u64>,
     active: Mutex<HashMap<i64, SyncSender<Input>>>,
+    summaries: Mutex<Summaries>,
     log: Log,
+}
+
+struct Summaries {
+    rows: BTreeMap<i64, SessionInfo>,
+    watchers: Vec<Weak<Watch>>,
 }
 
 pub(crate) enum Action {
@@ -32,6 +40,7 @@ pub(crate) enum Action {
 }
 
 enum Input {
+    Open(Arc<Watch>, Sender<()>),
     Request(Action, Sender<Result<()>>),
     Output(Vec<u8>, u64),
     Eof(io::Result<Status>),
@@ -73,6 +82,10 @@ impl Sessions {
         let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
         let sessions = Arc::new(Self {
             commands: RwLock::new(()),
+            summaries: Mutex::new(Summaries {
+                rows: store.summaries()?,
+                watchers: Vec::new(),
+            }),
             store,
             holders: paths.holders(),
             segment_size,
@@ -93,10 +106,62 @@ impl Sessions {
                     sessions
                         .store
                         .save(saved.id, &mut saved.conversation.session)?;
+                    sessions.summarize(saved.id, &saved.conversation.session, None);
                 }
             }
         }
         Ok(sessions)
+    }
+
+    pub fn watch(&self, watch: &Arc<Watch>) {
+        let mut list = self.summaries.lock().unwrap();
+        watch.snapshot(
+            list.rows
+                .values()
+                .map(|row| ResponseBody::Session {
+                    session: row.clone(),
+                })
+                .collect(),
+        );
+        list.watchers.retain(|w| w.strong_count() > 0);
+        list.watchers.push(Arc::downgrade(watch));
+    }
+
+    fn summarize(&self, id: i64, session: &Session, directory: Option<&str>) {
+        let mut list = self.summaries.lock().unwrap();
+        let info = list.rows.entry(id).or_insert_with(|| SessionInfo {
+            id,
+            directory: directory.unwrap().into(),
+            title: String::new(),
+            model: None,
+            state: ur_protocol::SessionState::Starting,
+        });
+        info.state = session.state.summary(session.interruptible);
+        if info.model.is_none() {
+            info.model.clone_from(&session.model);
+            bound_model(&mut info.model);
+        }
+        if info.title.is_empty()
+            && let Some(Item::User(text)) = session.items.last()
+        {
+            info.title = title(text);
+        }
+        let row = ResponseBody::Session {
+            session: info.clone(),
+        };
+        Watch::publish(&mut list.watchers, &Arc::from([row]));
+    }
+
+    pub fn open_conversation(&self, id: i64, watch: &Arc<Watch>) -> Result<()> {
+        let live = self.active.lock().unwrap().get(&id).cloned();
+        if let Some(live) = live {
+            let (reply, attached) = mpsc::channel();
+            if live.send(Input::Open(Arc::clone(watch), reply)).is_ok() && attached.recv().is_ok() {
+                return Ok(());
+            }
+        }
+        watch.snapshot(self.store.history(id)?);
+        Ok(())
     }
 
     pub fn prepare(&self, format: u32) -> Result<Vec<Sender<()>>> {
@@ -171,12 +236,13 @@ impl Sessions {
                 if let Some(id) = registered {
                     conversation.session.closed(End::Failed(error.to_string()));
                     self.store.save(id, &mut conversation.session)?;
+                    self.summarize(id, &conversation.session, Some(directory));
                 }
                 return Err(error.into());
             }
         };
         let id = registered.expect("registered before launch");
-        self.launch(id, holder, conversation, 0, Some(first));
+        self.launch(id, holder, conversation, 0, Some((first, directory)));
         Ok(id)
     }
 
@@ -186,13 +252,15 @@ impl Sessions {
         holder: Holder,
         mut conversation: Conversation,
         offset: u64,
-        first: Option<Command>,
+        start: Option<(Command, &str)>,
     ) {
         let (tx, rx) = mpsc::sync_channel(4);
         self.active.lock().unwrap().insert(id, tx.clone());
+        self.summarize(id, &conversation.session, start.as_ref().map(|s| s.1));
+        let first = start.map(|s| s.0);
         let sessions = Arc::clone(self);
         thread::spawn(move || {
-            let result = conversation.run(&sessions.store, id, &holder, first, offset, (tx, rx));
+            let result = conversation.run(&sessions, id, &holder, first, offset, (tx, &rx));
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 let _ = holder.stop();
@@ -200,6 +268,8 @@ impl Sessions {
                 if let Err(error) = sessions.store.save(id, &mut conversation.session) {
                     sessions.log.line(&format!("session {id}: {error:#}"));
                 }
+                conversation.session.publish();
+                sessions.summarize(id, &conversation.session, None);
             } else if let Err(error) = holder.remove() {
                 sessions
                     .log
@@ -268,14 +338,39 @@ fn pipes(holder: &Holder, tx: SyncSender<Input>, offset: u64) -> Result<Sender<V
 }
 
 impl Conversation {
+    fn eof(&mut self, holder: &Holder, status: Status) -> Result<()> {
+        match status {
+            Status::Running => bail!("holder still running at EOF"),
+            Status::Lost => self.session.closed(End::Lost),
+            Status::Exited(record) => {
+                if record.input_failed {
+                    self.session
+                        .end(End::Failed("holder could not forward agent input".into()));
+                } else if self.session.state == State::Starting {
+                    let stderr = holder.stderr_tail()?;
+                    self.session.end(End::Failed(format!(
+                        "Pi exited during startup: {:?} {}",
+                        record.exit,
+                        stderr.trim()
+                    )));
+                }
+                self.exited(match record.exit {
+                    ur_hold::ChildExit::Code(n) => ChildExit::Code(n),
+                    ur_hold::ChildExit::Signal(n) => ChildExit::Signal(n),
+                });
+            }
+        }
+        Ok(())
+    }
+
     fn run(
         &mut self,
-        store: &Store,
+        sessions: &Sessions,
         id: i64,
         holder: &Holder,
         first: Option<Command>,
         mut offset: u64,
-        (tx, rx): (SyncSender<Input>, Receiver<Input>),
+        (tx, rx): (SyncSender<Input>, &Receiver<Input>),
     ) -> Result<()> {
         let write = pipes(holder, tx, offset)?;
         let mut pending = 0;
@@ -288,6 +383,11 @@ impl Conversation {
             let mut reply = None;
             let mut through = None;
             let command = match rx.recv()? {
+                Input::Open(watch, reply) => {
+                    self.session.watch(&watch);
+                    let _ = reply.send(());
+                    continue;
+                }
                 Input::Written => {
                     pending -= 1;
                     continue;
@@ -324,33 +424,19 @@ impl Conversation {
                     .end(End::Failed(format!("writing agent input: {error}")))
                     .then_some(Command::Stop),
                 Input::Eof(status) => {
-                    match status? {
-                        Status::Running => bail!("holder still running at EOF"),
-                        Status::Lost => self.session.closed(End::Lost),
-                        Status::Exited(record) => {
-                            if record.input_failed {
-                                self.session.end(End::Failed(
-                                    "holder could not forward agent input".into(),
-                                ));
-                            } else if self.session.state == State::Starting {
-                                let stderr = holder.stderr_tail()?;
-                                self.session.end(End::Failed(format!(
-                                    "Pi exited during startup: {:?} {}",
-                                    record.exit,
-                                    stderr.trim()
-                                )));
-                            }
-                            self.exited(match record.exit {
-                                ur_hold::ChildExit::Code(n) => ChildExit::Code(n),
-                                ur_hold::ChildExit::Signal(n) => ChildExit::Signal(n),
-                            });
-                        }
-                    }
-                    return store.save(id, &mut self.session);
+                    self.eof(holder, status?)?;
+                    None
                 }
             };
             if self.session.state != before || !self.session.dirty.is_empty() {
-                store.save(id, &mut self.session)?;
+                sessions.store.save(id, &mut self.session)?;
+            }
+            self.session.publish();
+            if self.session.state != before {
+                sessions.summarize(id, &self.session, None);
+                if matches!(self.session.state, State::Ended(_)) {
+                    return Ok(());
+                }
             }
             match command {
                 Some(Command::Write(bytes)) => {

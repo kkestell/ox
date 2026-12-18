@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
-use ur_protocol::HANDOFF;
+use ur_protocol::{HANDOFF, ResponseBody, SessionInfo};
 
 use super::Conversation;
 use super::session::{End, Item, Outcome, Session, State, ToolStatus};
@@ -145,7 +146,7 @@ impl Store {
                         if matches!(item, Item::Outcome(_)) {
                             break;
                         }
-                        if item.close() {
+                        if super::session::close(&mut item) {
                             tx.execute(
                                 "UPDATE items SET body=? WHERE session=? AND position=?",
                                 params![serde_json::to_string(&item)?, id, position],
@@ -170,6 +171,63 @@ impl Store {
         tx.execute("DELETE FROM handoff", [])?;
         tx.commit()?;
         Ok((Self(Mutex::new(db)), resume))
+    }
+
+    pub fn summaries(&self) -> Result<BTreeMap<i64, SessionInfo>> {
+        let db = self.0.lock().unwrap();
+        let mut query = db.prepare(
+            "SELECT id, directory, state, model,
+                (SELECT body FROM items WHERE session=id AND json_type(body,'$.User') IS NOT NULL
+                 ORDER BY position LIMIT 1) FROM sessions",
+        )?;
+        let mut rows = query.query([])?;
+        let mut result = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            let state = serde_json::from_str::<State>(&row.get::<_, String>(2)?)?;
+            let model = row
+                .get::<_, Option<String>>(3)?
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?;
+            let mut info = SessionInfo {
+                id,
+                directory: row.get(1)?,
+                title: String::new(),
+                model,
+                state: state.summary(true),
+            };
+            if let Some(body) = row.get::<_, Option<String>>(4)?
+                && let Item::User(text) = serde_json::from_str(&body)?
+            {
+                info.title = super::session::title(&text);
+            }
+            super::session::bound_model(&mut info.model);
+            result.insert(id, info);
+        }
+        Ok(result)
+    }
+
+    pub fn history(&self, id: i64) -> Result<Vec<ResponseBody>> {
+        let db = self.0.lock().unwrap();
+        ensure!(
+            db.prepare(
+                "SELECT 1 FROM sessions WHERE id=? AND json_type(state,'$.Ended') IS NOT NULL"
+            )?
+            .exists([id])?,
+            "no ended session {id}"
+        );
+        let mut query =
+            db.prepare("SELECT position, body FROM items WHERE session=? ORDER BY position")?;
+        let mut rows = query.query([id])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push(ResponseBody::Item {
+                position: usize::try_from(row.get::<_, i64>(0)?)?,
+                item: serde_json::from_str(&row.get::<_, String>(1)?)?,
+            });
+        }
+        Ok(result)
     }
 
     pub fn prepare(&self, snapshots: Vec<(i64, Snapshot)>) -> Result<()> {

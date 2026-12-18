@@ -29,7 +29,7 @@ test-pi:
 .PHONY: test-client-window
 test-client-window:
 	cargo build --workspace --features ur/driver --locked
-	scripts/test-named.sh '-p ur --bin ur --features driver' client::tests::live::macos_window_continues_across_a_restart
+	scripts/test-named.sh '-p ur --bin ur --features driver' client::tests::live::macos_conversation_window
 
 # An ordinary urd must list a ticker it did not start, and one that skips adoption must omit it.
 test-skip-adoption:

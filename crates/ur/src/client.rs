@@ -1,32 +1,39 @@
-//! The holder monitor and the installer's client shutdown step.
+//! The conversation window and the installer's client shutdown step.
 
+mod conversation;
 #[cfg(test)]
 mod tests;
 mod transport;
 mod watch;
 mod window;
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use gpui_kit::component::Theme;
+use gpui_kit::component::{
+    Theme,
+    input::{InputEvent, TextareaState},
+    list::{ListEvent, ListState},
+};
 use gpui_kit::{
-    App, AppContext, AsyncWindowContext, Context, FocusHandle, ScrollStrategy, Subscription, Task,
-    TaskExt, UniformListScrollHandle, WeakEntity, Window,
+    App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Subscription, Task, TaskExt,
+    WeakEntity, Window,
 };
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, getpid, kill_process, test_kill_process};
 
-use ur_protocol::{HolderInfo, Paths, Request, Response, ResponseBody, Welcome};
+use ur_protocol::{Paths, Request, RequestBody, SessionInfo};
 
 use crate::{BUNDLE_ID, install, service};
+use conversation::Transcript;
 use transport::{Connected, Link};
-use watch::{Update, Watch};
+use watch::Watch;
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -67,29 +74,25 @@ fn init(cx: &mut App) {
 
 enum Daemon {
     Connecting,
-    Retrying(Failure),
+    Retrying(String),
     Online {
-        welcome: Welcome,
         link: Link,
-        watch: Option<Watch>,
+        watch: Box<Watch>,
+        welcome: ur_protocol::Welcome,
     },
-}
-
-enum Failure {
-    Disconnected,
-    Connect(String),
-    Stream(String),
 }
 
 struct Client {
     daemon: Daemon,
-    rows: Vec<HolderInfo>,
+    sessions: BTreeMap<i64, SessionInfo>,
+    sidebar: Entity<ListState<window::Folders>>,
+    selected: Option<i64>,
+    transcript: Transcript,
+    composer: Entity<TextareaState>,
     launch_notice: Option<String>,
     command_notice: Option<String>,
-    scroll: UniformListScrollHandle,
     focus: FocusHandle,
-    _focus_lost: Subscription,
-    _appearance: Subscription,
+    _subscriptions: Vec<Subscription>,
     _connection: Task<()>,
 }
 
@@ -115,6 +118,28 @@ impl Client {
                 .unwrap_or(&this.focus)
                 .focus(window, cx);
         });
+        let folders = window::Folders {
+            client: cx.weak_entity(),
+            sections: Vec::new(),
+        };
+        let sidebar = cx.new(|cx| ListState::new(folders, window, cx));
+        let selection = cx.subscribe_in(&sidebar, window, |this, list, event, window, cx| {
+            if let ListEvent::Confirm(ix) = event {
+                let session = list.read(cx).delegate().sections[ix.section].1[ix.row];
+                this.select(session, true, window, cx);
+            }
+        });
+        let composer = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 6)
+                .submit_on_enter(true)
+                .placeholder("Message Pi")
+        });
+        let input = cx.subscribe_in(&composer, window, |this, _, event, _, cx| match event {
+            InputEvent::PressEnter { shift: false, .. } => this.submit(cx),
+            InputEvent::Change => cx.notify(),
+            _ => (),
+        });
         let connection = cx.spawn_in(window, async move |this, cx| {
             loop {
                 let failure = match transport::connect(socket.clone()).await {
@@ -122,7 +147,7 @@ impl Client {
                         Ok(failure) => failure,
                         Err(_) => return, // Window closed.
                     },
-                    Err(error) => Failure::Connect(error.to_string()),
+                    Err(error) => format!("Can’t connect to urd. Retrying. {error}"),
                 };
                 if this
                     .update_in(cx, |client, _, cx| client.disconnected(failure, cx))
@@ -135,13 +160,15 @@ impl Client {
         });
         Self {
             daemon: Daemon::Connecting,
-            rows: Vec::new(),
+            sessions: BTreeMap::new(),
+            sidebar,
+            selected: None,
+            transcript: Transcript::default(),
+            composer,
             launch_notice: notice,
             command_notice: None,
-            scroll: UniformListScrollHandle::new(),
             focus,
-            _focus_lost: focus_lost,
-            _appearance: appearance,
+            _subscriptions: vec![focus_lost, appearance, selection, input],
             _connection: connection,
         }
     }
@@ -152,29 +179,34 @@ impl Client {
         this: &WeakEntity<Self>,
         connected: Connected,
         cx: &mut AsyncWindowContext,
-    ) -> Result<Failure> {
+    ) -> Result<String> {
         let Connected {
-            welcome,
             link,
             replies,
+            welcome,
         } = connected;
         if let Err(error) = this.update_in(cx, |client, _, cx| {
             client.launch_notice = None;
-            link.send(watch::watch_holders())?;
+            link.send(Request {
+                id: watch::LIST,
+                body: RequestBody::WatchSessions,
+            })?;
             client.daemon = Daemon::Online {
-                welcome,
                 link,
-                watch: None,
+                watch: Box::default(),
+                welcome,
             };
             cx.notify();
             io::Result::Ok(())
         })? {
-            return Ok(Failure::Stream(error.to_string()));
+            return Ok(error.to_string());
         }
         let mut batch = 0;
         while let Ok(reply) = replies.recv().await {
-            if let Err(error) = this.update_in(cx, |client, _, cx| client.receive(reply?, cx))? {
-                return Ok(Failure::Stream(error.to_string()));
+            if let Err(error) =
+                this.update_in(cx, |client, window, cx| client.receive(reply?, window, cx))?
+            {
+                return Ok(format!("Reconnecting to urd. {error}"));
             }
             batch += 1;
             if batch == 16 {
@@ -182,71 +214,20 @@ impl Client {
                 batch = 0;
             }
         }
-        Ok(Failure::Disconnected)
+        Ok("Reconnecting to urd".into())
     }
 
-    fn receive(&mut self, reply: Response, cx: &mut Context<Self>) -> io::Result<()> {
-        let Daemon::Online { watch, .. } = &mut self.daemon else {
-            return Err(io::Error::other("connection retired"));
-        };
-        if let Some(watch) = watch {
-            match watch.receive(&mut self.rows, reply)? {
-                Update::Unchanged => return Ok(()),
-                Update::Changed => {}
-                Update::Added => self
-                    .scroll
-                    .scroll_to_item(self.rows.len() - 1, ScrollStrategy::Nearest),
-                Update::Rejected(message) => self.command_notice = Some(message),
-            }
-        } else {
-            let Response {
-                id: watch::WATCH,
-                body: ResponseBody::Holders { holders },
-            } = reply
-            else {
-                return Err(io::Error::other("expected holder snapshot"));
-            };
-            self.command_notice = None;
-            *watch = Some(Watch::snapshot(&mut self.rows, holders));
+    fn disconnected(&mut self, reason: String, cx: &mut Context<Self>) {
+        if let Daemon::Online { watch, .. } = &self.daemon
+            && !watch.pending.is_empty()
+        {
+            self.command_notice =
+                Some("Command outcome unknown. Check the conversation before trying again.".into());
         }
-        cx.notify();
-        Ok(())
-    }
-
-    fn watch(&self) -> Option<&Watch> {
-        match &self.daemon {
-            Daemon::Online { watch, .. } => watch.as_ref(),
-            _ => None,
-        }
-    }
-
-    fn disconnected(&mut self, reason: Failure, cx: &mut Context<Self>) {
-        if self.watch().is_some_and(Watch::has_pending_commands) {
-            self.command_notice = Some("Command result unknown. Checking holder status.".into());
-        }
+        self.sidebar
+            .update(cx, |list, cx| list.set_selectable(false, cx));
         self.daemon = Daemon::Retrying(reason);
         cx.notify();
-    }
-
-    fn command(
-        &mut self,
-        request: impl FnOnce(&mut Watch, &[HolderInfo]) -> Option<Request>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Daemon::Online {
-            link,
-            watch: Some(watch),
-            ..
-        } = &mut self.daemon
-            && let Some(request) = request(watch, &self.rows)
-        {
-            if let Err(error) = link.send(request) {
-                self.disconnected(Failure::Stream(error.to_string()), cx);
-            } else {
-                self.command_notice = None;
-                cx.notify();
-            }
-        }
     }
 }
 

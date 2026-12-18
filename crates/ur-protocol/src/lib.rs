@@ -32,6 +32,13 @@
 //! {"id":3,"type":"accepted"}
 //! {"id":4,"type":"end_session","session":42}
 //! {"id":4,"type":"accepted"}
+//! {"id":5,"type":"watch_sessions"}
+//! {"id":5,"type":"session","session":{"id":42,"directory":"/tmp/my project","title":"Read README.md","model":["loopback","fixture","off"],"state":{"Ended":"User"}}}
+//! {"id":5,"type":"snapshot_end"}
+//! {"id":6,"type":"open_conversation","session":42}
+//! {"id":6,"type":"item","position":0,"item":{"User":"Read README.md"}}
+//! {"id":6,"type":"item","position":1,"item":{"Outcome":"Interrupted"}}
+//! {"id":6,"type":"snapshot_end"}
 //! ```
 //!
 //! `accepted` does not mean the operation has finished. A refusal returns
@@ -48,8 +55,9 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL, Request,
-    RequestBody, Response, ResponseBody, Welcome,
+    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, Item,
+    Outcome, PROTOCOL, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
+    ToolStatus, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;

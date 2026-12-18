@@ -19,11 +19,11 @@ objc2-app-kit = { workspace = true, features = ["std", "libc", "NSRunningApplica
 objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString"] }
 objc2-service-management = { workspace = true, features = ["std", "block2", "objc2", "objc2-foundation", "SMAppService"] }
 rustix = { workspace = true, features = ["std", "fs", "process"] }
+serde_json = { workspace = true, features = ["std"] }
 ur-protocol.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
-serde_json = { workspace = true, features = ["std"] }
 tempfile.workspace = true
 ur-hold.workspace = true
 

@@ -147,6 +147,7 @@ impl Pi {
                 let Item::Tool { status, result, .. } = &mut session.items[ix] else {
                     unreachable!()
                 };
+                session.changed.insert(ix, None);
                 if event.r#type == "tool_execution_start" {
                     ensure!(*status == ToolStatus::Pending, "unexpected Pi tool start");
                     *status = ToolStatus::Running;
@@ -245,12 +246,14 @@ impl Pi {
         Ok(())
     }
 
-    fn text<'a>(
+    fn text(
         &mut self,
-        session: &'a mut Session,
+        session: &mut Session,
         index: usize,
         thinking: bool,
-    ) -> Result<&'a mut String> {
+        content: &str,
+        append: bool,
+    ) -> Result<()> {
         let ix = *self.blocks.entry(index).or_insert_with(|| {
             session.add(Item::Text {
                 text: String::new(),
@@ -267,7 +270,18 @@ impl Pi {
             bail!("Pi changed block type")
         };
         ensure!(*kind == thinking, "Pi changed text type");
-        Ok(text)
+        if append {
+            session.changed.entry(ix).or_insert(Some(text.len()));
+            text.push_str(content);
+        } else if !content.is_empty() && text != content {
+            if content.starts_with(text.as_str()) {
+                session.changed.entry(ix).or_insert(Some(text.len()));
+            } else {
+                session.changed.insert(ix, None);
+            }
+            content.clone_into(text);
+        }
+        Ok(())
     }
 
     fn tool(&mut self, session: &mut Session, index: usize, call: &Value) -> Result<()> {
@@ -336,13 +350,13 @@ impl Pi {
                         serde_json::from_str(&format!("{prefix}\""))?
                     }
                 };
-                self.text(session, index, thinking)?.push_str(&fragment);
+                self.text(session, index, thinking, &fragment, true)?;
             }
             "text_end" | "thinking_end" => {
                 self.split.remove(&index);
                 let content = update.content.context("missing Pi block content")?;
                 if !content.is_empty() {
-                    *self.text(session, index, thinking)? = content;
+                    self.text(session, index, thinking, &content, false)?;
                 }
             }
             "toolcall_end" => self.tool(session, index, &update.tool_call)?,
@@ -361,11 +375,8 @@ impl Pi {
         for (index, block) in content.iter().enumerate() {
             match block["type"].as_str() {
                 Some(kind @ ("text" | "thinking")) => {
-                    let text = self.text(session, index, kind == "thinking")?;
-                    let final_text = block[kind].as_str().context("invalid Pi text")?;
-                    if !final_text.is_empty() && text != final_text {
-                        final_text.clone_into(text);
-                    }
+                    let text = block[kind].as_str().context("invalid Pi text")?;
+                    self.text(session, index, kind == "thinking", text, false)?;
                 }
                 Some("toolCall") => self.tool(session, index, block)?,
                 _ => {}

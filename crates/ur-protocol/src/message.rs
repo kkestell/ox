@@ -95,6 +95,117 @@ pub struct HolderInfo {
     pub status: HolderStatus,
 }
 
+/// One session in the window, including the state that controls its actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    /// Ur's permanent session ID.
+    pub id: i64,
+    /// Canonical working directory.
+    pub directory: String,
+    /// Short title from the first prompt, empty before one arrives.
+    pub title: String,
+    /// Provider, model and reported thinking level.
+    pub model: Option<(String, String, String)>,
+    /// Current state and available actions.
+    pub state: SessionState,
+}
+
+/// End is available except while ending and after exit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionState {
+    /// Waiting for the agent.
+    Starting,
+    /// Accepts Send.
+    Ready,
+    /// The agent is working.
+    Working {
+        /// Work ID to target with Interrupt.
+        work: usize,
+        /// Whether Interrupt is available.
+        interruptible: bool,
+    },
+    /// Waiting for this work to settle.
+    Interrupting(usize),
+    /// Draining the agent's output.
+    Ending,
+    /// Readable history only.
+    Ended(End),
+}
+
+/// Why a session ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum End {
+    /// The user chose End.
+    User,
+    /// The daemon stopped without a handoff.
+    Interrupted,
+    /// The holder disappeared; the agent may still be running.
+    Lost,
+    /// Startup or communication failed.
+    Failed(String),
+    /// The agent exited on its own.
+    Exited(ChildExit),
+}
+
+/// How one piece of work finished.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    /// Normal completion.
+    Completed,
+    /// Interrupted during work.
+    Interrupted,
+    /// Output limit reached.
+    Truncated,
+    /// Work failed for this reason.
+    Failed(String),
+}
+
+/// Progress of a tool call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolStatus {
+    /// Requested, not yet started.
+    Pending,
+    /// Execution started.
+    Running,
+    /// Successful result.
+    Succeeded,
+    /// Execution failed.
+    Failed,
+    /// Never executed.
+    NotRun,
+    /// Execution started but the outcome is unknown.
+    Unknown,
+}
+
+/// One conversation item, identified by its position within the session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Item {
+    /// Submitted prompt.
+    User(String),
+    /// Assistant output.
+    Text {
+        /// Block content so far.
+        text: String,
+        /// Thought rather than answer.
+        thinking: bool,
+        /// Whether the agent finished this block.
+        complete: bool,
+    },
+    /// One call, updated in place as it runs.
+    Tool {
+        /// Tool name.
+        name: String,
+        /// Call arguments.
+        arguments: serde_json::Value,
+        /// Execution status.
+        status: ToolStatus,
+        /// Result content so far.
+        result: Vec<serde_json::Value>,
+    },
+    /// End of one piece of work.
+    Outcome(Outcome),
+}
+
 /// One request from a client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
@@ -127,6 +238,13 @@ pub enum RequestBody {
     StopHolder {
         /// Holder ID.
         holder: String,
+    },
+    /// List sessions, then report new and changed summaries.
+    WatchSessions,
+    /// Replace this connection's item stream with a fresh snapshot and updates.
+    OpenConversation {
+        /// Session ID.
+        session: i64,
     },
     /// Start a session in a trusted directory.
     StartSession {
@@ -190,6 +308,38 @@ pub enum ResponseBody {
     },
     /// The stop command was sent. Watch for the exit.
     Stopping,
+    /// A new or changed summary.
+    Session {
+        /// Current session details.
+        session: SessionInfo,
+    },
+    /// End of the initial list or conversation; updates follow under the same ID.
+    SnapshotEnd,
+    /// Insert or replace one item.
+    Item {
+        /// Stable item ID.
+        position: usize,
+        /// Full current contents.
+        item: Item,
+    },
+    /// A fragment of an oversized item, in order on its Open request.
+    ItemPart {
+        /// Stable item ID.
+        position: usize,
+        /// Part of the serialized item.
+        json: String,
+        /// Whether this completes the item.
+        last: bool,
+    },
+    /// Extend an existing answer or thought.
+    Append {
+        /// Stable item ID.
+        position: usize,
+        /// Additional text, possibly empty on completion.
+        text: String,
+        /// Whether the agent finished this block.
+        complete: bool,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
@@ -332,6 +482,62 @@ mod tests {
                 body: RequestBody::EndSession { session: 42 },
             },
             r#"{"id":4,"type":"end_session","session":42}"#,
+        );
+    }
+
+    #[test]
+    fn watch_messages_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 1, body }, json);
+        let response = |body, json: &str| wire(&Response { id: 1, body }, json);
+        request(
+            RequestBody::WatchSessions,
+            r#"{"id":1,"type":"watch_sessions"}"#,
+        );
+        response(
+            ResponseBody::Session {
+                session: SessionInfo {
+                    id: 42,
+                    directory: "/tmp".into(),
+                    title: "Read".into(),
+                    model: Some(("loopback".into(), "fixture".into(), "off".into())),
+                    state: SessionState::Working {
+                        work: 2,
+                        interruptible: true,
+                    },
+                },
+            },
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","title":"Read","model":["loopback","fixture","off"],"state":{"Working":{"work":2,"interruptible":true}}}}"#,
+        );
+        response(
+            ResponseBody::SnapshotEnd,
+            r#"{"id":1,"type":"snapshot_end"}"#,
+        );
+        request(
+            RequestBody::OpenConversation { session: 42 },
+            r#"{"id":1,"type":"open_conversation","session":42}"#,
+        );
+        response(
+            ResponseBody::Item {
+                position: 0,
+                item: Item::User("Read".into()),
+            },
+            r#"{"id":1,"type":"item","position":0,"item":{"User":"Read"}}"#,
+        );
+        response(
+            ResponseBody::ItemPart {
+                position: 1,
+                json: "{\"Text\":".into(),
+                last: false,
+            },
+            r#"{"id":1,"type":"item_part","position":1,"json":"{\"Text\":","last":false}"#,
+        );
+        response(
+            ResponseBody::Append {
+                position: 1,
+                text: "end".into(),
+                complete: true,
+            },
+            r#"{"id":1,"type":"append","position":1,"text":"end","complete":true}"#,
         );
     }
 

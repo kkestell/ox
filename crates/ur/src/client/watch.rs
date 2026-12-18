@@ -1,285 +1,286 @@
-//! The watch alone owns membership and status. Commands share its connection
-//! but can reply in either order relative to the watch.
-
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 
-use ur_protocol::{HolderInfo, HolderStatus, Request, RequestBody, Response, ResponseBody};
+use gpui_kit::{Context, Focusable, ScrollStrategy, Window};
+use ur_protocol::{
+    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, write_message,
+};
 
-pub(super) const WATCH: u64 = 1;
+use super::{Client, Daemon, Transcript};
 
-pub(super) fn watch_holders() -> Request {
-    Request {
-        id: WATCH,
-        body: RequestBody::WatchHolders,
-    }
+pub(super) const LIST: u64 = 1;
+
+pub(super) enum Pending {
+    Start { select: bool },
+    Action { session: i64, open: u64, send: bool },
 }
 
-pub(super) fn running(row: &HolderInfo) -> bool {
-    row.status == HolderStatus::Running
-}
-
-// Within a snapshot rows are append-only, so routes can use row indices.
 pub(super) struct Watch {
     next: u64,
-    starting: Option<u64>,
-    stops: HashMap<u64, Stop>,
+    snapshot: Option<BTreeMap<i64, SessionInfo>>,
+    open: Option<u64>,
+    loading: Option<Transcript>,
+    started: Option<i64>,
+    pub pending: HashMap<u64, Pending>,
 }
 
-struct Stop {
-    ix: usize,
-    acknowledged: bool,
-}
-
-pub(super) enum Update {
-    Unchanged,
-    Changed,
-    Added,
-    Rejected(String),
-}
-
-impl Watch {
-    /// Replaces every row with the snapshot. Commands from the previous
-    /// connection are forgotten, never sent again.
-    pub fn snapshot(rows: &mut Vec<HolderInfo>, holders: Vec<HolderInfo>) -> Self {
-        *rows = holders;
+impl Default for Watch {
+    fn default() -> Self {
         Self {
-            next: WATCH + 1,
-            starting: None,
-            stops: HashMap::new(),
-        }
-    }
-
-    fn request(&mut self, body: RequestBody) -> Request {
-        let id = self.next;
-        self.next += 1;
-        Request { id, body }
-    }
-
-    pub fn is_starting(&self) -> bool {
-        self.starting.is_some()
-    }
-
-    pub fn is_stopping(&self, ix: usize) -> bool {
-        self.stops.values().any(|stop| stop.ix == ix)
-    }
-
-    pub fn has_pending_commands(&self) -> bool {
-        self.is_starting() || !self.stops.is_empty()
-    }
-
-    pub fn start(&mut self) -> Option<Request> {
-        if self.is_starting() {
-            return None;
-        }
-        let request = self.request(RequestBody::StartHolder { args: Vec::new() });
-        self.starting = Some(request.id);
-        Some(request)
-    }
-
-    pub fn stop(&mut self, rows: &[HolderInfo], holder: &str) -> Option<Request> {
-        let ix = rows
-            .iter()
-            .position(|row| row.id == holder && running(row))?;
-        if self.is_stopping(ix) {
-            return None;
-        }
-        let request = self.request(RequestBody::StopHolder {
-            holder: holder.to_owned(),
-        });
-        self.stops.insert(
-            request.id,
-            Stop {
-                ix,
-                acknowledged: false,
-            },
-        );
-        Some(request)
-    }
-
-    pub fn receive(&mut self, rows: &mut Vec<HolderInfo>, reply: Response) -> io::Result<Update> {
-        let Response { id, body } = reply;
-        match body {
-            ResponseBody::Holder { holder } if id == WATCH => {
-                let Some(ix) = rows.iter().position(|row| row.id == holder.id) else {
-                    rows.push(holder);
-                    return Ok(Update::Added);
-                };
-                rows[ix] = holder;
-                // Keep the route for a late refusal, but never override the terminal status.
-                if !running(&rows[ix]) {
-                    self.stops
-                        .retain(|_, stop| stop.ix != ix || !stop.acknowledged);
-                }
-                Ok(Update::Changed)
-            }
-            ResponseBody::Started { .. } if self.starting == Some(id) => {
-                self.starting = None;
-                Ok(Update::Changed)
-            }
-            ResponseBody::Stopping => {
-                let stop = self
-                    .stops
-                    .get_mut(&id)
-                    .ok_or_else(|| io::Error::other("unknown stop"))?;
-                if running(&rows[stop.ix]) {
-                    stop.acknowledged = true;
-                } else {
-                    self.stops.remove(&id);
-                }
-                Ok(Update::Unchanged)
-            }
-            ResponseBody::Error { message } => {
-                let action = if self.starting == Some(id) {
-                    self.starting = None;
-                    "start holder".to_owned()
-                } else if let Some(stop) = self.stops.remove(&id) {
-                    format!("stop holder {}", rows[stop.ix].id)
-                } else {
-                    return Err(io::Error::other(message));
-                };
-                Ok(Update::Rejected(format!("Couldn’t {action}: {message}")))
-            }
-            _ => Err(io::Error::other("unexpected response from urd")),
+            next: LIST + 1,
+            snapshot: Some(BTreeMap::new()),
+            open: None,
+            loading: None,
+            started: None,
+            pending: HashMap::new(),
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use ur_protocol::ChildExit;
-
-    use super::*;
-
-    fn holder(id: &str) -> HolderInfo {
-        HolderInfo {
-            id: id.into(),
-            pid: 1,
-            child: 2,
-            build: "dev".into(),
-            status: HolderStatus::Running,
-        }
+impl Client {
+    pub(super) fn online(&self) -> bool {
+        matches!(&self.daemon, Daemon::Online {watch, ..} if watch.snapshot.is_none())
     }
 
-    fn change(holder: HolderInfo) -> Response {
-        Response {
-            id: WATCH,
-            body: ResponseBody::Holder { holder },
-        }
-    }
-
-    fn failure(id: u64) -> Response {
-        Response {
-            id,
-            body: ResponseBody::Error {
-                message: "denied".into(),
-            },
-        }
-    }
-
-    fn ids(rows: &[HolderInfo]) -> Vec<&str> {
-        rows.iter().map(|row| row.id.as_str()).collect()
-    }
-
-    #[test]
-    fn a_snapshot_replaces_every_row() {
-        let mut rows = vec![];
-        let mut first = Watch::snapshot(&mut rows, vec![holder("a"), holder("b")]);
-        first.receive(&mut rows, change(holder("c"))).unwrap();
-        first.stop(&rows, "b").unwrap();
-        assert_eq!(ids(&rows), ["a", "b", "c"]);
-        let lost = HolderInfo {
-            status: HolderStatus::Lost,
-            ..holder("b")
+    pub(super) fn can_start(&self) -> bool {
+        let Daemon::Online { watch, .. } = &self.daemon else {
+            return false;
         };
-        let next = Watch::snapshot(&mut rows, vec![lost.clone(), holder("d")]);
-        assert_eq!(rows, [lost, holder("d")]);
-        assert!(!next.has_pending_commands());
+        watch.snapshot.is_none()
+            && watch.started.is_none()
+            && !watch
+                .pending
+                .values()
+                .any(|p| matches!(p, Pending::Start { .. }))
     }
 
-    #[test]
-    fn watch_alone_changes_rows_and_commands_are_not_replayed() {
-        for ack_first in [true, false] {
-            let mut rows = vec![];
-            let mut watch = Watch::snapshot(&mut rows, vec![]);
-            let start = watch.start().unwrap();
-            assert_eq!(start.body, RequestBody::StartHolder { args: vec![] });
-            assert!(watch.start().is_none());
-            let started = Response {
-                id: start.id,
-                body: ResponseBody::Started {
-                    holder: holder("a"),
-                },
-            };
-            if ack_first {
-                watch.receive(&mut rows, started.clone()).unwrap();
-                assert_eq!(ids(&rows), Vec::<&str>::new());
-            }
-            assert!(matches!(
-                watch.receive(&mut rows, change(holder("a"))).unwrap(),
-                Update::Added
-            ));
-            if !ack_first {
-                watch.receive(&mut rows, started).unwrap();
-            }
-            assert!(!watch.is_starting());
-            assert!(matches!(
-                watch.receive(&mut rows, change(holder("a"))).unwrap(),
-                Update::Changed
-            ));
-            let deny = watch.stop(&rows, "a").unwrap();
-            assert!(
-                matches!(watch.receive(&mut rows, failure(deny.id)).unwrap(), Update::Rejected(text) if text.contains("stop holder a: denied"))
-            );
-            let stop = watch.stop(&rows, "a").unwrap();
-            assert_eq!(stop.body, RequestBody::StopHolder { holder: "a".into() });
-            assert!(watch.stop(&rows, "a").is_none());
-            let stopping = Response {
-                id: stop.id,
-                body: ResponseBody::Stopping,
-            };
-            if ack_first {
-                watch.receive(&mut rows, stopping.clone()).unwrap();
-                assert!(running(&rows[0]) && watch.is_stopping(0));
-            }
-            let status = HolderStatus::Exited {
-                exit: ChildExit::Code(7),
-            };
-            watch
-                .receive(
-                    &mut rows,
-                    change(HolderInfo {
-                        status,
-                        ..holder("a")
-                    }),
-                )
-                .unwrap();
-            if !ack_first {
-                watch.receive(&mut rows, stopping).unwrap();
-            }
-            assert!(!watch.is_stopping(0));
-            assert!(watch.stop(&rows, "a").is_none());
-            assert_eq!(rows[0].status, status);
-            let deny = watch.start().unwrap();
-            assert!(
-                matches!(watch.receive(&mut rows, failure(deny.id)).unwrap(), Update::Rejected(text) if text.contains("start holder: denied"))
-            );
-            watch.start().unwrap();
-            watch.receive(&mut rows, change(holder("b"))).unwrap();
-            watch.stop(&rows, "b").unwrap();
-            let mut renewed = Watch::snapshot(&mut rows, vec![holder("b")]);
-            assert!(!renewed.has_pending_commands());
-            renewed
-                .receive(
-                    &mut rows,
-                    change(HolderInfo {
-                        status: HolderStatus::Lost,
-                        ..holder("b")
-                    }),
-                )
-                .unwrap();
-            assert_eq!(rows[0].status, HolderStatus::Lost);
-            assert!(renewed.receive(&mut rows, failure(2)).is_err());
+    pub(super) fn action_target(&self) -> Option<&SessionInfo> {
+        let Daemon::Online { watch, .. } = &self.daemon else {
+            return None;
+        };
+        let id = self.selected?;
+        if watch.open.is_none()
+            || watch.loading.is_some()
+            || watch
+                .pending
+                .values()
+                .any(|p| matches!(p, Pending::Action {session, ..} if *session == id))
+        {
+            return None;
         }
+        self.sessions.get(&id)
+    }
+
+    pub(super) fn can_send(&self, cx: &Context<Self>) -> bool {
+        self.action_target()
+            .is_some_and(|s| s.state == SessionState::Ready && s.model.is_some())
+            && !self.composer.read(cx).value().trim().is_empty()
+    }
+
+    pub(super) fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.can_send(cx) {
+            self.command(
+                RequestBody::Send {
+                    session: self.selected.unwrap(),
+                    text: self.composer.read(cx).value().to_string(),
+                },
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn interrupt(&mut self, displayed: Option<(i64, usize)>, cx: &mut Context<Self>) {
+        if let Some(info) = self.action_target()
+            && let SessionState::Working {
+                work,
+                interruptible: true,
+            } = info.state
+            && displayed.is_none_or(|target| target == (info.id, work))
+        {
+            self.command(
+                RequestBody::Interrupt {
+                    session: info.id,
+                    work,
+                },
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn command(&mut self, body: RequestBody, cx: &mut Context<Self>) {
+        let Daemon::Online { link, watch, .. } = &mut self.daemon else {
+            return;
+        };
+        let pending = match body {
+            RequestBody::StartSession { .. } => Pending::Start { select: true },
+            RequestBody::Send { session, .. }
+            | RequestBody::Interrupt { session, .. }
+            | RequestBody::EndSession { session } => Pending::Action {
+                session,
+                open: watch.open.unwrap(),
+                send: matches!(body, RequestBody::Send { .. }),
+            },
+            _ => unreachable!(),
+        };
+        let id = watch.next;
+        watch.next += 1;
+        let request = Request { id, body };
+        if write_message(io::sink(), &request).is_err() {
+            self.command_notice = Some("Message too long. Send a shorter message.".into());
+        } else if let Err(error) = link.send(request) {
+            self.disconnected(error.to_string(), cx);
+        } else {
+            watch.pending.insert(id, pending);
+            self.command_notice = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn select(
+        &mut self,
+        session: i64,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.online() {
+            return;
+        }
+        let Daemon::Online { link, watch, .. } = &mut self.daemon else {
+            return;
+        };
+        watch.started = None;
+        for pending in watch.pending.values_mut() {
+            if let Pending::Start { select } = pending {
+                *select = false;
+            }
+        }
+        if self.selected != Some(session) {
+            self.selected = Some(session);
+            self.transcript = Transcript::default();
+            self.composer
+                .update(cx, |state, cx| state.set_value("", window, cx));
+        } else if watch.open.is_some() {
+            return;
+        }
+        let id = watch.next;
+        watch.next += 1;
+        watch.open = Some(id);
+        watch.loading = Some(Transcript::default());
+        if let Err(error) = link.send(Request {
+            id,
+            body: RequestBody::OpenConversation { session },
+        }) {
+            self.disconnected(error.to_string(), cx);
+            return;
+        }
+        self.sidebar.update(cx, |list, cx| {
+            if let Some(ix) = list.delegate().index(session) {
+                list.set_selected_index(Some(ix), window, cx);
+                list.scroll_to_item(ix, ScrollStrategy::Nearest, window, cx);
+            }
+        });
+        if focus && !matches!(self.sessions[&session].state, SessionState::Ended(_)) {
+            self.composer.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn loading(&self) -> bool {
+        matches!(&self.daemon, Daemon::Online {watch, ..} if watch.loading.is_some())
+    }
+
+    pub(super) fn receive(
+        &mut self,
+        reply: Response,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> io::Result<()> {
+        let Daemon::Online { watch, .. } = &mut self.daemon else {
+            return Err(io::Error::other("connection retired"));
+        };
+        let Response { id, body } = reply;
+        let mut choose = None;
+        if id == LIST {
+            match body {
+                ResponseBody::Session { session } => {
+                    if let Some(snapshot) = &mut watch.snapshot {
+                        snapshot.insert(session.id, session);
+                        return Ok(());
+                    }
+                    let key = session.id;
+                    if watch.started == Some(key) {
+                        choose = Some((key, true));
+                    }
+                    if self.sessions.insert(key, session).is_none() {
+                        self.group(window, cx);
+                    }
+                }
+                ResponseBody::SnapshotEnd => {
+                    self.sessions = watch
+                        .snapshot
+                        .take()
+                        .ok_or_else(|| io::Error::other("unexpected session snapshot"))?;
+                    self.group(window, cx);
+                    let last = self.selected.filter(|id| self.sessions.contains_key(id));
+                    if let Some(key) = last.or_else(|| self.sessions.keys().next_back().copied()) {
+                        choose = Some((key, last.is_none()));
+                    } else {
+                        self.selected = None;
+                        self.transcript = Transcript::default();
+                    }
+                }
+                _ => return Err(io::Error::other("expected sessions")),
+            }
+        } else if Some(id) == watch.open {
+            match body {
+                ResponseBody::Error { message } => {
+                    watch.loading = None;
+                    watch.open = None;
+                    self.command_notice = Some(format!("Couldn’t open conversation: {message}"));
+                }
+                ResponseBody::SnapshotEnd => {
+                    self.transcript = watch
+                        .loading
+                        .take()
+                        .ok_or_else(|| io::Error::other("unexpected item snapshot"))?;
+                    self.transcript.show(cx);
+                }
+                body => {
+                    if let Some(loading) = &mut watch.loading {
+                        loading.apply(body, cx)?;
+                        return Ok(());
+                    }
+                    self.transcript.apply(body, cx)?;
+                }
+            }
+        } else if let Some(pending) = watch.pending.remove(&id) {
+            match (pending, body) {
+                (Pending::Action { open, .. }, _) if Some(open) != watch.open => (),
+                (Pending::Start { select: false }, _) => (),
+                (Pending::Start { .. }, ResponseBody::SessionStarted { session }) => {
+                    if self.sessions.contains_key(&session) {
+                        choose = Some((session, true));
+                    } else {
+                        watch.started = Some(session);
+                    }
+                }
+                (Pending::Action { send, .. }, ResponseBody::Accepted) => {
+                    if send {
+                        self.composer
+                            .update(cx, |state, cx| state.set_value("", window, cx));
+                    }
+                }
+                (_, ResponseBody::Error { message }) => self.command_notice = Some(message),
+                _ => return Err(io::Error::other("unexpected command result")),
+            }
+        } else {
+            return Ok(());
+        }
+        if let Some((session, focus)) = choose {
+            self.select(session, focus, window, cx);
+        }
+        cx.notify();
+        Ok(())
     }
 }

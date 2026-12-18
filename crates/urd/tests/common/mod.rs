@@ -64,6 +64,29 @@ pub fn pid(raw: u32) -> Pid {
 
 pub struct Daemon(pub Child);
 
+pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../urd/tests/fixtures/pi");
+    fs::create_dir_all(paths.state()).unwrap();
+    let pi = paths.state().join("pi");
+    if !pi.exists() {
+        fs::copy(fixtures.join("pi"), pi).unwrap();
+    }
+    let mut daemon = Daemon(
+        Command::new(urd)
+            .args(args)
+            .env_clear()
+            .env("HOME", paths.state())
+            .env("UR_STATE_DIR", paths.state())
+            .env("UR_DATA_DIR", paths.data())
+            .env("PATH", paths.state())
+            .env("PI_RECORDING", fixtures.join("1.10.0.jsonl"))
+            .spawn()
+            .unwrap(),
+    );
+    daemon.connect(paths);
+    daemon
+}
+
 impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.0.kill();

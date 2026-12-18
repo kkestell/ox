@@ -93,6 +93,18 @@ const SETTLED: &str = r#"{"type":"agent_settled","aborted":false}"#;
 const ANSWER: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}"#;
 
 #[test]
+fn corrected_final_text_supersedes_appends_in_the_same_read() {
+    let mut c = working();
+    event(&mut c, STARTED);
+    let delta = r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"wrong prefix"}}"#;
+    event(&mut c, delta);
+    c.session.publish();
+    assert_eq!(c.feed(format!("{delta}\n{ANSWER}\n").as_bytes()), None);
+    assert_eq!(c.session.items[1], text("done", true));
+    assert_eq!(c.session.changed[&1], None);
+}
+
+#[test]
 fn interrupt_waits_for_the_right_reply_and_settlement() {
     for [first, second] in [[ABORT, ABORTED], [ABORTED, ABORT]] {
         let mut c = working();

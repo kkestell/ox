@@ -270,7 +270,7 @@ task updates this table.
 | 2. Concurrent sessions and history | On `main`. |
 | 3. Planned handoff | On `main`. |
 | 4. Silent holder connections | On `main`. |
-| 5. Conversation window | On branch `ox/49kz9JjJZCX`. |
+| 5. Conversation window | On `main`. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |
 | 8. Installed upgrade | Not started. |
