@@ -4,9 +4,9 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Workflow
 
-Follow [Milestone 2](docs/roadmap-2.md) through task 5, complete [Deterministic execution](docs/roadmap-determinism.md), then resume Milestone 2 at task 6. Both roadmaps' decisions are requirements for every change.
+Follow [Milestone 2](docs/roadmap-2.md) and [Deterministic execution](docs/roadmap-determinism.md). Both roadmaps' decisions are requirements for every change.
 
-For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its workflow replaces `/ox-task` and the Review row below. Commit each of the three tasks after Plan, Work and verification. Defer all code review to one final phase with four fresh reviewers. The usual checks and permission rules apply.
+For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its workflow replaces `/ox-task` and the Review row below. Commit each of the three tasks after Plan, Work and verification. The coordinator reviews each plan and diff. Four fresh reviewers cover the milestone at the end. The usual checks and permission rules apply.
 
 - A change that adds or alters behavior is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the staged fix against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
@@ -20,7 +20,7 @@ For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its wo
   | Review          | `claude` | `claude-opus-5-5`      | `high` |
 
 - A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
-- Tasks run one at a time, in the roadmap's order. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
+- Tasks run in roadmap order. Milestone 2 task 6 may run alongside the holder tests in a separate checkout. Complete both before changing the daemon tests. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
 
 ## Scope
 

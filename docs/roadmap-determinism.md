@@ -1,8 +1,9 @@
 # Deterministic execution
 
-Between [Milestone 2](roadmap-2.md) tasks 5 and 6, make one run of the test
-suite trustworthy. Keep Ur's implementation and behavior, including the
-wire protocols, holder layout, database, handoff format and compatibility.
+Make one run of the test suite trustworthy. Start with holder tests alongside
+[Milestone 2](roadmap-2.md) task 6 and build the daemon tests on its result.
+Keep Ur's implementation and behavior, including the wire protocols, holder
+layout, database, handoff format and compatibility.
 
 ## Decisions
 
@@ -24,8 +25,8 @@ staged change against the plan and work log, runs the required checks and
 commits the task, marking it done here, before starting the next. Keep the
 [project checks, permissions and verification rules](../AGENTS.md#checks).
 
-Defer all code review until all three implementations are committed. Run one
-review phase across the whole milestone with four fresh `/ox-review` sessions:
+The coordinator reviews each plan before implementation and each diff before
+commit. Finish the milestone with four fresh `/ox-review` sessions:
 two `claude` / `claude-opus-5-5` and two `pi` / `openai/gpt-6.3-astra`, all
 at high effort. The coordinator assigns scopes covering all three tasks and
 their interactions, and lets only one reviewer edit the checkout at a time.
@@ -120,4 +121,4 @@ window, adoption, signed install and cross-build checks for what only those
 environments prove. One run of each required check must suffice. No load or
 repetition gate. The coordinator verifies the review fixes, runs all required
 checks on the final result and commits the fixes before marking the milestone
-done in the Milestone 2 table and resuming at task 6.
+done in the Milestone 2 table.

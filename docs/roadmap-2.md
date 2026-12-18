@@ -255,7 +255,7 @@ short title. Don't steal selection or focus when another agent answers.
 
 ### Tasks
 
-Run in order, one at a time, under the
+Run in order under the
 [project workflow](../AGENTS.md#workflow). Each task is one `/ox-task` unless
 it names another starting stage. Apply the
 [project checks](../AGENTS.md#checks). Test each gate's behavior directly.
@@ -271,7 +271,7 @@ task updates this table.
 | 3. Planned handoff | On `main`. |
 | 4. Silent holder connections | On `main`. |
 | 5. Conversation window | On `main`. |
-| [Deterministic execution](roadmap-determinism.md) | Next. Feature work is paused until this milestone passes. |
+| [Deterministic execution](roadmap-determinism.md) | Holder tests run alongside task 6. Complete before task 7. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |
 | 8. Installed upgrade | Not started. |
