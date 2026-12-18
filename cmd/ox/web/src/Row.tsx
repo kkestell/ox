@@ -1,14 +1,8 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type AnimationEvent, type CSSProperties, type ReactNode, useId } from "react";
+import { type CSSProperties, type ReactNode, useId } from "react";
 import { classNames } from "./classNames.ts";
 import { type Point, useMenuTrigger } from "./menu.ts";
 import styles from "./Row.module.css";
-
-// alignShimmer starts a shimmer at the document timeline's origin, so every
-// shimmering title sweeps in step whenever its animation starts.
-function alignShimmer(event: AnimationEvent<HTMLElement>) {
-  for (const animation of event.currentTarget.getAnimations()) animation.startTime = 0;
-}
 
 // Tree is a row's place in a tree: guides has one entry per level above the
 // row, saying whether that level's guide runs on below it, and stem is set
@@ -47,7 +41,6 @@ export function Row({
   selected,
   depth = 0,
   bold,
-  shimmer,
   disclosure,
   outline,
   icon,
@@ -65,7 +58,6 @@ export function Row({
   selected: boolean;
   depth?: number;
   bold?: boolean;
-  shimmer?: boolean;
   icon?: ReactNode;
   // lead and mark describe the select button.
   lead?: ReactNode;
@@ -125,11 +117,7 @@ export function Row({
             {icon}
           </span>
         )}
-        <span className={classNames(styles.title, titleClassName, bold && styles.bold)}>
-          <span className={shimmer ? styles.shimmer : undefined} onAnimationStart={shimmer ? alignShimmer : undefined}>
-            {title}
-          </span>
-        </span>
+        <span className={classNames(styles.title, titleClassName, bold && styles.bold)}>{title}</span>
       </button>
       {disclosure && (
         <button

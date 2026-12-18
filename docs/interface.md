@@ -143,10 +143,9 @@ then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
   >
 </picture>
 
-A running session's title shimmers. Only pinned sessions have bold titles. A
-session becomes read when you view it with Ox's window in front. A child session
-is unread after a turn you prompted; a later turn answering only its parent does
-not clear that mark.
+Only pinned sessions have bold titles. A session becomes read when you view it
+with Ox's window in front. A child session is unread after a turn you prompted;
+a later turn answering only its parent does not clear that mark.
 
 ## Processes
 

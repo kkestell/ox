@@ -30,7 +30,6 @@ import {
   sessionMenu,
   sessionStatus,
   shortAge,
-  titleEmphasis,
   workspaceMenu,
   workspaceName,
 } from "./sidebar.ts";
@@ -178,7 +177,7 @@ const SessionRow = memo(function SessionRow({
       depth={guides.length}
       tree={{ guides, stem }}
       lead={<StatusDot session={session} />}
-      {...titleEmphasis(session)}
+      bold={!!session.pinned}
       disclosure={
         family && {
           open: family === "open",

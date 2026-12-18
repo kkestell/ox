@@ -136,7 +136,6 @@
   --duration-short: 150ms;
   --duration-medium: 250ms;
   --duration-loop: 1s;
-  --duration-shimmer: 2.6s;
   --easing: ease-in-out;
   /* How far a phone screen moves while another slides over it. */
   --slide-under: -30%;
