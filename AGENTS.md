@@ -52,8 +52,8 @@ Each required check passes on the code that is committed.
 ## Verification
 
 - The roadmap defines the required behavior. Existing tests are evidence of intended behavior, not requirements in themselves.
-- Every behavioral decision lives in production code that tests can exercise directly, without I/O, a runtime or a clock.
-- Tests supply events and assert resulting state and actions. Cover meaningful event orderings, missing events and failure paths. Supply time explicitly.
+- Test existing production functions directly. When a specific behavior cannot be tested deterministically, extract only the logic that test needs.
+- Assert observable results. Cover meaningful event orderings, missing events and failure paths. Supply time explicitly for timer decisions.
 - Test each behavior at the cheapest layer that can establish it. Delete redundant tests.
 - Use real resources only to verify properties that depend on those resources. Isolate them, wait for observable events and clean up on success and failure.
 - A test's verdict must not depend on scheduling, machine speed or incidental event ordering. Deadlines detect hangs only.

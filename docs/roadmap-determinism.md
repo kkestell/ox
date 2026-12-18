@@ -1,23 +1,17 @@
 # Deterministic execution
 
-Between [Milestone 2](roadmap-2.md) tasks 5 and 6, rewrite how Ur runs and
-how we test it. Every behavioral decision must be testable without running
-Ur. Keep the product, wire protocols, holder layout, database, handoff format
-and compatibility unchanged. Keep working pure code. Leave the
-remaining Milestone 2 changes, including unknown tool outcomes, for their tasks.
+Between [Milestone 2](roadmap-2.md) tasks 5 and 6, make one run of the test
+suite trustworthy. Keep Ur's implementation and behavior, including the
+wire protocols, holder layout, database, handoff format and compatibility.
 
 ## Decisions
 
-The production owner of a decision takes events as values, updates its state
-and returns actions as values. It has no clock, files, sockets, processes,
-threads, database connection, GUI or runtime. The I/O code translates observed
-facts into events and carries out actions, returning results as events. It
-doesn't decide what happens next. Test the owner, not a second implementation,
-a mock runtime or a script that tries to win a race.
-
-Wire the decisions into production and replace their live behavior tests in
-that commit. Maintain coverage of required behavior across tasks as owners
-change. In the work log state where each required behavior is checked.
+Start with the tests. Keep reliable coverage, delete redundant tests and
+replace scheduling assumptions with explicit inputs or observable events.
+Use existing functions first. Extract the smallest piece of production logic
+only when a specific test needs it. Keep straight-line I/O inline. Retain a
+small set of integration tests for behavior that depends on real resources.
+In the work log identify the test that required each production change.
 
 ## Workflow
 
@@ -38,7 +32,7 @@ their interactions, and lets only one reviewer edit the checkout at a time.
 
 ## Tasks
 
-Test each gate directly against state and ordered actions.
+Test each gate through the production path that determines the result.
 
 ### 1. Holder and ticker (`ur-hold`)
 
@@ -119,8 +113,7 @@ Test each gate directly against state and ordered actions.
 
 ## Milestone gate
 
-Review the workspace for decisions left in I/O code and for behavioral tests
-that still need a running stack. Neither remains. Keep narrow boundary checks
+Verify the suite is independent of scheduling. Keep narrow boundary checks
 for facts such as signal delivery, descriptor inheritance, lock release,
 socket shutdown, rename and SQLite transactions. Keep the named Pi, native
 window, adoption, signed install and cross-build checks for what only those
