@@ -58,7 +58,7 @@ After you start a session, end your turn and wait for its final response. A prog
 
    > Run the installed `/ox-work <plan path>`. Build nothing the plan's Additions do not list. When the work is staged, reply with that skill's final response.
 
-8. At the work session's first progress report, and at its final response, compare `git diff HEAD` with the plan's Additions. When the diff adds a type, function, interface or signature change, wire or prompt format, or harness hook the Additions do not list, interrupt the session with `interrupt_session` and a message naming each one to delete.
+8. At the work session's first progress report, and at its final response, compare `git diff HEAD` with the plan's Additions. When the diff adds a type, exported function or method, change to an exported interface, wire or prompt format, or harness hook the Additions do not list, interrupt the session with `interrupt_session` and a message naming each one to delete.
 9. Take the review scope from the Next line of its response.
 
 ## Review

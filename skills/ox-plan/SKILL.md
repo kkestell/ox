@@ -35,7 +35,7 @@ Plans live in Ox's records directory, `${XDG_STATE_HOME:-$HOME/.local/state}/ox/
    - **Performance.** The cost at realistic sizes, such as long transcripts, many sessions, and frequent updates, of each path the change puts work on: an owner's loop, store queries, protocol messages, and renders. State the cost when the change touches a hot path.
    - **Failures.** Each concrete failure, such as a child process exiting or a client disconnecting mid-request, and what the user sees. Handle rare cases, such as races and failures that coincide, the simplest reasonable way. Plan no fallbacks, retries, or recovery for failures that have not happened.
 9. Plan the removal of every type, field, branch, and test the change makes dead.
-10. List under Additions every type, function, method, interface or signature change, wire or prompt format, and harness hook the change adds, each with the requirement from the request or the checkout's `AGENTS.md` that it serves. Cut any addition that names none, and any whose requirement an existing mechanism, including the harness's own behavior, already meets.
+10. List under Additions every new type, exported function or method, change to an exported interface, wire or prompt format, and harness hook the change adds, each with the requirement from the request or the checkout's `AGENTS.md` that it serves. Cut any addition that names none, and any whose requirement an existing mechanism, including the harness's own behavior, already meets.
 
 ## Write
 
