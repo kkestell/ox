@@ -267,7 +267,7 @@ impl Ui {
                     .action_target()
                     .is_some_and(|s| s.state == SessionState::Ready)
                 && w.find("harness").label() == Some("Pi")
-                && w.find("model").value() == Some("fixture · loopback")
+                && w.find("model").value() == Some("fixture")
         });
     }
 
@@ -630,7 +630,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     });
     let refused = peer.expect(&ui, cx, &reflect);
     ui.frame(cx, |w, _| {
-        assert_eq!(w.find("model").value(), Some("Reflect · loopback"));
+        assert_eq!(w.find("model").value(), Some("Reflect"));
         for id in ["model", "send"] {
             assert_eq!(w.find(id).disabled(), Some(true), "{id} while applying");
         }
@@ -643,7 +643,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
         },
     );
     ui.wait(cx, "previous model", |w, _| {
-        w.find("model").value() == Some("fixture · loopback")
+        w.find("model").value() == Some("fixture")
             && w.debug_a11y_tree_json().unwrap().contains(message)
     });
     choose_next(cx, "model");
@@ -658,7 +658,7 @@ async fn refused_settings_return_to_those_in_use(cx: &mut TestAppContext) {
     );
     peer.reply(accepted, ResponseBody::Accepted);
     ui.wait(cx, "applied model", |w, _| {
-        w.find("model").value() == Some("Reflect · loopback")
+        w.find("model").value() == Some("Reflect")
             && w.find("effort").value() == Some("Off")
             && w.find("model").disabled() != Some(true)
     });

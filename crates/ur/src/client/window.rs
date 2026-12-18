@@ -96,8 +96,7 @@ const MODEL: Rems = rems(20.);
 /// Room in the model menu beside a name, for the menu's padding and check mark.
 const MENU_ROOM: Rems = rems(3.);
 
-/// An option of the model select, listed by name under its provider and shown with it
-/// once chosen.
+/// An option of the model select, listed by name under its provider.
 #[derive(Clone, PartialEq)]
 pub(super) struct ModelChoice {
     id: String,
@@ -109,14 +108,6 @@ impl SelectItem for ModelChoice {
     type Value = String;
 
     fn title(&self) -> SharedString {
-        if self.provider.is_empty() {
-            self.name.clone()
-        } else {
-            format!("{} · {}", self.name, self.provider).into()
-        }
-    }
-
-    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.name.clone()
     }
 
