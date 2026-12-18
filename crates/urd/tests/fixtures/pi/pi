@@ -35,22 +35,15 @@ while IFS= read -r line; do
             printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
             continue ;;
         *'"type":"get_available_models"'*)
-            printf '{"type":"response","command":"get_available_models","id":"%s","success":true,"data":{"models":[{"provider":"loopback","id":"fixture","name":"fixture"},{"provider":"loopback","id":"reflect","name":"Reflect"}]}}\n' "$id"
+            printf '{"type":"response","command":"get_available_models","id":"%s","success":true,"data":{"models":[{"provider":"loopback","id":"fixture","name":"fixture","reasoning":false},{"provider":"loopback","id":"reflect","name":"Reflect","reasoning":true}]}}\n' "$id"
             continue ;;
         *'"type":"set_model"'*)
             if [ "${PWD##*/}" = refuse ]; then
                 printf '{"type":"response","command":"set_model","id":"%s","success":false,"error":"Model refused"}\n' "$id"
                 continue
             fi
-            case $line in
-                *'"modelId":"reflect"'*) levels='["off","minimal","low","medium","high"]' ;;
-                *) levels='["off"]' ;;
-            esac
             printf '%s\n' "$line" >> configured
             printf '{"type":"response","command":"set_model","id":"%s","success":true}\n' "$id"
-            continue ;;
-        *'"type":"get_available_thinking_levels"'*)
-            printf '{"type":"response","command":"get_available_thinking_levels","id":"%s","success":true,"data":{"levels":%s}}\n' "$id" "$levels"
             continue ;;
         *'"type":"set_thinking_level"'*)
             printf '%s\n' "$line" >> configured

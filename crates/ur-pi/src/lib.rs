@@ -4,14 +4,13 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
-use ur_harness::{
-    Change, Discovered, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus,
-};
+use ur_harness::{Change, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus};
 
 /// Ur's ID for Pi, also the name of its directory.
 pub const ID: &str = "pi";
@@ -586,96 +585,81 @@ impl Pi {
     }
 }
 
-/// Asks Pi, one command at a time, for its default settings, its models and each model's
-/// thinking levels.
-#[derive(Debug, Default)]
-pub struct Discovery {
-    serial: u64,
-    default: Option<Settings>,
-    /// Models not yet asked about, each with the command selecting it, the one being asked
-    /// about last.
-    pending: Vec<(Value, Model)>,
-    models: Vec<Model>,
+/// Asks Pi, without a conversation, for its default settings and its models.
+#[must_use]
+pub fn discover(home: &Path) -> Launch {
+    let mut launch = launch(home, vec!["--no-session".into()]);
+    (launch.first).extend(write(&json!({"id":"2", "type":"get_available_models"})));
+    launch
 }
 
-impl Discovery {
-    /// Discover the models Pi offers with its files in `home`, without a conversation.
-    #[must_use]
-    pub fn start(home: &Path) -> (Self, Launch) {
-        let discovery = Self {
-            serial: 1,
-            ..Self::default()
-        };
-        (discovery, launch(home, vec!["--no-session".into()]))
-    }
-
-    /// Read one line of Pi's output.
-    ///
-    /// # Errors
-    /// Invalid output, or a refused command other than selecting a model.
-    pub fn feed(&mut self, line: &str) -> Result<Discovered> {
-        let record: Value = serde_json::from_str(line).context("invalid Pi record")?;
+/// The models and default settings in Pi's replies to [`discover`].
+///
+/// # Errors
+/// Invalid output, a refused query, or output that ends before both replies.
+pub fn models(mut lines: impl Iterator<Item = io::Result<String>>) -> Result<Models> {
+    let mut found = (None, None);
+    loop {
+        if let (Some(models), Some(default)) = found {
+            return Ok(Models { models, default });
+        }
+        let line = lines
+            .next()
+            .context("Pi exited before listing its models")??;
+        let record: Value = serde_json::from_str(&line).context("invalid Pi record")?;
         if record["type"] != "response" {
-            return Ok(Discovered::Read);
+            continue;
         }
         let reply: Reply = serde_json::from_value(record)?;
         ensure!(
-            reply.success || reply.command == "set_model",
+            reply.success,
             "Pi refused {}: {}",
             reply.command,
             reply.error.unwrap_or_default()
         );
         match reply.command.as_str() {
-            "get_state" => {
-                self.default = Some(settings(&reply.data)?);
-                return Ok(self.command(json!({"type":"get_available_models"})));
-            }
+            "get_state" => found.1 = Some(settings(&reply.data)?),
             "get_available_models" => {
-                let models = reply.data["models"]
-                    .as_array()
-                    .context("missing Pi models")?;
-                for model in models.iter().rev() {
-                    let field = |key| model[key].as_str().context("invalid Pi model");
-                    let (provider, id) = (field("provider")?, field("id")?);
-                    self.pending.push((
-                        json!({"type":"set_model", "provider":provider, "modelId":id}),
-                        Model {
-                            id: format!("{provider}/{id}"),
-                            provider: provider.into(),
-                            name: field("name").unwrap_or(id).into(),
-                            efforts: Vec::new(),
-                        },
-                    ));
-                }
+                let models = reply.data["models"].as_array();
+                found.0 = Some(
+                    models
+                        .context("missing Pi models")?
+                        .iter()
+                        .map(model)
+                        .collect::<Result<_>>()?,
+                );
             }
-            // A model Pi lists but refuses to select is not offered.
-            "set_model" if !reply.success => {
-                self.pending.pop();
-            }
-            "set_model" => {
-                return Ok(self.command(json!({"type":"get_available_thinking_levels"})));
-            }
-            "get_available_thinking_levels" => {
-                let (_, mut model) = self.pending.pop().context("unexpected Pi levels")?;
-                model.efforts = serde_json::from_value(reply.data["levels"].clone())?;
-                self.models.push(model);
-            }
-            _ => return Ok(Discovered::Read),
+            _ => {}
         }
-        let Some((command, _)) = self.pending.last() else {
-            return Ok(Discovered::Done(Models {
-                models: std::mem::take(&mut self.models),
-                default: self.default.take().context("Pi listed models first")?,
-            }));
-        };
-        Ok(self.command(command.clone()))
     }
+}
 
-    fn command(&mut self, mut command: Value) -> Discovered {
-        self.serial += 1;
-        command["id"] = self.serial.to_string().into();
-        Discovered::Write(write(&command))
-    }
+/// A model Pi lists, with the thinking levels Pi's `getSupportedThinkingLevels` gives it.
+fn model(model: &Value) -> Result<Model> {
+    let field = |key| model[key].as_str().context("invalid Pi model");
+    let (provider, id) = (field("provider")?, field("id")?);
+    // Without reasoning only "off"; with it, each level not mapped to null, and xhigh and
+    // max only when mapped.
+    let efforts = if model["reasoning"] == true {
+        let levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+        let map = &model["thinkingLevelMap"];
+        levels
+            .into_iter()
+            .filter(|level| match map.get(level) {
+                Some(mapped) => !mapped.is_null(),
+                None => !matches!(*level, "xhigh" | "max"),
+            })
+            .map(String::from)
+            .collect()
+    } else {
+        vec!["off".into()]
+    };
+    Ok(Model {
+        id: format!("{provider}/{id}"),
+        provider: provider.into(),
+        name: field("name").unwrap_or(id).into(),
+        efforts,
+    })
 }
 
 #[derive(Deserialize)]

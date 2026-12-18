@@ -78,7 +78,7 @@ pub struct Settings {
 pub struct Model {
     /// ID to choose it by.
     pub id: String,
-    /// Who serves it, as the harness names it, or empty when the harness names no one.
+    /// Who serves it, as the harness names it.
     pub provider: String,
     /// Name to show.
     pub name: String,
@@ -105,17 +105,6 @@ impl Models {
                     || model.efforts.is_empty() && settings.effort.is_empty())
         })
     }
-}
-
-/// What model discovery needs after a line of output.
-#[derive(Debug)]
-pub enum Discovered {
-    /// The next line.
-    Read,
-    /// To write these bytes, then read on.
-    Write(Vec<u8>),
-    /// Nothing more: the harness offers these.
-    Done(Models),
 }
 
 /// Apply in order. Positions count from zero in the session's item list.
@@ -162,7 +151,7 @@ pub struct Launch {
     pub args: Vec<OsString>,
     /// Variables to set, or to remove when `None`, in order.
     pub env: Vec<(OsString, Option<OsString>)>,
-    /// First input, a query whose reply ends startup or begins discovery.
+    /// First input: a query whose reply ends startup, or every query of discovery.
     pub first: Vec<u8>,
 }
 

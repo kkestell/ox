@@ -159,6 +159,12 @@ Further 1.10.0 probes:
   `reasoning`. After `set_model`, `get_available_thinking_levels` listed `off`
   for `fixture` and `off`, `minimal`, `low`, `medium`, `high` for `reflect`.
   `set_model` left `settings.json` unchanged.
+- `get_available_thinking_levels` returns `getSupportedThinkingLevels(model)`
+  from pi-ai, which reads only the model's `reasoning` and `thinkingLevelMap`:
+  `off` alone without reasoning; otherwise each of `off`, `minimal`, `low`,
+  `medium`, `high`, `xhigh`, `max` not mapped to `null`, with `xhigh` and
+  `max` only when mapped. `get_available_models` included both fields; with
+  the built-in catalog, 319 of 477 models had a `thinkingLevelMap`.
 - After `set_model` to `reflect`, the level was `off`. Pi's RPC mode hands each
   input line to `void handleInputLine(line)` without awaiting the previous one,
   so a `set_thinking_level` written right after `set_model` can run before the

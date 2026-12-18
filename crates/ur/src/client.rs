@@ -35,7 +35,7 @@ use crate::{BUNDLE_ID, install, service};
 use conversation::Transcript;
 use transport::{Connected, Link};
 use watch::{Pending, Watch};
-use window::{Choices, ModelChoice, Offered};
+use window::{Choice, Offered};
 
 const RETRY: Duration = Duration::from_millis(250);
 
@@ -94,9 +94,9 @@ struct Client {
     transcript: Transcript,
     composer: Entity<TextareaState>,
     model: Entity<SelectState<Offered>>,
-    effort: Entity<SelectState<Choices>>,
-    /// What the selects were last set to show.
-    shown: Option<(Vec<ModelChoice>, Choices, Option<Settings>)>,
+    effort: Entity<SelectState<Vec<Choice>>>,
+    /// The harness, count of models listed and settings the selects were last set to show.
+    shown: Option<(String, usize, Option<Settings>)>,
     /// Width of the model menu, set with the models it lists.
     model_menu: Pixels,
     launch_notice: Option<String>,
@@ -150,18 +150,17 @@ impl Client {
             InputEvent::Change => cx.notify(),
             _ => (),
         });
-        let model = cx.new(|cx| {
-            SelectState::new(Offered::new(Vec::new()), None, window, cx).searchable(true)
-        });
+        let model =
+            cx.new(|cx| SelectState::new(Offered::new([]), None, window, cx).searchable(true));
         let model_chosen = cx.subscribe_in(&model, window, |this, _, event, window, cx| {
             if let SelectEvent::Confirm(Some(model)) = event {
-                this.choose_model(model, window, cx);
+                this.choose(Some(model), None, window, cx);
             }
         });
-        let effort = cx.new(|cx| SelectState::<Choices>::new(Vec::new(), None, window, cx));
+        let effort = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let effort_chosen = cx.subscribe_in(&effort, window, |this, _, event, window, cx| {
             if let SelectEvent::Confirm(Some(effort)) = event {
-                this.choose_effort(effort, window, cx);
+                this.choose(None, Some(effort), window, cx);
             }
         });
         let connection = cx.spawn_in(window, async move |this, cx| {

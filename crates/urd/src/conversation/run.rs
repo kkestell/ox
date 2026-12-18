@@ -14,8 +14,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
-use ur_agents::Discovery;
-use ur_harness::{Discovered, Launch, Models};
+use ur_harness::{Launch, Models};
 use ur_protocol::{Paths, ResponseBody, SessionInfo, SessionState};
 
 use super::store::{Stopped, Store};
@@ -255,7 +254,7 @@ impl Sessions {
 
     fn discover(&self, harness: Harness) -> Result<Models> {
         let home = self.home(harness)?;
-        let (mut discovery, launch) = Discovery::start(harness, &home);
+        let launch = harness.discover(&home);
         let mut child = command(&launch, &home)?.stderr(Stdio::null()).spawn()?;
         let pid = Pid::from_child(&child);
         let (finished, deadline) = mpsc::channel::<()>();
@@ -266,17 +265,10 @@ impl Sessions {
         });
         let mut stdin = child.stdin.take().expect("spawned with piped stdin");
         let stdout = child.stdout.take().expect("spawned with piped stdout");
-        let result = (|| {
-            stdin.write_all(&launch.first)?;
-            for line in BufReader::new(stdout.take(DISCOVERY_OUTPUT)).lines() {
-                match discovery.feed(&line?)? {
-                    Discovered::Read => {}
-                    Discovered::Write(bytes) => stdin.write_all(&bytes)?,
-                    Discovered::Done(models) => return Ok(models),
-                }
-            }
-            bail!("it exited or did not answer in time")
-        })();
+        let result = stdin
+            .write_all(&launch.first)
+            .map_err(Into::into)
+            .and_then(|()| harness.models(BufReader::new(stdout.take(DISCOVERY_OUTPUT)).lines()));
         drop(finished);
         watchdog.join().expect("the watchdog does not panic");
         // Not yet reaped, so the PID is still the child's.

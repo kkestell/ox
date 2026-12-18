@@ -1,10 +1,11 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
+use std::io;
 use std::path::Path;
 
 use anyhow::Result;
 use ur_claude::Claude;
-use ur_harness::{Change, Discovered, Item, Launch, Phase, Settings};
+use ur_harness::{Change, Item, Launch, Models, Phase, Settings};
 use ur_pi::Pi;
 
 /// An agent program this build runs.
@@ -50,6 +51,27 @@ impl Harness {
         match self {
             Self::Pi => ur_pi::INTERRUPTIBLE,
             Self::Claude => ur_claude::INTERRUPTIBLE,
+        }
+    }
+
+    /// How to ask the harness, with its files in `home`, for its models. Its output ends
+    /// with the replies [`Self::models`] reads.
+    #[must_use]
+    pub fn discover(self, home: &Path) -> Launch {
+        match self {
+            Self::Pi => ur_pi::discover(home),
+            Self::Claude => ur_claude::discover(home),
+        }
+    }
+
+    /// The models in the output of [`Self::discover`].
+    ///
+    /// # Errors
+    /// Invalid output, a failure the harness reports, or output that ends first.
+    pub fn models(self, lines: impl Iterator<Item = io::Result<String>>) -> Result<Models> {
+        match self {
+            Self::Pi => ur_pi::models(lines),
+            Self::Claude => ur_claude::models(lines),
         }
     }
 }
@@ -153,43 +175,6 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
             Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
-        }
-    }
-}
-
-/// Discovery of the models a harness offers.
-#[derive(Debug)]
-pub enum Discovery {
-    /// Pi's discovery.
-    Pi(ur_pi::Discovery),
-    /// Claude Code's discovery.
-    Claude(ur_claude::Discovery),
-}
-
-impl Discovery {
-    /// Discover the models `harness` offers with its files in `home`.
-    #[must_use]
-    pub fn start(harness: Harness, home: &Path) -> (Self, Launch) {
-        match harness {
-            Harness::Pi => {
-                let (pi, launch) = ur_pi::Discovery::start(home);
-                (Self::Pi(pi), launch)
-            }
-            Harness::Claude => {
-                let (claude, launch) = ur_claude::Discovery::start(home);
-                (Self::Claude(claude), launch)
-            }
-        }
-    }
-
-    /// Read one line of the harness's output.
-    ///
-    /// # Errors
-    /// Invalid output or a failure the harness reports.
-    pub fn feed(&mut self, line: &str) -> Result<Discovered> {
-        match self {
-            Self::Pi(pi) => pi.feed(line),
-            Self::Claude(claude) => claude.feed(line),
         }
     }
 }

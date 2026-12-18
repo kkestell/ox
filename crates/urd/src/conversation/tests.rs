@@ -1,8 +1,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use ur_agents::Discovery;
-use ur_harness::{Change, Discovered, Model, Models};
+use ur_harness::{Change, Model, Models};
 
 use super::session::{Outcome, ToolStatus};
 use super::*;
@@ -968,24 +967,15 @@ fn claude_replays_a_model_change_as_command_output_outside_a_run() {
     assert_eq!(c.session.items, []);
 }
 
+/// The queries `harness` is sent to discover its models, and the models in `replies`.
 fn discover(harness: Harness, replies: &[Value]) -> (Vec<Value>, Models) {
-    let (mut discovery, launch) = Discovery::start(harness, Path::new("/home"));
-    let mut written = vec![launch.first];
-    for reply in replies {
-        match discovery.feed(&reply.to_string()).unwrap() {
-            Discovered::Read => {}
-            Discovered::Write(bytes) => written.push(bytes),
-            Discovered::Done(models) => {
-                let lines = written.concat();
-                let lines = lines.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
-                return (
-                    lines.map(|l| serde_json::from_slice(l).unwrap()).collect(),
-                    models,
-                );
-            }
-        }
-    }
-    panic!("discovery did not finish")
+    let first = harness.discover(Path::new("/home")).first;
+    let first = first.strip_suffix(b"\n").unwrap().split(|&b| b == b'\n');
+    let replies = replies.iter().map(|reply| Ok(reply.to_string()));
+    (
+        first.map(|l| serde_json::from_slice(l).unwrap()).collect(),
+        harness.models(replies).unwrap(),
+    )
 }
 
 fn model(id: &str, provider: &str, name: &str, efforts: &[&str]) -> Model {
@@ -998,47 +988,21 @@ fn model(id: &str, provider: &str, name: &str, efforts: &[&str]) -> Model {
 }
 
 #[test]
-fn pi_lists_the_models_it_selects_with_their_levels() {
+fn pi_lists_models_with_the_levels_their_map_allows() {
     let state: Value = serde_json::from_str(RECORDING.lines().nth(1).unwrap()).unwrap();
-    let ok = |id: &str, command: &str, data: Value| json!({"type":"response", "id":id, "command":command, "success":true, "data":data});
-    let models = json!({"models":[
-        {"provider":"loopback", "id":"fixture", "name":"fixture"},
-        {"provider":"loopback", "id":"gone", "name":"Gone"},
-        {"provider":"loopback", "id":"reflect", "name":"Reflect"},
-    ]});
-    let (written, offered) = discover(
-        Harness::Pi,
-        &[
-            state,
-            ok("2", "get_available_models", models),
-            ok("3", "set_model", json!({})),
-            ok(
-                "4",
-                "get_available_thinking_levels",
-                json!({"levels":["off"]}),
-            ),
-            json!({"type":"response", "id":"5", "command":"set_model", "success":false,
-                "error":"Model not found: loopback/gone"}),
-            ok("6", "set_model", json!({})),
-            ok(
-                "7",
-                "get_available_thinking_levels",
-                json!({"levels":["off", "low", "high"]}),
-            ),
-        ],
-    );
-    let set = |id: &str, model: &str| json!({"id":id, "type":"set_model", "provider":"loopback", "modelId":model});
-    let levels = |id: &str| json!({"id":id, "type":"get_available_thinking_levels"});
+    let models = json!({"type":"response", "id":"2", "command":"get_available_models",
+        "success":true, "data":{"models":[
+        {"provider":"loopback", "id":"fixture", "name":"fixture", "reasoning":false},
+        {"provider":"loopback", "id":"reflect", "name":"Reflect", "reasoning":true},
+        {"provider":"other", "id":"mapped", "name":"Mapped", "reasoning":true,
+            "thinkingLevelMap":{"off":null, "minimal":"low", "xhigh":"xhigh", "max":null}},
+    ]}});
+    let (written, offered) = discover(Harness::Pi, &[models, state]);
     assert_eq!(
         written,
         [
             json!({"id":"1", "type":"get_state"}),
             json!({"id":"2", "type":"get_available_models"}),
-            set("3", "fixture"),
-            levels("4"),
-            set("5", "gone"),
-            set("6", "reflect"),
-            levels("7"),
         ]
     );
     assert_eq!(
@@ -1050,7 +1014,13 @@ fn pi_lists_the_models_it_selects_with_their_levels() {
                     "loopback/reflect",
                     "loopback",
                     "Reflect",
-                    &["off", "low", "high"]
+                    &["off", "minimal", "low", "medium", "high"]
+                ),
+                model(
+                    "other/mapped",
+                    "other",
+                    "Mapped",
+                    &["minimal", "low", "medium", "high", "xhigh"]
                 ),
             ],
             default: settings("loopback/fixture", "off"),
@@ -1061,11 +1031,9 @@ fn pi_lists_the_models_it_selects_with_their_levels() {
 #[test]
 fn claude_lists_models_once_with_aliases_named_for_the_last() {
     let settings_reply: Value = serde_json::from_str(CLAUDE.lines().nth(1).unwrap()).unwrap();
-    let mut settings_reply = settings_reply;
-    settings_reply["response"]["request_id"] = "2".into();
     let efforts = json!(["low", "high"]);
     let initialize = json!({"type":"control_response", "response":{"subtype":"success",
-    "request_id":"1", "response":{"models":[
+    "request_id":"2", "response":{"models":[
         {"value":"default", "resolvedModel":"claude-opus-5-5", "displayName":"Default (recommended)",
             "supportsEffort":true, "supportedEffortLevels":efforts},
         {"value":"opus", "resolvedModel":"claude-opus-5-5", "displayName":"Opus",
@@ -1079,14 +1047,14 @@ fn claude_lists_models_once_with_aliases_named_for_the_last() {
             .iter()
             .map(|w| &w["request"]["subtype"])
             .collect::<Vec<_>>(),
-        ["initialize", "get_settings"]
+        ["get_settings", "initialize"]
     );
     assert_eq!(
         offered,
         Models {
             models: vec![
-                model("claude-opus-5-5", "", "Opus", &["low", "high"]),
-                model("claude-haiku-5-5", "", "Haiku", &[]),
+                model("claude-opus-5-5", "anthropic", "Opus", &["low", "high"]),
+                model("claude-haiku-5-5", "anthropic", "Haiku", &[]),
             ],
             default: settings("claude-opus-5-5", "medium"),
         }

@@ -11,19 +11,19 @@ use gpui_kit::component::{
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
     menu::DropdownMenu,
-    searchable_list::{SearchableGroup, SearchableListDelegate, SearchableVec},
+    searchable_list::{SearchableGroup, SearchableVec},
     select::{Select, SelectItem},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Action, AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu,
-    MenuItem, ParentElement, PathPromptOptions, Pixels, Rems, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, Task, TestSupportExt, TextStyle, WeakEntity, Window,
+    Action, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu, MenuItem,
+    ParentElement, PathPromptOptions, Pixels, Rems, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, TextStyle, WeakEntity, Window,
     WindowBounds, WindowOptions, actions, div, px, rems, size,
 };
 use ur_protocol::{
-    ChildExit, HarnessInfo, Models, RequestBody, SessionInfo, SessionState, Settings, Stop,
+    ChildExit, HarnessInfo, Model, RequestBody, SessionInfo, SessionState, Settings, Stop,
 };
 
 use super::{Client, Daemon, conversation, watch};
@@ -69,8 +69,8 @@ pub(super) fn options(cx: &App) -> WindowOptions {
     }
 }
 
-/// An option of the effort select.
-#[derive(Clone, PartialEq)]
+/// An option of a settings select.
+#[derive(Clone)]
 pub(super) struct Choice {
     value: String,
     title: SharedString,
@@ -88,86 +88,14 @@ impl SelectItem for Choice {
     }
 }
 
-pub(super) type Choices = Vec<Choice>;
+/// The models to choose from, by name under their providers.
+pub(super) type Offered = SearchableVec<SearchableGroup<Choice>>;
 
 /// Width of the model select.
 const MODEL: Rems = rems(20.);
 
 /// Room in the model menu beside a name, for the menu's padding and check mark.
 const MENU_ROOM: Rems = rems(3.);
-
-/// An option of the model select, listed by name under its provider.
-#[derive(Clone, PartialEq)]
-pub(super) struct ModelChoice {
-    id: String,
-    provider: SharedString,
-    name: SharedString,
-}
-
-impl SelectItem for ModelChoice {
-    type Value = String;
-
-    fn title(&self) -> SharedString {
-        self.name.clone()
-    }
-
-    fn value(&self) -> &String {
-        &self.id
-    }
-}
-
-/// The models to choose from, grouped by provider in the order the harness lists them.
-pub(super) struct Offered(SearchableVec<SearchableGroup<ModelChoice>>);
-
-impl Offered {
-    pub fn new(models: Vec<ModelChoice>) -> Self {
-        let mut groups: Vec<SearchableGroup<ModelChoice>> = Vec::new();
-        for model in models {
-            match groups
-                .iter_mut()
-                .find(|group| group.title == model.provider)
-            {
-                Some(group) => group.items.push(model),
-                None => groups.push(SearchableGroup::new(model.provider.clone()).item(model)),
-            }
-        }
-        Self(SearchableVec::new(groups))
-    }
-}
-
-impl SearchableListDelegate for Offered {
-    type Item = ModelChoice;
-
-    fn sections_count(&self, cx: &App) -> usize {
-        self.0.sections_count(cx)
-    }
-
-    /// The provider, or no header for models without one.
-    fn section(&self, section: usize) -> Option<AnyElement> {
-        let first = self.0.item(IndexPath::default().section(section))?;
-        (!first.provider.is_empty()).then(|| first.provider.clone().into_any_element())
-    }
-
-    fn items_count(&self, section: usize) -> usize {
-        self.0.items_count(section)
-    }
-
-    fn item(&self, ix: IndexPath) -> Option<&ModelChoice> {
-        self.0.item(ix)
-    }
-
-    fn position<V>(&self, value: &V) -> Option<IndexPath>
-    where
-        ModelChoice: SelectItem<Value = V>,
-        V: PartialEq,
-    {
-        self.0.position(value)
-    }
-
-    fn perform_search(&mut self, query: &str, window: &mut Window, cx: &mut App) -> Task<()> {
-        self.0.perform_search(query, window, cx)
-    }
-}
 
 pub(super) struct Folders {
     pub client: WeakEntity<Client>,
@@ -446,39 +374,62 @@ impl Client {
         sidebar.child(footer)
     }
 
-    /// The models and efforts to offer for `info`, and the settings to show.
-    fn choices(&self, info: &SessionInfo) -> (Vec<ModelChoice>, Choices, Option<Settings>) {
-        let settings = self.settings(info);
-        let offered = match self.models(info) {
-            Some(Ok(models)) => &*models.models,
+    /// The models the harness of `info` lists, none before urd answers or if it couldn't.
+    fn listed(&self, info: &SessionInfo) -> &[Model] {
+        match self.models(info) {
+            Some(Ok(models)) => &models.models,
             _ => &[],
-        };
-        let mut models: Vec<ModelChoice> = offered
-            .iter()
-            .map(|model| ModelChoice {
-                id: model.id.clone(),
-                provider: model.provider.clone().into(),
-                name: model.name.clone().into(),
-            })
-            .collect();
-        let mut efforts = Vec::new();
-        if let Some(settings) = &settings {
-            if let Some(model) = offered.iter().find(|model| model.id == settings.model) {
-                efforts.clone_from(&model.efforts);
-            } else {
-                // Settings in use before urd lists the models, or that it doesn't list.
-                models.insert(
-                    0,
-                    ModelChoice {
-                        id: settings.model.clone(),
-                        provider: SharedString::default(),
-                        name: settings.model.clone().into(),
-                    },
-                );
-                efforts.extend(Some(settings.effort.clone()).filter(|e| !e.is_empty()));
+        }
+    }
+
+    /// The effort levels to offer with `settings`: those of its model, or its own effort if
+    /// urd doesn't list the model.
+    fn efforts(&self, info: &SessionInfo, settings: &Settings) -> Vec<String> {
+        let listed = self.listed(info).iter().find(|m| m.id == settings.model);
+        listed.map_or_else(
+            || {
+                Some(settings.effort.clone())
+                    .filter(|e| !e.is_empty())
+                    .into_iter()
+                    .collect()
+            },
+            |model| model.efforts.clone(),
+        )
+    }
+
+    /// Set the selects to the selected session's choices, when those changed.
+    pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let info = self.selected.and_then(|id| self.sessions.get(&id));
+        // Urd lists a harness's models once per connection.
+        let shown = info.map(|info| {
+            (
+                info.harness.clone(),
+                self.listed(info).len(),
+                self.settings(info),
+            )
+        });
+        if shown == self.shown {
+            return;
+        }
+        let mut groups: Vec<SearchableGroup<Choice>> = Vec::new();
+        for model in info.map_or(&[][..], |info| self.listed(info)) {
+            let choice = Choice {
+                value: model.id.clone(),
+                title: model.name.clone().into(),
+            };
+            match groups
+                .iter_mut()
+                .find(|group| group.title == model.provider)
+            {
+                Some(group) => group.items.push(choice),
+                None => groups.push(SearchableGroup::new(model.provider.clone()).item(choice)),
             }
         }
-        let efforts = efforts
+        let settings = shown.as_ref().and_then(|(_, _, settings)| settings.clone());
+        let efforts: Vec<Choice> = info
+            .zip(settings.as_ref())
+            .map(|(info, settings)| self.efforts(info, settings))
+            .unwrap_or_default()
             .into_iter()
             .map(|effort| {
                 let mut chars = effort.chars();
@@ -491,18 +442,6 @@ impl Client {
                 }
             })
             .collect();
-        (models, efforts, settings)
-    }
-
-    /// Set the selects to the selected session's choices, when those changed.
-    pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = (self.selected)
-            .and_then(|id| self.sessions.get(&id))
-            .map(|info| self.choices(info));
-        if shown == self.shown {
-            return;
-        }
-        let (models, efforts, settings) = shown.clone().unwrap_or_default();
         // As wide as its longest name, like a native popup menu, and no narrower than the select.
         let rem = window.rem_size();
         // The menu's small text.
@@ -511,19 +450,18 @@ impl Client {
             font_family: cx.theme().font_family.clone(),
             ..TextStyle::default()
         };
-        let widest = models
-            .iter()
+        let widest = (groups.iter().flat_map(|group| &group.items))
             .map(|model| {
-                let run = text.to_run(model.name.len());
+                let run = text.to_run(model.title.len());
                 let line = window
                     .text_system()
-                    .shape_line(model.name.clone(), size, &[run], None);
+                    .shape_line(model.title.clone(), size, &[run], None);
                 line.width
             })
             .fold(px(0.), Pixels::max);
         self.model_menu = (widest + MENU_ROOM.to_pixels(rem)).max(MODEL.to_pixels(rem));
         self.model.update(cx, |state, cx| {
-            state.set_items(Offered::new(models), window, cx);
+            state.set_items(SearchableVec::new(groups), window, cx);
             match &settings {
                 Some(settings) => state.set_selected_value(&settings.model, window, cx),
                 None => state.set_selected_index(None, window, cx),
@@ -539,58 +477,26 @@ impl Client {
         self.shown = shown;
     }
 
-    pub(super) fn choose_model(
+    /// Ask urd for the shown settings with the `model` or `effort` chosen, keeping the effort
+    /// where the model takes it, then show those urd has yet to apply.
+    pub(super) fn choose(
         &mut self,
-        model: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.configure(
-            |models, shown| {
-                let efforts = &models.models.iter().find(|m| m.id == model)?.efforts;
-                Some(Settings {
-                    model: model.into(),
-                    // Keep the effort where the new model takes it.
-                    effort: if efforts.contains(&shown.effort) {
-                        shown.effort
-                    } else {
-                        efforts.first().cloned().unwrap_or_default()
-                    },
-                })
-            },
-            window,
-            cx,
-        );
-    }
-
-    pub(super) fn choose_effort(
-        &mut self,
-        effort: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.configure(
-            |_, shown| {
-                Some(Settings {
-                    effort: effort.into(),
-                    ..shown
-                })
-            },
-            window,
-            cx,
-        );
-    }
-
-    /// Ask urd for the settings `choose` makes of those shown, or show those again.
-    fn configure(
-        &mut self,
-        choose: impl FnOnce(&Models, Settings) -> Option<Settings>,
+        model: Option<&String>,
+        effort: Option<&String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let request = self.action_target().and_then(|info| {
             let shown = self.settings(info)?;
-            let settings = choose(self.models(info)?.as_ref().ok()?, shown.clone())?;
+            let model = model.unwrap_or(&shown.model);
+            let efforts = &self.listed(info).iter().find(|m| &m.id == model)?.efforts;
+            let effort = (effort.or(Some(&shown.effort)))
+                .filter(|effort| efforts.contains(effort))
+                .or(efforts.first());
+            let settings = Settings {
+                model: model.clone(),
+                effort: effort.cloned().unwrap_or_default(),
+            };
             (settings != shown).then_some(RequestBody::Configure {
                 session: info.id,
                 settings,
@@ -629,7 +535,10 @@ impl Client {
         let fixed = self.action_target().is_none()
             || matches!(info.state, SessionState::Starting | SessionState::Stopping)
             || !matches!(self.models(info), Some(Ok(_)));
-        let effort = (self.shown.as_ref()).is_some_and(|(_, efforts, _)| !efforts.is_empty());
+        let settings = self.settings(info);
+        let effort = (settings.as_ref()).is_some_and(|s| !self.efforts(info, s).is_empty());
+        // Shows a model urd doesn't list, which the select has no option for.
+        let model = settings.map_or_else(|| "Model".into(), |settings| settings.model);
         let composer = h_flex()
             .items_end()
             .gap_2()
@@ -659,7 +568,7 @@ impl Client {
                         .id("model")
                         .small()
                         .accessibility_label("Model")
-                        .placeholder("Model")
+                        .placeholder(model)
                         .search_placeholder("Search models")
                         .menu_width(self.model_menu)
                         .disabled(fixed),

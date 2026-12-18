@@ -4,13 +4,12 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{
-    Change, Discovered, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus,
-};
+use ur_harness::{Change, Item, Launch, Model, Models, Outcome, Phase, Settings, ToolStatus};
 
 /// Ur's ID for Claude Code, also the name of its directory.
 pub const ID: &str = "claude";
@@ -102,34 +101,38 @@ fn error_text(result: &Value) -> String {
     result["subtype"].as_str().unwrap_or("Claude failed").into()
 }
 
-/// Asks Claude for its model list and the settings it starts with.
-#[derive(Debug, Default)]
-pub struct Discovery {
-    models: Option<Vec<Model>>,
-    default: Option<Settings>,
+/// Asks Claude, without a conversation, for the settings it starts with and its models.
+#[must_use]
+pub fn discover(home: &Path) -> Launch {
+    let mut first = control("1", &json!({"subtype":"get_settings"}));
+    first.extend(control("2", &json!({"subtype":"initialize"})));
+    launch(home, Vec::new(), first)
 }
 
-impl Discovery {
-    /// Discover the models Claude offers with its files in `home`, without a conversation.
-    #[must_use]
-    pub fn start(home: &Path) -> (Self, Launch) {
-        let mut first = control("1", &json!({"subtype":"initialize"}));
-        first.extend(control("2", &json!({"subtype":"get_settings"})));
-        (Self::default(), launch(home, Vec::new(), first))
-    }
-
-    /// Read one line of Claude's output.
-    ///
-    /// # Errors
-    /// Invalid output, a failure or a refused request.
-    pub fn feed(&mut self, line: &str) -> Result<Discovered> {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
+/// The models and default settings in Claude's replies to [`discover`], all served by the
+/// provider its settings name.
+///
+/// # Errors
+/// Invalid output, a failure, a refused request, or output that ends before both replies.
+pub fn models(mut lines: impl Iterator<Item = io::Result<String>>) -> Result<Models> {
+    let mut found: (Option<Vec<Model>>, Option<(Settings, String)>) = (None, None);
+    loop {
+        if let (Some(mut models), Some((default, provider))) = found {
+            for model in &mut models {
+                model.provider.clone_from(&provider);
+            }
+            return Ok(Models { models, default });
+        }
+        let line = lines
+            .next()
+            .context("Claude exited before listing its models")??;
+        let Ok(record) = serde_json::from_str::<Value>(&line) else {
             bail!("Claude: {}", line.trim());
         };
         match record["type"].as_str() {
             Some("result") => bail!("{}", error_text(&record)),
             Some("control_response") => {}
-            _ => return Ok(Discovered::Read),
+            _ => continue,
         }
         let reply = &record["response"];
         ensure!(
@@ -137,45 +140,40 @@ impl Discovery {
             "Claude refused: {}",
             reply["error"].as_str().unwrap_or_default()
         );
-        match reply["request_id"].as_str() {
-            Some("1") => {
-                let mut models: Vec<Model> = Vec::new();
-                for entry in reply["response"]["models"]
-                    .as_array()
-                    .context("missing Claude models")?
-                {
-                    let text = |key| entry[key].as_str().context("invalid Claude model");
-                    // An alias such as `opus` lists the model it resolves to, which a session
-                    // reports. Aliases share models: `default`, then `opus`, name Opus.
-                    let id = text("resolvedModel").or_else(|_| text("value"))?;
-                    let name = text("displayName")?.to_owned();
-                    let efforts = if entry["supportsEffort"] == true {
-                        serde_json::from_value(entry["supportedEffortLevels"].clone())?
-                    } else {
-                        Vec::new()
-                    };
-                    match models.iter_mut().find(|model| model.id == id) {
-                        Some(model) => model.name = name,
-                        None => models.push(Model {
-                            id: id.into(),
-                            provider: String::new(),
-                            name,
-                            efforts,
-                        }),
-                    }
-                }
-                self.models = Some(models);
-            }
-            Some("2") => self.default = Some(settings(reply)?),
-            _ => {}
+        if reply["request_id"] == "1" {
+            let provider = match reply["response"]["applied"]["apiProvider"].as_str() {
+                Some("firstParty") | None => "anthropic",
+                Some(other) => other,
+            };
+            found.1 = Some((settings(reply)?, provider.to_owned()));
+            continue;
         }
-        Ok(match (&self.models, &self.default) {
-            (Some(models), Some(default)) => Discovered::Done(Models {
-                models: models.clone(),
-                default: default.clone(),
-            }),
-            _ => Discovered::Read,
-        })
+        let mut models: Vec<Model> = Vec::new();
+        for entry in reply["response"]["models"]
+            .as_array()
+            .context("missing Claude models")?
+        {
+            let text = |key| entry[key].as_str().context("invalid Claude model");
+            // An alias such as `opus` lists the model it resolves to, which a session
+            // reports. Aliases share models: `default`, then `opus`, name Opus.
+            let id = text("resolvedModel").or_else(|_| text("value"))?;
+            let name = text("displayName")?.to_owned();
+            let efforts = if entry["supportsEffort"] == true {
+                serde_json::from_value(entry["supportedEffortLevels"].clone())?
+            } else {
+                Vec::new()
+            };
+            match models.iter_mut().find(|model| model.id == id) {
+                Some(model) => model.name = name,
+                None => models.push(Model {
+                    id: id.into(),
+                    provider: String::new(),
+                    name,
+                    efforts,
+                }),
+            }
+        }
+        found.0 = Some(models);
     }
 }
 
