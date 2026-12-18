@@ -198,6 +198,7 @@ fn macos_conversation_window() {
     ui.command("resize 1000 720");
     ui.command(&format!("click id:session-{other}"));
     ui.expect("id:title", question);
+    ui.expect("id:state", "Ready");
     until("short answer", || {
         (ui.visible("id:item-4").first()?["bounds"]["height"].as_f64()? > 80.).then_some(())
     });
@@ -210,13 +211,15 @@ fn macos_conversation_window() {
     ui.command("type wait for review");
     ui.command("key enter");
     ui.expect("id:state", "Working");
+    until("enabled interrupt", || {
+        (ui.visible("id:interrupt").first()?["disabled"] != true).then_some(())
+    });
     ui.command("click id:interrupt");
     ui.expect("id:outcome", "Interrupted");
     ui.command("quit");
     assert!(until("debug client exit", || ui.child.try_wait().unwrap()).success());
     let log = fs::read_to_string(dir.join("received")).unwrap();
-    assert_eq!(log.lines().count(), 1);
-    assert!(log.ends_with(" inspect the reader\n"));
+    assert_eq!(log.split_once(' ').unwrap().1, "inspect the reader\n");
     let log = fs::read_to_string(short.join("received")).unwrap();
     let prompts: Vec<_> = log.lines().map(|s| s.split_once(' ').unwrap().1).collect();
     assert_eq!(prompts, [question, "wait for review"]);

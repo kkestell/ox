@@ -768,7 +768,9 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
         w.input("wait here", cx);
         w.press("enter", cx);
     });
-    ui.wait(cx, "two tools", |w, _| w.find_all("disclosure").len() == 2);
+    ui.wait(cx, "two tools and enabled End", |w, _| {
+        w.find_all("disclosure").len() == 2 && w.find("end").disabled() != Some(true)
+    });
     ui.frame(cx, |w, cx| {
         assert_eq!(w.find("title").label(), Some("wait here"));
         assert!(w.try_find("send").is_none());
@@ -783,10 +785,12 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
         assert!(w.within("item-2").try_find("tool-details").is_none());
     });
     ui.click(cx, "end");
+    ui.frame(cx, |w, _| assert!(w.find("ok").visible()));
     ui.press(cx, "escape");
     ui.frame(cx, |w, _| {
         assert!(w.try_find("ok").is_none());
         assert!(w.find("interrupt").visible());
+        assert_ne!(w.find("interrupt").disabled(), Some(true));
     });
     ui.press(cx, "escape");
     ui.ready(cx, 1);

@@ -26,9 +26,7 @@ Open two sessions in the same checkout. Trace a problem in one and review a prop
 
 The first-use fixes are on `main`. `5941fb43` starts a session from the folder picker, uses harness-neutral labels, restores tool-row padding and removes redundant tooltips and routine completion rows. `54e53e50` checks the database read-only before installing or replacing a bundle. Cross-protocol preparation remains part of task 8.
 
-### Remaining work
-
-- **Reliable tests.** Holder deadlines and traffic (`a4573e23`), explicit test lock release (`762b4bdc`) and daemon readiness (`ac778282`) are done. Check the client and installation tests for concrete false passes or false failures. Fix the assumption in the existing test or remove duplicate coverage. No production hooks, scheduling guesses, repeated runs or tests of internal sequencing. Preserve real restart and upgrade coverage. Finish with independent review of the reliability changes.
+**Test reliability.** Fixed holder deadlines and traffic (`a4573e23`), explicit test lock release (`762b4bdc`) and daemon readiness (`ac778282`). Window tests now wait for usable controls and verify that Escape dismisses the confirmation without interrupting work. The installation audit found no changes needed.
 
 ### 8. Installed upgrade
 
