@@ -614,7 +614,8 @@ for (const [name, request] of [
       await stop;
     } else await button(page, "Decline").click();
     await expect(card).toHaveCount(0);
-    await expect(editor).toBeFocused();
+    if (phone()) await expect(editor).not.toBeFocused();
+    else await expect(editor).toBeFocused();
     await expect(editor).toHaveValue("after this turn");
     await expect(image).toBeVisible();
   });

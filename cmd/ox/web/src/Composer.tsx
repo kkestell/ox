@@ -112,11 +112,13 @@ export function Composer({
   const waiting = !!approval;
   const drop = useImageDrop(active && !waiting && !locked ? input.onFiles : undefined);
   const wasWaiting = useRef(waiting);
+  // iOS raises no keyboard for focus without a tap, and a focused editor drops
+  // the home-indicator clearance, so the phone leaves focus to the user.
   useLayoutEffect(() => {
-    if (active && wasWaiting.current && !waiting && document.activeElement === document.body)
+    if (desktop && active && wasWaiting.current && !waiting && document.activeElement === document.body)
       editor.current?.focus({ preventScroll: true });
     wasWaiting.current = waiting;
-  }, [active, editor, waiting]);
+  }, [desktop, active, editor, waiting]);
   const menuEnabled = active && !waiting && !editing && steer && canSubmit("queue");
   const trigger = useMenuTrigger(menuEnabled ? setMenu : undefined);
   useEffect(() => {
