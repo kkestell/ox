@@ -18,9 +18,9 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     Action, AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu,
-    MenuItem, ParentElement, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, Task, TestSupportExt, WeakEntity, Window, WindowBounds,
-    WindowOptions, actions, div, px, rems, size,
+    MenuItem, ParentElement, PathPromptOptions, Pixels, Rems, Render, Role, SharedString,
+    StatefulInteractiveElement, Styled, Task, TestSupportExt, TextStyle, WeakEntity, Window,
+    WindowBounds, WindowOptions, actions, div, px, rems, size,
 };
 use ur_protocol::{
     ChildExit, HarnessInfo, Models, RequestBody, SessionInfo, SessionState, Settings, Stop,
@@ -90,6 +90,12 @@ impl SelectItem for Choice {
 
 pub(super) type Choices = Vec<Choice>;
 
+/// Width of the model select.
+const MODEL: Rems = rems(20.);
+
+/// Room in the model menu beside a name, for the menu's padding and check mark.
+const MENU_ROOM: Rems = rems(3.);
+
 /// An option of the model select, listed by name under its provider and shown with it
 /// once chosen.
 #[derive(Clone, PartialEq)]
@@ -106,7 +112,7 @@ impl SelectItem for ModelChoice {
         if self.provider.is_empty() {
             self.name.clone()
         } else {
-            format!("{} ({})", self.name, self.provider).into()
+            format!("{} · {}", self.name, self.provider).into()
         }
     }
 
@@ -506,6 +512,25 @@ impl Client {
             return;
         }
         let (models, efforts, settings) = shown.clone().unwrap_or_default();
+        // As wide as its longest name, like a native popup menu, and no narrower than the select.
+        let rem = window.rem_size();
+        // The menu's small text.
+        let size = rems(0.875).to_pixels(rem);
+        let text = TextStyle {
+            font_family: cx.theme().font_family.clone(),
+            ..TextStyle::default()
+        };
+        let widest = models
+            .iter()
+            .map(|model| {
+                let run = text.to_run(model.name.len());
+                let line = window
+                    .text_system()
+                    .shape_line(model.name.clone(), size, &[run], None);
+                line.width
+            })
+            .fold(px(0.), Pixels::max);
+        self.model_menu = (widest + MENU_ROOM.to_pixels(rem)).max(MODEL.to_pixels(rem));
         self.model.update(cx, |state, cx| {
             state.set_items(Offered::new(models), window, cx);
             match &settings {
@@ -638,14 +663,14 @@ impl Client {
             .gap_2()
             .child(
                 // A select fills its parent.
-                div().w(rems(20.)).child(
+                div().w(MODEL).child(
                     Select::new(&self.model)
                         .id("model")
                         .small()
                         .accessibility_label("Model")
                         .placeholder("Model")
                         .search_placeholder("Search models")
-                        .menu_width(rems(24.))
+                        .menu_width(self.model_menu)
                         .disabled(fixed),
                 ),
             )

@@ -21,8 +21,8 @@ use gpui_kit::component::{
     select::{SelectEvent, SelectState},
 };
 use gpui_kit::{
-    App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Subscription, Task, TaskExt,
-    WeakEntity, Window, px,
+    App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Pixels, Subscription, Task,
+    TaskExt, WeakEntity, Window, px,
 };
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
@@ -97,6 +97,8 @@ struct Client {
     effort: Entity<SelectState<Choices>>,
     /// What the selects were last set to show.
     shown: Option<(Vec<ModelChoice>, Choices, Option<Settings>)>,
+    /// Width of the model menu, set with the models it lists.
+    model_menu: Pixels,
     launch_notice: Option<String>,
     command_notice: Option<String>,
     focus: FocusHandle,
@@ -191,6 +193,7 @@ impl Client {
             model,
             effort,
             shown: None,
+            model_menu: px(0.),
             launch_notice: notice,
             command_notice: None,
             focus,
