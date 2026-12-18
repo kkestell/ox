@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use ur_protocol::{ChildExit, End, RequestBody, SessionInfo, SessionState};
 
-use super::{Client, Daemon};
+use super::{Client, Daemon, conversation};
 use crate::BUILD_ID;
 
 actions!(ur, [Quit, CloseWindow, NewSession, Interrupt]);
@@ -405,7 +405,7 @@ impl Client {
                 h_flex()
                     .items_end()
                     .w_full()
-                    .max_w(rems(48.))
+                    .max_w(conversation::MAX_WIDTH)
                     .mx_auto()
                     .p_4()
                     .gap_2()

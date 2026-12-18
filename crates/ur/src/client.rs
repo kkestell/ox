@@ -21,7 +21,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, AppContext, AsyncWindowContext, Context, Entity, FocusHandle, Subscription, Task, TaskExt,
-    WeakEntity, Window,
+    WeakEntity, Window, px,
 };
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
@@ -69,6 +69,7 @@ fn launch_notice(result: Result<()>, status: service::Status) -> Option<String> 
 
 fn init(cx: &mut App) {
     gpui_kit::init(cx);
+    Theme::update(cx, |theme| theme.font_size = px(14.));
     window::bind_keys(cx);
 }
 

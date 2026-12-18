@@ -19,6 +19,8 @@ use ur_protocol::{Item, Outcome, ResponseBody, ToolStatus};
 
 use super::Client;
 
+pub(super) const MAX_WIDTH: gpui_kit::Rems = rems(56.);
+
 #[derive(Default)]
 pub(super) struct Transcript {
     pub rows: Vec<Row>,
@@ -129,7 +131,7 @@ impl Client {
             .role(Role::ListItem)
             .test_support()
             .w_full()
-            .max_w(rems(48.))
+            .max_w(MAX_WIDTH)
             .mx_auto()
             .px_4()
             .py_1();
