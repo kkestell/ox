@@ -4,11 +4,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Workflow
 
-Follow [Milestone 2](docs/roadmap-2.md) and [Deterministic execution](docs/roadmap-determinism.md). Both roadmaps' decisions are requirements for every change.
-
-For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its workflow replaces `/ox-task` and the Review row below. Commit each of the three tasks after Plan, Work and verification. The coordinator reviews each plan and diff. Four fresh reviewers cover the milestone at the end. The usual checks and permission rules apply.
-
-- A change that adds or alters behavior is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
+- For a behavior change, the coordinator runs `/ox-task`: `/ox-plan`, `/ox-work`, `/ox-review`, verification and one commit. Keep plans, work logs and reviews in Ox's records directory, outside the repository.
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the fix in `@` against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
 - The coordinator starts every stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
 - The coordinator reads the plan before implementation, reviews the full diff against the plan and work log, runs every required check itself and checkpoints the verified result.
@@ -20,7 +16,7 @@ For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its wo
   | Review          | `claude` | `claude-opus-5-5`      | `high` |
 
 - A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
-- Tasks run in roadmap order. Milestone 2 task 6 may run alongside the holder tests in a separate jj workspace. Complete both before changing the daemon tests. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
+- If a required check cannot run, report it to the user and stop before starting the next task.
 
 ## Task workspaces
 
@@ -53,14 +49,14 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 - `make test-pi`: runs an installed Pi against a loopback provider in a fresh home, with no credentials: a file read, a streamed answer, an interrupt, and a follow-up. Needs Pi and Node on the `PATH`. Required for every change to the Pi adapter, the session rules, or the code that connects them.
 - `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths, and does not install a login item. The session that runs it opens every screenshot. Required for every change to the window or to the streams it reads.
 - `make test-skip-adoption`: starts a ticker without `urd`, then checks that an ordinary `urd` lists it and one that skips adoption doesn't. Required for every change to `urd`'s adoption or to `crates/urd/tests/holders.rs`.
-- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders. Required when a roadmap gate names them.
+- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders. Run when the task requires them.
 - `make format`: rewrites the code in the style `make lint` checks.
 
 Each required check passes on the code that is committed.
 
 ## Verification
 
-- The roadmap defines the required behavior. Existing tests are evidence of intended behavior, not requirements in themselves.
+- Existing tests are evidence of intended behavior, not requirements in themselves.
 - Test existing production functions directly. When a specific behavior cannot be tested deterministically, extract only the logic that test needs.
 - Assert observable results. Cover meaningful event orderings, missing events and failure paths. Supply time explicitly for timer decisions.
 - Test each behavior at the cheapest layer that can establish it. Delete redundant tests.
