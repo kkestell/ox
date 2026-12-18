@@ -9,9 +9,9 @@ Follow [Milestone 2](docs/roadmap-2.md) and [Deterministic execution](docs/roadm
 For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its workflow replaces `/ox-task` and the Review row below. Commit each of the three tasks after Plan, Work and verification. The coordinator reviews each plan and diff. Four fresh reviewers cover the milestone at the end. The usual checks and permission rules apply.
 
 - A change that adds or alters behavior is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
-- A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the staged fix against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
-- The session that runs the cycle starts the stages, runs the checks, and commits. The stage sessions write the plans, code, tests, work logs, and reviews.
-- Before committing, the session that runs the cycle runs every check the change requires itself and reads the staged diff against the stage reports.
+- A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the fix in `@` against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
+- The coordinator starts every stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
+- The coordinator reads the plan before implementation, reviews the full diff against the plan and work log, runs every required check itself and checkpoints the verified result.
 - Each stage session runs with this harness, model, and effort:
 
   | Stage           | Harness  | Model                  | Effort |
@@ -20,7 +20,16 @@ For [Deterministic execution](docs/roadmap-determinism.md#workflow) only, its wo
   | Review          | `claude` | `claude-opus-5-5`      | `high` |
 
 - A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
-- Tasks run in roadmap order. Milestone 2 task 6 may run alongside the holder tests in a separate checkout. Complete both before changing the daemon tests. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
+- Tasks run in roadmap order. Milestone 2 task 6 may run alongside the holder tests in a separate jj workspace. Complete both before changing the daemon tests. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
+
+## Task workspaces
+
+Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`). Where a stage skill calls for staged changes, use `@`.
+
+1. From the main workspace, the coordinator creates one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. All stages of that task share this directory. Independent tasks get separate workspaces.
+2. Stages leave their changes in `@` for the next stage. The coordinator checks `jj st` and `jj diff` in the task workspace, resolves any conflicts, verifies the result and runs `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
+3. From a clean main workspace, use `jj new <change-id>` to advance to a direct successor, or `jj new <change-id-a> <change-id-b>` to combine independent checkpoints. Resolve conflicts in the files, confirm with `jj st` and run the required checks on the combined result before `jj commit -m "Merge <a> and <b>"`.
+4. Once the result is integrated and all stage sessions are finished, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace. Push only at the user's request.
 
 ## Scope
 

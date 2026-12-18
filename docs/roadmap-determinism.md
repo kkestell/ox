@@ -21,7 +21,7 @@ Give each task one `/ox-plan` and one `/ox-work`, each in its own child
 session. Match the early Ur plans in detail: specify types and signatures,
 state ownership, event and action order, production wiring, failure paths,
 implementation order and exact test assertions. The coordinator verifies the
-staged change against the plan and work log, runs the required checks and
+task diff against the plan and work log, runs the required checks and
 commits the task, marking it done here, before starting the next. Keep the
 [project checks, permissions and verification rules](../AGENTS.md#checks).
 
@@ -29,7 +29,7 @@ The coordinator reviews each plan before implementation and each diff before
 commit. Finish the milestone with four fresh `/ox-review` sessions:
 two `claude` / `claude-opus-5-5` and two `pi` / `openai/gpt-6.3-astra`, all
 at high effort. The coordinator assigns scopes covering all three tasks and
-their interactions, and lets only one reviewer edit the checkout at a time.
+their interactions, and lets only one reviewer edit the workspace at a time.
 
 ## Tasks
 
