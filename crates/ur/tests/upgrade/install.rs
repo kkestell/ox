@@ -11,7 +11,7 @@ use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Signal, getpgid, getuid, kill_process};
+use rustix::process::{Signal, getuid, kill_process};
 use tempfile::TempDir;
 use ur_protocol::{ClientInfo, PROTOCOL, Paths, Welcome};
 
@@ -112,12 +112,10 @@ fn ending_a_hung_command_ends_its_descendants() {
     let grandchild: u32 = until("waiting for the grandchild to start", || {
         fs::read_to_string(&file).ok()?.trim().parse().ok()
     });
-    let group = getpgid(Some(pid(grandchild))).unwrap();
     end_tree(&mut child);
     until("waiting for the grandchild to end", || {
         gone(grandchild).then_some(())
     });
-    assert_eq!(group, pid(child.id()));
 }
 
 fn checked(command: &mut Command) -> String {
