@@ -143,7 +143,9 @@ a running turn is refused with `no turn is running`.
 `text`. It queues the text behind every input that session has not taken,
 starting the session first when parked, and returns `Accepted <message_id> for
 <to>.` without waiting for delivery. Refusal returns no ID. Acceptance publishes
-`prompt_queued`. See [Session updates](protocol.md#session-updates) for uptake,
+`prompt_queued`. Queue order is arrival order, not one model step per message:
+waiting messages, reports, notices, and a user steer can be taken together, each
+under its own ID. See [Session updates](protocol.md#session-updates) for uptake,
 cancellation, and attribution, and [Drop notices](#drop-notices) for a message
 dropped before it is taken. A blank `to` or `text`, `to` naming the caller, a
 session that does not exist, or a session that is not the caller's child is
@@ -406,7 +408,8 @@ the rest with read_session on <from>.)`.
 archived, or being deleted. Each delivery sends all reports pending for the
 recipient in one input, in the order Ox kept them. The input starts a parked
 recipient or queues behind a running harness's untaken inputs, just like a
-message. The harness takes it after its current step. If a
+message. The next eligible model step takes it with other waiting inputs; no
+separate reply is needed for each delivery. If a
 [Stop](protocol.md#sessioninterrupt) cancels an untaken reports input, its
 reports from remaining children wait for the recipient to resume. If it resumes
 before the harness finishes cancelling inputs, delivery waits until the harness
@@ -431,11 +434,11 @@ Session ...
 When a session drops a message its harness had not taken, on
 [`session/interrupt`](protocol.md#sessioninterrupt), the parent's
 [`interrupt_session`](#interrupt_session), or when its agent ends, fails to
-start, or refuses the input, it sends the message's sender a notice. A child's
-parent takes the notice with the child's [reports](#session-reports). The notice
-is a report whose `from`, `from_label`, and optional `from_name` identify the
-dropping session and whose `text` quotes the first 200 characters of the dropped
-message:
+start, or refuses the input, it sends the message's sender a notice for that
+message, even if several were dropped together. A child's parent takes the
+notice with the child's [reports](#session-reports). The notice is a report
+whose `from`, `from_label`, and optional `from_name` identify the dropping
+session and whose `text` quotes the first 200 characters of the dropped message:
 
 ```text
 Ox dropped your message because <why> before it took the message. Your message began:

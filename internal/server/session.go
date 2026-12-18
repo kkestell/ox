@@ -111,10 +111,9 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 	return sess
 }
 
-// sendPrompt refuses a user prompt while any input waits for the agent to
-// take it; a message waits its turn instead.
+// A Stop-and-send reservation owns the first input after the pause.
 func (sess *session) sendPrompt(input agent.Input) (string, error) {
-	if len(sess.snapshot().Queued) != 0 {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.inputs.replacement != nil {
 		return "", agent.ErrBusy
 	}
 	if err := sess.deliver(input, "", nil); err != nil {

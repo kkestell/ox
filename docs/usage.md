@@ -238,9 +238,11 @@ arrow beside **Steer** or right-click **Steer**. On a phone, touch and hold
 - **Guide the current work.** Choose **Steer** (or **Steer now** in the send
   menu) or press **Return** on desktop. The message waits for the agent's next
   opportunity to take input: a tool call or approval can hold it up, and if the
-  turn ends first, it can start the next turn. It shows dimmed above the working
-  timer until taken, then appears as an ordinary transcript entry. Ox refuses
-  another send while an input is waiting.
+  turn ends first, it can start the next turn. You can steer again while
+  messages are waiting. The next eligible model step takes your steer together
+  with waiting messages, child reports, and shell completions, in arrival order.
+  Each stays dimmed above the working timer until taken, then appears as an
+  ordinary transcript entry.
 - **Save a separate task for later.** Choose **Queue for after this turn** from
   the send menu. Each task gets its own turn, oldest first. Above three rows,
   choose the queued-message count to expand the list. Choose a row's pencil on

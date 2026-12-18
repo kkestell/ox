@@ -100,6 +100,9 @@ The user may see only the question dialog: tool results and text you wrote earli
       return { content: [{ type: "text", text: answered(input) }], details: undefined }
     },
   })
+  pi.on("turn_end", async (event, ctx) => {
+    if (event.outcome === "completed") await ctx.ui.input("ox:next-input", "", { signal: ctx.signal })
+  })
   pi.on("tool_call", async (event, ctx) => {
     // A nested call's ID is its top-level call's ID, a slash, and a number.
     const call = { tool_name: event.toolName, tool_use_id: event.toolCallId.split("/")[0], input: event.input }

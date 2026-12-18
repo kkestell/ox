@@ -839,11 +839,15 @@ func TestResumeBeforeReportCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release.Close()
-	s, c, _ := claudeReporting(t, takePrompt+`read report
-uuid=${report##*'"uuid":"'}; uuid=${uuid%%'"'*}
+	s, c, _ := claudeReporting(t, takePrompt+`read first
+uuid=${first##*'"uuid":"'}; uuid=${uuid%%'"'*}
+read second
+secondID=${second##*'"uuid":"'}; secondID=${secondID%%'"'*}
 read stop
-read go < '`+gate+`'
+case "$stop" in *'"cancel_queued":true'*) ;; *) exit 2;; esac
 printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+read go < '`+gate+`'
+printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$secondID"
 echo '{"type":"result","subtype":"success","result":"stopped"}'
 echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
 `+takePrompt+`echo '{"type":"result","subtype":"success","result":"done"}'
@@ -862,7 +866,7 @@ exec cat >/dev/null`)
 	}
 	params := map[string]string{"session_id": parent}
 	stop := c.send("session/interrupt", params)
-	if u := c.update(parent, agent.UpdatePromptCancelled); len(u.Reports) != 1 || u.Reports[0].Text != "second" {
+	if u := c.update(parent, agent.UpdatePromptCancelled); len(u.Reports) != 1 || u.Reports[0].Text != "first" {
 		t.Fatal(u)
 	}
 	other := connect(t, s)

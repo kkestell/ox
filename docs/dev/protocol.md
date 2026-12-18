@@ -492,11 +492,11 @@ before any machine input released by the resume. A prompt sent while the harness
 works may join the running turn or start a new turn after the previous `result`.
 A successful send publishes `prompt_queued` until the harness takes the prompt
 (`prompt`) or it is dropped (`prompt_cancelled`). Queued input waits for the
-harness's next opportunity, not necessarily the end of the turn. A send while
-any input is still queued, including a message from another session
-([`send_message`](mcp-tools.md#send_message)), returns `-32002`. A send while a
-model or effort change is pending is held until the change applies, and is given
-to the harness even when the harness refused the change.
+harness's next opportunity, not necessarily the end of the turn. A send is
+accepted behind waiting inputs, including messages from another session. The
+next eligible model step takes those inputs together in arrival order. A send
+while a model or effort change is pending is held until the change applies, and
+is given to the harness even when the harness refused the change.
 
 ### `session/stop_and_send`
 
@@ -519,7 +519,7 @@ handoff failure and process exit cancel an unhanded replacement without replay.
 `session/queue_follow_up` takes the same prompt as `session/send` and returns
 `{message_id}`. It accepts a separate later turn only in a working, unpaused
 session, including one waiting on an approval. It neither starts nor resumes a
-session. These tasks do not count against `session/send`'s busy guard.
+session. Steering neither consumes these tasks nor starts their turns.
 
 Edit and remove take `session_id` and `message_id` and return `{}`. An edit can
 replace `text`, remove this item's `remove_image_ids`, and append base64
@@ -671,14 +671,14 @@ session ignores its updates until the response arrives.
 {"jsonrpc":"2.0","id":5,"result":{"model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","state":"requires_action","queued":[],"processes":[],"approvals":[{"request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"tool_use_id":"toolu_example"}}],"history":[{"message_id":"prompt-id","type":"prompt","text":"Create notes.txt.","time":"2026-11-18T19:53:50Z"},{"message_id":"prompt-id","type":"text_delta","text":"I'll create the file.","time":"2026-11-18T19:53:51Z"},{"message_id":"prompt-id","type":"tool_use","tool_use_id":"toolu_example","tool_name":"mcp__ox__shell","input":{"command":"touch notes.txt"},"time":"2026-11-18T19:53:52Z"}]}}
 ```
 
-| Field                                | Meaning                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                                                                                   |
-| `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                                                                                           |
-| `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                                                                                            |
-| `approvals`                          | Pending native harness and Ox tool approvals, each with its own `request_id` and `request`.                                                                                                                                                                                                                          |
-| `queued`                             | Inputs awaiting uptake, not editable follow-ups, oldest first. Each has `message_id` and `text`, with `images` for a prompt with images, `from`, `from_label`, and optional `from_name` for a message, `reports` for session reports, or `shell_completion` for a detached command's result. An empty queue is `[]`. |
-| `history`                            | The session's recorded updates, oldest first, in the form of `session/update` params without the live fields `session_id`, `turn_started_at`, and `sidebar_recency`.                                                                                                                                                 |
+| Field                                | Meaning                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `model`, `effort`, `permission_mode` | The settings the session now uses.                                                                                                                                                                                                                                                                                                                                                               |
+| `pending`                            | The `model` and `effort` the user chose that the harness has not applied yet, present only while a change is [pending](#sessionconfigure).                                                                                                                                                                                                                                                       |
+| `state`                              | `parked`, or the execution state: `running`, `requires_action`, `idle`, or `background`. A prompt is `running` from the moment `session/send` accepts it.                                                                                                                                                                                                                                        |
+| `approvals`                          | Pending native harness and Ox tool approvals, each with its own `request_id` and `request`.                                                                                                                                                                                                                                                                                                      |
+| `queued`                             | Inputs awaiting uptake, in acceptance order, with one entry per original input even when taken together. Editable follow-ups are separate. Each has `message_id` and `text`, with `images` for a prompt with images, `from`, `from_label`, and optional `from_name` for a message, `reports` for session reports, or `shell_completion` for a detached command's result. An empty queue is `[]`. |
+| `history`                            | The session's recorded updates, oldest first, in the form of `session/update` params without the live fields `session_id`, `turn_started_at`, and `sidebar_recency`.                                                                                                                                                                                                                             |
 
 The daemon records every session's `prompt`, `text_delta`, `reasoning_delta`,
 `tool_use`, `tool_result`, `result`, `exited`, `parked`, `usage`, and `context`
@@ -1009,12 +1009,14 @@ Subscribed clients receive `session/update` with `session_id` and `type` inside
 releases the session. A releasing `state` update names the latest prompt the
 harness took or dropped. An `exited` update names the prompt whose turn it cut
 short, or else the latest prompt it dropped. A prompt the harness takes during
-an earlier prompt's turn tags the rest of that turn. `time` is when the daemon
-published the update, as an RFC 3339 timestamp; a recorded reply's `text_delta`
-carries the time of its first fragment. Turns Claude starts itself, such as a
-scheduled prompt firing or a background task finishing, produce the same updates
-without `message_id`. Such a turn can run after a prompt's `result` and before
-the `idle` or `background` that releases it:
+an earlier prompt's turn tags the rest of that turn. When several inputs are
+taken together, each has its own `prompt`; subsequent output names the last
+input. `time` is when the daemon published the update, as an RFC 3339 timestamp;
+a recorded reply's `text_delta` carries the time of its first fragment. Turns
+Claude starts itself, such as a scheduled prompt firing or a background task
+finishing, produce the same updates without `message_id`. Such a turn can run
+after a prompt's `result` and before the `idle` or `background` that releases
+it:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","message_id":"prompt-id","type":"text_delta","text":"This repository ","time":"2026-11-18T19:53:50.674Z"}}
@@ -1190,7 +1192,8 @@ session whose snapshot it needs, then follows the notifications.
 
 Error responses echo the JSON-RPC request ID. Parse errors and invalid request
 envelopes use `id: null`. Error messages for operation failures can include
-underlying process or I/O errors.
+underlying process or I/O errors. Archiving a working session, for example,
+returns:
 
 ```json
 {"jsonrpc":"2.0","id":5,"error":{"code":-32002,"message":"session is busy"}}
@@ -1204,6 +1207,6 @@ underlying process or I/O errors.
 | `-32602` | Missing or invalid method parameters.                                                                                                                            |
 | `-32000` | Operation failed, such as a harness that cannot be launched, a process write failure, a database write failure, or an approval response the harness cannot take. |
 | `-32001` | Workspace, session, or image not found.                                                                                                                          |
-| `-32002` | Session is busy; a prompt or message is already queued, or a session to archive is working.                                                                      |
+| `-32002` | Session is busy, for example a send during a reserved replacement or an archive while a session is working.                                                      |
 | `-32003` | Approval request is no longer pending, including duplicate or cancelled answers.                                                                                 |
 | `-32004` | A worktree holds work its removal would lose.                                                                                                                    |

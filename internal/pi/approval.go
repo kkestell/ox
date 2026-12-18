@@ -28,6 +28,10 @@ func (a *Agent) dialog(r record) {
 	case "input", "select", "confirm", "editor":
 		// Pi answers abort only once no dialog is open, and it can open the
 		// next call's dialog before it reads the abort.
+		if r.Method == "input" && r.Title == "ox:next-input" {
+			a.dispatch(r.ID) // immediately releases the hook if stopping
+			return
+		}
 		if a.stopping() {
 			a.cancelDialog(r.ID)
 			return
@@ -145,6 +149,16 @@ func (a *Agent) answer(id string, response map[string]any) {
 	if err := a.stdin.Encode(response); err != nil {
 		a.onError(fmt.Errorf("answer Pi: %w", err))
 	}
+}
+
+func (a *Agent) releaseBoundary(id string) bool {
+	if id != "" {
+		if err := a.stdin.Encode(map[string]any{"type": "extension_ui_response", "id": id, "value": ""}); err != nil {
+			a.giveUp("answer Pi input boundary: " + err.Error())
+			return false
+		}
+	}
+	return true
 }
 
 func (a *Agent) allow(id string) {

@@ -69,6 +69,17 @@ func (t *Tracker) First() (Input, bool) {
 	return t.queued[0], true
 }
 
+// NextBatch borrows the waiting model inputs up to the next builtin. A
+// leading builtin stands alone. The slice is valid until the queue changes.
+func (t *Tracker) NextBatch() []Input {
+	for i, in := range t.queued {
+		if in.Builtin != "" {
+			return t.queued[:max(i, 1)]
+		}
+	}
+	return t.queued
+}
+
 func (t *Tracker) Len() int {
 	return len(t.queued)
 }

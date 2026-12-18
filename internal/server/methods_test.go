@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -2184,7 +2185,7 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 	}
 }
 
-// A prompt sent while the harness works is queued, one at a time, until the
+// A prompt sent while the harness works is queued until the
 // harness takes it or Stop drops it.
 func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 	s := fakeServer(t, openStore(t), 0)
@@ -2232,14 +2233,15 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 			if queued := c.update(id, "prompt_queued"); queued.MessageID != sent.MessageID || queued.Text != nextPrompt {
 				t.Fatalf("prompt_queued names another prompt: %+v", queued)
 			}
-			if busy := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-				t.Fatalf("a second prompt was queued: %+v", busy.Error)
+			var again string
+			if ending == "stop" {
+				again = sendUserPrompt(t, c, id, "again")
 			}
 			var snapshot struct {
 				Queued []agent.Input `json:"queued"`
 			}
 			json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-			if len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != nextPrompt {
+			if len(snapshot.Queued) == 0 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != nextPrompt || (again != "" && (len(snapshot.Queued) != 2 || snapshot.Queued[1].MessageID != again || again == sent.MessageID)) {
 				t.Fatalf("the snapshot does not hold the queued prompt: %+v", snapshot.Queued)
 			}
 
@@ -2251,6 +2253,9 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				c.call("session/interrupt", map[string]string{"session_id": id})
 				if cancelled := c.update(id, "prompt_cancelled"); cancelled.MessageID != sent.MessageID || cancelled.Text != nextPrompt {
 					t.Fatalf("prompt_cancelled names another prompt: %+v", cancelled)
+				}
+				if u := c.update(id, "prompt_cancelled"); u.MessageID != again {
+					t.Fatal(u)
 				}
 				c.idle(id)
 				json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &history)
@@ -2709,9 +2714,8 @@ func (ms *messaging) runB() {
 	ms.c.idle(ms.b)
 }
 
-// waiting has B wait on an approval with a prompt from the user queued and
-// A's message waiting behind it, and returns the approval and both inputs.
-func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent.Update) {
+// waiting queues A's messages, then a user steer, behind B's pending approval.
+func (ms *messaging) waiting(userText string, messages ...string) (agent.Update, []agent.Update) {
 	t, c, a, b := ms.t, ms.c, ms.a, ms.b
 	t.Helper()
 	c.forget(b)
@@ -2720,40 +2724,43 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	later := queueLater(t, c, b, "separate task")
 	queueLater(t, c, b, "another separate task")
 	c.forget(b)
+	var inputs []agent.Update
+	var waiting []string
+	for _, text := range messages {
+		receipt, refused := ms.fromA.tool("send_message", map[string]string{"to": b, "text": text})
+		u := c.update(b, "prompt_queued")
+		if refused || u.From != a || u.FromLabel != "first from A" || u.Text != text || u.MessageID == "" || receipt != "Accepted "+u.MessageID+" for "+b+"." {
+			t.Fatal(receipt, u)
+		}
+		inputs = append(inputs, u)
+		waiting = append(waiting, u.MessageID)
+	}
 	c.call("session/send", map[string]string{"session_id": b, "text": userText})
 	queued := c.update(b, "prompt_queued")
 	if queued.From != "" || queued.Text != userText {
 		t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
 	}
-	receipt, refused := ms.fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
-	if refused {
-		t.Fatal(receipt)
-	}
-	waiting := c.update(b, "prompt_queued")
-	if receipt != "Accepted "+waiting.MessageID+" for "+b+"." || queued.MessageID == waiting.MessageID {
-		t.Fatalf("receipt %q for user %s and parent %s", receipt, queued.MessageID, waiting.MessageID)
-	}
-	if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
-		t.Fatalf("prompt_queued is not A's message: %+v", waiting)
-	}
+	inputs = append(inputs, queued)
 	var got struct {
 		Queued []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-	if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != "first from A" {
-		t.Fatalf("the snapshot does not hold the full queue in order: %+v", got.Queued)
+	if len(got.Queued) != len(inputs) {
+		t.Fatal(got.Queued)
 	}
-	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
+	for i, u := range inputs {
+		if got.Queued[i].MessageID != u.MessageID || got.Queued[i].From != u.From {
+			t.Fatal(got.Queued)
+		}
 	}
 	if rows := readQueues(t, c, b).FollowUps; len(rows) != 2 || rows[0].MessageID != later {
 		t.Fatalf("steering consumed follow-ups: %+v", rows)
 	}
-	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, later) || strings.Contains(text, "separate task") || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued; waiting: "+waiting.MessageID+")") || strings.Contains(text, "[taken "+waiting.MessageID+"]") {
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, later) || strings.Contains(text, "separate task") || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, fmt.Sprintf("(waiting for approval: T, %d queued; waiting: %s)", len(inputs), strings.Join(waiting, ", "))) || slices.ContainsFunc(waiting, func(id string) bool { return strings.Contains(text, "[taken "+id+"]") }) {
 		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
 	}
 	c.forget(b)
-	return asked, [2]agent.Update{queued, waiting}
+	return asked, inputs
 }
 
 // notified waits for the notice that Stop on B dropped A's message, text,
@@ -2858,18 +2865,22 @@ func TestMessagesWaitBehindQueuedInputs(t *testing.T) {
 	c, b := ms.c, ms.b
 
 	t.Log("inputs wait their turn in order")
-	approval, waitingInputs := ms.waiting("same correction", "same correction")
+	approval, waitingInputs := ms.waiting("same correction", "one more report", "same correction")
 	c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	for _, want := range waitingInputs {
 		if taken := c.update(b, "prompt"); taken.MessageID != want.MessageID || taken.From != want.From || taken.Text != want.Text || taken.FromLabel != want.FromLabel {
 			t.Fatalf("the next input %+v was not taken: %+v", want, taken)
 		}
 	}
+	reply := c.update(b, "result")
+	if reply.MessageID != waitingInputs[2].MessageID || !strings.Contains(reply.Result.Text, "one more report") || strings.Count(reply.Result.Text, "same correction") != 2 {
+		t.Fatal(reply)
+	}
 	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Count(text, "[taken "+waitingInputs[1].MessageID+"]: same correction") != 1 || strings.Contains(text, "waiting:") {
 		t.Fatalf("after uptake: %q", text)
 	}
 	for _, u := range c.updates(b) {
-		if u.Type == "prompt_queued" {
+		if u.Type == "prompt_queued" && slices.ContainsFunc(waitingInputs, func(want agent.Update) bool { return u.MessageID == want.MessageID }) {
 			t.Fatalf("an input was announced again when taken: %+v", u)
 		}
 	}
@@ -2911,7 +2922,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		t.Fatalf("after Stop B is listed as %+v", got)
 	}
 
-	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[1].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
+	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[0].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
 
@@ -2989,10 +3000,17 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	if first := c.next(func(m message) bool { return applied(m) || isPrompt(m) }); !applied(first) {
 		t.Fatalf("an input was taken before the configuration applied: %+v", first)
 	}
-	for _, want := range []string{prompt.MessageID, sent.MessageID, later} {
+	for _, want := range []string{prompt.MessageID, sent.MessageID} {
 		if taken := c.update(b, "prompt"); taken.MessageID != want {
 			t.Fatalf("%s was not taken next after the configuration: %+v", want, taken)
 		}
+	}
+	reply := c.update(b, "result")
+	if reply.MessageID != sent.MessageID || !strings.Contains(reply.Result.Text, "not the user") {
+		t.Fatal(reply)
+	}
+	if next := c.update(b, "prompt"); next.MessageID != later {
+		t.Fatal(next)
 	}
 	c.idle(b)
 }
@@ -3896,7 +3914,7 @@ func TestSettingsChangeDuringTurn(t *testing.T) {
 		want(failed, applied, nil)
 	}
 
-	t.Log("held input is queued for session/get and refuses another prompt; an interrupt drops it, ends the turn, and the change applies")
+	t.Log("session/get lists both held inputs; an interrupt drops it, ends the turn, and the change applies")
 	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
 	c.update(id, "approval")
 	configure("effort", "low")
@@ -3905,21 +3923,22 @@ func TestSettingsChangeDuringTurn(t *testing.T) {
 		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "held"}), &held)
-	if busy := c.request("session/send", map[string]string{"session_id": id, "text": "another"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		t.Fatalf("a second prompt was accepted beside held input: %+v", busy.Error)
-	}
+	another := sendUserPrompt(t, c, id, "another")
 	var snapshot struct {
 		State  string        `json:"state"`
 		Queued []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-	if snapshot.State != agent.StateRequiresAction || len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != held.MessageID {
+	if snapshot.State != agent.StateRequiresAction || len(snapshot.Queued) != 2 || snapshot.Queued[0].MessageID != held.MessageID || snapshot.Queued[1].MessageID != another {
 		t.Fatalf("session/get reported %+v, not the held input queued", snapshot)
 	}
 	c.forget(id)
 	c.call("session/interrupt", map[string]string{"session_id": id})
 	if dropped := c.update(id, "prompt_cancelled"); dropped.MessageID != held.MessageID {
 		t.Fatalf("the interrupt did not drop the held input: %+v", dropped)
+	}
+	if u := c.update(id, "prompt_cancelled"); u.MessageID != another {
+		t.Fatal(u)
 	}
 	applied.Effort = "low"
 	want(c.configured(id), applied, nil)

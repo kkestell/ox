@@ -146,6 +146,7 @@ func TestLiveSteering(t *testing.T) {
 			}
 			return snap.Queued
 		}
+		var original string
 		next := func(want string, allowMoreCalls bool) agent.Update {
 			t.Helper()
 			for {
@@ -160,7 +161,8 @@ func TestLiveSteering(t *testing.T) {
 					c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": u.RequestID, "response": allow(r)})
 				case agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdatePromptCancelled:
 					extraCall := allowMoreCalls && (u.Type == agent.UpdateToolUse || u.Type == agent.UpdateToolResult)
-					if u.Type != want && !extraCall {
+					priorResult := want == agent.UpdatePrompt && allowMoreCalls && u.Type == agent.UpdateResult && u.MessageID == original && !u.Result.IsError
+					if u.Type != want && !extraCall && !priorResult {
 						t.Fatalf("expected %s, got %+v", want, u)
 					}
 				}
@@ -177,7 +179,7 @@ func TestLiveSteering(t *testing.T) {
 					checkLiveReplacement(t, s, c, dir)
 					return
 				}
-				original := sendUserPrompt(t, c, liveChild, "Use Ox's shell tool to run `true`, then finish briefly.")
+				original = sendUserPrompt(t, c, liveChild, "Use Ox's shell tool to run `true`, then finish briefly.")
 				approval, ok := holdLiveShell(t, c, liveChild, "true")
 				if !ok {
 					skipNoCall(t, "shell with `true`")
@@ -232,6 +234,7 @@ func TestLiveSteering(t *testing.T) {
 					return
 				}
 				var id, receipt, from string
+				var extra []agent.Update
 				switch source {
 				case "user":
 					id = sendUserPrompt(t, c, liveChild, correction)
@@ -256,6 +259,19 @@ func TestLiveSteering(t *testing.T) {
 						t.Fatalf("waiting for %s: %+v", id, q)
 					}
 				}
+				if source == "parent" {
+					receipt, failed := parent.tool("send_message", message)
+					second := expect(agent.UpdatePromptQueued)
+					if failed || receipt != "Accepted "+second.MessageID+" for "+liveChild+"." || second.From != liveParent {
+						t.Fatal(receipt, second)
+					}
+					last := sendUserPrompt(t, c, liveChild, "Keep it brief.")
+					user := expect(agent.UpdatePromptQueued)
+					if user.MessageID != last || user.From != "" {
+						t.Fatal(user)
+					}
+					extra = []agent.Update{second, user}
+				}
 				c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": approval.RequestID, "response": allow(r)})
 				for {
 					u := next(agent.UpdateToolResult, true)
@@ -272,6 +288,11 @@ func TestLiveSteering(t *testing.T) {
 						t.Fatalf("taken: %+v", u)
 					}
 					if source == "parent" {
+						for _, want := range extra {
+							if u := expect(agent.UpdatePrompt); u.MessageID != want.MessageID || u.From != want.From {
+								t.Fatal(u)
+							}
+						}
 						if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
 							t.Fatalf("after uptake: %s", page)
 						}
@@ -283,7 +304,7 @@ func TestLiveSteering(t *testing.T) {
 					}
 				}
 				// The next step can use more tools; their number is the model's choice.
-				if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted || (source == "later" && u.MessageID != original) {
+				if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted || (source == "later" && u.MessageID != original) || (len(extra) > 0 && u.MessageID != extra[len(extra)-1].MessageID) {
 					t.Fatalf("turn failed: %+v", u.Result)
 				}
 				for _, row := range later {

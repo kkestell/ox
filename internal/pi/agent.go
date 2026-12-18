@@ -372,17 +372,14 @@ func (a *Agent) Snapshot() agent.Snapshot {
 	return agent.Snapshot{State: a.tracker.State(), Approvals: a.approvals.Pending(), Queued: a.tracker.Queued()}
 }
 
-// Send queues an input behind every input Pi has not taken. The agent writes
-// inputs to Pi one at a time, each once Pi has answered the one before, as a
-// prompt that starts a run when Pi is idle and is taken into the running run
-// before its next request otherwise. Inputs wait while Pi starts, is
-// configured, is interrupted, or compacts.
+// During a run, waiting inputs stay local until the extension holds the
+// next model-step boundary. Standalone Pi's steering mode is untouched.
 func (a *Agent) Send(input agent.Input) error {
 	if _, ok := a.phase.(exited); ok {
 		return agent.ErrExited
 	}
-	if input.Builtin == "" && a.canWrite() && a.sent == a.tracker.Len() {
-		if err := a.write(input); err != nil {
+	if input.Builtin == "" && a.canWrite() && !a.running && a.tracker.Len() == 0 {
+		if err := a.write([]agent.Input{input}, ""); err != nil {
 			return fmt.Errorf("send prompt to Pi: %w", err)
 		}
 	}
@@ -395,23 +392,28 @@ func (a *Agent) Send(input agent.Input) error {
 
 func (a *Agent) canWrite() bool {
 	_, ok := a.phase.(ready)
-	return ok && a.prompt == "" && !a.compacting
+	return ok && a.prompt == "" && a.sent == 0 && !a.compacting
 }
 
-// writeNext writes the first unwritten input when Pi can take it. A failed
-// write means Pi is exiting, and its exit ends the agent.
-func (a *Agent) writeNext() {
-	if !a.canWrite() || a.sent >= a.tracker.Len() {
-		return
-	}
-	input := a.tracker.Queued()[a.sent]
-	if input.Builtin != "" {
-		if !a.running && a.sent == 0 {
-			a.runBuiltin(input)
+func (a *Agent) writeNext() { a.dispatch("") }
+
+// A nonempty boundary holds Pi's turn_end hook until preflight returns.
+func (a *Agent) dispatch(boundary string) {
+	if a.canWrite() && (!a.running || boundary != "") {
+		batch := a.tracker.NextBatch()
+		if len(batch) != 0 {
+			if batch[0].Builtin == "" {
+				if err := a.write(batch, boundary); err != nil {
+					a.giveUp("write prompt to Pi: " + err.Error())
+				}
+				return
+			}
+			if !a.running && boundary == "" {
+				a.runBuiltin(batch[0])
+			}
 		}
-		return
 	}
-	a.write(input)
+	a.releaseBoundary(boundary)
 }
 
 func (a *Agent) runBuiltin(input agent.Input) {
@@ -522,31 +524,34 @@ type image struct {
 	MimeType string `json:"mimeType"`
 }
 
-func (a *Agent) write(input agent.Input) error {
+func (a *Agent) write(batch []agent.Input, boundary string) error {
+	var texts []string
 	images := []image{}
-	for _, i := range input.Images {
-		images = append(images, image{Type: "image", Data: i.Data, MimeType: i.MimeType})
+	for _, in := range batch {
+		texts = append(texts, in.Content)
+		for _, i := range in.Images {
+			images = append(images, image{Type: "image", Data: i.Data, MimeType: i.MimeType})
+		}
 	}
-	id, err := a.call(map[string]any{"type": "prompt", "message": input.Content, "images": images, "streamingBehavior": "steer"}, a.promptAnswered)
+	id, err := a.call(map[string]any{"type": "prompt", "message": strings.Join(texts, "\n\n"), "images": images, "streamingBehavior": "steer"}, func(r record) { a.promptAnswered(r, boundary) })
 	if err != nil {
 		return err
 	}
 	a.prompt = id
-	a.sent++
+	a.sent = len(batch)
 	return nil
 }
 
-// take takes the oldest written input, which Pi has made a user message.
+// One native user message confirms every original in the written frame.
 func (a *Agent) take() {
-	first, _ := a.tracker.First()
-	a.turn = first.MessageID
-	a.sent--
-	a.tracker.Take()
+	for ; a.sent > 0; a.sent-- {
+		a.turn = a.tracker.Take().MessageID
+	}
 }
 
 // The outstanding command is the last written input. A handled or refused
 // command adds no user message and does not end a running turn.
-func (a *Agent) promptAnswered(r record) {
+func (a *Agent) promptAnswered(r record, boundary string) {
 	a.prompt = ""
 	var data struct {
 		Disposition string `json:"disposition"`
@@ -557,14 +562,17 @@ func (a *Agent) promptAnswered(r record) {
 		if !r.Success {
 			reason = "pi refused the input: " + r.Error
 		}
-		a.sent--
-		a.tracker.Refuse(a.sent, reason)
+		for ; a.sent > 0; a.sent-- {
+			a.tracker.Refuse(0, reason)
+		}
 	}
 	if p, ok := a.phase.(*interrupting); ok {
-		a.abort(p)
+		a.abort(p, boundary)
 		return
 	}
-	a.writeNext()
+	if a.releaseBoundary(boundary) {
+		a.writeNext()
+	}
 }
 
 // messageEnd records a completed message. Pi saves a new conversation at its
@@ -679,7 +687,7 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	p := &interrupting{endCalls: []func(){endCalls}, stops: []func(error){done}}
 	a.phase = p
 	if a.prompt == "" {
-		a.abort(p)
+		a.abort(p, "")
 	}
 }
 
@@ -697,8 +705,11 @@ func (a *Agent) stopping() bool {
 // Ending a dialog or a server tool call can free the run to take a queued
 // steer. Wait for Pi to clear its queue before ending either; abort waits
 // for the run to settle.
-func (a *Agent) abort(p *interrupting) {
+func (a *Agent) abort(p *interrupting, boundary string) {
 	a.stopControl("clear_queue", func() {
+		if !a.releaseBoundary(boundary) {
+			return
+		}
 		for _, id := range a.approvals.Withdraw() {
 			a.cancelDialog(id)
 		}

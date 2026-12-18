@@ -75,11 +75,14 @@ session state. The adapter presents every harness through the same interface. It
 publishes session updates in one form and preserves native tool payloads.
 
 Acceptance by Ox, handoff to a harness, and uptake by the harness are distinct.
-The session can keep follow-ups editable until handoff or reserve a replacement
-for the interrupted turn. Only the harness can confirm interruption and uptake.
-A parked session retains its identity, settings, and history; direct input
-starts a new harness process. A user pause survives parking and prevents machine
-input from restarting the work.
+Ox tracks each input separately while the adapter delivers waiting inputs
+together at its harness's next opportunity. Pi's extension synchronizes delivery
+with the end of an assistant step without changing standalone Pi settings. The
+session can keep follow-ups editable until handoff or reserve a replacement for
+the interrupted turn. Only the harness can confirm interruption and uptake. A
+parked session retains its identity, settings, and history; direct input starts
+a new harness process. A user pause survives parking and prevents machine input
+from restarting the work.
 
 ### Children and reports
 

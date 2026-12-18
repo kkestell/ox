@@ -232,17 +232,30 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	return nil
 }
 
-// begin starts a turn with the first queued input.
+// Only singleton inputs run fake commands; a batch produces one echo.
 func (a *Agent) begin() {
-	input := a.tracker.Take()
-	a.turn = input.MessageID
+	batch := a.tracker.NextBatch()
+	var texts []string
+	var images int
+	for _, in := range batch {
+		texts = append(texts, in.Content)
+		images += len(in.Images)
+	}
+	a.turn = batch[len(batch)-1].MessageID
+	var input agent.Input
+	if len(batch) == 1 {
+		input = batch[0]
+	}
+	for range batch {
+		a.tracker.Take()
+	}
 	if input.Text == "abort" {
 		a.finish(agent.Result{Text: "Interrupted", IsError: true, Interrupted: true})
 		return
 	}
-	a.reply = "You said: " + input.Content
-	if len(input.Images) > 0 {
-		a.reply += fmt.Sprintf(" [images: %d]", len(input.Images))
+	a.reply = "You said: " + strings.Join(texts, "\n\n")
+	if images > 0 {
+		a.reply += fmt.Sprintf(" [images: %d]", images)
 	}
 	a.steps = nil
 	if thought, ok := strings.CutPrefix(input.Text, "think "); ok {

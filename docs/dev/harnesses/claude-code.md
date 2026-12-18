@@ -256,6 +256,11 @@ runs and no conversation is created:
     `result`, Claude starts the prompt as its own turn (`started`, a new `system
     init`, its own `result`) with no `idle` in between. `idle` follows only the
     last turn.
+- In 2.1.351, two `priority:next` frames written during a tool call both
+  reported `started` before the next assistant output. With no tool calls left,
+  three waiting UUIDs started together after the current result and before one
+  new response. Of four frames written to an idle process, the first started
+  alone.
 - A message cannot be withdrawn once written, short of an interrupt with
   `cancel_queued`.
 - Slash commands and user-invocable skills are plain prompt text: `/review

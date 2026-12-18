@@ -397,7 +397,9 @@ func TestStopKeepsEarlierCompletion(t *testing.T) {
 	for _, ending := range []string{"cancel before result", "cancel after result", "current after result", "replace", "exit"} {
 		t.Run(ending, func(t *testing.T) {
 			gate := filepath.Join(t.TempDir(), "end-first")
-			const cancel = `printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+			const cancel = `for uuid in $queued; do
+printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+done
 `
 			const aborted = `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
 `
@@ -412,10 +414,14 @@ func TestStopKeepsEarlierCompletion(t *testing.T) {
 			case "exit":
 				stop = "exit 1\n"
 			}
-			s, c, _ := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+result+idle+takePrompt+`read notice
-uuid=${notice##*'"uuid":"'}; uuid=${uuid%%'"'*}
-read stop
-case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 2;; esac
+			s, c, _ := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+result+idle+takePrompt+`queued=
+while read line; do
+case "$line" in
+*'"subtype":"interrupt"'*) break;;
+*'"type":"user"'*) uuid=${line##*'"uuid":"'}; queued="$queued ${uuid%%'"'*}";;
+*) exit 2;;
+esac
+done
 `+stop+idle+"while true; do\n"+takePrompt+result+idle+"done")
 			const id = "child"
 			params := map[string]string{"session_id": id}

@@ -83,6 +83,12 @@ In Pi 1.8.0, a steer waits until the current assistant response and its batch of
 tool calls finish, before the next model request. The `queued` response is not
 delivery; `message_start` with `role: "user"` marks that boundary.
 
+In Pi 1.10.0, `set_steering_mode` saves a global setting. A `turn_end` extension
+handler awaiting `ctx.ui.input` kept the step open: a `prompt` sent during the
+dialog received `disposition: "queued"`. Answering the dialog produced
+`turn_end`, `message_start(user)`, then `message_start(assistant)` before
+`agent_settled`.
+
 In Pi 1.10.0 RPC tests, a steer sent during automatic threshold compaction or
 automatic overflow compaction after a successful over-budget response returned
 `disposition: "queued"` and was delivered once after compaction. During a manual
@@ -91,15 +97,15 @@ automatic overflow compaction after a successful over-budget response returned
 A run emits `agent_start`, then per assistant turn a `message_start` and
 `message_end` for each message. Each run begins with a `role: "system"` message,
 which is not an input. Pi delivers each queued steer as a `role: "user"`
-message, one per assistant turn, oldest first. `message_update` carries
-`text_delta` and `thinking_delta` events. Pi 1.5.2 brackets each reasoning block
-with `thinking_start` and `thinking_end`. `tool_execution_start` precedes the
-call's approval, and `tool_execution_end` carries its `result.content` text and
-image blocks and `isError`. A nested call's events carry `parentToolCallId`, and
-its `toolCallId` is its parent's, a slash, and a number. The last assistant
-`message_end` carries `stopReason` (`stop`, `toolUse`, `error`, or `aborted`)
-and an `errorMessage` for an error. `agent_settled` ends the run, with `aborted`
-set when an abort ended it.
+message, oldest first, one per assistant turn in one-at-a-time steering mode.
+`message_update` carries `text_delta` and `thinking_delta` events. Pi 1.5.2
+brackets each reasoning block with `thinking_start` and `thinking_end`.
+`tool_execution_start` precedes the call's approval, and `tool_execution_end`
+carries its `result.content` text and image blocks and `isError`. A nested
+call's events carry `parentToolCallId`, and its `toolCallId` is its parent's, a
+slash, and a number. The last assistant `message_end` carries `stopReason`
+(`stop`, `toolUse`, `error`, or `aborted`) and an `errorMessage` for an error.
+`agent_settled` ends the run, with `aborted` set when an abort ended it.
 
 ## Context commands
 

@@ -73,8 +73,7 @@ it. It signs the binaries with the identity
   built-in Claude catalog and use Haiku 5.5. Pi needs access to
   `opencode-go/claude-haiku-5-5` at `low`, or set `OX_LIVE_PI_MODEL` to an
   available `provider/model` with that level. Check `agy models` for
-  `gemini-4-hydrogen-low` and `gemini-pro-orchestrator-argon`. The tests switch
-  to Argon to exercise a model without effort levels. `INCONCLUSIVE` skips
+  `gemini-4-hydrogen-low`. `INCONCLUSIVE` skips
   mark scenarios where the model did not supply a needed tool call. They do
   not count as coverage of that scenario; observed Ox failures still fail.
 

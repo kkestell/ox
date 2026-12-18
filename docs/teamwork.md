@@ -62,14 +62,17 @@ name each child by the short name its parent gave it.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Reports reach the parent after its current step, even
-  during a long turn. If you stopped the parent, they wait until you
+  during a long turn. Reports from several children and your own steer can reach
+  the same model step; the parent need not reply to one before seeing the rest.
+  If you stopped the parent, they wait until you
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  See [`send_message`](tools.md#send_message) for how the parent checks delivery
-  and which sessions it can message. A parent can stop a working child's turn
-  with [`interrupt_session`](tools.md#interrupt_session), which does not pause
-  the child.
+  Each message has its own receipt, and the parent can check when the child took
+  it. See [`send_message`](tools.md#send_message) for how the parent checks
+  delivery and which sessions it can message. A parent can stop a working
+  child's turn with [`interrupt_session`](tools.md#interrupt_session), which
+  does not pause the child.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice

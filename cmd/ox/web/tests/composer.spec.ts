@@ -317,9 +317,10 @@ take()
 assert receive()["request"]["subtype"] == "interrupt"
 ${stopped}
 take()
-steer = receive()
+steers = [receive(), receive()]
 assert receive()["request"]["subtype"] == "interrupt"
-emit({"type":"command_lifecycle", "state":"cancelled", "command_uuid":steer["uuid"]})
+for steer in steers:
+    emit({"type":"command_lifecycle", "state":"cancelled", "command_uuid":steer["uuid"]})
 ${stopped}
 take()`)("steers by default, queues for later, or stops and sends a working draft", async ({ page, oxd }, info) => {
   await oxd.rpc("session/send", { session_id: "n", text: "Check the files." });
@@ -388,6 +389,13 @@ take()`)("steers by default, queues for later, or stops and sends a working draf
   await steerNow(page);
   expect((await steer).postDataJSON().params.text).toBe("Steer me");
   await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("Steer me");
+  await editor.fill("One more thing");
+  await steerNow(page);
+  const pending = page.getByRole("group", { name: "Queued input" });
+  await expect(pending.getByText("Steer me", { exact: true })).toBeVisible();
+  await expect(pending.getByText("One more thing", { exact: true })).toBeVisible();
+  await expect(editor).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await editor.fill("Do this instead");
   const replace = sent(page, "session/stop_and_send");
   if (phone()) await menuAction(page, "Stop and send");

@@ -114,9 +114,13 @@ func (f *fixture) send(id string) {
 	}
 }
 
-func (f *fixture) prompt(text string) string {
+func (f *fixture) prompt(texts ...string) string {
 	f.t.Helper()
-	return f.request("session/prompt", fmt.Sprintf(`{"sessionId":"s","prompt":[{"type":"text","text":%q}]}`, text))
+	var blocks []string
+	for _, text := range texts {
+		blocks = append(blocks, fmt.Sprintf(`{"type":"text","text":%q}`, text))
+	}
+	return f.request("session/prompt", `{"sessionId":"s","prompt":[`+strings.Join(blocks, ",")+`]}`)
 }
 
 func (f *fixture) initialize() {
@@ -152,17 +156,18 @@ func TestStartAndPromptQueue(t *testing.T) {
 	f.send("first")
 	f.send("second")
 	f.ready()
-	id := f.prompt("first")
-	if got := f.a.Snapshot().Queued; len(got) != 1 || got[0].MessageID != "second" || f.a.Idle() {
+	id := f.prompt("first", "second")
+	if got := f.a.Snapshot().Queued; len(got) != 0 || f.a.Idle() {
 		t.Fatalf("queued: %+v", got)
 	}
-	if u := f.updates[len(f.updates)-1]; u.Type != agent.UpdatePrompt || u.MessageID != "first" {
-		t.Fatalf("first prompt: %+v", u)
+	for i, want := range []string{"first", "second"} {
+		if u := f.updates[len(f.updates)-2+i]; u.Type != agent.UpdatePrompt || u.MessageID != want {
+			t.Fatal(u)
+		}
 	}
 	f.reply(id, `{"stopReason":"end_turn"}`)
-	f.prompt("second")
-	if u := f.updates[len(f.updates)-1]; u.Type != agent.UpdatePrompt || u.MessageID != "second" {
-		t.Fatalf("second prompt: %+v", u)
+	if u := f.updates[len(f.updates)-2]; u.Type != agent.UpdateResult || u.MessageID != "second" {
+		t.Fatal(u)
 	}
 }
 
@@ -271,11 +276,13 @@ func TestTurn(t *testing.T) {
 
 func TestPromptImages(t *testing.T) {
 	f := newFixture(t, "")
-	f.ready()
-	if err := f.a.Send(agent.Input{MessageID: "a", Content: "look", Images: []agent.Image{{MimeType: "image/png", Data: []byte{1, 2}}, {MimeType: "image/jpeg", Data: []byte{3}}}}); err != nil {
-		t.Fatal(err)
+	for _, in := range []agent.Input{{MessageID: "a", Content: "look", Images: []agent.Image{{MimeType: "image/png", Data: []byte{1, 2}}}}, {MessageID: "b", Content: "also", Images: []agent.Image{{MimeType: "image/jpeg", Data: []byte{3}}}}} {
+		if err := f.a.Send(in); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f.request("session/prompt", `{"sessionId":"s","prompt":[{"type":"text","text":"look"},{"type":"image","mimeType":"image/png","data":"AQI="},{"type":"image","mimeType":"image/jpeg","data":"Aw=="}]}`)
+	f.ready()
+	f.request("session/prompt", `{"sessionId":"s","prompt":[{"type":"text","text":"look"},{"type":"image","mimeType":"image/png","data":"AQI="},{"type":"text","text":"also"},{"type":"image","mimeType":"image/jpeg","data":"Aw=="}]}`)
 }
 
 func TestPromptErrorsAdvanceQueue(t *testing.T) {
@@ -285,8 +292,7 @@ func TestPromptErrorsAdvanceQueue(t *testing.T) {
 	f.send("b")
 	f.send("c")
 	f.refuse(f.prompt("a"), "busy")
-	f.reply(f.prompt("b"), `{"stopReason":"max_tokens"}`)
-	f.prompt("c")
+	f.reply(f.prompt("b", "c"), `{"stopReason":"max_tokens"}`)
 	var results []agent.Result
 	for _, u := range f.updates {
 		if u.Type == agent.UpdateResult {

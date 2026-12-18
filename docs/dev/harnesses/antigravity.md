@@ -171,6 +171,9 @@ and WebP (64×64 solid colors). Fragment, data shortened:
 "prompt":[{"type":"text","text":"What single color fills this image? One word. No tools."},{"type":"image","mimeType":"image/webp","data":"UklGRlwAAABXRUJQVlA4IFAA…"}]
 ```
 
+In agy 1.6.0, one `session/prompt` containing two distinct text blocks elicited
+one response using both, with one `end_turn`.
+
 ### Prompts while a turn is open
 
 - A `session/prompt` for an unknown or closed session returns

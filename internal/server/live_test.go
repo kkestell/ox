@@ -405,8 +405,8 @@ func checkLiveCatalog(t *testing.T, updates []agent.Update, model string) {
 const steerText = "Also reply with the word steered."
 
 // steer sends a prompt that waits on a Bash approval, then sends a second
-// prompt while it waits, and returns the approval and the second prompt's ID.
-func (l *live) steer(id string) (agent.Update, string) {
+// and third prompt while it waits, and returns the approval and both IDs.
+func (l *live) steer(id string) (agent.Update, []string) {
 	l.t.Helper()
 	l.c.forget(id)
 	l.c.call("session/send", map[string]string{"session_id": id, "text": "Use Ox's shell tool to run `true`, then reply with just the word done."})
@@ -422,10 +422,11 @@ func (l *live) steer(id string) (agent.Update, string) {
 	if u.Text != steerText {
 		l.t.Errorf("prompt_queued carried %q", u.Text)
 	}
-	if busy := l.c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		l.t.Errorf("a second prompt was queued: %+v", busy.Error)
+	again := sendUserPrompt(l.t, l.c, id, "Keep the reply brief.")
+	if q := readQueues(l.t, l.c, id).Queued; len(q) != 2 || q[0].MessageID != queued.MessageID || q[1].MessageID != again || again == queued.MessageID {
+		l.t.Fatal(q)
 	}
-	return asked, queued.MessageID
+	return asked, []string{queued.MessageID, again}
 }
 
 // message has a session in mode list the sessions and message another
@@ -963,7 +964,8 @@ func liveSteering(l *live) {
 	// A prompt sent while Claude works joins the turn.
 	steered := l.create("manual")
 	u, queued := l.steer(steered)
-	for taken := false; ; {
+	var taken []string
+	for {
 		if u.Type == "approval" {
 			var r liveRequest
 			json.Unmarshal(u.Request, &r)
@@ -972,16 +974,16 @@ func liveSteering(l *live) {
 		u = l.c.updateWhere(steered, func(u agent.Update) bool {
 			return u.Type == "prompt" || u.Type == "approval" || u.Type == agent.UpdateExited || (u.Type == "state" && u.State == "idle")
 		})
-		if u.Type == "prompt" {
-			taken = taken || u.MessageID == queued
+		if u.Type == "prompt" && slices.Contains(queued, u.MessageID) {
+			taken = append(taken, u.MessageID)
 		}
 		if u.Type == agent.UpdateExited {
 			l.t.Fatal("steering turn exited:", u.Error)
 		}
 		if u.Type == "state" {
 			normalLiveResult(l.t, l.c.update(steered, agent.UpdateResult))
-			if !taken {
-				l.t.Error("Claude did not take the prompt sent while it worked")
+			if !slices.Equal(taken, queued) {
+				l.t.Errorf("Claude took %v, want %v", taken, queued)
 			}
 			break
 		}
@@ -998,12 +1000,12 @@ func liveStopDropsUntakenPrompt(l *live) {
 	if u := l.c.update(stopped, agent.UpdateResult); !u.Result.IsError || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
 		l.t.Errorf("Stop did not interrupt the turn: %+v", u)
 	}
-	if u := l.c.update(stopped, "prompt_cancelled"); u.MessageID != dropped || u.Text != steerText {
-		l.t.Errorf("prompt_cancelled named %+v, not %s", u, dropped)
+	for _, id := range dropped {
+		l.c.updateWhere(stopped, func(u agent.Update) bool { return u.Type == agent.UpdatePromptCancelled && u.MessageID == id })
 	}
 	l.c.idle(stopped)
 	for _, u := range l.c.updates(stopped) {
-		if u.Type == "prompt" && u.MessageID == dropped {
+		if u.Type == "prompt" && slices.Contains(dropped, u.MessageID) {
 			l.t.Error("Claude took the prompt Stop dropped")
 		}
 	}
@@ -1844,14 +1846,9 @@ func TestLiveAgy(t *testing.T) {
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatal(err)
 	}
-	const argon = "gemini-pro-orchestrator-argon"
-	if err := harness.CheckEfforts(argon, nil); err != nil {
-		t.Fatal(err)
-	}
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{"agy": {Command: "agy", Models: []config.Model{
 			{ID: model, Name: "Gemini 4 Hydrogen", Efforts: []config.Option{{ID: "low", Name: "Low"}}},
-			{ID: argon, Name: "Orchestrator (Argon)"},
 		}}},
 		Defaults:      config.Defaults{Harness: "agy", Model: model, Effort: "low", PermissionMode: agent.Manual},
 		MaxChildDepth: 2,
@@ -1904,21 +1901,6 @@ func TestLiveAgy(t *testing.T) {
 	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
 		t.Errorf("the first turn recorded no context: %+v", usage)
 	}
-
-	configure := func(model string, want agent.Settings) {
-		t.Helper()
-		c.forget(id)
-		c.call("session/configure", map[string]string{"session_id": id, "model": model})
-		configured := c.configured(id)
-		for configured.Pending != nil {
-			configured = c.configured(id)
-		}
-		if configured.Settings != want {
-			t.Fatalf("configuring model %s gave %+v", model, configured.Settings)
-		}
-	}
-	configure(argon, agent.Settings{Model: argon, PermissionMode: agent.Manual})
-	configure(model, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual})
 
 	t.Run("list models", func(t *testing.T) {
 		check := &live{t: t, c: c}

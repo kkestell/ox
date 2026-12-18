@@ -104,6 +104,25 @@ func TestToolCallAnswers(t *testing.T) {
 	}
 }
 
+func TestCompletedStepWaitsForOx(t *testing.T) {
+	var ok bool
+	runExtension(t, `async (_, __, {turn_end}) => {
+		const gate = Promise.withResolvers(); let finished = false, calls = 0;
+		const signal = new AbortController().signal;
+		const ctx = {signal, ui:{input(title, _, opts) {
+			if (title !== 'ox:next-input' || opts.signal !== signal) throw Error(title);
+			calls++; return gate.promise;
+		}}};
+		await turn_end({outcome:'aborted'}, ctx);
+		const held = turn_end({outcome:'completed'}, ctx).then(() => {finished=true});
+		await Promise.resolve(); if (finished || calls !== 1) return false;
+		gate.resolve(); await held; return finished;
+	}`, &ok)
+	if !ok {
+		t.Fatal("completed step did not wait for its reply")
+	}
+}
+
 // A ready status event of pi-subscription-usage reaches the current session's
 // status entry ox:usage as JSON; an unavailable one is dropped.
 func TestUsageForwarded(t *testing.T) {
