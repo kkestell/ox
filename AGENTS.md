@@ -4,10 +4,11 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Workflow
 
-- For a behavior change, the coordinator runs `/ox-task`: `/ox-plan`, `/ox-work`, `/ox-review`, verification and one commit. Keep plans, work logs and reviews in Ox's records directory, outside the repository.
+- Work directly by default. For copy, styling, straightforward behavior changes and fixes with a known cause, edit the code, read the diff, run the required checks and commit. No child sessions, plans, work logs or review documents.
+- Use `/ox-task` (`/ox-plan`, `/ox-work`, `/ox-review`) only for substantial changes with an unresolved design decision or when the user requests it. Keep stage records outside the repository in Ox's records directory.
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the fix in `@` against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
-- The coordinator starts every stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
-- The coordinator reads the plan before implementation, reviews the full diff against the plan and work log, runs every required check itself and checkpoints the verified result.
+- For staged work, the coordinator starts each stage directly as a fresh child with `dir` set to the task workspace's absolute path and `worktree: false`. Plan, Work, Fix and Review are siblings. Each stage reports to the coordinator, who decides when to start the next.
+- For staged work, the coordinator reads any plan before implementation, reviews the full diff against the stage records, runs every required check itself and commits the verified result.
 - Each stage session runs with this harness, model, and effort:
 
   | Stage           | Harness  | Model                  | Effort |
@@ -29,7 +30,7 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 
 ## Scope
 
-- Build all of what the task asks and nothing beyond it. Work the task does not ask for is left out and listed as follow-up work in the work log.
+- Build all of what the task asks and nothing beyond it. If the task has a work log, list follow-up work there.
 - Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
 - Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
 - Handle the requested behavior and failures that can affect it in normal use. Propagate other failures with `?` or panic. Don't expand the task to cover speculative edge cases.
