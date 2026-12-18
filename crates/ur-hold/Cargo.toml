@@ -9,7 +9,7 @@ publish.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-rustix = { workspace = true, features = ["std", "process"] }
+rustix = { workspace = true, features = ["std", "process", "net"] }
 tempfile.workspace = true
 
 [lints]

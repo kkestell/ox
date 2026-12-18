@@ -155,13 +155,12 @@ fn start(
         end: 0,
         kill_delay,
         output_grace,
-        kill_at: None,
-        exited: None,
+        state: ChildState::Running,
     };
     let result = holder
         .publish(&pending, &null)
         .and_then(|()| holder.serve());
-    if result.is_err() && holder.exited.is_none() {
+    if result.is_err() && !matches!(holder.state, ChildState::Exited(..)) {
         let _ = holder.child.kill();
         let _ = holder.child.wait();
     }
@@ -181,8 +180,14 @@ struct Serve {
     end: u64,
     kill_delay: Duration,
     output_grace: Duration,
-    kill_at: Option<Instant>,
-    exited: Option<(ChildExit, Instant)>,
+    state: ChildState,
+}
+
+enum ChildState {
+    Running,
+    Stopping(Instant),
+    Killed,
+    Exited(ChildExit, Instant),
 }
 
 impl Serve {
@@ -217,10 +222,11 @@ impl Serve {
                 }
                 fds.push(fd);
             }
-            wait(
-                &mut fds,
-                self.kill_at.or(self.exited.map(|(_, deadline)| deadline)),
-            )?;
+            let deadline = match self.state {
+                ChildState::Stopping(at) | ChildState::Exited(_, at) => Some(at),
+                ChildState::Running | ChildState::Killed => None,
+            };
+            wait(&mut fds, deadline)?;
             if fds[0].revents != 0 {
                 self.wake.read_exact(&mut [0])?;
                 self.reap()?;
@@ -256,15 +262,7 @@ impl Serve {
                 self.reap()?;
                 input_failed = self.stop()?;
             }
-            let now = Instant::now();
-            if self.kill_at.is_some_and(|at| now >= at) {
-                self.signal(libc::SIGKILL)?;
-                self.kill_at = None;
-                self.input = None;
-            }
-            if let Some((exit, deadline)) = self.exited
-                && ((self.child.stdout.is_none() && self.child.stderr.is_none()) || now >= deadline)
-            {
+            if let Some(exit) = self.check_deadlines(Instant::now())? {
                 fs::write(self.dir.join(layout::STDERR), tail)?;
                 return ExitRecord {
                     exit,
@@ -276,8 +274,25 @@ impl Serve {
         }
     }
 
+    fn check_deadlines(&mut self, now: Instant) -> io::Result<Option<ChildExit>> {
+        match self.state {
+            ChildState::Stopping(at) if now >= at => {
+                self.signal(libc::SIGKILL)?;
+                self.state = ChildState::Killed;
+                self.input = None;
+            }
+            ChildState::Exited(exit, at)
+                if (self.child.stdout.is_none() && self.child.stderr.is_none()) || now >= at =>
+            {
+                return Ok(Some(exit));
+            }
+            _ => {}
+        }
+        Ok(None)
+    }
+
     fn reap(&mut self) -> io::Result<()> {
-        if self.exited.is_some() {
+        if matches!(self.state, ChildState::Exited(..)) {
             return Ok(());
         }
         if let Some(status) = self.child.try_wait()? {
@@ -285,9 +300,8 @@ impl Serve {
                 Some(code) => ChildExit::Code(code),
                 None => ChildExit::Signal(status.signal().expect("terminated by a signal")),
             };
-            self.exited = Some((exit, Instant::now() + self.output_grace));
+            self.state = ChildState::Exited(exit, Instant::now() + self.output_grace);
             self.input = None;
-            self.kill_at = None;
         }
         Ok(())
     }
@@ -334,11 +348,11 @@ impl Serve {
     }
 
     fn stop(&mut self) -> io::Result<bool> {
-        if self.exited.is_some() || self.kill_at.is_some() {
+        if !matches!(self.state, ChildState::Running) {
             return Ok(false);
         }
         self.signal(libc::SIGTERM)?;
-        self.kill_at = Some(Instant::now() + self.kill_delay);
+        self.state = ChildState::Stopping(Instant::now() + self.kill_delay);
         Ok(true)
     }
 }
@@ -570,9 +584,169 @@ fn child_notifications() -> io::Result<PipeReader> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::ErrorKind::WouldBlock;
+    use std::net::Shutdown;
     use std::os::fd::OwnedFd;
+    use std::{sync::mpsc, thread};
+
+    use rustix::net::sockopt::set_socket_send_buffer_size;
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 
     use super::*;
+
+    const HANG: Duration = Duration::from_secs(60);
+
+    struct Held {
+        holder: Serve,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let _ = self.holder.child.kill();
+            let _ = self.holder.child.wait();
+        }
+    }
+
+    fn held(script: &str) -> io::Result<(Held, io::PipeWriter)> {
+        let root = tempfile::tempdir_in("/tmp")?;
+        let dir = root.path().to_owned();
+        let ctl = listen(&dir.join(CONTROL))?;
+        let input = listen(&dir.join(INPUT))?;
+        let segment = File::create(dir.join("out-0"))?;
+        let (wake, writer) = io::pipe()?;
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", script])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let input = Some(Input::new(child.stdin.take().unwrap(), input));
+        let holder = Serve {
+            dir,
+            child,
+            wake,
+            ctl,
+            watchers: Vec::new(),
+            input,
+            segment,
+            size: SEGMENT_SIZE,
+            end: 0,
+            kill_delay: KILL_DELAY,
+            output_grace: OUTPUT_GRACE,
+            state: ChildState::Running,
+        };
+        Ok((Held { holder, _dir: root }, writer))
+    }
+
+    fn wait_readable(pipe: &impl AsRawFd) -> io::Result<()> {
+        let mut fds = [readable(pipe)];
+        wait(&mut fds, Some(Instant::now() + HANG))?;
+        assert_ne!(fds[0].revents, 0);
+        Ok(())
+    }
+
+    fn stop_when_ready(h: &mut Serve) -> io::Result<Instant> {
+        let stdout = h.child.stdout.as_mut().unwrap();
+        wait_readable(stdout)?;
+        let mut ready = [0];
+        stdout.read_exact(&mut ready)?;
+        assert_eq!(&ready, b"!");
+        assert!(h.stop()?);
+        let ChildState::Stopping(at) = h.state else {
+            panic!("no TERM deadline")
+        };
+        Ok(at)
+    }
+
+    fn wait_for_exit(child: &Child) -> io::Result<()> {
+        // The scripts blocked on read keep stderr open and silent until exit.
+        wait_readable(child.stderr.as_ref().unwrap())?;
+        let id = WaitId::Pid(Pid::from_child(child));
+        waitid(id, WaitIdOptions::EXITED | WaitIdOptions::NOWAIT)?.unwrap();
+        Ok(())
+    }
+
+    fn just_before(at: Instant) -> Instant {
+        at.checked_sub(Duration::from_nanos(1)).unwrap()
+    }
+
+    #[test]
+    fn stop_is_once_through_kill_and_reap() -> io::Result<()> {
+        let (mut held, _wake) = held("trap '' TERM; printf '!'; read line")?;
+        let h = &mut held.holder;
+        let at = stop_when_ready(h)?;
+        assert!(!h.stop()?);
+        assert_eq!(h.check_deadlines(just_before(at))?, None);
+        assert!(matches!(h.state, ChildState::Stopping(deadline) if deadline == at));
+        assert!(h.input.is_some());
+        assert_eq!(h.check_deadlines(at)?, None);
+        assert!(matches!(h.state, ChildState::Killed));
+        assert!(h.input.is_none());
+        assert!(!h.stop()?);
+        wait_for_exit(&h.child)?;
+        h.reap()?;
+        assert!(!h.stop()?);
+        assert_eq!(h.child.stdout.take().unwrap().read(&mut [0])?, 0);
+        assert_eq!(h.child.stderr.take().unwrap().read(&mut [0])?, 0);
+        assert_eq!(h.check_deadlines(at)?, Some(ChildExit::Signal(9)));
+        Ok(())
+    }
+
+    #[test]
+    fn exit_waits_for_both_pipes_or_grace() -> io::Result<()> {
+        let (mut held, _wake) = held("printf '!'; read line")?;
+        let h = &mut held.holder;
+        let kill = stop_when_ready(h)?;
+        wait_for_exit(&h.child)?;
+        assert_eq!(h.child.stdout.as_mut().unwrap().read(&mut [0])?, 0);
+        assert_eq!(h.child.stderr.as_mut().unwrap().read(&mut [0])?, 0);
+
+        let check = |h: &mut Serve, now, open, drained| -> io::Result<()> {
+            assert_eq!(h.check_deadlines(now)?, open);
+            let stdout = h.child.stdout.take();
+            assert_eq!(h.check_deadlines(now)?, open);
+            let stderr = h.child.stderr.take();
+            assert_eq!(h.check_deadlines(now)?, drained);
+            h.child.stdout = stdout;
+            assert_eq!(h.check_deadlines(now)?, open);
+            h.child.stderr = stderr;
+            Ok(())
+        };
+        check(h, just_before(kill), None, None)?;
+        h.reap()?;
+        assert!(!h.stop()?);
+        let ChildState::Exited(_, grace) = h.state else {
+            panic!("not reaped")
+        };
+        let exit = Some(ChildExit::Signal(15));
+        check(h, just_before(grace), None, exit)?;
+        check(h, grace, exit, exit)?;
+        h.check_deadlines(kill)?;
+        Ok(())
+    }
+
+    #[test]
+    fn broken_pipe_checks_exit_before_stopping() -> io::Result<()> {
+        let (mut held, wake) = held("printf last; printf tail >&2; exit 7")?;
+        let h = &mut held.holder;
+        wait_for_exit(&h.child)?;
+        h.input.as_mut().unwrap().pending.push(b'x');
+        // No SIGCHLD byte: only a failed pump can notice this exit.
+        thread::scope(|scope| {
+            let (send, receive) = mpsc::channel();
+            scope.spawn(move || send.send(h.serve()).unwrap());
+            let result = receive.recv_timeout(HANG);
+            drop(wake);
+            result.unwrap()
+        })?;
+        let dir = &held.holder.dir;
+        assert_eq!(fs::read(dir.join("out-0"))?, b"last");
+        assert_eq!(fs::read(dir.join("stderr"))?, b"tail");
+        assert_eq!(fs::read(dir.join("exit"))?, b"code 7\nend 4\n");
+        assert!(!dir.join("exit.tmp").try_exists()?);
+        Ok(())
+    }
 
     fn polled(input: &Input) -> Vec<i32> {
         let mut fds = Vec::new();
@@ -580,38 +754,94 @@ mod tests {
         fds.iter().map(|fd| fd.fd).collect()
     }
 
-    #[test]
-    fn input_polls_the_listener_only_without_a_connection() {
-        let dir = tempfile::Builder::new()
-            .prefix("ur-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let path = dir.path().join(INPUT);
-        let (mut reader, stdin) = io::pipe().unwrap();
-        nonblocking(&reader).unwrap();
-        let mut input = Input::new(OwnedFd::from(stdin).into(), listen(&path).unwrap());
-        let listener = input.listener.as_raw_fd();
-        assert_eq!(polled(&input), [listener]);
-        let mut first = UnixStream::connect(&path).unwrap();
-        let mut queued = UnixStream::connect(&path).unwrap();
-        assert!(input.pump().unwrap());
-        let writer = input.writer.as_ref().expect("accepted a connection");
-        assert_eq!(polled(&input), [writer.as_raw_fd()]);
+    fn drain(peer: &mut UnixStream, bytes: &mut Vec<u8>) {
+        assert_eq!(peer.read_to_end(bytes).unwrap_err().kind(), WouldBlock);
+    }
 
-        first.write_all(b"first").unwrap();
-        queued.write_all(b"queued").unwrap();
-        drop(first);
-        drop(queued);
-        // The EOF and the first writer's last bytes are read in the same turn.
-        assert!(input.pump().unwrap());
-        assert_eq!(input.pending, b"first");
-        assert_eq!(polled(&input), [input.stdin.as_raw_fd(), listener]);
-        // The next connection stays queued until the following turn.
-        assert!(input.pump().unwrap());
-        assert_eq!(input.pending, b"queued");
-        assert!(input.pump().unwrap());
-        let mut bytes = [0; 11];
-        reader.read_exact(&mut bytes).unwrap();
-        assert_eq!(&bytes, b"firstqueued");
+    #[test]
+    fn input_polls_the_listener_only_without_a_connection() -> io::Result<()> {
+        let dir = tempfile::tempdir_in("/tmp")?;
+        let path = dir.path().join(INPUT);
+        let (mut reader, stdin) = UnixStream::pair()?;
+        set_socket_send_buffer_size(&stdin, 4096)?;
+        reader.set_nonblocking(true)?;
+        stdin.set_nonblocking(true)?;
+        let mut input = Input::new(OwnedFd::from(stdin).into(), listen(&path)?);
+        let listener = input.listener.as_raw_fd();
+        let pipe = input.stdin.as_raw_fd();
+        assert_eq!(polled(&input), [listener]);
+        let mut first = UnixStream::connect(&path)?;
+        assert!(input.pump()?);
+        assert_eq!(polled(&input), [input.writer.as_ref().unwrap().as_raw_fd()]);
+
+        let mut expected: Vec<_> = (0..=255).cycle().take(INPUT_BUFFER).collect();
+        input.pending.clone_from(&expected);
+        assert_eq!(polled(&input), [pipe]);
+        assert!(input.pump()?);
+        let written = INPUT_BUFFER - input.pending.len();
+        assert!((1..INPUT_BUFFER).contains(&written));
+        assert_eq!(input.pending, expected[written..]);
+
+        let mut queued = UnixStream::connect(&path)?;
+        queued.write_all(b"queued")?;
+        queued.shutdown(Shutdown::Write)?;
+        first.write_all(b"first")?;
+        first.shutdown(Shutdown::Write)?;
+        assert!(input.pump()?);
+        expected.extend_from_slice(b"first");
+        assert_eq!(input.pending, expected[written..]);
+        assert_eq!(polled(&input), [pipe, listener]);
+        assert!(input.pump()?);
+        expected.extend_from_slice(b"queued");
+        assert_eq!(input.pending, expected[written..]);
+
+        let mut bytes = Vec::new();
+        while !input.pending.is_empty() {
+            drain(&mut reader, &mut bytes);
+            let pending = input.pending.len();
+            assert!(input.pump()?);
+            assert!(input.pending.len() < pending);
+        }
+        drain(&mut reader, &mut bytes);
+        assert_eq!(bytes, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn slow_watcher_finishes_its_line_before_the_latest_offset() -> io::Result<()> {
+        let (mut stream, mut peer) = UnixStream::pair()?;
+        stream.set_nonblocking(true)?;
+        peer.set_nonblocking(true)?;
+        let full = io::copy(&mut io::repeat(b'1'), &mut stream).unwrap_err();
+        assert_eq!(full.kind(), WouldBlock);
+        // The last accepted byte is the start of "12\n".
+        let mut watcher = Watcher {
+            stream,
+            sent: Some(12),
+            unsent: b"2\n".to_vec(),
+            command: Vec::new(),
+        };
+        let mut stop = false;
+        peer.write_all(b"st")?;
+        assert!(watcher.exchange(20, &mut stop));
+        assert!(!stop);
+        assert_eq!(watcher.unsent, b"2\n");
+        peer.write_all(b"op\n")?;
+        assert!(watcher.exchange(21, &mut stop));
+        assert!(stop);
+        assert_eq!(watcher.unsent, b"2\n");
+
+        let mut prefix = Vec::new();
+        drain(&mut peer, &mut prefix);
+        let mut tail = vec![prefix.pop().unwrap()];
+        assert!(watcher.exchange(23, &mut stop));
+        assert!(watcher.exchange(23, &mut stop));
+        drain(&mut peer, &mut tail);
+        assert_eq!(tail, b"12\n23\n");
+        stop = false;
+        peer.write_all(b"bad\n")?;
+        assert!(!watcher.exchange(23, &mut stop));
+        assert!(!stop);
+        Ok(())
     }
 }

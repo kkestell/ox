@@ -208,24 +208,71 @@ pub(crate) fn read_exit(dir: &Path) -> io::Result<Option<ExitRecord>> {
 mod tests {
     use super::*;
 
+    use crate::{list, wait_for_start};
+    use std::io::ErrorKind::{InvalidData, NotFound, Unsupported};
+
     #[test]
-    fn open_rejects_an_unknown_version() {
-        let dir = tempfile::Builder::new()
-            .prefix("ur-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let copy = dir.path().join("fixture2");
-        fs::create_dir(&copy).unwrap();
-        for entry in fs::read_dir("tests/fixtures/v3/fixture2").unwrap() {
-            let entry = entry.unwrap();
-            fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+    fn open_rejects_an_unknown_version() -> io::Result<()> {
+        let root = tempfile::tempdir_in("/tmp")?;
+        let id = "fixture2".parse()?;
+        let copy = root.path().join("fixture2");
+        fs::create_dir(&copy)?;
+        for entry in fs::read_dir("tests/fixtures/v3/fixture2")? {
+            let entry = entry?;
+            fs::copy(entry.path(), copy.join(entry.file_name()))?;
         }
-        fs::write(copy.join("version"), b"999\n").unwrap();
-        assert_eq!(
-            Holder::open(dir.path(), &"fixture2".parse().unwrap())
-                .unwrap_err()
-                .kind(),
-            io::ErrorKind::Unsupported
-        );
+        let open = || Holder::open(root.path(), &id);
+        fs::write(copy.join(CHILD), b"04243\n")?;
+        assert_eq!(open().unwrap_err().kind(), InvalidData);
+        layout::write_child(&copy, 4243)?;
+        let holder = open()?;
+        fs::write(copy.join(EXIT), b"broken\n")?;
+        assert_eq!(holder.status().unwrap_err().kind(), InvalidData);
+        fs::write(copy.join(EXIT), b"code 3\nend 25\n")?;
+        assert_eq!(holder.follow(0).unwrap_err().kind(), InvalidData);
+        fs::write(copy.join(EXIT), b"code 3\nend 26\n")?;
+        fs::write(copy.join(VERSION), b"999\n")?;
+        assert_eq!(open().unwrap_err().kind(), Unsupported);
+        assert_eq!(fs::read(copy.join(VERSION))?, b"999\n");
+        Ok(())
+    }
+
+    #[test]
+    fn late_publication_and_abandoned_starts() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        let id: Id = "fixture2".parse()?;
+        let pending = dir.join(id.pending());
+        fs::create_dir(&pending)?;
+        let lock = File::create(pending.join(LOCK))?;
+        lock.try_lock().unwrap();
+        layout::write_metadata(&pending)?;
+        layout::write_child(&pending, 4243)?;
+        let scan = list(dir)?;
+        assert_eq!(scan.published, []);
+        assert_eq!(scan.starting, std::slice::from_ref(&id));
+        assert_eq!(Holder::open(dir, &id).unwrap_err().kind(), NotFound);
+        fs::rename(&pending, dir.join(id.as_str()))?;
+        let holder = wait_for_start(dir, &scan.starting[0])?.unwrap();
+        assert_eq!(holder.id(), &id);
+        assert_eq!(holder.status()?, Status::Running);
+        drop(lock);
+        assert_eq!(holder.status()?, Status::Lost);
+
+        fs::create_dir(pending)?;
+        let scan = list(dir)?;
+        assert_eq!(scan.published, [id]);
+        assert_eq!(scan.starting, []);
+        for (name, has_lock) in [("fixture3", false), ("fixture4", true)] {
+            let id: Id = name.parse()?;
+            let pending = dir.join(id.pending());
+            fs::create_dir(&pending)?;
+            if has_lock {
+                File::create(pending.join(LOCK))?;
+            }
+            assert!(wait_for_start(dir, &id)?.is_none());
+            assert!(!pending.try_exists()?);
+        }
+        Ok(())
     }
 }

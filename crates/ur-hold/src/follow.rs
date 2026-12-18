@@ -146,10 +146,10 @@ impl Read for Follower {
         let limit = buf
             .len()
             .min(usize::try_from(self.end - self.position).unwrap_or(usize::MAX));
-        let mut n = read_segment(file, &mut buf[..limit])?;
+        let mut n = file.read(&mut buf[..limit])?;
         if n == 0 {
             *file = File::open(self.dir.join(segment(self.position)))?;
-            n = read_segment(file, &mut buf[..limit])?;
+            n = file.read(&mut buf[..limit])?;
             if n == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -159,74 +159,51 @@ impl Read for Follower {
     }
 }
 
-fn read_segment(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
-    #[cfg(test)]
-    tests::READS.update(|n| n + 1);
-    file.read(buf)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
     use std::io::Write;
     use std::os::unix::net::UnixListener;
     use std::thread;
 
-    thread_local! { pub(super) static READS: Cell<usize> = const { Cell::new(0) }; }
-
     #[test]
-    fn lock_release_finishes_a_follower_without_a_first_notification_or_eof() {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let lock = File::create(dir.path().join(LOCK)).unwrap();
-        lock.lock().unwrap();
-        fs::write(dir.path().join("out-0"), b"abc").unwrap();
-        let listener = UnixListener::bind(dir.path().join(CONTROL)).unwrap();
-        let mut follower = Follower::open(dir.path(), 1).unwrap();
-        let (_silent, _) = listener.accept().unwrap();
-        drop(lock);
+    fn followers_wait_for_an_offset_or_lock_release() -> io::Result<()> {
+        let dir = tempfile::tempdir_in("/tmp")?;
+        let lock = File::create(dir.path().join(LOCK))?;
+        lock.try_lock().unwrap();
+        let mut segment = File::create(dir.path().join("out-0"))?;
+        segment.write_all(b"abc")?;
+        let listener = UnixListener::bind(dir.path().join(CONTROL))?;
+        let mut follower = Follower::open(dir.path(), 0)?;
+        let (mut ctl, _) = listener.accept()?;
+        let waiting = Follower::open(dir.path(), 1)?;
+        let (silent, _) = listener.accept()?;
 
-        let (send, receive) = std::sync::mpsc::channel();
-        let reader = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            follower.read_to_end(&mut bytes).unwrap();
-            send.send(bytes).unwrap();
-        });
-        let bytes = receive
-            .recv_timeout(Duration::from_secs(10))
-            .expect("test hung waiting for output after lock release");
-        reader.join().unwrap();
-        assert_eq!(bytes, b"bc");
-    }
-
-    #[test]
-    fn waiting_follower_reads_nothing() {
-        let dir = tempfile::Builder::new()
-            .prefix("ur-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        File::create(dir.path().join("lock")).unwrap();
-        let mut segment = File::create(dir.path().join("out-0")).unwrap();
-        segment.write_all(b"abc").unwrap();
-        let listener = UnixListener::bind(dir.path().join("ctl")).unwrap();
-        let mut follower = Follower::open(dir.path(), 0).unwrap();
-        let (mut ctl, _) = listener.accept().unwrap();
-        ctl.write_all(b"3\n").unwrap();
+        ctl.write_all(b"3\n")?;
         let mut buf = [0; 3];
-        follower.read_exact(&mut buf).unwrap();
+        follower.read_exact(&mut buf)?;
         assert_eq!(&buf, b"abc");
-        let before = READS.get();
-        let start = Instant::now();
-        let delay = Duration::from_millis(200);
-        let writer = thread::spawn(move || {
-            thread::sleep(delay);
-            segment.write_all(b"d").unwrap();
-            ctl.write_all(b"4\n").unwrap();
-        });
-        assert_eq!(follower.read(&mut buf).unwrap(), 1);
+        let mut cursor = follower.segment.as_ref().unwrap().try_clone()?;
+        let socket = follower.ctl.as_ref().unwrap().get_ref();
+        socket.set_nonblocking(true)?;
+        segment.write_all(b"d")?;
+        ctl.write_all(b"3\n")?;
+        let blocked = follower.read(&mut buf).unwrap_err();
+        assert_eq!(blocked.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(follower.position(), 3);
+        assert_eq!(cursor.stream_position()?, 3);
+        ctl.write_all(b"4\n")?;
+        assert_eq!(follower.read(&mut buf)?, 1);
         assert_eq!(buf[0], b'd');
-        assert!(start.elapsed() >= delay);
-        assert_eq!(READS.get(), before + 1);
-        writer.join().unwrap();
+        assert_eq!(follower.position(), 4);
+
+        drop(lock);
+        let (send, receive) = std::sync::mpsc::channel();
+        let reader = thread::spawn(move || send.send(io::read_to_string(waiting)).unwrap());
+        let bytes = receive.recv_timeout(Duration::from_secs(10));
+        drop(silent);
+        reader.join().unwrap();
+        assert_eq!(bytes.unwrap()?, "bcd");
+        Ok(())
     }
 }
