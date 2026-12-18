@@ -17,8 +17,16 @@ The Claude Code 2.1.348 probes ran on macOS 27.2.1 (arm64) with a Claude subscri
 effort. Each probe of pending permissions, parallel calls and MCP timeouts
 ran `claude -p` from a fresh project with its own temporary home and
 `CLAUDE_CONFIG_DIR`. The host exchanged stream-json over pipes and recorded
-both sides of each local stdio MCP exchange. Unless marked 2.1.348, the
-observations come from 2.1.312 through 2.1.345 (October–December 2026).
+both sides of each local stdio MCP exchange.
+
+The Claude Code 2.1.351 probes ran on the same machine against a
+[loopback provider](#loopback-provider), each from a fresh project with its own
+temporary `HOME` and `CLAUDE_CONFIG_DIR`, except one run with the user's own
+login and settings. The provider scripted every answer, so these runs show the
+order of records, not model behavior.
+
+Unless marked 2.1.348 or 2.1.351, the observations come from 2.1.312 through
+2.1.345 (October–December 2026).
 
 ## Launch
 
@@ -121,6 +129,25 @@ from-name="<name>" from-mode="prompting">…</cross-session-message>`, with
   `init` line's tool list, and `ToolSearch` cannot load them. A `/plan` prompt
   then changes no mode (2.1.332).
 
+**Tool catalog (2.1.351).** Without `--tools`, the `init` line listed `Task`,
+`AskUserQuestion`, `Bash`, `CronCreate`, `CronDelete`, `CronList`, `Edit`,
+`EnterPlanMode`, `EnterWorktree`, `ExitPlanMode`, `ExitWorktree`, `ListAgents`,
+`Monitor`, `NotebookEdit`, `PushNotification`, `Read`, `ReportFindings`,
+`ScheduleWakeup`, `SendMessage`, `Skill`, `TaskStop`, `ToolSearch`, `WebFetch`,
+`WebSearch`, `Workflow` and `Write`, with no `Glob` or `Grep`. The first API
+request carried only `Agent`, `AskUserQuestion`, `Bash`,
+`DeferredToolPlaceholder`, `Edit`, `ListAgents`, `Read`, `ReportFindings`,
+`ScheduleWakeup`, `Skill`, `ToolSearch`, `Workflow` and `Write`. Its system
+prompt named the rest as deferred tools for `ToolSearch` to load.
+
+With `--tools Bash,Read,Edit,Write,Glob,Grep --strict-mcp-config`:
+
+- The `init` line listed exactly `Bash`, `Edit`, `Glob`, `Grep`, `Read` and
+  `Write`, and `mcp_servers` was empty.
+- The API request carried those six and `DeferredToolPlaceholder`.
+- `init` still listed skills from Claude Code's built-in plugins, though it
+  offered no `Skill` tool.
+
 ### Environment
 
 - `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` enables
@@ -130,6 +157,14 @@ from-name="<name>" from-mode="prompting">…</cross-session-message>`, with
   trigger begins. With the default, a background subagent keeps the state at
   `running` until it finishes, and the follow-up turn gets no fresh `running`.
   Background Bash and Monitor report `idle` either way.
+- `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` removes `run_in_background` from
+  the Bash schema sent to the API. A Bash call that still passed
+  `run_in_background: true` did not run; its `tool_result` was an error,
+  ``<tool_use_error>InputValidationError: Bash failed due to the following
+  issue:\nAn unexpected parameter `run_in_background` was provided</tool_use_error>``,
+  and no `background_tasks_changed` or `task_started` followed (2.1.351).
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: see
+  [Loopback provider](#loopback-provider) (2.1.351).
 - Claude reads inherited variables that override flags and subscription login:
   - In `-p` mode an inherited `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
     always used instead of the subscription.
@@ -255,6 +290,12 @@ Response fragment:
   whose `initialize` fails is `failed`, and Claude runs without its tools.
 - `status`: `status` and `permissionMode`, emitted after every permission mode
   change, such as a `set_permission_mode` (after its `control_response`).
+  In 2.1.351 a `status` record with `"status":"requesting"`,
+  `user_message_uuids` and `written_at` also preceded every model request:
+  after `system init` at the start of a turn, and after each tool result.
+- `permission_denied`: `tool_name`, `tool_use_id`, `decision_reason_type` and
+  `message`, emitted in `dontAsk` mode before the denied call's error
+  `tool_result` (2.1.351).
 - `session_state_changed`: `state` is `running`, `requires_action` (just before
   a `can_use_tool` request) or `idle`. Earlier records carried
   `"sdk_host_only":true`; the 2.1.348 permission probes omitted that field.
@@ -297,6 +338,19 @@ conversation keeps the earlier turns (2.1.336, Haiku).
 already have a transcript file with only metadata. In a new Haiku conversation
 on 2.1.328, the prompt was on disk by the first model stream event, before an
 approval and before any `result`. A fork also needs its first saved turn.
+
+Reusing a conversation ID (2.1.351):
+
+| First process | Then | Result |
+| --- | --- | --- |
+| `--session-id X`, `initialize`, SIGTERM before any prompt | — | No transcript file under `projects/`. |
+| Same | `--resume X` | Error `result` `No conversation found with session ID: X`, exit 1. |
+| Same | `--session-id X` | Started normally and answered a prompt. |
+| `--session-id X`, one finished turn, SIGTERM | `--session-id X` | Empty stdout; stderr `Error: Session ID X is already in use.`; exit 1. |
+| Same | `--resume X` | The next request carried the earlier prompt and answer. |
+| `--session-id X`, prompt taken (`command_lifecycle started`, `status requesting`), SIGTERM while the API request had no response | — | The transcript file existed and held the prompt. |
+| Same | `--resume X` | The next request carried the first prompt, a synthetic assistant `No response requested.` and the new prompt. |
+| `--session-id X`, SIGTERM after two text deltas | `--resume X` | Same as the row above: the partial answer was not kept. |
 
 `/clear` emits `conversation_reset` under the old `session_id`. The following
 `system/init` and empty successful `result` carry the new `session_id`, whose
@@ -342,6 +396,12 @@ new `session_id`.
 - Claude accepts any model in `--model` or a runtime change and fails only on
   the next prompt. An unknown `--effort` value produces a stderr warning, and
   Claude runs at its default effort.
+- Without `--model` (2.1.351), the `initialize` response listed `default`,
+  `opus`, `fable`, `sonnet` and `haiku`, with `default` resolving to
+  `claude-opus-5-5`. With an API key and no settings, `system init`, the API
+  request and `assistant` lines all named `claude-opus-5-5`. With the user's
+  subscription login and `"model": "opus"` in their settings, `system init`
+  and `result.modelUsage` named `claude-opus-5-5`.
 
 The [control requests](#wire-protocol) `set_model` and `apply_flag_settings`
 change the model at runtime. Only the latter also sets effort.
@@ -449,6 +509,12 @@ A `user` line carries the result, whose `tool_use_id` matches that `id`.
 - Structured tool output is on the line as `tool_use_result` (in transcripts:
   `toolUseResult`). It belongs to the line, so it is ambiguous when one line
   carries several `tool_result` blocks.
+- No record marks the start of a built-in tool's execution (2.1.351). In
+  `bypassPermissions`, only the model message's closing `stream_event` lines
+  came between a Bash `tool_use` and its `tool_result`. A `sleep 30` produced
+  no record in the 1.5 seconds before the host interrupted it. In `default`
+  mode, the host's `can_use_tool` answer was the only sign that a call was
+  about to run.
 
 Two [MCP](#mcp-servers) calls in one model message ran in parallel. The server
 advertised both tools with `readOnlyHint: true` and received both calls before
@@ -551,6 +617,32 @@ subagent:
 5. `session_state_changed idle`.
 
 The stopped turn stays in the transcript.
+
+In 2.1.351, a `command_lifecycle cancelled` for the prompt came between
+steps 4 and 5. The tool result's text continued past the rejection wording:
+
+> The user doesn't want to proceed with this tool use. The tool use was
+> rejected (eg. if it was a file edit, the new_string was NOT written to the
+> file). STOP what you are doing and wait for the user to tell you how to
+> proceed. Correction to the text above: this call was stopped while running,
+> not refused before it ran. It may have run in part or in full, and its
+> changes may have been written. No permission prompt was involved. Work it
+> started elsewhere (a remote command, a background process) may still be
+> running, so check before starting the same work again. The instruction to
+> stop and wait still stands.
+
+The line's `tool_use_result` was `"User rejected tool use"`.
+
+`interrupt` while a text answer streamed (2.1.351), after two `text_delta`
+records:
+
+1. A successful `control_response` with `{"still_queued":[]}`.
+2. An `assistant` line with the text streamed so far, then the message's
+   closing `stream_event` lines.
+3. Synthetic `user` text `[Request interrupted by user]`.
+4. `result` with `subtype:"error_during_execution"`, `is_error:true` and
+   `terminal_reason:"aborted_streaming"`.
+5. `command_lifecycle cancelled` for the prompt, then `session_state_changed idle`.
 
 With `Write` waiting for a `can_use_tool` answer, the host sent `interrupt`
 instead of answering. Claude did not create the file. After the model's
@@ -655,6 +747,20 @@ written; a deny with `"message":"Do not create files."` produced this fragment:
 
 Setting `interrupt: true` on the deny stops the turn instead.
 
+The same three calls in three modes, run from the project directory (2.1.351).
+"Asked" means a `can_use_tool` request, which the host denied:
+
+| Mode | `Write` in the project | Bash `touch b.txt` | `Write` outside the project |
+| --- | --- | --- | --- |
+| `acceptEdits` | Ran | Ran | Asked |
+| `bypassPermissions` | Ran | Ran | Ran |
+| `dontAsk` | Denied | Denied | Denied |
+
+In `dontAsk`, Claude sent no `can_use_tool`. Each call produced a
+[`permission_denied`](#startup) record and an error `tool_result` that began
+`Permission to use Write has been denied because Claude Code is running in
+don't ask mode.`, and the model continued.
+
 ## Questions
 
 `AskUserQuestion` arrives twice: as an assistant `tool_use` and as `can_use_tool` with
@@ -694,6 +800,14 @@ question text, answers all the questions at once (fragment):
   2. `task_notification`.
   3. `background_tasks_changed` without the task.
   4. A turn Claude starts itself with no user prompt.
+- A background Bash call in 2.1.351, with the default
+  `CLAUDE_CODE_BG_TASKS_REPORT_RUNNING`: `background_tasks_changed` and
+  `task_started` came before the call's `tool_result`, and the turn ended with
+  `result`, `command_lifecycle completed` and `idle` while the task ran. When
+  the task finished, `task_updated`, `task_notification` (`completed`) and
+  `background_tasks_changed` were followed by `session_state_changed running`,
+  `system init`, a model request, `result` and `idle`, with no
+  `command_lifecycle` record.
 - `background_tasks_changed` can arrive before the `task_started` that maps
   `task_id` to `tool_use_id`.
 - The Stop hook reports pending schedules. With
@@ -877,13 +991,23 @@ answer's `message_stop`. Subscription auth only. Fragment:
   {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"1111...","total_cost_usd":0,"modelUsage":{},
    "errors":["No conversation found with session ID: 1111..."]}
   ```
-  No `session_state_changed` precedes it (2.1.331).
+  No `session_state_changed` precedes it (2.1.331). In 2.1.351 the `result`
+  was the only stdout line, with no `initialize` response, and stderr carried
+  the same `No conversation found` message.
 - Claude can exit before reading `initialize`; the write can then fail with
   EPIPE while the error result is still readable.
 - Claude can emit an error `result` while a prompt is waiting to enter a turn.
 - Failures can appear as plain text on stdout: `Not logged in · Please run
   /login`, `API Error: Connection refused`, or an unknown-model message (exit
   1).
+- With stream-json input and no credentials in a fresh `HOME` and
+  `CLAUDE_CONFIG_DIR` (2.1.351), stdout carried no plain text. `initialize`
+  succeeded, and the prompt was taken as usual (`command_lifecycle started`,
+  `system init`). Then came a synthetic `assistant` (`model: "<synthetic>"`), a
+  `result` with `subtype:"success"`, `is_error:true`,
+  `terminal_reason:"api_error"` and `result` `Not logged in · Please run
+  /login`, `command_lifecycle cancelled` and `idle`. Stderr was empty. The
+  process exited 1 once stdin closed.
 - An invalid option prints only on stderr, with empty stdout, and exits 1:
   `error: option '--permission-mode <mode>' argument 'acceptEdit' is invalid.
   Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk,
@@ -892,6 +1016,41 @@ answer's `message_stop`. Subscription auth only. Fragment:
 - Claude's final lines can still be buffered when the process exits.
 
 ## Other modes
+
+### Loopback provider
+
+The 2.1.351 probes ran `claude -p` with this environment and no other
+`ANTHROPIC_` or `CLAUDE_` variables:
+
+| Variable | Value |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` | `http://127.0.0.1:<port>` of a local HTTP server |
+| `ANTHROPIC_API_KEY` | A dummy key |
+| `HOME`, `CLAUDE_CONFIG_DIR` | Fresh empty directories |
+| `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` | `1` |
+
+Claude needed no login or onboarding. Against the server it sent:
+
+- `HEAD /api/hello` at startup, with user agent `Bun/1.5.0`.
+- One `POST /v1/messages?beta=true` per model call, with `stream: true`, the
+  model in the body, an `anthropic-beta` header beginning
+  `claude-code-20250219` and the [tool catalog](#flags) in `tools`.
+
+No other request reached the server: no token counting, titles or other side
+calls. The server answered with the standard Messages streaming events
+(`message_start`, `content_block_start`, `content_block_delta` with
+`text_delta` or `input_json_delta`, `content_block_stop`, `message_delta`,
+`message_stop`). Claude streamed them as `stream_event` lines, ran the
+`tool_use` blocks and sent their results in the next request.
+
+The process's TCP connections were sampled with `lsof` every 50 ms:
+
+- Default: besides the loopback server, connections to `160.79.104.10:443`
+  (the address `api.anthropic.com` resolved to) and `34.149.66.165:443`
+  (`http-intake.logs.us5.datadoghq.com`).
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: no `HEAD /api/hello`, and the
+  sampling saw no connection at all, not even the loopback one, so a short
+  connection could have fallen between samples.
 
 ### One-shot calls
 
