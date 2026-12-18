@@ -6,8 +6,8 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use ur_protocol::{HANDOFF, ResponseBody, SessionInfo};
 
-use super::Conversation;
 use super::session::{End, Item, Outcome, Session, State, ToolStatus};
+use super::{Conversation, pi};
 
 const SCHEMA: &str = "
 CREATE TABLE sessions (
@@ -195,7 +195,7 @@ impl Store {
                 directory: row.get(1)?,
                 title: String::new(),
                 model,
-                state: state.summary(true),
+                state: state.summary(pi::INTERRUPTIBLE),
             };
             if let Some(body) = row.get::<_, Option<String>>(4)?
                 && let Item::User(text) = serde_json::from_str(&body)?

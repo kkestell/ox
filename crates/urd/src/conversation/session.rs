@@ -2,10 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
+use ur_harness::Change;
+pub(super) use ur_harness::{Item, Outcome, ToolStatus};
+pub(super) use ur_protocol::End;
+use ur_protocol::{ResponseBody, SessionState};
 
 use crate::server::Watch;
-pub(super) use ur_protocol::{End, Item, Outcome, ToolStatus};
-use ur_protocol::{ResponseBody, SessionState};
 
 pub(super) fn title(text: &str) -> String {
     text.trim_start()
@@ -163,25 +165,85 @@ impl Session {
         true
     }
 
-    pub fn add(&mut self, item: Item) -> usize {
+    pub fn apply(&mut self, change: Change) {
+        match change {
+            Change::Ready(model) => {
+                self.model = Some(model);
+                self.state = State::Ready;
+            }
+            Change::Begin => {
+                self.begin(None);
+            }
+            Change::InterruptFailed => {
+                if let State::Interrupting(work) = self.state {
+                    self.state = State::Working(work);
+                }
+            }
+            Change::Add(item) => self.add(item),
+            Change::Append(index, delta) => {
+                let Item::Text { text, .. } = &mut self.items[index] else {
+                    unreachable!()
+                };
+                self.changed.entry(index).or_insert(Some(text.len()));
+                text.push_str(&delta);
+            }
+            Change::ReplaceText(index, content) => {
+                let Item::Text { text, .. } = &mut self.items[index] else {
+                    unreachable!()
+                };
+                if content.starts_with(text.as_str()) {
+                    self.changed.entry(index).or_insert(Some(text.len()));
+                } else {
+                    self.changed.insert(index, None);
+                }
+                *text = content;
+            }
+            Change::CompleteText(index) => {
+                if let Item::Text { text, complete, .. } = &mut self.items[index] {
+                    self.changed.entry(index).or_insert(Some(text.len()));
+                    *complete = true;
+                    self.dirty.push(index);
+                }
+            }
+            Change::ToolStarted(index) => {
+                let Item::Tool { status, .. } = &mut self.items[index] else {
+                    unreachable!()
+                };
+                *status = ToolStatus::Running;
+                self.changed.insert(index, None);
+                self.dirty.push(index);
+            }
+            Change::ToolProgress(index, content) => {
+                let Item::Tool { result, .. } = &mut self.items[index] else {
+                    unreachable!()
+                };
+                *result = content;
+                self.changed.insert(index, None);
+            }
+            Change::ToolFinished(index, outcome, content) => {
+                let Item::Tool { status, result, .. } = &mut self.items[index] else {
+                    unreachable!()
+                };
+                *status = outcome;
+                *result = content;
+                self.changed.insert(index, None);
+                self.dirty.push(index);
+            }
+            Change::CloseItems => self.close_items(),
+            Change::Finish(outcome) => self.finish(outcome),
+        }
+    }
+
+    fn add(&mut self, item: Item) {
         let index = self.items.len();
         if !matches!(item, Item::Text { .. }) {
             self.dirty.push(index);
         }
         self.changed.insert(index, None);
         self.items.push(item);
-        index
     }
 
-    pub fn complete_text(&mut self, index: usize) {
-        if let Item::Text { text, complete, .. } = &mut self.items[index] {
-            self.changed.entry(index).or_insert(Some(text.len()));
-            *complete = true;
-            self.dirty.push(index);
-        }
-    }
-
-    pub fn close_items(&mut self) {
+    fn close_items(&mut self) {
         let end = match &self.state {
             State::Ending { reason, .. } => Some(reason),
             _ => None,
@@ -199,7 +261,7 @@ impl Session {
         }
     }
 
-    pub fn finish(&mut self, outcome: Outcome) {
+    fn finish(&mut self, outcome: Outcome) {
         self.close_items();
         self.add(Item::Outcome(outcome));
         if let State::Ending { working, .. } = &mut self.state {

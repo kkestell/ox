@@ -1,0 +1,91 @@
+//! Conversation items and the changes an agent reports to a session.
+
+use serde::{Deserialize, Serialize};
+
+/// How one piece of work finished.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Outcome {
+    /// Normal completion.
+    Completed,
+    /// Interrupted during work.
+    Interrupted,
+    /// Output limit reached.
+    Truncated,
+    /// Work failed for this reason.
+    Failed(String),
+}
+
+/// Progress of a tool call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolStatus {
+    /// Requested, not yet started.
+    Pending,
+    /// Execution started.
+    Running,
+    /// Successful result.
+    Succeeded,
+    /// Execution failed.
+    Failed,
+    /// Never executed.
+    NotRun,
+    /// The outcome is unknown; execution may or may not have started.
+    Unknown,
+}
+
+/// One conversation item, identified by its position within the session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Item {
+    /// Submitted prompt.
+    User(String),
+    /// Assistant output.
+    Text {
+        /// Block content so far.
+        text: String,
+        /// Thought rather than answer.
+        thinking: bool,
+        /// Whether the agent finished this block.
+        complete: bool,
+    },
+    /// One call, updated in place as it runs.
+    Tool {
+        /// Tool name.
+        name: String,
+        /// Call arguments.
+        arguments: serde_json::Value,
+        /// Execution status.
+        status: ToolStatus,
+        /// Result content so far.
+        result: Vec<serde_json::Value>,
+    },
+    /// End of one piece of work.
+    Outcome(Outcome),
+}
+
+/// Apply in order. Positions count from zero in the session's item list.
+#[derive(Debug)]
+pub enum Change {
+    /// Startup succeeded with this provider, model and thinking level.
+    Ready((String, String, String)),
+    /// Work began, possibly without a user prompt.
+    Begin,
+    /// The agent refused the interrupt.
+    InterruptFailed,
+    /// Add an item at the end of the conversation.
+    Add(Item),
+    /// Extend the text at this position.
+    Append(usize, String),
+    /// Replace the text at this position.
+    ReplaceText(usize, String),
+    /// Mark the block complete if it is text.
+    CompleteText(usize),
+    /// Execution began for this call.
+    ToolStarted(usize),
+    /// Replace the partial result for this call.
+    ToolProgress(usize, Vec<serde_json::Value>),
+    /// Record the final status and result for this call.
+    ToolFinished(usize, ToolStatus, Vec<serde_json::Value>),
+    /// Close open items while still waiting for the agent to accept new work.
+    CloseItems,
+    /// Close open items and end the current work.
+    Finish(Outcome),
+}

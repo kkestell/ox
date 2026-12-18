@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use ur_harness::Item;
 
 /// The protocol version this build speaks.
 pub const PROTOCOL: u32 = 3;
@@ -145,65 +146,6 @@ pub enum End {
     Failed(String),
     /// The agent exited on its own.
     Exited(ChildExit),
-}
-
-/// How one piece of work finished.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Outcome {
-    /// Normal completion.
-    Completed,
-    /// Interrupted during work.
-    Interrupted,
-    /// Output limit reached.
-    Truncated,
-    /// Work failed for this reason.
-    Failed(String),
-}
-
-/// Progress of a tool call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ToolStatus {
-    /// Requested, not yet started.
-    Pending,
-    /// Execution started.
-    Running,
-    /// Successful result.
-    Succeeded,
-    /// Execution failed.
-    Failed,
-    /// Never executed.
-    NotRun,
-    /// The outcome is unknown; execution may or may not have started.
-    Unknown,
-}
-
-/// One conversation item, identified by its position within the session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Item {
-    /// Submitted prompt.
-    User(String),
-    /// Assistant output.
-    Text {
-        /// Block content so far.
-        text: String,
-        /// Thought rather than answer.
-        thinking: bool,
-        /// Whether the agent finished this block.
-        complete: bool,
-    },
-    /// One call, updated in place as it runs.
-    Tool {
-        /// Tool name.
-        name: String,
-        /// Call arguments.
-        arguments: serde_json::Value,
-        /// Execution status.
-        status: ToolStatus,
-        /// Result content so far.
-        result: Vec<serde_json::Value>,
-    },
-    /// End of one piece of work.
-    Outcome(Outcome),
 }
 
 /// One request from a client.

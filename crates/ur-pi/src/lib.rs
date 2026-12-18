@@ -1,13 +1,21 @@
+//! Pi's RPC commands and the conversation changes reported by its output.
+
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
+use ur_harness::{Change, Item, Outcome, ToolStatus};
 
-use super::Command;
-use super::session::{Item, Outcome, Session, State, ToolStatus};
+/// Executable to find on the search path.
+pub const PROGRAM: &str = "pi";
 
-pub(super) const ARGS: &[&str] = &[
+/// Whether Pi can interrupt work without exiting.
+pub const INTERRUPTIBLE: bool = true;
+
+/// Launch arguments for one conversation over RPC.
+pub const ARGS: &[&str] = &[
     "--mode",
     "rpc",
     "--no-session",
@@ -22,8 +30,20 @@ pub(super) const ARGS: &[&str] = &[
 // Pi repeats the entire run in one agent_end record.
 const MAX_RECORD: usize = 64 << 20;
 
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct Pi {
+/// Session state needed to interpret a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Waiting for the startup reply.
+    Starting,
+    /// Can accept a prompt.
+    Ready,
+    /// Processing or draining work.
+    Busy,
+}
+
+/// Live RPC state for one Pi process.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Pi {
     #[serde(skip)]
     line: Vec<u8>,
     serial: u64,
@@ -36,7 +56,7 @@ pub(super) struct Pi {
     calls: HashMap<String, usize>,
 }
 
-#[derive(Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 enum Run {
     #[default]
     Idle,
@@ -44,7 +64,7 @@ enum Run {
     Settled,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 enum Abort {
     #[default]
     None,
@@ -52,14 +72,37 @@ enum Abort {
     Sent(String),
 }
 
-fn write(command: &Value) -> Command {
+struct Record<'a> {
+    items: &'a [Item],
+    next: usize,
+    changes: &'a mut Vec<Change>,
+}
+
+impl Record<'_> {
+    fn add(&mut self, item: Item) -> usize {
+        let position = self.next;
+        self.next += 1;
+        self.changes.push(Change::Add(item));
+        position
+    }
+}
+
+/// Offset just past the last complete record in this read, if any.
+#[must_use]
+pub fn record_end(bytes: &[u8]) -> Option<usize> {
+    bytes.iter().rposition(|&b| b == b'\n').map(|i| i + 1)
+}
+
+fn write(command: &Value) -> Vec<u8> {
     let mut line = command.to_string().into_bytes();
     line.push(b'\n');
-    Command::Write(line)
+    line
 }
 
 impl Pi {
-    pub fn start() -> (Self, Command) {
+    /// Start a conversation and return its initial state query.
+    #[must_use]
+    pub fn start() -> (Self, Vec<u8>) {
         let pi = Self {
             serial: 1,
             ..Self::default()
@@ -67,17 +110,21 @@ impl Pi {
         (pi, write(&json!({"id":"1", "type":"get_state"})))
     }
 
+    /// Whether no pending prompt or interrupt prevents handoff.
+    #[must_use]
     pub fn can_handoff(&self) -> bool {
         self.prompt.is_none() && matches!(self.abort, Abort::None)
     }
 
-    pub fn prompt(&mut self, prompt: &str) -> Command {
+    /// Encode a prompt and remember the reply to expect.
+    pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
         self.serial += 1;
         self.prompt = Some(self.serial.to_string());
         write(&json!({"id":self.prompt, "type":"prompt", "message":prompt}))
     }
 
-    pub fn interrupt(&mut self) -> Option<Command> {
+    /// Encode an abort or defer it until Pi starts the run.
+    pub fn interrupt(&mut self) -> Option<Vec<u8>> {
         if self.run != Run::Active {
             self.abort = Abort::Deferred;
             return None;
@@ -89,51 +136,68 @@ impl Pi {
         Some(command)
     }
 
-    pub fn feed(&mut self, bytes: &[u8], session: &mut Session) -> Result<Option<Command>> {
-        for part in bytes.split_inclusive(|&b| b == b'\n') {
-            ensure!(
-                part.len() <= MAX_RECORD - self.line.len(),
-                "Pi record too long"
-            );
-            self.line.extend_from_slice(part);
-            if part.ends_with(b"\n") {
-                let mut line = std::mem::take(&mut self.line);
-                self.record(&line, session)?;
-                line.clear();
-                self.line = line;
-            }
+    /// Release a pending interrupt if the run is active after the entire read.
+    pub fn deferred_interrupt(&mut self) -> Option<Vec<u8>> {
+        if matches!(self.abort, Abort::Deferred) && self.run == Run::Active {
+            return self.interrupt();
         }
-        if matches!(self.abort, Abort::Deferred)
-            && self.run == Run::Active
-            && matches!(session.state, State::Interrupting(_))
-        {
-            return Ok(self.interrupt());
-        }
-        Ok(None)
+        None
     }
 
-    fn record(&mut self, line: &[u8], session: &mut Session) -> Result<()> {
+    /// Consume through the next LF, buffering any unfinished record.
+    /// Apply the changes in order before feeding the next record.
+    ///
+    /// # Errors
+    /// Oversized or invalid output stops decoding. Apply any preceding changes even on error.
+    pub fn feed(
+        &mut self,
+        bytes: &mut &[u8],
+        phase: Phase,
+        items: &[Item],
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        let len = bytes
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |i| i + 1);
+        let (part, rest) = bytes.split_at(len);
+        *bytes = rest;
+        ensure!(len <= MAX_RECORD - self.line.len(), "Pi record too long");
+        self.line.extend_from_slice(part);
+        if part.ends_with(b"\n") {
+            let mut line = std::mem::take(&mut self.line);
+            let mut out = Record {
+                items,
+                next: items.len(),
+                changes,
+            };
+            self.record(&line, phase, &mut out)?;
+            line.clear();
+            self.line = line;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, line: &[u8], phase: Phase, out: &mut Record<'_>) -> Result<()> {
         let line = str::from_utf8(line)?;
         ensure!(line.trim_start().starts_with('{'), "expected a Pi object");
         let event: Event = serde_json::from_str(line).context("invalid Pi record")?;
         match event.r#type {
-            "response" => self.reply(serde_json::from_str(line)?, session)?,
-            "agent_settled" | "message_update" | "message_end"
-                if matches!(session.state, State::Starting | State::Ready) =>
-            {
+            "response" => self.reply(serde_json::from_str(line)?, phase, out)?,
+            "agent_settled" | "message_update" | "message_end" if phase != Phase::Busy => {
                 bail!("Pi sent work outside a run")
             }
             "agent_start" | "compaction_start" => {
-                session.begin(None);
+                out.changes.push(Change::Begin);
                 self.run = Run::Active;
             }
             "turn_start" => self.calls.clear(),
-            "message_update" => self.update(event.update.context("missing Pi update")?, session)?,
+            "message_update" => self.update(event.update.context("missing Pi update")?, out)?,
             "message_end" => {
                 let message: Value =
                     serde_json::from_str(event.message.context("missing Pi message")?.get())?;
                 if message["role"].as_str().context("missing Pi role")? == "assistant" {
-                    self.message(&message, session)?;
+                    self.message(&message, out)?;
                     self.blocks.clear();
                     self.split.clear();
                 }
@@ -144,30 +208,28 @@ impl Pi {
                     .calls
                     .get(&execution.tool_call_id)
                     .context("unknown Pi tool call")?;
-                let Item::Tool { status, result, .. } = &mut session.items[ix] else {
+                let Item::Tool { status, .. } = &out.items[ix] else {
                     unreachable!()
                 };
-                session.changed.insert(ix, None);
                 if event.r#type == "tool_execution_start" {
                     ensure!(*status == ToolStatus::Pending, "unexpected Pi tool start");
-                    *status = ToolStatus::Running;
-                    session.dirty.push(ix);
+                    out.changes.push(Change::ToolStarted(ix));
                 } else {
                     ensure!(*status == ToolStatus::Running, "Pi tool not running");
                     if event.r#type == "tool_execution_update" {
-                        *result = execution
+                        let content = execution
                             .partial_result
                             .context("missing Pi tool update")?
                             .content;
+                        out.changes.push(Change::ToolProgress(ix, content));
                     } else {
                         let content = execution.result.context("missing Pi tool result")?.content;
-                        *status = match execution.is_error.context("missing Pi tool outcome")? {
+                        let status = match execution.is_error.context("missing Pi tool outcome")? {
                             false => ToolStatus::Succeeded,
                             true if execution.duration_ms.is_none() => ToolStatus::NotRun,
                             true => ToolStatus::Failed,
                         };
-                        *result = content;
-                        session.dirty.push(ix);
+                        out.changes.push(Change::ToolFinished(ix, status, content));
                     }
                 }
             }
@@ -188,17 +250,19 @@ impl Pi {
             self.calls.clear();
             self.blocks.clear();
             self.split.clear();
-            session.finish(self.outcome.take().unwrap_or(Outcome::Completed));
+            out.changes.push(Change::Finish(
+                self.outcome.take().unwrap_or(Outcome::Completed),
+            ));
         } else if event.r#type == "agent_settled" {
-            session.close_items();
+            out.changes.push(Change::CloseItems);
         }
         Ok(())
     }
 
-    fn reply(&mut self, reply: Reply, session: &mut Session) -> Result<()> {
+    fn reply(&mut self, reply: Reply, phase: Phase, out: &mut Record<'_>) -> Result<()> {
         let id = reply.id.as_str();
         match reply.command.as_str() {
-            "get_state" if id == "1" && session.state == State::Starting => {
+            "get_state" if id == "1" && phase == Phase::Starting => {
                 ensure!(reply.success, "Pi startup failed");
                 let model = &reply.data["model"];
                 let available = |s: &Value| {
@@ -207,15 +271,14 @@ impl Pi {
                         .map(str::to_owned)
                         .context("Pi has no model")
                 };
-                session.model = Some((
+                out.changes.push(Change::Ready((
                     available(&model["provider"])?,
                     available(&model["id"])?,
                     reply.data["thinkingLevel"]
                         .as_str()
                         .unwrap_or_default()
                         .to_owned(),
-                ));
-                session.state = State::Ready;
+                )));
             }
             "prompt" if self.prompt.as_deref() == Some(id) => {
                 self.prompt = None;
@@ -237,10 +300,8 @@ impl Pi {
             }
             "abort" if matches!(&self.abort, Abort::Sent(sent) if sent == id) => {
                 self.abort = Abort::None;
-                if !reply.success
-                    && let State::Interrupting(work) = session.state
-                {
-                    session.state = State::Working(work);
+                if !reply.success {
+                    out.changes.push(Change::InterruptFailed);
                 }
             }
             _ => {}
@@ -250,43 +311,40 @@ impl Pi {
 
     fn text(
         &mut self,
-        session: &mut Session,
+        out: &mut Record<'_>,
         index: usize,
         thinking: bool,
-        content: &str,
+        content: Cow<'_, str>,
         append: bool,
     ) -> Result<()> {
-        let ix = *self.blocks.entry(index).or_insert_with(|| {
-            session.add(Item::Text {
-                text: String::new(),
+        let Some(&ix) = self.blocks.get(&index) else {
+            let ix = out.add(Item::Text {
+                text: content.into_owned(),
                 thinking,
                 complete: false,
-            })
-        });
+            });
+            self.blocks.insert(index, ix);
+            return Ok(());
+        };
         let Item::Text {
             text,
             thinking: kind,
             ..
-        } = &mut session.items[ix]
+        } = &out.items[ix]
         else {
             bail!("Pi changed block type")
         };
         ensure!(*kind == thinking, "Pi changed text type");
         if append {
-            session.changed.entry(ix).or_insert(Some(text.len()));
-            text.push_str(content);
-        } else if !content.is_empty() && text != content {
-            if content.starts_with(text.as_str()) {
-                session.changed.entry(ix).or_insert(Some(text.len()));
-            } else {
-                session.changed.insert(ix, None);
-            }
-            content.clone_into(text);
+            out.changes.push(Change::Append(ix, content.into_owned()));
+        } else if !content.is_empty() && text != content.as_ref() {
+            out.changes
+                .push(Change::ReplaceText(ix, content.into_owned()));
         }
         Ok(())
     }
 
-    fn tool(&mut self, session: &mut Session, index: usize, call: &Value) -> Result<()> {
+    fn tool(&mut self, out: &mut Record<'_>, index: usize, call: &Value) -> Result<()> {
         let id = call["id"].as_str().context("missing Pi tool ID")?;
         let name = call["name"].as_str().context("missing Pi tool name")?;
         let arguments = call.get("arguments").context("missing Pi tool arguments")?;
@@ -296,7 +354,7 @@ impl Pi {
                 name: previous,
                 arguments: args,
                 ..
-            } = &session.items[ix]
+            } = &out.items[ix]
             else {
                 unreachable!()
             };
@@ -307,7 +365,7 @@ impl Pi {
             return Ok(());
         }
         ensure!(!self.calls.contains_key(id), "duplicate Pi tool ID");
-        let ix = session.add(Item::Tool {
+        let ix = out.add(Item::Tool {
             name: name.into(),
             arguments: arguments.clone(),
             status: if call.get("argumentsError").is_some() {
@@ -322,7 +380,7 @@ impl Pi {
         Ok(())
     }
 
-    fn update(&mut self, update: Update<'_>, session: &mut Session) -> Result<()> {
+    fn update(&mut self, update: Update<'_>, out: &mut Record<'_>) -> Result<()> {
         let index = update.content_index;
         let thinking = update.r#type.starts_with("thinking_");
         match update.r#type {
@@ -352,22 +410,22 @@ impl Pi {
                         serde_json::from_str(&format!("{prefix}\""))?
                     }
                 };
-                self.text(session, index, thinking, &fragment, true)?;
+                self.text(out, index, thinking, fragment.into(), true)?;
             }
             "text_end" | "thinking_end" => {
                 self.split.remove(&index);
                 let content = update.content.context("missing Pi block content")?;
                 if !content.is_empty() {
-                    self.text(session, index, thinking, &content, false)?;
+                    self.text(out, index, thinking, content.into(), false)?;
                 }
             }
-            "toolcall_end" => self.tool(session, index, &update.tool_call)?,
+            "toolcall_end" => self.tool(out, index, &update.tool_call)?,
             _ => {}
         }
         Ok(())
     }
 
-    fn message(&mut self, message: &Value, session: &mut Session) -> Result<()> {
+    fn message(&mut self, message: &Value, out: &mut Record<'_>) -> Result<()> {
         let reason = message["stopReason"]
             .as_str()
             .context("missing Pi stop reason")?;
@@ -378,15 +436,15 @@ impl Pi {
             match block["type"].as_str() {
                 Some(kind @ ("text" | "thinking")) => {
                     let text = block[kind].as_str().context("invalid Pi text")?;
-                    self.text(session, index, kind == "thinking", text, false)?;
+                    self.text(out, index, kind == "thinking", text.into(), false)?;
                 }
-                Some("toolCall") => self.tool(session, index, block)?,
+                Some("toolCall") => self.tool(out, index, block)?,
                 _ => {}
             }
         }
         if matches!(reason, "stop" | "toolUse") {
             for &ix in self.blocks.values() {
-                session.complete_text(ix);
+                out.changes.push(Change::CompleteText(ix));
             }
         }
         self.outcome = match reason {
@@ -458,6 +516,7 @@ fn oversized_fragment_is_rejected_before_buffering() {
         line: vec![0; MAX_RECORD - 1],
         ..Pi::default()
     };
-    pi.feed(b"xx", &mut Session::new(true)).unwrap_err();
+    pi.feed(&mut b"xx".as_slice(), Phase::Starting, &[], &mut Vec::new())
+        .unwrap_err();
     assert_eq!(pi.line.len(), MAX_RECORD - 1);
 }

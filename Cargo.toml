@@ -25,7 +25,9 @@ serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", default-features = false }
 signal-hook = { version = "0.4.6", default-features = false }
 tempfile = { version = "3", default-features = false }
+ur-harness = { path = "crates/ur-harness", version = "0.1.0", default-features = false }
 ur-hold = { path = "crates/ur-hold", version = "0.1.0", default-features = false }
+ur-pi = { path = "crates/ur-pi", version = "0.1.0", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 
 [workspace.lints.rust]

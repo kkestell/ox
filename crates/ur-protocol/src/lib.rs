@@ -55,9 +55,10 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, Item,
-    Outcome, PROTOCOL, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
-    ToolStatus, Welcome,
+    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
+    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;
+#[doc(inline)]
+pub use ur_harness::{Item, Outcome, ToolStatus};

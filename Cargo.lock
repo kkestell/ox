@@ -7491,6 +7491,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-harness"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ur-hold"
 version = "0.1.0"
 dependencies = [
@@ -7500,12 +7508,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-pi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "ur-harness",
+]
+
+[[package]]
 name = "ur-protocol"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ur-harness",
 ]
 
 [[package]]
@@ -7521,7 +7540,9 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tempfile",
+ "ur-harness",
  "ur-hold",
+ "ur-pi",
  "ur-protocol",
 ]
 

@@ -64,7 +64,7 @@ fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
 
 fn find_pi(path: &OsStr) -> Result<PathBuf> {
     env::split_paths(path)
-        .map(|dir| dir.join("pi"))
+        .map(|dir| dir.join(pi::PROGRAM))
         .find(|file| {
             file.metadata()
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -414,8 +414,8 @@ impl Conversation {
                 }
                 Input::Output(bytes, position) => {
                     let command = self.feed(&bytes);
-                    if let Some(lf) = bytes.iter().rposition(|&b| b == b'\n') {
-                        through = Some(position - (bytes.len() - lf - 1) as u64);
+                    if let Some(end) = pi::record_end(&bytes) {
+                        through = Some(position - (bytes.len() - end) as u64);
                     }
                     command
                 }

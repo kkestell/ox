@@ -1,4 +1,3 @@
-mod pi;
 mod run;
 mod session;
 mod store;
@@ -11,6 +10,7 @@ mod live;
 mod tests;
 
 use session::{End, Session, State};
+use ur_pi as pi;
 use ur_protocol::ChildExit;
 
 #[derive(Debug, PartialEq)]
@@ -30,31 +30,31 @@ impl Conversation {
         let (pi, command) = pi::Pi::start();
         (
             Self {
-                session: Session::new(true),
+                session: Session::new(pi::INTERRUPTIBLE),
                 pi,
             },
-            command,
+            Command::Write(command),
         )
     }
 
     fn send(&mut self, prompt: &str) -> Option<Command> {
         self.session
             .begin(Some(prompt))
-            .then(|| self.pi.prompt(prompt))
+            .then(|| Command::Write(self.pi.prompt(prompt)))
     }
 
     fn interrupt(&mut self, work: usize) -> Option<Command> {
         if !self.session.interrupt(work) {
             return None;
         }
-        self.pi.interrupt()
+        self.pi.interrupt().map(Command::Write)
     }
 
     fn end(&mut self) -> Option<Command> {
         self.session.end(End::User).then_some(Command::Stop)
     }
 
-    fn feed(&mut self, bytes: &[u8]) -> Option<Command> {
+    fn feed(&mut self, mut bytes: &[u8]) -> Option<Command> {
         if matches!(
             self.session.state,
             State::Ending { working: false, .. }
@@ -66,13 +66,30 @@ impl Conversation {
         ) {
             return None;
         }
-        match self.pi.feed(bytes, &mut self.session) {
-            Ok(command) => command,
-            Err(error) => self
-                .session
-                .end(End::Failed(error.to_string()))
-                .then_some(Command::Stop),
+        let mut changes = Vec::new();
+        while !bytes.is_empty() {
+            let phase = match self.session.state {
+                State::Starting => pi::Phase::Starting,
+                State::Ready => pi::Phase::Ready,
+                _ => pi::Phase::Busy,
+            };
+            let result = self
+                .pi
+                .feed(&mut bytes, phase, &self.session.items, &mut changes);
+            for change in changes.drain(..) {
+                self.session.apply(change);
+            }
+            if let Err(error) = result {
+                return self
+                    .session
+                    .end(End::Failed(error.to_string()))
+                    .then_some(Command::Stop);
+            }
         }
+        if matches!(self.session.state, State::Interrupting(_)) {
+            return self.pi.deferred_interrupt().map(Command::Write);
+        }
+        None
     }
 
     fn exited(&mut self, exit: ChildExit) {

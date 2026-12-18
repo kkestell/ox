@@ -125,7 +125,7 @@ impl Pi {
 }
 
 fn isolated(root: &Path) -> process::Command {
-    let mut cmd = process::Command::new("pi");
+    let mut cmd = process::Command::new(pi::PROGRAM);
     cmd.current_dir(root.join("project"))
         .env_clear()
         .env("HOME", root.join("home"))

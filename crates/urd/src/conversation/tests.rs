@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use ur_harness::Change;
 
 use super::session::{Item, Outcome, ToolStatus};
 use super::*;
@@ -404,33 +405,41 @@ fn end_is_final_even_if_replies_arrive_before_exit() {
     }
 }
 
+fn startup() -> Change {
+    Change::Ready(("loopback".into(), "fixture".into(), "off".into()))
+}
+
 #[test]
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     let mut s = Session::new(true);
     assert!(!s.begin(None));
-    s.state = State::Ready;
+    s.apply(startup());
     assert!(s.begin(Some("one")));
     assert!(!s.begin(Some("two")));
     assert_eq!(s.items, [Item::User("one".into())]);
     assert!(s.interrupt(1));
     assert!(!s.interrupt(1));
-    s.finish(Outcome::Interrupted);
+    s.apply(Change::Finish(Outcome::Interrupted));
     assert!(s.begin(None));
     assert_eq!(s.state, State::Working(2));
     assert!(!s.interrupt(1));
-    let i = s.add(text("answer", false));
-    s.complete_text(i);
-    s.add(read_call(ToolStatus::Pending));
-    s.finish(Outcome::Completed);
+    s.apply(Change::Add(text("ans", false)));
+    s.apply(Change::Append(2, "wer".into()));
+    s.apply(Change::CompleteText(2));
+    s.apply(Change::Add(read_call(ToolStatus::Pending)));
+    s.apply(Change::Finish(Outcome::Completed));
     assert_eq!(s.items[2], text("answer", true));
     assert_eq!(s.items[3], read_call(ToolStatus::NotRun));
     assert_eq!(s.state, State::Ready);
+    s.apply(Change::Begin);
+    assert_eq!(s.state, State::Working(3));
+    assert_eq!(s.items.len(), 5);
     for ending in [false, true] {
         let mut fixed = Session::new(false);
-        fixed.state = State::Ready;
+        fixed.apply(startup());
         assert!(fixed.begin(None));
         assert!(!fixed.interrupt(1));
-        fixed.add(read_call(ToolStatus::Pending));
+        fixed.apply(Change::Add(read_call(ToolStatus::Pending)));
         if ending {
             assert!(fixed.end(End::User));
         }
@@ -454,11 +463,11 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
         let (store, _) = store::Store::open(&path).unwrap();
         let id = store.start("/project", "fixture").unwrap();
         let mut s = Session::new(true);
-        s.state = State::Ready;
+        s.apply(startup());
         assert!(s.begin(Some("first")));
-        s.finish(Outcome::Completed);
+        s.apply(Change::Finish(Outcome::Completed));
         assert!(s.begin(Some("second")));
-        s.add(read_call(ToolStatus::Pending));
+        s.apply(Change::Add(read_call(ToolStatus::Pending)));
         store.save(id, &mut s).unwrap();
         id
     };
