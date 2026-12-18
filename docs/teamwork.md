@@ -1,7 +1,7 @@
 ---
 covers: >-
   How to have agents delegate to child sessions and start top-level sessions,
-  how to run sessions in Git worktrees, and the skills bundled in skills/.
+  and how to run sessions in Git worktrees.
 does_not_belong:
   - >-
     The concepts of sessions, context, and working copies, which
@@ -194,36 +194,3 @@ as `.env`:
 Each new worktree, and each worktree made again from its branch, gets a copy of
 every untracked file that matches `.worktreeinclude` and that Git ignores. The
 copies are independent of the originals.
-
-## Use the bundled skills
-
-Install the development and audit skills from the Ox checkout, replacing any
-installed copies:
-
-```sh
-make install-skills
-```
-
-They are copied to the [skills folder](storage.md#ox-files). To run one, type
-**/** in the message box and choose it. They keep their plans, work logs,
-reviews, and audits in the [records folder](storage.md#ox-files), which every
-checkout shares.
-
-| Skill               | Does                                                                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/ox-task`          | Carries one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each in its own child session in the shared checkout, and commits the task. |
-| `/ox-plan`          | Explores a change and writes a plan in `plans/`.                                                                                               |
-| `/ox-work`          | Implements a plan, writes a work log in `work/`, and stages the changes.                                                                       |
-| `/ox-review`        | Reviews a change, fixes every finding, writes a review in `reviews/`, and stages the fixes.                                                    |
-| `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
-| `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
-
-Run `/ox-task` in a clean checkout: it stops if there are already changes. It
-starts each stage with the harness, model, and effort the checkout's `AGENTS.md`
-assigns to that stage, and with those in its
-[stage table](../skills/ox-task/SKILL.md#child-sessions) for a stage `AGENTS.md`
-does not assign. Check the Pi models in the table against a new draft's
-[model picker](usage.md#choose-a-model-and-effort). The built-in configuration
-includes GPT-6.2 Sol but not GPT-6.2 Astra, which hard tasks and complex fixes
-need. If your Pi account offers Astra,
-[add it to Pi's models](configuration.md#harnesses) with the required effort.

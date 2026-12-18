@@ -136,7 +136,6 @@ make format-web         # format the web client with Biome
 make format-docs        # format docs/ with dprint
 make measure            # print size and complexity of every tracked Go file
 make install-hooks      # install the git pre-commit hook
-make install-skills     # copy the checkout's skills in skills/ into Ox's skills directory, replacing installed copies
 make screenshots        # capture the web client in every scene, light and dark (ONLY=, PLATFORM=desktop|phone)
 ```
 
