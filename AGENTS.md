@@ -10,13 +10,12 @@ The [Milestone 2 roadmap](docs/roadmap-2.md) defines the tasks, their order, the
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the staged fix against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
 - The session that runs the cycle starts the stages, runs the checks, and commits. The stage sessions write the plans, code, tests, work logs, and reviews.
 - Before committing, the session that runs the cycle runs every check the change requires itself and reads the staged diff against the stage reports.
-- Each session runs with this harness, model, and effort:
+- Each stage session runs with this harness, model, and effort:
 
-  | Session         | Harness  | Model                  | Effort  |
-  | --------------- | -------- | ---------------------- | ------- |
-  | Runs the cycle  | `claude` | `claude-opus-5-5`      | `xhigh` |
-  | Plan, Work, Fix | `pi`     | `openai/gpt-6.3-astra` | `high`  |
-  | Review          | `claude` | `claude-opus-5-5`      | `high`  |
+  | Stage           | Harness  | Model                  | Effort |
+  | --------------- | -------- | ---------------------- | ------ |
+  | Plan, Work, Fix | `pi`     | `openai/gpt-6.3-astra` | `high` |
+  | Review          | `claude` | `claude-opus-5-5`      | `high` |
 
 - A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
 - Tasks run one at a time, in the roadmap's order. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
