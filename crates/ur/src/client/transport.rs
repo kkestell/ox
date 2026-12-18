@@ -165,10 +165,10 @@ mod tests {
     #[test]
     fn dropping_the_link_wakes_a_blocked_writer() {
         let (mut peer, worker, Connected { link, replies, .. }) = connected();
-        let holder = "a".repeat(1 << 19);
+        let text = "a".repeat(1 << 19);
         link.send(Request {
             id: 1,
-            body: RequestBody::StopHolder { holder },
+            body: RequestBody::Send { session: 1, text },
         })
         .unwrap();
         // The rest of the line is far larger than the socket's buffers.
@@ -188,7 +188,7 @@ mod tests {
             if full {
                 let response = Response {
                     id: 1,
-                    body: ResponseBody::Stopping,
+                    body: ResponseBody::Accepted,
                 };
                 for _ in 0..=QUEUE {
                     write_message(&peer, &response).unwrap();

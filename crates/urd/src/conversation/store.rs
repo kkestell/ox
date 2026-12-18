@@ -269,15 +269,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn owns(&self, holder: &str) -> Result<bool> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .prepare("SELECT 1 FROM sessions WHERE holder=?")?
-            .exists([holder])?)
-    }
-
     pub fn start(&self, directory: &str, holder: &str) -> Result<i64> {
         let db = self.0.lock().unwrap();
         db.execute(

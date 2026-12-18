@@ -73,12 +73,8 @@ fn find_pi(path: &OsStr) -> Result<PathBuf> {
 }
 
 impl Sessions {
-    pub fn open(
-        paths: &Paths,
-        log: Log,
-        segment_size: Option<u64>,
-        listing: &mut ur_hold::Listing,
-    ) -> Result<Arc<Self>> {
+    pub fn open(paths: &Paths, log: Log, segment_size: Option<u64>) -> Result<Arc<Self>> {
+        let mut listing = ur_hold::list(&paths.holders())?;
         let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
         let sessions = Arc::new(Self {
             commands: RwLock::new(()),
@@ -109,6 +105,29 @@ impl Sessions {
                     sessions.summarize(saved.id, &saved.conversation.session, None);
                 }
             }
+        }
+        // No handoff: the previous owner's in-flight input and parser state are unknown.
+        for id in listing.published.into_iter().chain(listing.starting) {
+            let (dir, log) = (sessions.holders.clone(), sessions.log.clone());
+            thread::Builder::new().spawn(move || {
+                let stop = |holder: Holder| {
+                    if holder.is_running()? {
+                        if let Err(error) = holder.stop()
+                            && holder.is_running()?
+                        {
+                            return Err(error);
+                        }
+                        holder.wait_for_release()?;
+                    }
+                    // Following the output checks the exit record against it.
+                    holder.follow(holder.first_retained()?)?;
+                    holder.remove()
+                };
+                let result = ur_hold::wait_for_start(&dir, &id);
+                if let Err(error) = result.and_then(|holder| holder.map_or(Ok(()), stop)) {
+                    log.line(&format!("holder {id}: {error}"));
+                }
+            })?;
         }
         Ok(sessions)
     }
@@ -193,10 +212,6 @@ impl Sessions {
             std::process::exit(1);
         }
         drop(paused);
-    }
-
-    pub fn owns(&self, id: &ur_hold::Id) -> Result<bool> {
-        self.store.owns(id.as_str())
     }
 
     pub fn start(self: &Arc<Self>, directory: &str) -> Result<i64> {

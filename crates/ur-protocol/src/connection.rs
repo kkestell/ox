@@ -127,7 +127,7 @@ mod tests {
         };
         let first = Response {
             id: 1,
-            body: ResponseBody::Holders { holders: vec![] },
+            body: ResponseBody::SnapshotEnd,
         };
         write_message(&peer, &first).unwrap();
         assert_ne!(connection.reader.fill_buf().unwrap(), b"");

@@ -1,4 +1,4 @@
-.PHONY: lint test format bundle install uninstall test-skip-adoption
+.PHONY: lint test format bundle install uninstall
 
 # Match the certificate name rather than its annually changing fingerprint.
 SIGN_IDENTITY ?= Apple Development
@@ -31,12 +31,6 @@ test-client-window:
 	cargo build --workspace --features ur/driver --locked
 	scripts/test-named.sh '-p ur --bin ur --features driver' client::tests::live::macos_conversation_window
 
-# An ordinary urd must list a ticker it did not start, and one that skips adoption must omit it.
-test-skip-adoption:
-	cargo build -p urd -p ur-hold --locked
-	RUSTFLAGS='--cfg ur_skip_adoption' cargo build -p urd -p ur-hold --locked --target-dir target/skip-adoption
-	UR_SKIP_ADOPTION_URD="$(CURDIR)/target/skip-adoption/debug/urd" scripts/test-named.sh '-p urd --test holders --all-features' only_urd_that_skips_adoption_omits_the_ticker
-
 # format rewrites the code in the style lint checks.
 format:
 	cargo fmt --all
@@ -48,12 +42,11 @@ bundle:
 	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Library/LaunchAgents"
 	cp "$(MACOS_DIR)/Info.plist" "$(BUNDLE)/Contents/Info.plist"
 	cp "$(MACOS_DIR)/org.kkestell.ur.plist" "$(BUNDLE)/Contents/Library/LaunchAgents/"
-	for exe in ur urd ur-hold ur-ticker; do \
+	for exe in ur urd ur-hold; do \
 		cp "$(CARGO_TARGET_DIR)/release/$$exe" "$(BUNDLE)/Contents/MacOS/" || exit 1; \
 	done
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd "$(BUNDLE)/Contents/MacOS/urd"
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold "$(BUNDLE)/Contents/MacOS/ur-hold"
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-ticker "$(BUNDLE)/Contents/MacOS/ur-ticker"
 	codesign --force --sign "$(SIGN_IDENTITY)" "$(BUNDLE)"
 	codesign --verify --strict "$(BUNDLE)"
 
@@ -67,12 +60,9 @@ uninstall:
 	"$(INSTALLED)/Contents/MacOS/ur" uninstall
 
 # These gates replace the real Ur.app. Keep the ordinary bundle for recovery.
-.PHONY: test-upgrade test-skip-setsid test-pi-upgrade
+.PHONY: test-upgrade test-pi-upgrade
 test-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_running_holders launchd_restarts_a_killed_urd
-
-test-skip-setsid: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' upgrade_detects_holders_without_setsid
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' launchd_restarts_a_killed_urd
 
 test-pi-upgrade: bundle
 	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_pi_sessions

@@ -123,7 +123,6 @@ fn start(
     output_grace: Duration,
 ) -> io::Result<()> {
     close_inherited()?;
-    #[cfg(not(ur_skip_setsid))]
     // SAFETY: setsid takes no arguments and changes only our own session.
     check(unsafe { libc::setsid() })?;
     let pending = holders.join(id.pending());

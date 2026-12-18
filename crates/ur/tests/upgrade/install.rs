@@ -1,7 +1,6 @@
 //! The real login agent and installed bundle, with private state for one gate run.
 
 use std::env;
-use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::unix::net::UnixStream;
@@ -13,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Signal, getuid, kill_process};
 use tempfile::TempDir;
-use ur_protocol::{ClientInfo, PROTOCOL, Paths, Welcome};
+use ur_protocol::{ClientInfo, INSTALLER, Paths, Welcome};
 
 use super::common::{Client, HANG, connect, pid, roots, until};
 use super::{gone, loopback};
@@ -166,19 +165,8 @@ fn verify(bundle: &Path) {
     );
 }
 
-fn ticker_version(bundle: &Path) -> String {
-    let version = checked(Command::new(bundle.join("Contents/MacOS/ur-ticker")).arg("--version"));
-    let id = version
-        .strip_prefix("ur-ticker ")
-        .unwrap()
-        .strip_suffix('\n')
-        .unwrap();
-    assert!(!id.is_empty() && id != "dev" && !id.contains(char::is_whitespace));
-    id.into()
-}
-
 // BundleProgram can give ps a relative path. Check the mapped executable instead.
-pub(super) fn assert_mapped(pid: u32, name: &str) {
+fn assert_mapped(pid: u32, name: &str) {
     let mapped = checked(Command::new("/usr/sbin/lsof").args([
         "-a",
         "-p",
@@ -196,9 +184,7 @@ pub(super) fn assert_mapped(pid: u32, name: &str) {
     );
 }
 
-fn assert_installed_urd(urd: &Welcome, expected: &str) {
-    assert_eq!(urd.protocol, PROTOCOL);
-    assert_eq!(urd.build, expected);
+fn assert_installed_urd(urd: &Welcome) {
     let job = launchd_job().expect("missing launch agent");
     let pid = format!("pid = {}", urd.pid);
     assert!(
@@ -230,11 +216,10 @@ fn installed_client(paths: &Paths, urd: &Welcome) -> ClientInfo {
 }
 
 impl Installation {
-    fn observe(paths: &Paths, expected: &str) -> Self {
+    fn observe(paths: &Paths) -> Self {
         let urd = Client::named(paths, "upgrade").welcome;
-        assert_installed_urd(&urd, expected);
+        assert_installed_urd(&urd);
         verify(&installed());
-        assert_eq!(ticker_version(&installed()), expected);
         assert!(
             !installed()
                 .with_file_name(".Ur.staged")
@@ -243,7 +228,7 @@ impl Installation {
         );
         assert!(!paths.state().join("spike").try_exists().unwrap());
         let client = installed_client(paths, &urd);
-        println!("{expected}: urd {}, ur {}", urd.pid, client.pid);
+        println!("{}: urd {}, ur {}", urd.build, urd.pid, client.pid);
         Self { urd, client }
     }
 
@@ -259,7 +244,7 @@ impl Installation {
     }
 
     pub(super) fn recheck(&self, paths: &Paths) {
-        assert_installed_urd(&self.urd, &self.urd.build);
+        assert_installed_urd(&self.urd);
         assert_eq!(installed_client(paths, &self.urd), self.client);
     }
 }
@@ -318,7 +303,6 @@ impl Fixture {
                 "recovery requires ordinary plists"
             );
         }
-        ticker_version(&ordinary);
         let pi = pi.then(|| root.path().join("pi"));
         test_plists(&root.path().join("macos"), &paths, pi.as_deref());
         if installed().try_exists().unwrap() {
@@ -330,8 +314,8 @@ impl Fixture {
                 "loaded agent without ordinary daemon"
             );
         } else {
-            let urd = Client::named(&default, "upgrade").welcome;
-            assert_installed_urd(&urd, &urd.build);
+            // The installed build may speak an older protocol; only the installer crosses it.
+            assert_installed_urd(&Client::named(&default, INSTALLER).welcome);
         }
         let holders = ur_hold::list(&default.holders()).unwrap();
         assert!(
@@ -353,7 +337,7 @@ impl Fixture {
         }
     }
 
-    pub(super) fn first_install(&self, seed_flags: Option<&OsStr>) -> Installation {
+    pub(super) fn first_install(&self) -> Installation {
         if installed().try_exists().unwrap() {
             checked(make().arg("uninstall"));
         }
@@ -364,7 +348,15 @@ impl Fixture {
         });
         assert!(!self.paths.database().try_exists().unwrap());
         assert!(!self.paths.socket().try_exists().unwrap());
-        self.install(seed_flags)
+        let output = self.run_make(&["install"]);
+        let mut ids = output
+            .lines()
+            .filter_map(|line| line.strip_prefix("Installed Ur build: "));
+        let expected = ids.next().expect("make did not report a build");
+        assert!(!expected.is_empty() && expected != "dev" && ids.next().is_none());
+        let installation = Installation::observe(&self.paths);
+        assert_eq!(installation.urd.build, expected);
+        installation
     }
 
     /// Kills `urd` and waits for launchd to start it again.
@@ -375,25 +367,21 @@ impl Fixture {
                 .ok()
                 .filter(|next| next.urd().pid != previous.urd.pid)
         });
-        assert_installed_urd(next.urd(), &previous.urd.build);
+        assert_installed_urd(next.urd());
+        assert_eq!(next.urd().build, previous.urd.build);
     }
 
-    fn run_make(&self, target: &str, flags: Option<&OsStr>) -> String {
+    fn run_make(&self, args: &[&str]) -> String {
         let mut command = make();
         let root = self.root.path();
         command
-            .arg(target)
+            .args(args)
             .arg(format!("MACOS_DIR={}/macos", root.display()))
             .arg(format!("BUNDLE={}", self.bundle().display()))
             .env("UR_STATE_DIR", self.paths.state())
             .env("UR_DATA_DIR", self.paths.data());
-        if let Some(flags) = flags {
-            command
-                .env_remove("CARGO_ENCODED_RUSTFLAGS")
-                .env("RUSTFLAGS", flags);
-        }
         let (status, output) = capture(&mut command, BUILD_HANG);
-        assert!(status.success(), "make {target}: {status}\n{output}");
+        assert!(status.success(), "make {args:?}: {status}\n{output}");
         output
     }
 
@@ -401,20 +389,12 @@ impl Fixture {
         self.root.path().join("bundle/Ur.app")
     }
 
-    pub(super) fn install(&self, flags: Option<&OsStr>) -> Installation {
-        let output = self.run_make("install", flags);
-        let mut ids = output
-            .lines()
-            .filter_map(|line| line.strip_prefix("Installed Ur build: "));
-        let expected = ids.next().expect("make did not report a build");
-        assert!(!expected.is_empty() && expected != "dev" && ids.next().is_none());
-        Installation::observe(&self.paths, expected)
-    }
-
     /// Builds a bundle for `place` and returns its build ID.
     pub(super) fn build(&self) -> String {
-        self.run_make("bundle", None);
-        ticker_version(&self.bundle())
+        let root = self.root.path().file_name().unwrap().to_str().unwrap();
+        let id = format!("test-{root}");
+        self.run_make(&["bundle", &format!("BUILD_ID={id}")]);
+        id
     }
 
     /// Installs the bundle from `build`, without building while sessions wait.
@@ -425,18 +405,19 @@ impl Fixture {
                 .env("UR_STATE_DIR", self.paths.state())
                 .env("UR_DATA_DIR", self.paths.data()),
         );
-        Installation::observe(&self.paths, expected)
+        let installation = Installation::observe(&self.paths);
+        assert_eq!(installation.urd.build, expected);
+        installation
     }
 
     pub(super) fn restore(&self) {
-        let expected = ticker_version(&self.ordinary);
         checked(
             Command::new(self.ordinary.join("Contents/MacOS/ur"))
                 .arg("install")
                 .env_remove("UR_STATE_DIR")
                 .env_remove("UR_DATA_DIR"),
         );
-        Installation::observe(&Paths::from_env().unwrap(), &expected);
+        Installation::observe(&Paths::from_env().unwrap());
         assert!(absent(&self.paths), "test daemon still serving");
     }
 

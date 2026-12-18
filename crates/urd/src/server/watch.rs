@@ -102,7 +102,7 @@ impl Streams {
             tx: self.tx.clone(),
             snapshot: Mutex::default(),
         });
-        let sessions = &client.holders.sessions;
+        let sessions = &client.sessions;
         if let Some(session) = session {
             self.conversation = None;
             if let Err(error) = sessions.open_conversation(session, &watch) {

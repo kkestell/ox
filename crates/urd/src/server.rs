@@ -5,7 +5,6 @@ use std::fs;
 use std::io::{self, BufReader, Read};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use watch::Streams;
@@ -17,7 +16,11 @@ use ur_protocol::{
     ResponseBody, Welcome, read_message, write_message,
 };
 
-use crate::{BUILD_ID, conversation::Action, holders::Holders, log::Log};
+use crate::{
+    BUILD_ID,
+    conversation::{Action, Sessions},
+    log::Log,
+};
 
 /// Publish a listening socket in one rename, replacing even a dead daemon's socket.
 pub fn bind(paths: &Paths) -> Result<UnixListener> {
@@ -32,7 +35,7 @@ pub fn bind(paths: &Paths) -> Result<UnixListener> {
     Ok(listener)
 }
 
-pub fn serve(listener: &UnixListener, log: &Log, holders: &Arc<Holders>) -> io::Error {
+pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io::Error {
     let clients = Arc::new(Mutex::new(Clients::default()));
     loop {
         let stream = match listener.accept() {
@@ -44,16 +47,13 @@ pub fn serve(listener: &UnixListener, log: &Log, holders: &Arc<Holders>) -> io::
         let client = Arc::new(Client {
             stream,
             writer: Mutex::new(()),
-            closed: AtomicBool::new(false),
-            holders: Arc::clone(holders),
+            sessions: Arc::clone(sessions),
         });
         if let Err(error) = thread::Builder::new().spawn(move || {
             if let Err(error) = handle(&client, &clients) {
                 log.line(&format!("dropping a client: {}", diagnostic(&error)));
             }
-            client.closed.store(true, Ordering::Relaxed);
             let _ = client.stream.shutdown(Shutdown::Both);
-            client.holders.wake();
         }) {
             return error;
         }
@@ -110,8 +110,7 @@ struct Client {
     stream: UnixStream,
     // Serialize lines, not shutdown: a blocked write must be interruptible.
     writer: Mutex<()>,
-    closed: AtomicBool,
-    holders: Arc<Holders>,
+    sessions: Arc<Sessions>,
 }
 
 impl Client {
@@ -122,18 +121,6 @@ impl Client {
             let _ = self.stream.shutdown(Shutdown::Both);
         }
         result
-    }
-
-    fn watch(&self, id: u64) -> io::Result<()> {
-        let (holders, mut seen) = self.holders.snapshot();
-        self.send(id, ResponseBody::Holders { holders })?;
-        while let Some((changes, version)) = self.holders.changes(seen, &self.closed) {
-            for holder in changes {
-                self.send(id, ResponseBody::Holder { holder })?;
-            }
-            seen = version;
-        }
-        Ok(())
     }
 }
 
@@ -184,7 +171,7 @@ fn requests(
 ) -> io::Result<()> {
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
-        let sessions = &client.holders.sessions;
+        let sessions = &client.sessions;
         if let RequestBody::Prepare { format } = body {
             if streams.is_some() {
                 client.send(
@@ -234,11 +221,6 @@ fn requests(
                     .cloned()
                     .collect(),
             }),
-            RequestBody::WatchHolders => {
-                let client = Arc::clone(client);
-                thread::Builder::new().spawn(move || client.watch(id))?;
-                continue;
-            }
             RequestBody::WatchSessions | RequestBody::OpenConversation { .. } => {
                 if streams.is_none() {
                     streams = Some(Streams::new(client)?);
@@ -250,14 +232,6 @@ fn requests(
                 streams.as_mut().unwrap().subscribe(client, id, session)?;
                 continue;
             }
-            RequestBody::StartHolder { args } => client
-                .holders
-                .start(&args)
-                .map(|holder| ResponseBody::Started { holder }),
-            RequestBody::StopHolder { holder } => client
-                .holders
-                .stop(&holder)
-                .map(|()| ResponseBody::Stopping),
             RequestBody::StartSession { directory } => sessions
                 .start(&directory)
                 .map(|session| ResponseBody::SessionStarted { session }),

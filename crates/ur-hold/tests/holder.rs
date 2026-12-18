@@ -18,7 +18,6 @@ use tempfile::{TempDir, tempdir_in};
 use ur_hold::{ChildExit, ExitRecord, Holder, Starter, Status};
 
 const HOLD: &str = env!("CARGO_BIN_EXE_ur-hold");
-const TICKER: &str = env!("CARGO_BIN_EXE_ur-ticker");
 const HANG: Duration = Duration::from_secs(60);
 
 fn pid(raw: u32) -> Pid {
@@ -71,18 +70,10 @@ fn exited(holder: &Holder, exit: ChildExit, end: u64, input_failed: bool) {
 }
 
 #[test]
-fn ticker_version_reports_the_build_without_ticking() -> io::Result<()> {
-    let output = Command::new(TICKER).arg("--version").output()?;
-    assert!(output.status.success());
-    assert_eq!(output.stdout, b"ur-ticker dev\n");
-    Ok(())
-}
-
-#[test]
 fn reserved_id_and_failed_launch_leave_no_directory() -> io::Result<()> {
     let dir = tempdir_in("/tmp")?;
     let missing = dir.path().join("missing");
-    let starter = Starter::new(&missing, dir.path(), TICKER);
+    let starter = Starter::new(&missing, dir.path(), "/bin/sh");
     let error = starter.start_excluding(|_| true).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     let error = Starter::new(HOLD, dir.path(), missing).start().unwrap_err();
@@ -135,7 +126,12 @@ fn holder_leaves_its_starters_session_and_outlives_it() -> io::Result<()> {
         Command::new("/bin/sh")
             .args(["-c", "\"$@\" & wait", "sh", HOLD])
             .arg(dir.path())
-            .args(["abcdefgh", TICKER, "--interval", "20"])
+            .args([
+                "abcdefgh",
+                "/bin/sh",
+                "-c",
+                "echo ready; read line; echo $line; exit 7",
+            ])
             .stdin(Stdio::null())
             .process_group(0)
             .spawn()?,
@@ -158,17 +154,12 @@ fn holder_leaves_its_starters_session_and_outlives_it() -> io::Result<()> {
         assert_ne!(getpgid(Some(starter))?, leader);
         assert_eq!(getsid(Some(pid(h.child())))?, leader);
         let mut output = h.follow(0)?;
-        expect(&mut output, b"tick 1\n");
+        expect(&mut output, b"ready\n");
         kill_process_group(starter, Signal::KILL)?;
         shell.0.wait()?;
-        expect(&mut output, b"tick 2\n");
-        h.input()?.write_all(b"exit 7\n")?;
-        let bytes = rest(output);
-        let ticks = bytes.strip_suffix(b"echo exit 7\n").unwrap();
-        for (n, line) in ticks.split_inclusive(|&b| b == b'\n').enumerate() {
-            assert_eq!(line, format!("tick {}\n", n + 3).as_bytes());
-        }
-        exited(h, ChildExit::Code(7), 14 + bytes.len() as u64, false);
+        h.input()?.write_all(b"after\n")?;
+        assert_eq!(rest(output), b"after\n");
+        exited(h, ChildExit::Code(7), 12, false);
         Ok(())
     })
 }

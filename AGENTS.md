@@ -35,8 +35,7 @@ Also run, when the change touches:
 
 - The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
 - The window or the streams it reads: `make test-client-window`. Needs a GUI session. Open every screenshot it prints.
-- urd's adoption: `make test-skip-adoption`.
-- Holders, handoff, `ur.db` or installation: `make test-upgrade`, `make test-skip-setsid` and `make test-pi-upgrade`, one at a time. They replace `~/Applications/Ur.app` and need the signing identity; the Pi one also needs Pi and Node. If one is interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the recovery command it prints.
+- Holders, handoff, `ur.db` or installation: `make test-upgrade` and `make test-pi-upgrade`, one at a time. They replace `~/Applications/Ur.app` and need the signing identity; the Pi one also needs Pi and Node. If one is interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the recovery command it prints.
 
 ## Verification
 

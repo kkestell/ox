@@ -1,7 +1,7 @@
 //! Paths, messages, line framing and a blocking client for the Ur daemon.
 //!
 //! Clients can start sessions, send prompts, interrupt work and end sessions.
-//! They can also list clients and watch, start or stop holders.
+//! They can also list clients.
 //!
 //! # Examples
 //! Connect to `urd` and list its clients, including this connection:
@@ -21,7 +21,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 3, one JSON line per message:
+//! Session requests and successful replies in protocol 4, one JSON line per message:
 //!
 //! ```text
 //! {"id":1,"type":"start_session","directory":"/tmp/my project"}
@@ -55,8 +55,8 @@ pub use connection::Connection;
 pub use frame::{MAX_LINE, read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, HolderInfo, HolderStatus, INSTALLER,
-    PROTOCOL, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Welcome,
+    ChildExit, ClientInfo, End, HANDOFF, Hello, HelloReply, INSTALLER, PROTOCOL, Request,
+    RequestBody, Response, ResponseBody, SessionInfo, SessionState, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;

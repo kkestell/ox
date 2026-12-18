@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
-use ur_hold::{Holder, Starter};
 use ur_protocol::{
-    ChildExit, ClientInfo, Connection, Hello, HelloReply, HolderInfo, HolderStatus, PROTOCOL,
-    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
+    ClientInfo, Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, Welcome, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -44,14 +43,6 @@ pub fn roots() -> (TempDir, Paths) {
         .unwrap();
     let paths = Paths::new(dir.path().join("state"), dir.path().join("data"));
     (dir, paths)
-}
-
-/// Start a quiet ticker before there is a daemon to adopt it.
-pub fn independent_ticker(bin: &Path, paths: &Paths) -> Holder {
-    Starter::new(bin.join("ur-hold"), paths.holders(), bin.join("ur-ticker"))
-        .args(["--interval", "3600000"])
-        .start()
-        .unwrap()
 }
 
 pub fn connect(paths: &Paths, name: &str) -> io::Result<Connection> {
@@ -95,13 +86,13 @@ impl Drop for Daemon {
 }
 
 impl Daemon {
-    pub fn start_with(urd: &Path, paths: &Paths, args: &[&str]) -> Self {
+    pub fn start_with(paths: &Paths, args: &[&str]) -> Self {
         assert!(
-            urd.with_file_name("ur-hold").exists(),
+            urd().with_file_name("ur-hold").exists(),
             "run cargo build --workspace first"
         );
         Self(
-            Command::new(urd)
+            Command::new(urd())
                 .args(args)
                 .env("UR_STATE_DIR", paths.state())
                 .env("UR_DATA_DIR", paths.data())
@@ -111,15 +102,11 @@ impl Daemon {
     }
 
     pub fn start(paths: &Paths) -> Self {
-        Self::start_with(urd(), paths, &[])
+        Self::start_with(paths, &[])
     }
 
     pub fn start_with_lock_wait(paths: &Paths, wait: Duration) -> Self {
-        Self::start_with(
-            urd(),
-            paths,
-            &["--lock-wait", &wait.as_millis().to_string()],
-        )
+        Self::start_with(paths, &["--lock-wait", &wait.as_millis().to_string()])
     }
 
     pub fn pid(&self) -> u32 {
@@ -224,26 +211,6 @@ impl Client {
         response.body
     }
 
-    pub fn start_holder(&mut self, interval: &str) -> HolderInfo {
-        self.send(
-            2,
-            RequestBody::StartHolder {
-                args: vec!["--interval".into(), interval.into()],
-            },
-        );
-        let reply = self.reply(2);
-        let ResponseBody::Started { holder } = reply else {
-            panic!("start failed: {reply:?}")
-        };
-        assert_eq!(holder.status, HolderStatus::Running);
-        holder
-    }
-
-    pub fn stop_holder(&mut self, id: &str) {
-        self.send(3, RequestBody::StopHolder { holder: id.into() });
-        assert_eq!(self.reply(3), ResponseBody::Stopping);
-    }
-
     pub fn list_clients(&mut self) -> Vec<ClientInfo> {
         self.send(4, RequestBody::ListClients);
         let ResponseBody::Clients { clients } = self.reply(4) else {
@@ -257,39 +224,4 @@ pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     let mut client = Client::new(paths);
     client.send(1, body);
     client.reply(1)
-}
-
-pub fn watch(paths: &Paths) -> (Client, Vec<HolderInfo>) {
-    let mut client = Client::named(paths, "observer");
-    client.send(1, RequestBody::WatchHolders);
-    let ResponseBody::Holders { holders } = client.reply(1) else {
-        panic!("expected holders")
-    };
-    (client, holders)
-}
-
-pub fn change(watch: &mut Client) -> HolderInfo {
-    let ResponseBody::Holder { holder } = watch.reply(1) else {
-        panic!("expected holder change")
-    };
-    holder
-}
-
-pub fn find<'a>(entries: &'a [HolderInfo], id: &str) -> &'a HolderInfo {
-    entries
-        .iter()
-        .find(|entry| entry.id == id)
-        .unwrap_or_else(|| panic!("no holder {id}: {entries:?}"))
-}
-
-pub fn assert_same_processes(entry: &HolderInfo, original: &HolderInfo) {
-    let key = |e: &HolderInfo| (e.id.clone(), e.pid, e.child, e.build.clone());
-    assert_eq!(key(entry), key(original));
-}
-
-pub fn assert_exit(entry: &HolderInfo, expected: ChildExit) {
-    let HolderStatus::Exited { exit } = entry.status else {
-        panic!("expected exit: {entry:?}")
-    };
-    assert_eq!(exit, expected);
 }

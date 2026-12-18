@@ -1,7 +1,6 @@
 //! `urd`, the per-user Ur daemon, serves clients on a private Unix socket.
 
 mod conversation;
-mod holders;
 mod lock;
 mod log;
 mod server;
@@ -19,7 +18,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use ur_protocol::Paths;
 
-use crate::{holders::Holders, log::Log};
+use crate::{conversation::Sessions, log::Log};
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
@@ -104,7 +103,7 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
-    let holders = Holders::open(paths, log.clone(), segment_size)?;
+    let sessions = Sessions::open(paths, log.clone(), segment_size)?;
     let listener = server::bind(paths)?;
     log.line("serving");
 
@@ -115,7 +114,7 @@ fn serve(paths: &Paths, log: &Log, lock_wait: Duration, segment_size: Option<u64
     thread::Builder::new().spawn(move || {
         // Keep the lock while this thread can accept, even as main returns on a signal.
         let _lock = lock;
-        let _ = failed.send(Err(server::serve(&listener, &server_log, &holders)));
+        let _ = failed.send(Err(server::serve(&listener, &server_log, &sessions)));
     })?;
     thread::Builder::new().spawn(move || {
         if let Some(signal) = signals.forever().next() {

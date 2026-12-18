@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ur_harness::Item;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// Compatibility version of the live holder and saved conversation state together.
 pub const HANDOFF: u32 = 1;
@@ -69,37 +69,6 @@ pub enum ChildExit {
     Code(i32),
     /// Termination by this signal.
     Signal(i32),
-}
-
-/// Whether a holder is running, and how it ended if it is not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum HolderStatus {
-    /// Still running or draining output.
-    Running,
-    /// The holder finished recording its child.
-    Exited {
-        /// Child's exit status.
-        exit: ChildExit,
-    },
-    /// The holder is no longer running and `urd` could not confirm the child's exit.
-    Lost,
-}
-
-/// One holder, as `urd` reports it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HolderInfo {
-    /// Holder directory name.
-    pub id: String,
-    /// Holder process ID.
-    pub pid: u32,
-    /// Child process ID.
-    pub child: u32,
-    /// Holder build identifier.
-    pub build: String,
-    /// Last known status.
-    #[serde(flatten)]
-    pub status: HolderStatus,
 }
 
 /// One session in the window, including the state that controls its actions.
@@ -177,18 +146,6 @@ pub enum RequestBody {
     },
     /// List clients, including the connection making this request.
     ListClients,
-    /// List holders, then report additions and status changes.
-    WatchHolders,
-    /// Start a holder running `ur-ticker`.
-    StartHolder {
-        /// Arguments to `ur-ticker`.
-        args: Vec<String>,
-    },
-    /// Ask a holder to terminate its child.
-    StopHolder {
-        /// Holder ID.
-        holder: String,
-    },
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -241,23 +198,6 @@ pub enum ResponseBody {
         /// One entry per connection, even if several have the same PID.
         clients: Vec<ClientInfo>,
     },
-    /// Initial snapshot of a watch.
-    Holders {
-        /// Every holder this `urd` has listed.
-        holders: Vec<HolderInfo>,
-    },
-    /// Change on a watch.
-    Holder {
-        /// New or changed entry.
-        holder: HolderInfo,
-    },
-    /// A holder start succeeded.
-    Started {
-        /// Published holder.
-        holder: HolderInfo,
-    },
-    /// The stop command was sent. Watch for the exit.
-    Stopping,
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -327,13 +267,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":3,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":4,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":4,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":5,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 4,
+                protocol: 5,
                 ..hello
             }
         );
@@ -343,7 +283,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":3,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":4,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -371,7 +311,15 @@ mod tests {
             },
             r#"{"id":7,"type":"clients","clients":[{"name":"ur","build":"<id>","pid":123}]}"#,
         );
-        holder_messages();
+        wire(
+            &Response {
+                id: 4,
+                body: ResponseBody::Error {
+                    message: "<text>".into(),
+                },
+            },
+            r#"{"id":4,"type":"error","message":"<text>"}"#,
+        );
     }
 
     #[test]
@@ -441,6 +389,10 @@ mod tests {
             },
             r#"{"id":4,"type":"end_session","session":42}"#,
         );
+        wire(
+            &End::Exited(ChildExit::Signal(15)),
+            r#"{"Exited":{"signal":15}}"#,
+        );
     }
 
     #[test]
@@ -496,95 +448,6 @@ mod tests {
                 complete: true,
             },
             r#"{"id":1,"type":"append","position":1,"text":"end","complete":true}"#,
-        );
-    }
-
-    fn holder_messages() {
-        let holder = HolderInfo {
-            id: "abcdefgh".into(),
-            pid: 123,
-            child: 124,
-            build: "dev".into(),
-            status: HolderStatus::Running,
-        };
-        let running = r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"running"}"#;
-        wire(&holder, running);
-        wire(
-            &HolderInfo {
-                status: HolderStatus::Lost,
-                ..holder.clone()
-            },
-            r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"lost"}"#,
-        );
-        for (exit, json) in [
-            (
-                ChildExit::Code(3),
-                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"exited","exit":{"code":3}}"#,
-            ),
-            (
-                ChildExit::Signal(15),
-                r#"{"id":"abcdefgh","pid":123,"child":124,"build":"dev","status":"exited","exit":{"signal":15}}"#,
-            ),
-        ] {
-            wire(
-                &HolderInfo {
-                    status: HolderStatus::Exited { exit },
-                    ..holder.clone()
-                },
-                json,
-            );
-        }
-        holder_requests(holder, running);
-    }
-
-    fn holder_requests(holder: HolderInfo, running: &str) {
-        let request = |id, body, json: &str| wire(&Request { id, body }, json);
-        let response = |id, body, json: &str| wire(&Response { id, body }, json);
-        request(
-            1,
-            RequestBody::WatchHolders,
-            r#"{"id":1,"type":"watch_holders"}"#,
-        );
-        response(
-            1,
-            ResponseBody::Holders {
-                holders: vec![holder.clone()],
-            },
-            &format!(r#"{{"id":1,"type":"holders","holders":[{running}]}}"#),
-        );
-        response(
-            1,
-            ResponseBody::Holder {
-                holder: holder.clone(),
-            },
-            &format!(r#"{{"id":1,"type":"holder","holder":{running}}}"#),
-        );
-        request(
-            2,
-            RequestBody::StartHolder {
-                args: vec!["--interval".into(), "20".into()],
-            },
-            r#"{"id":2,"type":"start_holder","args":["--interval","20"]}"#,
-        );
-        response(
-            2,
-            ResponseBody::Started { holder },
-            &format!(r#"{{"id":2,"type":"started","holder":{running}}}"#),
-        );
-        request(
-            3,
-            RequestBody::StopHolder {
-                holder: "abcdefgh".into(),
-            },
-            r#"{"id":3,"type":"stop_holder","holder":"abcdefgh"}"#,
-        );
-        response(3, ResponseBody::Stopping, r#"{"id":3,"type":"stopping"}"#);
-        response(
-            4,
-            ResponseBody::Error {
-                message: "<text>".into(),
-            },
-            r#"{"id":4,"type":"error","message":"<text>"}"#,
         );
     }
 }
