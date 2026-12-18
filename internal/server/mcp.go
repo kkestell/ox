@@ -130,8 +130,7 @@ const mcpServerName = "ox"
 // sessionInstructions tell every harness's model how to work with the other
 // sessions through the tools. They follow what tells the model which session
 // it is.
-const sessionInstructions = "Ox creates the worktrees its sessions run in, and its worktree directory is for Ox alone. " +
-	"Never create a worktree yourself.\n\n" +
+const sessionInstructions = "Ox's worktree directory is for Ox alone.\n\n" +
 	"Run commands with `shell`. A command still running after five seconds returns a process ID and keeps running. " +
 	"A process ID without an exit status means started, not ready. Use `shell_process` to read output, write stdin or stop it. " +
 	"Ox delivers its completion as a new message, in this turn or a later one. " +
