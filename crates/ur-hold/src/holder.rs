@@ -5,7 +5,7 @@ use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
-use crate::layout::{self, BUILD, CHILD, CONTROL, EXIT, FORMAT, INPUT, LOCK, PID, STOP, VERSION};
+use crate::layout::{self, BUILD, CHILD, CONTROL, EXIT, INPUT, LOCK, PID, STOP, VERSION};
 use crate::{ExitRecord, Follower, Id};
 
 /// One published holder directory.
@@ -37,20 +37,11 @@ impl Holder {
     /// `InvalidData` for malformed metadata, or the underlying file error.
     pub fn open(holders: &Path, id: &Id) -> io::Result<Self> {
         let dir = holders.join(id.as_str());
-        let version = layout::line(&dir, VERSION)?;
-        if !version.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(layout::invalid());
-        }
-        if version != FORMAT.trim_end() {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!("unsupported holder version {version}"),
-            ));
-        }
+        layout::version(fs::read_to_string(dir.join(VERSION))?)?;
         Ok(Self {
-            pid: layout::pid(&dir, PID)?,
-            child: layout::pid(&dir, CHILD)?,
-            build: layout::line(&dir, BUILD)?,
+            pid: layout::pid(fs::read_to_string(dir.join(PID))?)?,
+            child: layout::pid(fs::read_to_string(dir.join(CHILD))?)?,
+            build: layout::line(fs::read_to_string(dir.join(BUILD))?)?,
             id: id.clone(),
             dir,
         })
@@ -85,10 +76,10 @@ impl Holder {
     /// # Errors
     /// Returns an error if the lock cannot be probed or the exit record is unreadable or malformed.
     pub fn status(&self) -> io::Result<Status> {
-        if self.is_running()? {
-            return Ok(Status::Running);
-        }
-        Ok(read_exit(&self.dir)?.map_or(Status::Lost, Status::Exited))
+        Ok(match probed(self.is_running()?) {
+            StatusAction::Report(status) => status,
+            StatusAction::ReadExit => released(read_exit(&self.dir)?),
+        })
     }
 
     /// Probes the holder lock without reading the exit record.
@@ -126,10 +117,7 @@ impl Holder {
         File::open(self.dir.join(layout::STDERR))?
             .take(layout::STDERR_LIMIT as u64 + 1)
             .read_to_end(&mut bytes)?;
-        if bytes.len() > layout::STDERR_LIMIT {
-            return Err(layout::invalid());
-        }
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        layout::diagnostic(&bytes)
     }
 
     /// Follows the child's standard output from byte `offset`.
@@ -156,11 +144,8 @@ impl Holder {
     /// # Errors
     /// Returns an error if listing or removing a segment fails.
     pub fn remove_closed_segments(&self, through: u64) -> io::Result<()> {
-        for pair in layout::segments(&self.dir)?.windows(2) {
-            if pair[1] > through {
-                break;
-            }
-            fs::remove_file(self.dir.join(layout::segment(pair[0])))?;
+        for start in closed(&layout::segments(&self.dir)?, through) {
+            fs::remove_file(self.dir.join(layout::segment(start)))?;
         }
         Ok(())
     }
@@ -187,8 +172,37 @@ impl Holder {
     }
 }
 
+fn closed(starts: &[u64], through: u64) -> impl Iterator<Item = u64> + '_ {
+    starts
+        .windows(2)
+        .take_while(move |pair| pair[1] <= through)
+        .map(|pair| pair[0])
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StatusAction {
+    ReadExit,
+    Report(Status),
+}
+
+fn probed(held: bool) -> StatusAction {
+    if held {
+        StatusAction::Report(Status::Running)
+    } else {
+        StatusAction::ReadExit
+    }
+}
+
+fn released(record: Option<ExitRecord>) -> Status {
+    record.map_or(Status::Lost, Status::Exited)
+}
+
 pub(crate) fn lock_held(dir: &Path) -> io::Result<bool> {
-    match File::open(dir.join(LOCK))?.try_lock_shared() {
+    held(File::open(dir.join(LOCK))?.try_lock_shared())
+}
+
+pub(crate) fn held(probe: Result<(), TryLockError>) -> io::Result<bool> {
+    match probe {
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(e),
         Ok(()) => Ok(false),
@@ -197,11 +211,9 @@ pub(crate) fn lock_held(dir: &Path) -> io::Result<bool> {
 
 /// Call only after the holder released its lock, so a missing record really means lost.
 pub(crate) fn read_exit(dir: &Path) -> io::Result<Option<ExitRecord>> {
-    match fs::read_to_string(dir.join(EXIT)) {
-        Ok(text) => text.parse().map(Some),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+    layout::optional(fs::read_to_string(dir.join(EXIT)))?
+        .map(|text| text.parse())
+        .transpose()
 }
 
 #[cfg(test)]
@@ -209,23 +221,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn open_rejects_an_unknown_version() {
-        let dir = tempfile::Builder::new()
-            .prefix("ur-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let copy = dir.path().join("fixture2");
-        fs::create_dir(&copy).unwrap();
-        for entry in fs::read_dir("tests/fixtures/v3/fixture2").unwrap() {
-            let entry = entry.unwrap();
-            fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
-        }
-        fs::write(copy.join("version"), b"999\n").unwrap();
+    fn only_a_released_lock_allows_reading_exit() {
         assert_eq!(
-            Holder::open(dir.path(), &"fixture2".parse().unwrap())
+            probed(held(Err(TryLockError::WouldBlock)).unwrap()),
+            StatusAction::Report(Status::Running)
+        );
+        assert_eq!(probed(held(Ok(())).unwrap()), StatusAction::ReadExit);
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(
+            held(Err(TryLockError::Error(denied.into())))
                 .unwrap_err()
                 .kind(),
-            io::ErrorKind::Unsupported
+            denied
         );
+        assert_eq!(released(None), Status::Lost);
+        let record = ExitRecord {
+            exit: crate::ChildExit::Code(7),
+            end: 10,
+            input_failed: false,
+        };
+        assert_eq!(
+            released(Some("code 7\nend 10\n".parse().unwrap())),
+            Status::Exited(record)
+        );
+        for bad in [
+            "code 7\nend 10",
+            "code 7\nend 10\n\n",
+            "code 256\nend 0\n",
+            "signal 0\nend 0\n",
+            "code 7\nend 01\n",
+            "code 7\nend 0\ninput failure\n",
+        ] {
+            assert_eq!(
+                bad.parse::<ExitRecord>().unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
+
+    #[test]
+    fn retirement_keeps_the_latest_segment() {
+        let starts = [0, 16, 32, 48, 64];
+        assert!(closed(&starts, 31).eq([0]));
+        assert!(closed(&starts, 32).eq([0, 16]));
+        assert!(closed(&starts, 40).eq([0, 16]));
+        assert!(closed(&starts, u64::MAX).eq([0, 16, 32, 48]));
+        assert!(closed(&[64], u64::MAX).eq([]));
     }
 }

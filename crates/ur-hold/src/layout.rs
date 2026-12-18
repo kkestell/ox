@@ -1,5 +1,6 @@
 //! Holder directory names and version 3 metadata.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
@@ -34,18 +35,23 @@ impl Id {
 
     pub(crate) fn random() -> io::Result<Self> {
         // Eight base32 digits carry exactly five random bytes.
-        let mut bytes = [0; 8];
-        fs::File::open("/dev/urandom")?.read_exact(&mut bytes[..5])?;
-        let bits = u64::from_le_bytes(bytes);
-        let name = (0..8)
-            .map(|i| char::from(BASE32[((bits >> (5 * i)) & 31) as usize]))
-            .collect();
-        Ok(Self(name))
+        let mut bytes = [0; 5];
+        fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        Ok(id_from_bytes(bytes))
     }
 
     pub(crate) fn pending(&self) -> String {
         format!(".start-{self}")
     }
+}
+
+fn id_from_bytes(bytes: [u8; 5]) -> Id {
+    let mut padded = [0; 8];
+    padded[..5].copy_from_slice(&bytes);
+    let bits = u64::from_le_bytes(padded);
+    Id((0..8)
+        .map(|i| char::from(BASE32[((bits >> (5 * i)) & 31) as usize]))
+        .collect())
 }
 
 impl FromStr for Id {
@@ -73,9 +79,15 @@ pub(crate) fn segment(start: u64) -> String {
 }
 
 pub(crate) fn segments(dir: &Path) -> io::Result<Vec<u64>> {
+    let names = fs::read_dir(dir)?
+        .map(|entry| Ok(entry?.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    offsets(names)
+}
+
+fn offsets(names: impl IntoIterator<Item = OsString>) -> io::Result<Vec<u64>> {
     let mut offsets = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let name = entry?.file_name();
+    for name in names {
         if let Some(text) = name.to_str().and_then(|s| s.strip_prefix("out-")) {
             let start: u64 = text
                 .parse()
@@ -89,20 +101,47 @@ pub(crate) fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(offsets)
 }
 
-pub(crate) fn line(dir: &Path, name: &str) -> io::Result<String> {
-    let mut text = fs::read_to_string(dir.join(name))?;
+pub(crate) fn line(mut text: String) -> io::Result<String> {
     if text.pop() != Some('\n') || text.is_empty() || text.contains('\n') {
         return Err(invalid());
     }
     Ok(text)
 }
 
-pub(crate) fn pid(dir: &Path, name: &str) -> io::Result<u32> {
-    let text = line(dir, name)?;
+pub(crate) fn version(text: String) -> io::Result<()> {
+    let version = line(text)?;
+    if !version.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    if version != FORMAT.trim_end() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("unsupported holder version {version}"),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn pid(text: String) -> io::Result<u32> {
+    let text = line(text)?;
     text.parse()
         .ok()
         .filter(|n: &u32| *n > 0 && n.to_string() == text)
         .ok_or_else(invalid)
+}
+
+pub(crate) fn diagnostic(bytes: &[u8]) -> io::Result<String> {
+    if bytes.len() > STDERR_LIMIT {
+        return Err(invalid());
+    }
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+
+pub(crate) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        other => other.map(Some),
+    }
 }
 
 pub(crate) fn write_metadata(dir: &Path) -> io::Result<()> {
@@ -125,6 +164,9 @@ mod tests {
 
     #[test]
     fn id_accepts_only_eight_base32_characters() {
+        assert_eq!(id_from_bytes([0; 5]).as_str(), "aaaaaaaa");
+        assert_eq!(id_from_bytes([255; 5]).as_str(), "77777777");
+        assert_eq!(id_from_bytes([32, 0, 0, 0, 0]).as_str(), "abaaaaaa");
         assert_eq!("fixture2".parse::<Id>().unwrap().as_str(), "fixture2");
         for bad in [
             ".start-ab",
@@ -136,5 +178,51 @@ mod tests {
         ] {
             bad.parse::<Id>().unwrap_err();
         }
+    }
+
+    #[test]
+    fn only_canonical_segment_offsets() {
+        assert_eq!(
+            offsets(["out-14", "ctl", "out-0"].map(Into::into)).unwrap(),
+            [0, 14]
+        );
+        for bad in ["out-01", "out-invalid", "out-18446744073709551616"] {
+            assert_eq!(
+                offsets([bad.into()]).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_requires_one_complete_line() {
+        assert_eq!(line("dev\n".into()).unwrap(), "dev");
+        for bad in ["", "\n", "dev", "dev\nextra\n"] {
+            assert_eq!(
+                line(bad.into()).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        version("3\n".into()).unwrap();
+        assert_eq!(
+            version("999\n".into()).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            version("v3\n".into()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(pid("42\n".into()).unwrap(), 42);
+        for bad in ["0\n", "042\n", "-1\n", "4294967296\n"] {
+            assert_eq!(
+                pid(bad.into()).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        assert_eq!(diagnostic(&[0; 4096]).unwrap().len(), 4096);
+        assert_eq!(
+            diagnostic(&[0; 4097]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

@@ -42,6 +42,8 @@ Test each gate directly against state and ordered actions.
 
 ### 1. Holder and ticker (`ur-hold`)
 
+**State:** Done.
+
 - **Child lifetime (`serve`).** Stop requests TERM once, then
    KILL only on expiry while unreaped. An input failure checks for exit before
    stopping. Deliver exit and each pipe EOF in either order; hold a pipe open.
