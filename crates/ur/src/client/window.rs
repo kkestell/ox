@@ -424,7 +424,6 @@ impl Client {
             let reason = match stop {
                 Stop::User | Stop::Parked => None,
                 Stop::Interrupted => Some("Ur restarted and stopped the agent.".into()),
-                Stop::Lost => Some("Lost contact with the agent. It may still be running.".into()),
                 Stop::Failed(message) => Some(format!("The agent failed: {message}")),
                 Stop::Exited(ChildExit::Code(code)) => {
                     Some(format!("The agent exited with code {code}."))

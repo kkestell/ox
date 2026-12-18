@@ -4,7 +4,6 @@ use std::io;
 use gpui_kit::{Context, Focusable, ScrollStrategy, Window};
 use ur_protocol::{
     HarnessInfo, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
-    write_message,
 };
 
 use super::{Client, Daemon, Transcript};
@@ -131,9 +130,7 @@ impl Client {
         let id = watch.next;
         watch.next += 1;
         let request = Request { id, body };
-        if write_message(io::sink(), &request).is_err() {
-            self.command_notice = Some("Message too long. Send a shorter message.".into());
-        } else if let Err(error) = link.send(request) {
+        if let Err(error) = link.send(request) {
             self.disconnected(error.to_string(), cx);
         } else {
             watch.pending.insert(id, pending);

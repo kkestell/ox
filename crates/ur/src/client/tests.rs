@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::{Client, RETRY, init, launch_notice, window};
 use crate::{BUILD_ID, bin_dir, service};
-use common::{Client as Observer, HANG, KillHolders, roots, scripted, until};
+use common::{Client as Observer, HANG, roots, scripted, until};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Entity, Focusable, ScrollDelta, TestAppContext,
     VisualTestContext, Window,
@@ -69,16 +69,6 @@ fn stop(paths: &Paths, session: i64) {
         request(paths, RequestBody::StopSession { session }),
         ResponseBody::Accepted
     );
-}
-
-fn clean(paths: &Paths) {
-    until("holder cleanup", || {
-        fs::read_dir(paths.holders())
-            .unwrap()
-            .next()
-            .is_none()
-            .then_some(())
-    });
 }
 
 const PREFIX: &str = "The **reader** keeps its place.\n\n```rust\nlet offset = reader.position();\n```\n\nWaiting for output.";
@@ -350,7 +340,6 @@ async fn window_shows_approval_instead_of_a_registration_error(cx: &mut TestAppC
 async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     const LAST: usize = 44;
     let (root, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
     let other = session(&paths, &root.path().join("other/project"));
     let dir = root.path().join("work/project");
@@ -424,7 +413,6 @@ async fn disconnect_switch_and_reopen_during_output(cx: &mut TestAppContext) {
     );
     ui.close(cx);
     stop(&paths, id);
-    clean(&paths);
     let fresh = Ui::open(cx, &paths, None).await;
     fresh.wait(cx, "readable stopped history", |w, cx| {
         fresh.view.read(cx).sessions.get(&id).map(|s| &s.state)
@@ -614,10 +602,9 @@ async fn old_streams_and_commands_cannot_overwrite_a_new_selection(cx: &mut Test
     let middle = peer.expect(&ui, cx, &RequestBody::OpenConversation { session: 1 });
     peer.reply(
         middle,
-        ResponseBody::ItemPart {
+        ResponseBody::Item {
             position: 0,
-            json: "invalid".into(),
-            last: false,
+            item: Item::User("stale".into()),
         },
     );
     ui.click(cx, "session-2");
@@ -759,7 +746,6 @@ async fn scrolling_up_stops_following_the_answer(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     let (_root, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let _daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
     let dir = paths.state().join("a checkout");
     fs::create_dir(&dir).unwrap();
@@ -854,5 +840,4 @@ async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     ui.click(cx, "unarchive");
     ui.wait(cx, "unarchived", |w, _| w.try_find("input-state").is_some());
     ui.close(cx);
-    clean(&paths);
 }

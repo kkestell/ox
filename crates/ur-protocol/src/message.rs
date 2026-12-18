@@ -2,16 +2,7 @@ use serde::{Deserialize, Serialize};
 use ur_harness::Item;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 7;
-
-/// Compatibility version of the live holder and saved conversation state together.
-pub const HANDOFF: u32 = 4;
-
-/// The `Hello` name of the installer, the same in all protocol versions.
-///
-/// A daemon answers an installer speaking another protocol, but only for `Prepare`.
-/// Daemons built before this rule refuse it, so a protocol change must follow a build with it.
-pub const INSTALLER: &str = "ur-install";
+pub const PROTOCOL: u32 = 8;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +52,7 @@ pub struct ClientInfo {
     pub pid: u32,
 }
 
-/// How a held child ended.
+/// How an agent ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChildExit {
@@ -128,10 +119,8 @@ pub enum Stop {
     Parked,
     /// The user chose Stop or archived the session.
     User,
-    /// The daemon stopped without a handoff.
+    /// The daemon stopped while the agent ran.
     Interrupted,
-    /// The holder disappeared; the agent may still be running.
-    Lost,
     /// Startup or communication failed.
     Failed(String),
     /// The agent exited on its own.
@@ -152,13 +141,6 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RequestBody {
-    /// Pause sessions for replacement until this connection closes or the daemon exits.
-    /// The one request answered for an installer speaking another protocol, so this
-    /// request and its `Accepted` and `Error` replies keep their form in all versions.
-    Prepare {
-        /// Handoff format the replacement can read.
-        format: u32,
-    },
     /// List clients, including the connection making this request.
     ListClients,
     /// List the agent programs `urd` can run.
@@ -243,15 +225,6 @@ pub enum ResponseBody {
         /// Full current contents.
         item: Item,
     },
-    /// A fragment of an oversized item, in order on its Open request.
-    ItemPart {
-        /// Stable item ID.
-        position: usize,
-        /// Part of the serialized item.
-        json: String,
-        /// Whether this completes the item.
-        last: bool,
-    },
     /// Extend an existing answer or thought.
     Append {
         /// Stable item ID.
@@ -266,7 +239,7 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// Preparation completed, or a session accepted Send, Interrupt, Stop or Archive.
+    /// A session accepted Send, Interrupt, Stop or Archive.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -298,13 +271,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":7,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":8,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":8,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":9,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 8,
+                protocol: 9,
                 ..hello
             }
         );
@@ -314,7 +287,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":7,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":8,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -355,21 +328,6 @@ mod tests {
 
     #[test]
     fn session_messages_have_their_wire_form() {
-        wire(
-            &Request {
-                id: 5,
-                body: RequestBody::Prepare { format: HANDOFF },
-            },
-            r#"{"id":5,"type":"prepare","format":4}"#,
-        );
-        assert_eq!(
-            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":4,"extra":true}"#)
-                .unwrap(),
-            Request {
-                id: 5,
-                body: RequestBody::Prepare { format: HANDOFF },
-            }
-        );
         wire(
             &Request {
                 id: 1,
@@ -493,14 +451,6 @@ mod tests {
                 item: Item::User("Read".into()),
             },
             r#"{"id":1,"type":"item","position":0,"item":{"User":"Read"}}"#,
-        );
-        response(
-            ResponseBody::ItemPart {
-                position: 1,
-                json: "{\"Text\":".into(),
-                last: false,
-            },
-            r#"{"id":1,"type":"item_part","position":1,"json":"{\"Text\":","last":false}"#,
         );
         response(
             ResponseBody::Append {

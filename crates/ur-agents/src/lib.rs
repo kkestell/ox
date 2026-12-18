@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 use ur_claude::Claude;
 use ur_harness::{Change, Item, Launch, Phase};
 use ur_pi::Pi;
@@ -56,7 +55,7 @@ impl Harness {
 }
 
 /// Live protocol state for one agent process.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 pub enum Agent {
     /// Pi's state.
     Pi(Pi),
@@ -87,15 +86,6 @@ impl Agent {
         match self {
             Self::Pi(_) => Harness::Pi,
             Self::Claude(_) => Harness::Claude,
-        }
-    }
-
-    /// Whether no pending prompt or interrupt prevents handoff.
-    #[must_use]
-    pub fn can_handoff(&self) -> bool {
-        match self {
-            Self::Pi(pi) => pi.can_handoff(),
-            Self::Claude(claude) => claude.can_handoff(),
         }
     }
 

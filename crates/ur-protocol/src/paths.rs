@@ -33,7 +33,7 @@ impl Paths {
         )
     }
 
-    /// State directory for daemon and holder files.
+    /// State directory for daemon files.
     #[must_use]
     pub fn state(&self) -> &Path {
         &self.state
@@ -55,12 +55,6 @@ impl Paths {
     #[must_use]
     pub fn lock(&self) -> PathBuf {
         self.state.join("urd.lock")
-    }
-
-    /// Parent directory of the holders' directories.
-    #[must_use]
-    pub fn holders(&self) -> PathBuf {
-        self.state.join("holders")
     }
 
     /// Daemon log in the state directory.
@@ -102,7 +96,6 @@ mod tests {
         let paths = Paths::new("/s", "/d");
         assert_eq!(paths.socket(), Path::new("/s/urd.sock"));
         assert_eq!(paths.lock(), Path::new("/s/urd.lock"));
-        assert_eq!(paths.holders(), Path::new("/s/holders"));
         assert_eq!(paths.log(), Path::new("/s/urd.log"));
         assert_eq!(paths.database(), Path::new("/d/ur.db"));
         assert_eq!(

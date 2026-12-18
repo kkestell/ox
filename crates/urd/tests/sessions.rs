@@ -1,4 +1,4 @@
-//! Exercise session commands through a real daemon, holders and scripted Pi.
+//! Exercise session commands through a real daemon and scripted Pi.
 
 mod common;
 #[path = "common/loopback.rs"]
@@ -14,13 +14,11 @@ use std::sync::Barrier;
 use std::thread;
 
 use rusqlite::Connection;
+use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
-use ur_hold::{Holder, Status};
-use ur_protocol::{
-    HANDOFF, Item, Outcome, PROTOCOL, Paths, RequestBody, ResponseBody, SessionState, Stop,
-};
+use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Stop};
 
-use common::{Client, Daemon, HANG, KillHolders, request, roots, until, urd};
+use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
 use loopback::{chunk, has};
 
 struct Server<'a> {
@@ -86,15 +84,6 @@ impl Server<'_> {
         })
     }
 
-    fn holder(&self, session: i64) -> PathBuf {
-        self.paths.holders().join(self.field(session, "holder"))
-    }
-
-    fn open_holder(&self, session: i64) -> Holder {
-        let id = self.field(session, "holder").parse().unwrap();
-        Holder::open(&self.paths.holders(), &id).unwrap()
-    }
-
     fn items(&self, session: i64) -> Vec<Value> {
         self.db
             .prepare("SELECT body FROM items WHERE session=? ORDER BY position")
@@ -127,10 +116,26 @@ impl Server<'_> {
     }
 }
 
+const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
+
+/// The PID of the scripted Pi that received `prompt` in `checkout`.
+fn agent(paths: &Paths, checkout: &str, prompt: &str) -> u32 {
+    let received = fs::read_to_string(paths.state().join(checkout).join("received")).unwrap();
+    let mut lines = received.lines();
+    lines
+        .find_map(|line| line.strip_suffix(prompt)?.strip_suffix(' ')?.parse().ok())
+        .unwrap()
+}
+
+fn exited(agent: u32) {
+    until(&format!("agent {agent} exiting"), || {
+        test_kill_process(pid(agent)).is_err().then_some(())
+    });
+}
+
 #[test]
 fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let mut list = Client::new(&paths);
     list.send(9, RequestBody::WatchSessions);
@@ -232,9 +237,8 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
 }
 
 #[test]
-fn stalled_conversation_does_not_block_output_commands_or_preparation() {
+fn stalled_conversation_does_not_block_output_or_commands() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let id = server.start("big");
     let dir = paths.state().join("big");
@@ -253,11 +257,7 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
     ));
     assert!(matches!(
         stalled.reply(1),
-        ResponseBody::ItemPart {
-            position: 1,
-            last: false,
-            ..
-        }
+        ResponseBody::Item { position: 1, .. }
     ));
     let mut fast = Client::new(&paths);
     fast.send(2, RequestBody::OpenConversation { session: id });
@@ -265,25 +265,14 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
         fast.reply(2),
         ResponseBody::Item { position: 0, .. }
     ));
-    let mut json = String::new();
-    loop {
-        let ResponseBody::ItemPart {
-            position: 1,
-            json: part,
-            last,
-        } = fast.reply(2)
-        else {
-            panic!("missing fragment")
-        };
-        json.push_str(&part);
-        if last {
-            break;
-        }
-    }
-    assert_eq!(
-        serde_json::from_str::<Value>(&json).unwrap()["Text"]["text"],
-        huge
-    );
+    let ResponseBody::Item {
+        position: 1,
+        item: Item::Text { text, .. },
+    } = fast.reply(2)
+    else {
+        panic!("missing answer")
+    };
+    assert_eq!(text, huge);
     assert_eq!(fast.reply(2), ResponseBody::SnapshotEnd);
     let other = server.start("other");
     server.send(other, "text");
@@ -297,7 +286,7 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
             complete,
         } = fast.reply(2)
         else {
-            panic!("expected a fragmented suffix")
+            panic!("expected the suffix")
         };
         suffix.push_str(&text);
         if complete {
@@ -306,8 +295,6 @@ fn stalled_conversation_does_not_block_output_commands_or_preparation() {
     }
     assert_eq!(suffix, huge);
     server.ready(id);
-    drop(prepared(&paths));
-    wait_for_commands(&paths);
     server.stop(id);
     server.stop(other);
 }
@@ -323,7 +310,6 @@ fn work(prompt: &str, outcome: &str) -> [Value; 3] {
 #[test]
 fn independent_sessions_and_stop_during_work_survive_reopen() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let a = server.start("one checkout");
     let b = server.start("one checkout");
@@ -381,25 +367,23 @@ fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
 #[test]
 fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let session = server.start("resume");
     assert_eq!(server.state(session), json!({"Stopped":"Parked"}));
-    let column = |server: &Server, sql: &str| -> i64 {
-        let sql = format!("SELECT {sql} FROM sessions WHERE id=?");
-        server.db.query_row(&sql, [session], |r| r.get(0)).unwrap()
-    };
-    assert_eq!(column(&server, "holder IS NULL"), 1);
-    assert!(!paths.holders().exists());
     let mut list = watch(&paths);
     server.send(session, "one");
     server.ready(session);
-    let holder = server.holder(session);
     let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
     assert_eq!(archive(true), ResponseBody::Accepted);
     assert_eq!(next_stop(&mut list, session), (Stop::User, true));
-    assert_eq!(column(&server, "archived"), 1);
-    assert!(!holder.exists());
+    let archived: i64 = server
+        .db
+        .query_row("SELECT archived FROM sessions WHERE id=?", [session], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(archived, 1);
+    exited(agent(&paths, "resume", "one"));
     let send = RequestBody::Send {
         session,
         text: "refused".into(),
@@ -421,18 +405,14 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     drop(server);
 
     let server = serve_with(&paths, &["--park-after", "100"]);
-    assert_eq!(server.state(session), json!({"Stopped":"Interrupted"}));
-    until("stopping the agent after an unprepared restart", || {
-        fs::read_dir(paths.holders())
-            .unwrap()
-            .next()
-            .is_none()
-            .then_some(())
+    exited(agent(&paths, "resume", "wait two"));
+    until("continuing and parking the interrupted work", || {
+        (server.state(session) == json!({"Stopped":"Parked"})).then_some(())
     });
     let mut list = watch(&paths);
     server.send(session, "three");
     assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
-    assert!(!server.holder(session).exists());
+    exited(agent(&paths, "resume", "three"));
     server.send(session, "four");
     assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
     let received = fs::read_to_string(paths.state().join("resume/received")).unwrap();
@@ -442,15 +422,16 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
         .collect();
     assert_eq!(
         pids.iter().map(|(_, prompt)| *prompt).collect::<Vec<_>>(),
-        ["one", "wait two", "three", "four"]
+        ["one", "wait two", CONTINUE, "three", "four"]
     );
     let distinct: std::collections::HashSet<_> = pids.iter().map(|(pid, _)| pid).collect();
-    assert_eq!(distinct.len(), 4, "{received}");
+    assert_eq!(distinct.len(), 5, "{received}");
     assert_eq!(
         server.items(session),
         [
             &work("one", "Completed")[..],
             &[json!({"User":"wait two"}), json!({"Outcome":"Interrupted"})],
+            &work(CONTINUE, "Completed"),
             &work("three", "Completed"),
             &work("four", "Completed"),
         ]
@@ -461,7 +442,6 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
 #[test]
 fn competing_sends_interrupt_and_follow_up_reach_one_child() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let session = server.start("race");
     let barrier = Barrier::new(2);
@@ -487,7 +467,6 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
             replies => panic!("expected one accepted Send: {replies:?}"),
         }
     });
-    let pid = fs::read_to_string(server.holder(session).join("child")).unwrap();
     until("submitting the winning prompt", || {
         (server.state(session) == json!({"Working":1})).then_some(())
     });
@@ -499,7 +478,7 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
     server.send(session, "follow up");
     server.ready(session);
     server.stop(session);
-    let pid = pid.trim();
+    let pid = agent(&paths, "race", winner);
     assert_eq!(
         fs::read_to_string(paths.state().join("race/received")).unwrap(),
         format!("{pid} {winner}\n{pid} follow up\n")
@@ -512,7 +491,6 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
 #[test]
 fn failed_and_blocked_agents_leave_another_session_usable() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let server = serve(&paths);
     let healthy = server.start("healthy");
     let blocked = server.start("blocked");
@@ -523,15 +501,11 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     });
     let broken = server.start("broken");
     server.send(broken, &large);
-    let holder = server.holder(broken);
     let failure = server.stopped(broken);
     assert!(
         failure["Failed"].as_str().unwrap().contains("input"),
         "{failure}"
     );
-    until("removing the stopped holder", || {
-        (!holder.exists()).then_some(())
-    });
     let items = server.items(broken);
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["User"], large);
@@ -578,254 +552,13 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     server.stop(healthy);
 }
 
-const PREPARE: RequestBody = RequestBody::Prepare { format: HANDOFF };
-
-// Every handoff test prepares through an installer speaking another protocol.
-fn installer(paths: &Paths) -> Client {
-    Client::hello(paths, "ur-install", PROTOCOL + 1)
-}
-
-fn prepared(paths: &Paths) -> Client {
-    let mut installer = installer(paths);
-    until("preparing handoff", || {
-        installer.send(1, PREPARE);
-        match installer.reply(1) {
-            ResponseBody::Accepted => Some(()),
-            ResponseBody::Error { message }
-                if message == "command pending; try again"
-                    || message.ends_with("not ready for handoff; try again") =>
-            {
-                None
-            }
-            reply => panic!("unexpected Prepare reply: {reply:?}"),
-        }
-    });
-    installer
-}
-
-fn wait_for_commands(paths: &Paths) {
-    let mut client = Client::new(paths);
-    until("resuming commands", || {
-        client.send(1, RequestBody::ListClients);
-        match client.reply(1) {
-            ResponseBody::Clients { .. } => Some(()),
-            ResponseBody::Error { message } if message == "installation in progress; try again" => {
-                None
-            }
-            reply => panic!("unexpected ListClients reply: {reply:?}"),
-        }
-    });
-}
-
-fn spool(holder: &Holder, paths: &Paths) -> Option<(u64, Vec<u8>)> {
-    let first = holder.first_retained().ok()?;
-    let dir = paths.holders().join(holder.id().as_str());
-    let mut bytes = Vec::new();
-    while let Ok(segment) = fs::read(dir.join(format!("out-{}", first + bytes.len() as u64))) {
-        if segment.is_empty() {
-            break;
-        }
-        bytes.extend(segment);
-    }
-    Some((first, bytes))
-}
-
-fn split_record(holder: &Holder, paths: &Paths) -> u64 {
-    until(
-        "retiring through the prefix and retaining the split record",
-        || {
-            let (first, bytes) = spool(holder, paths)?;
-            let lf = bytes.iter().rposition(|&b| b == b'\n')?;
-            (lf < 256
-                && bytes[..lf].ends_with(b"prefix \"}}")
-                && bytes[lf + 1..].starts_with(b"{")
-                && bytes.ends_with(b"mid")
-                && bytes.len() - lf > 256)
-                .then_some(first + lf as u64 + 1)
-        },
-    )
-}
-
-fn finished_offline(holder: &Holder, paths: &Paths) {
-    until("holder collecting the end of the answer", || {
-        let (_, bytes) = spool(holder, paths)?;
-        bytes
-            .ends_with(b"{\"type\":\"agent_settled\",\"aborted\":false}\n")
-            .then_some(())
-    });
-}
-
-fn stream_items(prompt: &str) -> [Value; 3] {
-    let mut items = work("prefix middle end", "Completed");
-    items[0] = json!({"User":prompt});
-    items
-}
-
 #[test]
-fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
+fn restart_continues_interrupted_work_without_replaying_prompts() {
     let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
-    let server = serve_with(&paths, &["--segment-size", "256"]);
-    let session = server.start("delayed");
-    let dir = paths.state().join("delayed");
-    let refused = |body| {
-        let ResponseBody::Error { message } = request(&paths, body) else {
-            panic!("expected refusal")
-        };
-        assert!(message.contains("try again"), "{message}");
-    };
-    let text = "pending".into();
-    assert_eq!(
-        request(&paths, RequestBody::Send { session, text }),
-        ResponseBody::Accepted
-    );
-    let holder = server.open_holder(session);
-    refused(PREPARE);
-    fs::write(dir.join("start"), []).unwrap();
-    until("Pi withholding the prompt reply", || {
-        dir.join("pending").exists().then_some(())
-    });
-    refused(PREPARE);
-    fs::write(dir.join("reply"), []).unwrap();
-    split_record(&holder, &paths);
-    let mut incompatible = installer(&paths);
-    incompatible.send(
-        1,
-        RequestBody::Prepare {
-            format: HANDOFF + 1,
-        },
-    );
-    let ResponseBody::Error { message } = incompatible.reply(1) else {
-        panic!("incompatible format accepted")
-    };
-    assert!(
-        message.contains(&format!("stop sessions [{session}]")),
-        "{message}"
-    );
-    let installer = prepared(&paths);
-    refused(RequestBody::StartSession {
-        directory: dir.display().to_string(),
-        harness: "pi".into(),
-    });
-    refused(RequestBody::StopSession { session });
-    refused(PREPARE);
-    fs::write(dir.join("finish"), []).unwrap();
-    finished_offline(&holder, &paths);
-    assert_eq!(server.state(session), json!({"Working":1}));
-    drop(installer);
-    wait_for_commands(&paths);
-    server.ready(session);
-    assert_eq!(server.items(session), stream_items("pending"));
-    assert!(
-        !server
-            .db
-            .prepare("SELECT 1 FROM handoff")
-            .unwrap()
-            .exists([])
-            .unwrap()
-    );
-    server.send(session, "resumed");
-    server.ready(session);
-    assert_eq!(server.items(session)[3..], work("resumed", "Completed"));
-    server.stop(session);
-}
-
-#[test]
-fn replacement_continues_stream_and_tool_and_drains_an_offline_exit() {
-    let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
-    let mut server = serve_with(&paths, &["--segment-size", "256"]);
-    let start = |dir, prompt| {
-        let id = server.start(dir);
-        server.send(id, prompt);
-        (id, server.open_holder(id))
-    };
-    let (stream, a) = start("answer", "stream");
-    let (tool, b) = start("read", "tool");
-    let (offline, c) = start("offline", "stream");
-    let offset = split_record(&a, &paths);
-    split_record(&c, &paths);
-    until("one completed and one running tool", || {
-        let items = server.items(tool);
-        (items.len() == 3
-            && items[1]["Tool"]["status"] == "Succeeded"
-            && items[2]["Tool"]["status"] == "Running")
-            .then_some(())
-    });
-    let installer = prepared(&paths);
-    let saved: i64 = server
-        .db
-        .query_row(
-            "SELECT offset FROM handoff WHERE session=?",
-            [stream],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(u64::try_from(saved).unwrap(), offset);
-    assert_eq!(server.items(stream)[1]["Text"]["text"], "prefix ");
-    server.daemon.signal(rustix::process::Signal::TERM);
-    assert!(server.daemon.wait().success());
-    drop(server);
-    drop(installer);
-    for dir in ["answer", "read", "offline"] {
-        fs::write(paths.state().join(dir).join("finish"), []).unwrap();
-    }
-    finished_offline(&a, &paths);
-    finished_offline(&b, &paths);
-    until("child exiting during replacement", || {
-        matches!(c.status().unwrap(), Status::Exited(_)).then_some(())
-    });
-    let next = serve(&paths);
-    assert_eq!(next.stopped(offline), json!({"Exited":{"code":7}}));
-    assert_eq!(next.items(offline), stream_items("stream"));
-    next.ready(stream);
-    next.ready(tool);
-    assert_eq!(next.items(stream), stream_items("stream"));
-    assert_eq!(
-        next.items(tool),
-        [
-            json!({"User":"tool"}),
-            json!({"Tool":{"name":"read","arguments":{"path":"first.txt"},"status":"Succeeded","result":[{"type":"text","text":"part"}]}}),
-            json!({"Tool":{"name":"read","arguments":{"path":"second.txt"},"status":"Succeeded","result":[{"type":"text","text":"two"}]}}),
-            json!({"Text":{"text":"part two","thinking":false,"complete":true}}),
-            json!({"Outcome":"Completed"}),
-        ]
-    );
-    for (id, old, dir, prompt) in [(stream, a, "answer", "stream"), (tool, b, "read", "tool")] {
-        let current = next.open_holder(id);
-        assert_eq!(
-            (current.id(), current.pid(), current.child()),
-            (old.id(), old.pid(), old.child())
-        );
-        next.send(id, "follow up");
-        next.ready(id);
-        let pid = old.child();
-        assert_eq!(
-            fs::read_to_string(paths.state().join(dir).join("received")).unwrap(),
-            format!("{pid} {prompt}\n{pid} follow up\n")
-        );
-        assert!(next.items(id).ends_with(&work("follow up", "Completed")));
-    }
-    next.send(tool, "wait here");
-    assert_eq!(next.state(tool), json!({"Working":3}));
-    next.stop(tool);
-    drop(next);
-    let crash = serve(&paths);
-    assert_eq!(crash.stopped(stream), "Interrupted");
-    until("stopping the agent after an unprepared restart", || {
-        (!crash.holder(stream).exists()).then_some(())
-    });
-}
-
-#[test]
-fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
-    let (_dir, paths) = roots();
-    let _guard = KillHolders(paths.holders());
-    let server = serve(&paths);
+    let mut server = serve(&paths);
     let session = server.start("crash");
     let received = paths.state().join("crash/received");
     server.send(session, "done");
-    let holder = server.holder(session);
     server.ready(session);
     server.send(session, "wait here");
     let before = until("child receiving both prompts", || {
@@ -840,19 +573,31 @@ fn daemon_crash_keeps_committed_history_without_replaying_prompts() {
             && items[5]["Tool"]["status"] == "Running")
             .then_some(())
     });
+    // The agent stays after SIGTERM until released.
+    server.daemon.signal(Signal::TERM);
+    let checkout = paths.state().join("crash");
+    until("agent receiving SIGTERM", || {
+        checkout.join("terminated").exists().then_some(())
+    });
+    let waited = server.daemon.0.try_wait().unwrap().is_none();
+    fs::write(checkout.join("release"), []).unwrap();
+    assert!(waited, "urd left its agent");
     drop(server);
     let reopened = serve(&paths);
-    assert_eq!(reopened.stopped(session), "Interrupted");
-    until("stopping the abandoned agent", || {
-        (!holder.exists()).then_some(())
+    exited(agent(&paths, "crash", "wait here"));
+    until("continuing the interrupted work", || {
+        (reopened.state(session) == "Ready").then_some(())
     });
-    assert_eq!(fs::read_to_string(received).unwrap(), before);
+    let after = fs::read_to_string(received).unwrap();
+    let pid = agent(&paths, "crash", CONTINUE);
+    assert_eq!(after, format!("{before}{pid} {CONTINUE}\n"));
     let items = reopened.items(session);
     assert_eq!(items[..3], work("done", "Completed"));
     assert_eq!(items[3], json!({"User":"wait here"}));
     assert_eq!(items[4]["Tool"]["result"][0]["text"], "part");
     assert_eq!(items[5]["Tool"]["status"], "Unknown");
     assert_eq!(items[6], json!({"Outcome":"Interrupted"}));
+    assert_eq!(items[7..], work(CONTINUE, "Completed"));
 }
 
 fn pi_daemon(root: &Path, paths: &Paths, args: &[&str]) -> Daemon {
@@ -941,7 +686,6 @@ impl<'a> Agent<'a> {
 fn pi_resumes_its_context() {
     let (dir, paths) = roots();
     let root = dir.path();
-    let _guard = KillHolders(paths.holders());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     // Ur's Pi configuration points at the loopback provider. The daemon's own
@@ -977,13 +721,6 @@ fn pi_resumes_its_context() {
     drop(daemon);
 
     let _daemon = pi_daemon(root, &paths, &["--park-after", "100"]);
-    until("stopping the agent after an unprepared restart", || {
-        fs::read_dir(paths.holders())
-            .unwrap()
-            .next()
-            .is_none()
-            .then_some(())
-    });
     let mut list = watch(&paths);
     let body = pi.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
@@ -1072,7 +809,6 @@ fn claude_resumes_its_context() {
     let claude = std::env::var_os("UR_TEST_CLAUDE").expect("UR_TEST_CLAUDE names Claude Code");
     let (dir, paths) = roots();
     let root = dir.path();
-    let _guard = KillHolders(paths.holders());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root, &root.join("agent"), &listener);
@@ -1124,13 +860,6 @@ fn claude_resumes_its_context() {
     drop(daemon);
 
     let _daemon = claude_daemon(root, &paths);
-    until("stopping the agent after an unprepared restart", || {
-        fs::read_dir(paths.holders())
-            .unwrap()
-            .next()
-            .is_none()
-            .then_some(())
-    });
     let body = claude.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
 }

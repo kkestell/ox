@@ -12,7 +12,7 @@ INSTALLED := $(HOME)/Applications/Ur.app
 BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(shell test -z "$$(git status --porcelain 2>/dev/null)" || echo -dirty)-$(shell date -u +%Y%m%dT%H%M%S.%NZ)
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
-# Cargo.toml, failing on any warning. Also check the protocol, harnesses, holder and daemon for Linux.
+# Cargo.toml, failing on any warning. Also check the protocol, harnesses and daemon for Linux.
 # Only ur-agents may depend on a harness crate, so harness details stay out of the rest.
 lint:
 	cargo fmt --all --check
@@ -21,7 +21,7 @@ lint:
 		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-pi -p ur-claude -p ur-agents -p ur-hold -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-pi -p ur-claude -p ur-agents -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked
@@ -55,11 +55,10 @@ bundle:
 	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Library/LaunchAgents"
 	cp "$(MACOS_DIR)/Info.plist" "$(BUNDLE)/Contents/Info.plist"
 	cp "$(MACOS_DIR)/org.kkestell.ur.plist" "$(BUNDLE)/Contents/Library/LaunchAgents/"
-	for exe in ur urd ur-hold; do \
+	for exe in ur urd; do \
 		cp "$(CARGO_TARGET_DIR)/release/$$exe" "$(BUNDLE)/Contents/MacOS/" || exit 1; \
 	done
 	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd "$(BUNDLE)/Contents/MacOS/urd"
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.ur-hold "$(BUNDLE)/Contents/MacOS/ur-hold"
 	codesign --force --sign "$(SIGN_IDENTITY)" "$(BUNDLE)"
 	codesign --verify --strict "$(BUNDLE)"
 
@@ -78,4 +77,4 @@ test-upgrade: bundle
 	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' launchd_restarts_a_killed_urd
 
 test-pi-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_pi_sessions
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_continues_pi_work

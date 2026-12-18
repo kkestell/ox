@@ -20,11 +20,12 @@ impl Drop for Driver {
 
 impl Driver {
     fn launch(paths: &Paths) -> Self {
-        let captures = tempfile::Builder::new()
-            .prefix("ur-window-")
-            .tempdir_in("/tmp")
-            .unwrap()
-            .keep();
+        // Each run replaces the previous run's screenshots.
+        let captures = bin_dir().join("window");
+        if captures.try_exists().unwrap() {
+            fs::remove_dir_all(&captures).unwrap();
+        }
+        fs::create_dir(&captures).unwrap();
         let mut child = Command::new(bin_dir().join("ur"))
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
@@ -129,7 +130,6 @@ fn observe(paths: &Paths, id: i64) {
     assert_eq!(observer.reply(8), ResponseBody::SnapshotEnd);
     send(paths, id, "inspect the reader");
     let mut sizes = vec![0; EARLIER + 5];
-    let mut partial = 0;
     loop {
         match observer.reply(8) {
             ResponseBody::Item { item, position } => {
@@ -137,16 +137,6 @@ fn observe(paths: &Paths, id: i64) {
                 if position == EARLIER + 4 {
                     assert!(matches!(item, Item::Text {text,..} if text == PREFIX));
                     break;
-                }
-            }
-            ResponseBody::ItemPart {
-                position,
-                json,
-                last,
-            } => {
-                partial += json.len();
-                if last {
-                    sizes[position] = std::mem::take(&mut partial);
                 }
             }
             body => panic!("unexpected {body:?}"),
@@ -164,7 +154,6 @@ fn observe(paths: &Paths, id: i64) {
 #[ignore = "opens a macOS window; run make test-client-window"]
 fn macos_conversation_window() {
     let (root, paths) = roots();
-    let _guard = KillHolders(paths.holders());
     let daemon = scripted(&bin_dir().join("urd"), &paths, &[]);
     let short = root.path().join("tests");
     let other = session(&paths, &short);
@@ -251,5 +240,4 @@ fn macos_conversation_window() {
     let prompts: Vec<_> = log.lines().map(|s| s.split_once(' ').unwrap().1).collect();
     assert_eq!(prompts, [question, "wait for review"]);
     stop(&paths, id);
-    clean(&paths);
 }

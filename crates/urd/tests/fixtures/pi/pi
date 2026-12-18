@@ -22,6 +22,7 @@ printf 'fixture%s\n' "${state#*fixture}"
 case ${PWD##*/} in
     broken) exec /bin/sleep 600 ;;
     blocked) /bin/dd bs=1 count=1 of=received; exec /bin/sleep 600 ;;
+    crash) trap ': > terminated; await release; exit 0' TERM ;;
 esac
 
 while IFS= read -r line; do

@@ -351,7 +351,7 @@ fn prompt_reply_can_follow_settlement_or_report_no_work() {
     event(&mut c, REQUESTED);
     event(&mut c, SETTLED);
     assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
-    c.session.closed(Stop::Lost);
+    c.session.closed(Stop::Interrupted);
     assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
     let mut c = working();
     event(&mut c, ANSWER);
@@ -448,35 +448,30 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     s.apply(Change::Begin);
     assert_eq!(s.state, State::Working(3));
     assert_eq!(s.items.len(), 5);
-    for stopping in [false, true] {
-        let mut fixed = Session::new(false, None, Vec::new());
-        fixed.apply(startup());
-        assert!(fixed.begin(None));
-        assert!(!fixed.interrupt(1));
-        fixed.apply(Change::Add(read_call(ToolStatus::Pending)));
-        if stopping {
-            assert!(fixed.stop(Stop::User));
-        }
-        fixed.closed(Stop::Lost);
-        assert_eq!(fixed.state, State::Stopped(Stop::Lost));
-        assert_eq!(
-            fixed.items,
-            [
-                read_call(ToolStatus::Unknown),
-                Item::Outcome(Outcome::Failed("Lost contact with the holder".into()))
-            ]
-        );
-    }
+    let mut fixed = Session::new(false, None, Vec::new());
+    fixed.apply(startup());
+    assert!(fixed.begin(None));
+    assert!(!fixed.interrupt(1));
+    fixed.apply(Change::Add(read_call(ToolStatus::Pending)));
+    let failed = Stop::Failed("broken pipe".into());
+    fixed.closed(failed.clone());
+    assert_eq!(fixed.state, State::Stopped(failed));
+    assert_eq!(
+        fixed.items,
+        [
+            read_call(ToolStatus::Unknown),
+            Item::Outcome(Outcome::Failed("broken pipe".into()))
+        ]
+    );
 }
 
 #[test]
-fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
+fn reopen_keeps_a_requested_call_as_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
         let id = store.start("/project", Harness::Pi).unwrap();
-        store.set_holder(id, "fixture").unwrap();
         let mut s = Session::new(true, None, Vec::new());
         s.apply(startup());
         assert!(s.begin(Some("first")));
@@ -486,8 +481,8 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
         store.save(id, &mut s).unwrap();
         id
     };
-    let (store, resume) = store::Store::open(&path).unwrap();
-    assert!(resume.is_empty());
+    let (store, working) = store::Store::open(&path).unwrap();
+    assert_eq!(working, [id]);
     assert_eq!(
         store.summaries().unwrap()[&id].state,
         ur_protocol::SessionState::Stopped(Stop::Interrupted)

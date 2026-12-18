@@ -1,4 +1,4 @@
-//! Live upgrade gate. Only run explicitly, on a Mac with no active user holders.
+//! Live upgrade gate. Only run explicitly: it stops the agents of the installed Ur.
 
 #![cfg(target_os = "macos")]
 
@@ -17,14 +17,13 @@ use std::path::Path;
 use std::process::Command;
 
 use rustix::io::Errno;
-use rustix::process::{Signal, kill_process, test_kill_process};
+use rustix::process::test_kill_process;
 use serde_json::{Value, json};
-use ur_hold::{Holder, Status};
 use ur_protocol::{
     Item, Outcome, Paths, RequestBody, ResponseBody, SessionInfo, SessionState, Stop, ToolStatus,
 };
 
-use common::{Client, HANG, KillHolders, pid, request, until};
+use common::{Client, HANG, pid, request, until};
 use install::Fixture;
 use loopback::{FILES, chunk, has};
 
@@ -36,24 +35,16 @@ fn gone(raw: u32) -> bool {
     }
 }
 
-/// A session holder's ID, holder PID, Pi PID and build.
-type Row = (String, u32, u32, String);
+const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
 
-/// Reads every session holder from disk, checking that each holder and its Pi are running.
-fn session_holders(paths: &Paths) -> Vec<Row> {
-    let listing = ur_hold::list(&paths.holders()).unwrap();
-    assert!(listing.starting.is_empty(), "{listing:?}");
-    let rows = listing.published.iter().map(|id| {
-        let holder = Holder::open(&paths.holders(), id).unwrap();
-        assert_eq!(holder.status().unwrap(), Status::Running);
-        assert!(
-            !gone(holder.pid()) && !gone(holder.child()),
-            "dead pair: {id:?}"
-        );
-        let build = holder.build().to_owned();
-        (id.as_str().to_owned(), holder.pid(), holder.child(), build)
-    });
-    rows.collect()
+/// The agents `urd` runs.
+fn agents(urd: u32) -> Vec<u32> {
+    let output = Command::new("/usr/bin/pgrep")
+        .args(["-P", &urd.to_string()])
+        .output()
+        .unwrap();
+    let pids = String::from_utf8(output.stdout).unwrap();
+    pids.lines().map(|line| line.parse().unwrap()).collect()
 }
 
 fn snapshot(paths: &Paths, body: RequestBody) -> Vec<ResponseBody> {
@@ -182,8 +173,9 @@ fn provider(pi: &Path, agent: &Path) -> TcpListener {
     listener
 }
 
-/// Two Pi sessions, one paused mid-answer, survive an upgrade and continue on it.
-fn pi_handoff(fixture: &Fixture) {
+/// An upgrade stops Pi mid-answer and at rest. The interrupted session continues on its own;
+/// the one at rest resumes its context on the next message.
+fn pi_upgrade(fixture: &Fixture) {
     let paths = &fixture.paths;
     let pi = fixture.pi.as_deref().unwrap();
     let listener = provider(pi, &paths.data().join("pi"));
@@ -199,32 +191,12 @@ fn pi_handoff(fixture: &Fixture) {
         };
         session
     };
-    // The new window opens on the latest session, so A, which pauses, starts last.
-    let [b, a] = [(); 2].map(|()| start());
+    let [a, b] = [(); 2].map(|()| start());
     let mut paused = read(paths, &listener, a, FILES[0]);
     let mut finishing = read(paths, &listener, b, FILES[1]);
-    let model = Some(("loopback".into(), "fixture".into(), "off".into()));
-    assert!([a, b].iter().all(|&id| session(paths, id).model == model));
     chunk(&mut paused, &json!({"content":"Partial"}), None);
-    let partial = until("waiting for the visible fragment", || {
-        let items = items(paths, a);
-        (items.last() == Some(&text("Partial", false))).then_some(items)
-    });
-    let working = session(paths, a).state;
-    assert!(
-        matches!(working, SessionState::Working { .. }),
-        "{working:?}"
-    );
-    let holders = session_holders(paths);
-    assert_eq!(holders.len(), 2, "{holders:?}");
-    assert!(
-        holders.iter().all(|row| row.3 == seed.urd.build),
-        "{holders:?}"
-    );
-
-    kill_process(pid(seed.client.pid), Signal::TERM).unwrap();
-    until("waiting for the window to quit", || {
-        gone(seed.client.pid).then_some(())
+    until("waiting for the visible fragment", || {
+        (items(paths, a).last() == Some(&text("Partial", false))).then_some(())
     });
     chunk(
         &mut finishing,
@@ -232,81 +204,53 @@ fn pi_handoff(fixture: &Fixture) {
         Some("stop"),
     );
     wait_for(paths, b, &SessionState::Ready);
-    let finished = read_items(FILES[1], "White oak.");
-    assert_eq!(items(paths, b), finished);
-    let stop = RequestBody::StopSession { session: b };
-    assert_eq!(request(paths, stop), ResponseBody::Accepted);
-    wait_for(paths, b, &SessionState::Stopped(Stop::User));
-    let holders = session_holders(paths);
-    assert_eq!(holders.len(), 1, "{holders:?}");
+    let running = agents(seed.urd.pid);
+    assert_eq!(running.len(), 2, "{running:?}");
 
     let next = fixture.place(&next_build).replaces(&seed);
     assert_ne!(next.urd.build, seed.urd.build, "reused release ID");
-    assert_eq!(session_holders(paths), holders);
-    assert_eq!(session(paths, a).state, working);
-    assert_eq!(items(paths, a), partial);
-    assert_eq!(session(paths, b).state, SessionState::Stopped(Stop::User));
-    assert_eq!(items(paths, b), finished);
-
-    chunk(&mut paused, &json!({"content":" rest."}), Some("stop"));
-    wait_for(paths, a, &SessionState::Ready);
-    let mut expected = read_items(FILES[0], "Partial rest.");
-    assert_eq!(items(paths, a), expected);
-    let follow = "And then?";
-    let (mut stream, body) = prompt(paths, &listener, a, follow);
-    let context = has(&body, "assistant", "Partial rest.") && has(&body, "tool", FILES[0].1);
-    assert!(context, "{body}");
+    until("waiting for Pi to exit", || {
+        running.iter().all(|&pid| gone(pid)).then_some(())
+    });
+    let (mut stream, body) = accept(&listener);
+    let last = body["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["content"][0]["text"], CONTINUE);
+    assert!(has(&body, "tool", FILES[0].1), "{body}");
     chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
     wait_for(paths, a, &SessionState::Ready);
-    expected.extend([
-        Item::User(follow.into()),
-        text("Done.", true),
-        Item::Outcome(Outcome::Completed),
-    ]);
-    assert_eq!(items(paths, a), expected);
+    // Text still streaming was never saved.
+    let mut continued = read_items(FILES[0], "Partial");
+    continued.splice(
+        2..,
+        [
+            Item::Outcome(Outcome::Interrupted),
+            Item::User(CONTINUE.into()),
+            text("Done.", true),
+            Item::Outcome(Outcome::Completed),
+        ],
+    );
+    assert_eq!(items(paths, a), continued);
+    let interrupted = SessionState::Stopped(Stop::Interrupted);
+    assert_eq!(session(paths, b).state, interrupted);
+    assert_eq!(items(paths, b), read_items(FILES[1], "White oak."));
 
+    let follow = "And then?";
     let (mut stream, body) = prompt(paths, &listener, b, follow);
     let context = has(&body, "assistant", "White oak.") && has(&body, "tool", FILES[1].1);
     assert!(context, "{body}");
     chunk(&mut stream, &json!({"content":"Done."}), Some("stop"));
     wait_for(paths, b, &SessionState::Ready);
-
-    let c = start();
-    let (mut stream, _) = prompt(paths, &listener, c, "Hello.");
-    chunk(&mut stream, &json!({"content":"Hi."}), Some("stop"));
-    wait_for(paths, c, &SessionState::Ready);
-    let rows = session_holders(paths);
-    let fresh: Vec<_> = rows.iter().filter(|row| !holders.contains(row)).collect();
-    assert_eq!(fresh.len(), 2, "{rows:?}");
-    assert!(fresh.iter().all(|row| row.3 == next.urd.build), "{rows:?}");
-
-    for session in [a, b, c] {
+    for session in [a, b] {
         let stop = RequestBody::StopSession { session };
         assert_eq!(request(paths, stop), ResponseBody::Accepted);
         wait_for(paths, session, &SessionState::Stopped(Stop::User));
     }
-    until("waiting for the holders and Pi to exit", || {
-        let empty = paths.holders().read_dir().unwrap().next().is_none();
-        let exited = rows.iter().all(|row| gone(row.1) && gone(row.2));
-        (empty && exited).then_some(())
-    });
-    next.recheck(paths);
 }
 
 fn run(pi: bool, scenario: impl FnOnce(&Fixture) + UnwindSafe) {
     let fixture = Fixture::prepare(pi);
-    let result = catch_unwind(|| {
-        let _fallback = KillHolders(fixture.paths.holders());
-        scenario(&fixture);
-    });
-    if result.is_err() {
-        // A failed launchctl probe must not preempt restoration.
-        let _ = catch_unwind(Fixture::diagnose);
-    }
-    if let Err(error) = catch_unwind(|| fixture.restore()) {
-        fixture.retain();
-        resume_unwind(error);
-    }
+    let result = catch_unwind(|| scenario(&fixture));
+    fixture.restore();
     result.unwrap_or_else(|error| resume_unwind(error));
 }
 
@@ -320,6 +264,6 @@ fn launchd_restarts_a_killed_urd() {
 
 #[test]
 #[ignore = "replaces the installed Ur.app and login agent; run make test-pi-upgrade"]
-fn installed_upgrade_keeps_pi_sessions() {
-    run(true, pi_handoff);
+fn installed_upgrade_continues_pi_work() {
+    run(true, pi_upgrade);
 }

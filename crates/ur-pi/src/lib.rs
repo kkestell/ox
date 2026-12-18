@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use ur_harness::{Change, Item, Launch, Outcome, Phase, ToolStatus};
 
@@ -39,9 +39,8 @@ const ARGS: &[&str] = &[
 const MAX_RECORD: usize = 64 << 20;
 
 /// Live RPC state for one Pi process.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default)]
 pub struct Pi {
-    #[serde(skip)]
     line: Vec<u8>,
     serial: u64,
     prompt: Option<String>,
@@ -53,7 +52,7 @@ pub struct Pi {
     calls: HashMap<String, usize>,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq)]
 enum Run {
     #[default]
     Idle,
@@ -61,7 +60,7 @@ enum Run {
     Settled,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default)]
 enum Abort {
     #[default]
     None,
@@ -119,12 +118,6 @@ impl Pi {
             first: write(&json!({"id":"1", "type":"get_state"})),
         };
         (pi, launch)
-    }
-
-    /// Whether no pending prompt or interrupt prevents handoff.
-    #[must_use]
-    pub fn can_handoff(&self) -> bool {
-        self.prompt.is_none() && matches!(self.abort, Abort::None)
     }
 
     /// Encode a prompt and remember the reply to expect.

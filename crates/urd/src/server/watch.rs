@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
-use ur_protocol::{MAX_LINE, Response, ResponseBody, write_message};
+use ur_protocol::{Response, ResponseBody};
 
 use super::{Client, refusal};
 
@@ -137,49 +137,7 @@ impl Client {
             if weak.strong_count() == 0 {
                 break;
             }
-            let reply = Response { id, body };
-            let mut line = Vec::new();
-            match write_message(&mut line, &reply) {
-                Ok(()) => {
-                    use std::io::Write;
-                    let _writer = self.writer.lock().unwrap();
-                    (&self.stream).write_all(&line)?;
-                    continue;
-                }
-                Err(error) if error.kind() == io::ErrorKind::InvalidData => (),
-                Err(error) => return Err(error),
-            }
-            let (position, text, complete) = match reply.body {
-                ResponseBody::Item { position, item } => {
-                    (position, serde_json::to_string(&item)?, None)
-                }
-                ResponseBody::Append {
-                    position,
-                    text,
-                    complete,
-                } => (position, text, Some(complete)),
-                _ => return Err(io::Error::other("oversized session summary")),
-            };
-            let mut rest = text.as_str();
-            while !rest.is_empty() && weak.strong_count() != 0 {
-                // JSON escapes grow by at most 6x. Leave room for the envelope and LF.
-                let n = rest.floor_char_boundary((MAX_LINE - 256) / 6);
-                let (part, tail) = rest.split_at(n);
-                let body = match complete {
-                    Some(done) => ResponseBody::Append {
-                        position,
-                        text: part.into(),
-                        complete: done && tail.is_empty(),
-                    },
-                    None => ResponseBody::ItemPart {
-                        position,
-                        json: part.into(),
-                        last: tail.is_empty(),
-                    },
-                };
-                self.send(id, body)?;
-                rest = tail;
-            }
+            self.send(id, body)?;
         }
         Ok(())
     }

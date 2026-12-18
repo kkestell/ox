@@ -46,7 +46,7 @@ pub fn roots() -> (TempDir, Paths) {
 }
 
 pub fn connect(paths: &Paths, name: &str) -> io::Result<Connection> {
-    Connection::connect_with_timeout(paths.socket(), name, &format!("build-{name}"), HANG)
+    Connection::connect(paths.socket(), name, &format!("build-{name}"))
 }
 
 pub fn pid(raw: u32) -> Pid {
@@ -78,19 +78,18 @@ pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
     daemon
 }
 
+// Stop urd as launchd does, so it stops its agents.
 impl Drop for Daemon {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if self.0.try_wait().unwrap().is_none() {
+            self.signal(Signal::TERM);
+            self.wait();
+        }
     }
 }
 
 impl Daemon {
     pub fn start_with(paths: &Paths, args: &[&str]) -> Self {
-        assert!(
-            urd().with_file_name("ur-hold").exists(),
-            "run cargo build --workspace first"
-        );
         Self(
             Command::new(urd())
                 .args(args)
@@ -103,10 +102,6 @@ impl Daemon {
 
     pub fn start(paths: &Paths) -> Self {
         Self::start_with(paths, &[])
-    }
-
-    pub fn start_with_lock_wait(paths: &Paths, wait: Duration) -> Self {
-        Self::start_with(paths, &["--lock-wait", &wait.as_millis().to_string()])
     }
 
     pub fn pid(&self) -> u32 {
@@ -134,28 +129,6 @@ impl Daemon {
         until(&format!("waiting for urd {} to exit", self.pid()), || {
             self.0.try_wait().unwrap()
         })
-    }
-}
-
-/// Only for private roots containing real holders started by this test, never fixtures.
-pub struct KillHolders(pub PathBuf);
-
-impl Drop for KillHolders {
-    fn drop(&mut self) {
-        let Ok(entries) = fs::read_dir(&self.0) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            for name in ["child", "pid"] {
-                if let Ok(text) = fs::read_to_string(entry.path().join(name))
-                    && let Ok(n) = text.trim().parse::<i32>()
-                    && n > 1
-                    && let Some(pid) = Pid::from_raw(n)
-                {
-                    let _ = kill_process(pid, Signal::KILL);
-                }
-            }
-        }
     }
 }
 

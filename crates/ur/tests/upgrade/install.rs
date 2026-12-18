@@ -1,28 +1,20 @@
 //! The real login agent and installed bundle, with private state for one gate run.
 
 use std::env;
-use std::fs::{self, File};
-use std::io::{self, Read, Seek};
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Command;
 
-use rustix::process::{Signal, getuid, kill_process};
+use rustix::process::{Signal, kill_process};
 use tempfile::TempDir;
-use ur_protocol::{ClientInfo, INSTALLER, Paths, Welcome};
+use ur_protocol::{ClientInfo, Paths, Welcome};
 
-use super::common::{Client, HANG, connect, pid, roots, until};
+use super::common::{Client, connect, pid, roots, until};
 use super::{gone, loopback};
-
-const BUILD_HANG: Duration = Duration::from_mins(20);
-const AGENT: &str = "org.kkestell.ur.plist";
 
 pub(super) struct Installation {
     pub urd: Welcome,
-    pub client: ClientInfo,
+    client: ClientInfo,
 }
 
 pub(super) struct Fixture {
@@ -31,224 +23,49 @@ pub(super) struct Fixture {
     /// Root of the isolated Pi environment the login agent runs with.
     pub pi: Option<PathBuf>,
     ordinary: PathBuf,
-    _lock: File,
 }
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn installed() -> PathBuf {
-    env::home_dir().unwrap().join("Applications/Ur.app")
-}
-
-fn make() -> Command {
-    let mut command = Command::new("make");
-    command.current_dir(workspace());
-    command
-}
-
-// Never block a build on a full pipe while waiting for it to exit.
-fn capture(command: &mut Command, timeout: Duration) -> (ExitStatus, String) {
-    let mut output = tempfile::tempfile().unwrap();
-    let mut child = command.stdout(output.try_clone().unwrap()).spawn().unwrap();
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            end_tree(&mut child);
-            panic!("test hung: {command:?}");
-        }
-        thread::sleep(Duration::from_millis(20));
-    };
-    output.rewind().unwrap();
-    let mut text = String::new();
-    output.read_to_string(&mut text).unwrap();
-    (status, text)
-}
-
-/// Ends a command and every process it started, so none can change the
-/// installation while it is restored. The tree stays in the terminal's process
-/// group, where Ctrl-C reaches all of it.
-fn end_tree(child: &mut Child) {
-    let mut pending = vec![child.id()];
-    let mut stopped = Vec::new();
-    // A stopped process can't start another, so the walk sees every descendant.
-    while let Some(raw) = pending.pop() {
-        let _ = kill_process(pid(raw), Signal::STOP);
-        stopped.push(raw);
-        let children = Command::new("pgrep")
-            .args(["-P", &raw.to_string()])
-            .output()
-            .unwrap();
-        let children = String::from_utf8(children.stdout).unwrap();
-        pending.extend(
-            children
-                .split_whitespace()
-                .map(|p| p.parse::<u32>().unwrap()),
-        );
-    }
-    for raw in stopped {
-        let _ = kill_process(pid(raw), Signal::KILL);
-    }
-    let _ = child.wait();
-}
-
-#[test]
-fn ending_a_hung_command_ends_its_descendants() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("grandchild");
-    // Keep stopped descendants out of the test runner's job-control group.
-    let mut child = Command::new("sh")
-        .process_group(0)
-        .args([
-            "-c",
-            "trap '' HUP; sleep 600 & echo $! > \"$0.new\" && mv \"$0.new\" \"$0\"; wait",
-        ])
-        .arg(&file)
-        .spawn()
-        .unwrap();
-    let grandchild: u32 = until("waiting for the grandchild to start", || {
-        fs::read_to_string(&file).ok()?.trim().parse().ok()
-    });
-    end_tree(&mut child);
-    until("waiting for the grandchild to end", || {
-        gone(grandchild).then_some(())
-    });
-}
-
-fn checked(command: &mut Command) -> String {
-    let (status, output) = capture(command, HANG);
-    assert!(status.success(), "{command:?}: {status}\n{output}");
-    output
-}
-
-fn launchd_job() -> Option<String> {
-    let job = format!("gui/{}/org.kkestell.ur", getuid().as_raw());
-    let (status, output) = capture(Command::new("launchctl").args(["print", &job]), HANG);
-    match status.code() {
-        Some(0) => Some(output),
-        Some(113) => None,
-        _ => panic!("launchctl print {job}: {status}\n{output}"),
-    }
-}
-
-fn absent(paths: &Paths) -> bool {
-    match UnixStream::connect(paths.socket()) {
-        Ok(_) => false,
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) =>
-        {
-            true
-        }
-        Err(e) => panic!("probing {}: {e}", paths.socket().display()),
-    }
-}
-
-fn verify(bundle: &Path) {
-    assert!(!bundle.is_symlink());
-    let id = checked(
-        Command::new("/usr/bin/plutil")
-            .args(["-extract", "CFBundleIdentifier", "raw"])
-            .arg(bundle.join("Contents/Info.plist")),
-    );
-    assert_eq!(id.trim(), "org.kkestell.ur");
-    checked(
-        Command::new("codesign")
-            .args(["--verify", "--deep", "--strict"])
-            .arg(bundle),
-    );
-}
-
-// BundleProgram can give ps a relative path. Check the mapped executable instead.
-fn assert_mapped(pid: u32, name: &str) {
-    let mapped = checked(Command::new("/usr/sbin/lsof").args([
-        "-a",
-        "-p",
-        &pid.to_string(),
-        "-d",
-        "txt",
-        "-Fn",
-    ]));
-    let path = installed().join("Contents/MacOS").join(name);
-    let expected = format!("n{}", path.display());
+fn checked(command: &mut Command) {
+    let output = command.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        mapped.lines().any(|line| line == expected),
-        "{pid} does not map {}\n{mapped}",
-        path.display()
+        output.status.success(),
+        "{command:?}: {}\n{stdout}{stderr}",
+        output.status
     );
-}
-
-fn assert_installed_urd(urd: &Welcome) {
-    let job = launchd_job().expect("missing launch agent");
-    let pid = format!("pid = {}", urd.pid);
-    assert!(
-        job.lines().any(|line| line.trim() == pid),
-        "{urd:?} is not launchd's urd\n{job}"
-    );
-    assert_mapped(urd.pid, "urd");
-}
-
-fn installed_client(paths: &Paths, urd: &Welcome) -> ClientInfo {
-    let mut observer = Client::named(paths, "upgrade");
-    assert_eq!(&observer.welcome, urd);
-    let deadline = Instant::now() + HANG;
-    loop {
-        let clients = observer.list_clients();
-        let mut windows = clients.iter().filter(|client| client.name == "ur");
-        if let Some(client) = windows.next() {
-            assert!(windows.next().is_none(), "multiple clients: {clients:?}");
-            assert_eq!(client.build, urd.build, "{clients:?}");
-            assert_mapped(client.pid, "ur");
-            return client.clone();
-        }
-        assert!(
-            Instant::now() < deadline,
-            "test hung: waiting for ur on {urd:?}: {clients:?}"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
 }
 
 impl Installation {
+    /// The `urd` serving `paths` and its window.
     fn observe(paths: &Paths) -> Self {
-        let urd = Client::named(paths, "upgrade").welcome;
-        assert_installed_urd(&urd);
-        verify(&installed());
-        assert!(
-            !installed()
-                .with_file_name(".Ur.staged")
-                .try_exists()
-                .unwrap()
-        );
-        assert!(!paths.state().join("spike").try_exists().unwrap());
-        let client = installed_client(paths, &urd);
-        println!("{}: urd {}, ur {}", urd.build, urd.pid, client.pid);
-        Self { urd, client }
+        let mut observer = Client::named(paths, "upgrade");
+        let client = until("waiting for the window", || {
+            let clients = observer.list_clients();
+            clients.into_iter().find(|client| client.name == "ur")
+        });
+        assert_eq!(client.build, observer.welcome.build);
+        Self {
+            urd: observer.welcome,
+            client,
+        }
     }
 
     /// Checks that this installation replaced all of `previous`.
     pub(super) fn replaces(self, previous: &Self) -> Self {
-        assert_ne!(self.urd.pid, previous.urd.pid);
-        assert_ne!(self.client.pid, previous.client.pid);
         assert!(
             gone(previous.urd.pid) && gone(previous.client.pid),
             "old installation still running"
         );
         self
     }
-
-    pub(super) fn recheck(&self, paths: &Paths) {
-        assert_installed_urd(&self.urd);
-        assert_eq!(installed_client(paths, &self.urd), self.client);
-    }
 }
 
+/// Plists that point the window and `urd` at the fixture's state.
 fn test_plists(dir: &Path, paths: &Paths, pi: Option<&Path>) {
     fs::create_dir(dir).unwrap();
     let app = serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
@@ -258,105 +75,38 @@ fn test_plists(dir: &Path, paths: &Paths, pi: Option<&Path>) {
     }
     for (name, key, environment) in [
         ("Info.plist", "LSEnvironment", app),
-        (AGENT, "EnvironmentVariables", agent),
+        ("org.kkestell.ur.plist", "EnvironmentVariables", agent),
     ] {
-        let copy = dir.join(name);
         checked(
             Command::new("/usr/bin/plutil")
                 .args(["-insert", key, "-json", &environment.to_string(), "-o"])
-                .arg(&copy)
+                .arg(dir.join(name))
                 .arg(workspace().join("macos").join(name)),
         );
-        checked(Command::new("/usr/bin/plutil").arg("-lint").arg(copy));
     }
 }
 
 impl Fixture {
     pub(super) fn prepare(pi: bool) -> Self {
-        for key in ["UR_STATE_DIR", "UR_DATA_DIR"] {
-            assert!(
-                env::var_os(key).is_none_or(|v| v.is_empty()),
-                "unset {key} first"
-            );
-        }
-        let default = Paths::from_env().unwrap();
-        fs::create_dir_all(installed().parent().unwrap()).unwrap();
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(installed().with_file_name(".Ur.upgrade.lock"))
-            .unwrap();
-        lock.try_lock()
-            .expect("another live upgrade test is running");
         let (root, paths) = roots();
-        // Another make can rebuild target/bundle before its test reaches our lock.
-        let source = workspace().join(env::var_os("UR_RECOVERY_BUNDLE").expect("run via make"));
-        let ordinary = root.path().join("recovery/Ur.app");
-        checked(Command::new("/usr/bin/ditto").arg(source).arg(&ordinary));
-        verify(&ordinary);
-        for path in ["Info.plist", "Library/LaunchAgents/org.kkestell.ur.plist"] {
-            let plist = ordinary.join("Contents").join(path);
-            assert_eq!(
-                fs::read(&plist).unwrap(),
-                fs::read(workspace().join("macos").join(plist.file_name().unwrap())).unwrap(),
-                "recovery requires ordinary plists"
-            );
-        }
+        let ordinary = workspace().join(env::var_os("UR_RECOVERY_BUNDLE").expect("run via make"));
         let pi = pi.then(|| root.path().join("pi"));
         test_plists(&root.path().join("macos"), &paths, pi.as_deref());
-        if installed().try_exists().unwrap() {
-            verify(&installed());
-        }
-        if absent(&default) {
-            assert!(
-                launchd_job().is_none(),
-                "loaded agent without ordinary daemon"
-            );
-        } else {
-            // The installed build may speak an older protocol; only the installer crosses it.
-            assert_installed_urd(&Client::named(&default, INSTALLER).welcome);
-        }
-        let holders = ur_hold::list(&default.holders()).unwrap();
-        assert!(
-            holders.published.is_empty() && holders.starting.is_empty(),
-            "user holders: {holders:?}"
-        );
-        // Holders outlive an interrupted test. Their arguments contain the private root.
         println!(
-            "Recovery: \"{}/Contents/MacOS/ur\" install && pkill -f {}/",
-            ordinary.display(),
-            root.path().display()
+            "Recovery: \"{}/Contents/MacOS/ur\" install",
+            ordinary.display()
         );
         Self {
             root,
             paths,
             pi,
             ordinary,
-            _lock: lock,
         }
     }
 
     pub(super) fn first_install(&self) -> Installation {
-        if installed().try_exists().unwrap() {
-            checked(make().arg("uninstall"));
-        }
-        let default = Paths::from_env().unwrap();
-        until("waiting for uninstall", || {
-            (launchd_job().is_none() && !installed().try_exists().unwrap() && absent(&default))
-                .then_some(())
-        });
-        assert!(!self.paths.database().try_exists().unwrap());
-        assert!(!self.paths.socket().try_exists().unwrap());
-        let output = self.run_make(&["install"]);
-        let mut ids = output
-            .lines()
-            .filter_map(|line| line.strip_prefix("Installed Ur build: "));
-        let expected = ids.next().expect("make did not report a build");
-        assert!(!expected.is_empty() && expected != "dev" && ids.next().is_none());
-        let installation = Installation::observe(&self.paths);
-        assert_eq!(installation.urd.build, expected);
-        installation
+        self.run_make(&["install"]);
+        Installation::observe(&self.paths)
     }
 
     /// Kills `urd` and waits for launchd to start it again.
@@ -367,22 +117,20 @@ impl Fixture {
                 .ok()
                 .filter(|next| next.urd().pid != previous.urd.pid)
         });
-        assert_installed_urd(next.urd());
         assert_eq!(next.urd().build, previous.urd.build);
     }
 
-    fn run_make(&self, args: &[&str]) -> String {
-        let mut command = make();
+    fn run_make(&self, args: &[&str]) {
         let root = self.root.path();
-        command
-            .args(args)
-            .arg(format!("MACOS_DIR={}/macos", root.display()))
-            .arg(format!("BUNDLE={}", self.bundle().display()))
-            .env("UR_STATE_DIR", self.paths.state())
-            .env("UR_DATA_DIR", self.paths.data());
-        let (status, output) = capture(&mut command, BUILD_HANG);
-        assert!(status.success(), "make {args:?}: {status}\n{output}");
-        output
+        checked(
+            Command::new("make")
+                .current_dir(workspace())
+                .args(args)
+                .arg(format!("MACOS_DIR={}/macos", root.display()))
+                .arg(format!("BUNDLE={}", self.bundle().display()))
+                .env("UR_STATE_DIR", self.paths.state())
+                .env("UR_DATA_DIR", self.paths.data()),
+        );
     }
 
     fn bundle(&self) -> PathBuf {
@@ -417,19 +165,5 @@ impl Fixture {
                 .env_remove("UR_STATE_DIR")
                 .env_remove("UR_DATA_DIR"),
         );
-        Installation::observe(&Paths::from_env().unwrap());
-        assert!(absent(&self.paths), "test daemon still serving");
-    }
-
-    pub(super) fn diagnose() {
-        eprintln!(
-            "launchd: {}",
-            launchd_job().as_deref().unwrap_or("not loaded")
-        );
-    }
-
-    pub(super) fn retain(self) {
-        eprintln!("Recovery failed; kept {}", self.root.keep().display());
-        Self::diagnose();
     }
 }

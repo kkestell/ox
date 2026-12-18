@@ -6,7 +6,6 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ur_harness::{Change, Item, Launch, Outcome, Phase, ToolStatus};
 
@@ -47,9 +46,8 @@ const ARGS: &[&str] = &[
 const MAX_RECORD: usize = 64 << 20;
 
 /// Live stream-json state for one Claude process.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default)]
 pub struct Claude {
-    #[serde(skip)]
     line: Vec<u8>,
     saved: bool,
     serial: u64,
@@ -137,12 +135,6 @@ impl Claude {
             ..Self::default()
         };
         (claude, launch)
-    }
-
-    /// Whether no pending interrupt prevents handoff.
-    #[must_use]
-    pub fn can_handoff(&self) -> bool {
-        self.interrupt.is_none()
     }
 
     /// Encode a prompt.

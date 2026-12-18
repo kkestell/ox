@@ -8,9 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
 
-use ur_protocol::{
-    Connection, Request, Response, ResponseBody, Welcome, read_message, write_message,
-};
+use ur_protocol::{Connection, Request, Response, Welcome, read_message, write_message};
 
 use crate::BUILD_ID;
 
@@ -89,40 +87,7 @@ fn serve(ready: Handoff, welcome: Welcome, mut reader: BufReader<UnixStream>, wr
     let delivered = ready.send_blocking(Ok(connected)).is_ok();
     drop(ready);
     if delivered {
-        let mut fragment = None;
         while let Some(reply) = read_message::<Response>(&mut reader).transpose() {
-            let reply = match reply {
-                Ok(Response {
-                    id,
-                    body:
-                        ResponseBody::ItemPart {
-                            position,
-                            json,
-                            last,
-                        },
-                }) => {
-                    let (key, mut bytes) =
-                        fragment.take().unwrap_or(((id, position), String::new()));
-                    if key != (id, position) {
-                        bytes.clear();
-                    }
-                    bytes.push_str(&json);
-                    if !last {
-                        fragment = Some(((id, position), bytes));
-                        continue;
-                    }
-                    serde_json::from_str(&bytes)
-                        .map(|item| Response {
-                            id,
-                            body: ResponseBody::Item { position, item },
-                        })
-                        .map_err(io::Error::other)
-                }
-                other => {
-                    fragment = None;
-                    other
-                }
-            };
             let failed = reply.is_err();
             if incoming.send_blocking(reply).is_err() || failed {
                 break;
@@ -140,7 +105,7 @@ fn serve(ready: Handoff, welcome: Welcome, mut reader: BufReader<UnixStream>, wr
 mod tests {
     use std::io::Read;
 
-    use ur_protocol::{PROTOCOL, RequestBody};
+    use ur_protocol::{PROTOCOL, RequestBody, ResponseBody};
 
     use super::*;
     use crate::client::tests::common::{HANG, until};

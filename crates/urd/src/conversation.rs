@@ -3,7 +3,6 @@ mod session;
 mod store;
 
 pub(crate) use run::{Action, Sessions};
-pub(crate) use store::check_database;
 
 #[cfg(test)]
 mod live;
@@ -22,7 +21,6 @@ enum Command {
     Stop,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 struct Conversation {
     session: Session,
     agent: Agent,

@@ -19,14 +19,6 @@ pub(super) fn title(text: &str) -> String {
         .collect()
 }
 
-pub(super) fn bound_model(model: &mut Option<(String, String, String)>) {
-    if let Some((provider, id, thinking)) = model {
-        for field in [provider, id, thinking] {
-            field.truncate(field.floor_char_boundary(512));
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum State {
     Starting,
@@ -48,9 +40,6 @@ impl State {
             },
             Self::Interrupting(work) => SessionState::Interrupting(*work),
             Self::Stopping { .. } => SessionState::Stopping,
-            Self::Stopped(Stop::Failed(error)) => {
-                SessionState::Stopped(Stop::Failed(error.chars().take(512).collect()))
-            }
             Self::Stopped(stop) => SessionState::Stopped(stop.clone()),
         }
     }
@@ -61,7 +50,7 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
         Item::Tool { status, .. } if *status == ToolStatus::Pending => {
             *status = match stop {
                 None | Some(Stop::Parked | Stop::User | Stop::Exited(_)) => ToolStatus::NotRun,
-                Some(Stop::Interrupted | Stop::Lost | Stop::Failed(_)) => ToolStatus::Unknown,
+                Some(Stop::Interrupted | Stop::Failed(_)) => ToolStatus::Unknown,
             };
         }
         Item::Tool { status, .. } if *status == ToolStatus::Running => {
@@ -75,20 +64,14 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     true
 }
 
-#[derive(Serialize, Deserialize)]
 pub(super) struct Session {
     pub state: State,
     pub model: Option<(String, String, String)>,
-    #[serde(skip)]
     pub items: Vec<Item>,
-    #[serde(skip)]
     pub dirty: Vec<usize>,
     // First unsent byte for growing text; None replaces the whole item.
-    #[serde(skip)]
     pub changed: BTreeMap<usize, Option<usize>>,
-    #[serde(skip)]
     pub watchers: Vec<Weak<Watch>>,
-    #[serde(skip)]
     pub archived: bool,
     pub interruptible: bool,
     /// Whether the agent reported a conversation to resume.
@@ -125,7 +108,6 @@ impl Session {
         info.archived = self.archived;
         if self.model.is_some() {
             info.model.clone_from(&self.model);
-            bound_model(&mut info.model);
         }
         if info.title.is_empty()
             && let Some(Item::User(text)) = self.items.last()
@@ -311,13 +293,7 @@ impl Session {
     }
 
     pub fn closed(&mut self, stop: Stop) {
-        if stop == Stop::Lost
-            && let State::Stopping { reason, .. } = &mut self.state
-        {
-            *reason = Stop::Lost;
-        } else {
-            self.stop(stop);
-        }
+        self.stop(stop);
         if let State::Stopping {
             reason,
             working: true,
@@ -325,7 +301,6 @@ impl Session {
         {
             self.finish(match reason {
                 Stop::Parked | Stop::User | Stop::Interrupted => Outcome::Interrupted,
-                Stop::Lost => Outcome::Failed("Lost contact with the holder".into()),
                 Stop::Failed(error) => Outcome::Failed(error.clone()),
                 Stop::Exited(_) => Outcome::Failed("Agent exited during work".into()),
             });

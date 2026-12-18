@@ -2,7 +2,7 @@ mod watch;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
@@ -12,8 +12,8 @@ pub(crate) use watch::Watch;
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    ClientInfo, HarnessInfo, Hello, HelloReply, INSTALLER, PROTOCOL, Paths, Request, RequestBody,
-    Response, ResponseBody, Welcome, read_message, write_message,
+    ClientInfo, HarnessInfo, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, Welcome, read_message, write_message,
 };
 
 use crate::{
@@ -51,24 +51,13 @@ pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io
         });
         if let Err(error) = thread::Builder::new().spawn(move || {
             if let Err(error) = handle(&client, &clients) {
-                log.line(&format!("dropping a client: {}", diagnostic(&error)));
+                log.line(&format!("dropping a client: {error}"));
             }
             let _ = client.stream.shutdown(Shutdown::Both);
         }) {
             return error;
         }
     }
-}
-
-// Parse errors can quote a whole field, including embedded line breaks. Keep
-// the diagnostic on one log line and leave room for the refusal's JSON wrapper.
-fn diagnostic(error: &impl std::fmt::Display) -> String {
-    error
-        .to_string()
-        .chars()
-        .take(512)
-        .flat_map(char::escape_debug)
-        .collect()
 }
 
 #[derive(Default)]
@@ -126,7 +115,7 @@ impl Client {
 
 fn refusal(error: &anyhow::Error) -> ResponseBody {
     ResponseBody::Error {
-        message: diagnostic(error),
+        message: error.to_string(),
     }
 }
 
@@ -138,20 +127,15 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
         Ok(None) => return Ok(()),
         Ok(Some(hello)) => hello,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return refuse(format!("invalid hello: {}", diagnostic(&error)));
+            return refuse(format!("invalid hello: {error}"));
         }
         Err(error) => return Err(error),
     };
-    let mismatch = (hello.protocol != PROTOCOL).then(|| {
-        format!(
+    if hello.protocol != PROTOCOL {
+        return refuse(format!(
             "client speaks protocol {}, urd speaks protocol {PROTOCOL}",
             hello.protocol
-        )
-    });
-    if hello.name != INSTALLER
-        && let Some(message) = mismatch
-    {
-        return refuse(message);
+        ));
     }
     let _registration = Registration::add(clients, hello);
     let welcome = Welcome {
@@ -160,58 +144,18 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
         pid: std::process::id(),
     };
     write_message(stream, &HelloReply::Welcome(welcome))?;
-    requests(client, clients, reader, mismatch.as_deref())
+    requests(client, clients, reader)
 }
 
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
     mut reader: BufReader<&UnixStream>,
-    mismatch: Option<&str>,
 ) -> io::Result<()> {
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
         let sessions = &client.sessions;
-        if let RequestBody::Prepare { format } = body {
-            if streams.is_some() {
-                client.send(
-                    id,
-                    refusal(&anyhow::anyhow!("prepare requires a separate connection")),
-                )?;
-                continue;
-            }
-            let Ok(exclusive) = sessions.commands.try_write() else {
-                client.send(id, refusal(&anyhow::anyhow!("command pending; try again")))?;
-                continue;
-            };
-            match sessions.prepare(format) {
-                Ok(paused) => {
-                    let result = client
-                        .send(id, ResponseBody::Accepted)
-                        .and_then(|()| reader.read(&mut [0]).map(|_| ()));
-                    sessions.resume(paused);
-                    return result;
-                }
-                Err(error) => {
-                    drop(exclusive);
-                    client.send(id, refusal(&error))?;
-                    continue;
-                }
-            }
-        }
-        if let Some(message) = mismatch {
-            client.send(id, refusal(&anyhow::anyhow!("{message}")))?;
-            continue;
-        }
-        let Ok(command) = sessions.commands.try_read() else {
-            client.send(
-                id,
-                refusal(&anyhow::anyhow!("installation in progress; try again")),
-            )?;
-            continue;
-        };
         let result = match body {
-            RequestBody::Prepare { .. } => unreachable!(),
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients
                     .lock()
@@ -257,7 +201,6 @@ fn requests(
                 .request(session, Action::Archive(archived))
                 .map(|()| ResponseBody::Accepted),
         };
-        drop(command);
         let body = result.unwrap_or_else(|error| refusal(&error));
         if let Some(streams) = &streams {
             streams.reply(id, body)?;

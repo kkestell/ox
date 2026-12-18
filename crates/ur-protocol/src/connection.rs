@@ -1,12 +1,8 @@
 use std::io::{self, BufReader};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
 
 use crate::{Hello, HelloReply, PROTOCOL, Request, Response, Welcome, read_message, write_message};
-
-/// Default read timeout for the reply to a hello.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// A blocking connection to `urd` that has completed the handshake.
 #[derive(Debug)]
@@ -18,28 +14,11 @@ pub struct Connection {
 impl Connection {
     /// Connects and sends a hello with this build's [`PROTOCOL`] and this process's PID.
     ///
-    /// The handshake has a one-second read timeout. Subsequent reads wait indefinitely.
-    ///
     /// # Errors
     /// Returns socket or framing errors, [`io::ErrorKind::UnexpectedEof`] for no reply,
     /// or [`io::ErrorKind::Unsupported`] with the daemon's reason for refusing the hello.
     pub fn connect(socket: impl AsRef<Path>, name: &str, build: &str) -> io::Result<Self> {
-        Self::connect_with_timeout(socket, name, build, HANDSHAKE_TIMEOUT)
-    }
-
-    /// Like [`Self::connect`], with a specified handshake read timeout instead of one second.
-    /// Subsequent reads wait indefinitely.
-    ///
-    /// # Errors
-    /// Returns [`io::ErrorKind::InvalidInput`] for a zero timeout, or the errors of [`Self::connect`].
-    pub fn connect_with_timeout(
-        socket: impl AsRef<Path>,
-        name: &str,
-        build: &str,
-        handshake: Duration,
-    ) -> io::Result<Self> {
         let stream = UnixStream::connect(socket)?;
-        stream.set_read_timeout(Some(handshake))?;
         let hello = Hello {
             protocol: PROTOCOL,
             name: name.to_owned(),
@@ -49,10 +28,7 @@ impl Connection {
         write_message(&stream, &hello)?;
         let mut reader = BufReader::new(stream);
         match read_message(&mut reader)? {
-            Some(HelloReply::Welcome(urd)) => {
-                reader.get_ref().set_read_timeout(None)?;
-                Ok(Self { reader, urd })
-            }
+            Some(HelloReply::Welcome(urd)) => Ok(Self { reader, urd }),
             Some(HelloReply::Error { message }) => {
                 Err(io::Error::new(io::ErrorKind::Unsupported, message))
             }
@@ -104,12 +80,11 @@ mod tests {
     use crate::{RequestBody, ResponseBody};
     use std::os::unix::net::UnixListener;
     use std::thread;
-    use std::time::Instant;
+    use std::time::Duration;
 
     use super::*;
 
     const HANG: Duration = Duration::from_secs(60);
-    const TIMER: Duration = Duration::from_millis(200);
 
     #[test]
     fn split_preserves_buffered_responses_and_allows_writes() {
@@ -177,7 +152,7 @@ mod tests {
                     .unwrap();
                 stream.write_all(reply).unwrap();
             });
-            Connection::connect_with_timeout(socket, "test", "dev", HANG).unwrap_err()
+            Connection::connect(socket, "test", "dev").unwrap_err()
         })
     }
 
@@ -187,35 +162,5 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert_eq!(error.to_string(), "no");
         assert_eq!(refused(b"").kind(), io::ErrorKind::UnexpectedEof);
-    }
-
-    #[test]
-    fn connect_gives_up_on_a_silent_urd() {
-        let dir = tempfile::Builder::new()
-            .prefix("ur-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let socket = dir.path().join("urd.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        thread::scope(|scope| {
-            let (done, wait) = std::sync::mpsc::channel::<()>();
-            scope.spawn(move || {
-                let (_stream, _) = listener.accept().unwrap();
-                let _ = wait.recv_timeout(HANG);
-            });
-            let start = Instant::now();
-            let result = Connection::connect_with_timeout(socket, "test", "dev", TIMER);
-            let elapsed = start.elapsed();
-            drop(done);
-            let error = result.unwrap_err();
-            assert!(
-                matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ),
-                "test hung or unexpected handshake error: {error}"
-            );
-            assert!(elapsed >= TIMER, "handshake timed out after {elapsed:?}");
-        });
     }
 }

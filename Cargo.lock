@@ -7486,7 +7486,6 @@ dependencies = [
  "rustix",
  "serde_json",
  "tempfile",
- "ur-hold",
  "ur-protocol",
 ]
 
@@ -7495,7 +7494,6 @@ name = "ur-agents"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "serde",
  "ur-claude",
  "ur-harness",
  "ur-pi",
@@ -7506,7 +7504,6 @@ name = "ur-claude"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "serde",
  "serde_json",
  "ur-harness",
 ]
@@ -7517,15 +7514,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "ur-hold"
-version = "0.1.0"
-dependencies = [
- "libc",
- "rustix",
- "tempfile",
 ]
 
 [[package]]
@@ -7563,7 +7551,6 @@ dependencies = [
  "tempfile",
  "ur-agents",
  "ur-harness",
- "ur-hold",
  "ur-protocol",
 ]
 

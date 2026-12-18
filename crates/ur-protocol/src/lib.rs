@@ -54,11 +54,11 @@ mod paths;
 #[doc(inline)]
 pub use connection::Connection;
 #[doc(inline)]
-pub use frame::{MAX_LINE, read_message, write_message};
+pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, HANDOFF, HarnessInfo, Hello, HelloReply, INSTALLER, PROTOCOL, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop, Welcome,
+    ChildExit, ClientInfo, HarnessInfo, Hello, HelloReply, PROTOCOL, Request, RequestBody,
+    Response, ResponseBody, SessionInfo, SessionState, Stop, Welcome,
 };
 #[doc(inline)]
 pub use paths::Paths;
