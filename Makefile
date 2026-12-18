@@ -66,10 +66,13 @@ install: bundle
 uninstall:
 	"$(INSTALLED)/Contents/MacOS/ur" uninstall
 
-# Both gates replace the real Ur.app. Keep the ordinary bundle for recovery.
-.PHONY: test-upgrade test-skip-setsid
+# These gates replace the real Ur.app. Keep the ordinary bundle for recovery.
+.PHONY: test-upgrade test-skip-setsid test-pi-upgrade
 test-upgrade: bundle
 	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_running_holders launchd_restarts_a_killed_urd
 
 test-skip-setsid: bundle
 	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' upgrade_detects_holders_without_setsid
+
+test-pi-upgrade: bundle
+	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_keeps_pi_sessions

@@ -11,9 +11,9 @@ use std::thread;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use ur_hold::{Holder, Status};
-use ur_protocol::{HANDOFF, Paths, RequestBody, ResponseBody};
+use ur_protocol::{HANDOFF, PROTOCOL, Paths, RequestBody, ResponseBody};
 
-use common::{Client, Daemon, KillHolders, roots, until, urd};
+use common::{Client, Daemon, KillHolders, request, roots, until, urd};
 
 struct Server<'a> {
     paths: &'a Paths,
@@ -32,12 +32,6 @@ fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
         db: Connection::open(paths.database()).unwrap(),
         daemon,
     }
-}
-
-fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
-    let mut client = Client::new(paths);
-    client.send(1, body);
-    client.reply(1)
 }
 
 impl Server<'_> {
@@ -462,8 +456,13 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
 
 const PREPARE: RequestBody = RequestBody::Prepare { format: HANDOFF };
 
+// Every handoff test prepares through an installer speaking another protocol.
+fn installer(paths: &Paths) -> Client {
+    Client::hello(paths, "ur-install", PROTOCOL + 1)
+}
+
 fn prepared(paths: &Paths) -> Client {
-    let mut installer = Client::named(paths, "ur-install");
+    let mut installer = installer(paths);
     until("preparing handoff", || {
         installer.send(1, PREPARE);
         match installer.reply(1) {
@@ -562,12 +561,14 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
     refused(PREPARE);
     fs::write(dir.join("reply"), []).unwrap();
     split_record(&holder, &paths);
-    let ResponseBody::Error { message } = request(
-        &paths,
+    let mut incompatible = installer(&paths);
+    incompatible.send(
+        1,
         RequestBody::Prepare {
             format: HANDOFF + 1,
         },
-    ) else {
+    );
+    let ResponseBody::Error { message } = incompatible.reply(1) else {
         panic!("incompatible format accepted")
     };
     assert!(

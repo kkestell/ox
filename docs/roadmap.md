@@ -8,7 +8,7 @@ Ur is a native desktop app for working with coding agents. The window attaches t
 | --- | --- |
 | 1. Live upgrades | Done. Ship a signed macOS app, register the login agent and keep child processes alive across replacement. |
 | 1.5. Simplify storage | Done. Keep the holder and its output spool. Remove the byte service, archive and tail viewer. |
-| 2. Use Pi to work on Ur | In progress. The client and daemon are running on macOS. The installed upgrade and real-work checks remain. |
+| 2. Use Pi to work on Ur | In progress. The signed upgrade is verified on macOS. The real-work check remains. |
 
 ## Milestone 2
 
@@ -23,21 +23,11 @@ Open two sessions in the same checkout. Trace a problem in one and review a prop
 5. **Conversation window.** Group sessions by folder, stream selectable Markdown and code, expand thinking and tool calls, and reconnect without replaying commands.
 6. **Unknown tool outcomes** (`bb99da5a`). Distinguish a call known not to have run from one whose result was lost.
 7. **One crate per harness** (`d9b4505b`). Verified pre-split → new daemon with an answer in progress and a running tool. Both kept their original holder and child PIDs, offsets, item order and follow-ups. This was not a signed installation test.
+8. **Installed upgrade.** `make test-pi-upgrade` uses real Pi and the [loopback provider](harnesses/pi.md). Two sessions keep their conversations, holders and Pi processes across a signed upgrade. One finishes with the window closed; the other resumes mid-answer and retains context for a follow-up. A fresh session starts on the new build. See [signed checks and recovery](../AGENTS.md#checks).
 
-The first-use fixes are on `main`. `5941fb43` starts a session from the folder picker, uses harness-neutral labels, restores tool-row padding and removes redundant tooltips and routine completion rows. `54e53e50` checks the database read-only before installing or replacing a bundle. Cross-protocol preparation remains part of task 8.
+The first-use fixes are on `main`. `5941fb43` starts a session from the folder picker, uses harness-neutral labels, restores tool-row padding and removes redundant tooltips and routine completion rows. `54e53e50` checks the database read-only before installing or replacing a bundle.
 
 **Test reliability.** Fixed holder deadlines and traffic (`a4573e23`), explicit test lock release (`762b4bdc`) and daemon readiness (`ac778282`). Window tests now wait for usable controls and verify that Escape dismisses the confirmation without interrupting work. The installation audit found no changes needed.
-
-### 8. Installed upgrade
-
-Keep the installer hello, `Prepare` and its replies stable across versions. A daemon must answer an installer speaking a different protocol only for `Prepare`. With no live sessions, accept it. With live sessions, accept a compatible handoff format or refuse before replacement and name the sessions to end. Test this without a signed install.
-
-Add `make test-pi-upgrade` using the signed install fixture, private roots and settings, real Pi and the [loopback provider](harnesses/pi.md). Give the login agent the isolated Pi environment on both installs.
-
-1. Verify the agent finds Pi and Node and uses the expected model. Have two sessions read different files and verify the contents reach the model.
-2. Pause one answer after a visible fragment, quit the window and let the other finish. Install a new build. Verify new client and daemon builds and PIDs, unchanged holder and Pi PIDs, and both conversations.
-3. Release the paused answer. Verify one complete answer and a follow-up with pre-upgrade context. Start a new session on the new build and end all three.
-4. Verify live upgrades, launchd restart and the negative control independently. Run signed checks separately, only with permission and no user holders. Keep the recovery command and restore an ordinary installation afterward. See [checks](../AGENTS.md#checks).
 
 ### Milestone gate
 
@@ -49,6 +39,7 @@ Use installed Ur and the intended Pi model for a real change in a trusted checko
 - **Sessions.** A stable session ID identifies history, not a process or native harness ID. Send only when ready. Interrupt targets a specific piece of work and leaves the conversation open. End stops the child and drains remaining output. Today, ended sessions are readable but cannot resume. Pi runs with `--no-session`; the displayed transcript is not its model context.
 - **History.** Save prompts, finished blocks, tool calls, results and outcomes, not raw RPC traffic or one transaction per token. Keep useful partial output on interruption. Never replay a command whose outcome is uncertain. Only report that a tool did not run when the agent rejected it or the work settled without a start.
 - **Window.** Switch or reconnect using a fresh snapshot followed by live changes without a gap. Ignore stale selections, keep focus when other sessions update and follow output only from the bottom. Disable commands while offline. Enter sends, Shift-Enter inserts a newline, Escape dismisses an overlay before interrupting. The selected folder is a working directory, not a sandbox.
+- **Installer compatibility.** Keep the installer hello, `Prepare` and its replies stable. Across protocol versions, only the installer can connect and only `Prepare` is allowed. With no live sessions any handoff format works. Otherwise refuse an incompatible format before replacement and name the sessions to end.
 - **Upgrade.** Block new commands, verify handoff readiness and pause between records, not until work ends. Save the open items, work, opaque adapter state and next unread offset together. Hold the installer connection through the swap. On abandonment discard the handoff and resume. The replacement takes the daemon lock, consumes the saved state once and continues from each offset, including output written during downtime. Check compatibility with the preceding build when a saved format changes.
 - **Crash.** Keep committed history. Without a valid handoff, mark unfinished work interrupted and stop remaining agents through verified holders. Never infer that a lost holder means its child stopped. No promise to preserve in-flight work across power loss, logout or reboot.
 

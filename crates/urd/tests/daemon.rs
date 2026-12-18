@@ -9,12 +9,12 @@ use std::time::Instant;
 
 use rustix::process::Signal;
 use ur_protocol::{
-    ClientInfo, Connection, Hello, HelloReply, MAX_LINE, PROTOCOL, Paths, Request, RequestBody,
-    ResponseBody, Welcome, read_message, write_message,
+    ClientInfo, Connection, HANDOFF, Hello, HelloReply, MAX_LINE, PROTOCOL, Paths, Request,
+    RequestBody, ResponseBody, Welcome, read_message, write_message,
 };
 
 mod common;
-use common::{Daemon, HANG, TIMER, connect, raw, roots, until};
+use common::{Client, Daemon, HANG, TIMER, connect, raw, request, roots, until};
 
 fn list(connection: &mut Connection) -> Vec<ClientInfo> {
     connection
@@ -96,10 +96,12 @@ fn refusal(paths: &Paths, line: &[u8]) -> String {
 }
 
 #[test]
-fn client_with_another_protocol_version_is_refused() {
+fn only_an_installer_may_prepare_across_protocols() {
     let (_dir, paths) = roots();
     let mut daemon = Daemon::start(&paths);
     let mut connection = daemon.connect(&paths);
+    let mismatch =
+        |protocol| format!("client speaks protocol {protocol}, urd speaks protocol {PROTOCOL}");
     for protocol in [PROTOCOL - 1, PROTOCOL + 1] {
         let hello = Hello {
             protocol,
@@ -109,16 +111,46 @@ fn client_with_another_protocol_version_is_refused() {
         };
         let mut line = Vec::new();
         write_message(&mut line, &hello).unwrap();
-        assert_eq!(
-            refusal(&paths, &line),
-            format!("client speaks protocol {protocol}, urd speaks protocol {PROTOCOL}")
-        );
+        assert_eq!(refusal(&paths, &line), mismatch(protocol));
     }
     assert!(refusal(&paths, b"not json\n").starts_with("invalid hello: "));
     // A parser diagnostic quoting the invalid PID must still fit in a refusal.
     let malformed = format!("{{\"pid\":\"{}\"}}\n", "x".repeat(MAX_LINE - 16));
     assert!(refusal(&paths, malformed.as_bytes()).starts_with("invalid hello: "));
     assert_eq!(list(&mut connection), [client("a")]);
+
+    for protocol in [PROTOCOL - 1, PROTOCOL + 1] {
+        let mut installer = Client::hello(&paths, "ur-install", protocol);
+        assert_eq!(installer.welcome.protocol, PROTOCOL);
+        installer.send(1, RequestBody::ListClients);
+        assert_eq!(
+            installer.reply(1),
+            ResponseBody::Error {
+                message: mismatch(protocol)
+            }
+        );
+        // With no sessions, any handoff format is compatible.
+        installer.send(
+            2,
+            RequestBody::Prepare {
+                format: HANDOFF + 1,
+            },
+        );
+        assert_eq!(installer.reply(2), ResponseBody::Accepted);
+        drop(installer);
+        until(
+            "resuming commands after the installer leaves",
+            || match request(&paths, RequestBody::ListClients) {
+                ResponseBody::Clients { .. } => Some(()),
+                ResponseBody::Error { message }
+                    if message == "installation in progress; try again" =>
+                {
+                    None
+                }
+                reply => panic!("unexpected ListClients reply: {reply:?}"),
+            },
+        );
+    }
 }
 
 #[test]

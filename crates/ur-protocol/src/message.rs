@@ -7,6 +7,12 @@ pub const PROTOCOL: u32 = 3;
 /// Compatibility version of the live holder and saved conversation state together.
 pub const HANDOFF: u32 = 1;
 
+/// The `Hello` name of the installer, the same in all protocol versions.
+///
+/// A daemon answers an installer speaking another protocol, but only for `Prepare`.
+/// Daemons built before this rule refuse it, so a protocol change must follow a build with it.
+pub const INSTALLER: &str = "ur-install";
+
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -163,6 +169,8 @@ pub struct Request {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RequestBody {
     /// Pause sessions for replacement until this connection closes or the daemon exits.
+    /// The one request answered for an installer speaking another protocol, so this
+    /// request and its `Accepted` and `Error` replies keep their form in all versions.
     Prepare {
         /// Handoff format the replacement can read.
         format: u32,
@@ -374,6 +382,14 @@ mod tests {
                 body: RequestBody::Prepare { format: HANDOFF },
             },
             r#"{"id":5,"type":"prepare","format":1}"#,
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":1,"extra":true}"#)
+                .unwrap(),
+            Request {
+                id: 5,
+                body: RequestBody::Prepare { format: HANDOFF },
+            }
         );
         wire(
             &Request {

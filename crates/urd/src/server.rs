@@ -13,8 +13,8 @@ pub(crate) use watch::Watch;
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    ClientInfo, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    Welcome, read_message, write_message,
+    ClientInfo, Hello, HelloReply, INSTALLER, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, Welcome, read_message, write_message,
 };
 
 use crate::{BUILD_ID, conversation::Action, holders::Holders, log::Log};
@@ -155,11 +155,16 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
         }
         Err(error) => return Err(error),
     };
-    if hello.protocol != PROTOCOL {
-        return refuse(format!(
+    let mismatch = (hello.protocol != PROTOCOL).then(|| {
+        format!(
             "client speaks protocol {}, urd speaks protocol {PROTOCOL}",
             hello.protocol
-        ));
+        )
+    });
+    if hello.name != INSTALLER
+        && let Some(message) = mismatch
+    {
+        return refuse(message);
     }
     let _registration = Registration::add(clients, hello);
     let welcome = Welcome {
@@ -168,13 +173,14 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
         pid: std::process::id(),
     };
     write_message(stream, &HelloReply::Welcome(welcome))?;
-    requests(client, clients, reader)
+    requests(client, clients, reader, mismatch.as_deref())
 }
 
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
     mut reader: BufReader<&UnixStream>,
+    mismatch: Option<&str>,
 ) -> io::Result<()> {
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
@@ -205,6 +211,10 @@ fn requests(
                     continue;
                 }
             }
+        }
+        if let Some(message) = mismatch {
+            client.send(id, refusal(&anyhow::anyhow!("{message}")))?;
+            continue;
         }
         let Ok(command) = sessions.commands.try_read() else {
             client.send(

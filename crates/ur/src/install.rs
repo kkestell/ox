@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
-use ur_protocol::{Connection, HANDOFF, Paths, Request, RequestBody, Response, ResponseBody};
+use ur_protocol::{
+    Connection, HANDOFF, INSTALLER, Paths, Request, RequestBody, Response, ResponseBody,
+};
 
 use crate::{BUILD_ID, client, service};
 
@@ -146,7 +148,7 @@ fn place_bundle(
         let mut offline = None;
         let handoff = match Connection::connect_with_timeout(
             paths.socket(),
-            "ur-install",
+            INSTALLER,
             BUILD_ID,
             HANDSHAKE_WAIT,
         ) {
@@ -317,11 +319,12 @@ mod tests {
             let reply = |body| {
                 let (socket, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(&socket);
-                read_message::<Hello>(&mut reader).unwrap().unwrap();
+                let hello = read_message::<Hello>(&mut reader).unwrap().unwrap();
+                assert_eq!(hello.name, "ur-install");
                 write_message(
                     &socket,
                     &HelloReply::Welcome(Welcome {
-                        protocol: PROTOCOL,
+                        protocol: PROTOCOL + 1,
                         pid: 1,
                         build: "old".into(),
                     }),

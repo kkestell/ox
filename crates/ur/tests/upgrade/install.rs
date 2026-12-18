@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use ur_protocol::{ClientInfo, PROTOCOL, Paths, Welcome};
 
 use super::common::{Client, HANG, connect, pid, roots, until};
-use super::gone;
+use super::{gone, loopback};
 
 const BUILD_HANG: Duration = Duration::from_mins(20);
 const AGENT: &str = "org.kkestell.ur.plist";
@@ -29,6 +29,8 @@ pub(super) struct Installation {
 pub(super) struct Fixture {
     root: TempDir,
     pub paths: Paths,
+    /// Root of the isolated Pi environment the login agent runs with.
+    pub pi: Option<PathBuf>,
     ordinary: PathBuf,
     _lock: File,
 }
@@ -245,19 +247,33 @@ impl Installation {
         Self { urd, client }
     }
 
+    /// Checks that this installation replaced all of `previous`.
+    pub(super) fn replaces(self, previous: &Self) -> Self {
+        assert_ne!(self.urd.pid, previous.urd.pid);
+        assert_ne!(self.client.pid, previous.client.pid);
+        assert!(
+            gone(previous.urd.pid) && gone(previous.client.pid),
+            "old installation still running"
+        );
+        self
+    }
+
     pub(super) fn recheck(&self, paths: &Paths) {
         assert_installed_urd(&self.urd, &self.urd.build);
         assert_eq!(installed_client(paths, &self.urd), self.client);
     }
 }
 
-fn test_plists(dir: &Path, paths: &Paths) {
+fn test_plists(dir: &Path, paths: &Paths, pi: Option<&Path>) {
     fs::create_dir(dir).unwrap();
-    let environment =
-        serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
-    for (name, key) in [
-        ("Info.plist", "LSEnvironment"),
-        (AGENT, "EnvironmentVariables"),
+    let app = serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
+    let mut agent = app.clone();
+    for (key, value) in pi.map(loopback::environment).into_iter().flatten() {
+        agent[key] = value.to_str().unwrap().into();
+    }
+    for (name, key, environment) in [
+        ("Info.plist", "LSEnvironment", app),
+        (AGENT, "EnvironmentVariables", agent),
     ] {
         let copy = dir.join(name);
         checked(
@@ -271,7 +287,7 @@ fn test_plists(dir: &Path, paths: &Paths) {
 }
 
 impl Fixture {
-    pub(super) fn prepare() -> Self {
+    pub(super) fn prepare(pi: bool) -> Self {
         for key in ["UR_STATE_DIR", "UR_DATA_DIR"] {
             assert!(
                 env::var_os(key).is_none_or(|v| v.is_empty()),
@@ -303,7 +319,8 @@ impl Fixture {
             );
         }
         ticker_version(&ordinary);
-        test_plists(&root.path().join("macos"), &paths);
+        let pi = pi.then(|| root.path().join("pi"));
+        test_plists(&root.path().join("macos"), &paths, pi.as_deref());
         if installed().try_exists().unwrap() {
             verify(&installed());
         }
@@ -330,6 +347,7 @@ impl Fixture {
         Self {
             root,
             paths,
+            pi,
             ordinary,
             _lock: lock,
         }
@@ -349,17 +367,6 @@ impl Fixture {
         self.install(seed_flags)
     }
 
-    pub(super) fn upgrade(&self, previous: &Installation) -> Installation {
-        let next = self.install(None);
-        assert_ne!(next.urd.pid, previous.urd.pid);
-        assert_ne!(next.client.pid, previous.client.pid);
-        assert!(
-            gone(previous.urd.pid) && gone(previous.client.pid),
-            "old installation still running"
-        );
-        next
-    }
-
     /// Kills `urd` and waits for launchd to start it again.
     pub(super) fn relaunch(&self, previous: &Installation) {
         kill_process(pid(previous.urd.pid), Signal::KILL).unwrap();
@@ -371,13 +378,13 @@ impl Fixture {
         assert_installed_urd(next.urd(), &previous.urd.build);
     }
 
-    fn install(&self, flags: Option<&OsStr>) -> Installation {
+    fn run_make(&self, target: &str, flags: Option<&OsStr>) -> String {
         let mut command = make();
         let root = self.root.path();
         command
-            .arg("install")
+            .arg(target)
             .arg(format!("MACOS_DIR={}/macos", root.display()))
-            .arg(format!("BUNDLE={}/bundle/Ur.app", root.display()))
+            .arg(format!("BUNDLE={}", self.bundle().display()))
             .env("UR_STATE_DIR", self.paths.state())
             .env("UR_DATA_DIR", self.paths.data());
         if let Some(flags) = flags {
@@ -386,12 +393,38 @@ impl Fixture {
                 .env("RUSTFLAGS", flags);
         }
         let (status, output) = capture(&mut command, BUILD_HANG);
-        assert!(status.success(), "make install: {status}\n{output}");
+        assert!(status.success(), "make {target}: {status}\n{output}");
+        output
+    }
+
+    fn bundle(&self) -> PathBuf {
+        self.root.path().join("bundle/Ur.app")
+    }
+
+    pub(super) fn install(&self, flags: Option<&OsStr>) -> Installation {
+        let output = self.run_make("install", flags);
         let mut ids = output
             .lines()
             .filter_map(|line| line.strip_prefix("Installed Ur build: "));
         let expected = ids.next().expect("make did not report a build");
         assert!(!expected.is_empty() && expected != "dev" && ids.next().is_none());
+        Installation::observe(&self.paths, expected)
+    }
+
+    /// Builds a bundle for `place` and returns its build ID.
+    pub(super) fn build(&self) -> String {
+        self.run_make("bundle", None);
+        ticker_version(&self.bundle())
+    }
+
+    /// Installs the bundle from `build`, without building while sessions wait.
+    pub(super) fn place(&self, expected: &str) -> Installation {
+        checked(
+            Command::new(self.bundle().join("Contents/MacOS/ur"))
+                .arg("install")
+                .env("UR_STATE_DIR", self.paths.state())
+                .env("UR_DATA_DIR", self.paths.data()),
+        );
         Installation::observe(&self.paths, expected)
     }
 

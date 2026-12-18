@@ -1,6 +1,5 @@
-use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -13,8 +12,11 @@ use serde_json::{Value, json};
 use super::session::{Item, Outcome, State, ToolStatus};
 use super::{Command, Conversation, pi};
 
+#[path = "../../tests/common/loopback.rs"]
+mod loopback;
+use loopback::{FILES, chunk, configure, environment};
+
 const HANG: Duration = Duration::from_secs(30);
-const FILES: [(&str, &str); 2] = [("a.txt", "red maple"), ("b.txt", "white oak")];
 
 struct Pi {
     child: Child,
@@ -99,27 +101,7 @@ impl Pi {
             Err(e) if e.kind() == ErrorKind::WouldBlock => None,
             Err(e) => panic!("{e}"),
         });
-        stream.set_nonblocking(false).unwrap();
-        stream.set_read_timeout(Some(HANG)).unwrap();
-        let mut reader = BufReader::new(&stream);
-        let mut length = None;
-        for line in reader.by_ref().lines() {
-            let line = line.expect("test hung or failed reading request headers");
-            if line.is_empty() {
-                break;
-            }
-            if let Some(len) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = Some(len.trim().parse().unwrap());
-            }
-        }
-        let body: Value = serde_json::from_reader(reader.take(length.unwrap()))
-            .expect("test hung or failed reading request body");
-        assert_eq!(body["model"], "fixture");
-        write!(
-            stream,
-            "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
-        )
-        .unwrap();
+        let body = loopback::request(&mut stream);
         (stream, body)
     }
 }
@@ -128,21 +110,8 @@ fn isolated(root: &Path) -> process::Command {
     let mut cmd = process::Command::new(pi::PROGRAM);
     cmd.current_dir(root.join("project"))
         .env_clear()
-        .env("HOME", root.join("home"))
-        .env("TMPDIR", root.join("tmp"))
-        .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-        .env("PI_OFFLINE", "1")
-        .env("PI_CODING_AGENT_DIR", root.join("agent"));
+        .envs(environment(root));
     cmd
-}
-
-fn chunk(stream: &mut TcpStream, delta: &Value, finish: Option<&str>) {
-    let data = json!({"choices":[{"index":0, "delta":delta, "finish_reason":finish}]});
-    write!(stream, "data: {data}\n\n").unwrap();
-    if finish.is_some() {
-        write!(stream, "data: [DONE]\n\n").unwrap();
-        stream.shutdown(Shutdown::Write).unwrap();
-    }
 }
 
 fn text(value: &str, complete: bool) -> Item {
@@ -158,22 +127,9 @@ fn text(value: &str, complete: bool) -> Item {
 fn read_interrupt_follow_up() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    for name in ["home", "agent", "project", "tmp"] {
-        fs::create_dir(root.join(name)).unwrap();
-    }
-    for (path, contents) in FILES {
-        fs::write(root.join("project").join(path), contents).unwrap();
-    }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    let models = json!({"providers":{"loopback":{
-        "baseUrl": format!("http://{}/v1", listener.local_addr().unwrap()),
-        "api":"openai-completions", "apiKey":"fixture-key", "models":[{"id":"fixture"}]
-    }}});
-    let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
-        "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
-    fs::write(root.join("agent/models.json"), models.to_string()).unwrap();
-    fs::write(root.join("agent/settings.json"), settings.to_string()).unwrap();
+    configure(root, &listener);
     assert!(isolated(root).arg("--version").status().unwrap().success());
 
     let (output, stdout) = UnixStream::pair().unwrap();

@@ -189,11 +189,15 @@ impl Client {
     }
 
     pub fn named(paths: &Paths, name: &str) -> Self {
+        Self::hello(paths, name, PROTOCOL)
+    }
+
+    pub fn hello(paths: &Paths, name: &str, protocol: u32) -> Self {
         let mut reader = raw(paths);
         write_message(
             reader.get_ref(),
             &Hello {
-                protocol: PROTOCOL,
+                protocol,
                 name: name.into(),
                 build: "dev".into(),
                 pid: std::process::id(),
@@ -247,6 +251,12 @@ impl Client {
         };
         clients
     }
+}
+
+pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
+    let mut client = Client::new(paths);
+    client.send(1, body);
+    client.reply(1)
 }
 
 pub fn watch(paths: &Paths) -> (Client, Vec<HolderInfo>) {
