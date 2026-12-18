@@ -2,39 +2,59 @@
 
 The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
 
+## Workflow
+
+The [Milestone 2 roadmap](docs/roadmap-2.md) defines the tasks, their order, their gates, and the design decisions. Its decisions are requirements for every plan.
+
+- Every change to code or tests is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
+- The session that runs the cycle starts the stages, runs the checks, and commits. Only the stage sessions write plans, code, tests, and reviews.
+- Before committing, the session that runs the cycle runs every check the change requires itself and reads the staged diff against the stage reports.
+- The session that runs the cycle and each stage run with this harness, model, and effort, whether `/ox-task` starts the stage or it runs on its own:
+
+  | Session         | Harness  | Model                  | Effort  |
+  | --------------- | -------- | ---------------------- | ------- |
+  | Runs the cycle  | `claude` | `claude-opus-5-5`      | `xhigh` |
+  | Plan, Work, Fix | `pi`     | `openai/gpt-6.3-astra` | `high`  |
+  | Review          | `claude` | `claude-opus-5-5`      | `high`  |
+
+- A plan or review of a change to the window starts by reading the `gpui-kit` and `gpui-kit-design-guides` skills.
+- Tasks run one at a time, in the roadmap's order. A task is done when it is committed and every check it requires has run and passed. A check that cannot run is reported to the user, and the next task waits.
+
 ## Scope
 
-- Make the smallest change that does what was asked. Leave surrounding code as it is.
-- Add docs, comments, error handling, logging, options, and refactors only when the task asks for them.
-- Add a function, type, trait, or parameter only when this change needs it. Code with one caller stays inline.
+- Build all of what the task asks and nothing beyond it. Work the task does not ask for is left out and listed as follow-up work in the work log.
+- Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
+- Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
+- Handle the cases the task names and the cases a user can trigger in normal use. A case that needs precise timing or an unlikely sequence of events gets no code: its failure propagates with `?` or panics, with no retries, fallbacks, recovery, or guards.
 - Validate input only at the trust boundaries below. Everything past them is valid.
-- A plan lists the files to change and what changes in each. Anything beyond the request goes in a separate list for the user to approve.
+- Update a comment or document when the change alters a fact it states. Write a new one only when the task asks for it.
 - Before finishing, read the full diff and delete every line the task does not need.
 
 ## Trust boundaries
 
-- Untrusted: lines read from the `urd` socket, which any process of the user's, from any build, can send; holder directories on disk, which may come from another build, an older format, or a crash; harness process output; `UR_STATE_DIR` and `UR_DATA_DIR`.
-- Trusted: a `Hello` or `Request` returned by `read_message` after the handshake's protocol check; holder metadata returned by `ur-hold`'s `layout` readers; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
+- Untrusted: lines read from the `urd` socket, which any process of the user's, from any build, can send; holder directories on disk, which may come from another build, an older format, or a crash; the schema version of `ur.db` and the format number of each handoff row, which another build may have written; harness process output; `UR_STATE_DIR` and `UR_DATA_DIR`.
+- Trusted: a `Hello` or `Request` returned by `read_message` after the handshake's protocol check; holder metadata returned by `ur-hold`'s `layout` readers; rows of `ur.db` under the schema version and handoff format this build writes; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
 
 ## Checks
 
-- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting.
-- `make test`: the workspace tests.
-- `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths for inspection, and does not install a login item.
-- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders.
+- `make lint`: formatting and the compiler and Clippy lints from the workspace `Cargo.toml`, with warnings as errors. Also checks `ur-protocol`, `ur-hold`, and `urd` for Linux. Run `rustup target add x86_64-unknown-linux-gnu` once before linting. Required for every change.
+- `make test`: the workspace tests. Required for every change.
+- `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it. Required for every change to tests.
+- `make test-pi`: runs an installed Pi against a loopback provider in a fresh home, with no credentials: a file read, a streamed answer, an interrupt, and a follow-up. Needs Pi and Node on the `PATH`. Required for every change to the Pi adapter, the session rules, or the code that connects them.
+- `make test-client-window`: opens a real window in a macOS GUI session. Uses debug binaries and throwaway roots, prints screenshot paths, and does not install a login item. The session that runs it opens every screenshot. Required for every change to the window or to the streams it reads.
+- `make test-skip-adoption`: starts a ticker without `urd`, then checks that an ordinary `urd` lists it and one that skips adoption doesn't. Required for every change to `urd`'s adoption or to `crates/urd/tests/holders.rs`.
+- `make test-upgrade` and `make test-skip-setsid`: run one at a time, with permission, on a real macOS desktop with the signing identity in the login keychain and no user holders. Both replace `~/Applications/Ur.app` and its login agent, use private test roots and restore an ordinary build afterward. The first checks that running holders survive an upgrade and that launchd restarts a killed `urd`. The second checks that launchd ends holders that skip `setsid`. If interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the printed recovery command, which also ends the test's holders. Required when a roadmap gate names them.
 - `make format`: rewrites the code in the style `make lint` checks.
-- `make test-load`: the test executables, four suites per core at once, for 20 rounds on busy cores. One failure fails it.
-- `make test-skip-adoption`: starts a ticker without `urd`, then checks that an ordinary `urd` lists it and one that skips adoption doesn't. It passes before any change to `urd`'s adoption or to `crates/urd/tests/holders.rs` is done.
 
-Both `make lint` and `make test` pass before a change is done.
+Each required check passes on the code that is committed.
 
 ## Verification
 
 - A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
-- Every gate item has a test that asserts the behavior itself, so the test fails if the behavior is missing.
+- Every behavior in a task's gate has a test that asserts the behavior itself, so the test fails if the behavior is missing.
 - Tests check mechanisms and order, not elapsed time. A deadline only catches a hang, is at least 10 s, and its failure says the test hung. A timer is tested with a short duration passed in by the test, asserting only that it did not fire early.
 - An existing test changes only when the behavior it checks changes on purpose. When a test contradicts the task, stop and report the conflict.
 - Code behaves the same whether or not a test is running, and handles inputs beyond the ones the tests use.
-- `make test-load` passes before any change to tests is done. A test that fails and then passes on a rerun is fixed or deleted.
+- A test that fails and then passes on a rerun is fixed or deleted.
 - A live test starts with no process or state left from an earlier build.
 - A report states what was not checked.

@@ -32,8 +32,9 @@ tool call. Waiting for the whole conversation to go idle defeats the point.
 
 A **crash is different**. Losing an unfinished answer or a message in flight
 is acceptable. Guessing that a command didn't run and sending it again isn't.
-We don't promise exactly-once execution or rollback of edits. Don't signal a
-process by a PID found on disk.
+The agent keeps working while no daemon reads it, so a tool call Ur last saw
+requested or running has an unknown outcome. We don't promise exactly-once
+execution or rollback of edits. Don't signal a process by a PID found on disk.
 
 ### Scope
 
@@ -49,23 +50,29 @@ process by a PID found on disk.
 No second harness, model picker, approvals, steering, queues, draft storage,
 attachments, slash commands, extensions, MCP, worktrees, notifications,
 parking or resuming dead agents. No Linux installation yet. The daemon,
-protocol and holder still build for Linux.
+protocol, holder and harness crates still build for Linux.
 
 ### Decisions
 
-**Owners.** Keep the four crates and the division of work that served Ox.
+**Owners.** Six crates. Each harness is one crate.
 
 | Owner | Responsibility |
 | --- | --- |
 | `ur` | The window, selection, composer, rendering and reconnecting. |
 | `ur-protocol` | Ur's commands, session summaries and conversation items. |
-| Session in `urd` | Order user commands and agent output, own the conversation, decide which actions are available and save history. |
-| Pi adapter in `urd` | Start options, native commands, parsing and what the records mean. |
+| Session in `urd` | Order user commands and agent output, own the conversation, decide which actions are available, apply the adapter's changes and save history. |
+| `ur-harness` | What crosses between a session and an adapter: bytes to write, changes to items, readiness and outcome. |
+| `ur-pi` | The Pi adapter: start options, native commands, parsing and what the records mean. |
 | `ur-hold` | Keep one child alive, forward input and retain output. No knowledge of Pi, JSON or conversations. |
 
+`urd` depends on `ur-harness` and `ur-pi`. `ur-pi` depends on `ur-harness`.
+Neither harness crate depends on `urd`, SQLite, the socket or the window, and
+Cargo enforces that. Conversation items have one definition, shared by the
+wire, the store and the adapter. `urd` calls `ur-pi` directly. A trait over
+harnesses, a registry and dynamic loading wait for a second harness.
+
 One loop owns each live session. A slow child or client must not hold up a
-second session. SQLite belongs to `urd`. No database or socket operations in
-the Pi parser. Implement Pi as a module, not a plugin system.
+second session. SQLite belongs to `urd`.
 
 **The harness boundary.** Start with the observed behavior of
 [Pi](harnesses/pi.md), [Claude Code](harnesses/claude-code.md) and
@@ -81,9 +88,13 @@ are Send, Interrupt and End, not RPC requests with matching replies.
 
 The session tells the adapter to send text or interrupt and feeds it output
 and exit. The adapter returns bytes to write, changes to items and changes in
-readiness or outcome. It owns native IDs and outstanding replies. Test this
-boundary with ordinary conversation examples. Don't implement pretend Claude
-or ACP protocols, a capability registry or a common model of native messages.
+readiness or outcome. It never holds the session. The session applies each
+change and derives from it what to save and what to stream. The adapter owns
+native IDs, outstanding replies and the launch arguments. Its live state is
+one value the session saves and restores at handoff without reading it. Test
+this boundary with ordinary conversation examples. Don't implement pretend
+Claude or ACP protocols, a capability registry or a common model of native
+messages.
 
 **Sessions.** Ur assigns a stable session ID, records the canonical directory
 and associates the session with one holder for its lifetime. Neither the
@@ -118,11 +129,10 @@ and `~/.cargo/bin`. Don't source shell startup files or search the project.
 Missing Pi must not prevent opening history.
 
 Keep the [holder start and publication sequence](../crates/ur-hold/src/lib.rs).
-Add the working directory and separate stderr from stdout. Drain stderr and
-keep a short tail for diagnostics. Only stdout contributes to the protocol
-stream and offsets. Bump the holder format from version 2, which mixes the two
-streams. Update the crate docs and fixtures. Reject old formats without
-deleting them.
+The holder starts the child in the working directory and separates stderr
+from stdout. It drains stderr and keeps a short tail for diagnostics. Only
+stdout contributes to the protocol stream and offsets. That is holder format
+3. Reject older formats without deleting them.
 
 Keep one writer per session. The holder reads one connection to `in` at a
 time. Send complete commands in order. Dropping the connection lets the next
@@ -140,7 +150,12 @@ Keep the current answer in memory. Show changes as they arrive. Save the user
 message on Send and save completed blocks, calls and results as they finish.
 On an ordinary interruption or exit save useful partial output with its actual
 outcome. A rejected prompt gets an explanation, not an invented answer.
-A tool that never ran is different from one whose outcome is unknown.
+
+A tool that never ran is different from one whose outcome is unknown. Ur says
+a tool never ran only when the agent's output shows it: the agent rejected
+the call, or Ur read the output through the end of the work and the call
+never started. A call still requested or running when Ur stopped reading, in
+a crash or with a lost holder, is unknown.
 
 There is no write to SQLite per token. Retire closed segments through the last
 complete record, not through the last byte read. Keep the latest segment until
@@ -148,7 +163,7 @@ cleanup. A daemon crash can lose in-memory content. That is the trade for not
 making every display update a transaction.
 
 **Planned upgrade.** Borrow the [separation between a surviving process and
-its replaceable owner](prior-art/README.md) from Orca. Milestone 1 already has
+its replaceable owner](prior-art/index.md) from Orca. Milestone 1 already has
 the process and the output spool. The new part is handing over the owner's
 small amount of live state **once, at install time**.
 
@@ -184,15 +199,22 @@ Before the first Milestone 2 install or signed test, get permission to stop
 the test counters, run `make uninstall` on the old build and move its roots
 aside. Start with fresh roots. Don't migrate or delete an old counter database.
 
-Preserve real conversation history. If a new build can't read the live holder
-or handoff format, refuse before the swap and explain which sessions must end
-first. When a format changes, check the previous build's data, not just a
-reinstall of the same source.
+Preserve real conversation history. The handoff carries a format number. A
+change to anything the handoff serializes changes that number. If a new build
+can't read the live holder or handoff format, refuse before the swap and
+explain which sessions must end first. When a format changes, check the
+previous build's data, not just a reinstall of the same source.
+
+The socket protocol version doesn't decide whether an install can proceed.
+The installer's hello, Prepare and its replies keep their wire form across
+protocol versions, and a daemon answers Prepare from an installer of any
+version. With no live session the install proceeds. With live sessions only
+the handoff format decides.
 
 **Client.** Keep the local socket, handshake, request IDs, errors and 1 MiB
-JSON line limit. Bump the protocol from version 2 for the session requests.
-Keep `list_clients` and the holder operations for the installation and counter
-checks. Replace the counter monitor in the window with these operations:
+JSON line limit. Protocol 3 carries the session requests. Keep `list_clients`
+and the holder operations for the installation and counter checks. The window
+uses these operations:
 
 | Request | Result |
 | --- | --- |
@@ -212,9 +234,10 @@ Measure opening and reconnecting to a long coding session before deciding
 whether to optimize either operation.
 
 **Window.** Keep the GPUI Kit application, registration notice and reconnecting
-transport. Put sessions grouped by directory on the left and the selected
-conversation on the right. Use the first prompt as a short title. Don't steal
-selection or focus when another agent answers.
+transport. Build every control from the Kit's component for it. Write a custom
+element only where the Kit has none. Put sessions grouped by directory on the
+left and the selected conversation on the right. Use the first prompt as a
+short title. Don't steal selection or focus when another agent answers.
 
 - **New session…** or Command-N opens the directory chooser. Show the trust
   warning before starting. Show the actual provider, model and reported
@@ -225,6 +248,8 @@ selection or focus when another agent answers.
 - Enter sends, Shift-Enter inserts a newline. While working, offer Interrupt
   instead of Send. Escape dismisses an overlay first, otherwise interrupts
   when available. Confirm End by name and explain that it is final.
+- The window is driven with the pointer and those shortcuts. The Kit's own
+  keyboard handling stays as supplied. Ur adds no keyboard navigation.
 - Show disconnection and disable commands while offline. Never automatically
   resend. If a reply was lost, say the outcome is unknown and let the user
   check the conversation. Unsent text need not survive closing the window or
@@ -232,11 +257,25 @@ selection or focus when another agent answers.
 
 ### Tasks
 
-Run in order. Each task is one plan, work and review cycle. Apply the
-[project checks](../AGENTS.md). Test each gate's behavior directly. Ordinary
-tests use private roots, controlled event order and no installed harness,
-credentials, external provider or GUI. Use `scripts/test-named.sh` for targets
-that select ignored tests by name.
+Run in order, one at a time, under the
+[project workflow](../AGENTS.md#workflow). Each task is one `/ox-task` unless
+it names another starting stage. Apply the
+[project checks](../AGENTS.md#checks). Test each gate's behavior directly.
+Ordinary tests use private roots, controlled event order and no installed
+harness, credentials, external provider or GUI. Use `scripts/test-named.sh`
+for targets that select ignored tests by name. The commit that finishes a
+task updates this table.
+
+| Task | State |
+| --- | --- |
+| 1. A conversation with Pi | On `main`. |
+| 2. Concurrent sessions and history | On `main`. |
+| 3. Planned handoff | On `main`. |
+| 4. Load gate | Next. |
+| 5. Conversation window | Built on branch `ox/49kz9JjJZCX` at `840ca6b`. Not reviewed. |
+| 6. Unknown tool outcomes | Not started. |
+| 7. Harness crates | Not started. |
+| 8. Installed upgrade | Not started. |
 
 #### 1. A conversation with Pi
 
@@ -308,18 +347,59 @@ Gate:
   and the survivor's new `exit 7` after rotation. `make test-skip-adoption`
   still distinguishes the builds by whether they list an independent ticker
 
-#### 4. Conversation window
+#### 4. Load gate
+
+`make test-load` fails in three ways:
+
+- Run at `3851980` from Ox's `shell` tool, which gives a command its own
+  process group in `oxd`'s session, the run dies 11 to 15 seconds into round 1.
+  Every process in the group gets `SIGHUP` and `SIGCONT`, the pair the kernel
+  sends a group it finds orphaned with a stopped member.
+  `ending_a_hung_command_ends_its_descendants` in
+  `crates/ur/tests/upgrade/install.rs` stops processes in that group. Eleven
+  copies of that test running at once, with nothing else, don't cause the
+  hangup. Test holders outlive a run that dies this way.
+- Run at `3851980` in a session of its own, 82 of 800 suites failed, each in
+  `install::tests::swap_requires_acceptance_and_keeps_the_connection_open` in
+  `crates/ur/src/install.rs` with
+  `Resource temporarily unavailable (os error 35)`.
+- Run at `b8ae1d8`, 2 of 800 suites failed. `killed_holder_is_reported_lost`
+  in `crates/urd/tests/holders.rs` timed out reading a reply in
+  `crates/urd/tests/common/mod.rs`. The failure doesn't say which reply. The
+  800 suites at `3851980` didn't repeat it.
+
+Find the cause of the hangup and of the install failure and fix each where it
+lies. Make the holder failure name what the test was waiting for, find which
+process stalled and why, and fix that. If the load runs with that evidence in
+place don't reproduce the stall, report what they showed and stop.
+
+Gate:
+
+- the hangup and the install failure each have a named cause, with the
+  evidence for it, and the fix is there
+- the stall has a named cause, with the evidence for it, in the test,
+  `urd` or `ur-hold`, and the fix is there. A killed holder still has a test
+  that sees it reported Lost with its directory removed
+- `make test-load`, run from Ox's `shell` tool, passes all 20 rounds
+- `make test-skip-adoption` passes
+
+#### 5. Conversation window
 
 Build the session watch and the selected conversation's item stream in `urd`,
 `ur-protocol` and `ur`. Don't send holder bytes to the window. Replace the
 monitor and its one-watch test. Use the scripted child and private roots in
 `make test-client-window`.
 
+The implementation exists and has had no review, so this task starts at
+Review. Stage the branch on `main` with `git merge --squash ox/49kz9JjJZCX`.
+Run `/ox-review` on the staged changes against this gate and the Client and
+Window decisions. Then check the facts and commit as `/ox-task` does.
+
 Gate:
 
-- create, switch, send, inspect, interrupt and end by keyboard and pointer.
-  Cancel before launch. Check the trust notice, model, focus, scrolling,
-  background output and ended history
+- create, switch, send, inspect, interrupt and end with the pointer. Check
+  each shortcut. Cancel before launch. Check the trust notice, model, focus,
+  scrolling, background output and ended history
 - disconnect the client mid-answer without killing `urd`. Reconnect and switch
   sessions while output arrives. A fresh window and the reconnected window
   show the same conversation. No command repeats. A long title and a tool
@@ -328,7 +408,51 @@ Gate:
   Record transcript size, bytes transferred and time to display a long
   conversation on open and reconnect. No timing threshold in the test
 
-#### 5. Installed upgrade
+#### 6. Unknown tool outcomes
+
+Recovery from an unprepared crash and from a lost holder closes a requested
+tool call as never run. Close it as unknown, as History requires. Keep never
+run for a call the agent rejected and for a call still requested when Ur read
+the output through the end of the work.
+
+Gate:
+
+- save a requested call, kill the daemon without preparing, and reopen. The
+  call reads unknown. Earlier items are intact, the work has one interrupted
+  outcome and no prompt is sent again
+- a holder lost with a call requested closes that call as unknown
+- a call Pi rejects, and a call still requested when work settles, read as
+  never run
+- the window names an unknown outcome without saying the tool ran or didn't
+
+#### 7. Harness crates
+
+Create `ur-harness` and `ur-pi` and move the Pi adapter out of `urd`, to the
+boundary in Decisions. Behavior doesn't change. The adapter returns changes
+and the session applies them. The program's name, its launch arguments,
+record framing, native IDs, surrogate handling, deferred abort and handoff
+readiness move to `ur-pi`. Work IDs, command legality, item mutation, what to
+save, what to stream and handoff orchestration stay with the session in
+`urd`.
+
+Gate:
+
+- Cargo's dependency graph matches Decisions. `make lint` checks both new
+  crates for Linux
+- no adapter function takes the session or writes its state, its items, its
+  list of items to save or its stream changes
+- the session rules are tested with hand-built changes: no Pi records, SQLite
+  or socket
+- the conversation, daemon and window tests pass with their assertions
+  unchanged. `make test-pi` passes
+- with the build before this task, prepare a handoff during a streaming
+  answer and during a running tool, in private roots. The new build restores
+  both: same holder and child PIDs, same offset, same item order, one
+  consumption and a follow-up. If the saved shape changed, the format number
+  changed with it, and the new installer refuses before the swap and names
+  the sessions to end
+
+#### 8. Installed upgrade
 
 Add `make test-pi-upgrade` using the signed install fixture, private settings,
 real Pi and the loopback provider. Give the test launch agent the isolated Pi
@@ -338,8 +462,16 @@ with permission, on the Mac with the signing identity and no user holders.
 They replace the real app and login agent. Keep the recovery command and
 restore an ordinary install afterward, without the test environment.
 
+Make `urd` answer Prepare from an installer whose protocol version differs
+from its own, as Planned upgrade requires. It refuses that connection's
+other requests.
+
 Gate:
 
+- in an ordinary test, an installer speaking another protocol version
+  prepares a daemon with no sessions and is accepted. With a live session it
+  hands over when the handoff format matches, and is refused, naming the
+  session, when it doesn't
 - the launch agent finds Pi and Node. Verify the test model before prompting.
   Two sessions read different files. Check the contents in the model requests
 - pause one answer after a visible fragment. Quit the window and let the other
