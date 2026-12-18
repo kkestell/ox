@@ -368,10 +368,11 @@ Gate:
   `crates/urd/tests/common/mod.rs`. The failure doesn't say which reply. The
   800 suites at `3851980` didn't repeat it.
 
-Find the cause of the hangup and of the install failure and fix each where it
-lies. Make the holder failure name what the test was waiting for, find which
-process stalled and why, and fix that. If the load runs with that evidence in
-place don't reproduce the stall, report what they showed and stop.
+The causes are unknown, so this task starts at Fix. Find the cause of the
+hangup and of the install failure and fix each where it lies. Make the holder
+failure name what the test was waiting for, find which process stalled and
+why, and fix that. If the load runs with that evidence in place don't
+reproduce the stall, report what they showed and stop.
 
 Gate:
 
