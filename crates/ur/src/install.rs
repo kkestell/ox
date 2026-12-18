@@ -294,8 +294,15 @@ mod tests {
             socket.read(&mut [0]).unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
+        socket.set_nonblocking(false)?;
+        socket.set_read_timeout(Some(Duration::from_secs(60)))?;
         replaced.remove()?;
-        assert_eq!(socket.read(&mut [0])?, 0);
+        assert_eq!(
+            socket
+                .read(&mut [0])
+                .expect("test hung or failed waiting for handoff EOF"),
+            0
+        );
         Ok(())
     }
 

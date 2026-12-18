@@ -140,14 +140,18 @@ fn killed_holder_is_reported_lost() {
     let _guard = KillHolders(paths.holders());
     let mut daemon = Daemon::start(&paths);
     daemon.connect(&paths);
+    eprintln!("waiting for the initial holder list");
     let (mut watch, _) = watch(&paths);
     let mut client = Client::new(&paths);
+    eprintln!("waiting for StartHolder to return Started");
     let entry = client.start_holder("3600000");
     // Once the lost directory is removed, KillHolders cannot find this PID.
     // The ticker can still be asleep if its EOF echo beat the pipe closing.
     let _child = KillChild(entry.child);
-    assert_eq!(change(&mut watch).id, entry.id);
+    eprintln!("waiting for Running on the watch: {entry:?}");
+    assert_eq!(change(&mut watch), entry);
     kill_process(pid(entry.pid), Signal::KILL).unwrap();
+    eprintln!("waiting for Lost on the watch: {}", entry.id);
     let lost = change(&mut watch);
     assert_same_processes(&lost, &entry);
     assert_eq!(lost.status, HolderStatus::Lost);

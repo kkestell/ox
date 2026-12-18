@@ -492,7 +492,7 @@ fn accept(listener: &UnixListener) -> io::Result<Option<UnixStream>> {
     }
 }
 
-fn readable(fd: &impl AsRawFd) -> libc::pollfd {
+pub(crate) fn readable(fd: &impl AsRawFd) -> libc::pollfd {
     libc::pollfd {
         fd: fd.as_raw_fd(),
         events: libc::POLLIN,
@@ -500,7 +500,7 @@ fn readable(fd: &impl AsRawFd) -> libc::pollfd {
     }
 }
 
-fn wait(fds: &mut [libc::pollfd], deadline: Option<Instant>) -> io::Result<()> {
+pub(crate) fn wait(fds: &mut [libc::pollfd], deadline: Option<Instant>) -> io::Result<()> {
     let count = fds.len().try_into().expect("descriptor count fits nfds_t");
     loop {
         let timeout = deadline.map_or(-1, |at| {

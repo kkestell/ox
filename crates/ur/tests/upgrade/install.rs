@@ -5,12 +5,13 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Signal, getuid, kill_process};
+use rustix::process::{Signal, getpgid, getuid, kill_process};
 use tempfile::TempDir;
 use ur_protocol::{ClientInfo, PROTOCOL, Paths, Welcome};
 
@@ -98,10 +99,12 @@ fn end_tree(child: &mut Child) {
 fn ending_a_hung_command_ends_its_descendants() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("grandchild");
+    // Keep stopped descendants out of the test runner's job-control group.
     let mut child = Command::new("sh")
+        .process_group(0)
         .args([
             "-c",
-            "sleep 600 & echo $! > \"$0.new\" && mv \"$0.new\" \"$0\"; wait",
+            "trap '' HUP; sleep 600 & echo $! > \"$0.new\" && mv \"$0.new\" \"$0\"; wait",
         ])
         .arg(&file)
         .spawn()
@@ -109,10 +112,12 @@ fn ending_a_hung_command_ends_its_descendants() {
     let grandchild: u32 = until("waiting for the grandchild to start", || {
         fs::read_to_string(&file).ok()?.trim().parse().ok()
     });
+    let group = getpgid(Some(pid(grandchild))).unwrap();
     end_tree(&mut child);
     until("waiting for the grandchild to end", || {
         gone(grandchild).then_some(())
     });
+    assert_eq!(group, pid(child.id()));
 }
 
 fn checked(command: &mut Command) -> String {

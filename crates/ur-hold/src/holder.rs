@@ -96,11 +96,7 @@ impl Holder {
     /// # Errors
     /// Returns an error if the lock cannot be opened or probed.
     pub fn is_running(&self) -> io::Result<bool> {
-        match File::open(self.dir.join(LOCK))?.try_lock_shared() {
-            Err(TryLockError::WouldBlock) => Ok(true),
-            Err(TryLockError::Error(e)) => Err(e),
-            Ok(()) => Ok(false),
-        }
+        lock_held(&self.dir)
     }
 
     /// Waits for the holder to release its lock without reading the exit record.
@@ -188,6 +184,14 @@ impl Holder {
     /// Returns an error if connecting or sending the command fails.
     pub fn stop(&self) -> io::Result<()> {
         UnixStream::connect(self.dir.join(CONTROL))?.write_all(STOP)
+    }
+}
+
+pub(crate) fn lock_held(dir: &Path) -> io::Result<bool> {
+    match File::open(dir.join(LOCK))?.try_lock_shared() {
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(e)) => Err(e),
+        Ok(()) => Ok(false),
     }
 }
 

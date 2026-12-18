@@ -271,7 +271,7 @@ task updates this table.
 | 1. A conversation with Pi | On `main`. |
 | 2. Concurrent sessions and history | On `main`. |
 | 3. Planned handoff | On `main`. |
-| 4. Load gate | Next. |
+| 4. Load gate | On `main`. |
 | 5. Conversation window | Built on branch `ox/49kz9JjJZCX` at `840ca6b`. Not reviewed. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |

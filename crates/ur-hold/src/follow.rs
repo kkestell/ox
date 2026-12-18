@@ -4,9 +4,14 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use crate::holder::read_exit;
+use crate::holder::{lock_held, read_exit};
 use crate::layout::{self, CONTROL, LOCK, invalid, segment};
+use crate::serve::{readable, wait};
+
+/// How often to check the holder lock until the first control notification.
+const ATTACH_POLL: Duration = Duration::from_millis(100);
 
 /// Reads a holder's output from an offset, waiting for more until the holder ends.
 ///
@@ -62,6 +67,22 @@ impl Follower {
     }
 
     fn wait(&mut self) -> io::Result<()> {
+        // On macOS a connect racing listener close can succeed without ever
+        // delivering EOF. The first byte confirms the holder accepted us.
+        if self.segment.is_none()
+            && let Some(ctl) = &self.ctl
+        {
+            let mut fds = [readable(ctl.get_ref())];
+            loop {
+                wait(&mut fds, Some(Instant::now() + ATTACH_POLL))?;
+                if fds[0].revents != 0 {
+                    break;
+                }
+                if !lock_held(&self.dir)? {
+                    return self.finish();
+                }
+            }
+        }
         let mut line = String::new();
         while self.position >= self.end
             && let Some(ctl) = &mut self.ctl
@@ -151,9 +172,32 @@ mod tests {
     use std::io::Write;
     use std::os::unix::net::UnixListener;
     use std::thread;
-    use std::time::{Duration, Instant};
 
     thread_local! { pub(super) static READS: Cell<usize> = const { Cell::new(0) }; }
+
+    #[test]
+    fn lock_release_finishes_a_follower_without_a_first_notification_or_eof() {
+        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let lock = File::create(dir.path().join(LOCK)).unwrap();
+        lock.lock().unwrap();
+        fs::write(dir.path().join("out-0"), b"abc").unwrap();
+        let listener = UnixListener::bind(dir.path().join(CONTROL)).unwrap();
+        let mut follower = Follower::open(dir.path(), 1).unwrap();
+        let (_silent, _) = listener.accept().unwrap();
+        drop(lock);
+
+        let (send, receive) = std::sync::mpsc::channel();
+        let reader = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            follower.read_to_end(&mut bytes).unwrap();
+            send.send(bytes).unwrap();
+        });
+        let bytes = receive
+            .recv_timeout(Duration::from_secs(10))
+            .expect("test hung waiting for output after lock release");
+        reader.join().unwrap();
+        assert_eq!(bytes, b"bc");
+    }
 
     #[test]
     fn waiting_follower_reads_nothing() {
