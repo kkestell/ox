@@ -11,6 +11,7 @@ fn goose() -> Harness {
         id: "goose".into(),
         name: "Goose".into(),
         command: vec!["goose".into(), "acp".into()],
+        env: [("GOOSE_PATH_ROOT".into(), "/goose".into())].into(),
     }
 }
 
@@ -26,6 +27,10 @@ fn start_with(conversation: Option<&str>, settings: Option<&Settings>) -> (Conve
     assert_eq!(
         (&*launch.program, &*launch.args),
         ("goose", &["acp".into()][..])
+    );
+    assert_eq!(
+        launch.env,
+        [("GOOSE_PATH_ROOT".into(), Some("/goose".into()))]
     );
     (
         Conversation::start(agent, None, Vec::new()),

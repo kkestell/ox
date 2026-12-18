@@ -752,6 +752,7 @@ fn goose_resumes_its_context() {
     assert_eq!(body["model"], "fixture");
     assert!(has(&body, contents), "{body}");
     goose.answer(&mut stream, "Red maple.");
+    assert!(root.join("goose/data/sessions/sessions.db").exists());
     let context = |body: &Value, answer| has(body, answer) && has(body, contents);
     let mut list = watch(&paths);
     let stop = RequestBody::StopSession { session };

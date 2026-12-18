@@ -34,7 +34,7 @@ pub fn environment(root: &Path, listener: &TcpListener) -> [(&'static str, OsStr
 }
 
 /// Creates the directories of `environment`, a project holding `FILES` and Ur's
-/// configuration of Goose.
+/// configuration of Goose, which keeps its files in `goose`.
 pub fn configure(root: &Path) {
     for name in ["home/.config/ur", "project", "tmp"] {
         fs::create_dir_all(root.join(name)).unwrap();
@@ -42,7 +42,9 @@ pub fn configure(root: &Path) {
     for (path, contents) in FILES {
         fs::write(root.join("project").join(path), contents).unwrap();
     }
-    let config = json!({"agents":[{"id":"goose", "name":"Goose", "command":["goose", "acp"]}]});
+    let env = json!({"GOOSE_PATH_ROOT":root.join("goose")});
+    let config =
+        json!({"agents":[{"id":"goose", "name":"Goose", "command":["goose", "acp"], "env":env}]});
     fs::write(root.join("home/.config/ur/config.json"), config.to_string()).unwrap();
 }
 

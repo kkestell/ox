@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
@@ -145,6 +146,7 @@ fn read_interrupt_follow_up() {
         id: "goose".into(),
         name: "Goose".into(),
         command: vec!["goose".into(), "acp".into()],
+        env: BTreeMap::new(),
     };
     let project = root.join("project");
     let (agent, launch) = Agent::start(&goose, 1, None, &project, &root.join("home"), None);

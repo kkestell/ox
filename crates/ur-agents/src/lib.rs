@@ -1,5 +1,7 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -20,6 +22,8 @@ pub enum Harness {
         name: String,
         /// Program and arguments.
         command: Vec<String>,
+        /// Variables to set for the agent.
+        env: BTreeMap<String, String>,
     },
     /// Claude Code.
     Claude,
@@ -39,6 +43,13 @@ struct Entry {
     id: String,
     name: String,
     command: Vec<String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+}
+
+fn variables(env: &BTreeMap<String, String>) -> Vec<(OsString, Option<OsString>)> {
+    let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
+    env.iter().map(variable).collect()
 }
 
 impl Harness {
@@ -56,7 +67,13 @@ impl Harness {
             .with_context(|| format!("invalid {}", config.display()))?
             .agents;
         let mut harnesses = Vec::new();
-        for Entry { id, name, command } in entries {
+        for Entry {
+            id,
+            name,
+            command,
+            env,
+        } in entries
+        {
             let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
             ensure!(
                 !id.is_empty() && id.chars().all(valid),
@@ -67,7 +84,18 @@ impl Harness {
                 "two agents have the ID {id}"
             );
             ensure!(!command.is_empty(), "agent {id} has no command");
-            harnesses.push(Self::Acp { id, name, command });
+            for (key, value) in &env {
+                ensure!(
+                    !key.is_empty() && !key.contains(['=', '\0']) && !value.contains('\0'),
+                    "agent {id} sets the invalid variable {key:?}"
+                );
+            }
+            harnesses.push(Self::Acp {
+                id,
+                name,
+                command,
+                env,
+            });
         }
         harnesses.push(Self::Claude);
         Ok(harnesses)
@@ -95,7 +123,10 @@ impl Harness {
     #[must_use]
     pub fn discover(&self, home: &Path) -> Launch {
         match self {
-            Self::Acp { command, .. } => ur_acp::discover(command),
+            Self::Acp { command, env, .. } => Launch {
+                env: variables(env),
+                ..ur_acp::discover(command)
+            },
             Self::Claude => ur_claude::discover(home),
         }
     }
@@ -141,9 +172,10 @@ impl Agent {
         settings: Option<&Settings>,
     ) -> (Self, Launch) {
         match harness {
-            Harness::Acp { command, .. } => {
+            Harness::Acp { command, env, .. } => {
                 let (acp, launch) = Acp::start(command, conversation, directory, settings);
-                (Self::Acp(acp), launch)
+                let env = variables(env);
+                (Self::Acp(acp), Launch { env, ..launch })
             }
             Harness::Claude => {
                 let saved = conversation.is_some();
