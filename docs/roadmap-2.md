@@ -271,6 +271,7 @@ task updates this table.
 | 3. Planned handoff | On `main`. |
 | 4. Silent holder connections | On `main`. |
 | 5. Conversation window | On `main`. |
+| [Deterministic execution](roadmap-determinism.md) | Next. Feature work is paused until this milestone passes. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |
 | 8. Installed upgrade | Not started. |
@@ -396,9 +397,9 @@ the output through the end of the work.
 
 Gate:
 
-- save a requested call, kill the daemon without preparing, and reopen. The
-  call reads unknown. Earlier items are intact, the work has one interrupted
-  outcome and no prompt is sent again
+- save a requested call, discard all in-memory daemon state without preparing,
+  and reopen from committed history. The call reads unknown. Earlier items are
+  intact, the work has one interrupted outcome and no prompt is sent again
 - a holder lost with a call requested closes that call as unknown
 - a call Pi rejects, and a call still requested when work settles, read as
   never run

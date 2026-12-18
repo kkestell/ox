@@ -4,7 +4,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## Workflow
 
-The [Milestone 2 roadmap](docs/roadmap-2.md) defines the tasks, their order, their gates, and the design decisions. Its decisions are requirements for every change.
+Follow [Milestone 2](docs/roadmap-2.md) through task 5, complete [Deterministic execution](docs/roadmap-determinism.md), then resume Milestone 2 at task 6. Both roadmaps' decisions are requirements for every change.
 
 - A change that adds or alters behavior is planned with `/ox-plan`, built with `/ox-work`, and reviewed with `/ox-review`, each in its own child session, and then committed. `/ox-task` runs that cycle. One roadmap task is one `/ox-task`, starting at Plan unless the roadmap names another stage for the task.
 - A defect whose cause is unknown starts at Fix. One Fix session reproduces the defect, finds its cause, fixes it there, and writes a work log in Ox's records directory that names the cause and the evidence for it. `/ox-review` then reviews the staged fix against that work log in its own child session, and the fix is committed. When the session cannot establish a cause, it reports what its runs showed and changes nothing.
@@ -51,9 +51,10 @@ Each required check passes on the code that is committed.
 
 - A change is done when its result is checked, not when its tests pass: read the code and tests, run them, and check the behavior where it runs.
 - Every behavior in a task's gate has a test that asserts the behavior itself, so the test fails if the behavior is missing.
-- Tests check mechanisms and order, not elapsed time. A deadline only catches a hang, is at least 10 s, and its failure says the test hung. A timer is tested with a short duration passed in by the test, asserting only that it did not fire early.
-- An existing test changes only when the behavior it checks changes on purpose. When a test contradicts the task, stop and report the conflict.
+- Test decisions in the production code without running Ur. Supply events as values and assert state and ordered actions, including actions not taken. Try both orders of competing events and withhold each in turn. Assert timer requests and cancellations; deliver expiry by hand. Never use elapsed time to establish behavior.
+- Replace an existing test with equivalent deterministic coverage in the same change, retaining every guarantee and any necessary boundary check. Otherwise change a test only when its behavior changes on purpose. When a test contradicts the task, stop and report the conflict.
 - Code behaves the same whether or not a test is running, and handles inputs beyond the ones the tests use.
-- A test that fails and then passes on a rerun is fixed or deleted.
-- A live test starts with no process or state left from an earlier build.
+- One run must be trustworthy. Fix or replace a flaky test; a passing rerun is not evidence of a fix.
+- Outside explicit environment checks, use a real process only to prove a kernel fact. Use one test per fact, isolate its children in their own process group and clean up on success or failure. A live test starts with no process or state left from an earlier build.
+- Wait for the event that establishes readiness, never a sleep. A test deadline only catches a hang, is at least 10 s, and its failure says what hung.
 - A report states what was not checked.
