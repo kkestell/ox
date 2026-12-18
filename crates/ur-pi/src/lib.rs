@@ -2,11 +2,20 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::env;
+use std::ffi::OsString;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
-use ur_harness::{Change, Item, Outcome, ToolStatus};
+use ur_harness::{Change, Item, Launch, Outcome, Phase, ToolStatus};
+
+/// Ur's ID for Pi, also the name of its directory.
+pub const ID: &str = "pi";
+
+/// Name to show.
+pub const NAME: &str = "Pi";
 
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "pi";
@@ -15,7 +24,7 @@ pub const PROGRAM: &str = "pi";
 pub const INTERRUPTIBLE: bool = true;
 
 /// Launch arguments for one conversation over RPC, before `--session <file>`.
-pub const ARGS: &[&str] = &[
+const ARGS: &[&str] = &[
     "--mode",
     "rpc",
     "--no-extensions",
@@ -28,17 +37,6 @@ pub const ARGS: &[&str] = &[
 
 // Pi repeats the entire run in one agent_end record.
 const MAX_RECORD: usize = 64 << 20;
-
-/// Session state needed to interpret a record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    /// Waiting for the startup reply.
-    Starting,
-    /// Can accept a prompt.
-    Ready,
-    /// Processing or draining work.
-    Busy,
-}
 
 /// Live RPC state for one Pi process.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -86,12 +84,6 @@ impl Record<'_> {
     }
 }
 
-/// Offset just past the last complete record in this read, if any.
-#[must_use]
-pub fn record_end(bytes: &[u8]) -> Option<usize> {
-    bytes.iter().rposition(|&b| b == b'\n').map(|i| i + 1)
-}
-
 fn write(command: &Value) -> Vec<u8> {
     let mut line = command.to_string().into_bytes();
     line.push(b'\n');
@@ -99,14 +91,34 @@ fn write(command: &Value) -> Vec<u8> {
 }
 
 impl Pi {
-    /// Start a conversation and return its initial state query.
+    /// Start or resume the conversation of `session`.
+    ///
+    /// Pi keeps its settings, logins, models and conversations in `home`, a directory of its
+    /// own, and ignores the user's Pi configuration and the inherited `PI_*` variables.
     #[must_use]
-    pub fn start() -> (Self, Vec<u8>) {
+    pub fn start(session: i64, home: &Path) -> (Self, Launch) {
         let pi = Self {
             serial: 1,
             ..Self::default()
         };
-        (pi, write(&json!({"id":"1", "type":"get_state"})))
+        let file = home.join("sessions").join(format!("{session}.jsonl"));
+        let inherited = env::vars_os()
+            .map(|(key, _)| key)
+            .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")));
+        let launch = Launch {
+            program: PROGRAM,
+            args: ARGS
+                .iter()
+                .map(OsString::from)
+                .chain(["--session".into(), file.into()])
+                .collect(),
+            env: inherited
+                .map(|key| (key, None))
+                .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
+                .collect(),
+            first: write(&json!({"id":"1", "type":"get_state"})),
+        };
+        (pi, launch)
     }
 
     /// Whether no pending prompt or interrupt prevents handoff.

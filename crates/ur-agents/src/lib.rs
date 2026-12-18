@@ -1,0 +1,144 @@
+//! The harnesses this build runs, behind one interface. The only crate that names them.
+
+use std::path::Path;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use ur_claude::Claude;
+use ur_harness::{Change, Item, Launch, Phase};
+use ur_pi::Pi;
+
+/// An agent program this build runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Harness {
+    /// Pi.
+    Pi,
+    /// Claude Code.
+    Claude,
+}
+
+impl Harness {
+    /// Every harness, the default first.
+    pub const ALL: [Self; 2] = [Self::Pi, Self::Claude];
+
+    /// The harness with this ID.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|harness| harness.id() == id)
+    }
+
+    /// Stable ID, also the name of the harness's directory.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Pi => ur_pi::ID,
+            Self::Claude => ur_claude::ID,
+        }
+    }
+
+    /// Name to show.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pi => ur_pi::NAME,
+            Self::Claude => ur_claude::NAME,
+        }
+    }
+
+    /// Whether the harness can interrupt work without exiting.
+    #[must_use]
+    pub fn interruptible(self) -> bool {
+        match self {
+            Self::Pi => ur_pi::INTERRUPTIBLE,
+            Self::Claude => ur_claude::INTERRUPTIBLE,
+        }
+    }
+}
+
+/// Live protocol state for one agent process.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Agent {
+    /// Pi's state.
+    Pi(Pi),
+    /// Claude Code's state.
+    Claude(Claude),
+}
+
+impl Agent {
+    /// Start or resume the conversation of `session` in `home`, the harness's own directory.
+    /// `saved` is whether an earlier run reported [`Change::Saved`].
+    #[must_use]
+    pub fn start(harness: Harness, session: i64, saved: bool, home: &Path) -> (Self, Launch) {
+        match harness {
+            Harness::Pi => {
+                let (pi, launch) = Pi::start(session, home);
+                (Self::Pi(pi), launch)
+            }
+            Harness::Claude => {
+                let (claude, launch) = Claude::start(session, saved, home);
+                (Self::Claude(claude), launch)
+            }
+        }
+    }
+
+    /// The harness this agent runs.
+    #[must_use]
+    pub fn harness(&self) -> Harness {
+        match self {
+            Self::Pi(_) => Harness::Pi,
+            Self::Claude(_) => Harness::Claude,
+        }
+    }
+
+    /// Whether no pending prompt or interrupt prevents handoff.
+    #[must_use]
+    pub fn can_handoff(&self) -> bool {
+        match self {
+            Self::Pi(pi) => pi.can_handoff(),
+            Self::Claude(claude) => claude.can_handoff(),
+        }
+    }
+
+    /// Encode a prompt.
+    pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
+        match self {
+            Self::Pi(pi) => pi.prompt(prompt),
+            Self::Claude(claude) => claude.prompt(prompt),
+        }
+    }
+
+    /// Encode an interrupt, or `None` when the agent sends it later from
+    /// [`Self::deferred_interrupt`].
+    pub fn interrupt(&mut self) -> Option<Vec<u8>> {
+        match self {
+            Self::Pi(pi) => pi.interrupt(),
+            Self::Claude(claude) => Some(claude.interrupt()),
+        }
+    }
+
+    /// Release an interrupt deferred until the agent can take it, after an entire read.
+    pub fn deferred_interrupt(&mut self) -> Option<Vec<u8>> {
+        match self {
+            Self::Pi(pi) => pi.deferred_interrupt(),
+            Self::Claude(_) => None,
+        }
+    }
+
+    /// Consume through the next LF, buffering any unfinished record.
+    /// Apply the changes in order before feeding the next record.
+    ///
+    /// # Errors
+    /// Oversized or invalid output stops decoding. Apply any preceding changes even on error.
+    pub fn feed(
+        &mut self,
+        bytes: &mut &[u8],
+        phase: Phase,
+        items: &[Item],
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        match self {
+            Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
+            Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
+        }
+    }
+}

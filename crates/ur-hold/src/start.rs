@@ -19,7 +19,7 @@ pub struct Starter {
     program: OsString,
     args: Vec<OsString>,
     current_dir: Option<PathBuf>,
-    search_path: Option<OsString>,
+    env: Vec<(OsString, Option<OsString>)>,
     segment_size: Option<u64>,
     kill_delay: Option<Duration>,
     output_grace: Option<Duration>,
@@ -38,7 +38,7 @@ impl Starter {
             program: program.into(),
             args: Vec::new(),
             current_dir: None,
-            search_path: None,
+            env: Vec::new(),
             segment_size: None,
             kill_delay: None,
             output_grace: None,
@@ -67,9 +67,15 @@ impl Starter {
         self
     }
 
-    /// Sets `PATH` for the holder and its child.
-    pub fn search_path(mut self, path: impl Into<OsString>) -> Self {
-        self.search_path = Some(path.into());
+    /// Sets a variable for the holder and its child.
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), Some(value.into())));
+        self
+    }
+
+    /// Removes an inherited variable from the holder and its child.
+    pub fn env_remove(mut self, key: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), None));
         self
     }
 
@@ -131,8 +137,11 @@ impl Starter {
         if let Some(dir) = &self.current_dir {
             command.arg("--current-dir").arg(dir);
         }
-        if let Some(path) = &self.search_path {
-            command.env("PATH", path);
+        for (key, value) in &self.env {
+            match value {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
         }
         if let Some(bytes) = self.segment_size {
             command.arg("--segment-size").arg(bytes.to_string());

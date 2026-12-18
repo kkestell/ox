@@ -75,7 +75,7 @@ fn usage() -> ExitCode {
 
 fn prepare() -> Result<(Paths, Log)> {
     let paths = Paths::from_env()?;
-    for dir in [paths.state(), paths.data(), &paths.pi_sessions()] {
+    for dir in [paths.state(), paths.data()] {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)

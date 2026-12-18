@@ -12,13 +12,13 @@ pub(crate) use watch::Watch;
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    ClientInfo, Hello, HelloReply, INSTALLER, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, Welcome, read_message, write_message,
+    ClientInfo, HarnessInfo, Hello, HelloReply, INSTALLER, PROTOCOL, Paths, Request, RequestBody,
+    Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 use crate::{
     BUILD_ID,
-    conversation::{Action, Sessions},
+    conversation::{Action, Harness, Sessions},
     log::Log,
 };
 
@@ -232,8 +232,17 @@ fn requests(
                 streams.as_mut().unwrap().subscribe(client, id, session)?;
                 continue;
             }
-            RequestBody::StartSession { directory } => sessions
-                .start(&directory)
+            RequestBody::ListHarnesses => Ok(ResponseBody::Harnesses {
+                harnesses: Harness::ALL
+                    .map(|harness| HarnessInfo {
+                        id: harness.id().into(),
+                        name: harness.name().into(),
+                    })
+                    .into(),
+            }),
+            RequestBody::StartSession { directory, harness } => Harness::from_id(&harness)
+                .with_context(|| format!("unknown harness {harness}"))
+                .and_then(|harness| sessions.start(&directory, harness))
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::Send { session, text } => sessions
                 .request(session, Action::Send(text))

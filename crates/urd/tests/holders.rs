@@ -106,7 +106,7 @@ fn a_late_session_holder_is_stopped() {
     let id = holder.id().as_str();
     let db = rusqlite::Connection::open(paths.database()).unwrap();
     db.execute(
-        "INSERT INTO sessions (directory, holder, state) VALUES ('/tmp', ?, '\"Starting\"')",
+        "INSERT INTO sessions (directory, harness, holder, state) VALUES ('/tmp', 'pi', ?, '\"Starting\"')",
         [id],
     )
     .unwrap();

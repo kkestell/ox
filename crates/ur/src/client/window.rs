@@ -10,27 +10,35 @@ use gpui_kit::component::{
     input::Textarea,
     label::Label,
     list::{List, ListDelegate, ListItem, ListState},
+    menu::DropdownMenu,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu, MenuItem,
+    Action, App, Bounds, Context, InteractiveElement, IntoElement, KeyBinding, Menu, MenuItem,
     ParentElement, PathPromptOptions, Render, Role, SharedString, StatefulInteractiveElement,
     Styled, TestSupportExt, WeakEntity, Window, WindowBounds, WindowOptions, actions, div, px,
     rems, size,
 };
-use ur_protocol::{ChildExit, RequestBody, SessionInfo, SessionState, Stop};
+use ur_protocol::{ChildExit, HarnessInfo, RequestBody, SessionInfo, SessionState, Stop};
 
 use super::{Client, Daemon, conversation};
 use crate::BUILD_ID;
 
-actions!(ur, [Quit, CloseWindow, NewSession, Interrupt]);
+actions!(ur, [Quit, CloseWindow, Interrupt]);
+
+/// Choose a folder for a new session with this harness, or with urd's default.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = ur, no_json)]
+struct NewSession {
+    harness: Option<String>,
+}
 
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
-        KeyBinding::new("cmd-n", NewSession, Some("Sessions")),
+        KeyBinding::new("cmd-n", NewSession { harness: None }, Some("Sessions")),
         KeyBinding::new("escape", Interrupt, Some("Sessions")),
     ]);
     // Global, because a minimized window is not there to handle the menu item.
@@ -38,7 +46,7 @@ pub(super) fn bind_keys(cx: &mut App) {
     cx.set_menus([
         Menu::new("Ur").items([MenuItem::action("Quit Ur", Quit)]),
         Menu::new("Window").items([
-            MenuItem::action("New Session…", NewSession),
+            MenuItem::action("New Session…", NewSession { harness: None }),
             MenuItem::action("Close Window", CloseWindow),
         ]),
     ]);
@@ -219,7 +227,23 @@ impl Client {
         });
     }
 
-    fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn harnesses(&self) -> &[HarnessInfo] {
+        match &self.daemon {
+            Daemon::Online { watch, .. } => &watch.harnesses,
+            _ => &[],
+        }
+    }
+
+    fn new_session(
+        &mut self,
+        harness: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let default = self.harnesses().first().map(|h| h.id.clone());
+        let Some(harness) = harness.or(default) else {
+            return;
+        };
         if !self.can_start() || window.has_active_dialog(cx) {
             return;
         }
@@ -243,7 +267,7 @@ impl Client {
                     cx.notify();
                     return;
                 };
-                this.command(RequestBody::StartSession { directory }, cx);
+                this.command(RequestBody::StartSession { directory, harness }, cx);
             });
         })
         .detach();
@@ -263,12 +287,29 @@ impl Client {
                     .gap_2()
                     .child(
                         Button::new("new")
-                            .label("New session…")
+                            .label("New session")
+                            .dropdown_caret(true)
                             .flex_1()
                             .disabled(!self.can_start())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.new_session(window, cx)),
-                            ),
+                            .dropdown_menu({
+                                let root = self.focus.clone();
+                                let harnesses = self.harnesses().to_vec();
+                                move |menu, window, cx| {
+                                    // Dismissal returns focus here, so a draft keeps it.
+                                    let focused = window.focused(cx);
+                                    let menu = menu
+                                        .action_context(focused.unwrap_or_else(|| root.clone()));
+                                    harnesses.iter().fold(menu, |menu, harness| {
+                                        let harness_id = Some(harness.id.clone());
+                                        menu.menu(
+                                            format!("{}…", harness.name),
+                                            Box::new(NewSession {
+                                                harness: harness_id,
+                                            }),
+                                        )
+                                    })
+                                }
+                            }),
                     )
                     .child(
                         Button::new("archived")
@@ -302,14 +343,18 @@ impl Client {
     }
 
     fn header(&self, info: &SessionInfo, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let model = info.model.as_ref().map(|(provider, model, level)| {
-            let thinking = if level.is_empty() {
-                "not reported"
-            } else {
-                level
-            };
-            format!("{provider} · {model} · Thinking: {thinking}")
-        });
+        let harness = &info.harness;
+        let model = match &info.model {
+            Some((provider, model, level)) => {
+                let thinking = if level.is_empty() {
+                    "not reported"
+                } else {
+                    level
+                };
+                format!("{harness} · {provider} · {model} · Thinking: {thinking}")
+            }
+            None => harness.clone(),
+        };
         h_flex()
             .px_4()
             .py_3()
@@ -322,13 +367,11 @@ impl Client {
                     .min_w_0()
                     .gap_1()
                     .child(label("title", title(info)))
-                    .when_some(model, |header, text| {
-                        header.child(
-                            label("model", text)
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                    }),
+                    .child(
+                        label("model", model)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             )
             .child(Label::new(status(info)).id("state").flex_none().text_sm())
             .when(!matches!(info.state, SessionState::Stopped(_)), |header| {
@@ -476,7 +519,9 @@ impl Render for Client {
             .key_context("Sessions")
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
-            .on_action(cx.listener(|this, _: &NewSession, window, cx| this.new_session(window, cx)))
+            .on_action(cx.listener(|this, action: &NewSession, window, cx| {
+                this.new_session(action.harness.clone(), window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Interrupt, window, cx| {
                 if !window.has_active_dialog(cx) {
                     this.interrupt(None, cx);

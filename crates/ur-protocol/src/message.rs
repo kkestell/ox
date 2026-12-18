@@ -2,10 +2,10 @@ use serde::{Deserialize, Serialize};
 use ur_harness::Item;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 7;
 
 /// Compatibility version of the live holder and saved conversation state together.
-pub const HANDOFF: u32 = 2;
+pub const HANDOFF: u32 = 4;
 
 /// The `Hello` name of the installer, the same in all protocol versions.
 ///
@@ -71,6 +71,15 @@ pub enum ChildExit {
     Signal(i32),
 }
 
+/// An agent program `urd` can run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessInfo {
+    /// ID to start a session with.
+    pub id: String,
+    /// Name to show.
+    pub name: String,
+}
+
 /// One session in the window, including the state that controls its actions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
@@ -78,6 +87,8 @@ pub struct SessionInfo {
     pub id: i64,
     /// Canonical working directory.
     pub directory: String,
+    /// Name of its agent program.
+    pub harness: String,
     /// Short title from the first prompt, empty before one arrives.
     pub title: String,
     /// Provider, model and reported thinking level.
@@ -150,6 +161,8 @@ pub enum RequestBody {
     },
     /// List clients, including the connection making this request.
     ListClients,
+    /// List the agent programs `urd` can run.
+    ListHarnesses,
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -161,8 +174,10 @@ pub enum RequestBody {
     StartSession {
         /// Working directory for the agent.
         directory: String,
+        /// ID of an agent program from `Harnesses`.
+        harness: String,
     },
-    /// Submit a prompt to a ready session, or start a stopped one and submit it once Pi is ready.
+    /// Submit a prompt to a ready session, or start a stopped one and submit it once its agent is ready.
     Send {
         /// Session ID.
         session: i64,
@@ -208,6 +223,11 @@ pub enum ResponseBody {
     Clients {
         /// One entry per connection, even if several have the same PID.
         clients: Vec<ClientInfo>,
+    },
+    /// The agent programs `urd` can run, the first one the default.
+    Harnesses {
+        /// One entry per program.
+        harnesses: Vec<HarnessInfo>,
     },
     /// A new or changed summary.
     Session {
@@ -278,13 +298,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":5,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":7,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":6,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":8,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 6,
+                protocol: 8,
                 ..hello
             }
         );
@@ -294,7 +314,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":5,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":7,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -340,10 +360,10 @@ mod tests {
                 id: 5,
                 body: RequestBody::Prepare { format: HANDOFF },
             },
-            r#"{"id":5,"type":"prepare","format":2}"#,
+            r#"{"id":5,"type":"prepare","format":4}"#,
         );
         assert_eq!(
-            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":2,"extra":true}"#)
+            serde_json::from_str::<Request>(r#"{"id":5,"type":"prepare","format":4,"extra":true}"#)
                 .unwrap(),
             Request {
                 id: 5,
@@ -355,9 +375,10 @@ mod tests {
                 id: 1,
                 body: RequestBody::StartSession {
                     directory: "/tmp/my project".into(),
+                    harness: "claude".into(),
                 },
             },
-            r#"{"id":1,"type":"start_session","directory":"/tmp/my project"}"#,
+            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude"}"#,
         );
         wire(
             &Response {
@@ -425,6 +446,19 @@ mod tests {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
         request(
+            RequestBody::ListHarnesses,
+            r#"{"id":1,"type":"list_harnesses"}"#,
+        );
+        response(
+            ResponseBody::Harnesses {
+                harnesses: vec![HarnessInfo {
+                    id: "pi".into(),
+                    name: "Pi".into(),
+                }],
+            },
+            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"}]}"#,
+        );
+        request(
             RequestBody::WatchSessions,
             r#"{"id":1,"type":"watch_sessions"}"#,
         );
@@ -433,6 +467,7 @@ mod tests {
                 session: SessionInfo {
                     id: 42,
                     directory: "/tmp".into(),
+                    harness: "Pi".into(),
                     title: "Read".into(),
                     model: Some(("loopback".into(), "fixture".into(), "off".into())),
                     archived: false,
@@ -442,7 +477,7 @@ mod tests {
                     },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","title":"Read","model":["loopback","fixture","off"],"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Pi","title":"Read","model":["loopback","fixture","off"],"archived":false,"state":{"Working":{"work":2,"interruptible":true}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

@@ -1,4 +1,6 @@
-//! Conversation items and the changes an agent reports to a session.
+//! How to run an agent, conversation items and the changes an agent reports to a session.
+
+use std::ffi::OsString;
 
 use serde::{Deserialize, Serialize};
 
@@ -88,4 +90,30 @@ pub enum Change {
     CloseItems,
     /// Close open items and end the current work.
     Finish(Outcome),
+    /// The agent saved its conversation; later launches resume it.
+    Saved,
+}
+
+/// How to run one agent.
+#[derive(Debug)]
+pub struct Launch {
+    /// Executable to find on the search path.
+    pub program: &'static str,
+    /// Arguments.
+    pub args: Vec<OsString>,
+    /// Variables to set, or to remove when `None`, in order.
+    pub env: Vec<(OsString, Option<OsString>)>,
+    /// First input, a query whose reply ends startup.
+    pub first: Vec<u8>,
+}
+
+/// Session state needed to interpret a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Waiting for the startup reply.
+    Starting,
+    /// Can accept a prompt.
+    Ready,
+    /// Processing or draining work.
+    Busy,
 }

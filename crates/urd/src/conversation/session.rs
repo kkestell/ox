@@ -91,6 +91,8 @@ pub(super) struct Session {
     #[serde(skip)]
     pub archived: bool,
     pub interruptible: bool,
+    /// Whether the agent reported a conversation to resume.
+    pub saved: bool,
     next_work: usize,
 }
 
@@ -113,6 +115,7 @@ impl Session {
             watchers: Vec::new(),
             archived: false,
             interruptible,
+            saved: false,
             next_work,
         }
     }
@@ -256,6 +259,7 @@ impl Session {
             }
             Change::CloseItems => self.close_items(),
             Change::Finish(outcome) => self.finish(outcome),
+            Change::Saved => self.saved = true,
         }
     }
 

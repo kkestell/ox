@@ -70,7 +70,7 @@ pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
             .env("PATH", paths.state())
-            .env("PI_RECORDING", fixtures.join("1.10.0.jsonl"))
+            .env("UR_TEST_RECORDING", fixtures.join("1.10.0.jsonl"))
             .spawn()
             .unwrap(),
     );

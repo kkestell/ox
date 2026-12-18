@@ -7491,6 +7491,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-agents"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "ur-claude",
+ "ur-harness",
+ "ur-pi",
+]
+
+[[package]]
+name = "ur-claude"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "ur-harness",
+]
+
+[[package]]
 name = "ur-harness"
 version = "0.1.0"
 dependencies = [
@@ -7540,9 +7561,9 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tempfile",
+ "ur-agents",
  "ur-harness",
  "ur-hold",
- "ur-pi",
  "ur-protocol",
 ]
 

@@ -14,6 +14,7 @@ use super::HANG;
 pub const FILES: [(&str, &str); 2] = [("a.txt", "red maple"), ("b.txt", "white oak")];
 
 /// The whole environment of a Pi using the private home and agent directory under `root`.
+/// Ur replaces the agent directory with its own.
 pub fn environment(root: &Path) -> [(&'static str, OsString); 5] {
     [
         ("HOME", root.join("home").into()),
@@ -28,11 +29,12 @@ pub fn environment(root: &Path) -> [(&'static str, OsString); 5] {
 }
 
 /// Creates the directories of `environment` and a project holding `FILES`, and
-/// points Pi's default model at `listener`.
-pub fn configure(root: &Path, listener: &TcpListener) {
-    for name in ["home", "agent", "project", "tmp"] {
+/// points the default model of the Pi using `agent` at `listener`.
+pub fn configure(root: &Path, agent: &Path, listener: &TcpListener) {
+    for name in ["home", "project", "tmp"] {
         fs::create_dir(root.join(name)).unwrap();
     }
+    fs::create_dir_all(agent).unwrap();
     for (path, contents) in FILES {
         fs::write(root.join("project").join(path), contents).unwrap();
     }
@@ -42,8 +44,8 @@ pub fn configure(root: &Path, listener: &TcpListener) {
     }}});
     let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
         "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
-    fs::write(root.join("agent/models.json"), models.to_string()).unwrap();
-    fs::write(root.join("agent/settings.json"), settings.to_string()).unwrap();
+    fs::write(agent.join("models.json"), models.to_string()).unwrap();
+    fs::write(agent.join("settings.json"), settings.to_string()).unwrap();
 }
 
 /// Reads one accepted request and starts its event stream.

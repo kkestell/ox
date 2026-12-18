@@ -178,9 +178,14 @@ With `--tools Bash,Read,Edit,Write,Glob,Grep --strict-mcp-config`:
   the same overrides. `--settings` outranks them; in it, `"apiKeyHelper": ""`
   and an `env` block mapping a variable to `""` unset each one. An `env` block
   names variables one by one and cannot blank a prefix (2.1.332, observed).
+  A `--settings` `env` block also sets `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS`
+  and `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` for the process (2.1.351).
 - `CLAUDE_CONFIG_DIR` (default `~/.claude`) isolates settings, history, plugins
-  and most auth. `~/.claude.json` still holds global trust, account and MCP
-  state.
+  and login. With it set, Claude keeps trust, account and MCP state in
+  `$CLAUDE_CONFIG_DIR/.claude.json` and leaves `~/.claude.json` alone, and its
+  Keychain login is a separate `Claude Code-credentials-<hash>` item. A fresh
+  directory starts logged out; `claude auth login` with the variable set logs
+  it in (2.1.351).
 - Claude sets `CLAUDE_CODE_SESSION_ID` in its tools' environment, so the agent
   can read its own conversation ID.
 - Retry and timeout knobs: `API_TIMEOUT_MS` (default 600000),
@@ -206,6 +211,8 @@ lines arrive interleaved. The table shows request and response fragments.
 | Request                                                                              | Effect                                                                                                                                         |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{"subtype":"initialize"}`                                                           | Handshake; commands and models.                                                                                                                |
+| `{"subtype":"get_settings"}`                                                         | Settings in effect. Answered without `initialize`. See [Startup](#startup).                                                                    |
+| `{"subtype":"get_context_usage"}`                                                    | Context window use.                                                                                                                            |
 | `{"subtype":"interrupt"}`                                                            | Stops the running turn and its tools. Response: `{"still_queued":[...]}`.                                                                      |
 | `{"subtype":"interrupt","cancel_queued":true}`                                       | Also drops prompts Claude has not taken yet.                                                                                                   |
 | `{"subtype":"set_model","model":"haiku"}`                                            | Changes the model. Does not change effort.                                                                                                     |
@@ -230,6 +237,9 @@ this shape:
 
 `{"type":"control_cancel_request","request_id":"..."}` withdraws a pending
 `can_use_tool`.
+
+`get_model`, `get_state`, `get_session_state` and `status` are unsupported
+(2.1.351).
 
 ### Records
 
@@ -279,6 +289,18 @@ Response fragment:
   exited 0 about a second after stdin closed. With `--safe-mode`, Claude lists
   the same models and runs no hooks (2.1.332).
 
+`initialize` lists models but not the one in use. `get_settings`, sent as the
+first line with no `initialize`, is answered at once, before any turn (2.1.351):
+
+```json
+{"type":"control_response","response":{"subtype":"success","request_id":"1","response":{
+  "effective":{"...":"..."},"sources":[...],"served_settings_state":{...},
+  "applied":{"model":"claude-opus-5-5","effort":"medium","apiProvider":"firstParty","...":"..."}}}}
+```
+
+`applied.model` is the resolved model ID; with `ANTHROPIC_MODEL=fixture` it was
+`fixture`. `apiProvider` is `firstParty` for the Anthropic API.
+
 **`system` records.**
 
 - `init`: `session_id`, `model` (resolved ID), `tools`, `mcp_servers`,
@@ -299,7 +321,8 @@ Response fragment:
 - `session_state_changed`: `state` is `running`, `requires_action` (just before
   a `can_use_tool` request) or `idle`. Earlier records carried
   `"sdk_host_only":true`; the 2.1.348 permission probes omitted that field.
-  `idle` arrives after the turn's `result` is flushed.
+  `idle` arrives after the turn's `result` is flushed. `running` comes before
+  the turn's `system init` (2.1.351).
 - `commands_changed`: `commands` replaces the slash-command catalog (possibly
   with an empty list).
 - `task_started`: `task_id`, `tool_use_id`, `is_backgrounded`. Foreground tasks
@@ -351,6 +374,9 @@ Reusing a conversation ID (2.1.351):
 | `--session-id X`, prompt taken (`command_lifecycle started`, `status requesting`), SIGTERM while the API request had no response | — | The transcript file existed and held the prompt. |
 | Same | `--resume X` | The next request carried the first prompt, a synthetic assistant `No response requested.` and the new prompt. |
 | `--session-id X`, SIGTERM after two text deltas | `--resume X` | Same as the row above: the partial answer was not kept. |
+| `--session-id X`, SIGTERM at `command_lifecycle started`, API request held | `--resume X` | 3 of 3: the transcript lacked the prompt and `--resume` failed. |
+| `--session-id X`, SIGTERM at `system init`, API request held | `--resume X` | 3 of 3: the transcript held the prompt and `--resume` worked. |
+| `--session-id X`, SIGTERM at the first `status requesting`, API request held | `--resume X` | 3 of 3: the transcript held the prompt and `--resume` worked. |
 
 `/clear` emits `conversation_reset` under the old `session_id`. The following
 `system/init` and empty successful `result` carry the new `session_id`, whose

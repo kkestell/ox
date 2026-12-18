@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::session::{Item, Outcome, State, ToolStatus};
-use super::{Command, Conversation, pi};
+use super::{Agent, Command, Conversation, Harness};
 
 #[path = "../../tests/common/loopback.rs"]
 mod loopback;
@@ -106,8 +106,8 @@ impl Pi {
     }
 }
 
-fn isolated(root: &Path) -> process::Command {
-    let mut cmd = process::Command::new(pi::PROGRAM);
+fn isolated(root: &Path, program: &str) -> process::Command {
+    let mut cmd = process::Command::new(program);
     cmd.current_dir(root.join("project"))
         .env_clear()
         .envs(environment(root));
@@ -129,15 +129,23 @@ fn read_interrupt_follow_up() {
     let root = dir.path();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    configure(root, &listener);
-    assert!(isolated(root).arg("--version").status().unwrap().success());
+    let home = root.join("agent");
+    configure(root, &home, &listener);
+    let (agent, launch) = Agent::start(Harness::Pi, 1, false, &home);
+    let version = isolated(root, launch.program).arg("--version").status();
+    assert!(version.unwrap().success());
 
     let (output, stdout) = UnixStream::pair().unwrap();
     output.set_nonblocking(true).unwrap();
-    let child = isolated(root)
-        .args(pi::ARGS)
-        .arg("--session")
-        .arg(root.join("x.jsonl"))
+    let mut child = isolated(root, launch.program);
+    for (key, value) in launch.env {
+        match value {
+            Some(value) => child.env(key, value),
+            None => child.env_remove(key),
+        };
+    }
+    let child = child
+        .args(launch.args)
         .stdin(Stdio::piped())
         .stdout(OwnedFd::from(stdout))
         .spawn()
@@ -147,8 +155,8 @@ fn read_interrupt_follow_up() {
         output,
         listener,
     };
-    let (mut c, start) = Conversation::start(None, Vec::new());
-    pi.write(start);
+    let mut c = Conversation::start(agent, None, Vec::new());
+    pi.write(Command::Write(launch.first));
     pi.ready(&mut c, &[]);
     assert_eq!(
         c.session.model,

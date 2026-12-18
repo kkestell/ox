@@ -1,8 +1,22 @@
+use std::path::Path;
+
 use serde_json::{Value, json};
 use ur_harness::Change;
 
 use super::session::{Outcome, ToolStatus};
 use super::*;
+
+fn start() -> (Conversation, Command) {
+    let (agent, launch) = Agent::start(Harness::Pi, 1, false, Path::new("/pi"));
+    assert_eq!(
+        launch.args[launch.args.len() - 2..],
+        ["--session", "/pi/sessions/1.jsonl"]
+    );
+    (
+        Conversation::start(agent, None, Vec::new()),
+        Command::Write(launch.first),
+    )
+}
 
 fn written(command: Command) -> Value {
     let Command::Write(bytes) = command else {
@@ -15,7 +29,7 @@ fn written(command: Command) -> Value {
 const RECORDING: &str = include_str!("../../tests/fixtures/pi/1.10.0.jsonl");
 
 fn ready() -> Conversation {
-    let (mut c, _) = Conversation::start(None, Vec::new());
+    let (mut c, _) = start();
     let reply = RECORDING.split_inclusive('\n').nth(1).unwrap();
     assert_eq!(c.feed(reply.as_bytes()), None);
     assert_eq!(c.session.state, State::Ready);
@@ -52,7 +66,7 @@ fn read_call(status: ToolStatus) -> Item {
 #[test]
 fn recorded_reads() {
     let mut lines = RECORDING.split_inclusive('\n');
-    let (mut c, start) = Conversation::start(None, Vec::new());
+    let (mut c, start) = start();
     assert_eq!(
         written(start),
         serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
@@ -379,7 +393,7 @@ fn unavailable_model_or_invalid_output_fails_startup() {
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{}}"#,
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{"model":{"provider":"unknown","id":"unknown"}}}"#,
     ] {
-        let (mut c, _) = Conversation::start(None, Vec::new());
+        let (mut c, _) = start();
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         assert_eq!(c.send("no"), None);
         assert_eq!(c.stop(), None);
@@ -392,12 +406,7 @@ fn unavailable_model_or_invalid_output_fails_startup() {
 fn stop_is_final_even_if_replies_arrive_before_exit() {
     let mut interrupted = working();
     assert_eq!(interrupted.interrupt(1), None);
-    for mut c in [
-        Conversation::start(None, Vec::new()).0,
-        ready(),
-        working(),
-        interrupted,
-    ] {
+    for mut c in [start().0, ready(), working(), interrupted] {
         assert_eq!(c.stop(), Some(Command::Stop));
         assert!(matches!(c.session.state, State::Stopping { .. }));
         event(&mut c, STARTED);
@@ -466,7 +475,7 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
-        let id = store.start("/project").unwrap();
+        let id = store.start("/project", Harness::Pi).unwrap();
         store.set_holder(id, "fixture").unwrap();
         let mut s = Session::new(true, None, Vec::new());
         s.apply(startup());
@@ -498,4 +507,155 @@ fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
             .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
             .collect::<Vec<_>>()
     );
+}
+
+const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
+
+fn start_claude() -> (Conversation, Command) {
+    let (agent, launch) = Agent::start(Harness::Claude, 1, false, Path::new("/claude"));
+    assert_eq!(
+        launch.args.last().unwrap(),
+        "--session-id=00000000-0000-4000-8000-000000000001"
+    );
+    assert_eq!(
+        launch.env.last().unwrap(),
+        &("CLAUDE_CONFIG_DIR".into(), Some("/claude".into()))
+    );
+    (
+        Conversation::start(agent, None, Vec::new()),
+        Command::Write(launch.first),
+    )
+}
+
+fn claude_working() -> Conversation {
+    let (mut c, _) = start_claude();
+    let reply = CLAUDE.split_inclusive('\n').nth(1).unwrap();
+    assert_eq!(c.feed(reply.as_bytes()), None);
+    c.send("slow").unwrap();
+    c
+}
+
+#[test]
+fn claude_recorded_read() {
+    let mut lines = CLAUDE.split_inclusive('\n');
+    let (mut c, start) = start_claude();
+    assert_eq!(
+        written(start),
+        serde_json::from_str::<Value>(lines.next().unwrap()).unwrap()
+    );
+    assert_eq!(c.feed(lines.next().unwrap().as_bytes()), None);
+    assert_eq!(
+        c.session.model,
+        Some((
+            "anthropic".into(),
+            "claude-opus-5-5".into(),
+            "medium".into()
+        ))
+    );
+    let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    let message = prompt["message"]["content"].as_str().unwrap();
+    assert_eq!(written(c.send(message).unwrap()), prompt);
+    let mut requested = false;
+    let mut fragments = Vec::new();
+    for line in lines {
+        assert_eq!(c.session.state, State::Working(1));
+        assert_eq!(c.feed(line.as_bytes()), None);
+        requested |= line.contains(r#""status":"requesting""#);
+        assert_eq!(c.session.saved, requested);
+        if line.contains(r#""type":"text_delta""#) {
+            let Some(Item::Text { text, .. }) = c.session.items.last() else {
+                panic!("no text")
+            };
+            fragments.push(text.clone());
+        }
+    }
+    assert_eq!(
+        fragments,
+        ["Read", "Reading it.", "It s", "It says fixture contents."]
+    );
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User(message.into()),
+            Item::Text {
+                text: "Look first.".into(),
+                complete: true,
+                thinking: true,
+            },
+            text("Reading it.", true),
+            Item::Tool {
+                name: "Read".into(),
+                arguments: json!({"file_path":"/project/file.txt"}),
+                status: ToolStatus::Succeeded,
+                result: vec![json!({"type":"text","text":"1\tfixture contents\n2\t"})],
+            },
+            text("It says fixture contents.", true),
+            Item::Outcome(Outcome::Completed)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+const CLAUDE_CALL: &str = r#"{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"sleep 30"}}]}}"#;
+const CLAUDE_IDLE: &str = r#"{"type":"system","subtype":"session_state_changed","state":"idle"}"#;
+
+#[test]
+fn claude_interrupt_leaves_a_stopped_call_unknown() {
+    let mut c = claude_working();
+    event(&mut c, CLAUDE_CALL);
+    assert_eq!(
+        written(c.interrupt(1).unwrap()),
+        json!({"type":"control_request","request_id":"2","request":{"subtype":"interrupt"}})
+    );
+    assert_eq!(c.session.state, State::Interrupting(1));
+    event(
+        &mut c,
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"still_queued":[]}}}"#,
+    );
+    event(
+        &mut c,
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"stopped"}]}}"#,
+    );
+    event(
+        &mut c,
+        r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","errors":["[ede_diagnostic]"]}"#,
+    );
+    event(&mut c, CLAUDE_IDLE);
+    assert_eq!(c.session.state, State::Ready);
+    assert_eq!(
+        c.session.items[1..],
+        [
+            Item::Tool {
+                name: "Bash".into(),
+                arguments: json!({"command":"sleep 30"}),
+                status: ToolStatus::Unknown,
+                result: vec![json!({"type":"text","text":"stopped"})],
+            },
+            Item::Outcome(Outcome::Interrupted)
+        ]
+    );
+}
+
+#[test]
+fn claude_refused_interrupt_resumes_work() {
+    let mut c = claude_working();
+    c.interrupt(1).unwrap();
+    event(
+        &mut c,
+        r#"{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"no"}}"#,
+    );
+    assert_eq!(c.session.state, State::Working(1));
+}
+
+#[test]
+fn claude_failure_before_ready_fails_startup() {
+    for input in [
+        "Error: not logged in",
+        r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: x"]}"#,
+    ] {
+        let (mut c, _) = start_claude();
+        assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
+        c.exited(ChildExit::Code(1));
+        assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
+    }
 }

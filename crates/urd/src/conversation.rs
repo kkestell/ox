@@ -11,7 +11,9 @@ mod live;
 mod tests;
 
 use session::{Item, Session, State, Stop};
-use ur_pi as pi;
+use ur_agents::Agent;
+pub(crate) use ur_agents::Harness;
+use ur_harness::Phase;
 use ur_protocol::ChildExit;
 
 #[derive(Debug, PartialEq)]
@@ -23,32 +25,29 @@ enum Command {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Conversation {
     session: Session,
-    pi: pi::Pi,
+    agent: Agent,
 }
 
 impl Conversation {
-    fn start(model: Option<(String, String, String)>, items: Vec<Item>) -> (Self, Command) {
-        let (pi, command) = pi::Pi::start();
-        (
-            Self {
-                session: Session::new(pi::INTERRUPTIBLE, model, items),
-                pi,
-            },
-            Command::Write(command),
-        )
+    fn start(agent: Agent, model: Option<(String, String, String)>, items: Vec<Item>) -> Self {
+        Self {
+            session: Session::new(agent.harness().interruptible(), model, items),
+            agent,
+        }
     }
 
     fn send(&mut self, prompt: &str) -> Option<Command> {
-        self.session
-            .begin(Some(prompt))
-            .then(|| Command::Write(self.pi.prompt(prompt)))
+        if !self.session.begin(Some(prompt)) {
+            return None;
+        }
+        Some(Command::Write(self.agent.prompt(prompt)))
     }
 
     fn interrupt(&mut self, work: usize) -> Option<Command> {
         if !self.session.interrupt(work) {
             return None;
         }
-        self.pi.interrupt().map(Command::Write)
+        self.agent.interrupt().map(Command::Write)
     }
 
     fn stop(&mut self) -> Option<Command> {
@@ -82,13 +81,12 @@ impl Conversation {
         let mut changes = Vec::new();
         while !bytes.is_empty() {
             let phase = match self.session.state {
-                State::Starting => pi::Phase::Starting,
-                State::Ready => pi::Phase::Ready,
-                _ => pi::Phase::Busy,
+                State::Starting => Phase::Starting,
+                State::Ready => Phase::Ready,
+                _ => Phase::Busy,
             };
-            let result = self
-                .pi
-                .feed(&mut bytes, phase, &self.session.items, &mut changes);
+            let items = &self.session.items;
+            let result = self.agent.feed(&mut bytes, phase, items, &mut changes);
             for change in changes.drain(..) {
                 self.session.apply(change);
             }
@@ -99,10 +97,10 @@ impl Conversation {
                     .then_some(Command::Stop);
             }
         }
-        if matches!(self.session.state, State::Interrupting(_)) {
-            return self.pi.deferred_interrupt().map(Command::Write);
+        if !matches!(self.session.state, State::Interrupting(_)) {
+            return None;
         }
-        None
+        self.agent.deferred_interrupt().map(Command::Write)
     }
 
     fn exited(&mut self, exit: ChildExit) {

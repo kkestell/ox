@@ -5,8 +5,8 @@ mod common;
 mod loopback;
 
 use std::fs;
-use std::io::ErrorKind;
-use std::net::{TcpListener, TcpStream};
+use std::io::{ErrorKind, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,6 +50,7 @@ impl Server<'_> {
             self.paths,
             RequestBody::StartSession {
                 directory: dir.display().to_string(),
+                harness: "pi".into(),
             },
         );
         let ResponseBody::SessionStarted { session } = reply else {
@@ -704,6 +705,7 @@ fn refused_and_abandoned_preparations_leave_the_old_session_usable() {
     let installer = prepared(&paths);
     refused(RequestBody::StartSession {
         directory: dir.display().to_string(),
+        harness: "pi".into(),
     });
     refused(RequestBody::StopSession { session });
     refused(PREPARE);
@@ -868,13 +870,31 @@ fn pi_daemon(root: &Path, paths: &Paths, args: &[&str]) -> Daemon {
     daemon
 }
 
-struct PiSession<'a> {
+struct Agent<'a> {
     paths: &'a Paths,
     listener: TcpListener,
+    harness: &'static str,
     id: i64,
 }
 
-impl PiSession<'_> {
+impl<'a> Agent<'a> {
+    fn start(paths: &'a Paths, listener: TcpListener, root: &Path, harness: &'static str) -> Self {
+        let directory = root.join("project").display().to_string();
+        let start = RequestBody::StartSession {
+            directory,
+            harness: harness.into(),
+        };
+        let ResponseBody::SessionStarted { session } = request(paths, start) else {
+            panic!("start failed")
+        };
+        Self {
+            paths,
+            listener,
+            harness,
+            id: session,
+        }
+    }
+
     fn accept(&self) -> (TcpStream, Value) {
         let mut stream = until("waiting for a provider request", || {
             match self.listener.accept() {
@@ -897,7 +917,10 @@ impl PiSession<'_> {
     }
 
     fn answer(&self, stream: &mut TcpStream, answer: &str) {
-        chunk(stream, &json!({"content":answer}), Some("stop"));
+        match self.harness {
+            "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
+            _ => anthropic(stream, &json!({"type":"text", "text":answer})),
+        }
         let db = Connection::open(self.paths.database()).unwrap();
         until("waiting for the answer to settle", || {
             let sql = "SELECT state FROM sessions WHERE id=?";
@@ -921,19 +944,12 @@ fn pi_resumes_its_context() {
     let _guard = KillHolders(paths.holders());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    loopback::configure(root, &listener);
+    // Ur's Pi configuration points at the loopback provider. The daemon's own
+    // `PI_CODING_AGENT_DIR` names a directory that does not exist.
+    loopback::configure(root, &paths.data().join("pi"), &listener);
     let daemon = pi_daemon(root, &paths, &[]);
-    let directory = root.join("project").display().to_string();
-    let ResponseBody::SessionStarted { session } =
-        request(&paths, RequestBody::StartSession { directory })
-    else {
-        panic!("start failed")
-    };
-    let pi = PiSession {
-        paths: &paths,
-        listener,
-        id: session,
-    };
+    let pi = Agent::start(&paths, listener, root, "pi");
+    let session = pi.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = pi.send(&format!("Read {path}."));
     let call = json!({"index":0, "id":"call_0", "type":"function",
@@ -945,7 +961,8 @@ fn pi_resumes_its_context() {
     pi.answer(&mut stream, "Red maple.");
     assert!(
         paths
-            .pi_sessions()
+            .data()
+            .join("pi/sessions")
             .join(format!("{session}.jsonl"))
             .exists()
     );
@@ -994,4 +1011,126 @@ fn pi_resumes_its_context() {
     assert_eq!(archive(false), ResponseBody::Accepted);
     let body = pi.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
+}
+
+/// Streams one Anthropic message holding `block` and ends the response.
+fn anthropic(stream: &mut TcpStream, block: &Value) {
+    let (start, delta, stop) = if block["type"] == "text" {
+        let delta = json!({"type":"text_delta", "text":block["text"]});
+        (json!({"type":"text", "text":""}), delta, "end_turn")
+    } else {
+        let mut start = block.clone();
+        start["input"] = json!({});
+        let input = block["input"].to_string();
+        let delta = json!({"type":"input_json_delta", "partial_json":input});
+        (start, delta, "tool_use")
+    };
+    let message = json!({"id":"msg_fixture", "type":"message", "role":"assistant",
+        "model":"fixture", "content":[], "stop_reason":null, "stop_sequence":null,
+        "usage":{"input_tokens":1, "output_tokens":1}});
+    for event in [
+        json!({"type":"message_start", "message":message}),
+        json!({"type":"content_block_start", "index":0, "content_block":start}),
+        json!({"type":"content_block_delta", "index":0, "delta":delta}),
+        json!({"type":"content_block_stop", "index":0}),
+        json!({"type":"message_delta", "delta":{"stop_reason":stop, "stop_sequence":null},
+            "usage":{"output_tokens":1}}),
+        json!({"type":"message_stop"}),
+    ] {
+        write!(
+            stream,
+            "event: {}\ndata: {event}\n\n",
+            event["type"].as_str().unwrap()
+        )
+        .unwrap();
+    }
+    stream.shutdown(Shutdown::Write).unwrap();
+}
+
+/// A daemon whose own environment carries an override Ur must keep from Claude.
+fn claude_daemon(root: &Path, paths: &Paths) -> Daemon {
+    let bin = root.join("bin").display().to_string();
+    let mut daemon = Daemon(
+        Command::new(urd())
+            .env_clear()
+            .env("HOME", root.join("home"))
+            .env("TMPDIR", root.join("tmp"))
+            .env("PATH", format!("{bin}:/usr/bin:/bin"))
+            .env("CLAUDE_CODE_EFFORT_LEVEL", "low")
+            .env("UR_STATE_DIR", paths.state())
+            .env("UR_DATA_DIR", paths.data())
+            .spawn()
+            .unwrap(),
+    );
+    daemon.connect(paths);
+    daemon
+}
+
+#[test]
+#[ignore = "requires Claude Code"]
+fn claude_resumes_its_context() {
+    let claude = std::env::var_os("UR_TEST_CLAUDE").expect("UR_TEST_CLAUDE names Claude Code");
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let _guard = KillHolders(paths.holders());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    loopback::configure(root, &root.join("agent"), &listener);
+    fs::create_dir(root.join("bin")).unwrap();
+    std::os::unix::fs::symlink(claude, root.join("bin/claude")).unwrap();
+    // Ur's Claude configuration points at the loopback provider.
+    let address = listener.local_addr().unwrap();
+    let settings = json!({"env":{"ANTHROPIC_BASE_URL":format!("http://{address}"),
+        "ANTHROPIC_API_KEY":"fixture-key", "ANTHROPIC_MODEL":"fixture",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"}});
+    fs::create_dir_all(paths.data().join("claude")).unwrap();
+    fs::write(
+        paths.data().join("claude").join("settings.json"),
+        settings.to_string(),
+    )
+    .unwrap();
+    let daemon = claude_daemon(root, &paths);
+    let claude = Agent::start(&paths, listener, root, "claude");
+    let session = claude.id;
+    let (path, contents) = loopback::FILES[0];
+    let file = root.join("project").join(path).canonicalize().unwrap();
+    let (mut stream, _) = claude.send(&format!("Read {path}."));
+    let call = json!({"type":"tool_use", "id":"toolu_0", "name":"Read",
+        "input":{"file_path":file}});
+    anthropic(&mut stream, &call);
+    let (mut stream, body) = claude.accept();
+    assert!(body["messages"].to_string().contains(contents), "{body}");
+    claude.answer(&mut stream, "Red maple.");
+    // The daemon's `CLAUDE_CODE_EFFORT_LEVEL=low` never reached Claude.
+    let db = Connection::open(paths.database()).unwrap();
+    let sql = "SELECT model FROM sessions WHERE id=?";
+    let model: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
+    assert_ne!(
+        serde_json::from_str::<Value>(&model).unwrap()[2],
+        "low",
+        "{model}"
+    );
+    assert!(paths.data().join("claude").join("projects").is_dir());
+    let context = |body: &Value, answer| {
+        let messages = body["messages"].to_string();
+        messages.contains(answer) && messages.contains(contents)
+    };
+    let mut list = watch(&paths);
+    let stop = RequestBody::StopSession { session };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    let body = claude.ask("Which tree?", "A maple.");
+    assert!(context(&body, "Red maple."), "{body}");
+    drop(daemon);
+
+    let _daemon = claude_daemon(root, &paths);
+    until("stopping the agent after an unprepared restart", || {
+        fs::read_dir(paths.holders())
+            .unwrap()
+            .next()
+            .is_none()
+            .then_some(())
+    });
+    let body = claude.ask("Which color?", "Red.");
+    assert!(context(&body, "A maple."), "{body}");
 }

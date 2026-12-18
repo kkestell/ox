@@ -116,7 +116,7 @@ impl Driver {
             relay.bytes.load(Ordering::Relaxed),
             start.elapsed()
         );
-        self.expect("id:model", "loopback · fixture · Thinking: off");
+        self.expect("id:model", "Pi · loopback · fixture · Thinking: off");
         relay
     }
 }
@@ -208,6 +208,15 @@ fn macos_conversation_window() {
     });
     ui.command("appearance light");
     ui.capture("short");
+    ui.command("click id:new");
+    until("new session menu", || {
+        (!ui.visible("id:popup-menu").is_empty()).then_some(())
+    });
+    ui.capture("new-session");
+    ui.command("key escape");
+    until("closed menu", || {
+        ui.visible("id:popup-menu").is_empty().then_some(())
+    });
     ui.command("click id:disclosure within=item-1");
     ui.command("click id:disclosure within=item-2");
     ui.command("appearance dark");

@@ -83,7 +83,7 @@ fn reserved_id_and_failed_launch_leave_no_directory() -> io::Result<()> {
 }
 
 #[test]
-fn registered_child_sees_its_directory_and_search_path() -> io::Result<()> {
+fn registered_child_sees_its_directory_and_environment() -> io::Result<()> {
     let dir = tempdir_in("/tmp")?;
     let work = dir.path().join("working directory");
     fs::create_dir(&work)?;
@@ -91,11 +91,12 @@ fn registered_child_sees_its_directory_and_search_path() -> io::Result<()> {
     let leaked = fcntl_dupfd_cloexec(&writer, 64)?;
     fcntl_setfd(&leaked, FdFlags::empty())?;
     let script = r#"test ! -e /dev/fd/$1 || exit 1
-        read id < registered; echo "$id"; echo "$PATH"; pwd -P"#;
+        read id < registered; echo "$id"; echo "$PATH ${HOME-unset}"; pwd -P"#;
     let holder = shell(&dir, script)
         .args(["sh", &leaked.as_raw_fd().to_string()])
         .current_dir(&work)
-        .search_path("/some/bin:/other/bin")
+        .env("PATH", "/some/bin:/other/bin")
+        .env_remove("HOME")
         .start_registered(|id| {
             assert!(!dir.path().join(id.as_str()).try_exists()?);
             assert!(!dir.path().join(format!(".start-{id}")).try_exists()?);
@@ -104,7 +105,11 @@ fn registered_child_sees_its_directory_and_search_path() -> io::Result<()> {
     drop(leaked);
     guarded(holder, move |h| {
         let cwd = work.canonicalize()?;
-        let expected = format!("{}\n/some/bin:/other/bin\n{}\n", h.id(), cwd.display());
+        let expected = format!(
+            "{}\n/some/bin:/other/bin unset\n{}\n",
+            h.id(),
+            cwd.display()
+        );
         assert_eq!(rest(h.follow(0)?), expected.as_bytes());
         Ok(())
     })

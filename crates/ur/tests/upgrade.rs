@@ -168,11 +168,11 @@ fn read_items((path, contents): (&str, &str), answer: &str) -> Vec<Item> {
 
 /// Configures the agent's Pi environment for a new loopback provider and checks
 /// that Pi runs in it before anything is installed.
-fn provider(pi: &Path) -> TcpListener {
+fn provider(pi: &Path, agent: &Path) -> TcpListener {
     fs::create_dir(pi).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    loopback::configure(pi, &listener);
+    loopback::configure(pi, agent, &listener);
     let mut version = Command::new("pi");
     version
         .arg("--version")
@@ -186,14 +186,14 @@ fn provider(pi: &Path) -> TcpListener {
 fn pi_handoff(fixture: &Fixture) {
     let paths = &fixture.paths;
     let pi = fixture.pi.as_deref().unwrap();
-    let listener = provider(pi);
+    let listener = provider(pi, &paths.data().join("pi"));
     let seed = fixture.first_install();
     // Build before any answer waits on the upgrade.
     let next_build = fixture.build();
     let project = pi.join("project").display().to_string();
     let start = || {
-        let directory = project.clone();
-        let reply = request(paths, RequestBody::StartSession { directory });
+        let (directory, harness) = (project.clone(), "pi".into());
+        let reply = request(paths, RequestBody::StartSession { directory, harness });
         let ResponseBody::SessionStarted { session } = reply else {
             panic!("start failed: {reply:?}")
         };

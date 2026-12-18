@@ -22,7 +22,7 @@ The Pi 1.10.0 probes ran on macOS over stdio against a loopback test provider. E
 
 ```sh
 pi --mode rpc --no-extensions --no-mcp --no-skills --no-prompt-templates \
-  --tools read,bash,edit,write --session <data>/pi/<session>.jsonl
+  --tools read,bash,edit,write --session <data>/pi/sessions/<session>.jsonl
 ```
 
 Pi used the launch directory for the system prompt and `bash`. One process

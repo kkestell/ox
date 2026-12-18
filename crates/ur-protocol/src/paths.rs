@@ -74,12 +74,6 @@ impl Paths {
     pub fn database(&self) -> PathBuf {
         self.data.join("ur.db")
     }
-
-    /// Pi session files, one per session, in the data directory.
-    #[must_use]
-    pub fn pi_sessions(&self) -> PathBuf {
-        self.data.join("pi")
-    }
 }
 
 fn resolve(

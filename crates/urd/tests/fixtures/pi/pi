@@ -9,7 +9,7 @@ IFS= read -r hello
 {
     IFS= read -r request
     IFS= read -r state
-} < "$PI_RECORDING"
+} < "$UR_TEST_RECORDING"
 [ "$hello" = "$request" ] || exit 1
 case ${PWD##*/} in
     startup) echo 'fixture startup failed' >&2; exit 1 ;;
@@ -54,11 +54,11 @@ while IFS= read -r line; do
             continue ;;
         quit) exit 7 ;;
         'wait here'|tool)
-            /usr/bin/awk '/"type":"turn_start"/{print_run=1} print_run{print} /"type":"tool_execution_end"/{exit}' "$PI_RECORDING"
+            /usr/bin/awk '/"type":"turn_start"/{print_run=1} print_run{print} /"type":"tool_execution_end"/{exit}' "$UR_TEST_RECORDING"
             printf '%s %s\n' "$$" "$prompt" >> received
             if [ "$prompt" = tool ]; then
                 await finish
-                /usr/bin/awk '/"type":"tool_execution_end"/{n++} n==2{print}' "$PI_RECORDING"
+                /usr/bin/awk '/"type":"tool_execution_end"/{n++} n==2{print}' "$UR_TEST_RECORDING"
             fi
             continue ;;
         stream|pending)

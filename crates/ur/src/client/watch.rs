@@ -3,12 +3,14 @@ use std::io;
 
 use gpui_kit::{Context, Focusable, ScrollStrategy, Window};
 use ur_protocol::{
-    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, write_message,
+    HarnessInfo, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
+    write_message,
 };
 
 use super::{Client, Daemon, Transcript};
 
 pub(super) const LIST: u64 = 1;
+pub(super) const HARNESSES: u64 = 2;
 
 pub(super) enum Pending {
     Start { select: bool },
@@ -17,6 +19,7 @@ pub(super) enum Pending {
 
 pub(super) struct Watch {
     next: u64,
+    pub harnesses: Vec<HarnessInfo>,
     snapshot: Option<BTreeMap<i64, SessionInfo>>,
     open: Option<u64>,
     loading: Option<Transcript>,
@@ -27,7 +30,8 @@ pub(super) struct Watch {
 impl Default for Watch {
     fn default() -> Self {
         Self {
-            next: LIST + 1,
+            next: HARNESSES + 1,
+            harnesses: Vec::new(),
             snapshot: Some(BTreeMap::new()),
             open: None,
             loading: None,
@@ -47,6 +51,7 @@ impl Client {
             return false;
         };
         watch.snapshot.is_none()
+            && !watch.harnesses.is_empty()
             && watch.started.is_none()
             && !watch
                 .pending
@@ -202,7 +207,12 @@ impl Client {
         };
         let Response { id, body } = reply;
         let mut choose = None;
-        if id == LIST {
+        if id == HARNESSES {
+            let ResponseBody::Harnesses { harnesses } = body else {
+                return Err(io::Error::other("expected harnesses"));
+            };
+            watch.harnesses = harnesses;
+        } else if id == LIST {
             match body {
                 ResponseBody::Session { session } => {
                     if let Some(snapshot) = &mut watch.snapshot {

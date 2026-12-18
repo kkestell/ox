@@ -13,10 +13,15 @@ BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(she
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
 # Cargo.toml, failing on any warning. Also check the protocol, harnesses, holder and daemon for Linux.
+# Only ur-agents may depend on a harness crate, so harness details stay out of the rest.
 lint:
 	cargo fmt --all --check
+	@for harness in ur-pi ur-claude; do \
+		users=$$(cargo tree --locked -i $$harness -e normal,build,dev --depth 1 --prefix none --format '{p}' | tail -n +2 | cut -d' ' -f1 | sort -u | paste -sd' ' -); \
+		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
+	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-pi -p ur-hold -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-pi -p ur-claude -p ur-agents -p ur-hold -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked
@@ -25,6 +30,13 @@ test:
 test-pi:
 	scripts/test-named.sh '-p urd --bin urd' conversation::live::read_interrupt_follow_up
 	scripts/test-named.sh '-p urd --test sessions' pi_resumes_its_context
+
+# CLAUDE names the Claude Code executable, which must run with a private HOME.
+CLAUDE ?= $(shell command -v claude)
+
+.PHONY: test-claude
+test-claude:
+	UR_TEST_CLAUDE=$(CLAUDE) scripts/test-named.sh '-p urd --test sessions' claude_resumes_its_context
 
 # Isolated debug stack, but a real window on the current macOS desktop.
 .PHONY: test-client-window

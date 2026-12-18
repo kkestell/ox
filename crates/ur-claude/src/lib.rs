@@ -1,0 +1,434 @@
+//! Claude Code's stream-json commands and the conversation changes reported by its output.
+
+use std::collections::HashMap;
+use std::env;
+use std::ffi::OsString;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use ur_harness::{Change, Item, Launch, Outcome, Phase, ToolStatus};
+
+/// Ur's ID for Claude Code, also the name of its directory.
+pub const ID: &str = "claude";
+
+/// Name to show.
+pub const NAME: &str = "Claude Code";
+
+/// Executable to find on the search path.
+pub const PROGRAM: &str = "claude";
+
+/// Whether Claude can interrupt work without exiting.
+pub const INTERRUPTIBLE: bool = true;
+
+/// Launch arguments, before the one that names the conversation.
+///
+/// Claude marks the end of work only with session state events. Background tasks would
+/// outlive a parked agent, and another Claude session's message would start work no one asked for.
+const ARGS: &[&str] = &[
+    "-p",
+    "--input-format=stream-json",
+    "--output-format=stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    "--thinking-display=summarized",
+    "--permission-mode=bypassPermissions",
+    "--tools=Bash,Read,Edit,Write",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    concat!(
+        r#"--settings={"crossSessionInbound":"refuse","env":{"#,
+        r#""CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS":"1","CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"1"}}"#,
+    ),
+];
+
+// Tool results can carry base64 images.
+const MAX_RECORD: usize = 64 << 20;
+
+/// Live stream-json state for one Claude process.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Claude {
+    #[serde(skip)]
+    line: Vec<u8>,
+    saved: bool,
+    serial: u64,
+    interrupt: Option<String>,
+    interrupted: bool,
+    outcome: Option<Outcome>,
+    message: String,
+    lines: usize,
+    blocks: HashMap<usize, usize>,
+    calls: HashMap<String, usize>,
+}
+
+struct Record<'a> {
+    items: &'a [Item],
+    next: usize,
+    changes: &'a mut Vec<Change>,
+}
+
+impl Record<'_> {
+    fn add(&mut self, item: Item) -> usize {
+        let position = self.next;
+        self.next += 1;
+        self.changes.push(Change::Add(item));
+        position
+    }
+}
+
+fn write(command: &Value) -> Vec<u8> {
+    let mut line = command.to_string().into_bytes();
+    line.push(b'\n');
+    line
+}
+
+fn error_text(result: &Value) -> String {
+    if let Some(text) = result["result"].as_str().filter(|t| !t.is_empty()) {
+        return text.into();
+    }
+    if let Some(errors) = result["errors"].as_array().filter(|e| !e.is_empty()) {
+        return errors
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    result["subtype"].as_str().unwrap_or("Claude failed").into()
+}
+
+impl Claude {
+    /// Start the conversation of `session`, resuming it once an earlier run reported
+    /// [`Change::Saved`].
+    ///
+    /// Claude keeps its configuration, login and conversations in `home`, a directory of its
+    /// own, and ignores the user's Claude settings and the inherited `ANTHROPIC_*` and
+    /// `CLAUDE*` variables. The conversation ID is a UUID made from `session`.
+    #[must_use]
+    pub fn start(session: i64, saved: bool, home: &Path) -> (Self, Launch) {
+        let conversation = format!("00000000-0000-4000-8000-{session:012x}");
+        let name = if saved {
+            format!("--resume={conversation}")
+        } else {
+            format!("--session-id={conversation}")
+        };
+        let inherited = env::vars_os().map(|(key, _)| key).filter(|key| {
+            key.to_str()
+                .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
+        });
+        let query = json!({"type":"control_request", "request_id":"1",
+            "request":{"subtype":"get_settings"}});
+        let launch = Launch {
+            program: PROGRAM,
+            args: ARGS
+                .iter()
+                .map(OsString::from)
+                .chain([name.into()])
+                .collect(),
+            env: inherited
+                .map(|key| (key, None))
+                .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
+                .collect(),
+            first: write(&query),
+        };
+        let claude = Self {
+            saved,
+            serial: 1,
+            ..Self::default()
+        };
+        (claude, launch)
+    }
+
+    /// Whether no pending interrupt prevents handoff.
+    #[must_use]
+    pub fn can_handoff(&self) -> bool {
+        self.interrupt.is_none()
+    }
+
+    /// Encode a prompt.
+    #[must_use]
+    pub fn prompt(&self, prompt: &str) -> Vec<u8> {
+        write(&json!({"type":"user", "session_id":"",
+            "message":{"role":"user", "content":prompt}}))
+    }
+
+    /// Encode an interrupt and remember the reply to expect.
+    pub fn interrupt(&mut self) -> Vec<u8> {
+        self.serial += 1;
+        let id = self.serial.to_string();
+        let command = json!({"type":"control_request", "request_id":id,
+            "request":{"subtype":"interrupt"}});
+        self.interrupt = Some(id);
+        self.interrupted = true;
+        write(&command)
+    }
+
+    /// Consume through the next LF, buffering any unfinished record.
+    /// Apply the changes in order before feeding the next record.
+    ///
+    /// # Errors
+    /// Oversized or invalid output stops decoding. Apply any preceding changes even on error.
+    pub fn feed(
+        &mut self,
+        bytes: &mut &[u8],
+        phase: Phase,
+        items: &[Item],
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        let len = bytes
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(bytes.len(), |i| i + 1);
+        let (part, rest) = bytes.split_at(len);
+        *bytes = rest;
+        ensure!(
+            len <= MAX_RECORD - self.line.len(),
+            "Claude record too long"
+        );
+        self.line.extend_from_slice(part);
+        if part.ends_with(b"\n") {
+            let mut line = std::mem::take(&mut self.line);
+            let mut out = Record {
+                items,
+                next: items.len(),
+                changes,
+            };
+            self.record(&line, phase, &mut out)?;
+            line.clear();
+            self.line = line;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, line: &[u8], phase: Phase, out: &mut Record<'_>) -> Result<()> {
+        let line = str::from_utf8(line)?;
+        // Claude can report a failure as plain text.
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            bail!("Claude: {}", line.trim());
+        };
+        match record["type"]
+            .as_str()
+            .context("missing Claude record type")?
+        {
+            "control_response" => self.reply(&record["response"], phase, out)?,
+            "result" if phase == Phase::Starting => bail!("{}", error_text(&record)),
+            "result" => self.result(&record),
+            "system" => match record["subtype"].as_str() {
+                Some("init") => out.changes.push(Change::Begin),
+                // By the first model request, the transcript holds the prompt.
+                Some("status") if record["status"] == "requesting" && !self.saved => {
+                    self.saved = true;
+                    out.changes.push(Change::Saved);
+                }
+                Some("session_state_changed")
+                    if record["state"] == "idle" && phase == Phase::Busy =>
+                {
+                    self.interrupted = false;
+                    self.calls.clear();
+                    self.start_message("");
+                    out.changes.push(Change::Finish(
+                        self.outcome.take().unwrap_or(Outcome::Completed),
+                    ));
+                }
+                _ => {}
+            },
+            "stream_event" | "assistant" | "user" if phase != Phase::Busy => {
+                bail!("Claude sent work outside a run")
+            }
+            "stream_event" => self.stream(&record["event"], out)?,
+            "assistant" => self.assistant(&record["message"], out)?,
+            "user" => self.results(&record["message"]["content"], out)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn reply(&mut self, reply: &Value, phase: Phase, out: &mut Record<'_>) -> Result<()> {
+        let id = reply["request_id"]
+            .as_str()
+            .context("missing Claude request ID")?;
+        let success = reply["subtype"] == "success";
+        if id == "1" && phase == Phase::Starting {
+            ensure!(
+                success,
+                "Claude startup failed: {}",
+                reply["error"].as_str().unwrap_or_default()
+            );
+            let applied = &reply["response"]["applied"];
+            let provider = match applied["apiProvider"]
+                .as_str()
+                .context("Claude has no provider")?
+            {
+                "firstParty" => "anthropic",
+                other => other,
+            };
+            out.changes.push(Change::Ready((
+                provider.into(),
+                applied["model"]
+                    .as_str()
+                    .context("Claude has no model")?
+                    .into(),
+                applied["effort"].as_str().unwrap_or_default().into(),
+            )));
+        } else if self.interrupt.as_deref() == Some(id) {
+            self.interrupt = None;
+            if !success {
+                out.changes.push(Change::InterruptFailed);
+            }
+        }
+        Ok(())
+    }
+
+    fn result(&mut self, result: &Value) {
+        let aborted = result["terminal_reason"]
+            .as_str()
+            .is_some_and(|reason| reason.starts_with("aborted"));
+        let failed = result["is_error"] == true || result["subtype"] != "success";
+        self.outcome = Some(if aborted {
+            Outcome::Interrupted
+        } else if failed {
+            Outcome::Failed(error_text(result))
+        } else {
+            Outcome::Completed
+        });
+    }
+
+    fn start_message(&mut self, id: &str) {
+        if self.message != id {
+            id.clone_into(&mut self.message);
+            self.lines = 0;
+            self.blocks.clear();
+        }
+    }
+
+    fn text(
+        &mut self,
+        out: &mut Record<'_>,
+        index: usize,
+        thinking: bool,
+        content: &str,
+        append: bool,
+    ) -> Result<usize> {
+        let Some(&ix) = self.blocks.get(&index) else {
+            let ix = out.add(Item::Text {
+                text: content.into(),
+                thinking,
+                complete: false,
+            });
+            self.blocks.insert(index, ix);
+            return Ok(ix);
+        };
+        let Item::Text {
+            text,
+            thinking: kind,
+            ..
+        } = &out.items[ix]
+        else {
+            bail!("Claude changed block type")
+        };
+        ensure!(*kind == thinking, "Claude changed text type");
+        if append {
+            out.changes.push(Change::Append(ix, content.into()));
+        } else if text != content {
+            out.changes.push(Change::ReplaceText(ix, content.into()));
+        }
+        Ok(ix)
+    }
+
+    fn stream(&mut self, event: &Value, out: &mut Record<'_>) -> Result<()> {
+        match event["type"].as_str() {
+            Some("message_start") => self.start_message(
+                event["message"]["id"]
+                    .as_str()
+                    .context("missing Claude message ID")?,
+            ),
+            Some("content_block_delta") => {
+                let delta = &event["delta"];
+                let (thinking, text) = match delta["type"].as_str() {
+                    Some("text_delta") => (false, &delta["text"]),
+                    Some("thinking_delta") => (true, &delta["thinking"]),
+                    _ => return Ok(()),
+                };
+                let text = text.as_str().context("missing Claude delta")?;
+                // Without a thinking summary, thinking deltas are empty.
+                if !text.is_empty() {
+                    let index = event["index"].as_u64().context("missing Claude index")?;
+                    self.text(out, usize::try_from(index)?, thinking, text, true)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    // Each line of one model message carries its next blocks, so the count of earlier
+    // lines' blocks is the stream index.
+    fn assistant(&mut self, message: &Value, out: &mut Record<'_>) -> Result<()> {
+        self.start_message(
+            message["id"]
+                .as_str()
+                .context("missing Claude message ID")?,
+        );
+        let content = message["content"]
+            .as_array()
+            .context("missing Claude content")?;
+        let first = self.lines;
+        self.lines += content.len();
+        for (i, block) in content.iter().enumerate() {
+            let index = first + i;
+            match block["type"].as_str() {
+                Some(kind @ ("text" | "thinking")) => {
+                    let text = block[kind].as_str().context("invalid Claude text")?;
+                    if text.is_empty() && !self.blocks.contains_key(&index) {
+                        continue;
+                    }
+                    let ix = self.text(out, index, kind == "thinking", text, false)?;
+                    out.changes.push(Change::CompleteText(ix));
+                }
+                Some("tool_use") => {
+                    let id = block["id"].as_str().context("missing Claude tool ID")?;
+                    ensure!(!self.calls.contains_key(id), "duplicate Claude tool ID");
+                    // Permissions are bypassed, so the call may start at once.
+                    let ix = out.add(Item::Tool {
+                        name: block["name"]
+                            .as_str()
+                            .context("missing Claude tool name")?
+                            .into(),
+                        arguments: block["input"].clone(),
+                        status: ToolStatus::Running,
+                        result: Vec::new(),
+                    });
+                    self.calls.insert(id.into(), ix);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn results(&mut self, content: &Value, out: &mut Record<'_>) -> Result<()> {
+        // A string is a prompt, not tool results.
+        let Some(blocks) = content.as_array() else {
+            return Ok(());
+        };
+        for block in blocks.iter().filter(|b| b["type"] == "tool_result") {
+            let id = block["tool_use_id"]
+                .as_str()
+                .context("missing Claude tool result ID")?;
+            let ix = *self.calls.get(id).context("unknown Claude tool call")?;
+            // An interrupted call may have run in part.
+            let status = match (block["is_error"] == true, self.interrupted) {
+                (false, _) => ToolStatus::Succeeded,
+                (true, false) => ToolStatus::Failed,
+                (true, true) => ToolStatus::Unknown,
+            };
+            let result = match &block["content"] {
+                Value::String(text) => vec![json!({"type":"text", "text":text})],
+                Value::Array(blocks) => blocks.clone(),
+                _ => bail!("invalid Claude tool result"),
+            };
+            out.changes.push(Change::ToolFinished(ix, status, result));
+        }
+        Ok(())
+    }
+}

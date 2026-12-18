@@ -191,6 +191,10 @@ impl Client {
         if let Err(error) = this.update_in(cx, |client, _, cx| {
             client.launch_notice = None;
             link.send(Request {
+                id: watch::HARNESSES,
+                body: RequestBody::ListHarnesses,
+            })?;
+            link.send(Request {
                 id: watch::LIST,
                 body: RequestBody::WatchSessions,
             })?;

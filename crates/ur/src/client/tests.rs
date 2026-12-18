@@ -27,8 +27,8 @@ use gpui_kit::{
 };
 use serde_json::json;
 use ur_protocol::{
-    Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, Stop, Welcome, read_message, write_message,
+    HarnessInfo, Hello, HelloReply, Item, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, SessionState, Stop, Welcome, read_message, write_message,
 };
 
 fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
@@ -43,6 +43,7 @@ fn session(paths: &Paths, dir: &Path) -> i64 {
         paths,
         RequestBody::StartSession {
             directory: dir.display().to_string(),
+            harness: "pi".into(),
         },
     ) else {
         panic!("failed to start")
@@ -274,7 +275,7 @@ impl Ui {
                 && client
                     .action_target()
                     .is_some_and(|s| s.state == SessionState::Ready)
-                && w.find("model").label() == Some("loopback · fixture · Thinking: off")
+                && w.find("model").label() == Some("Pi · loopback · fixture · Thinking: off")
         });
     }
 
@@ -544,6 +545,17 @@ impl Peer {
     }
 
     fn open(&self, ui: &Ui, cx: &mut TestAppContext) -> u64 {
+        let harnesses = self.expect(ui, cx, &RequestBody::ListHarnesses);
+        let harness = HarnessInfo {
+            id: "pi".into(),
+            name: "Pi".into(),
+        };
+        self.reply(
+            harnesses,
+            ResponseBody::Harnesses {
+                harnesses: vec![harness],
+            },
+        );
         let list = self.expect(ui, cx, &RequestBody::WatchSessions);
         for id in [1, 2] {
             self.reply(
@@ -552,6 +564,7 @@ impl Peer {
                     session: SessionInfo {
                         id,
                         directory: "/project".into(),
+                        harness: "Pi".into(),
                         title: format!("Prompt {id}"),
                         model: Some(("loopback".into(), "fixture".into(), "off".into())),
                         archived: false,
@@ -753,6 +766,7 @@ async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     let ui = Ui::open(cx, &paths, None).await;
     ui.wait(cx, "list", |_, cx| ui.view.read(cx).online());
     ui.click(cx, "new");
+    ui.frame(cx, |w, cx| w.within("popup-menu").click(1usize, cx));
     cx.simulate_path_prompt_response(|opts| {
         assert!(opts.directories && !opts.files && !opts.multiple);
         None

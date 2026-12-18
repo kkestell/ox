@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -13,8 +14,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use ur_hold::{Holder, Starter, Status};
 use ur_protocol::{HANDOFF, Paths, ResponseBody, SessionInfo, SessionState};
 
-use super::store::{Snapshot, Store};
-use super::{ChildExit, Command, Conversation, State, Stop, pi};
+use super::store::{Snapshot, Stopped, Store};
+use super::{Agent, ChildExit, Command, Conversation, Harness, State, Stop};
 use crate::log::Log;
 use crate::server::Watch;
 
@@ -22,7 +23,7 @@ pub(crate) struct Sessions {
     pub commands: RwLock<()>,
     store: Store,
     holders: PathBuf,
-    pi_files: PathBuf,
+    data: PathBuf,
     segment_size: Option<u64>,
     park_after: Duration,
     active: Mutex<HashMap<i64, SyncSender<Input>>>,
@@ -67,14 +68,14 @@ fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
     )?)
 }
 
-fn find_pi(path: &OsStr) -> Result<PathBuf> {
+fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
     env::split_paths(path)
-        .map(|dir| dir.join(pi::PROGRAM))
+        .map(|dir| dir.join(program))
         .find(|file| {
             file.metadata()
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
-        .context("Pi not found on PATH")
+        .with_context(|| format!("{program} not found on PATH"))
 }
 
 impl Sessions {
@@ -94,7 +95,7 @@ impl Sessions {
             }),
             store,
             holders: paths.holders(),
-            pi_files: paths.pi_sessions(),
+            data: paths.data().into(),
             segment_size,
             park_after,
             active: Mutex::new(HashMap::new()),
@@ -221,17 +222,18 @@ impl Sessions {
         drop(paused);
     }
 
-    pub fn start(&self, directory: &str) -> Result<i64> {
+    pub fn start(&self, directory: &str, harness: Harness) -> Result<i64> {
         let directory = Path::new(directory);
         ensure!(directory.is_absolute(), "expected an absolute directory");
         let dir = directory.canonicalize()?;
         ensure!(dir.is_dir(), "not a directory");
         let directory = dir.to_str().context("directory is not UTF-8")?;
         let mut list = self.summaries.lock().unwrap();
-        let id = self.store.start(directory)?;
+        let id = self.store.start(directory, harness)?;
         let info = SessionInfo {
             id,
             directory: directory.into(),
+            harness: harness.name().into(),
             title: String::new(),
             model: None,
             archived: false,
@@ -328,7 +330,14 @@ impl Sessions {
         id: i64,
         text: String,
     ) -> Result<()> {
-        let (directory, holder, model, items) = self.store.load(id)?;
+        let Stopped {
+            directory,
+            harness,
+            holder,
+            model,
+            saved,
+            items,
+        } = self.store.load(id)?;
         ensure!(
             holder.is_none_or(|holder| !self.holders.join(holder).exists()),
             "the previous agent of session {id} has not exited; try again"
@@ -337,16 +346,23 @@ impl Sessions {
             &env::var_os("PATH").unwrap_or_default(),
             env::home_dir().as_deref(),
         )?;
-        let mut starter = Starter::new(
-            env::current_exe()?.with_file_name("ur-hold"),
-            &self.holders,
-            find_pi(&path)?,
-        )
-        .args(pi::ARGS.iter().copied())
-        .arg("--session")
-        .arg(self.pi_files.join(format!("{id}.jsonl")))
-        .current_dir(directory)
-        .search_path(path);
+        let ur_hold = env::current_exe()?.with_file_name("ur-hold");
+        // Each harness keeps its files in a directory of its own.
+        let home = self.data.join(harness.id());
+        fs::create_dir_all(&home)?;
+        let (agent, launch) = Agent::start(harness, id, saved, &home);
+        let starter = Starter::new(ur_hold, &self.holders, find(&path, launch.program)?)
+            .args(launch.args)
+            .current_dir(directory)
+            .env("PATH", path);
+        let mut starter =
+            launch
+                .env
+                .into_iter()
+                .fold(starter, |starter, (key, value)| match value {
+                    Some(value) => starter.env(key, value),
+                    None => starter.env_remove(key),
+                });
         if let Some(size) = self.segment_size {
             starter = starter.segment_size(size);
         }
@@ -358,7 +374,7 @@ impl Sessions {
             registered = true;
             Ok(())
         });
-        let (mut conversation, first) = Conversation::start(model, items);
+        let mut conversation = Conversation::start(agent, model, items);
         let holder = match start {
             Ok(holder) => holder,
             Err(error) => {
@@ -370,7 +386,14 @@ impl Sessions {
                 return Err(error.into());
             }
         };
-        self.launch(active, id, holder, conversation, 0, Some((first, text)));
+        self.launch(
+            active,
+            id,
+            holder,
+            conversation,
+            0,
+            Some((Command::Write(launch.first), text)),
+        );
         Ok(())
     }
 }
@@ -429,7 +452,8 @@ impl Conversation {
                 } else if self.session.state == State::Starting {
                     let stderr = holder.stderr_tail()?;
                     self.session.stop(Stop::Failed(format!(
-                        "Pi exited during startup: {:?} {}",
+                        "{} exited during startup: {:?} {}",
+                        self.agent.harness().name(),
                         record.exit,
                         stderr.trim()
                     )));
@@ -505,7 +529,8 @@ impl Conversation {
                 }
                 Input::Output(bytes, position) => {
                     let command = self.feed(&bytes);
-                    if let Some(end) = pi::record_end(&bytes) {
+                    // Offset just past the last complete record in this read.
+                    if let Some(end) = bytes.iter().rposition(|&b| b == b'\n').map(|i| i + 1) {
                         through = Some(position - (bytes.len() - end) as u64);
                     }
                     command
@@ -567,5 +592,5 @@ fn pi_search_uses_absolute_directories_in_order() {
         "/agent/bin:/usr/bin:/home/user/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/user/.cargo/bin"
     );
     let empty = tempfile::tempdir().unwrap();
-    find_pi(empty.path().as_os_str()).unwrap_err();
+    find(empty.path().as_os_str(), "pi").unwrap_err();
 }

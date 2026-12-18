@@ -1,0 +1,15 @@
+[package]
+name = "ur-claude"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true, features = ["std"] }
+ur-harness.workspace = true
+
+[lints]
+workspace = true
