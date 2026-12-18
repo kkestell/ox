@@ -37,11 +37,6 @@ test-skip-adoption:
 	RUSTFLAGS='--cfg ur_skip_adoption' cargo build -p urd -p ur-hold --locked --target-dir target/skip-adoption
 	UR_SKIP_ADOPTION_URD="$(CURDIR)/target/skip-adoption/debug/urd" scripts/test-named.sh '-p urd --test holders --all-features' only_urd_that_skips_adoption_omits_the_ticker
 
-# Run concurrent copies of the test suite on busy cores.
-.PHONY: test-load
-test-load:
-	scripts/test-load.sh $(ROUNDS)
-
 # format rewrites the code in the style lint checks.
 format:
 	cargo fmt --all

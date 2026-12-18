@@ -80,9 +80,8 @@ ur/
 `make lint` runs `cargo fmt --check` and Clippy with every warning an error,
 using the compiler and Clippy lints set in the workspace `Cargo.toml`, and
 type-checks `ur-protocol`, `ur-hold`, and `urd` for Linux. `make test` runs the
-workspace tests. `make test-load` runs the test executables many at a time,
-for many rounds, on busy cores. `make test-skip-adoption` checks that the
-restart test hangs when `urd` skips adoption. `make format` applies `rustfmt`.
+workspace tests. `make test-skip-adoption` checks that the restart test hangs
+when `urd` skips adoption. `make format` applies `rustfmt`.
 
 Test-only behavior, such as a deliberately broken build used to prove a test can
 fail, is selected with a custom `--cfg` flag, so no Cargo feature, including

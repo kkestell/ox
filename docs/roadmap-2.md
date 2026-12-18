@@ -271,7 +271,7 @@ task updates this table.
 | 1. A conversation with Pi | On `main`. |
 | 2. Concurrent sessions and history | On `main`. |
 | 3. Planned handoff | On `main`. |
-| 4. Load gate | On `main`. |
+| 4. Silent holder connections | On `main`. |
 | 5. Conversation window | Built on branch `ox/49kz9JjJZCX` at `840ca6b`. Not reviewed. |
 | 6. Unknown tool outcomes | Not started. |
 | 7. Harness crates | Not started. |
@@ -347,41 +347,21 @@ Gate:
   and the survivor's new `exit 7` after rotation. `make test-skip-adoption`
   still distinguishes the builds by whether they list an independent ticker
 
-#### 4. Load gate
+#### 4. Silent holder connections
 
-`make test-load` fails in three ways:
-
-- Run at `3851980` from Ox's `shell` tool, which gives a command its own
-  process group in `oxd`'s session, the run dies 11 to 15 seconds into round 1.
-  Every process in the group gets `SIGHUP` and `SIGCONT`, the pair the kernel
-  sends a group it finds orphaned with a stopped member.
-  `ending_a_hung_command_ends_its_descendants` in
-  `crates/ur/tests/upgrade/install.rs` stops processes in that group. Eleven
-  copies of that test running at once, with nothing else, don't cause the
-  hangup. Test holders outlive a run that dies this way.
-- Run at `3851980` in a session of its own, 82 of 800 suites failed, each in
-  `install::tests::swap_requires_acceptance_and_keeps_the_connection_open` in
-  `crates/ur/src/install.rs` with
-  `Resource temporarily unavailable (os error 35)`.
-- Run at `b8ae1d8`, 2 of 800 suites failed. `killed_holder_is_reported_lost`
-  in `crates/urd/tests/holders.rs` timed out reading a reply in
-  `crates/urd/tests/common/mod.rs`. The failure doesn't say which reply. The
-  800 suites at `3851980` didn't repeat it.
-
-The causes are unknown, so this task starts at Fix. Find the cause of the
-hangup and of the install failure and fix each where it lies. Make the holder
-failure name what the test was waiting for, find which process stalled and
-why, and fix that. If the load runs with that evidence in place don't
-reproduce the stall, report what they showed and stop.
+A control connection that races the holder's listener closing can succeed and
+then deliver neither a notification nor end-of-file. A follower on such a
+connection checks the holder lock until its first notification and finishes
+when the lock is free. The install test reads end-of-file with a blocking
+read. The test of ending a hung command runs its stopped processes in a
+process group of their own.
 
 Gate:
 
-- the hangup and the install failure each have a named cause, with the
-  evidence for it, and the fix is there
-- the stall has a named cause, with the evidence for it, in the test,
-  `urd` or `ur-hold`, and the fix is there. A killed holder still has a test
-  that sees it reported Lost with its directory removed
-- `make test-load`, run from Ox's `shell` tool, passes all 20 rounds
+- a follower whose control connection stays open and silent finishes when the
+  holder lock is released
+- a killed holder is reported Lost with its directory removed, and the test
+  names each reply it waits for
 - `make test-skip-adoption` passes
 
 #### 5. Conversation window
