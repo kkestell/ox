@@ -1,6 +1,6 @@
 //! Claude Code's stream-json commands and the conversation changes reported by its output.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
@@ -58,6 +58,8 @@ pub struct Claude {
     lines: usize,
     blocks: HashMap<usize, usize>,
     calls: HashMap<String, usize>,
+    /// UUIDs of steers Claude has neither taken nor dropped.
+    steers: HashSet<String>,
 }
 
 struct Record<'a> {
@@ -144,12 +146,24 @@ impl Claude {
             "message":{"role":"user", "content":prompt}}))
     }
 
-    /// Encode an interrupt and remember the reply to expect.
+    /// Encode a steer, which Claude takes into the work at its next opportunity, and
+    /// remember it until Claude takes or drops it.
+    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+        // The UUID names the message in the conversation, which outlives this process.
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let command = json!({"type":"user", "session_id":"", "uuid":uuid, "priority":"next",
+            "message":{"role":"user", "content":steer}});
+        self.steers.insert(uuid);
+        write(&command)
+    }
+
+    /// Encode an interrupt that also drops steers not yet taken, and remember the reply
+    /// to expect.
     pub fn interrupt(&mut self) -> Vec<u8> {
         self.serial += 1;
         let id = self.serial.to_string();
         let command = json!({"type":"control_request", "request_id":id,
-            "request":{"subtype":"interrupt"}});
+            "request":{"subtype":"interrupt", "cancel_queued":true}});
         self.interrupt = Some(id);
         self.interrupted = true;
         write(&command)
@@ -205,6 +219,20 @@ impl Claude {
             "control_response" => self.reply(&record["response"], phase, out)?,
             "result" if phase == Phase::Starting => bail!("{}", error_text(&record)),
             "result" => self.result(&record),
+            "command_lifecycle" => {
+                let uuid = record["command_uuid"]
+                    .as_str()
+                    .context("missing Claude command UUID")?;
+                match record["state"].as_str() {
+                    Some("started") if self.steers.remove(uuid) => {
+                        out.changes.push(Change::Taken);
+                    }
+                    Some("cancelled") => {
+                        self.steers.remove(uuid);
+                    }
+                    _ => {}
+                }
+            }
             "system" => match record["subtype"].as_str() {
                 Some("init") => out.changes.push(Change::Begin),
                 // By the first model request, the transcript holds the prompt.
@@ -212,8 +240,11 @@ impl Claude {
                     self.saved = true;
                     out.changes.push(Change::Saved);
                 }
+                // A steer that reached Claude as it went idle starts another turn.
                 Some("session_state_changed")
-                    if record["state"] == "idle" && phase == Phase::Busy =>
+                    if record["state"] == "idle"
+                        && phase == Phase::Busy
+                        && self.steers.is_empty() =>
                 {
                     self.interrupted = false;
                     self.calls.clear();

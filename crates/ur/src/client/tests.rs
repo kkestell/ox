@@ -675,6 +675,58 @@ async fn old_streams_and_commands_cannot_overwrite_a_new_selection(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn steer_working_session_and_show_it_until_taken(cx: &mut TestAppContext) {
+    let (_dir, paths) = roots();
+    let listening = Peer::listen(&paths);
+    let ui = Ui::open(cx, &paths, None).await;
+    let peer = ui.next(cx, &listening);
+    let open = peer.open(&ui, cx);
+    let working = SessionInfo {
+        id: 2,
+        directory: "/project".into(),
+        harness: "Pi".into(),
+        title: "Prompt 2".into(),
+        model: Some(("loopback".into(), "fixture".into(), "off".into())),
+        archived: false,
+        state: SessionState::Working {
+            work: 1,
+            interruptible: true,
+        },
+    };
+    peer.reply(
+        super::watch::LIST,
+        ResponseBody::Session { session: working },
+    );
+    ui.wait(cx, "Steer", |w, _| w.find("send").label() == Some("Steer"));
+    ui.frame(cx, |w, cx| {
+        w.input("Skip the tests", cx);
+        w.press("enter", cx);
+    });
+    let steer = RequestBody::Send {
+        session: 2,
+        text: "Skip the tests".into(),
+    };
+    let sent = peer.expect(&ui, cx, &steer);
+    peer.reply(sent, ResponseBody::Accepted);
+    peer.reply(
+        open,
+        ResponseBody::Queued {
+            texts: vec!["Skip the tests".into()],
+        },
+    );
+    ui.wait(cx, "queued steer", |w, cx| {
+        ui.view.read(cx).composer.read(cx).value().is_empty()
+            && w.try_find("queued-0")
+                .is_some_and(|e| e.label() == Some("Skip the tests"))
+    });
+    ui.frame(cx, |w, _| assert!(w.find_by_label("Queued").visible()));
+    peer.reply(open, ResponseBody::Queued { texts: Vec::new() });
+    ui.wait(cx, "taken steer", |w, _| w.try_find("queued").is_none());
+    ui.close(cx);
+    peer.closed();
+}
+
+#[gpui_kit::test]
 async fn scrolling_up_stops_following_the_answer(cx: &mut TestAppContext) {
     let (_dir, paths) = roots();
     let listening = Peer::listen(&paths);
@@ -773,7 +825,7 @@ async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     });
     ui.frame(cx, |w, cx| {
         assert_eq!(w.find("title").label(), Some("wait here"));
-        assert!(w.try_find("send").is_none());
+        assert_eq!(w.find("send").disabled(), Some(true));
         assert!(w.try_find("tool-details").is_none());
         let button = w.within("item-1").find("disclosure");
         assert_eq!(button.expanded(), Some(false));

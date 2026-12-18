@@ -32,13 +32,15 @@ impl Drop for Pi {
 }
 
 impl Pi {
+    /// Writes `command` and returns its last line.
     fn write(&mut self, command: Command) -> Value {
         let Command::Write(bytes) = command else {
             panic!("unexpected stop")
         };
         let input = self.child.stdin.as_mut().unwrap();
         input.write_all(&bytes).unwrap();
-        serde_json::from_slice(&bytes).unwrap()
+        let last = bytes.trim_ascii_end().rsplit(|&b| b == b'\n').next();
+        serde_json::from_slice(last.unwrap()).unwrap()
     }
 
     fn prompt(&mut self, c: &mut Conversation, prompt: &str) -> (TcpStream, Value) {

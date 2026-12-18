@@ -44,6 +44,12 @@ pub struct Pi {
     line: Vec<u8>,
     serial: u64,
     prompt: Option<String>,
+    /// Whether Pi has yet to echo the prompt as a user message.
+    echo: bool,
+    /// IDs of steers Pi has not answered.
+    steering: Vec<String>,
+    /// Steers Pi has not taken.
+    steers: usize,
     abort: Abort,
     run: Run,
     outcome: Option<Outcome>,
@@ -124,18 +130,34 @@ impl Pi {
     pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
         self.serial += 1;
         self.prompt = Some(self.serial.to_string());
+        self.echo = true;
         write(&json!({"id":self.prompt, "type":"prompt", "message":prompt}))
     }
 
-    /// Encode an abort or defer it until Pi starts the run.
+    /// Encode a steer, which Pi queues during a run and which starts a run when Pi is idle.
+    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+        self.serial += 1;
+        let id = self.serial.to_string();
+        let command = json!({"id":id, "type":"prompt", "message":steer,
+            "streamingBehavior":"steer"});
+        self.steering.push(id);
+        self.steers += 1;
+        write(&command)
+    }
+
+    /// Encode an abort that also drops steers not yet taken, or defer it until Pi starts
+    /// the run.
     pub fn interrupt(&mut self) -> Option<Vec<u8>> {
         if self.run != Run::Active {
             self.abort = Abort::Deferred;
             return None;
         }
-        self.serial += 1;
+        // A plain abort takes the first queued steer into the aborted run.
+        self.serial += 2;
+        let clear = (self.serial - 1).to_string();
         let id = self.serial.to_string();
-        let command = write(&json!({"id":id, "type":"abort"}));
+        let mut command = write(&json!({"id":clear, "type":"clear_queue"}));
+        command.extend(write(&json!({"id":id, "type":"abort"})));
         self.abort = Abort::Sent(id);
         Some(command)
     }
@@ -196,6 +218,14 @@ impl Pi {
                 self.run = Run::Active;
             }
             "turn_start" => self.calls.clear(),
+            "message_start" => {
+                let message: Value =
+                    serde_json::from_str(event.message.context("missing Pi message")?.get())?;
+                if message["role"] == "user" && !std::mem::take(&mut self.echo) && self.steers > 0 {
+                    self.steers -= 1;
+                    out.changes.push(Change::Taken);
+                }
+            }
             "message_update" => self.update(event.update.context("missing Pi update")?, out)?,
             "message_end" => {
                 let message: Value =
@@ -247,10 +277,13 @@ impl Pi {
         }
         if self.run == Run::Settled
             && self.prompt.is_none()
+            && self.steering.is_empty()
             && !matches!(self.abort, Abort::Sent(_))
         {
             self.abort = Abort::None;
             self.run = Run::Idle;
+            self.echo = false;
+            self.steers = 0;
             self.calls.clear();
             self.blocks.clear();
             self.split.clear();
@@ -300,6 +333,19 @@ impl Pi {
                     if self.run == Run::Idle {
                         self.run = Run::Active;
                     }
+                }
+            }
+            "prompt" if self.steering.iter().any(|s| s == id) => {
+                self.steering.retain(|s| s != id);
+                let disposition = &reply.data["disposition"];
+                ensure!(
+                    reply.success && (disposition == "queued" || disposition == "started"),
+                    "Pi refused a steer: {}",
+                    reply.error.unwrap_or_default()
+                );
+                // A steer that reached Pi after it settled starts another run.
+                if disposition == "started" {
+                    self.run = Run::Active;
                 }
             }
             "abort" if matches!(&self.abort, Abort::Sent(sent) if sent == id) => {

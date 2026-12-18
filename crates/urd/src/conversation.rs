@@ -35,10 +35,13 @@ impl Conversation {
     }
 
     fn send(&mut self, prompt: &str) -> Option<Command> {
-        if !self.session.begin(Some(prompt)) {
-            return None;
+        if self.session.begin(Some(prompt)) {
+            Some(Command::Write(self.agent.prompt(prompt)))
+        } else if self.session.steer(prompt) {
+            Some(Command::Write(self.agent.steer(prompt)))
+        } else {
+            None
         }
-        Some(Command::Write(self.agent.prompt(prompt)))
     }
 
     fn interrupt(&mut self, work: usize) -> Option<Command> {

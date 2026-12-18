@@ -25,6 +25,8 @@ pub(super) const MAX_WIDTH: gpui_kit::Rems = rems(56.);
 pub(super) struct Transcript {
     pub rows: Vec<Row>,
     pub scroll: Option<Entity<MessageScrollerState>>,
+    /// Steers the agent has not taken, oldest first.
+    pub queued: Vec<String>,
 }
 
 pub(super) struct Row {
@@ -41,6 +43,10 @@ impl Transcript {
     }
 
     pub fn apply(&mut self, body: ResponseBody, cx: &mut Context<Client>) -> io::Result<()> {
+        if let ResponseBody::Queued { texts } = body {
+            self.queued = texts;
+            return Ok(());
+        }
         let (ResponseBody::Item { position, .. } | ResponseBody::Append { position, .. }) = body
         else {
             return Err(io::Error::other("expected an item"));

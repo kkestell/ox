@@ -40,6 +40,14 @@ impl Default for Watch {
     }
 }
 
+/// Whether Send starts work, or steers the work in progress.
+pub(super) fn accepts_send(state: &SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Ready | SessionState::Stopped(_) | SessionState::Working { .. }
+    )
+}
+
 impl Client {
     pub(super) fn online(&self) -> bool {
         matches!(&self.daemon, Daemon::Online {watch, ..} if watch.snapshot.is_none())
@@ -76,9 +84,9 @@ impl Client {
     }
 
     pub(super) fn can_send(&self, cx: &Context<Self>) -> bool {
-        self.action_target().is_some_and(|s| {
-            !s.archived && matches!(s.state, SessionState::Ready | SessionState::Stopped(_))
-        }) && !self.composer.read(cx).value().trim().is_empty()
+        self.action_target()
+            .is_some_and(|s| !s.archived && accepts_send(&s.state))
+            && !self.composer.read(cx).value().trim().is_empty()
     }
 
     pub(super) fn submit(&mut self, cx: &mut Context<Self>) {

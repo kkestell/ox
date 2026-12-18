@@ -97,6 +97,15 @@ impl Agent {
         }
     }
 
+    /// Encode a steer for the running work. The agent reports [`Change::Taken`] when it
+    /// takes the steer; [`Change::Finish`] drops steers not taken.
+    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+        match self {
+            Self::Pi(pi) => pi.steer(steer),
+            Self::Claude(claude) => claude.steer(steer),
+        }
+    }
+
     /// Encode an interrupt, or `None` when the agent sends it later from
     /// [`Self::deferred_interrupt`].
     pub fn interrupt(&mut self) -> Option<Vec<u8>> {

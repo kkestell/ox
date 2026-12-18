@@ -76,6 +76,11 @@ pub(super) struct Session {
     pub interruptible: bool,
     /// Whether the agent reported a conversation to resume.
     pub saved: bool,
+    /// Steers the agent has not taken, oldest first. Not saved.
+    pub queued: Vec<String>,
+    // Between publishes, Send only adds steers and agent output only removes them, so a
+    // changed length is a changed queue.
+    published: usize,
     next_work: usize,
 }
 
@@ -99,6 +104,8 @@ impl Session {
             archived: false,
             interruptible,
             saved: false,
+            queued: Vec::new(),
+            published: 0,
             next_work,
         }
     }
@@ -117,12 +124,16 @@ impl Session {
     }
 
     pub fn watch(&mut self, watch: &Arc<Watch>) {
+        let queued = (!self.queued.is_empty()).then(|| ResponseBody::Queued {
+            texts: self.queued.clone(),
+        });
         watch.snapshot(
             self.items
                 .iter()
                 .cloned()
                 .enumerate()
                 .map(|(position, item)| ResponseBody::Item { position, item })
+                .chain(queued)
                 .collect(),
         );
         self.watchers.retain(|w| w.strong_count() > 0);
@@ -131,9 +142,14 @@ impl Session {
 
     pub fn publish(&mut self) {
         let changed = std::mem::take(&mut self.changed);
-        if changed.is_empty() || self.watchers.is_empty() {
+        let requeued =
+            std::mem::replace(&mut self.published, self.queued.len()) != self.queued.len();
+        if changed.is_empty() && !requeued || self.watchers.is_empty() {
             return;
         }
+        let queued = requeued.then(|| ResponseBody::Queued {
+            texts: self.queued.clone(),
+        });
         let rows: Arc<[_]> = changed
             .into_iter()
             .map(|(position, offset)| {
@@ -151,6 +167,7 @@ impl Session {
                     }
                 }
             })
+            .chain(queued)
             .collect();
         Watch::publish(&mut self.watchers, &rows);
     }
@@ -164,6 +181,14 @@ impl Session {
         if let Some(prompt) = prompt {
             self.add(Item::User(prompt.to_owned()));
         }
+        true
+    }
+
+    pub fn steer(&mut self, steer: &str) -> bool {
+        if !matches!(self.state, State::Working(_)) {
+            return false;
+        }
+        self.queued.push(steer.to_owned());
         true
     }
 
@@ -188,6 +213,10 @@ impl Session {
                 if let State::Interrupting(work) = self.state {
                     self.state = State::Working(work);
                 }
+            }
+            Change::Taken => {
+                let steer = self.queued.remove(0);
+                self.add(Item::User(steer));
             }
             Change::Add(item) => self.add(item),
             Change::Append(index, delta) => {
@@ -273,6 +302,7 @@ impl Session {
     }
 
     fn finish(&mut self, outcome: Outcome) {
+        self.queued.clear();
         self.close_items();
         self.add(Item::Outcome(outcome));
         if let State::Stopping { working, .. } = &mut self.state {

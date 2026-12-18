@@ -33,6 +33,13 @@ while IFS= read -r line; do
             echo '{"type":"agent_settled","aborted":true}'
             printf '{"type":"response","command":"abort","id":"%s","success":true}\n' "$id"
             continue ;;
+        *'"type":"clear_queue"'*)
+            printf '{"type":"response","command":"clear_queue","id":"%s","success":true}\n' "$id"
+            continue ;;
+        *'"streamingBehavior":"steer"'*)
+            printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"queued"}}\n' "$id"
+            echo '{"type":"message_start","message":{"role":"user"}}'
+            continue ;;
         *'"type":"prompt"'*)
             prompt=${line#*'"message":"'}
             prompt=${prompt%%\"*} ;;
@@ -44,6 +51,7 @@ while IFS= read -r line; do
     fi
     printf '{"type":"response","command":"prompt","id":"%s","success":true,"data":{"disposition":"started"}}\n' "$id"
     echo '{"type":"agent_start"}'
+    echo '{"type":"message_start","message":{"role":"user"}}'
     case $prompt in
         bad) echo 'not JSON'; continue ;;
         inspect*)

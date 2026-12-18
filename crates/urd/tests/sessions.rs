@@ -440,10 +440,11 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
 }
 
 #[test]
-fn competing_sends_interrupt_and_follow_up_reach_one_child() {
+fn competing_sends_steer_interrupt_and_follow_up_reach_one_child() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let session = server.start("race");
+    // The agent stays starting, so a losing Send cannot become a steer.
+    let session = server.start("delayed");
     let barrier = Barrier::new(2);
     let send = |mut client: Client, prompt: &str| {
         barrier.wait();
@@ -467,9 +468,21 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
             replies => panic!("expected one accepted Send: {replies:?}"),
         }
     });
+    fs::write(paths.state().join("delayed/start"), []).unwrap();
     until("submitting the winning prompt", || {
         (server.state(session) == json!({"Working":1})).then_some(())
     });
+    let mut view = Client::new(&paths);
+    view.send(1, RequestBody::OpenConversation { session });
+    while view.reply(1) != ResponseBody::SnapshotEnd {}
+    server.send(session, "steer");
+    let mut queues = Vec::new();
+    while queues.last() != Some(&Vec::new()) {
+        if let ResponseBody::Queued { texts } = view.reply(1) {
+            queues.push(texts);
+        }
+    }
+    assert_eq!(queues, [vec!["steer".to_owned()], vec![]]);
     assert_eq!(
         request(&paths, RequestBody::Interrupt { session, work: 1 }),
         ResponseBody::Accepted
@@ -478,14 +491,15 @@ fn competing_sends_interrupt_and_follow_up_reach_one_child() {
     server.send(session, "follow up");
     server.ready(session);
     server.stop(session);
-    let pid = agent(&paths, "race", winner);
+    let pid = agent(&paths, "delayed", winner);
     assert_eq!(
-        fs::read_to_string(paths.state().join("race/received")).unwrap(),
+        fs::read_to_string(paths.state().join("delayed/received")).unwrap(),
         format!("{pid} {winner}\n{pid} follow up\n")
     );
     let items = server.items(session);
-    assert_eq!(items[..3], work(winner, "Interrupted"));
-    assert_eq!(items[3..], work("follow up", "Completed"));
+    let [user, text, outcome] = work(winner, "Interrupted");
+    assert_eq!(items[..4], [user, text, json!({"User":"steer"}), outcome]);
+    assert_eq!(items[4..], work("follow up", "Completed"));
 }
 
 #[test]
@@ -661,11 +675,15 @@ impl<'a> Agent<'a> {
         self.accept()
     }
 
-    fn answer(&self, stream: &mut TcpStream, answer: &str) {
+    fn stream(&self, stream: &mut TcpStream, answer: &str) {
         match self.harness {
             "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
             _ => anthropic(stream, &json!({"type":"text", "text":answer})),
         }
+    }
+
+    fn answer(&self, stream: &mut TcpStream, answer: &str) {
+        self.stream(stream, answer);
         let db = Connection::open(self.paths.database()).unwrap();
         until("waiting for the answer to settle", || {
             let sql = "SELECT state FROM sessions WHERE id=?";
@@ -678,6 +696,41 @@ impl<'a> Agent<'a> {
         let (mut stream, body) = self.send(text);
         self.answer(&mut stream, answer);
         body
+    }
+
+    /// Steers work whose answer is held. Whether the agent reads the steer before or
+    /// after that answer ends its turn, it answers the steer in the same work.
+    fn steer(&self, text: &str, steer: &str) {
+        let (mut stream, _) = self.send(text);
+        let send = RequestBody::Send {
+            session: self.id,
+            text: steer.into(),
+        };
+        assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        self.stream(&mut stream, "One.");
+        let (mut stream, body) = self.accept();
+        assert!(body["messages"].to_string().contains(steer), "{body}");
+        self.answer(&mut stream, "Two.");
+        let db = Connection::open(self.paths.database()).unwrap();
+        let mut items: Vec<Value> = db
+            .prepare("SELECT body FROM items WHERE session=? ORDER BY position DESC LIMIT 5")
+            .unwrap()
+            .query_map([self.id], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect();
+        items.reverse();
+        let answer = |text| json!({"Text":{"text":text, "thinking":false, "complete":true}});
+        assert_eq!(
+            items,
+            [
+                json!({"User":text}),
+                answer("One."),
+                json!({"User":steer}),
+                answer("Two."),
+                json!({"Outcome":"Completed"})
+            ]
+        );
     }
 }
 
@@ -748,6 +801,7 @@ fn pi_resumes_its_context() {
     assert_eq!(archive(false), ResponseBody::Accepted);
     let body = pi.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
+    pi.steer("Count to two.", "Skip the comma.");
 }
 
 /// Streams one Anthropic message holding `block` and ends the response.
@@ -862,4 +916,5 @@ fn claude_resumes_its_context() {
     let _daemon = claude_daemon(root, &paths);
     let body = claude.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
+    claude.steer("Count to two.", "Skip the comma.");
 }

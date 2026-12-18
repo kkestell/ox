@@ -7506,6 +7506,7 @@ dependencies = [
  "anyhow",
  "serde_json",
  "ur-harness",
+ "uuid",
 ]
 
 [[package]]

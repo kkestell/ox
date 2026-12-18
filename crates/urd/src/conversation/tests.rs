@@ -26,6 +26,26 @@ fn written(command: Command) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
+/// Asserts that `command` clears Pi's queue with `id`, then aborts with the next ID.
+fn clears_and_aborts(command: Command, id: u64) {
+    let Command::Write(bytes) = command else {
+        panic!("unexpected Stop")
+    };
+    let lines: Vec<Value> = bytes
+        .strip_suffix(b"\n")
+        .unwrap()
+        .split(|&b| b == b'\n')
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            json!({"type":"clear_queue", "id":id.to_string()}),
+            json!({"type":"abort", "id":(id + 1).to_string()})
+        ]
+    );
+}
+
 const RECORDING: &str = include_str!("../../tests/fixtures/pi/1.10.0.jsonl");
 
 fn ready() -> Conversation {
@@ -111,7 +131,7 @@ fn recorded_reads() {
 }
 
 const STARTED: &str = r#"{"type":"response","command":"prompt","id":"2","success":true,"data":{"disposition":"started"}}"#;
-const ABORT: &str = r#"{"type":"response","command":"abort","id":"3","success":true}"#;
+const ABORT: &str = r#"{"type":"response","command":"abort","id":"4","success":true}"#;
 const ABORTED: &str = r#"{"type":"agent_settled","aborted":true}"#;
 const SETTLED: &str = r#"{"type":"agent_settled","aborted":false}"#;
 const REQUESTED: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"read","arguments":{"path":"file.txt"}}]}}"#;
@@ -138,13 +158,10 @@ fn interrupt_waits_for_the_right_reply_and_settlement() {
         let mut c = working();
         event(&mut c, STARTED);
         event(&mut c, REQUESTED);
-        assert_eq!(
-            written(c.interrupt(1).unwrap()),
-            json!({"type":"abort","id":"3"})
-        );
+        clears_and_aborts(c.interrupt(1).unwrap(), 3);
         event(&mut c, first);
         assert_eq!(c.session.items[1], read_call(status));
-        event(&mut c, &ABORT.replace('3', "2"));
+        event(&mut c, &ABORT.replace('4', "2"));
         event(&mut c, &ABORT.replace("abort", "prompt"));
         assert_eq!(c.session.state, State::Interrupting(1));
         assert_eq!(c.send("too soon"), None);
@@ -167,7 +184,7 @@ fn preflight_interrupt_does_not_escape_a_refused_prompt() {
         assert_eq!(c.interrupt(1), None);
         if compaction {
             let command = c.feed(b"{\"type\":\"compaction_start\"}\n").unwrap();
-            assert_eq!(written(command), json!({"type":"abort","id":"3"}));
+            clears_and_aborts(command, 3);
             event(&mut c, r#"{"type":"compaction_end","aborted":true}"#);
         }
         event(
@@ -356,7 +373,7 @@ fn prompt_reply_can_follow_settlement_or_report_no_work() {
     let mut c = working();
     event(&mut c, ANSWER);
     event(&mut c, SETTLED);
-    assert_eq!(c.send("too soon"), None);
+    assert_eq!(c.session.state, State::Working(1));
     event(&mut c, STARTED);
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(c.session.items[2], Item::Outcome(Outcome::Completed));
@@ -367,6 +384,74 @@ fn prompt_reply_can_follow_settlement_or_report_no_work() {
         c.session.items[1],
         Item::Outcome(Outcome::Failed(_))
     ));
+}
+
+const USER: &str = r#"{"type":"message_start","message":{"role":"user"}}"#;
+
+#[test]
+fn pi_takes_steers_in_order_and_interrupt_drops_the_rest() {
+    let mut c = working();
+    event(&mut c, STARTED);
+    event(&mut c, USER);
+    for (id, steer) in [("3", "left"), ("4", "right")] {
+        assert_eq!(
+            written(c.send(steer).unwrap()),
+            json!({"id":id, "type":"prompt", "message":steer, "streamingBehavior":"steer"})
+        );
+        event(
+            &mut c,
+            &STARTED.replace('2', id).replace("started", "queued"),
+        );
+    }
+    assert_eq!(c.session.queued, ["left", "right"]);
+    event(&mut c, REQUESTED);
+    event(&mut c, USER);
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User("hi".into()),
+            read_call(ToolStatus::Pending),
+            Item::User("left".into())
+        ]
+    );
+    assert_eq!(c.session.queued, ["right"]);
+    clears_and_aborts(c.interrupt(1).unwrap(), 5);
+    assert_eq!(c.send("too late"), None);
+    event(&mut c, ABORTED);
+    event(&mut c, &ABORT.replace('4', "6"));
+    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(
+        c.session.items.last(),
+        Some(&Item::Outcome(Outcome::Interrupted))
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+#[test]
+fn pi_steer_after_settling_continues_the_work() {
+    let mut c = working();
+    event(&mut c, STARTED);
+    event(&mut c, USER);
+    event(&mut c, ANSWER);
+    c.send("late").unwrap();
+    event(&mut c, SETTLED);
+    assert_eq!(c.session.state, State::Working(1));
+    event(&mut c, &STARTED.replace('2', "3"));
+    event(&mut c, r#"{"type":"agent_start"}"#);
+    event(&mut c, USER);
+    event(&mut c, ANSWER);
+    event(&mut c, SETTLED);
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User("hi".into()),
+            text("done", true),
+            Item::User("late".into()),
+            text("done", true),
+            Item::Outcome(Outcome::Completed)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
 }
 
 #[test]
@@ -600,7 +685,8 @@ fn claude_interrupt_leaves_a_stopped_call_unknown() {
     event(&mut c, CLAUDE_CALL);
     assert_eq!(
         written(c.interrupt(1).unwrap()),
-        json!({"type":"control_request","request_id":"2","request":{"subtype":"interrupt"}})
+        json!({"type":"control_request","request_id":"2",
+            "request":{"subtype":"interrupt", "cancel_queued":true}})
     );
     assert_eq!(c.session.state, State::Interrupting(1));
     event(
@@ -629,6 +715,98 @@ fn claude_interrupt_leaves_a_stopped_call_unknown() {
             Item::Outcome(Outcome::Interrupted)
         ]
     );
+}
+
+const CLAUDE_RESULT: &str = r#"{"type":"result","subtype":"success"}"#;
+
+/// Steers Claude and returns the lifecycle record of the steer in `state`.
+fn claude_steer(c: &mut Conversation, steer: &str) -> impl Fn(&str) -> String + use<> {
+    let sent = written(c.send(steer).unwrap());
+    let uuid = sent["uuid"].as_str().unwrap().to_owned();
+    assert_eq!(
+        sent,
+        json!({"type":"user", "session_id":"", "uuid":uuid, "priority":"next",
+            "message":{"role":"user", "content":steer}})
+    );
+    move |state| {
+        format!(r#"{{"type":"command_lifecycle","command_uuid":"{uuid}","state":"{state}"}}"#)
+    }
+}
+
+#[test]
+fn claude_takes_a_steer_after_the_running_tool() {
+    let mut c = claude_working();
+    event(&mut c, CLAUDE_CALL);
+    let lifecycle = claude_steer(&mut c, "stop");
+    event(&mut c, &lifecycle("queued"));
+    assert_eq!(c.session.queued, ["stop"]);
+    event(
+        &mut c,
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"done"}]}}"#,
+    );
+    event(&mut c, &lifecycle("started"));
+    assert_eq!(c.session.queued, [] as [String; 0]);
+    event(&mut c, CLAUDE_RESULT);
+    event(&mut c, CLAUDE_IDLE);
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User("slow".into()),
+            Item::Tool {
+                name: "Bash".into(),
+                arguments: json!({"command":"sleep 30"}),
+                status: ToolStatus::Succeeded,
+                result: vec![json!({"type":"text","text":"done"})],
+            },
+            Item::User("stop".into()),
+            Item::Outcome(Outcome::Completed)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+#[test]
+fn claude_runs_a_late_steer_before_ending_the_work() {
+    let mut c = claude_working();
+    event(&mut c, CLAUDE_RESULT);
+    let lifecycle = claude_steer(&mut c, "late");
+    event(&mut c, CLAUDE_IDLE);
+    assert_eq!(c.session.state, State::Working(1));
+    event(&mut c, &lifecycle("started"));
+    event(&mut c, r#"{"type":"system","subtype":"init"}"#);
+    event(&mut c, CLAUDE_RESULT);
+    event(&mut c, CLAUDE_IDLE);
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User("slow".into()),
+            Item::User("late".into()),
+            Item::Outcome(Outcome::Completed)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
+}
+
+#[test]
+fn claude_interrupt_drops_steers_not_taken() {
+    let mut c = claude_working();
+    let lifecycle = claude_steer(&mut c, "never");
+    c.interrupt(1).unwrap();
+    event(&mut c, &lifecycle("cancelled"));
+    event(
+        &mut c,
+        r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}"#,
+    );
+    event(&mut c, CLAUDE_IDLE);
+    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(
+        c.session.items,
+        [
+            Item::User("slow".into()),
+            Item::Outcome(Outcome::Interrupted)
+        ]
+    );
+    assert_eq!(c.session.state, State::Ready);
 }
 
 #[test]

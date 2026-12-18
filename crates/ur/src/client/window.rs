@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 use ur_protocol::{ChildExit, HarnessInfo, RequestBody, SessionInfo, SessionState, Stop};
 
-use super::{Client, Daemon, conversation};
+use super::{Client, Daemon, conversation, watch};
 use crate::BUILD_ID;
 
 actions!(ur, [Quit, CloseWindow, Interrupt]);
@@ -420,6 +420,26 @@ impl Client {
                 )
             })
             .child(self.messages(info.id, cx));
+        let queued = &self.transcript.queued;
+        if !queued.is_empty() {
+            body = body.child(
+                v_flex()
+                    .w_full()
+                    .max_w(conversation::MAX_WIDTH)
+                    .mx_auto()
+                    .px_4()
+                    .gap_1()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("queued", "Queued"))
+                    .children(
+                        queued
+                            .iter()
+                            .enumerate()
+                            .map(|(ix, text)| label(format!("queued-{ix}"), text.clone())),
+                    ),
+            );
+        }
         if let SessionState::Stopped(stop) = &info.state {
             let reason = match stop {
                 Stop::User | Stop::Parked => None,
@@ -442,25 +462,22 @@ impl Client {
             });
         }
         if !info.archived {
-            let action = if let SessionState::Working {
-                work,
-                interruptible,
-            } = info.state
-            {
-                let session = info.id;
-                Button::new("interrupt")
-                    .label("Interrupt")
-                    .disabled(!interruptible || self.action_target().is_none())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.interrupt(Some((session, work)), cx);
-                    }))
-            } else {
-                Button::new("send")
-                    .primary()
-                    .label("Send")
-                    .disabled(!self.can_send(cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.submit(cx)))
+            let session = info.id;
+            let interrupt = match info.state {
+                SessionState::Working {
+                    work,
+                    interruptible,
+                } => Some(
+                    Button::new("interrupt")
+                        .label("Interrupt")
+                        .disabled(!interruptible || self.action_target().is_none())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.interrupt(Some((session, work)), cx);
+                        })),
+                ),
+                _ => None,
             };
+            let send = if interrupt.is_some() { "Steer" } else { "Send" };
             body = body.child(
                 h_flex()
                     .items_end()
@@ -475,14 +492,18 @@ impl Client {
                                 .aria_label("Message")
                                 .readonly(
                                     self.action_target().is_none()
-                                        || !matches!(
-                                            info.state,
-                                            SessionState::Ready | SessionState::Stopped(_)
-                                        ),
+                                        || !watch::accepts_send(&info.state),
                                 ),
                         ),
                     )
-                    .child(action),
+                    .children(interrupt)
+                    .child(
+                        Button::new("send")
+                            .primary()
+                            .label(send)
+                            .disabled(!self.can_send(cx))
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    ),
             );
         }
         body

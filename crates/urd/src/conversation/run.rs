@@ -373,7 +373,8 @@ impl Conversation {
                         Action::Archive(true) => self.archive(),
                         Action::Archive(false) => None,
                     };
-                    if before == self.session.state {
+                    // A steer writes to the agent without changing the state.
+                    if before == self.session.state && command.is_none() {
                         let _ = result.send(Err(anyhow!(
                             "action not available for this session and work"
                         )));

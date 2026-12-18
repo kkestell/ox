@@ -9,6 +9,7 @@ publish.workspace = true
 anyhow = { workspace = true, features = ["std"] }
 serde_json = { workspace = true, features = ["std"] }
 ur-harness.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [lints]
 workspace = true

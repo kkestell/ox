@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ur_harness::Item;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +159,8 @@ pub enum RequestBody {
         /// ID of an agent program from `Harnesses`.
         harness: String,
     },
-    /// Submit a prompt to a ready session, or start a stopped one and submit it once its agent is ready.
+    /// Submit a prompt to a ready session, start a stopped one and submit it once its agent is
+    /// ready, or steer a working one.
     Send {
         /// Session ID.
         session: i64,
@@ -234,6 +235,12 @@ pub enum ResponseBody {
         /// Whether the agent finished this block.
         complete: bool,
     },
+    /// Replace the steers the agent has not yet taken, oldest first. The snapshot includes
+    /// them only when there are some.
+    Queued {
+        /// Text of each steer.
+        texts: Vec<String>,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
@@ -271,13 +278,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":8,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":9,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":9,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":10,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 9,
+                protocol: 10,
                 ..hello
             }
         );
@@ -287,7 +294,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":8,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":9,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -459,6 +466,12 @@ mod tests {
                 complete: true,
             },
             r#"{"id":1,"type":"append","position":1,"text":"end","complete":true}"#,
+        );
+        response(
+            ResponseBody::Queued {
+                texts: vec!["Skip it".into()],
+            },
+            r#"{"id":1,"type":"queued","texts":["Skip it"]}"#,
         );
     }
 }
