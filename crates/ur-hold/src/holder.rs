@@ -256,7 +256,7 @@ mod tests {
         let holder = wait_for_start(dir, &scan.starting[0])?.unwrap();
         assert_eq!(holder.id(), &id);
         assert_eq!(holder.status()?, Status::Running);
-        drop(lock);
+        lock.unlock()?;
         assert_eq!(holder.status()?, Status::Lost);
 
         fs::create_dir(pending)?;
