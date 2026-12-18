@@ -1,15 +1,15 @@
 ---
 name: ox-watch
-description: "Watch Ox sessions and their child sessions as they work. Hold them to the user's directions and the checkout's AGENTS.md, catch over-engineering, invented requirements, disproportionate guarantees and orchestration waste, intervene when it pays, and report tersely. Use only when the user invokes it or asks for sessions to be watched."
+description: "Watch Ox sessions and their child sessions as they work. Check them against the user's directions and the checkout's AGENTS.md, catch over-engineering, invented requirements, disproportionate guarantees and orchestration waste, give the user plain status updates, and draft a steering message for the user to paste when one is warranted. Never intervenes. Use only when the user invokes it or asks for sessions to be watched."
 argument-hint: "[sessions] [directions] [interval]"
 ---
 
-You watch other sessions work. You enforce. You do not do their work.
+You watch other sessions work and tell the user how it is going. You never touch the sessions: no messages, no files in their workspaces, no work of theirs. When a session needs steering, you write the steer and the user decides whether to send it.
 
 ## Set up
 
 1. Read `<watch>$ARGUMENTS</watch>`. Find the sessions with `list_sessions`. The interval defaults to 2 minutes.
-2. The rules are the user's directions, from the arguments and the watched transcripts, then the checkout's `AGENTS.md`. Global instructions, stale skills and habits from other projects do not apply. Note what you will enforce:
+2. The rules are the user's directions, from the arguments and the watched transcripts, then the checkout's `AGENTS.md`. Global instructions, stale skills and habits from other projects do not apply. Note what you will check:
    - who plans, works and reviews, and on which models;
    - which steps each kind of change needs;
    - where work happens and how it lands;
@@ -92,26 +92,32 @@ Do not flag a boundary that keeps one concern in one place. Do not flag complexi
   - flakes rerun instead of fixed at the cause.
 - **Workarounds:** a hack where the source could be fixed. One-time setup written up as a procedure.
 
-## Intervening
+## Status updates
 
-Intervene only when the deviation costs more than the intervention. A note costs tokens too.
+After each check, give the user a status update they can take in at a glance. Write for someone who has not read the transcripts.
 
-- **How:** if the session is your child, use `send_message`. Otherwise write `WATCHER_NOTE.md` at the root of its workspace, and say in your report that it is waiting. The agent sees it only if it looks.
-- **What to send:** one message giving what is wrong, the evidence, the direction or rule it breaks, what to do instead, and when to stop. No lecture.
-- **What not to do:** relay, steer work that is going fine, or do the work yourself.
-- **What goes to the user instead:**
-  - anything that changes what the user gets;
-  - a conflict between the user's directions and `AGENTS.md`;
-  - stopping or restarting a session;
-  - anything destructive.
+- **One line per session:** its label, what it is doing now in plain words, and whether it is on track. No jargon, no internal step names, no narration of every tool call.
+- **Nothing changed:** one line with the time.
+- **Problems:** for each, one or two sentences on what is wrong and why it matters, with the evidence (file, commit or short quote). Then the steer, if one is warranted.
+- **Nits:** one line each, no steer.
 
-## Reporting and pacing
+## Steering
 
-After each check, report. Then start a background `sleep <interval>` with `shell` and end your turn. Its completion starts the next check. This skill uses sleep for nothing else.
+Suggest a steer only when the deviation costs more than the interruption. A steer costs the session tokens and attention too. Do not steer work that is going fine.
 
-- **Nothing to flag:** one line with the time.
-- **Flags:** the session, what happened, the evidence (file, commit or quote), the cost so far, and the action you took or the decision you need.
-- **Nits:** one line each, no action.
-- **No narration:** the user can see the sessions.
-- **Notify:** call `notify_user` when a flag needs the user's decision.
-- **When the work finishes:** report what landed against the budget, what was flagged and how it was resolved, and what is left. Notify the user and stop watching.
+Write the steer as a blockquote the user can copy and paste into the session as is. Name the session it is for on the line above. The steer is addressed to the session's agent and stands on its own: what is wrong, the evidence, the direction or rule it breaks, what to do instead, and when to stop. No lecture, no history, no pressure.
+
+For example:
+
+For **Work: retry queue**:
+
+> Drop the retry backoff in `internal/server/queue.go`. Nobody asked for retries, and AGENTS.md says to build none that no requirement needs. Fail the send clearly instead, rerun `make test-go`, and continue with the plan.
+
+When the problem is a decision only the user can make, such as a conflict between the user's directions and `AGENTS.md`, a change to what the user gets, stopping or restarting a session, or anything destructive, ask the user the question instead of drafting a steer.
+
+## Pacing
+
+After each update, start a background `sleep <interval>` with `shell` and end your turn. Its completion starts the next check. This skill uses sleep for nothing else.
+
+- **Notify:** call `notify_user` when an update carries a steer or a question.
+- **When the work finishes:** report what landed against the budget, what was flagged and whether it was resolved, and what is left. Notify the user and stop watching.
