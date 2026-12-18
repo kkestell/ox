@@ -1,10 +1,10 @@
 ---
 name: ox-work
-description: Implement a plan from Ox's records directory, write a work log there, and stage the changes for review. Use to carry out a written plan, not to plan or review. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+description: Implement a plan from Ox's records directory, write a work log there, and stage the changes for review. Use to carry out a written plan, not to plan or review. Never use it unless the user invokes it or explicitly asks for it, the checkout's `AGENTS.md` requires it, or a skill or orchestrating session the user started runs it.
 argument-hint: "[plan path or slug]"
 ---
 
-Use this skill only when the user invokes it or explicitly asks for it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative.
+Use this skill only when the user invokes it or explicitly asks for it, when the checkout's `AGENTS.md` requires it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative. Where this skill and the checkout's `AGENTS.md` disagree, `AGENTS.md` governs.
 
 ## Objective
 
@@ -16,17 +16,17 @@ Plans, work logs, and reviews live in Ox's records directory, `${XDG_STATE_HOME:
 
 1. Read `<plan> $ARGUMENTS </plan>` and select the plan in `plans/`:
    - If a path or slug is supplied, resolve it to a plan. Ask which plan to implement and stop only if it matches no plan or is ambiguous.
-   - If no argument is supplied, inspect the plans and repository evidence such as existing code, reviews, and Git history to identify unimplemented plans. If exactly one remains, select it and proceed without asking. Do not require an explicit completion marker to recognize an implemented plan. Ask which plan to implement and stop only if no unimplemented plan can be identified or multiple candidates remain.
+   - If no argument is supplied, inspect the plans for this checkout's code and repository evidence such as existing code, reviews, and Git history to identify unimplemented plans. If exactly one remains, select it and proceed without asking. Do not require an explicit completion marker to recognize an implemented plan. Ask which plan to implement and stop only if no unimplemented plan can be identified or multiple candidates remain.
 2. Read the plan.
 
 ## Implement
 
 3. Read the code the plan references before changing it. Carry out the plan's tasks in order and write the tests it names.
-4. Build the ownership, boundaries, and types the plan's Design specifies. Where the plan leaves a shape open, follow the Code rules in [`AGENTS.md`](../../AGENTS.md#code): one owner for each fact and rule, input checked once at the boundary, and types that admit only valid states.
+4. Build the ownership, boundaries, and types the plan's Design specifies. Where the plan leaves a shape open, follow the code rules in the checkout's `AGENTS.md` and these: one owner for each fact and rule, input checked once at the boundary, and types that admit only valid states.
 5. Keep names consistent across the plan, code, and documentation. Keep the work within the user's authorized scope.
 6. Revise the design when implementation exposes a weakness in the plan or a simpler complete solution. Preserve the user's requirements, record material departures in the work log, and report them under Surprises.
 7. Decide every question the work raises yourself, including how rare cases behave, such as races, crashes, failures that coincide, and states everyday use does not reach; handle those the simplest reasonable way. Ask the user with the AskUserQuestion tool only when the request and the plan leave open what the user sees in everyday use, and build what they choose.
-8. Validate the change under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing. Record each check, its result, and any visual verification left to the user in the work log.
+8. Validate the change with every check the checkout's `AGENTS.md` requires, under its rules for tests and for working with the user. Fix failures before continuing. Record each check, its result, and any verification left to the user in the work log.
 
 ## Write the work log
 

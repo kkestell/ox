@@ -1,18 +1,18 @@
 ---
 name: ox-task
-description: Carry one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each run by its own Ox child session in the shared checkout; check the facts, and commit the task as one commit. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it.
+description: Carry one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each run by its own Ox child session in the shared checkout; check the facts, and commit the task as one commit. Never use it unless the user invokes it or explicitly asks for it, the checkout's `AGENTS.md` requires it, or a skill or orchestrating session the user started runs it.
 argument-hint: "[task description]"
 ---
 
-Use this skill only when the user invokes it or explicitly asks for it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative.
+Use this skill only when the user invokes it or explicitly asks for it, when the checkout's `AGENTS.md` requires it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative. Where this skill and the checkout's `AGENTS.md` disagree, `AGENTS.md` governs.
 
 ## Objective
 
-Delegate each stage to its own child session and retain responsibility for the result. Judge nothing yourself that a stage judges: check the facts the stages report, and commit the completed task.
+Delegate each stage to its own child session and retain responsibility for the result. Judge nothing yourself that a stage judges: check the stages' reports against the result, and commit the completed task.
 
 ## Child sessions
 
-Start each stage as a new child session with `create_session`, in this checkout, with the harness, model, and effort below. You rate the task Easy, Medium, or Hard from its description, unless the description rates it, and judge each fix simple or complex. A Hard task spans several areas of the code or needs a design decision the codebase does not already settle.
+Start each stage as a new child session with `create_session`, in this checkout. Use the harness, model, and effort the checkout's `AGENTS.md` assigns to the stage, and the table below for a stage it does not assign. You rate the task Easy, Medium, or Hard from its description, unless the description rates it, and judge each fix simple or complex. A Hard task spans several areas of the code or needs a design decision the codebase does not already settle.
 
 | Stage | Harness | Model | Effort |
 | ----- | ------- | ----- | ------ |
@@ -27,21 +27,21 @@ Start each stage as a new child session with `create_session`, in this checkout,
 
 A simple fix is a small, local change whose cause the finding already names, such as a token value or one condition. Anything else is complex.
 
-Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, `AGENTS.md`, `docs/dev/architecture.md`, and `docs/dev/web-client.md` do not settle. For user assistance and image handling, follow the checkout’s [Working with the user](../../AGENTS.md#working-with-the-user) rules.
+Every stage session gets the appropriate message below and follows the installed skill it names. It may edit any file its task's tests and checks need. A stage session that needs the user's decision asks the user directly with the AskUserQuestion tool and carries out the answer, raising only what the task, the checkout's `AGENTS.md`, and the documents it names do not settle. For user assistance and image handling, follow the rules in the checkout's `AGENTS.md`.
 
 Title each session `Stage: topic`, with Stage one of `Plan`, `Work`, `Review`, or `Fix`. All the sessions share the checkout; none gets its own worktree. Never send a finished session another task: a new stage, or another round of one, is a new session. Archive each finished session in the same turn that starts the next stage, or before the final response for the last stage.
 
 Act on the delivered report and `git status --short`. Call `read_session` only when a fact needed to start the next stage is missing from that report and cannot be obtained from the plan, work log, or review. Open only the smallest part of the file that holds a required fact, such as the plan's Goal or the review's findings table. Never read a stage's transcript to follow its progress. Do not narrate routine orchestration.
 
-After you start a session, end your turn and wait for its final response. A progress report, interruption, or request for a decision is not a completed stage. If the user also prompted the child, its [final report](../../docs/dev/mcp-tools.md#session-reports) may contain only a notice. Recover the missing handoff from the stage's record or, if necessary, its final reply using `read_session`. Do not advance until you have the stage's required outcome. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
+After you start a session, end your turn and wait for its final response. A progress report, interruption, or request for a decision is not a completed stage. If the user also prompted the child, its final report may contain only a notice. Recover the missing handoff from the stage's record or, if necessary, its final reply using `read_session`. Do not advance until you have the stage's required outcome. Resolve correctable stage failures within the user's authorization. Ask the user with the AskUserQuestion tool when progress requires their decision or an external change.
 
 ## Start
 
 1. Read `<task> $ARGUMENTS </task>`. If it is empty, reply that it names no task and stop.
 2. Run `git status --short`. If anything is staged or changed, tell the user it would land in the commit and stop.
-3. If the task changes only documentation, start one `Work: <topic>` session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that `make format-docs` leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, omit the findings table and the line beginning `**Plan:**`.
+3. If the task changes only documentation, start one `Work: <topic>` session with the message below, and skip Plan, Implement, and Review. In Check the facts, require only that the staged change touches nothing outside the documents the task names and that the documentation formatter the checkout's `AGENTS.md` names, if any, leaves it unchanged. Then go to Commit, with the task's description as the subject. In the final response, omit the findings table and the line beginning `**Plan:**`.
 
-   > <task>. Check each statement about the code against the code itself. Follow the Docs rules in `AGENTS.md`. Run `make format-docs`, stage the documents, and reply with one or two sentences on what changed and the files you changed.
+   > <task>. Check each statement about the code against the code itself. Follow the documentation rules in the checkout's `AGENTS.md` and run the formatter it names, if any. Stage the documents, and reply with one or two sentences on what changed and the files you changed.
 
 ## Plan
 
@@ -67,11 +67,11 @@ After you start a session, end your turn and wait for its final response. A prog
 
 ## Check the facts
 
-9. Check what the stages report, without reviewing the code yourself:
-    - Run the checkout’s [required checks](../../AGENTS.md#tests) yourself and retain the trace for any Playwright failure. If those rules require you to stop, follow them instead of starting Fix.
-    - `git diff --cached --name-only` lists the task's changes. Compare the paths with the stage reports. Resolve any unexplained changes before committing; do not include unrelated work.
+9. Check what the stages report against the result. Judging the design and the code is the review's job:
+    - Run the checks the checkout's `AGENTS.md` requires yourself, and keep the output of any failure, including the trace when the test runner writes one. If its rules require you to stop, follow them instead of starting Fix.
+    - `git diff --cached` is the task's change. Read it and compare it with the stage reports. Resolve anything they do not explain before committing; do not include unrelated work.
     - The plan, the work log, and the review exist at the paths the stages reported.
-    - When the task changed the web client, the work log records the nonvisual checks and any visual verification left to the user.
+    - The work log records the checks that ran and any verification left to the user.
 
 ## Fix
 

@@ -1,10 +1,10 @@
 ---
 name: ox-review
-description: "Review code in staged changes, a diff, branch, commit, or specified files for ownership, boundaries, state design, correctness by construction, performance, and correctness; fix every finding; write a review in Ox's records directory; and stage the fixes. Do not use for plan critiques or standalone documentation reviews. Never use it unless the user invokes it or explicitly asks for it, or a skill or orchestrating session the user started runs it."
+description: "Review code in staged changes, a diff, branch, commit, or specified files for ownership, boundaries, state design, correctness by construction, performance, and correctness; fix every finding; write a review in Ox's records directory; and stage the fixes. Do not use for plan critiques or standalone documentation reviews. Never use it unless the user invokes it or explicitly asks for it, the checkout's `AGENTS.md` requires it, or a skill or orchestrating session the user started runs it."
 argument-hint: "[review scope]"
 ---
 
-Use this skill only when the user invokes it or explicitly asks for it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative.
+Use this skill only when the user invokes it or explicitly asks for it, when the checkout's `AGENTS.md` requires it, or when a skill or orchestrating session the user started runs it. Never use it on your own initiative. Where this skill and the checkout's `AGENTS.md` disagree, `AGENTS.md` governs.
 
 ## Objective
 
@@ -21,23 +21,23 @@ This skill and `reviews/` are for code reviews. Plan critiques and standalone do
 1. Read `<review_scope> $ARGUMENTS </review_scope>`. Ask for clarification only when the answer would change what you review.
 2. For staged changes, a diff, a branch, or a commit, inspect the changes and the code that calls or depends on them. For named files, directories, or the whole codebase, review that full scope. For a feature review, check other code the feature needs, even when it is outside the diff.
 3. Read the requirements that define the behavior: the request, and the plan in `plans/` when the scope names one. Check that the change delivers the plan's Goal and keeps its Design, and report each gap as an `Intent` finding. A departure the work log explains is a finding only when the result is worse than the plan.
-4. Read the sections of `docs/dev/architecture.md`, and of `docs/dev/web-client.md` for client code, that cover the code under review, and the Code rules in [`AGENTS.md`](../../AGENTS.md#code).
+4. Read the checkout's `AGENTS.md` and the sections of the documents it names, such as an architecture document or a roadmap, that cover the code under review.
 
 ## Review the design
 
-5. Trace each piece of state the change adds, holds, or moves: where it is written, who reads it, and every update that changes it, including another client's actions that arrive as notifications. Check each of the following, and report what fails:
-   - **Ownership.** Each fact has one source, and each rule is decided in one place, by the owner of the state; callers take its answer. A copy of a fact that one update can change without the other, a value stored that could be derived, or a rule decided in two places is a finding. In `oxd`, a session's state is touched only by its goroutine, and a harness reports only through `Events`.
-   - **Boundaries.** Each component does one job and knows only what its interface gives it. Input is checked once, at the boundary, into a type that holds only valid values. Harness payloads pass through the server untouched, `internal/agent` changes only for what a real harness needs, and the web client's decisions live in plain modules and hooks, not components. A dependency that points the wrong way, a detail that leaks across an interface, or a check repeated past the boundary is a finding.
-   - **State.** Fields valid only together, or only in one state, live in one value that exists only while they are valid; in TypeScript, a discriminated union. Parallel booleans, optional fields that must be set together, sentinel values, and a status field beside fields it governs are findings when they admit a combination the code must guard against or could reach.
+5. Trace each piece of state the change adds, holds, or moves: where it is written, who reads it, and every update that changes it, including another client's actions that arrive as notifications. Check each of the following and each code rule the checkout's `AGENTS.md` states, and report what fails:
+   - **Ownership.** Each fact has one source, and each rule is decided in one place, by the owner of the state; callers take its answer. A copy of a fact that one update can change without the other, a value stored that could be derived, or a rule decided in two places is a finding. State that a thread, task, or goroutine owns is touched only by that owner; other code posts an operation to it.
+   - **Boundaries.** Each component does one job and knows only what its interface gives it. Input is checked once, at the boundary, into a type that holds only valid values. A dependency that points the wrong way, a detail that leaks across an interface, or a check repeated past the boundary is a finding.
+   - **State.** Fields valid only together, or only in one state, live in one value that exists only while they are valid, such as an enum variant or one member of a discriminated union. Parallel booleans, optional fields that must be set together, sentinel values, and a status field beside fields it governs are findings when they admit a combination the code must guard against or could reach.
    - **Construction.** Where a type, an API, or an owner could make a defect impossible to write, a check, guard, comment, or test that catches it instead is a finding. So is an API that callers must use in an order it does not enforce, and a resource whose cleanup depends on every caller remembering it.
-   - **Performance.** Work at realistic sizes, such as long transcripts, many sessions, and frequent updates: repeated scans or queries per item, work that grows with history on a per-event path, blocking I/O on a session's goroutine, unbounded growth, protocol messages that resend unchanged state, and renders that redo work on every update.
+   - **Performance.** Work at realistic sizes, such as long transcripts, many sessions, and frequent updates: repeated scans or queries per item, work that grows with history on a per-event path, blocking I/O on an owner's loop, unbounded growth, protocol messages that resend unchanged state, and renders that redo work on every update.
    - **Simplicity.** Code that adds no required behavior: defensive or speculative checks, fallbacks, retries, and recovery for failures that have not happened, abstractions with one use, and code the change made dead.
 6. Report a design problem in code outside the change only when the change builds on it or makes it worse.
 
 ## Review the behavior
 
 7. Trace behavior through callers, state changes, resource lifetimes, concurrency, and error paths. Judge implementation choices by their purpose and consequence. Do not treat a language feature or coding pattern as a defect on its own.
-8. Run each test the change adds against the code before the change, in a detached worktree of the base revision, and remove the worktree afterwards. A new test that passes there checks nothing the change did: report it as a `Testing` finding and fix it by deleting the test or making it assert the change's behavior. A test that cannot build against the base revision, because it uses an interface the change adds, needs no run. A new test whose case an existing test's setup already reaches is also a `Testing` finding; fix it by moving its assertions into that test.
+8. Run each test the change adds against the code before the change, in a temporary directory that holds the base revision, exported with `git archive`, and delete the directory afterwards. A new test that passes there checks nothing the change did: report it as a `Testing` finding and fix it by deleting the test or making it assert the change's behavior. A test that cannot build against the base revision, because it uses an interface the change adds, needs no run. A new test whose case an existing test's setup already reaches is also a `Testing` finding; fix it by moving its assertions into that test.
 
 ## Confirm
 
@@ -47,7 +47,7 @@ This skill and `reviews/` are for code reviews. Plan critiques and standalone do
 ## Fix
 
 11. Fix every finding. A design finding's fix changes the design: move the fact to its owner, narrow the type, or change the API, and delete the guards and tests the new shape makes unnecessary. Decide each fix yourself, including how rare cases behave, such as a race, a crash, or failures that coincide; handle those the simplest reasonable way. Ask the user with the AskUserQuestion tool only when a fix would change what the user sees in everyday use and the request and plan do not settle it, as the user experiences the product, with a recommendation and without code names. If a required decision remains open, stop and report the blocker instead of handing off a completed review.
-12. Validate the fixes under the checkout’s [Tests](../../AGENTS.md#tests) and [Working with the user](../../AGENTS.md#working-with-the-user) rules. Fix failures before continuing.
+12. Validate the fixes with every check the checkout's `AGENTS.md` requires, under its rules for tests and for working with the user. Fix failures before continuing.
 
 ## Report
 

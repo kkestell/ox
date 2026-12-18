@@ -218,9 +218,12 @@ checkout shares.
 | `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
 | `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
 
-Run `/ox-task` in a clean checkout: it stops if there are already changes. Check
-the Pi models in its [stage table](../skills/ox-task/SKILL.md#child-sessions)
-against a new draft's [model picker](usage.md#choose-a-model-and-effort). The
-built-in configuration includes GPT-6.2 Sol but not GPT-6.2 Astra, which hard
-tasks and complex fixes need. If your Pi account offers Astra,
+Run `/ox-task` in a clean checkout: it stops if there are already changes. It
+starts each stage with the harness, model, and effort the checkout's `AGENTS.md`
+assigns to that stage, and with those in its
+[stage table](../skills/ox-task/SKILL.md#child-sessions) for a stage `AGENTS.md`
+does not assign. Check the Pi models in the table against a new draft's
+[model picker](usage.md#choose-a-model-and-effort). The built-in configuration
+includes GPT-6.2 Sol but not GPT-6.2 Astra, which hard tasks and complex fixes
+need. If your Pi account offers Astra,
 [add it to Pi's models](configuration.md#harnesses) with the required effort.

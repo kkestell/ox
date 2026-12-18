@@ -26,8 +26,8 @@ What crosses each interface the change touches, which side knows what, and where
 
 The new or changed types, written so they admit only valid values, and each state with the events that enter and leave it.
 
-```go
-type Example struct{}
+```text
+The proposed types, in the code's language.
 ```
 
 ### Construction
@@ -54,8 +54,8 @@ Files: `path/to/file`, `path/to/other`
 
 - What to add, change, or remove: the type, function, field, or component, what it does, and the call sites it changes.
 
-```go
-func Example(arg Type) (Result, error)
+```text
+The proposed types, interfaces, and signatures, in the code's language.
 ```
 
 ## Test plan

@@ -16,7 +16,7 @@ Categories:
 - `State`: types that admit only valid values.
 - `Construction`: types, APIs, and owners that make a defect impossible to write instead of checks that catch it.
 - `Performance`: material costs at realistic sizes.
-- `Concurrency`: shared state, goroutine and task lifetime, and cancellation.
+- `Concurrency`: shared state, thread, goroutine, and task lifetime, and cancellation.
 - `Correctness`: required behavior and reachable state changes.
 - `Error handling`: failures, useful errors, cancellation, and partial effects.
 - `Resources`: resource ownership, lifetime, and cleanup.
