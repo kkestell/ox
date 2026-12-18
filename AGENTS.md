@@ -34,6 +34,7 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 - Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
 - Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
 - Handle the requested behavior and failures that can affect it in normal use. Propagate other failures with `?` or panic. Don't expand the task to cover speculative edge cases.
+- Until Ur is ready for real use, saved data has no value. A change to the `ur.db` schema or the handoff format bumps its version with no migration or handling for older data, and the old `ur.db` is deleted.
 - Validate input only at the trust boundaries below. Everything past them is valid.
 - Update a comment or document when the change alters a fact it states. Write a new one only when the task asks for it.
 - Before finishing, read the full diff and delete every line the task does not need.
