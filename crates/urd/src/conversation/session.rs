@@ -54,9 +54,14 @@ impl State {
     }
 }
 
-pub(super) fn close(item: &mut Item) -> bool {
+pub(super) fn close(item: &mut Item, end: Option<&End>) -> bool {
     match item {
-        Item::Tool { status, .. } if *status == ToolStatus::Pending => *status = ToolStatus::NotRun,
+        Item::Tool { status, .. } if *status == ToolStatus::Pending => {
+            *status = match end {
+                None | Some(End::User | End::Exited(_)) => ToolStatus::NotRun,
+                Some(End::Interrupted | End::Lost | End::Failed(_)) => ToolStatus::Unknown,
+            };
+        }
         Item::Tool { status, .. } if *status == ToolStatus::Running => {
             *status = ToolStatus::Unknown;
         }
@@ -176,18 +181,26 @@ impl Session {
         }
     }
 
-    pub fn finish(&mut self, outcome: Outcome) {
+    pub fn close_items(&mut self) {
+        let end = match &self.state {
+            State::Ending { reason, .. } => Some(reason),
+            _ => None,
+        };
         for (index, item) in self.items.iter_mut().enumerate().rev() {
             if matches!(item, Item::Outcome(_)) {
                 break;
             }
-            if close(item) {
+            if close(item, end) {
                 if matches!(item, Item::Tool { .. }) {
                     self.changed.insert(index, None);
                 }
                 self.dirty.push(index);
             }
         }
+    }
+
+    pub fn finish(&mut self, outcome: Outcome) {
+        self.close_items();
         self.add(Item::Outcome(outcome));
         if let State::Ending { working, .. } = &mut self.state {
             *working = false;

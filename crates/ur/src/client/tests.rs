@@ -814,8 +814,15 @@ async fn start_inspect_interrupt_and_end(cx: &mut TestAppContext) {
     });
     ui.press(cx, "escape");
     ui.ready(cx, 1);
+    ui.wait(cx, "work outcome", |w, _| {
+        w.try_find("outcome").is_some_and(|e| e.visible())
+    });
     ui.frame(cx, |w, cx| {
         assert!(w.find_by_label("Interrupted").visible());
+        assert!(
+            w.find_by_label("read · Outcome unknown  second.txt")
+                .visible()
+        );
         w.click("input-state", cx);
         w.input("wait more", cx);
         w.click("send", cx);

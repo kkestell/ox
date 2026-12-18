@@ -189,6 +189,8 @@ impl Pi {
             self.blocks.clear();
             self.split.clear();
             session.finish(self.outcome.take().unwrap_or(Outcome::Completed));
+        } else if event.r#type == "agent_settled" {
+            session.close_items();
         }
         Ok(())
     }

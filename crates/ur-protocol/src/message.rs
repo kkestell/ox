@@ -173,7 +173,7 @@ pub enum ToolStatus {
     Failed,
     /// Never executed.
     NotRun,
-    /// Execution started but the outcome is unknown.
+    /// The outcome is unknown; execution may or may not have started.
     Unknown,
 }
 

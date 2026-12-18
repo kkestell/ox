@@ -39,6 +39,15 @@ fn text(text: &str, complete: bool) -> Item {
     }
 }
 
+fn read_call(status: ToolStatus) -> Item {
+    Item::Tool {
+        name: "read".into(),
+        arguments: json!({"path":"file.txt"}),
+        status,
+        result: vec![],
+    }
+}
+
 #[test]
 fn recorded_reads() {
     let mut lines = RECORDING.split_inclusive('\n');
@@ -90,6 +99,7 @@ const STARTED: &str = r#"{"type":"response","command":"prompt","id":"2","success
 const ABORT: &str = r#"{"type":"response","command":"abort","id":"3","success":true}"#;
 const ABORTED: &str = r#"{"type":"agent_settled","aborted":true}"#;
 const SETTLED: &str = r#"{"type":"agent_settled","aborted":false}"#;
+const REQUESTED: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"a","name":"read","arguments":{"path":"file.txt"}}]}}"#;
 const ANSWER: &str = r#"{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}"#;
 
 #[test]
@@ -106,19 +116,25 @@ fn corrected_final_text_supersedes_appends_in_the_same_read() {
 
 #[test]
 fn interrupt_waits_for_the_right_reply_and_settlement() {
-    for [first, second] in [[ABORT, ABORTED], [ABORTED, ABORT]] {
+    for (first, status, second) in [
+        (ABORT, ToolStatus::Pending, ABORTED),
+        (ABORTED, ToolStatus::NotRun, ABORT),
+    ] {
         let mut c = working();
         event(&mut c, STARTED);
+        event(&mut c, REQUESTED);
         assert_eq!(
             written(c.interrupt(1).unwrap()),
             json!({"type":"abort","id":"3"})
         );
         event(&mut c, first);
+        assert_eq!(c.session.items[1], read_call(status));
         event(&mut c, &ABORT.replace('3', "2"));
         event(&mut c, &ABORT.replace("abort", "prompt"));
         assert_eq!(c.session.state, State::Interrupting(1));
         assert_eq!(c.send("too soon"), None);
         event(&mut c, second);
+        assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
         assert_eq!(
             c.session.items.last(),
             Some(&Item::Outcome(Outcome::Interrupted))
@@ -317,6 +333,12 @@ fn only_a_complete_reply_releases_a_deferred_abort() {
 #[test]
 fn prompt_reply_can_follow_settlement_or_report_no_work() {
     let mut c = working();
+    event(&mut c, REQUESTED);
+    event(&mut c, SETTLED);
+    assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
+    c.session.closed(End::Lost);
+    assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
+    let mut c = working();
     event(&mut c, ANSWER);
     event(&mut c, SETTLED);
     assert_eq!(c.send("too soon"), None);
@@ -341,9 +363,11 @@ fn malformed_work_stops_pi() {
         r#"{"type":"agent_settled"}"#,
     ] {
         let mut c = working();
+        event(&mut c, REQUESTED);
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         c.exited(ChildExit::Code(1));
         assert!(matches!(c.session.state, State::Ended(End::Failed(_))));
+        assert_eq!(c.session.items[1], read_call(ToolStatus::Unknown));
     }
 }
 
@@ -396,25 +420,67 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     assert!(!s.interrupt(1));
     let i = s.add(text("answer", false));
     s.complete_text(i);
-    s.add(Item::Tool {
-        name: "read".into(),
-        arguments: json!({}),
-        status: ToolStatus::Pending,
-        result: vec![],
-    });
+    s.add(read_call(ToolStatus::Pending));
     s.finish(Outcome::Completed);
     assert_eq!(s.items[2], text("answer", true));
-    assert!(matches!(
-        s.items[3],
-        Item::Tool {
-            status: ToolStatus::NotRun,
-            ..
-        }
-    ));
+    assert_eq!(s.items[3], read_call(ToolStatus::NotRun));
     assert_eq!(s.state, State::Ready);
-    let mut fixed = Session::new(false);
-    fixed.state = State::Ready;
-    assert!(fixed.begin(None));
-    assert!(!fixed.interrupt(1));
-    assert!(fixed.end(End::User));
+    for ending in [false, true] {
+        let mut fixed = Session::new(false);
+        fixed.state = State::Ready;
+        assert!(fixed.begin(None));
+        assert!(!fixed.interrupt(1));
+        fixed.add(read_call(ToolStatus::Pending));
+        if ending {
+            assert!(fixed.end(End::User));
+        }
+        fixed.closed(End::Lost);
+        assert_eq!(fixed.state, State::Ended(End::Lost));
+        assert_eq!(
+            fixed.items,
+            [
+                read_call(ToolStatus::Unknown),
+                Item::Outcome(Outcome::Failed("Lost contact with the holder".into()))
+            ]
+        );
+    }
+}
+
+#[test]
+fn unprepared_reopen_keeps_a_requested_call_as_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let id = {
+        let (store, _) = store::Store::open(&path).unwrap();
+        let id = store.start("/project", "fixture").unwrap();
+        let mut s = Session::new(true);
+        s.state = State::Ready;
+        assert!(s.begin(Some("first")));
+        s.finish(Outcome::Completed);
+        assert!(s.begin(Some("second")));
+        s.add(read_call(ToolStatus::Pending));
+        store.save(id, &mut s).unwrap();
+        id
+    };
+    let (store, resume) = store::Store::open(&path).unwrap();
+    assert!(resume.is_empty());
+    assert_eq!(
+        store.summaries().unwrap()[&id].state,
+        ur_protocol::SessionState::Ended(End::Interrupted)
+    );
+    let expected = [
+        Item::User("first".into()),
+        Item::Outcome(Outcome::Completed),
+        Item::User("second".into()),
+        read_call(ToolStatus::Unknown),
+        Item::Outcome(Outcome::Interrupted),
+    ];
+    assert_eq!(
+        store.history(id).unwrap(),
+        expected
+            .into_iter()
+            .enumerate()
+            .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
+            .collect::<Vec<_>>()
+    );
 }

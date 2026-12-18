@@ -146,7 +146,7 @@ impl Store {
                         if matches!(item, Item::Outcome(_)) {
                             break;
                         }
-                        if super::session::close(&mut item) {
+                        if super::session::close(&mut item, Some(&End::Interrupted)) {
                             tx.execute(
                                 "UPDATE items SET body=? WHERE session=? AND position=?",
                                 params![serde_json::to_string(&item)?, id, position],
