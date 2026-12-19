@@ -32,8 +32,8 @@ under `make run-dev` and `make test-live`.
    leaves the previous daemon running. Press Control-C in the original
    terminal to stop it.
 
-`make install` replaces the installed binaries with this checkout's code and
-starts or restarts the `oxd` launch agent.
+To replace an installed copy, quit Ox.app and choose Quit from the Ox menu
+bar item before running `make install`.
 
 ## Validate a change
 
@@ -77,8 +77,7 @@ git push origin vX.Y.Z
 ```sh
 make run-dev            # run oxd built from this checkout, with state under .state/
 make restart-dev        # rebuild Go changes and restart the dev oxd
-make install            # build and install the Go binaries and run oxd as a launch agent
-make run                # start the installed oxd after Quit
+make install            # build Ox.app with oxd and ox-mcp and install it in /Applications
 make build-go           # build the Go binaries into bin/
 make test-go            # run linters and Go tests (with -race)
 make update-fixtures    # rewrite the client fixtures from what oxd serves, which make test-go checks

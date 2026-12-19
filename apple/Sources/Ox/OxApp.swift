@@ -3,18 +3,26 @@ import AppKit
 import OxKit
 import SwiftUI
 
-// dialRunningOxd dials the oxd already running at the socket Options names.
-@MainActor private func dialRunningOxd() async throws -> Connection {
-    try await dial(path: Options.socketPath)
-}
+// Every dial goes through the launcher so the store can report a failed start.
+@MainActor private let launcher = DaemonLauncher()
 
 @main
 struct OxApp: App {
     @State private var store = Store(
-        dial: dialRunningOxd, retryDelay: .seconds(1),
+        dial: { try await launcher.dial(path: Options.socketPath) }, retryDelay: .seconds(1),
         notifier: AppNotifier.shared, drafts: DraftFolder(url: Options.draftsURL))
     // addingWorkspace is whether the folder panel for Add Workspace is open.
     @State private var addingWorkspace = false
+
+    init() {
+        guard Options.socket == nil else { return }
+        Task {
+            if (try? await dial(path: Options.socketPath)) != nil { return }
+            launcher.start(
+                oxd: Bundle.main.bundleURL.appending(path: "Contents/Helpers/oxd.app/Contents/MacOS/oxd").path,
+                socket: Options.socketPath, log: defaultLogPath(environment: ProcessInfo.processInfo.environment))
+        }
+    }
 
     var body: some Scene {
         Window("Ox", id: "main") {
@@ -45,8 +53,8 @@ private struct MainWindow: View {
     }
 }
 
-// Options are the command-line flags: --socket dials oxd at that socket
-// instead of the default. Ox.app never starts oxd; it dials the one running.
+// Options are the command-line flags: --socket dials oxd at that socket and
+// never starts one.
 enum Options {
     static var socket: String? { value(of: "--socket") }
 

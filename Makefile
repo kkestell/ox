@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev install run build-go build-dev test-go test-live update-fixtures lint-go \
+.PHONY: run-dev restart-dev install build-go build-dev test-go test-live update-fixtures lint-go \
 	format-go format-docs measure install-hooks install-skills
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -31,15 +31,16 @@ ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 restart-dev:
 	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/dev\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
 
-# install builds Ox without the race detector, installs it in the Ox data
-# directory, and starts or restarts oxd as a launchd agent.
+# install builds Ox.app with oxd and ox-mcp, without the race detector, and
+# replaces the installed app once neither it nor its daemon is running.
 install:
-	go build -buildvcs=false -o .state/install/ $(GO_COMMANDS)
-	scripts/install.py .state/install
-
-# run starts the installed oxd, such as after Quit in the menu bar.
-run:
-	scripts/install.py run
+	go build -buildvcs=false -o apple/build/bin/ $(GO_COMMANDS)
+	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
+	@if pgrep -f '^/Applications/Ox[.]app/Contents/' >/dev/null; then \
+		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
+	fi
+	rm -rf /Applications/Ox.app
+	ditto apple/build/Ox.app /Applications/Ox.app
 
 build-go:
 	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)

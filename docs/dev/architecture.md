@@ -46,6 +46,10 @@ each running session's directory. `ox-mcp` gives the harness access to Ox's
 tools on behalf of its session. A model can ask Ox to start another session; the
 daemon owns that session and its processes.
 
+On startup, Ox.app dials the default socket and starts its bundled `oxd` if
+nothing answers. With an explicit `--socket`, the app only connects. The daemon
+outlives Ox.app. Its menu bar item stops the daemon and its sessions.
+
 ## State owners
 
 | Owner              | Responsibility                                                                                                                                                    |
