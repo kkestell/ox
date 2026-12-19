@@ -31,17 +31,20 @@ ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 restart-dev:
 	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/dev\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
 
-# install builds Ox.app with oxd and ox-mcp, without the race detector, and
-# replaces the installed app once the app is not running. A running oxd keeps
+# install builds Ox.app with oxd and ox-mcp, without the race detector, quits
+# the installed app, replaces it, and opens the new one. A running oxd keeps
 # its executable; the new one runs after Quit in the menu bar.
+OX_APP := '^/Applications/Ox[.]app/Contents/MacOS/Ox( |$$)'
+
 install:
 	go build -buildvcs=false -o apple/build/bin/ $(GO_COMMANDS)
 	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
-	@if pgrep $(ANCESTORS) -f '^/Applications/Ox[.]app/Contents/MacOS/Ox( |$$)' >/dev/null; then \
-		echo "quit Ox first" >&2; exit 1; \
-	fi
+	pkill $(ANCESTORS) -f $(OX_APP) || true
+	@for i in $$(seq 100); do pgrep $(ANCESTORS) -f $(OX_APP) >/dev/null || exit 0; sleep 0.1; done; \
+		echo "Ox did not quit" >&2; exit 1
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
+	open /Applications/Ox.app
 
 build-go:
 	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)
