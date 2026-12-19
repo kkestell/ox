@@ -648,7 +648,6 @@ struct RowView: View, Equatable {
                 LinkedText(reasoning.first)
                     .lineLimit(opens && !expanded ? 1 : nil)
                     .truncationMode(.tail)
-                if opens { Chevron(open: expanded) }
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -656,17 +655,17 @@ struct RowView: View, Equatable {
                     Button {
                         setExpanded(!expanded)
                     } label: {
-                        line.contentShape(Rectangle())
+                        line
                     }
-                    .buttonStyle(.disclosure)
+                    .buttonStyle(DisclosureStyle(expanded: expanded))
                     .accessibilityLabel("Reasoning")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 } else {
-                    line.accessibilityElement(children: .combine)
+                    line.padding(.leading, childIndent).accessibilityElement(children: .combine)
                 }
                 if expanded && opens {
                     HStack(alignment: .top, spacing: 6) {
-                        RowIcon(symbol: "brain").hidden()
+                        RowIcon(symbol: "brain").hidden().padding(.leading, childIndent)
                         MarkdownView(blocks: parseMarkdown(reasoning.rest))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             // The content shape keeps the selectable text's
@@ -689,7 +688,7 @@ struct RowView: View, Equatable {
                         expanded: expanded, setExpanded: setExpanded)
                     if !tool.images.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
-                            RowIcon(symbol: tool.symbol(oxTools)).hidden()
+                            RowIcon(symbol: tool.symbol(oxTools)).hidden().padding(.leading, childIndent)
                             StoredImagesView(ids: tool.images)
                         }
                     }
@@ -726,8 +725,8 @@ enum ShownSummary: Equatable {
 
 // ToolView is a tool call's row, its tool's symbol in its status's color
 // followed by its name and input summary. A path keeps its file name when it
-// truncates, and links to the file it opens. A shell call's row ends in a
-// chevron and opens on a click to its command and output.
+// truncates, and links to the file it opens. A shell call's row opens on a
+// click to its command and output.
 struct ToolView: View {
     let label: String
     let symbol: String
@@ -745,11 +744,7 @@ struct ToolView: View {
                     setExpanded(!expanded)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            line
-                            Chevron(open: expanded).foregroundStyle(.secondary)
-                            if summary != nil { Spacer(minLength: 0) }
-                        }
+                        line.frame(maxWidth: .infinity, alignment: .leading)
                         if let detail = shell.result?.detail {
                             HStack(spacing: 6) {
                                 RowIcon(symbol: symbol).hidden()
@@ -757,19 +752,18 @@ struct ToolView: View {
                             }
                         }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.disclosure)
+                .buttonStyle(DisclosureStyle(expanded: expanded))
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if expanded {
                     HStack(alignment: .top, spacing: 6) {
-                        RowIcon(symbol: symbol).hidden()
+                        RowIcon(symbol: symbol).hidden().padding(.leading, childIndent)
                         ShellView(shell: shell)
                     }
                 }
             }
         } else {
-            line
+            line.padding(.leading, childIndent)
         }
     }
 
@@ -1011,7 +1005,7 @@ struct SentMessageView: View {
 
 // MessageView is a message between sessions, laid out as a tool row: its
 // icon and header, then its text's first line below the header. A message of
-// more than one line has a chevron after its header and opens on a click to
+// more than one line has a leading chevron and opens on a click to
 // its whole text.
 struct MessageView<Icon: View>: View {
     let icon: Icon
@@ -1027,7 +1021,6 @@ struct MessageView<Icon: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 icon
                 Text(header).fontWeight(.medium)
-                if opens { Chevron(open: expanded).foregroundStyle(.secondary) }
             }
             if !expanded {
                 indented(
@@ -1041,12 +1034,12 @@ struct MessageView<Icon: View>: View {
                 Button {
                     setExpanded(!expanded)
                 } label: {
-                    summary.contentShape(Rectangle())
+                    summary
                 }
-                .buttonStyle(.disclosure)
+                .buttonStyle(DisclosureStyle(expanded: expanded))
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             } else {
-                summary
+                summary.padding(.leading, childIndent)
             }
             if expanded && opens {
                 indented(
@@ -1054,6 +1047,7 @@ struct MessageView<Icon: View>: View {
                         // The content shape keeps the selectable text's hit
                         // region out of the disclosure header.
                         .contentShape(Rectangle()))
+                    .padding(.leading, childIndent)
             }
         }
     }
@@ -1067,14 +1061,19 @@ struct MessageView<Icon: View>: View {
     }
 }
 
-// DisclosureStyle is the style of a row's header that opens and closes the
-// row: its label as drawn, with no change while pressed.
-struct DisclosureStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
-}
+// Keep the chevron on the first line of multi-line headers.
+private struct DisclosureStyle: ButtonStyle {
+    let expanded: Bool
 
-extension ButtonStyle where Self == DisclosureStyle {
-    static var disclosure: DisclosureStyle { DisclosureStyle() }
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Chevron(open: expanded)
+                .foregroundStyle(.secondary)
+                .frame(width: childIndent, alignment: .leading)
+            configuration.label
+        }
+        .contentShape(Rectangle())
+    }
 }
 
 extension View {
