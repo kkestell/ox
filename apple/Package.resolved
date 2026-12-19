@@ -1,24 +1,6 @@
 {
-  "originHash" : "be10e032ee02faa75141979dc8548c64d545c0b96c89303a5841a77731c1529b",
+  "originHash" : "32db31dd61ded447698cfe2d21b572aa4b978803ac22ed13b4b7cfc08f373be4",
   "pins" : [
-    {
-      "identity" : "neon",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ChimeHQ/Neon",
-      "state" : {
-        "branch" : "main",
-        "revision" : "38cf4a6a05a6aa1e038b65a16f773c77d4145efc"
-      }
-    },
-    {
-      "identity" : "rearrange",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ChimeHQ/Rearrange",
-      "state" : {
-        "revision" : "4de8be41dba304192e87dc0a11e0aa39e72aa2e8",
-        "version" : "2.1.1"
-      }
-    },
     {
       "identity" : "swifttreesitter",
       "kind" : "remoteSourceControl",

@@ -27,9 +27,7 @@ let package = Package(
     platforms: [.macOS(.v26), .iOS(.v26)],
     products: [.library(name: "OxKit", targets: ["OxKit"])],
     dependencies: [
-        // Neon's main branch requires SwiftTreeSitter's; Package.resolved
-        // pins both.
-        .package(url: "https://github.com/ChimeHQ/Neon", branch: "main"),
+        // Package.resolved pins SwiftTreeSitter's main branch.
         .package(url: "https://github.com/ChimeHQ/SwiftTreeSitter", branch: "main"),
         .package(url: "https://github.com/alex-pinkus/tree-sitter-swift", exact: "0.7.4-with-generated-files"),
         .package(url: "https://github.com/tree-sitter/tree-sitter-go", .upToNextMinor(from: "0.25.0")),
@@ -52,7 +50,6 @@ let package = Package(
         .target(
             name: "OxKit",
             dependencies: [
-                .product(name: "Neon", package: "Neon"),
                 .product(name: "SwiftTreeSitter", package: "SwiftTreeSitter"),
             ] + grammars.map { .product(name: $0.product, package: $0.package) }),
         .executableTarget(name: "Ox", dependencies: ["OxKit"]),

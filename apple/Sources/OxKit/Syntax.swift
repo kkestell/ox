@@ -102,7 +102,7 @@ private struct Grammar: Sendable {
 }
 
 // colored removes the captures Ox gives no color, except those a predicate
-// tests. Neon applies the last of a node's captures, while grammars write
+// tests. Ox applies the last of a node's captures, while grammars write
 // their queries for the first to win, so a catch-all such as
 // (identifier) @variable would otherwise hide the function name it follows.
 private func colored(_ source: String) -> String {
