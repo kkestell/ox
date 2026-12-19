@@ -19,7 +19,7 @@ import (
 )
 
 // newServer builds a server with open, parking after parkAfter, with the
-// system's temporary directory for worktrees. A configuration that names no
+// system's temporary directory for shell output. A configuration that names no
 // titling harness titles sessions with a titler harness that echoes the
 // prompt.
 func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP) (*Server, error) {
@@ -33,7 +33,7 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 		}
 		harnesses["titler"] = agent.Harness{Ask: fake.Ask}
 	}
-	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
+	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
 }
 
 // fakeConfig offers the fake harness's model m and allows children down to
@@ -155,7 +155,7 @@ func (c *client) next(matches func(message) bool) message {
 // expiry fires shortly before go test's -timeout stops the test binary, so a
 // wait for an event that never comes fails with what it waited for. Waits
 // have no shorter deadline: each one is for an event the test caused, and a
-// loaded machine can delay it by any amount, such as a git worktree add.
+// loaded machine can delay it by any amount, such as a git command.
 func expiry(t *testing.T) <-chan time.Time {
 	t.Helper()
 	deadline, ok := t.Deadline()
@@ -358,10 +358,11 @@ func storeParked(t *testing.T, st *store.Store, dir string, sessions ...*store.S
 	return workspaceID
 }
 
-// standIn puts an executable script named name in dir and dir first on PATH.
-func standIn(t *testing.T, dir, name, script string) {
+// standInClaude puts an executable script named claude in dir and dir first
+// on PATH.
+func standInClaude(t *testing.T, dir, script string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -447,7 +448,6 @@ type childResult struct {
 	Harness   string `json:"harness"`
 	agent.Settings
 	Directory string `json:"directory"`
-	Worktree  string `json:"worktree,omitempty"`
 }
 
 // child calls create_session as c's session and fails unless it succeeds.
@@ -562,4 +562,10 @@ func dirNames(t *testing.T, dir string) []string {
 		names[i] = entry.Name()
 	}
 	return names
+}
+
+// exists reports whether path exists.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

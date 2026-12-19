@@ -27,15 +27,15 @@ harness.
 
 ## Permission modes
 
-| Mode       | What runs without asking                                                                                                                                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, creating a child session outside the agent's directory, launching a shell command, and stopping or writing to a process.                                                                                                  |
-| **Auto**   | Every call except a question for you, creating a top-level session, creating a child session outside the agent's directory, stopping or writing to a shell process, a shell command that [Auto's shell checks](#how-auto-checks-shell-commands) do not clear, and a file tool call that [Auto's file checks](#how-auto-checks-file-tools) do not clear. |
-| **YOLO**   | Every call except a question for you.                                                                                                                                                                                                                                                                                                                   |
+| Mode       | What runs without asking                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Manual** | Native calls the harness allows, such as reading files, and Ox calls except a question for you, creating a top-level session, creating a child session or moving outside the agent's directory, launching a shell command, and stopping or writing to a process.                                                                                                  |
+| **Auto**   | Every call except a question for you, creating a top-level session, creating a child session or moving outside the agent's directory, stopping or writing to a shell process, a shell command that [Auto's shell checks](#how-auto-checks-shell-commands) do not clear, and a file tool call that [Auto's file checks](#how-auto-checks-file-tools) do not clear. |
+| **YOLO**   | Every call except a question for you.                                                                                                                                                                                                                                                                                                                             |
 
-Starting a child in its own new worktree counts as an outside start. In Manual
-and Auto, the approval shows the planned destination directory before Ox makes
-it.
+Moving a session with `set_directory` outside its directory asks as a child
+start outside it does. In Manual and Auto, the approval shows the destination
+directory.
 
 Ox tool permissions are the same in every harness. Which native calls ask in
 **Manual** differs by harness;

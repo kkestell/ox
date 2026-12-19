@@ -22,8 +22,8 @@ public struct FileLinks: Sendable, Equatable {
     // base is the directory a relative path starts at, nil when its author
     // is unknown, which leaves relative paths unlinked.
     public let base: String?
-    // checkouts are the workspace's path and the directories of its other
-    // unarchived sessions that have worktrees, sorted.
+    // checkouts are the workspace's path and the directories of its
+    // unarchived sessions, sorted.
     public let checkouts: [String]
 
     // authored is the links of text by the session at directory, nil for an
@@ -106,7 +106,7 @@ extension Listing {
         else { return nil }
         var checkouts: Set<String> = [workspace.path]
         for peer in order[workspace.id] ?? [] {
-            if let peer = sessions[peer], peer.worktree != nil, !peer.archived { checkouts.insert(peer.directory) }
+            if let peer = sessions[peer], !peer.archived { checkouts.insert(peer.directory) }
         }
         return FileLinks(directory: session.directory, base: session.directory, checkouts: checkouts.sorted())
     }

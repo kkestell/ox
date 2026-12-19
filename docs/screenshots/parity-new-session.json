@@ -2,7 +2,6 @@
   "base": "_base.json",
   "platforms": ["phone"],
   "phone_actions": [
-    ["click", "button", "New Session in atlas"],
-    ["wait", "button", "Worktree"]
+    ["click", "button", "New Session in atlas"]
   ]
 }

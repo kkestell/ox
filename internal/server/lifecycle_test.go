@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"net"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -28,9 +26,6 @@ import (
 // and the invariants are checked after every step. A new creation path or
 // session role adds a row, and runs against every column.
 func TestLifecycle(t *testing.T) {
-	// A parallel subtest cannot set the environment, so the parent sets it
-	// for the repositories the subtests make.
-	gitEnv(t)
 	t.Run("create", func(t *testing.T) {
 		for _, path := range creationPaths {
 			for _, outcome := range []creationOutcome{succeeds, launchFails, firstMessageRefused} {
@@ -45,9 +40,8 @@ func TestLifecycle(t *testing.T) {
 		for _, role := range lifecycleRoles {
 			for _, action := range lifecycleActions {
 				for _, state := range []roleState{holding, running, idle} {
-					if action.dirty && !role.worktree || action.method == "session/unarchive" && state == running ||
-						state == holding && !role.reports {
-						continue // a session without a worktree is never dirty, an archived one runs nothing, and only a child and its parent hold reports
+					if action.method == "session/unarchive" && state == running || state == holding && !role.reports {
+						continue // an archived session runs nothing, and only a child and its parent hold reports
 					}
 					t.Run(role.name+"/"+action.name+"/"+state.String(), func(t *testing.T) {
 						t.Parallel()
@@ -274,9 +268,8 @@ func (a slowStop) Stop() {
 // creationPath is a way a session is created: by the user with session/create,
 // or by another session with an MCP tool.
 type creationPath struct {
-	name     string
-	tool     bool
-	worktree bool
+	name string
+	tool bool
 	// create makes the session as caller, and returns the tool's text and
 	// whether it is a refusal, or session/create's response.
 	create func(l *lifecycle, caller *lifecycleSession) (string, bool)
@@ -284,19 +277,13 @@ type creationPath struct {
 
 var creationPaths = []creationPath{
 	{name: "session/create", create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(false)
-	}},
-	{name: "session/create with worktree", worktree: true, create: func(l *lifecycle, _ *lifecycleSession) (string, bool) {
-		return l.createTop(true)
+		return l.createTop()
 	}},
 	{name: "create_session", tool: true, create: func(l *lifecycle, caller *lifecycleSession) (string, bool) {
 		return l.createChild(caller, "kid")
 	}},
 	{name: "create_top_level_session", tool: true, create: func(l *lifecycle, caller *lifecycleSession) (string, bool) {
-		return l.createStarted(caller, false)
-	}},
-	{name: "create_top_level_session with worktree", tool: true, worktree: true, create: func(l *lifecycle, caller *lifecycleSession) (string, bool) {
-		return l.createStarted(caller, true)
+		return l.createStarted(caller)
 	}},
 }
 
@@ -314,15 +301,14 @@ func (o creationOutcome) String() string {
 
 // create creates a session on path, from a session the user created, with
 // the harness armed for outcome. A success is listed, stored, and broadcast,
-// with its first prompt the user's or its starter's message, and its worktree
-// and branch. A failure is refused and leaves no row, broadcast, worktree, or
-// branch.
+// with its first prompt the user's or its starter's message. A failure is
+// refused and leaves no row or broadcast.
 func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	t := l.t
 	t.Helper()
-	l.createTop(false)
+	l.createTop()
 	caller := l.sorted()[0]
-	l.check(l.settle(), l.git())
+	l.check(l.settle())
 	before := l.snapshot()
 	if outcome != succeeds {
 		l.arm(outcome == launchFails)
@@ -332,8 +318,7 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	// A top-level session starts after its creation answers.
 	listed := l.settle()
 	l.armed.Store(nil)
-	g := l.git()
-	l.check(listed, g)
+	l.check(listed)
 	child := path.name == "create_session"
 	if outcome != succeeds && child {
 		if !refused || len(l.created) > 0 {
@@ -354,13 +339,6 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 	}
 	if _, ok := l.stored()[id]; !ok {
 		t.Fatalf("session %s is not stored", id)
-	}
-	worktree := listed[id].Worktree
-	if (worktree != "") != path.worktree {
-		t.Fatalf("session %s has worktree %q", id, worktree)
-	}
-	if path.worktree && !slices.Contains(g.branches, worktreeBranch(worktree)) {
-		t.Fatalf("git has branches %v, without the worktree's", g.branches)
 	}
 	var got struct {
 		History []agent.Update `json:"history"`
@@ -398,37 +376,32 @@ func (l *lifecycle) create(path creationPath, outcome creationOutcome) {
 }
 
 // lifecycleRole is one of the sessions in the family every act case builds:
-// two sessions the user created in worktrees, which report to no one. The
-// parent has a child, which reports to it. The starter has no children, and
-// started a session and a session in a worktree, which report to no one.
+// two sessions the user created, which report to no one. The parent has a
+// child, which reports to it. The starter has no children, and started a
+// session, which reports to no one.
 type lifecycleRole struct {
-	name     string
-	worktree bool
-	reports  bool // it sends or receives reports
-	pick     func(f family) *lifecycleSession
+	name    string
+	reports bool // it sends or receives reports
+	pick    func(f family) *lifecycleSession
 }
 
-type family struct{ parent, child, starter, started, startedWorktree *lifecycleSession }
+type family struct{ parent, child, starter, started *lifecycleSession }
 
 var lifecycleRoles = []lifecycleRole{
 	{name: "child", reports: true, pick: func(f family) *lifecycleSession { return f.child }},
 	{name: "started", pick: func(f family) *lifecycleSession { return f.started }},
-	{name: "started with worktree", worktree: true, pick: func(f family) *lifecycleSession { return f.startedWorktree }},
-	{name: "starter", worktree: true, pick: func(f family) *lifecycleSession { return f.starter }},
-	{name: "parent", worktree: true, reports: true, pick: func(f family) *lifecycleSession { return f.parent }},
+	{name: "starter", pick: func(f family) *lifecycleSession { return f.starter }},
+	{name: "parent", reports: true, pick: func(f family) *lifecycleSession { return f.parent }},
 }
 
 type lifecycleAction struct {
 	name   string
 	method string
-	dirty  bool // the target's worktree holds an untracked file
 }
 
 var lifecycleActions = []lifecycleAction{
-	{name: "delete clean", method: "session/destroy"},
-	{name: "delete dirty", method: "session/destroy", dirty: true},
+	{name: "delete", method: "session/destroy"},
 	{name: "archive", method: "session/archive"},
-	{name: "archive dirty", method: "session/archive", dirty: true},
 	{name: "unarchive", method: "session/unarchive"},
 }
 
@@ -472,22 +445,16 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 		l.send(reporter, "held")
 	case idle:
 	}
-	l.check(l.settle(), l.git())
+	l.check(l.settle())
 	if state == holding && l.pendingReports() == 0 {
 		t.Fatalf("no report is held: %s", l.describe())
 	}
 	if unarchive && !target.archived {
 		l.predicted("session/archive", target)
-		l.check(l.settle(), l.git())
-	}
-	if action.dirty {
-		if err := os.WriteFile(filepath.Join(target.directory, "untracked.txt"), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		target.dirty = true
+		l.check(l.settle())
 	}
 	l.predicted(action.method, target)
-	l.check(l.settle(), l.git())
+	l.check(l.settle())
 	for _, sess := range l.sorted() {
 		if sess.long {
 			if response := l.request("session/interrupt", map[string]string{"session_id": sess.id}); response.Error != nil {
@@ -501,7 +468,7 @@ func (l *lifecycle) act(role lifecycleRole, action lifecycleAction, state roleSt
 			}
 		}
 	}
-	l.check(l.settle(), l.git())
+	l.check(l.settle())
 	if n := l.pendingReports(); n > 0 && !slices.ContainsFunc(l.sorted(), func(sess *lifecycleSession) bool { return sess.archived }) {
 		t.Fatalf("%d reports were never delivered: %s", n, l.describe())
 	}
@@ -517,33 +484,28 @@ func (l *lifecycle) reporterOf(target *lifecycleSession) *lifecycleSession {
 	return l.sorted()[i]
 }
 
-// family builds the act cases' sessions: a session the user created in a
-// worktree and its child, and a second one, with no children, and a session
-// it started with and without a worktree, each settled, with the child's first
-// report delivered.
+// family builds the act cases' sessions: a session the user created and its
+// child, and a second one, with no children, and a session it started, each
+// settled, with the child's first report delivered.
 func (l *lifecycle) family() family {
 	t := l.t
 	t.Helper()
-	l.createTop(true)
+	l.createTop()
 	parent := l.sorted()[0]
 	l.settle()
 	if text, refused := l.createChild(parent, "kid"); refused {
 		t.Fatalf("create_session returned %q", text)
 	}
 	l.settle()
-	l.createTop(true)
+	l.createTop()
 	starter := l.sorted()[2]
 	l.settle()
-	if text, refused := l.createStarted(starter, false); refused {
+	if text, refused := l.createStarted(starter); refused {
 		t.Fatalf("create_top_level_session returned %q", text)
 	}
-	l.settle()
-	if text, refused := l.createStarted(starter, true); refused {
-		t.Fatalf("create_top_level_session returned %q", text)
-	}
-	l.check(l.settle(), l.git())
+	l.check(l.settle())
 	sessions := l.sorted()
-	return family{sessions[0], sessions[1], sessions[2], sessions[3], sessions[4]}
+	return family{sessions[0], sessions[1], sessions[2], sessions[3]}
 }
 
 // armedFailure is the creation failure a case has armed: the start of a
@@ -559,7 +521,6 @@ type lifecycleSession struct {
 	id        string
 	order     int // how many sessions the model saw created before it
 	directory string
-	worktree  string
 	parent    string // a child's parent, or ""
 	recipient string // the session it reports to: a child's parent, or ""
 	// starter is the session that started a top-level session, or "". It
@@ -570,7 +531,6 @@ type lifecycleSession struct {
 	state    string
 	open     int  // inputs accepted whose turn has not ended
 	long     bool // a long turn the case left running
-	dirty    bool // an untracked file in its worktree
 	deleting bool // its delete request is in flight
 	awaiting bool // waiting for a top-level session's first start to queue its input or fail
 	taken    int  // inputs taken into the running turn
@@ -578,11 +538,9 @@ type lifecycleSession struct {
 }
 
 type lifecycle struct {
-	t         *testing.T
-	repo      string
-	worktrees string
-	st        *store.Store
-	armed     atomic.Pointer[armedFailure]
+	t     *testing.T
+	st    *store.Store
+	armed atomic.Pointer[armedFailure]
 
 	s              *Server
 	c              *client
@@ -594,7 +552,6 @@ type lifecycle struct {
 	pending  map[string]int  // reports made and not yet delivered, by sender
 	starter  string          // the caller of the create_top_level_session in flight
 	created  []string        // the sessions published since the case last cleared it
-	branches []string        // the branches of every worktree session published
 	order    int             // how many sessions the model has seen created
 }
 
@@ -607,7 +564,7 @@ var lifecycleConfig = &config.Config{
 func newLifecycle(t *testing.T) *lifecycle {
 	t.Helper()
 	l := &lifecycle{
-		t: t, repo: newGitRepo(t), worktrees: t.TempDir(), st: openStore(t),
+		t: t, st: openStore(t),
 		sessions: map[string]*lifecycleSession{}, queued: map[string]bool{}, pending: map[string]int{},
 	}
 	start := func(options agent.Options) (agent.Agent, error) {
@@ -628,13 +585,13 @@ func newLifecycle(t *testing.T) *lifecycle {
 			return errors.New("first message refused")
 		}}, nil
 	}
-	s, err := open(l.st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, l.worktrees, os.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(l.st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	l.s, l.c = s, connect(t, s)
-	l.workspace = addWorkspace(t, l.c, l.repo)
+	l.workspace = addWorkspace(t, l.c, t.TempDir())
 	return l
 }
 
@@ -667,7 +624,7 @@ func (l *lifecycle) apply(m message) {
 			sessionInfo
 		}
 		json.Unmarshal(m.Params, &params)
-		sess := &lifecycleSession{id: params.SessionID, order: l.order, directory: params.Directory, worktree: params.Worktree,
+		sess := &lifecycleSession{id: params.SessionID, order: l.order, directory: params.Directory,
 			archived: params.Archived, state: params.State}
 		if params.Child != nil {
 			sess.parent, sess.recipient = params.Child.ParentID, params.Child.ParentID
@@ -679,9 +636,6 @@ func (l *lifecycle) apply(m message) {
 		sess.awaiting = params.Child == nil
 		if params.Child != nil && params.State == agent.StateRunning {
 			sess.open, sess.taken = 1, 1
-		}
-		if sess.worktree != "" {
-			l.branches = append(l.branches, worktreeBranch(sess.worktree))
 		}
 		l.order++
 		l.sessions[sess.id] = sess
@@ -881,11 +835,9 @@ func callTool(s *Server, sessionID, runID, name string, arguments any) (string, 
 
 // createTop creates a session as the user and returns session/create's result
 // and whether it failed.
-func (l *lifecycle) createTop(worktree bool) (string, bool) {
+func (l *lifecycle) createTop() (string, bool) {
 	l.t.Helper()
-	params := createParams(l.workspace)
-	params["permission_mode"] = "yolo"
-	params["worktree"] = worktree
+	params := map[string]any{"workspace_id": l.workspace, "harness": "fake", "model": "m", "permission_mode": "yolo", "text": "first"}
 	response := l.request("session/create", params)
 	if response.Error != nil {
 		return response.Error.Message, true
@@ -910,11 +862,11 @@ func (l *lifecycle) createChild(caller *lifecycleSession, name string) (string, 
 
 // createStarted applies the notifications oxd sent before the tool's answer
 // while the caller is the starter the model gives a new top-level session.
-func (l *lifecycle) createStarted(caller *lifecycleSession, worktree bool) (string, bool) {
+func (l *lifecycle) createStarted(caller *lifecycleSession) (string, bool) {
 	l.t.Helper()
 	l.startLong(caller)
 	l.starter = caller.id
-	text, refused := l.tool(caller.id, "create_top_level_session", map[string]any{"title": "Started", "message": "first", "worktree": worktree})
+	text, refused := l.tool(caller.id, "create_top_level_session", map[string]any{"title": "Started", "message": "first"})
 	l.list()
 	l.starter = ""
 	for _, method := range []string{"session/interrupt", "session/resume"} {
@@ -952,16 +904,9 @@ func (l *lifecycle) startLong(target *lifecycleSession) {
 // refusal is why oxd refuses method for target, or "" when it accepts it.
 func (l *lifecycle) refusal(method string, target *lifecycleSession) string {
 	switch method {
-	case "session/destroy":
-		if target.dirty {
-			return "worktree has uncommitted changes"
-		}
 	case "session/archive":
 		if l.busy(target) {
 			return "session is busy"
-		}
-		if target.dirty {
-			return "worktree has uncommitted changes"
 		}
 	case "session/unarchive":
 		if parent := l.sessions[target.parent]; parent != nil && parent.archived {
@@ -1004,14 +949,11 @@ func (l *lifecycle) predicted(method string, target *lifecycleSession) {
 }
 
 // lifecycleSnapshot is what a refused request or a failed creation leaves as
-// it was: the list, the store, git, the worktree directory, and the reports
-// waiting.
+// it was: the list, the store, and the reports waiting.
 type lifecycleSnapshot struct {
-	listed    map[string]listedSession
-	stored    map[string]bool
-	git       registrations
-	worktrees int
-	pending   map[string]int
+	listed  map[string]listedSession
+	stored  map[string]bool
+	pending map[string]int
 }
 
 // listedSession is what a snapshot keeps of a session's listing: whether it
@@ -1027,11 +969,7 @@ func (l *lifecycle) snapshot() lifecycleSnapshot {
 	for id, sess := range l.list() {
 		listed[id] = listedSession{sess.Archived, sess.State}
 	}
-	entries, err := os.ReadDir(l.worktrees)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		l.t.Fatal(err)
-	}
-	return lifecycleSnapshot{listed, l.stored(), l.git(), len(entries), maps.Clone(l.pending)}
+	return lifecycleSnapshot{listed, l.stored(), maps.Clone(l.pending)}
 }
 
 func (before lifecycleSnapshot) unchanged(t *testing.T, what string, after lifecycleSnapshot) {
@@ -1041,10 +979,6 @@ func (before lifecycleSnapshot) unchanged(t *testing.T, what string, after lifec
 		t.Fatalf("%s changed the list from %v to %v", what, before.listed, after.listed)
 	case !maps.Equal(before.stored, after.stored):
 		t.Fatalf("%s changed the store from %v to %v", what, before.stored, after.stored)
-	case !slices.Equal(before.git.worktrees, after.git.worktrees) || !slices.Equal(before.git.branches, after.git.branches):
-		t.Fatalf("%s changed git from %+v to %+v", what, before.git, after.git)
-	case before.worktrees != after.worktrees:
-		t.Fatalf("%s left %d entries in the worktree directory, not %d", what, after.worktrees, before.worktrees)
 	case !maps.Equal(before.pending, after.pending):
 		t.Fatalf("%s changed the reports waiting from %v to %v", what, before.pending, after.pending)
 	}
@@ -1148,43 +1082,18 @@ func (l *lifecycle) describe() string {
 	return s
 }
 
-// registrations is the worktrees git registers, apart from the repository's
-// own checkout, and the ox/ branches, both sorted.
-type registrations struct{ worktrees, branches []string }
-
-func (l *lifecycle) git() registrations {
-	l.t.Helper()
-	var worktrees []string
-	for _, path := range registered(l.t, l.repo)[1:] {
-		worktrees = append(worktrees, resolved(path))
-	}
-	slices.Sort(worktrees)
-	return registrations{worktrees, oxBranches(l.t, l.repo)}
-}
-
-// resolved is path with its symlinks resolved, or path when it is gone.
-func resolved(path string) string {
-	if physical, err := filepath.EvalSymlinks(path); err == nil {
-		return physical
-	}
-	return path
-}
-
 // check checks the invariants every settled step keeps: the list holds the
 // model's sessions, a child of an archived session is archived, an archived
-// session is parked, git registers every unarchived session's worktree,
-// and every worktree session published keeps its
-// branch.
-func (l *lifecycle) check(listed listing, g registrations) {
+// session is parked.
+func (l *lifecycle) check(listed listing) {
 	t := l.t
 	t.Helper()
 	if !slices.Equal(slices.Sorted(maps.Keys(listed)), slices.Sorted(maps.Keys(l.sessions))) {
 		t.Fatalf("workspace/list has %v, the model %s", slices.Sorted(maps.Keys(listed)), l.describe())
 	}
-	var worktrees []string
 	for id, sess := range l.sessions {
 		got := listed[id]
-		if got.Archived != sess.archived || got.Worktree != sess.worktree {
+		if got.Archived != sess.archived || got.Directory != sess.directory {
 			t.Fatalf("workspace/list has %+v, the model %+v", got, *sess)
 		}
 		if parent := l.sessions[sess.parent]; parent != nil && parent.archived && !sess.archived {
@@ -1193,16 +1102,6 @@ func (l *lifecycle) check(listed listing, g registrations) {
 		if sess.archived && sess.state != agent.StateParked {
 			t.Fatalf("archived session %s is %s, not parked", id, sess.state)
 		}
-		if sess.worktree != "" && !sess.archived {
-			worktrees = append(worktrees, resolved(sess.worktree))
-		}
-	}
-	slices.Sort(worktrees)
-	if !slices.Equal(g.worktrees, worktrees) {
-		t.Fatalf("git registers %v, the sessions have %v", g.worktrees, worktrees)
-	}
-	if branches := slices.Sorted(slices.Values(l.branches)); !slices.Equal(g.branches, branches) {
-		t.Fatalf("git has branches %v, the worktree sessions made %v", g.branches, branches)
 	}
 }
 

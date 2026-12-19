@@ -35,8 +35,9 @@ func newFixture(t *testing.T, change func(*agent.Options)) *fixture {
 	t.Helper()
 	t.Helper()
 	f := &fixture{t: t, stdin: &bytes.Buffer{}}
+	dir := t.TempDir()
 	options := agent.Options{
-		SessionID: "s", Workspace: t.TempDir(),
+		SessionID: "s", Workspace: dir, Directory: dir,
 		Settings: agent.Settings{Model: "p/m", Effort: "low", PermissionMode: agent.Manual},
 		MCP:      agent.MCPServer{Name: "ox", Tools: []string{"list_sessions", "create_top_level_session", "shell", "shell_process"}},
 

@@ -247,7 +247,7 @@ func messageInput(sender *session, label string, recipient *session, text string
 	}
 	return agent.Input{
 		MessageID: newID(), Text: text, From: sender.id, FromLabel: label, FromName: sender.messageName(),
-		Content: fmt.Sprintf("%s in %s:\n\n%s\n\n%s", messageHeading(sender.id, label), sender.directory, text, closing),
+		Content: fmt.Sprintf("%s in %s:\n\n%s\n\n%s", messageHeading(sender.id, label), sender.currentDirectory(), text, closing),
 	}
 }
 

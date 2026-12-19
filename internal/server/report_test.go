@@ -518,7 +518,7 @@ done )`)
 func claudeReporting(t *testing.T, script string) (*Server, *client, *client) {
 	t.Helper()
 	dir := t.TempDir()
-	standIn(t, dir, "claude", "#!/bin/sh\n"+listsModels+`read line
+	standInClaude(t, dir, "#!/bin/sh\n"+listsModels+`read line
  echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'
  `+script)
 	st := openStore(t)
@@ -930,8 +930,7 @@ func TestUnarchiveDeliversKeptReport(t *testing.T) {
 	go pSession.post(func() {
 		close(entered)
 		<-childIdle
-		_, err := pSession.archive(false)
-		archived <- err
+		archived <- pSession.archive()
 	})
 	<-entered
 	c.call("session/approve", map[string]any{"session_id": two, "request_id": approval.RequestID, "response": agent.Allow{}})

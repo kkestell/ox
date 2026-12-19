@@ -257,7 +257,7 @@ private struct SessionContent: View {
 
 // DraftView is a new-session draft: an empty transcript that shows the prompt
 // being created, titled New Session, and the composer with the new session's
-// settings, under rows that choose its workspace and worktree. Images dropped
+// settings, under a row that chooses its workspace. Images dropped
 // on it attach to the draft's prompt.
 private struct DraftView: View {
     let store: Store
@@ -290,8 +290,7 @@ private struct DraftView: View {
 }
 
 // DraftRows are the draft's choices above the composer, as Codex shows
-// them: the workspace, and in a repository whether the session works in a new
-// worktree or locally. Each is a row that opens a menu of its choices.
+// them: the workspace, a row that opens a menu of its choices.
 private struct DraftRows: View {
     let store: Store
     let draft: NewSession
@@ -316,19 +315,6 @@ private struct DraftRows: View {
                     .map { pickerLabel($0, among: workspaces) } ?? "Workspace", systemImage: "folder")
             }
             .accessibilityIdentifier("draft-workspace")
-            if draft.offersWorktree {
-                Menu {
-                    Picker("Worktree", selection: newSessionBinding(store, draft, \.worktree)) {
-                        Label("New Worktree", systemImage: "arrow.triangle.branch").tag(true)
-                        Label("Work Locally", systemImage: "laptopcomputer").tag(false)
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    row(form.worktree ? "New Worktree" : "Work Locally",
-                        systemImage: form.worktree ? "arrow.triangle.branch" : "laptopcomputer")
-                }
-                .accessibilityIdentifier("draft-worktree")
-            }
         }
         .settingsMenuStyle()
         .disabled(store.creating(draft.id))

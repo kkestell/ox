@@ -43,15 +43,14 @@ var updateFixtures = flag.Bool("update", false, "rewrite the client fixtures fro
 // permission mode change and its reversal, then an effort change pending and
 // applied. tools.jsonl is the reply to the MCP server's tools/list.
 func TestFixtures(t *testing.T) {
-	workspace, worktree := gitRepo(t), t.TempDir()
-	runGit(t, "-C", workspace, "worktree", "add", "-b", "ox/top", worktree)
-	// A top-level session with a child and a grandchild in its worktree,
+	workspace, checkout := gitRepo(t), t.TempDir()
+	// A top-level session with a child and a grandchild in another checkout,
 	// stored parked, since a child's reports run its parent's turns at times
 	// of their own.
 	stored := []*store.Session{
-		{ID: "top", Title: "Release Plan", Worktree: worktree, Directory: worktree},
-		{ID: "child", Directory: worktree, Child: &store.Child{ParentID: "top", Name: "child", Title: "Child"}},
-		{ID: "grandchild", Directory: worktree, Child: &store.Child{ParentID: "child", Name: "grandchild", Title: "Grandchild"}},
+		{ID: "top", Title: "Release Plan", Directory: checkout},
+		{ID: "child", Directory: checkout, Child: &store.Child{ParentID: "top", Name: "child", Title: "Child"}},
+		{ID: "grandchild", Directory: checkout, Child: &store.Child{ParentID: "child", Name: "grandchild", Title: "Grandchild"}},
 	}
 	st := openStore(t)
 	// Each creation has a time of its own, which the fixtures order.
@@ -98,7 +97,7 @@ func TestFixtures(t *testing.T) {
 	harnesses := map[string]agent.Harness{
 		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "titler": {Ask: titler},
 	}
-	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +190,7 @@ func TestFixtures(t *testing.T) {
 	mcp.call("mcp/attach", map[string]string{"session_id": "top"})
 	written["tools.jsonl"] = [][]byte{mcp.call("tools/list", map[string]any{})}
 
-	n := normalizer{names: names, paths: map[string]string{workspace: "/tmp/oxfixture", worktree: "/tmp/oxfixture-worktree"}}
+	n := normalizer{names: names, paths: map[string]string{workspace: "/tmp/oxfixture", checkout: "/tmp/oxfixture-checkout"}}
 	// The IDs are numbered in the order the files show them first.
 	files := []string{"stream.jsonl", "create.jsonl", "list.jsonl", "get.jsonl", "harness.jsonl", "configured.jsonl", "approvals.jsonl", "tools.jsonl"}
 	// The listing also has the time of top's prompt, taken before the stream.

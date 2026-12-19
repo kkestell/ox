@@ -263,7 +263,6 @@ def seed(scene, root, env):
                 directory = inside(root / 'worktrees', sid)
                 branch = folder.get('changes', {}).get('branch', 'ox/' + sid)
                 git(repo, 'worktree', 'add', '-q', '-b', branch, directory)
-                record['Worktree'] = str(directory)
             if spec.get('missing_directory'):
                 directory = directory / 'removed'
             if parent:
@@ -313,7 +312,7 @@ def build_helper(directory):
 @contextlib.contextmanager
 def serve_scene(binary, scene, claude=None):
     with tempfile.TemporaryDirectory(prefix='ox-scene.', dir='/tmp') as tmp:
-        # Git registers physical paths; Ox compares them with its stored worktree paths.
+        # Ox compares physical paths, such as a session's directory with a file link's.
         root = Path(tmp).resolve()
         env = dict(PATH=os.environ['PATH'], HOME=str(root), TMPDIR=str(root), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         attachments = seed(scene, root, env)

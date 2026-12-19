@@ -16,15 +16,12 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 # Every checkout's stack keeps its configuration, state, and socket under the
 # checkout's .state, so it runs beside other checkouts' stacks and the
 # installed Ox. The paths go by flag rather than XDG variables, so the
-# harnesses oxd starts, and their tools, keep the user's environment. Its
-# session worktrees go outside every checkout, since oxd refuses a worktree
-# directory inside the repository.
+# harnesses oxd starts, and their tools, keep the user's environment.
 CHECKOUT = Path(__file__).resolve().parents[1]
 STATE = CHECKOUT / ".state"
 SOCKET = STATE / "oxd.sock"
@@ -38,7 +35,6 @@ OXD_ARGS = [
     f"-agy={STATE / 'agy'}",
     f"-pairing={STATE / 'pairing.json'}",
     f"-shell-output={STATE / 'shell-output'}",
-    f"-worktrees={Path(tempfile.gettempdir()) / 'ox-dev-worktrees'}",
     f"-initial-workspace={CHECKOUT}",
     f"-initial-workspace={CHECKOUT / 'cmd' / 'ox' / 'web'}",
     # make run-dev takes the OpenRouter API key from .env, not the Keychain.

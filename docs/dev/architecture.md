@@ -93,22 +93,19 @@ holds reports for eligible recipients; the receiving session takes them when it
 is ready. A separate top-level session has no reporting parent. See
 [Session reports](mcp-tools.md#session-reports) for the delivery contract.
 
-### Worktrees
+### Session directories
 
-The session created with a worktree owns it. Only that session and its
-descendants may start in it. Git owns the current branch and contents; Ox
-records the checkout and the branch to restore per owner. A child's checkout
-comes from its parent's working directory; a top-level checkout comes from its
-workspace. Starting a harness and browsing files acquire the same directory, so
-they agree about which working copy the session sees.
+A session's harness runs in its launch directory, fixed at creation, because the
+harness bakes it into its process, prompt, and resume state. The session's
+directory, where Ox runs its shell commands, scopes Auto, and reads files and
+changes, starts there and changes with `set_directory`. The session's goroutine
+owns it; a move updates the store, the running harness's Auto scope, and every
+client. Agents make and remove their own checkouts, such as Git worktrees or jj
+workspaces; Ox never changes a directory's contents.
 
 Archive and deletion act on a family. The parent holds membership stable while
-the family stops: a new child cannot start in a directory about to disappear.
-Synchronous waits between session owners run only from ancestor to descendant.
-Ox checks all owned worktrees before stopping the family and removes them
-deepest first after its harnesses and shell processes exit. Unarchive restores
-the target directory and owned worktrees ancestor-first before exposing the
-family again.
+the family stops. Synchronous waits between session owners run only from
+ancestor to descendant.
 
 ## Agents
 
@@ -130,10 +127,11 @@ forced quit signals remaining processes before exit.
 The adapter drives
 [Claude Code's stream-json interface](harnesses/claude-code.md). Claude's own
 shell, delegation, worktree, and plan-mode tools are disabled so those
-operations stay under Ox's control. The generated plugin makes installed Ox
-skills discoverable. Claude's native background tasks and schedules keep a
-session from parking; a schedule inferred from a tool call remains pending until
-a hook reports the schedule list.
+operations stay under Ox's control: an agent that makes a checkout moves there
+with `set_directory`. The generated plugin makes installed Ox skills
+discoverable. Claude's native background tasks and schedules keep a session from
+parking; a schedule inferred from a tool call remains pending until a hook
+reports the schedule list.
 
 ### The Pi agent
 

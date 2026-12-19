@@ -73,9 +73,10 @@ func startProcess(command, plugin, workspace, oxSessionID, sessionID string, res
 	// Claude Code's own cross-session messaging reaches every local Claude
 	// session, so an Ox session would message and be messaged outside Ox. Ox's
 	// sessions message only through Ox, hand work to another agent by starting
-	// an Ox child session instead of a subagent, and work in the worktree Ox
-	// gives them instead of one Claude Code creates. Without its plan tools,
-	// Claude's own mode never leaves manual.
+	// an Ox child session instead of a subagent, and move to a checkout they make
+	// with set_directory, so Ox knows where they work, instead of Claude Code's
+	// worktree tools. Without its plan tools, Claude's own mode never leaves
+	// manual.
 	args = append(args, "--disallowedTools=SendMessage,ListAgents,Agent,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode,Bash,Monitor,PowerShell,TaskOutput,TaskStop,BashOutput,KillShell", "--settings="+flagSettings)
 
 	cmd := exec.Command(command, args...)

@@ -105,7 +105,7 @@ func TestYOLOApproval(t *testing.T) {
 func TestAutoApproval(t *testing.T) {
 	a, input, updates := testAgent()
 	a.settings.PermissionMode = agent.Auto
-	a.workspace = "/work"
+	a.directory = "/work"
 	runPrompt(t, a, input, updates)
 	for _, c := range []struct{ request, want string }{
 		{`{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls -la","number":9007199254740993}}`, `{"command":"ls -la","number":9007199254740993}`},
@@ -148,13 +148,24 @@ func TestAutoApproval(t *testing.T) {
 	} {
 		a, input, updates := testAgent()
 		a.settings.PermissionMode = agent.Auto
-		a.workspace = "/work"
+		a.directory = "/work"
 		id := runPrompt(t, a, input, updates)
 		state(t, a, "requires_action")
 		output(t, a, `{"type":"control_request","request_id":"asks","request":`+request+`}`)
 		if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
 			t.Errorf("%s did not wait for the user in auto: %+v, %s", request, *updates, input)
 		}
+	}
+
+	moved, input, updates := testAgent()
+	moved.settings.PermissionMode = agent.Auto
+	moved.directory = "/work"
+	moved.SetDirectory("/other")
+	id := runPrompt(t, moved, input, updates)
+	state(t, moved, "requires_action")
+	output(t, moved, `{"type":"control_request","request_id":"asks","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/x"}}}`)
+	if !slices.Equal(kinds(*updates), []string{kind("state", id, "requires_action"), kind("approval", id, "")}) || input.Len() != 0 {
+		t.Errorf("a write to the old directory did not wait for the user after a move: %+v, %s", *updates, input)
 	}
 }
 

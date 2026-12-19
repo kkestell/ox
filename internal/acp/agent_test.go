@@ -46,7 +46,7 @@ func newFixture(t *testing.T, resume string) *fixture {
 		OxTool: func(c ToolCall) bool { return c.Name == "ours" },
 	}
 	options := agent.Options{
-		Workspace: "/work", Resume: resume,
+		Workspace: "/work", Directory: "/work", Resume: resume,
 		Settings:     agent.Settings{Model: "m", Effort: "low", PermissionMode: agent.Manual},
 		MCP:          agent.MCPServer{Name: "ox", Command: "/bin/forward", Env: map[string]string{"Z": "last", "A": "first"}},
 		OnUpdate:     func(u agent.Update) { u.Time = time.Time{}; f.updates = append(f.updates, u) },

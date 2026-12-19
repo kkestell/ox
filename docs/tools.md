@@ -12,7 +12,7 @@ does_not_belong:
   - >-
     Rules for approving calls, which docs/permissions.md covers.
   - >-
-    How to work with session families and worktrees, which docs/teamwork.md
+    How to work with session families and checkouts, which docs/teamwork.md
     covers, and what keeps running, which docs/lifecycle.md explains.
   - >-
     History, such as what something replaced, what it used to do, or how it
@@ -74,6 +74,18 @@ See [What keeps running](lifecycle.md#shell-commands) for how commands behave
 when a session parks or you close Ox, and [Processes](interface.md#processes)
 for inspecting and stopping commands yourself.
 
+### `set_directory`
+
+Moves the session to another existing directory, such as a Git worktree or jj
+workspace the agent made. The session's shell commands then run there, Auto
+checks its file and shell calls against it, and the file tree, **Changes**, and
+file links show it. The harness keeps running where the session started. Moving
+outside the current directory and its subdirectories requires approval in
+[Manual and Auto](permissions.md#permission-modes); the approval card shows the
+full path.
+
+> Make a worktree for this fix on a new branch, move there, and run the tests.
+
 ## Finding models and sessions
 
 ### `list_models`
@@ -87,9 +99,9 @@ valid model when creating a child or top-level session.
 ### `list_sessions`
 
 Lists every other non-archived Ox session, across workspaces, with its session
-ID, title, working directory, worktree (if any), harness, model, settings, and
-state. The agent uses those IDs to identify sessions in its other tool calls.
-Listing a session does not give the agent permission to message or change it.
+ID, title, working directory, harness, model, settings, and state. The agent
+uses those IDs to identify sessions in its other tool calls. Listing a session
+does not give the agent permission to message or change it.
 
 > Find the session working on the settings page and tell me whether it's still
 > running.
@@ -113,19 +125,17 @@ instruction or approval from you.
 ### `create_session`
 
 Starts a child session with a fresh conversation, gives it a task, and returns
-its session ID, working directory, and worktree path if it owns one. Use it for
-bounded work that will contribute to the parent's result: investigation,
-implementation, or independent review. Ox instructs agents to start children
-only when you or their assigning session asks them to delegate.
+its session ID and working directory. Use it for bounded work that will
+contribute to the parent's result: investigation, implementation, or independent
+review. Ox instructs agents to start children only when you or their assigning
+session asks them to delegate.
 
 The agent provides a unique child name, a sidebar title, and the first message.
 It can choose a different harness, model, or effort. The child shares the
-parent's directory by default. The agent can name another existing directory or
-request a new Git worktree from the parent's current commit, but not both.
-Creating a worktree or starting a child outside the agent's directory and its
-subdirectories requires approval in
-[Manual and Auto](permissions.md#permission-modes). The approval card shows the
-full destination path. See
+parent's directory by default, or another existing directory the agent names.
+Starting a child outside the agent's directory and its subdirectories requires
+approval in [Manual and Auto](permissions.md#permission-modes). The approval
+card shows the full destination path. See
 [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
 inherited settings and the limit on nesting children.
 
@@ -137,14 +147,13 @@ inherited settings and the limit on nesting children.
 Starts a separate session for independent work, with its own task and sidebar
 entry. Only a top-level session can call this tool, and it requires your
 approval in Manual and Auto. The new session defaults to the caller's workspace
-and a new Git worktree; the agent can choose another workspace or request to
-work in its existing directory instead, as it must for a non-Git workspace. Like
-`create_session`, this tool is for use when asked to start sessions. The new
-session is not a child of the session that started it, so it sends no reports
-back and cannot be messaged or archived by that session's agent.
+and starts in the workspace's directory; the agent can choose another workspace.
+Like `create_session`, this tool is for use when asked to start sessions. The
+new session is not a child of the session that started it, so it sends no
+reports back and cannot be messaged or archived by that session's agent.
 
-> Start two separate top-level sessions in their own worktrees, one to update
-> the user guide and one to tidy the build scripts.
+> Start two separate top-level sessions, one to update the user guide and one to
+> tidy the build scripts. Have each make its own worktree first.
 
 For choosing between the two kinds of session, see
 [Sessions and working copies](introduction.md).
@@ -198,9 +207,8 @@ Archives one of the agent's direct children and all sessions beneath it when
 that work is done. An archive preserves the transcripts but prevents new
 messages and removes the family from `list_sessions`. Every member must be
 parked, idle, or running only background tasks. Pending input, a settings change
-in progress, or deletion blocks archiving the family. The agent cannot discard
-unsaved work in any owned checkout. If cleanup is incomplete after archive, the
-result tells it which checkout needs attention.
+in progress, or deletion blocks archiving the family. Archiving leaves the
+sessions' directories as they are.
 
 > Archive the finished review children; keep the implementation child active.
 

@@ -186,16 +186,12 @@ const firstPrompt = "Reply with just the word ok."
 
 // createLive creates an ordinary session in workspace with firstPrompt and
 // returns its ID at once, without waiting for the first turn. It is the one
-// shape of an ordinary live creation request; worktree has the session work
-// in a new worktree.
-func createLive(c *client, workspace, harness string, settings agent.Settings, worktree bool) string {
+// shape of an ordinary live creation request.
+func createLive(c *client, workspace, harness string, settings agent.Settings) string {
 	c.t.Helper()
 	params := map[string]any{
 		"workspace_id": workspace, "harness": harness, "model": settings.Model, "effort": settings.Effort,
 		"permission_mode": settings.PermissionMode, "text": firstPrompt,
-	}
-	if worktree {
-		params["worktree"] = true
 	}
 	var created struct {
 		SessionID string `json:"session_id"`
@@ -211,7 +207,7 @@ func createLive(c *client, workspace, harness string, settings agent.Settings, w
 // ended, with the client's messages about it forgotten.
 func (l *live) create(mode string) string {
 	l.t.Helper()
-	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: agent.PermissionMode(mode)}, false)
+	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: agent.PermissionMode(mode)})
 	for {
 		u := l.c.updateWhere(id, func(u agent.Update) bool {
 			return u.Type == agent.UpdateResult || u.Type == agent.UpdateExited || u.Type == agent.UpdateApproval
@@ -569,7 +565,6 @@ func TestLive(t *testing.T) {
 		}
 	}
 	forwarder := buildForwarder(t, shortDir(t))
-	gitEnv(t) // for the worktree section, which cannot set it in parallel
 	// Each section runs in parallel with its own daemon, store, workspace,
 	// and socket, so no section sees another's sessions or restarts.
 	section := func(name string, run func(l *live)) {
@@ -609,7 +604,7 @@ func TestLive(t *testing.T) {
 	section("refused message", liveRefusedMessage)
 	section("child sessions", liveChildSessions)
 	section("top-level session asks", liveTopLevelSessionAsks)
-	section("worktree session", liveWorktreeSession)
+	section("moved session", liveMovedSession)
 	section("child reports", liveChildReports)
 	section("parking", liveParking)
 	section("restored schedules", liveRestoredSchedules)
@@ -794,7 +789,7 @@ func liveResumeAfterRestart(l *live) {
 }
 
 func liveSessionTitle(l *live) {
-	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, false)
+	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"})
 	// The first prompt labels the session at its creation, then the
 	// titling model's title relabels it.
 	announced := l.c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == id })
@@ -1322,7 +1317,7 @@ func liveTopLevelSessionAsks(l *live) {
 	const name = "mcp__ox__create_top_level_session"
 	cards := map[string]int{}
 	var allowed string
-	l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
+	l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, "+
 		`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
 		if r.ToolName != name {
 			return agent.Deny{Message: "not needed for this check"}
@@ -1385,40 +1380,38 @@ func liveTopLevelSessionAsks(l *live) {
 	}
 }
 
-func liveWorktreeSession(l *live) {
-	// Claude runs in the worktree with its committed project settings,
-	// and a delete returns only once Claude has ended its tool processes.
-	repo := newGitRepo(l.t)
-	if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
+func liveMovedSession(l *live) {
+	// Claude keeps its project settings from where it was launched, a move
+	// takes its shell commands to the new directory, and a delete returns
+	// only once Claude has ended its tool processes.
+	if err := os.MkdirAll(filepath.Join(l.dir, ".claude"), 0o755); err != nil {
 		l.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte(`{"env": {"OX_PROBE": "probe-7f3a"}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(l.dir, ".claude", "settings.json"), []byte(`{"env": {"OX_PROBE": "probe-7f3a"}}`), 0o644); err != nil {
 		l.t.Fatal(err)
 	}
-	runGit(l.t, "-C", repo, "add", ".")
-	runGit(l.t, "-C", repo, "commit", "-q", "-m", "settings")
-	workspaceID := addWorkspace(l.t, l.c, repo)
-	id := createLive(l.c, workspaceID, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"}, true)
+	checkout, err := filepath.EvalSymlinks(l.t.TempDir())
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: "manual"})
 	l.c.idle(id)
 	l.c.forget(id)
-	sess := listed(l.t, l.c, id)
-	if sess.Worktree == "" || sess.Directory != sess.Worktree {
-		l.t.Fatalf("the session was created in %q with worktree %q", sess.Directory, sess.Worktree)
-	}
-	// The server makes worktrees in the system's temporary directory.
-	l.t.Cleanup(func() { os.RemoveAll(sess.Worktree) })
 	pidFile := filepath.Join(l.t.TempDir(), "bg.pid")
 	l.t.Cleanup(func() {
 		if data, err := os.ReadFile(pidFile); err == nil {
 			exec.Command("kill", "-9", strings.TrimSpace(string(data))).Run()
 		}
 	})
-	// A detached process remains in the worktree after the foreground turn ends.
+	// A detached process remains in the new directory after the foreground
+	// turn ends.
 	const probe = `pwd; printf %s "$OX_PROBE"`
 	background := "sh -c 'echo $$ > " + pidFile + "; while [ ! -f release-ox-test ]; do sleep 0.1; done'"
 	cards := map[string]int{}
-	l.turn(id, "Run the Ox shell command `"+probe+"`. Then run `"+background+"` with background:true. Then finish.", func(r liveRequest) any {
-		if r.ToolName != liveShell || shellCommand(r.Input) != probe && shellCommand(r.Input) != background {
+	l.turn(id, "Call mcp__ox__set_directory with dir "+checkout+". Then run the Ox shell command `"+probe+"`. Then run `"+background+"` with background:true. Then finish.", func(r liveRequest) any {
+		switch {
+		case r.ToolName == "mcp__ox__set_directory":
+		case r.ToolName != liveShell || shellCommand(r.Input) != probe && shellCommand(r.Input) != background:
 			return agent.Deny{Message: "not needed for this check"}
 		}
 		cards[r.ToolUseID]++
@@ -1427,19 +1420,25 @@ func liveWorktreeSession(l *live) {
 	updates := l.c.updates(id)
 	checkCard := func(call, result agent.Update) {
 		if cards[call.ToolUseID] != 1 || result.Result.IsError {
-			l.t.Errorf("shell %q: %d cards, result %+v", call.Input, cards[call.ToolUseID], result.Result)
+			l.t.Errorf("%s %q: %d cards, result %+v", call.ToolName, call.Input, cards[call.ToolUseID], result.Result)
 		}
 		delete(cards, call.ToolUseID)
 	}
+	moved := liveToolResults(l.t, updates, func(u agent.Update) bool { return u.ToolName == "mcp__ox__set_directory" }, checkCard)
+	if moved > 0 {
+		if sess := listed(l.t, l.c, id); sess.Directory != checkout {
+			l.t.Errorf("the session works in %q after moving to %q", sess.Directory, checkout)
+		}
+	}
 	probed := liveToolResults(l.t, updates, liveShellCall(probe), func(call, result agent.Update) {
 		checkCard(call, result)
-		if !strings.Contains(result.Result.Text, sess.Directory) || strings.Contains(result.Result.Text, "probe-7f3a") {
-			l.t.Errorf("the shell did not isolate the harness environment in worktree %s: %+v", sess.Directory, result.Result)
+		if moved > 0 && !strings.Contains(result.Result.Text, checkout) || strings.Contains(result.Result.Text, "probe-7f3a") {
+			l.t.Errorf("the shell did not run isolated from the harness environment in %s: %+v", checkout, result.Result)
 		}
 	})
 	launched := liveToolResults(l.t, updates, liveShellCall(background), checkCard) > 0
 	if len(cards) != 0 {
-		l.t.Errorf("worktree shell approvals without matching calls: %v", cards)
+		l.t.Errorf("approvals without matching calls: %v", cards)
 	}
 	var pid int
 	for deadline := time.Now().Add(10 * time.Second); launched && pid == 0; {
@@ -1458,14 +1457,14 @@ func liveWorktreeSession(l *live) {
 	if launched && syscall.Kill(pid, 0) == nil {
 		l.t.Error("the background command outlived the delete")
 	}
-	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
-		l.t.Errorf("the worktree remains after the delete: %v", err)
+	if moved == 0 {
+		skipNoCall(l.t, "set_directory")
 	}
 	if !launched {
-		skipNoCall(l.t, "the worktree background shell command")
+		skipNoCall(l.t, "the background shell command")
 	}
 	if probed == 0 {
-		skipNoCall(l.t, "the worktree environment probe")
+		skipNoCall(l.t, "the environment probe")
 	}
 }
 
@@ -1657,7 +1656,7 @@ func TestLivePi(t *testing.T) {
 	go s.Serve(listener)
 	c := connect(t, s)
 	dir := t.TempDir()
-	id := createLive(c, addWorkspace(t, c, dir), "pi", agent.Settings{Model: model, Effort: "low", PermissionMode: "manual"}, false)
+	id := createLive(c, addWorkspace(t, c, dir), "pi", agent.Settings{Model: model, Effort: "low", PermissionMode: "manual"})
 	// The generated title arrives once, before the first turn's helper forgets
 	// the messages about the session. Then the first prompt's turn ends.
 	if title := labelIn(c, id); strings.TrimSpace(title) == "" {
@@ -1684,7 +1683,7 @@ func TestLivePi(t *testing.T) {
 	const create = "mcp__ox__create_top_level_session"
 	before := len(allListed(t, c))
 	denials := map[string]bool{}
-	l.turn(id, "Use mcp__ox__create_top_level_session to start a separate top-level session, title Started, message hello, worktree false. If denied, do not retry.", func(r liveRequest) any {
+	l.turn(id, "Use mcp__ox__create_top_level_session to start a separate top-level session, title Started, message hello. If denied, do not retry.", func(r liveRequest) any {
 		if r.ToolName != create {
 			return agent.Deny{Message: "not needed"}
 		}
@@ -1781,8 +1780,7 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("resuming changed the token from %q to %q", token, tokenOf())
 	}
 
-	// A parked session whose recorded directory is gone, such as a removed
-	// worktree, continues its conversation in the run directory under a new
+	// A parked session whose recorded directory is gone continues its conversation in the run directory under a new
 	// session file.
 	c.update(id, "parked")
 	gone := t.TempDir()
@@ -1873,7 +1871,7 @@ func TestLiveAgy(t *testing.T) {
 	go s.Serve(listener)
 	c := connect(t, s)
 	l := &live{t: t, c: c, st: st}
-	id := createLive(c, workspace, "agy", agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, false)
+	id := createLive(c, workspace, "agy", agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual})
 	success := func() string {
 		t.Helper()
 		u := c.updateWhere(id, func(u agent.Update) bool {

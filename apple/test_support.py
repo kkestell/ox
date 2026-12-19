@@ -108,7 +108,7 @@ class Oxd:
         with open(self.log, "a") as log:
             self.process = subprocess.Popen([
                 str(self.binary), f"-config={root / 'config.json'}", f"-socket={self.socket}",
-                f"-db={root / 'ox.db'}", f"-ur={root / 'ur'}", f"-worktrees={root / 'worktrees'}",
+                f"-db={root / 'ox.db'}", f"-ur={root / 'ur'}",
                 f"-plugin={root / 'plugin'}", f"-pairing={root / 'pairing.json'}", "-openrouter-key-env",
                 *self.args,
             ], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
@@ -169,7 +169,7 @@ class Fixture(Oxd):
     def add_session(self, want):
         workspace = self.workspaces[want["workspace"]]
         created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="ur",
-                      model="test-model", effort="", permission_mode="manual", worktree=False, text=want["prompt"])
+                      model="test-model", effort="", permission_mode="manual", text=want["prompt"])
         id = created["session_id"]
         # oxd titles a session once its first turn ends, so one whose first
         # turn waits on the user keeps its first prompt's line as its label.

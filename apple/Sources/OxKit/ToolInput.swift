@@ -33,11 +33,8 @@ extension Approval {
     public func detail(_ ox: OxTools) -> String? {
         if ox.name(of: tool) == "create_top_level_session" {
             let string = { (key: String) in input[key]?.string.flatMap { $0.isEmpty ? nil : $0 } }
-            var worktree = "new worktree"
-            if case .bool(false)? = input["worktree"] { worktree = "workspace directory" }
             return [
                 "Workspace: " + (string("workspace") ?? "this session's"),
-                "Runs in: " + worktree,
                 "Harness: " + (string("harness") ?? "this session's"),
                 "Model: " + (string("model") ?? "this session's"),
                 "Effort: " + (string("effort") ?? "this session's"),

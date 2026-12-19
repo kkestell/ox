@@ -28,7 +28,6 @@ const (
 	notFound           = -32001
 	sessionBusy        = -32002
 	approvalNotPending = -32003
-	worktreeUnsaved    = -32004
 )
 
 type replyFunc func(*jsonrpc.Response)
@@ -98,8 +97,6 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.removeWorkspace(reply, id, params)
 	case "workspace/rename":
 		s.renameWorkspace(reply, id, params)
-	case "workspace/get":
-		s.getWorkspace(reply, id, params)
 	case "harness/list":
 		reply(jsonrpc.Success(id, s.catalog()))
 	case "skill/list":
@@ -431,25 +428,17 @@ func (s *Server) addWorkspace(path string) (*workspace, error) {
 	if err != nil || !info.IsDir() {
 		return nil, &codedError{jsonrpc.InvalidParams, "path must be an existing directory"}
 	}
-	physical, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return nil, err
-	}
 
 	// While workspaceAt checks directories without s.mu, a workspace can
 	// disappear, but no other addition can register this directory.
 	s.addingWorkspace.Lock()
 	defer s.addingWorkspace.Unlock()
 	match := s.workspaceAt(info)
-	owner := s.worktreeOwner(physical)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return nil, errShuttingDown
-	}
-	if owner != nil {
-		return nil, &codedError{jsonrpc.InvalidParams, "path is inside a session's worktree"}
 	}
 	if match != nil && slices.Contains(s.workspaces, match) {
 		return match, nil
@@ -489,7 +478,6 @@ type sessionInfo struct {
 	Harness        string       `json:"harness"`
 	CreatedAt      time.Time    `json:"created_at"`
 	Directory      string       `json:"directory"`
-	Worktree       string       `json:"worktree,omitempty"`
 	Child          *store.Child `json:"child,omitempty"`
 	Archived       bool         `json:"archived,omitempty"`
 	Pinned         bool         `json:"pinned,omitempty"`
@@ -506,7 +494,7 @@ type sessionInfo struct {
 
 // infoLocked returns the session's wire form. The caller holds s.mu.
 func (sess *session) infoLocked() sessionInfo {
-	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.worktree, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.sidebarRecency, sess.unreadLocked(), sess.processStarts, sess.publishedPending}
+	return sessionInfo{sess.id, sess.labelLocked(), sess.harness, sess.createdAt, sess.directory, sess.child, sess.archived, sess.pinned, sess.paused, sess.state, sess.turnStartedAt, sess.sidebarRecency, sess.unreadLocked(), sess.processStarts, sess.publishedPending}
 }
 
 func (s *Server) listWorkspaces(reply replyFunc, id json.RawMessage) {
@@ -592,31 +580,6 @@ func (s *Server) renameWorkspace(reply replyFunc, id, params json.RawMessage) {
 	reply(jsonrpc.Success(id, struct{}{}))
 }
 
-// getWorkspace reports whether a workspace can have a worktree session, by
-// the check session/create makes. Git runs outside s.mu, so a slow git holds
-// up no other request. Any failure is false.
-func (s *Server) getWorkspace(reply replyFunc, id, params json.RawMessage) {
-	var input struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	if err := json.Unmarshal(params, &input); err != nil || input.WorkspaceID == "" {
-		reply(invalidParams(id, "workspace_id is required"))
-		return
-	}
-	s.mu.Lock()
-	w := s.workspace(input.WorkspaceID)
-	s.mu.Unlock()
-	if w == nil {
-		reply(failure(id, errWorkspaceNotFound))
-		return
-	}
-	// A workspace's path never changes.
-	_, _, err := repository(w.path, s.worktrees)
-	reply(jsonrpc.Success(id, struct {
-		Repository bool `json:"repository"`
-	}{err == nil}))
-}
-
 // removeWorkspaceLocked removes a workspace that has no sessions and tells
 // every client. The caller holds s.mu, and replies under it, so the reply
 // follows the broadcast.
@@ -649,7 +612,6 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 	var input struct {
 		WorkspaceID string `json:"workspace_id"`
 		Harness     string `json:"harness"`
-		Worktree    bool   `json:"worktree"`
 		agent.Settings
 		promptParams
 	}
@@ -675,7 +637,7 @@ func (s *Server) createSession(reply replyFunc, id, params json.RawMessage) {
 		}{c.SessionID, messageID}))
 	}
 	first := func(*session) agent.Input { return prompt }
-	if err := s.createTopLevel(input.WorkspaceID, record, input.Worktree, prompt.Text, answer, first); err != nil {
+	if err := s.createTopLevel(input.WorkspaceID, record, prompt.Text, answer, first); err != nil {
 		reply(failure(id, err))
 	}
 }
@@ -923,22 +885,10 @@ func (s *Server) destroySession(reply replyFunc, id, params json.RawMessage) {
 }
 
 // archiveSession archives a session on its goroutine, which replies once
-// every member has stopped and any worktree cleanup has finished.
+// every member has stopped.
 func (s *Server) archiveSession(reply replyFunc, id, params json.RawMessage) {
-	var input struct {
-		sessionParams
-		DiscardChanges bool `json:"discard_changes"`
-	}
-	if !readSessionParams(reply, id, params, &input) {
-		return
-	}
-	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		result, err := sess.archive(input.DiscardChanges)
-		if err != nil {
-			reply(failure(id, err))
-			return
-		}
-		reply(jsonrpc.Success(id, result))
+	s.onSessionID(reply, id, params, func(sess *session) {
+		replyEmpty(reply, id)(sess.archive())
 	})
 }
 

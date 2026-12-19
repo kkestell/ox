@@ -95,7 +95,7 @@ func (a *Agent) toolCall(id, request string) {
 	default:
 		route = nativeCall(call.ToolName, call.Input)
 	}
-	if autocheck.Route(a.settings.PermissionMode, route, a.workspace) == autocheck.Run {
+	if autocheck.Route(a.settings.PermissionMode, route.From(a.launch), a.directory) == autocheck.Run {
 		a.allow(id)
 	} else {
 		a.approvals.Ask(approval)

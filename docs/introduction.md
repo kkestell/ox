@@ -7,7 +7,7 @@ does_not_belong:
     Steps for adding workspaces, starting sessions, and organizing the sidebar,
     which docs/usage.md covers.
   - >-
-    Steps for delegating to child sessions and working in worktrees, which
+    Steps for delegating to child sessions and working in other checkouts, which
     docs/teamwork.md covers.
   - >-
     What keeps running when the page closes, and parking, which
@@ -76,24 +76,19 @@ parent can hand a review to a Pi child.
 
 ## Working copies
 
-A top-level session in a Git workspace runs in one of two working copies:
+A session starts in its workspace's folder, or a child in its parent's
+directory. Sessions there share its working files, index, and checked-out
+branch: an edit or a branch switch by one session affects every session working
+there. That suits exploring, reviewing uncommitted edits, and tightly
+coordinated work.
 
-| Working copy     | What sessions share                                                                                          | Suits                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| **Work Locally** | The workspace folder: its working files, index, and checked-out branch.                                      | Exploring, reviewing uncommitted edits, and tightly coordinated work. |
-| **New Worktree** | The commit the worktree started from. Each session gets its own folder, index, and `ox/<session ID>` branch. | Independent changes that merge later.                                 |
+For independent changes that merge later, an agent makes its own checkout, such
+as a Git worktree or jj workspace, and moves the session there. A new worktree
+starts from a commit, so a task that depends on uncommitted edits needs those
+edits committed first, or the shared folder.
 
-In a shared folder, an edit or a branch switch by one session affects every
-session working there. A new top-level worktree starts from the workspace's
-current commit, so a task that depends on uncommitted edits needs those edits
-committed first, or the shared folder.
+A separate checkout separates a session's edits. Every agent runs as your user,
+with your credentials and your whole file system;
+[permission modes](permissions.md) govern what it may do without asking.
 
-By default, children run in their parent's directory, sharing its changes even
-when the parent works in a worktree. A child can instead start in a new worktree
-from its parent's current commit, which may differ from the workspace's commit.
-
-A worktree separates a session's edits. Every agent runs as your user, with your
-credentials and your whole file system; [permission modes](permissions.md)
-govern what it may do without asking.
-
-To put this to work, see [Work with child sessions and worktrees](teamwork.md).
+To put this to work, see [Work with child sessions and checkouts](teamwork.md).

@@ -42,14 +42,13 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
         let ox = try decodedCatalog().oxTools
         let chosen: [String: JSONValue] = [
             "title": .string("Fix it"), "message": .string("First line\nSecond line"), "workspace": .string("/w"),
-            "worktree": .bool(false), "harness": .string("pi"), "model": .string("m"), "effort": .string("high"),
+            "harness": .string("pi"), "model": .string("m"), "effort": .string("high"),
         ]
         let defaults: [String: JSONValue] = ["title": .string("Fix it"), "message": .string("Go")]
         for tool in ["mcp__ox__create_top_level_session", "create_top_level_session"] {
             #expect(approval(tool, chosen).subject(ox) == "Fix it")
             #expect(approval(tool, chosen).detail(ox) == """
                 Workspace: /w
-                Runs in: workspace directory
                 Harness: pi
                 Model: m
                 Effort: high
@@ -59,7 +58,6 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
                 """)
             #expect(approval(tool, defaults).detail(ox) == """
                 Workspace: this session's
-                Runs in: new worktree
                 Harness: this session's
                 Model: this session's
                 Effort: this session's
@@ -97,7 +95,6 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
             "<title>",
             """
             Workspace: <workspace>
-            Runs in: workspace directory
             Harness: <harness>
             Model: <model>
             Effort: <effort>

@@ -32,7 +32,6 @@ type Server struct {
 	harnesses  map[string]agent.Harness
 	parkAfter  time.Duration
 	mcp        MCP
-	worktrees  string // the absolute directory new worktrees are made in
 	shells     string // the absolute directory of shell commands' full output
 	skills     string // the user's skills directory
 	openrouter openrouter.Key
@@ -55,11 +54,10 @@ type Server struct {
 	// sees both in one order. Nothing launches a harness or hands an agent
 	// input while holding it, and the only post made under it is a new
 	// session's first operation, which its just-started goroutine takes.
-	mu                sync.Mutex
-	workspaces        []*workspace
-	sessions          map[string]*session
-	startingWorktrees map[*session]struct{} // unpublished owners; placement checks only
-	closed            bool
+	mu         sync.Mutex
+	workspaces []*workspace
+	sessions   map[string]*session
+	closed     bool
 
 	connsMu sync.Mutex // guards conns; taken after mu
 	conns   map[*conn]struct{}
@@ -81,7 +79,7 @@ type MCP struct{ Forwarder, Socket string }
 // after the time cfg sets. skill/list serves the skills in
 // skills, paired holds the pairing for remote clients and is nil when cfg sets
 // no remote port, and the openrouter/ methods read and change key.
-func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, worktrees, shells, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
+func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness, mcp MCP, shells, skills string, paired *pairing.File, key openrouter.Key) (*Server, error) {
 	// An oxd that stopped without closing its sessions left their output.
 	if err := os.MkdirAll(shells, 0o700); err != nil {
 		return nil, err
@@ -95,7 +93,7 @@ func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness
 			return nil, err
 		}
 	}
-	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, worktrees, shells, skills, key)
+	s, err := open(st, cfg, cfg.ParkAfter(), harnesses, mcp, shells, skills, key)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +103,7 @@ func New(st *store.Store, cfg *config.Config, harnesses map[string]agent.Harness
 }
 
 // open is New with parkAfter in place of cfg's time.
-func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, worktrees, shells, skills string, key openrouter.Key) (*Server, error) {
+func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesses map[string]agent.Harness, mcp MCP, shells, skills string, key openrouter.Key) (*Server, error) {
 	titler := harnesses[cfg.Titling.Harness].Ask
 	if titler == nil {
 		return nil, fmt.Errorf("titling harness %q cannot title sessions", cfg.Titling.Harness)
@@ -115,8 +113,8 @@ func open(st *store.Store, cfg *config.Config, parkAfter time.Duration, harnesse
 		return nil, err
 	}
 	s := &Server{
-		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, worktrees: worktrees, shells: shells, skills: skills, openrouter: key, ask: titler,
-		sessions: make(map[string]*session), startingWorktrees: make(map[*session]struct{}), conns: make(map[*conn]struct{}),
+		store: st, config: cfg, harnesses: harnesses, parkAfter: parkAfter, mcp: mcp, shells: shells, skills: skills, openrouter: key, ask: titler,
+		sessions: make(map[string]*session), conns: make(map[*conn]struct{}),
 	}
 	s.decider = autocheck.Decider{URL: autocheck.DecisionsURL, Key: key.Get}
 	for _, w := range stored {
@@ -355,32 +353,6 @@ func (s *Server) workspaceOf(sess *session) *workspace {
 	for _, w := range s.workspaces {
 		if slices.Contains(w.sessions, sess) {
 			return w
-		}
-	}
-	return nil
-}
-
-// worktreeOwner finds the owner of an existing, symlink-resolved directory.
-// A new checkout is reserved before it exists, so the snapshot includes any
-// unpublished checkout the caller could already have found on disk.
-func (s *Server) worktreeOwner(dir string) *session {
-	if dir == "" {
-		return nil
-	}
-	s.mu.Lock()
-	var owners []*session
-	for _, sess := range s.sessions {
-		if sess.worktree != "" {
-			owners = append(owners, sess)
-		}
-	}
-	for sess := range s.startingWorktrees {
-		owners = append(owners, sess)
-	}
-	s.mu.Unlock()
-	for _, owner := range owners {
-		if withinDirectory(dir, owner.worktree) {
-			return owner
 		}
 	}
 	return nil

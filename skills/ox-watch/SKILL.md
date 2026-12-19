@@ -74,7 +74,7 @@ Do not flag a boundary that keeps one concern in one place. Do not flag complexi
 
 ### Repository and workflow
 
-- **Wrong place:** work in a temp directory, in the main checkout instead of the task's workspace, in a second worktree beside the one the harness made, or in a directory outside where the project keeps them. One task spread across several branches.
+- **Wrong place:** work in a temp directory, in the main checkout instead of the task's workspace, in a second worktree beside the one the task already uses, or in a directory outside where the project keeps them. One task spread across several branches.
 - **Dirty state:**
   - starting on top of uncommitted changes, or leaving them behind;
   - a stale branch at review, PR or merge;

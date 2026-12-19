@@ -100,6 +100,22 @@ func TestApprovalRouting(t *testing.T) {
 			t.Errorf("Auto did not ask about %s %s", c.tool, c.input)
 		}
 	}
+
+	// After a move, Pi still resolves a relative path in its launch directory.
+	f = newFixture(t, func(o *agent.Options) {
+		o.Settings.PermissionMode = agent.Auto
+		o.Workspace, o.Directory = "/launch", "/launch"
+	})
+	f.running()
+	f.a.SetDirectory("/moved")
+	f.feed(toolCall("relative", "edit", `{"path":"x"}`))
+	if f.allowed("relative") || !f.asked("relative") {
+		t.Error("Auto ran a relative edit in the launch directory after a move")
+	}
+	f.feed(toolCall("inside", "write", `{"path":"/moved/x"}`))
+	if !f.allowed("inside") {
+		t.Error("Auto did not run a write in the new directory")
+	}
 }
 
 // AskUserQuestion asks in every mode, and an allow passes its updatedInput,

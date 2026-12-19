@@ -232,6 +232,8 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	return nil
 }
 
+func (a *Agent) SetDirectory(string) {}
+
 // Only singleton inputs run fake commands; a batch produces one echo.
 func (a *Agent) begin() {
 	batch := a.tracker.NextBatch()

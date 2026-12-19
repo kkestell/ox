@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -400,7 +399,7 @@ func TestCreateSession(t *testing.T) {
 		{map[string]string{"name": "x", "title": strings.Repeat("t", 49), "message": "hi"}, "title must be one line of 1 to 48 characters"},
 		{map[string]string{"name": "x", "title": "two\nlines", "message": "hi"}, "title must be one line of 1 to 48 characters"},
 		{map[string]string{"name": "x", "title": "T", "message": " "}, "message is required"},
-		{map[string]string{"name": "x", "title": "T", "message": "hi", "dir": "missing"}, "dir must be an existing directory"},
+		{map[string]string{"name": "x", "title": "T", "message": "hi", "dir": "missing"}, dir + "/missing is not an existing directory"},
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "harness": "nope"}, `harness "nope" is not configured`},
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "harness": "broken"}, "model is required with another harness"},
 		{map[string]string{"name": "x", "title": "T", "message": "hi", "model": "x"}, `model "x" is not configured`},
@@ -408,13 +407,6 @@ func TestCreateSession(t *testing.T) {
 	} {
 		if text, refused := fromA.tool("create_session", refusal.arguments); !refused || text != refusal.want {
 			t.Fatalf("create_session %v returned %q, %v, not the refusal %q", refusal.arguments, text, refused, refusal.want)
-		}
-	}
-
-	for _, tc := range []struct{ dir, reason string }{{"", "not a git repository"}, {"missing", "dir and worktree cannot be used together"}} {
-		args := map[string]any{"name": "isolated", "title": "Isolated", "message": "hi", "worktree": true, "dir": tc.dir}
-		if text, refused := fromA.tool("create_session", args); !refused || !strings.Contains(text, tc.reason) {
-			t.Fatalf("invalid worktree: %q, refused=%v", text, refused)
 		}
 	}
 
@@ -477,111 +469,6 @@ func TestCreateSession(t *testing.T) {
 	if remaining := allListed(t, c); len(remaining) != 0 {
 		t.Fatalf("deleting the parent left %+v", remaining)
 	}
-
-	t.Log("a worktree session's children share its worktree, and no other session's are started there")
-	repo := gitRepo(t)
-	var owner listedEntry
-	{
-		var created struct {
-			SessionID string `json:"session_id"`
-		}
-		params := createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))
-		params["effort"] = "high"
-		json.Unmarshal(c.call("session/create", params), &created)
-		owner = listed(t, c, created.SessionID)
-	}
-	// The server makes worktrees in the system's temporary directory.
-	t.Cleanup(func() { os.RemoveAll(owner.Worktree) })
-	fromOwner := attach(t, s, owner.SessionID)
-	kid := fromOwner.child(map[string]string{"name": "kid", "title": "Kid", "message": "hi"})
-	if kid.Directory != owner.Directory {
-		t.Fatalf("a child of the worktree session got %+v", kid)
-	}
-	if got := listed(t, c, kid.SessionID); got.Directory != owner.Directory || got.Worktree != "" {
-		t.Fatalf("the child of the worktree session was listed %+v", got)
-	}
-	c.call("session/destroy", map[string]string{"session_id": kid.SessionID})
-	if _, err := os.Stat(owner.Directory); err != nil {
-		t.Fatalf("deleting the child removed its parent's worktree: %v", err)
-	}
-	c.call("session/configure", map[string]string{"session_id": owner.SessionID, "permission_mode": "yolo"})
-	activeOwner, finishOwner := activeCaller(t, s, c, owner.SessionID)
-	writeFiles(t, owner.Worktree, map[string]string{".worktreeinclude": ".env\n", "parent.txt": "branch only"})
-	runGit(t, "-C", owner.Worktree, "add", ".")
-	runGit(t, "-C", owner.Worktree, "commit", "-qm", "parent's work")
-	head := runGit(t, "-C", owner.Worktree, "rev-parse", "HEAD")
-	writeFiles(t, owner.Worktree, map[string]string{"sub/file.txt": "dirty", ".env": "parent config"})
-	isolated := activeOwner.child(map[string]any{"name": "isolated", "title": "Isolated", "message": "hi", "worktree": true})
-	root := isolated.Worktree
-	if root == "" || root == owner.Worktree || isolated.Directory != filepath.Join(root, "sub") || startedIn(isolated.SessionID) != isolated.Directory {
-		t.Fatalf("wrong checkout: %+v", isolated)
-	}
-	if got := listed(t, c, isolated.SessionID); got.Child == nil || got.Child.ParentID != owner.SessionID || got.Worktree != root || got.Directory != isolated.Directory {
-		t.Fatalf("listed isolated child: %+v", got)
-	}
-	if runGit(t, "-C", root, "rev-parse", "HEAD") != head || runGit(t, "-C", root, "branch", "--show-current") != "ox/"+isolated.SessionID || runGit(t, "-C", root, "status", "--porcelain") != "" {
-		t.Fatal("child did not start clean on its own branch at the parent's commit")
-	}
-	if b, err := os.ReadFile(filepath.Join(root, ".env")); err != nil || string(b) != "parent config" {
-		t.Fatalf("child .env: %q, %v", b, err)
-	}
-	sharing := attach(t, s, isolated.SessionID).child(map[string]string{"name": "shared", "title": "Shared", "message": "hi"})
-	if sharing.Worktree != "" || sharing.Directory != isolated.Directory {
-		t.Fatalf("sharing child: %+v", sharing)
-	}
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(root, alias); err != nil {
-		t.Fatal(err)
-	}
-	placements := []string{root, alias}
-	base := filepath.Base(root)
-	folded := strings.ToUpper(base)
-	if folded == base {
-		folded = strings.ToLower(base)
-	}
-	caseAlias := filepath.Join(filepath.Dir(root), folded, "sub")
-	if folded != base && exists(caseAlias) {
-		placements = append(placements, caseAlias)
-		if r := c.request("workspace/create", map[string]string{"path": caseAlias}); r.Error == nil || r.Error.Message != "path is inside a session's worktree" {
-			t.Fatalf("registering a child worktree under a case alias: %+v", r)
-		}
-	}
-	for _, into := range placements {
-		if text, refused := activeOwner.tool("create_session", map[string]string{"name": "sibling", "title": "Sibling", "message": "hi", "dir": into}); !refused || text != "dir is in another session's worktree" {
-			t.Fatalf("sibling placement: %q, %v", text, refused)
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(owner.Directory, "file.txt")); err != nil || string(b) != "dirty" || runGit(t, "-C", owner.Worktree, "branch", "--show-current") != worktreeBranch(owner.Worktree) {
-		t.Fatal("parent's work changed")
-	}
-	runGit(t, "-C", owner.Worktree, "restore", "sub/file.txt")
-	middle := activeOwner.child(map[string]string{"name": "middle", "title": "Middle", "message": "hi", "dir": filepath.Dir(dir)})
-	finishOwner()
-	c.idle(middle.SessionID)
-	activeMiddle, finishMiddle := activeCaller(t, s, c, middle.SessionID)
-	grandchild := activeMiddle.child(map[string]string{"name": "grand", "title": "Grand", "message": "hi", "dir": owner.Directory})
-	finishMiddle()
-	if grandchild.Directory != owner.Directory {
-		t.Fatalf("a grandchild of the worktree session in its worktree got %+v", grandchild)
-	}
-	local := createFake(t, c, workspaceID, "first", map[string]any{"effort": "high"})
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(owner.Directory, link); err != nil {
-		t.Fatal(err)
-	}
-	fromLocal := attach(t, s, local)
-	for i, into := range []string{owner.Directory, link} {
-		if text, refused := fromLocal.tool("create_session", map[string]string{"name": fmt.Sprintf("intruder-%d", i), "title": "Intruder", "message": "hi", "dir": into}); !refused ||
-			text != "dir is in another session's worktree" {
-			t.Fatalf("a child of another session in %s got %q, %v", into, text, refused)
-		}
-	}
-	for _, id := range []string{grandchild.SessionID, middle.SessionID, owner.SessionID, local} {
-		c.call("session/destroy", map[string]string{"session_id": id})
-	}
-	if _, err := os.Stat(owner.Worktree); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("deleting the worktree session left its worktree: %v", err)
-	}
 }
 
 // A create_session whose caller is deleted before it reaches the caller's
@@ -618,7 +505,7 @@ func TestCreateTopLevelSessionByArchivedCaller(t *testing.T) {
 	c.idle(caller)
 	c.call("session/archive", map[string]string{"session_id": caller})
 
-	if text, refused := attach(t, s, caller).tool("create_top_level_session", map[string]any{"title": "T", "message": "hi", "worktree": false}); !refused || text != "session is archived" {
+	if text, refused := attach(t, s, caller).tool("create_top_level_session", map[string]any{"title": "T", "message": "hi"}); !refused || text != "session is archived" {
 		t.Fatalf("create_top_level_session by an archived caller returned %q, %v", text, refused)
 	}
 	// Read past any creation queued on the observer before the MCP refusal.
@@ -626,24 +513,6 @@ func TestCreateTopLevelSessionByArchivedCaller(t *testing.T) {
 	if created := c.created(); len(created) != 1 || created[0].sessionID() != caller {
 		t.Fatalf("an archived caller's session was published: %v", created)
 	}
-}
-
-// lockedBuffer collects log output written from any goroutine.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 // sendGateAgent runs gate before each Send, and refuses the input with gate's
@@ -672,18 +541,11 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 		arguments map[string]any
 	}{
 		{"create_session", map[string]any{"name": "late", "title": "Late", "message": "hi"}},
-		{"create_session", map[string]any{"name": "isolated", "title": "Isolated", "message": "hi", "worktree": true}},
-		{"create_top_level_session", map[string]any{"title": "Late", "message": "hi", "worktree": false}},
+		{"create_top_level_session", map[string]any{"title": "Late", "message": "hi"}},
 	}
 	for _, tool := range tools {
-		isolated := tool.arguments["worktree"] == true
-		label := tool.name
-		if isolated {
-			label += "/worktree"
-		}
 		for _, gateSend := range []bool{false, true} {
-			t.Run(label+"/"+map[bool]string{false: "start", true: "send"}[gateSend], func(t *testing.T) {
-				var checkout string
+			t.Run(tool.name+"/"+map[bool]string{false: "start", true: "send"}[gateSend], func(t *testing.T) {
 				gated, release := make(chan struct{}), make(chan struct{})
 				gate := func() {
 					close(gated)
@@ -693,7 +555,6 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 					if o.SessionID == "parent-session" {
 						return fake.Start(o)
 					}
-					checkout = o.Workspace
 					if !gateSend {
 						gate()
 					}
@@ -704,11 +565,7 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 					return a, err
 				}
 				st := openStore(t)
-				dir := t.TempDir()
-				if isolated {
-					dir = gitRepo(t)
-				}
-				storeParked(t, st, dir, fakeSession("parent-session"))
+				storeParked(t, st, t.TempDir(), fakeSession("parent-session"))
 				storeParked(t, st, t.TempDir(), fakeSession("unrelated-session"))
 				s, err := newServer(st, fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
 				if err != nil {
@@ -725,23 +582,12 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 				// and starts on its own goroutine; a child is published once
 				// its agent holds its first message.
 				topLevel := tool.name == "create_top_level_session"
-				if topLevel || isolated {
+				if topLevel {
 					c.call("session/configure", map[string]string{"session_id": parent, "permission_mode": "yolo"})
 					fromParent, _ = activeCaller(t, s, c, parent)
 				}
 				creating := fromParent.send("tools/call", map[string]any{"name": tool.name, "arguments": tool.arguments})
 				<-gated
-				if isolated {
-					if got := allListed(t, c); len(got) != 2 {
-						t.Fatalf("listed unpublished child: %+v", got)
-					}
-					if r := c.request("workspace/create", map[string]string{"path": checkout}); r.Error == nil || r.Error.Message != "path is inside a session's worktree" {
-						t.Fatalf("claimed starting checkout: %+v", r)
-					}
-					if text, refused := attach(t, s, unrelated).tool("create_session", map[string]string{"name": "claim", "title": "Claim", "message": "hi", "dir": checkout}); !refused || text != "dir is in another session's worktree" {
-						t.Fatalf("claimed starting checkout: %s, %v", text, refused)
-					}
-				}
 				c.call("session/get", map[string]string{"session_id": unrelated})
 				c.call("harness/list", map[string]any{})
 				if created := c.created(); len(created) != map[bool]int{false: 0, true: 1}[topLevel] {
@@ -776,9 +622,6 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 					t.Fatalf("%s refused at publication returned %+v", tool.name, result)
 				}
 				<-closed
-				if isolated && (exists(checkout) || len(oxBranches(t, dir)) != 0 || len(registered(t, dir)) != 1) {
-					t.Fatal("shutdown left unpublished checkout or branch")
-				}
 				if created := c.created(); !topLevel && len(created) != 0 {
 					t.Fatalf("a refused session was published: %+v", created)
 				}
@@ -806,7 +649,7 @@ func TestStartHoldsUpNoOtherSession(t *testing.T) {
 // the name stays free for a retry.
 func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	const parent = "parent-session"
-	var refusedID, refusedDir string
+	var refusedID string
 	refused := false
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
@@ -817,22 +660,20 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 			if refused {
 				return nil
 			}
-			refused, refusedID, refusedDir = true, o.SessionID, o.Workspace
+			refused, refusedID = true, o.SessionID
 			return errors.New("send input: broken pipe")
 		}}, nil
 	}
 	st := openStore(t)
-	dir := gitRepo(t)
-	storeParked(t, st, dir, fakeSession(parent))
+	storeParked(t, st, t.TempDir(), fakeSession(parent))
 	s, err := newServer(st, fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
-	c.call("session/configure", map[string]string{"session_id": parent, "permission_mode": "yolo"})
-	fromParent, _ := activeCaller(t, s, c, parent)
-	arguments := map[string]any{"name": "worker", "title": "Worker", "message": "hi", "worktree": true}
+	fromParent := attach(t, s, parent)
+	arguments := map[string]any{"name": "worker", "title": "Worker", "message": "hi"}
 
 	if text, isError := fromParent.tool("create_session", arguments); !isError || text != "send input: broken pipe" {
 		t.Fatalf("create_session with a refused first message returned %q, %v", text, isError)
@@ -855,16 +696,7 @@ func TestRefusedFirstMessageLeavesNoChild(t *testing.T) {
 	if heard := c.received(refusedID); len(heard) != 0 {
 		t.Fatalf("the client heard of the refused child: %+v", heard)
 	}
-
-	base, err := filepath.EvalSymlinks(s.worktrees)
-	if err != nil || refusedDir != filepath.Join(base, refusedID) {
-		t.Fatalf("the refused child started in %q, not a fresh checkout under %q (resolve error: %v)", refusedDir, base, err)
-	}
-	if len(registered(t, dir)) != 1 || len(oxBranches(t, dir)) != 0 || exists(refusedDir) {
-		t.Fatal("failed handoff left a checkout or branch")
-	}
-	child := fromParent.child(arguments)
-	t.Cleanup(func() { os.RemoveAll(child.Worktree) })
+	fromParent.child(arguments)
 
 	s.Close()
 	if ids := listedIDs(connect(t, fakeServer(t, st, 1))); len(ids) != 2 || slices.Contains(ids, refusedID) {
@@ -928,7 +760,7 @@ func TestMCPProtocol(t *testing.T) {
 	result = mcp.call("tools/list", map[string]any{})
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
-		"shell": {"command"}, "shell_process": {"action"},
+		"shell": {"command"}, "shell_process": {"action"}, "set_directory": {"dir"},
 		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "interrupt_session": {"session_id"}, "read_session": {"to"},
 		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},
@@ -1151,7 +983,7 @@ func TestArchiveTools(t *testing.T) {
 	}
 
 	t.Log("a session cannot archive a top-level session it started")
-	text, refused := allowedCreation(t, s, c, a, map[string]any{"title": "Started", "message": "hi", "worktree": false})
+	text, refused := allowedCreation(t, s, c, a, map[string]any{"title": "Started", "message": "hi"})
 	var made created
 	if refused || json.Unmarshal([]byte(text), &made) != nil {
 		t.Fatal(text)
@@ -1180,19 +1012,12 @@ func TestCreateSessionApproval(t *testing.T) {
 				{"relative child", "sub", "$parent/sub", false},
 				{"absolute child", "$parent/sub", "$parent/sub", false},
 				{"physical child", "$other/in", "$other/in", false},
-				{"parent of caller", "..", "$parent/..", true},
+				{"parent of caller", "..", "$up", true},
 				{"other directory", "$other", "$other", true},
 				{"physical outside", "out", "$parent/out", true},
-				{"new worktree", "", "", true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					s, c, m, id, dir := shellFixture(t, string(mode))
-					isolated := tc.name == "new worktree"
-					if isolated {
-						gitEnv(t)
-						runGit(t, "-C", dir, "init", "-q", "-b", "main")
-						runGit(t, "-C", dir, "commit", "--allow-empty", "-qm", "base")
-					}
+					_, c, m, id, dir := shellFixture(t, string(mode))
 					other := t.TempDir()
 					sub := filepath.Join(dir, "sub")
 					if err := os.Mkdir(sub, 0o700); err != nil {
@@ -1204,19 +1029,9 @@ func TestCreateSessionApproval(t *testing.T) {
 					if err := os.Symlink(other, filepath.Join(dir, "out")); err != nil {
 						t.Fatal(err)
 					}
-					paths := strings.NewReplacer("$parent", dir, "$other", other)
+					paths := strings.NewReplacer("$parent", dir, "$other", other, "$up", filepath.Dir(dir))
 					want := paths.Replace(tc.want)
 					args := map[string]any{"name": "child", "title": "Child", "message": "hi"}
-					if isolated {
-						args["worktree"] = true
-					}
-					checkPending := func() {
-						t.Helper()
-						ws, err := s.store.Workspaces()
-						if err != nil || len(ws[0].Sessions) != 1 || exists(want) || len(oxBranches(t, dir)) != 0 || len(registered(t, dir)) != 1 {
-							t.Fatal("worktree created before authorization")
-						}
-					}
 					if tc.dir != "" {
 						args["dir"] = paths.Replace(tc.dir)
 					}
@@ -1230,13 +1045,6 @@ func TestCreateSessionApproval(t *testing.T) {
 							var got map[string]any
 							if err := json.Unmarshal(card.Input, &got); err != nil {
 								t.Fatal(err)
-							}
-							if isolated {
-								want, _ = got["dir"].(string)
-								if !filepath.IsAbs(want) {
-									t.Fatalf("no absolute worktree destination: %v", got)
-								}
-								checkPending()
 							}
 							wantInput["dir"] = want
 							if card.ToolName != "mcp__ox__"+tool || !maps.Equal(got, wantInput) {
@@ -1260,28 +1068,11 @@ func TestCreateSessionApproval(t *testing.T) {
 						if got := allListed(t, c); len(got) != 1 {
 							t.Fatalf("listed after denial: %v", got)
 						}
-						if isolated {
-							checkPending()
-						}
 					}
 					text, refused := call(false)
 					var child childResult
 					if err := json.Unmarshal([]byte(text), &child); err != nil || refused {
 						t.Fatalf("creation: %q", text)
-					}
-					if isolated {
-						base, err := filepath.EvalSymlinks(s.worktrees)
-						if err != nil {
-							t.Fatal(err)
-						}
-						root := filepath.Join(base, child.SessionID)
-						t.Cleanup(func() { os.RemoveAll(root) })
-						if mode == agent.YOLO {
-							want = root
-						}
-						if root != want || child.Worktree != root || !exists(root) {
-							t.Fatalf("worktree %+v, approved %q", child, want)
-						}
 					}
 					if child.Directory != want || child.PermissionMode != mode {
 						t.Fatalf("creation: %q, refused=%v; want directory %q and mode %q", text, refused, want, mode)
@@ -1312,33 +1103,6 @@ func TestCreateSessionApproval(t *testing.T) {
 			t.Fatal("unexpected approval")
 		}
 	})
-	t.Run("destination changes during worktree preparation", func(t *testing.T) {
-		s := worktreeServer(t, openStore(t), t.TempDir())
-		c := connect(t, s)
-		parent := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
-		link := filepath.Join(parent.Directory, "target")
-		if err := os.Symlink("sub", link); err != nil {
-			t.Fatal(err)
-		}
-		open, waiting := gitGate(t, "--absolute-git-dir")
-		m := attach(t, s, parent.SessionID)
-		args := map[string]string{"name": "child", "title": "Child", "message": "hi", "dir": "target"}
-		r := m.send("tools/call", map[string]any{"name": tool, "arguments": args})
-		waiting(1)
-		if err := os.Remove(link); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(t.TempDir(), link); err != nil {
-			t.Fatal(err)
-		}
-		open()
-		if text, refused := m.toolResult(tool, m.response(r).Result); !refused || text != "dir changed before child start" {
-			t.Fatalf("changed destination: %q, refused=%v", text, refused)
-		}
-		if got := allListed(t, c); len(got) != 1 {
-			t.Fatalf("listed after destination changed: %v", got)
-		}
-	})
 	t.Run("destination changes while approval is pending", func(t *testing.T) {
 		_, c, m, id, dir := shellFixture(t, "manual")
 		link := filepath.Join(dir, "out")
@@ -1364,10 +1128,208 @@ func TestCreateSessionApproval(t *testing.T) {
 	})
 }
 
+func TestSetDirectory(t *testing.T) {
+	const tool = "set_directory"
+	for _, mode := range []agent.PermissionMode{agent.Manual, agent.Auto, agent.YOLO} {
+		t.Run(string(mode), func(t *testing.T) {
+			for _, tc := range []struct {
+				name, dir, want string
+				outside         bool
+			}{
+				{"relative child", "sub", "$dir/sub", false},
+				{"absolute child", "$dir/sub", "$dir/sub", false},
+				{"physical child", "$other/in", "$other/in", false},
+				{"other directory", "$other", "$other", true},
+				{"physical outside", "out", "$dir/out", true},
+				{"parent", "..", "$up", true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					_, c, m, id, dir := shellFixture(t, string(mode))
+					other := t.TempDir()
+					sub := filepath.Join(dir, "sub")
+					if err := os.Mkdir(sub, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(sub, filepath.Join(other, "in")); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(other, filepath.Join(dir, "out")); err != nil {
+						t.Fatal(err)
+					}
+					paths := strings.NewReplacer("$dir", dir, "$other", other, "$up", filepath.Dir(dir))
+					want := paths.Replace(tc.want)
+					if err := os.WriteFile(filepath.Join(want, "marker"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					args := map[string]any{"dir": paths.Replace(tc.dir)}
+					call := func(deny bool) (string, bool) {
+						t.Helper()
+						r := m.send("tools/call", map[string]any{"name": tool, "arguments": args})
+						if tc.outside && mode != agent.YOLO {
+							u := c.update(id, agent.UpdateApproval)
+							card := readLiveRequest(t, u)
+							var got map[string]any
+							if err := json.Unmarshal(card.Input, &got); err != nil {
+								t.Fatal(err)
+							}
+							if card.ToolName != "mcp__ox__"+tool || !maps.Equal(got, map[string]any{"dir": want}) {
+								t.Fatalf("approval showed %s %s, want dir %s", card.ToolName, card.Input, want)
+							}
+							var response agent.ApprovalResponse = agent.Allow{}
+							if deny {
+								response = agent.Deny{Message: "not now"}
+							}
+							c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": response})
+						}
+						return m.toolResult(tool, m.response(r).Result)
+					}
+					if tc.outside && mode != agent.YOLO {
+						if text, refused := call(true); !refused || text != "the user denied this call: not now" {
+							t.Fatalf("denied move: %q, refused=%v", text, refused)
+						}
+						if got := listed(t, c, id).Directory; got != dir {
+							t.Fatalf("directory after denial: %s", got)
+						}
+					}
+					if text, refused := call(false); refused || text != "Your directory is now "+want+". Shell commands run there." {
+						t.Fatalf("move: %q, refused=%v", text, refused)
+					}
+					var moved struct {
+						SessionID string `json:"session_id"`
+						Directory string `json:"directory"`
+					}
+					if err := json.Unmarshal(c.next(func(m message) bool { return m.Method == "session/moved" }).Params, &moved); err != nil || moved.SessionID != id || moved.Directory != want {
+						t.Fatalf("session/moved: %+v, %v", moved, err)
+					}
+					if got := listed(t, c, id).Directory; got != want {
+						t.Fatalf("listed directory %s, want %s", got, want)
+					}
+					var folder struct {
+						Entries []folderEntry `json:"entries"`
+					}
+					if err := json.Unmarshal(c.call("session/list_folder", map[string]string{"session_id": id, "path": ""}), &folder); err != nil || !slices.ContainsFunc(folder.Entries, func(e folderEntry) bool { return e.Name == "marker" }) {
+						t.Fatalf("listed folder after the move: %+v, %v", folder.Entries, err)
+					}
+					if mode == agent.YOLO {
+						if p := shellResult(t, m, "shell", map[string]any{"command": "pwd -P"}, false); p["output"] != mustEval(t, want)+"\n" {
+							t.Fatalf("shell ran in %q, want %s", p["output"], want)
+						}
+					}
+				})
+			}
+		})
+	}
+	t.Run("refusals", func(t *testing.T) {
+		_, c, m, id, dir := shellFixture(t, "yolo")
+		for _, tc := range []struct {
+			args map[string]any
+			want string
+		}{
+			{map[string]any{}, "dir is required"},
+			{map[string]any{"dir": dir, "path": "/elsewhere"}, "set_directory takes only dir"},
+			{map[string]any{"dir": "missing"}, dir + "/missing is not an existing directory"},
+		} {
+			if text, refused := m.tool(tool, tc.args); !refused || text != tc.want {
+				t.Errorf("%v: %q, refused=%v, want %q", tc.args, text, refused, tc.want)
+			}
+		}
+		if got := listed(t, c, id).Directory; got != dir {
+			t.Fatalf("directory after refusals: %s", got)
+		}
+	})
+	t.Run("destination changes while approval is pending", func(t *testing.T) {
+		_, c, m, id, dir := shellFixture(t, "manual")
+		link := filepath.Join(dir, "out")
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		r := m.send("tools/call", map[string]any{"name": tool, "arguments": map[string]string{"dir": "out"}})
+		u := c.update(id, agent.UpdateApproval)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), link); err != nil {
+			t.Fatal(err)
+		}
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+		if text, refused := m.toolResult(tool, m.response(r).Result); !refused || text != "dir changed since Ox checked it" {
+			t.Fatalf("changed destination: %q, refused=%v", text, refused)
+		}
+		if got := listed(t, c, id).Directory; got != dir {
+			t.Fatalf("directory after refusal: %s", got)
+		}
+	})
+	t.Run("a move needs the running turn", func(t *testing.T) {
+		_, c, m, id, dir := shellFixture(t, "yolo")
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		c.call("session/interrupt", map[string]string{"session_id": id})
+		if text, refused := m.tool(tool, map[string]string{"dir": "sub"}); !refused {
+			t.Fatalf("a move after Stop ran: %s", text)
+		}
+		if got := listed(t, c, id).Directory; got != dir {
+			t.Fatalf("directory after a stopped move: %s", got)
+		}
+	})
+	t.Run("a waiting shell command runs where Ox checked it", func(t *testing.T) {
+		_, c, m, id, dir := shellFixture(t, "manual")
+		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]string{"command": "pwd -P"}})
+		u := c.update(id, agent.UpdateApproval)
+		if text, refused := m.tool(tool, map[string]string{"dir": "sub"}); refused {
+			t.Fatal(text)
+		}
+		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
+		text, _ := m.toolResult("shell", m.response(r).Result)
+		var row map[string]any
+		if err := json.Unmarshal([]byte(text), &row); err != nil || row["output"] != mustEval(t, dir)+"\n" {
+			t.Fatalf("approved shell after a move: %s, %v", text, err)
+		}
+	})
+	t.Run("restart launches where the session started", func(t *testing.T) {
+		st := openStore(t)
+		starts := make(chan agent.Options, 2)
+		harnesses := map[string]agent.Harness{"fake": {Start: func(o agent.Options) (agent.Agent, error) {
+			starts <- o
+			return fake.Start(o)
+		}}}
+		s, err := newServer(st, fakeConfig(1), 0, harnesses, MCP{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := connect(t, s)
+		dir, there := t.TempDir(), t.TempDir()
+		id := createFake(t, c, addWorkspace(t, c, dir), "approve Read {}", map[string]any{"permission_mode": "yolo"})
+		c.update(id, agent.UpdateApproval)
+		m := connect(t, s)
+		m.call("mcp/attach", map[string]string{"session_id": id, "run_id": (<-starts).MCP.Env["OX_RUN_ID"]})
+		if text, refused := m.tool(tool, map[string]string{"dir": there}); refused {
+			t.Fatal(text)
+		}
+		s.Close()
+		s, err = newServer(st, fakeConfig(1), 0, harnesses, MCP{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		c = connect(t, s)
+		if got := listed(t, c, id).Directory; got != there {
+			t.Fatalf("listed directory after restart: %s", got)
+		}
+		c.call("session/send", map[string]string{"session_id": id, "text": "hi"})
+		if o := <-starts; o.Workspace != dir || o.Directory != there {
+			t.Fatalf("restarted in %s checking %s, want %s checking %s", o.Workspace, o.Directory, dir, there)
+		}
+	})
+}
+
 func TestCreateTopLevelApproval(t *testing.T) {
 	const name = "create_top_level_session"
 	const qualified = "mcp__ox__" + name
-	args := map[string]any{"title": "Original", "message": "original message", "worktree": false}
+	args := map[string]any{"title": "Original", "message": "original message"}
 	for _, tc := range []struct{ mode, answer string }{{"manual", "allow"}, {"auto", "allow"}, {"manual", "deny"}, {"auto", "deny"}, {"manual", "disconnect"}, {"yolo", "run"}} {
 		t.Run(tc.mode+"/"+tc.answer, func(t *testing.T) {
 			catalog := make(chan []string, 2)
@@ -1417,7 +1379,7 @@ func TestCreateTopLevelApproval(t *testing.T) {
 					t.Fatalf("snapshot %+v", ss)
 				}
 				checkCount(1)
-				approval := map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{UpdatedInput: json.RawMessage(`{"title":"Changed","message":"changed","worktree":false}`)}}
+				approval := map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{UpdatedInput: json.RawMessage(`{"title":"Changed","message":"changed"}`)}}
 				event := agent.UpdateApprovalAnswered
 				if tc.answer == "disconnect" {
 					m.conn.Close()
@@ -1486,15 +1448,13 @@ func TestCreateTopLevelApproval(t *testing.T) {
 	})
 }
 
-// A session the user created starts a top-level session in a workspace, in a
-// new worktree unless told otherwise, labeled with its title through
+// A session the user created starts a top-level session in a workspace's
+// directory, labeled with its title through
 // restarts. The started session is not its child and reports to no one; the
 // creator hears only of a dropped first message.
 func TestCreateTopLevelSession(t *testing.T) {
-	repo := gitRepo(t)
-	other := gitRepo(t)
-	plain := t.TempDir()
-	worktrees := t.TempDir()
+	repo := t.TempDir()
+	other := t.TempDir()
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{
 			"fake": {
@@ -1513,7 +1473,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	st := openStore(t)
 	serve := func() (*Server, *client) {
 		t.Helper()
-		s, err := open(st, cfg, 0, harnesses, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
+		s, err := open(st, cfg, 0, harnesses, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1522,7 +1482,6 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 	s, c := serve()
 	inRepo, inOther := addWorkspace(t, c, repo), addWorkspace(t, c, other)
-	addWorkspace(t, c, plain)
 	creator := createFake(t, c, inRepo, "orchestrator", map[string]any{"permission_mode": "auto"})
 	c.idle(creator)
 	fromCreator := attach(t, s, creator)
@@ -1545,21 +1504,10 @@ func TestCreateTopLevelSession(t *testing.T) {
 		return started
 	}
 
-	t.Log("a workspace that is not a git repository refuses with git's reason and leaves nothing")
-	if text, refused := allowedCreation(t, s, c, creator, map[string]any{"title": "T", "message": "hi", "workspace": plain}); !refused ||
-		!strings.HasPrefix(text, "check repository: ") {
-		t.Fatalf("a worktree of a plain folder returned %q, %v", text, refused)
-	}
-	nothingLeft(t, repo, worktrees)
-	if created := c.created(); len(created) != 1 {
-		t.Fatalf("the refused creation was published: %v", created)
-	}
-
 	t.Log("a harness that cannot launch leaves the session listed and parked, its message dropped and its creator told")
 	var failedStart listedEntry
 	for _, arguments := range []map[string]any{
 		{"title": "T", "message": "hi", "harness": "broken", "model": "m"},
-		{"title": "T", "message": "hi", "harness": "broken", "model": "m", "worktree": false},
 	} {
 		broken := admit(creator, arguments)
 		if dropped := c.update(broken.SessionID, agent.UpdatePromptCancelled); dropped.From != creator || dropped.Text != "hi" {
@@ -1575,13 +1523,10 @@ func TestCreateTopLevelSession(t *testing.T) {
 		reportsTaken(t, c, creator, map[string]int{broken.SessionID: 1})
 	}
 
-	t.Log("by default the session runs in a new worktree, with the creator's permission mode, and hears from it first")
+	t.Log("the session runs in the workspace's directory, with the creator's permission mode, and hears from it first")
 	first := start(creator, map[string]any{"title": " Fix the retry ", "message": "go fix", "model": "n"})
-	if first.Worktree == "" || first.Directory != first.Worktree || !strings.HasPrefix(first.Worktree, mustEval(t, worktrees)) {
+	if first.Directory != repo {
 		t.Fatalf("create_top_level_session returned %+v", first)
-	}
-	if branches := oxBranches(t, repo); !slices.Contains(branches, worktreeBranch(first.Worktree)) {
-		t.Fatalf("the worktree's branch is missing from %v", branches)
 	}
 	announced := c.next(func(m message) bool { return m.Method == "session/created" && m.sessionID() == first.SessionID })
 	var published struct {
@@ -1589,7 +1534,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 		WorkspaceID string `json:"workspace_id"`
 	}
 	json.Unmarshal(announced.Params, &published)
-	if published.Worktree != first.Worktree || published.Child != nil || published.Label != "Fix the retry" || published.WorkspaceID != inRepo || published.SidebarRecency != published.CreatedAt.UnixMicro() {
+	if published.Directory != first.Directory || published.Child != nil || published.Label != "Fix the retry" || published.WorkspaceID != inRepo || published.SidebarRecency != published.CreatedAt.UnixMicro() {
 		t.Fatalf("session/created carried %s", announced.Params)
 	}
 	if starter := listed(t, c, creator); published.SidebarRecency <= starter.SidebarRecency {
@@ -1629,27 +1574,16 @@ func TestCreateTopLevelSession(t *testing.T) {
 		}
 	}
 
-	t.Log("worktree false runs it in the workspace directory")
-	if local := start(creator, map[string]any{"title": "Local", "message": "hi", "worktree": false}); local.Directory != repo || local.Worktree != "" {
-		t.Fatalf("a session without a worktree got %+v", local)
-	}
-
 	t.Log("workspace names another workspace by its path or a symlink to it")
-	if there := start(creator, map[string]any{"title": "There", "message": "hi"}); there.Worktree == "" {
-		t.Fatalf("a session in the creator's workspace got %+v", there)
-	}
 	elsewhere := start(creator, map[string]any{"title": "Elsewhere", "message": "hi", "workspace": other})
-	if w := listed(t, c, elsewhere.SessionID).WorkspaceID; w != inOther || elsewhere.Worktree == "" {
+	if w := listed(t, c, elsewhere.SessionID).WorkspaceID; w != inOther || elsewhere.Directory != other {
 		t.Fatalf("a session in the other workspace got %+v in %s", elsewhere, w)
-	}
-	if registered := registered(t, other); !slices.Contains(registered, elsewhere.Worktree) {
-		t.Fatalf("the other repository registers %v", registered)
 	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	linked := start(creator, map[string]any{"title": "Linked", "message": "hi", "workspace": link, "worktree": false})
+	linked := start(creator, map[string]any{"title": "Linked", "message": "hi", "workspace": link})
 	if w := listed(t, c, linked.SessionID).WorkspaceID; w != inOther || linked.Directory != other {
 		t.Fatalf("a session through a symlink got %+v in %s", linked, w)
 	}
@@ -1697,7 +1631,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	}
 
 	t.Log("a started session can start a top-level session of its own")
-	start(first.SessionID, map[string]any{"title": "Grandchild", "message": "hi", "worktree": false})
+	start(first.SessionID, map[string]any{"title": "Grandchild", "message": "hi"})
 
 	t.Log("after a restart the started session keeps its title and sidebar recency")
 	beforeRestart := listed(t, c, first.SessionID).SidebarRecency
@@ -1706,7 +1640,7 @@ func TestCreateTopLevelSession(t *testing.T) {
 	if got := listed(t, c, failedStart.SessionID).SidebarRecency; got != failedStart.SidebarRecency {
 		t.Fatalf("restart moved never-prompted session from %d to %d", failedStart.SidebarRecency, got)
 	}
-	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Worktree != first.Worktree || entry.SidebarRecency != beforeRestart {
+	if entry := listed(t, c, first.SessionID); entry.Label != "Fix the retry" || entry.Directory != first.Directory || entry.SidebarRecency != beforeRestart {
 		t.Fatalf("after a restart the started session is listed %v", entry)
 	}
 

@@ -5,7 +5,7 @@ covers: >-
   or as source.
 does_not_belong:
   - >-
-    How a session's working directory is chosen, worktrees included, which
+    How a session's working directory is chosen and moved, which
     docs/teamwork.md covers.
   - >-
     Reading the transcript's tool calls and images, which docs/interface.md
@@ -163,5 +163,5 @@ file, not the numbered line.
 
 Relative links start in the directory of the session that wrote them. A file can
 open from the viewing session's directory, the workspace's original folder, or
-one of that workspace's unarchived worktree checkouts. Other paths, paths in
-code, and local file links in archived transcripts stay as text.
+the directory of another unarchived session in that workspace. Other paths,
+paths in code, and local file links in archived transcripts stay as text.

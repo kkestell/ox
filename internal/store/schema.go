@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 	permission_mode TEXT NOT NULL,
 	resume_token    TEXT NOT NULL,
 	created_at      TEXT NOT NULL,
-	directory       TEXT NOT NULL
+	directory       TEXT NOT NULL,
+	launch_directory TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
 	id         INTEGER PRIMARY KEY,
@@ -51,14 +52,8 @@ CREATE TABLE IF NOT EXISTS titles (
 	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
 	title      TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS worktrees (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	worktree   TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS worktree_branches (
-	session_id TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
-	branch     TEXT NOT NULL
-);
+DROP TABLE IF EXISTS worktrees;
+DROP TABLE IF EXISTS worktree_branches;
 CREATE TABLE IF NOT EXISTS images (
 	id         TEXT PRIMARY KEY,
 	session_id TEXT NOT NULL REFERENCES sessions ON DELETE CASCADE,
@@ -96,6 +91,18 @@ func migrate(db *sql.DB) error {
 			}
 			if _, err := tx.Exec(`UPDATE events SET marks_unread = 1
 				WHERE json_extract(data, '$.type') IN ('result', 'exited') AND json_extract(data, '$.result.quiet') IS NOT TRUE`); err != nil {
+				return err
+			}
+		}
+		// A session that predates moving directories launched where it works.
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'launch_directory')`).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec(`ALTER TABLE sessions ADD COLUMN launch_directory TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE sessions SET launch_directory = directory`); err != nil {
 				return err
 			}
 		}

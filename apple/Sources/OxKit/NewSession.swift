@@ -9,25 +9,12 @@ public struct NewSession: Sendable, Equatable, Identifiable {
     // equals it.
     public let id: String
 
-    // Repository is whether the workspace is in a git repository: unknown
-    // until workspace/get answers.
-    public enum Repository: Sendable, Equatable {
-        case unknown
-        case known(Bool)
-    }
-
     public internal(set) var form: NewSessionForm
-    public internal(set) var repository: Repository
 
     init(id: String = "draft-\(UUID().uuidString)", form: NewSessionForm) {
         self.id = id
         self.form = form
-        repository = .unknown
     }
-
-    // offersWorktree is whether the draft offers the worktree choice: the
-    // workspace is in a repository.
-    public var offersWorktree: Bool { repository == .known(true) }
 }
 
 // NewSessionForm is what the user chooses for a new session. The model
@@ -38,13 +25,11 @@ public struct NewSessionForm: Sendable, Equatable, Codable {
     public private(set) var model: String
     public var effort: String
     public var permissionMode: String
-    public var worktree = true
 
     enum CodingKeys: String, CodingKey {
         case workspaceID = "workspace_id"
         case harness, model, effort
         case permissionMode = "permission_mode"
-        case worktree
     }
 
     public init(workspaceID: String, defaults: Catalog.Defaults) {

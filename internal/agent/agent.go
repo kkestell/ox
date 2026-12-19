@@ -84,6 +84,10 @@ type Agent interface {
 	// a call already waiting on the user or the decision model keeps its
 	// routing. It returns the error of a failed write.
 	SetPermissionMode(mode PermissionMode) error
+	// SetDirectory sets the directory the session works in, in any state.
+	// From then, Auto checks each native file call the harness routes
+	// against it; the process keeps running where it was launched.
+	SetDirectory(dir string)
 	// Configure applies the model and effort, and calls done with the
 	// outcome, now or from a later Handle. It is called only while Idle.
 	// Already applied changes are reported through OnConfigured even if a
@@ -145,7 +149,12 @@ type Harness struct {
 
 type Options struct {
 	SessionID string // the session's ID, which the harness's own log lines name
+	// Workspace is the directory the harness launches in, fixed for the
+	// session.
 	Workspace string
+	// Directory is the directory the session works in, which Auto checks
+	// native file calls against. SetDirectory changes it.
+	Directory string
 	// Resume is the harness's token for the conversation to continue; empty
 	// starts a new one.
 	Resume string

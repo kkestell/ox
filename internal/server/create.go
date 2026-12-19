@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,38 +14,20 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
-// created is the answer to a top-level session's creation.
+// created is the answer to a session's creation.
 type created struct {
 	SessionID string `json:"session_id"`
 	Directory string `json:"directory"`
-	Worktree  string `json:"worktree,omitempty"`
 }
 
 // createTopLevel creates the top-level session record describes in the
-// workspace, with a worktree when worktree is set. Without s.mu it checks that
-// the workspace can have a worktree, which changes nothing. Then, in one
-// critical section under s.mu, it admits the creation, assigns the session's
-// ID and directory, stores it, has answer queue the request's answer, publishes
-// the session, starts its goroutine, and posts the session's first operation,
-// which starts it, making its worktree, and hands it first's input, and starts
-// titling it. prompt is the user's prompt that labels and titles the session,
-// or "".
-func (s *Server) createTopLevel(workspaceID string, record *store.Session, worktree bool, prompt string, answer func(created), first func(*session) agent.Input) error {
-	var prefix, worktrees string
-	if worktree {
-		s.mu.Lock()
-		w := s.workspace(workspaceID)
-		s.mu.Unlock()
-		if w == nil {
-			return errWorkspaceNotFound
-		}
-		// A workspace's path never changes.
-		var err error
-		if prefix, worktrees, err = repository(w.path, s.worktrees); err != nil {
-			return err
-		}
-	}
-
+// workspace's directory. In one critical section under s.mu, it admits the
+// creation, assigns the session's ID and directory, stores it, has answer
+// queue the request's answer, publishes the session, starts its goroutine, and
+// posts the session's first operation, which starts it and hands it first's
+// input, and starts titling it. prompt is the user's prompt that labels and
+// titles the session, or "".
+func (s *Server) createTopLevel(workspaceID string, record *store.Session, prompt string, answer func(created), first func(*session) agent.Input) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, err := s.admitSessionLocked(workspaceID, record)
@@ -55,14 +36,11 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	}
 	record.ID = newID()
 	record.Directory = w.path
-	if worktree {
-		record.Worktree, record.Directory = worktreePathsForSession(record.ID, worktrees, prefix)
-	}
 	sess, err := s.storeSession(w, record, firstLine(prompt))
 	if err != nil {
 		return err
 	}
-	answer(created{record.ID, record.Directory, record.Worktree})
+	answer(created{record.ID, record.Directory})
 	s.publishLocked(w, sess)
 	go sess.run()
 	// Posted under s.mu, so the first operation runs before the end Close
@@ -133,17 +111,10 @@ func (s *Server) publishLocked(w *workspace, sess *session) {
 	}{w.id, sess.infoLocked()})
 }
 
-func worktreePathsForSession(id, worktrees, prefix string) (root, directory string) {
-	root = filepath.Join(worktrees, id)
-	return root, filepath.Join(root, prefix)
-}
-
-// The parent's goroutine owns the child until first handoff succeeds. Only
-// placement checks see its worktree while the agent is starting.
+// The parent's goroutine owns the child until first handoff succeeds.
 func (s *Server) addChild(parent *session, record *store.Session, args childArgs) error {
-	owner := s.worktreeOwner(args.placementPath())
 	s.mu.Lock()
-	err := s.checkChildLocked(parent, record.Child.Name, owner)
+	err := s.checkChildLocked(parent, record.Child.Name)
 	// The parent is a member while its goroutine runs.
 	w := s.workspaceOf(parent)
 	label := parent.labelLocked()
@@ -156,24 +127,10 @@ func (s *Server) addChild(parent *session, record *store.Session, args childArgs
 	if err != nil {
 		return err
 	}
-	expected := args.physical
-	made := false
-	wt := args.newWorktree
-	if wt != nil {
-		s.mu.Lock()
-		s.startingWorktrees[sess] = struct{}{}
-		s.mu.Unlock()
-		err = wt.create(parent.directory, record.Directory, owner)
-		made = err == nil
-		expected = record.Directory
-	}
-	if err == nil {
-		err = sess.deliver(messageInput(parent, label, sess, args.Message), expected, nil)
-	}
+	err = sess.deliver(messageInput(parent, label, sess, args.Message), args.physical, nil)
 	if err == nil {
 		s.mu.Lock()
 		if !s.closed {
-			delete(s.startingWorktrees, sess)
 			s.publishLocked(w, sess)
 			s.mu.Unlock()
 			go sess.run()
@@ -183,26 +140,16 @@ func (s *Server) addChild(parent *session, record *store.Session, args childArgs
 		err = errShuttingDown
 	}
 	sess.discard()
-	var cleanup error
-	if made {
-		if removeErr := wt.discard(); removeErr != nil {
-			cleanup = fmt.Errorf("discard %s: %w", wt.root, removeErr)
-		}
-	}
-	cleanup = errors.Join(cleanup, s.store.DeleteSession(sess.id))
-	s.mu.Lock()
-	delete(s.startingWorktrees, sess)
-	s.mu.Unlock()
-	if cleanup != nil {
+	if cleanup := s.store.DeleteSession(sess.id); cleanup != nil {
 		log.Printf("session %s: discard unpublished child: %v", sess.id, cleanup)
 		return errors.Join(err, cleanup)
 	}
 	return err
 }
 
-// checkChildLocked reports why parent may not have a child named name now,
-// using the given owner's checkout, if any. The caller holds s.mu.
-func (s *Server) checkChildLocked(parent *session, name string, owner *session) error {
+// checkChildLocked reports why parent may not have a child named name now.
+// The caller holds s.mu.
+func (s *Server) checkChildLocked(parent *session, name string) error {
 	if slices.ContainsFunc(s.children(parent), func(other *session) bool { return other.child.Name == name }) {
 		return fmt.Errorf("a child named %q already exists", name)
 	}
@@ -210,17 +157,11 @@ func (s *Server) checkChildLocked(parent *session, name string, owner *session) 
 		return err
 	}
 	depth := -1
-	for ancestor := range s.ancestorsLocked(parent) {
+	for range s.ancestorsLocked(parent) {
 		depth++
-		if ancestor == owner {
-			owner = nil
-		}
 	}
 	if depth >= s.config.MaxChildDepth {
 		return fmt.Errorf("child sessions nest at most %d deep", s.config.MaxChildDepth)
-	}
-	if owner != nil {
-		return errors.New("dir is in another session's worktree")
 	}
 	return nil
 }

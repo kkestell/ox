@@ -32,11 +32,8 @@ public enum Request: Sendable {
     case workspaceRemove(String)
     // workspaceRename's empty name clears the workspace's name.
     case workspaceRename(String, name: String)
-    case workspaceGet(String)
     case sessionCreate(Creation)
-    // sessionArchive's discardChanges removes a worktree's folder without
-    // session/destroy's checks; it is sent only when true.
-    case sessionArchive(String, discardChanges: Bool)
+    case sessionArchive(String)
     case sessionUnarchive(String)
     case sessionPin(String)
     case sessionUnpin(String)
@@ -137,21 +134,12 @@ public enum Request: Sendable {
             return Definition(
                 method: "workspace/rename", params: ["workspace_id": .string(workspaceID), "name": .string(name)],
                 reply: done)
-        case .workspaceGet(let workspaceID):
-            return Definition(method: "workspace/get", params: ["workspace_id": .string(workspaceID)]) {
-                .repository(try field($0, "repository"))
-            }
         case .sessionCreate(let creation):
             return Definition(method: "session/create", params: creation.params) {
                 .created(sessionID: try field($0, "session_id"))
             }
-        case .sessionArchive(let sessionID, let discardChanges):
-            var params: [String: JSONValue] = ["session_id": .string(sessionID)]
-            if discardChanges { params["discard_changes"] = .bool(true) }
-            return Definition(method: "session/archive", params: params) {
-                .archived(worktreeWarning: try $0.container(keyedBy: AnyKey.self)
-                    .decodeIfPresent(String.self, forKey: AnyKey(stringValue: "worktree_warning")))
-            }
+        case .sessionArchive(let sessionID):
+            return Definition(method: "session/archive", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionUnarchive(let sessionID):
             return Definition(method: "session/unarchive", params: ["session_id": .string(sessionID)], reply: done)
         case .sessionPin(let sessionID):
@@ -259,14 +247,13 @@ public struct FollowUpPatch: Sendable, Equatable {
 }
 
 // Creation is a session/create: the workspace, the settings, and the first
-// prompt. An empty effort is left out, and worktree is sent only when true.
+// prompt. An empty effort is left out.
 public struct Creation: Sendable, Equatable {
     public let workspaceID: String
     public let harness: String
     public let model: String
     public let effort: String
     public let permissionMode: String
-    public let worktree: Bool
     public let prompt: Outgoing
 
     var params: [String: JSONValue] {
@@ -276,7 +263,6 @@ public struct Creation: Sendable, Equatable {
         params["model"] = .string(model)
         params["permission_mode"] = .string(permissionMode)
         if !effort.isEmpty { params["effort"] = .string(effort) }
-        if worktree { params["worktree"] = .bool(true) }
         return params
     }
 }
@@ -348,14 +334,8 @@ public enum Reply: Sendable {
     case openRouter(Bool)
     // created is session/create's success: the new session's ID.
     case created(sessionID: String)
-    // repository is workspace/get's answer: whether the workspace is in a git
-    // repository.
-    case repository(Bool)
     // workspace is workspace/create's success: the workspace's ID.
     case workspace(String)
-    // archived is session/archive's success, with why oxd left a worktree's
-    // folder behind, if it did.
-    case archived(worktreeWarning: String?)
     // image is session/image's answer: the image's bytes and type.
     case image(Data, UTType)
     // folder is session/list_folder's answer: the folder's entries.
@@ -367,9 +347,6 @@ public enum Reply: Sendable {
     case changes(Changes)
     case done
     case failure(String)
-    // unsavedWork is oxd's refusal to remove a worktree holding work the
-    // removal would lose, with the reason.
-    case unsavedWork(String)
 }
 
 public enum FileContent: Sendable, Equatable, Decodable {
@@ -396,9 +373,6 @@ public enum FileContent: Sendable, Equatable, Decodable {
 struct RPCError: Decodable {
     let code: Int
     let message: String
-
-    // worktreeUnsaved is the code of the unsavedWork refusal.
-    static let worktreeUnsaved = -32004
 }
 
 // Inbound is one line from oxd, or the end of the connection.
@@ -417,6 +391,8 @@ public enum Event: Sendable, Equatable {
     case workspaceRenamed(String, name: String?)
     case sessionCreated(Session)
     case sessionLabeled(String, label: String)
+    // sessionMoved carries the session's new directory.
+    case sessionMoved(String, directory: String)
     case sessionDestroyed(String)
     case sessionArchived(String, Bool)
     case sessionPinned(String, Bool)
@@ -830,10 +806,8 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let id: String
     public let workspaceID: String
     public var label: String
-    public let directory: String
-    // worktree is the worktree the session works in, nil when it works in
-    // the workspace's directory.
-    public let worktree: String?
+    // directory is where the session works, which set_directory changes.
+    public var directory: String
     public private(set) var state: SessionState
     // turnStartedAt is when the turn began, set only while the session works.
     public private(set) var turnStartedAt: Date?
@@ -859,7 +833,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let createdAt: Date
 
     public init(
-        id: String, workspaceID: String, label: String, directory: String, worktree: String? = nil,
+        id: String, workspaceID: String, label: String, directory: String,
         state: SessionState, turnStartedAt: Date? = nil, child: Child? = nil, archived: Bool = false,
         pinned: Bool = false, paused: Bool = false, unread: Int64? = nil, sidebarRecency: Int64? = nil,
         processStarts: [Date] = [], pending: ModelEffort? = nil, harness: String, createdAt: Date = .now
@@ -875,7 +849,6 @@ public struct Session: Sendable, Equatable, Identifiable {
         self.workspaceID = workspaceID
         self.label = label
         self.directory = directory
-        self.worktree = worktree
         self.state = state
         self.child = child
         self.archived = archived
@@ -1199,7 +1172,7 @@ private struct Line: Decodable {
             return
         }
         if let error = try c.decodeIfPresent(RPCError.self, forKey: .error) {
-            inbound = .reply(id, error.code == RPCError.worktreeUnsaved ? .unsavedWork(error.message) : .failure(error.message))
+            inbound = .reply(id, .failure(error.message))
             return
         }
         do {
@@ -1229,6 +1202,9 @@ private struct Line: Decodable {
         case "session/labeled":
             let p = try params(LabeledParams.self)
             return .event(.sessionLabeled(p.sessionID, label: p.label))
+        case "session/moved":
+            let p = try params(MovedParams.self)
+            return .event(.sessionMoved(p.sessionID, directory: p.directory))
         case "session/destroyed":
             return .event(.sessionDestroyed(try params(SessionID.self).sessionID))
         case "session/configured":
@@ -1333,6 +1309,15 @@ private struct LabeledParams: Decodable {
     }
 }
 
+private struct MovedParams: Decodable {
+    let sessionID: String
+    let directory: String
+    enum CodingKeys: String, CodingKey {
+        case sessionID = "session_id"
+        case directory
+    }
+}
+
 private struct WorkspaceFields: Decodable {
     let workspaceID: String
     let path: String
@@ -1347,7 +1332,6 @@ private struct SessionFields: Decodable {
     let sessionID: String
     let label: String
     let directory: String
-    let worktree: String?
     let state: SessionState
     let turnStartedAt: Date?
     let child: Session.Child?
@@ -1367,12 +1351,12 @@ private struct SessionFields: Decodable {
         case sidebarRecency = "sidebar_recency"
         case processStarts = "process_starts"
         case turnStartedAt = "turn_started_at"
-        case label, directory, worktree, state, child, archived, pinned, paused, unread, pending, harness
+        case label, directory, state, child, archived, pinned, paused, unread, pending, harness
     }
 
     func session(in workspaceID: String) -> Session {
         Session(
-            id: sessionID, workspaceID: workspaceID, label: label, directory: directory, worktree: worktree,
+            id: sessionID, workspaceID: workspaceID, label: label, directory: directory,
             state: state, turnStartedAt: turnStartedAt,
             child: child, archived: archived ?? false, pinned: pinned ?? false, paused: paused ?? false,
             unread: unread, sidebarRecency: sidebarRecency, processStarts: processStarts ?? [], pending: pending,

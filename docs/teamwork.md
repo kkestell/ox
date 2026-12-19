@@ -1,7 +1,7 @@
 ---
 covers: >-
   How to have agents delegate to child sessions and start top-level sessions,
-  and how to run sessions in Git worktrees.
+  and how sessions move into Git worktrees and other checkouts.
 does_not_belong:
   - >-
     The concepts of sessions, context, and working copies, which
@@ -20,11 +20,11 @@ does_not_belong:
     came to be. Git records it.
 ---
 
-# Work with child sessions and worktrees
+# Work with child sessions and checkouts
 
 Ask a session's agent to hand bounded tasks to child sessions, run independent
-changes in Git worktrees, and mix harnesses and models on one problem. For how
-sessions, context, and working copies relate, see
+changes in their own checkouts, and mix harnesses and models on one problem. For
+how sessions, context, and working copies relate, see
 [Sessions, context, and working copies](introduction.md).
 
 ## Delegate to child sessions
@@ -79,11 +79,9 @@ name each child by the short name its parent gave it.
   instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
-  parent's directory unless the agent names another existing directory or asks
-  for a new worktree. In [Manual and Auto](permissions.md#permission-modes),
-  starting a child outside the parent's directory and its subdirectories,
-  including in a new worktree, requires your approval. A child can use an
-  existing Ox worktree only if its parent or another ancestor owns it.
+  parent's directory unless the agent names another existing directory. In
+  [Manual and Auto](permissions.md#permission-modes), starting a child outside
+  the parent's directory and its subdirectories requires your approval.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
@@ -101,14 +99,12 @@ the same directory:
 The reviewer reads the code itself, not the parent's reasoning about it. To let
 a child edit independently instead, ask:
 
-> Start a child in its own worktree from your current commit. Have it implement
-> the parser and report the branch when it's ready.
+> Make a Git worktree on a new branch from your current commit, then start a
+> child there. Have it implement the parser and report the branch when it's
+> ready.
 
-The child gets its own branch and the corresponding subfolder of the parent's
-checkout. It does not inherit the parent's uncommitted edits. Its report does
-not merge its branch. If the source repository keeps its Git data in a session's
-worktree, as an initialized submodule can, use a separate clone as the source.
-That keeps the child's branch from being removed with the source checkout.
+The child works on its own branch, without the parent's uncommitted edits. Its
+report does not merge its branch.
 
 ## Start a separate top-level session
 
@@ -118,82 +114,20 @@ original session, not beneath it. See
 [`create_top_level_session`](tools.md#create_top_level_session) for working copy
 choices and the limits on what the originating agent can do.
 
-## Run a session in a worktree
+## Work in another checkout
 
-In a workspace that is a Git repository with at least one commit, the
-new-session draft shows a **Worktree** menu above the message box. It starts on
-**New Worktree**.
+Agents make their own Git worktrees, jj workspaces, and clones, with the shell
+commands they would use anywhere. To work in one, a session moves there with
+[`set_directory`](tools.md#set_directory):
 
-<picture>
-  <source
-    media="(prefers-color-scheme: dark)"
-    srcset="images/teamwork-worktree-desktop-dark.png"
-  >
-  <img
-    src="images/teamwork-worktree-desktop-light.png"
-    alt="A new-session draft in the atlas workspace with the Worktree menu open, offering New Worktree, checked, and Work Locally"
-  >
-</picture>
+> Make a Git worktree for this fix on a new branch and move there.
 
-- **New Worktree** makes a Git worktree for the session in
-  [Ox's worktree folder](storage.md#ox-files), on a new branch `ox/<session ID>`
-  from the workspace's current commit. Uncommitted edits in the workspace stay
-  behind.
-- **Work Locally** runs the session in the workspace folder itself, sharing its
-  files and branch with every other session there.
+From then, the session's shell commands run in the new directory, Auto checks
+file and shell calls against it, and the file tree, **Changes**, and file links
+show it. The harness itself keeps running where the session started. In Manual
+and Auto, moving outside the current directory and its subdirectories requires
+your approval; the approval shows the directory.
 
-If your workspace is a subfolder of a repository, Ox checks out the repository
-and starts in the corresponding subfolder. That folder must exist in the commit.
-If it contains only untracked files, choose **Work Locally** instead. Children
-share the worktree unless you ask for another directory or a new worktree.
-
-### Finish or restore work in a worktree
-
-Before archiving or deleting a session, copy out any files Git ignores.
-**Ignored files disappear with the worktree without a warning**, including edits
-to a copied `.env`.
-
-Commit changes you want to keep on a branch. If `HEAD` is detached, create a
-branch at that commit. Push any local submodule commits to their remotes.
-
-Choose **Archive** from the session menu. Ox normally removes every worktree
-owned by the session and its descendants but keeps their branches. A borrowed
-ancestor checkout stays in place. If it finds uncommitted changes, unpushed
-submodule commits, or a detached `HEAD`, it asks first. Choose **Archive** in
-that dialog only if you are willing to discard unsaved work in all those
-checkouts. **Delete…** refuses instead with **Can’t Delete Session**. Save the
-work as above before trying again.
-
-**Session Archived — Worktree Cleanup Incomplete** means the session is already
-in **Archived**. Inspect the folder named in the warning. If work appeared while
-the family was stopping, the checkout is still there: unarchive the session to
-save it. If Git failed during removal, only part of the folder may remain.
-
-Unarchiving restores each owned worktree from the branch it was on when
-archived, before making any session in the family available. If you removed the
-folder before archiving, Ox uses the branch Git still lists for that worktree,
-even if you renamed it. If that branch is gone, Ox starts a new branch from the
-source checkout's current commit (the parent's checkout for a child). If Ox
-cannot restore the directory, the family stays archived. If a folder remains at
-the session path but Git no longer recognizes it as the session's worktree, Ox
-leaves it untouched. Stop any process still writing there, move the entire
-folder (including hidden files) to a safe location outside the session path,
-then unarchive to get a fresh checkout.
+Archiving or deleting a session leaves its directory in place. Ask the agent to
+merge its branch and remove the checkout when the work is done.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
-
-### Copy ignored files into worktrees
-
-A new worktree holds only committed files. To give it ignored local files, such
-as `.env`:
-
-1. Create `.worktreeinclude` at the repository's root.
-2. List the files in `.gitignore` patterns:
-
-   ```gitignore
-   .env
-   config.local.json
-   ```
-
-Each new worktree, and each worktree made again from its branch, gets a copy of
-every untracked file that matches `.worktreeinclude` and that Git ignores. The
-copies are independent of the originals.

@@ -29,14 +29,12 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 	refuse := func(err error) { reply("", err) }
 	shell := t.name == "shell" || t.name == "shell_process"
 	child := t.name == "create_session"
+	move := t.name == "set_directory"
 	var args shellArgs
-	var childInput childArgs
 	var err error
 	switch {
 	case shell:
 		args, err = parseShell(t.name, raw)
-	case child:
-		childInput, err = parseChild(s, raw)
 	case t.permission != autocheck.Approved && (len(raw) == 0 || raw[0] != '{'):
 		err = errors.New("invalid arguments")
 	}
@@ -47,15 +45,23 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 	if !s.post(func() {
 		kind := "tool"
 		route := t.permission
-		// Shell operations and child creation run inline on the caller's
-		// goroutine. Other session tools can post back to it and wait.
+		// Shell operations, child creation, and moves run inline on the
+		// caller's goroutine, which owns its directory. Other session tools
+		// can post back to it and wait.
 		run := func() { go t.call(s.server, s, raw, reply) }
 		turn := s.shells.turn
+		// placed is the directory a child or move goes to.
+		var placed *placement
 		switch {
 		case shell:
 			kind = "shell"
 		case child:
-			route = childInput.permission
+			childInput, err := parseChild(s, raw)
+			if err != nil {
+				refuse(err)
+				return
+			}
+			placed, route = &childInput.placement, childInput.permission
 			if route == autocheck.OxTool {
 				if err := s.server.checkChild(s, childInput); err != nil {
 					refuse(err)
@@ -63,6 +69,14 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 				}
 			}
 			run = func() { s.server.startChild(s, childInput, reply) }
+		case move:
+			p, err := parseMove(s, raw)
+			if err != nil {
+				refuse(err)
+				return
+			}
+			placed, route = &p, p.permission
+			run = func() { s.moveTo(p, reply) }
 		case route != autocheck.Approved:
 			s.server.mu.Lock()
 			err := s.server.checkStarterLocked(s)
@@ -72,13 +86,16 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 				return
 			}
 		}
-		if shell || route != autocheck.Approved {
+		// A move changes the session even inside its directory, so it
+		// needs the running turn as shell calls do.
+		if shell || move || route != autocheck.Approved {
 			if err := s.checkToolTurn(ctx, runID, turn, kind); err != nil {
 				refuse(err)
 				return
 			}
 		}
 		if shell {
+			args.dir = s.directory
 			var err error
 			route, err = s.shellPermission(args)
 			if err != nil {
@@ -94,8 +111,8 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 		}
 		qualified := "mcp__" + mcpServerName + "__" + t.name
 		input := raw
-		if child {
-			input = childInput.approvalInput(raw)
+		if placed != nil {
+			input = placed.approvalInput(raw)
 		}
 		request, _ := json.Marshal(map[string]any{"tool_name": qualified, "input": input, "tool_use_id": toolUseID})
 		p := &toolPermission{

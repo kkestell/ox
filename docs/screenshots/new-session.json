@@ -4,12 +4,10 @@
   "platforms": ["desktop", "phone"],
   "select": "Wq7vN2kLx4a",
   "desktop_actions": [
-    ["click", "button", "New Session in atlas"],
-    ["wait", "button", "Worktree"]
+    ["click", "button", "New Session in atlas"]
   ],
   "phone_actions": [
     ["click", "button", "Back"],
-    ["click", "button", "New Session in atlas"],
-    ["wait", "button", "Worktree"]
+    ["click", "button", "New Session in atlas"]
   ]
 }

@@ -26,6 +26,9 @@ func processTool() tool {
 type shellArgs struct {
 	action, command, description, id, text string
 	background, stdin, eof                 bool
+	// dir is where a launch runs: the session's directory when Ox checked
+	// the call, so a move while it waits for approval cannot change it.
+	dir string
 }
 
 func parseShell(name string, raw json.RawMessage) (a shellArgs, err error) {
@@ -190,7 +193,7 @@ func (s *session) judgeShell(p *toolPermission, toolUseID string, args shellArgs
 		s.askPermission(p)
 		return
 	}
-	situation := autocheck.Situation{Dir: s.directory, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: p.approval.ToolName, Command: args.command, Description: args.description}}
+	situation := autocheck.Situation{Dir: args.dir, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: p.approval.ToolName, Command: args.command, Description: args.description}}
 	judge, cancel := context.WithCancel(p.ctx)
 	p.cancel = cancel
 	go func() {
@@ -273,7 +276,7 @@ func (s *session) launchShell(a shellArgs, reply shellReply) {
 		}
 	}
 	id := newID()
-	proc, err := shellproc.Start(s.directory, a.command, a.stdin, filepath.Join(s.server.shells, id+".log"))
+	proc, err := shellproc.Start(a.dir, a.command, a.stdin, filepath.Join(s.server.shells, id+".log"))
 	if err != nil {
 		reply("", err)
 		return

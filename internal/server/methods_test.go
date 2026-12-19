@@ -347,7 +347,7 @@ func TestSkillListServesSkills(t *testing.T) {
 		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
 		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
 	} {
-		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), dir, openrouter.NewMemory(""))
+		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -417,7 +417,7 @@ func TestOpenRouterKey(t *testing.T) {
 func TestOpenRouterKeyFailure(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
 	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), "", failingKey{})
+	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +528,6 @@ func TestSessionParams(t *testing.T) {
 		{"send", `{"session_id":"missing","text":false}`, "invalid parameter text"},
 		{"send", `{"session_id":"missing","images":[42]}`, "invalid parameter images/0"},
 		{"list_folder", `{"session_id":"missing","path":false}`, "invalid parameter path"},
-		{"archive", `{"session_id":"missing","discard_changes":null}`, "invalid parameter discard_changes"},
 		{"rename", `{"session_id":"missing","title":1}`, "invalid parameter title"},
 		{"stop_process", `{"session_id":"missing","process_id":1}`, "invalid parameter process_id"},
 		{"mark_read", `{"session_id":"missing","through":0}`, "through must be positive"},
@@ -619,7 +618,7 @@ func TestUserCommandsResolveBeforeDelivery(t *testing.T) {
 			}
 			cfg := fakeConfig(0)
 			cfg.Titling.Harness = "titler"
-			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), os.TempDir(), tc.dir, openrouter.NewMemory(""))
+			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), tc.dir, openrouter.NewMemory(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1630,7 +1629,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
+	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
 	if err == nil || !strings.Contains(err.Error(), `"fake"`) {
 		t.Fatalf("New returned %v", err)
 	}
@@ -1655,7 +1654,7 @@ printf '{"type":"control_response","response":{"subtype":"success","request_id":
 read effort
 while [ ! -e '` + exit + `' ]; do sleep .02; done
 `
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 	efforts := []config.Option{{ID: "low"}, {ID: "high"}}
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {
 		Models: []config.Model{{ID: "m", Efforts: efforts}, {ID: "new", Efforts: efforts}},
@@ -1746,7 +1745,7 @@ func TestStartAndStopHoldUpNoOtherSession(t *testing.T) {
 		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
 		takePrompt +
 		"exec cat >/dev/null\n"
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 	st := openStore(t)
 	storeParked(t, st, dir,
 		&store.Session{ID: "session-a", Harness: "claude", Model: "m", PermissionMode: "manual"},
@@ -1872,7 +1871,7 @@ func TestDestroyWhileStartingOrConfiguring(t *testing.T) {
 		`echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'` + "\n" +
 		"read line\ntouch " + configuring + "\n" +
 		"exec cat >/dev/null\n"
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 	cfg := &config.Config{Harnesses: map[string]config.Harness{"claude": {
 		Models: []config.Model{{ID: "m", Efforts: []config.Option{{ID: "low"}, {ID: "high"}}}},
 	}}}
@@ -2056,7 +2055,7 @@ func unresumableSession(t *testing.T, parent string, afterInitialize bool) (*sto
 	}
 	script := logStarts(args) + "case \"$*\" in *--resume=*)\n" + refuse + ";; esac\n" +
 		initialize + takePrompt + "exec cat >/dev/null\n"
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 
 	st := openStore(t)
 	recipient := &store.Session{ID: unresumable, Harness: "claude", Model: "m", PermissionMode: agent.Auto, ResumeToken: "gone"}
@@ -2085,7 +2084,7 @@ func TestResumeTokenKeptWhenNotStored(t *testing.T) {
 		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
 		"read prompt\n" +
 		`echo '{"type":"result","subtype":"success","session_id":"11111111-1111-4111-8111-111111111111","is_error":false,"result":"done"}'` + "\n"
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 
 	st := openStore(t)
 	storeParked(t, st, dir, &store.Session{ID: "s", Harness: "claude", Model: "m", PermissionMode: agent.Auto})
@@ -2681,7 +2680,6 @@ type peerEntry struct {
 	Label     string `json:"label"`
 	Workspace string `json:"workspace"`
 	Directory string `json:"directory"`
-	Worktree  string `json:"worktree"`
 	Harness   string `json:"harness"`
 	agent.Settings
 	State string `json:"state"`
@@ -3165,7 +3163,7 @@ func exitBeforeUptake(t *testing.T, dir, args, exit string) {
 		`echo '{"type":"control_response","response":{"subtype":"success","request_id":"initialize"}}'` + "\n" +
 		"read message\n" +
 		"while [ ! -e " + exit + " ]; do sleep 0.05; done\necho 'tool runtime failed' >&2\nexit 1\n"
-	standIn(t, dir, "claude", script)
+	standInClaude(t, dir, script)
 }
 
 func TestStopDropsUntakenNotice(t *testing.T) {
@@ -3182,7 +3180,7 @@ func TestStopDropsUntakenNotice(t *testing.T) {
 	c := connect(t, s)
 	id := createFake(t, c, addWorkspace(t, c, dir), "approve Read {}", map[string]any{"permission_mode": "yolo"})
 	c.update(id, "approval")
-	other := attachRunning(t, s, id).topLevel(map[string]any{"title": "Recipient", "message": "first", "harness": "claude", "model": "m", "worktree": false})
+	other := attachRunning(t, s, id).topLevel(map[string]any{"title": "Recipient", "message": "first", "harness": "claude", "model": "m"})
 	if err := os.WriteFile(exit, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -3687,7 +3685,7 @@ func TestUnread(t *testing.T) {
 	fromStarter := attachRunning(t, s, starter)
 	startMessage := func(text string) string {
 		t.Helper()
-		return fromStarter.topLevel(map[string]any{"title": "Started", "message": text, "worktree": false}).SessionID
+		return fromStarter.topLevel(map[string]any{"title": "Started", "message": text}).SessionID
 	}
 	started := startMessage("hi")
 	if result := c.update(started, agent.UpdateResult).Result; !result.Quiet {

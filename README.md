@@ -4,8 +4,8 @@ Ox runs coding agents on your Mac. Open it in a browser on your desktop or phone
 to work with the same sessions; the agents keep running when you close the page.
 
 Use Claude Code, Pi, or the Antigravity CLI. Ask an agent to split a task across
-child sessions, have another model review the result, or give independent
-changes their own Git worktrees.
+child sessions, have another model review the result, or move independent
+changes into their own Git worktrees.
 
 <p>
   <picture>
@@ -33,7 +33,7 @@ changes their own Git worktrees.
 - [Permissions](docs/permissions.md) — choose Manual, Auto, or YOLO, and answer
   approvals and questions.
 - [Work with a team](docs/teamwork.md) — delegate to child sessions and isolate
-  edits in worktrees.
+  edits in their own checkouts.
 - [Inspect files and changes](docs/files.md) — browse a session's files and
   their Git status.
 - [Use Ox from your phone or another computer](docs/installation.md#reach-ox-from-another-device)
@@ -57,7 +57,7 @@ changes their own Git worktrees.
 ## Explanation
 
 - [Sessions and working copies](docs/introduction.md) — workspaces, sessions,
-  context, and worktrees.
+  context, and checkouts.
 - [What keeps running](docs/lifecycle.md) — closing the page, parking, and
   Quit.
 

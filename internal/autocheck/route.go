@@ -1,6 +1,10 @@
 package autocheck
 
-import "github.com/kkestell/ox/internal/agent"
+import (
+	"strings"
+
+	"github.com/kkestell/ox/internal/agent"
+)
 
 // Call is a tool call as Route sees it: its kind, a shell command, or a
 // native file target. oxd maps Ox tools to calls; each harness routes its
@@ -57,6 +61,20 @@ func ReadOnly(path, pattern string) Call {
 // Write is a native call that creates, edits, or overwrites the file at path.
 func Write(path string) Call {
 	return Call{kind: fileWrite, path: path}
+}
+
+// From resolves a native file call's relative or empty path against cwd, the
+// directory the harness's process runs in. A session that moved works in
+// another directory, which Route checks the resolved path against.
+func (c Call) From(cwd string) Call {
+	switch {
+	case cwd == "", c.kind != fileRead && c.kind != fileReadOnly && c.kind != fileWrite:
+	case c.path == "" && c.kind != fileWrite:
+		c.path = cwd
+	case c.path != "" && !strings.HasPrefix(c.path, "~"):
+		c.path = absolute(c.path, cwd)
+	}
+	return c
 }
 
 // Route decides what happens to call in a session in mode, working in dir. A

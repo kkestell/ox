@@ -13,7 +13,7 @@ does_not_belong:
     Lists of shortcuts, sidebar marks, status figures, and notifications, which
     docs/interface.md covers.
   - >-
-    Child sessions, worktrees, and the bundled skills, which docs/teamwork.md
+    Child sessions, checkouts, and the bundled skills, which docs/teamwork.md
     covers.
   - >-
     How harnesses differ, which docs/harness-support.md covers.
@@ -63,15 +63,10 @@ folder name again.
 2. Above the message box, check **Workspace**. Choose it to pick another
    workspace, or **Add Workspace…** to add one for this draft. If workspaces
    share a name, the picker shows their full paths.
-3. In a Git repository with at least one commit, choose where the session works
-   from the **Worktree** menu above the message box: **New Worktree**, the
-   default, or **Work Locally**.
-   [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree)
-   explains the two.
-4. Below the message box, use the model button to
+3. Below the message box, use the model button to
    [choose a model and effort](#choose-a-model-and-effort) and the icon beside
    it to [set the permission mode](permissions.md#change-a-sessions-mode).
-5. Type the first prompt, attach images, or both, and choose **Send**. A spinner
+4. Type the first prompt, attach images, or both, and choose **Send**. A spinner
    replaces **Send** and the box stays locked until the session opens.
 
 <picture>
@@ -89,7 +84,7 @@ folder name again.
   >
   <img
     src="images/new-session-desktop-light.png"
-    alt="A new-session draft in the atlas workspace, with the Workspace and Worktree menus above an empty message box and Opus 5.5 High below it"
+    alt="A new-session draft in the atlas workspace, with the Workspace menu above an empty message box and Opus 5.5 High below it"
   >
 </picture>
 
@@ -317,8 +312,5 @@ Archiving or deleting the open session closes it on the desktop and returns to
 the session list on a phone. An archived session's transcript stays readable. If
 archiving stops its harness during a background task, the transcript records a
 stop notice. An **Archived** bar with **Unarchive** takes the place of its box
-and strip.
-[Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
-archiving and deleting a session that owns a worktree, and
-[Session cleanup](storage.md#session-cleanup) lists what each action leaves on
-disk.
+and strip. [Session cleanup](storage.md#session-cleanup) lists what each action
+leaves on disk.

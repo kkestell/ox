@@ -70,22 +70,22 @@ workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
 implementations. The daemon stores workspaces, sessions, and session history in
 its [database](../storage.md#ox-files), and they outlive the daemon. Each
 workspace and session records when it was created, as `created_at`, an RFC 3339
-timestamp. Each session has a `directory`, where its harness runs, fixed at
-creation: a top-level session's is its workspace's directory, or that
-directory's copy in its worktree. Any session created with its own worktree has
-a `worktree`, the physical path of the git worktree's root, fixed at creation; a
-session without one has no `worktree`. The worktree itself is made when the
-session starts.
+timestamp. Each session has a `directory`, where it works: its shell commands
+run there, Auto checks its file and shell calls against it, and the file,
+changes, and file-link methods read from it. A top-level session's starts as its
+workspace's directory. The session moves with
+[`set_directory`](mcp-tools.md#set_directory), and the daemon announces each
+move with [`session/moved`](#workspace-and-session-events). Its harness always
+starts in the directory the session was created with.
 
 A child session is one another session started with
 [`create_session`](mcp-tools.md#create_session). It has a `child` object, fixed
 at creation: `parent_id`, the session that started it; `name`, unique among that
 parent's children; and `title`, its label. A child belongs to its parent's
-workspace, whatever its directory. It shares its parent's directory by default;
-when it owns a worktree, `directory` is the corresponding folder in that
-checkout and `worktree` is present alongside `child`. A session without `child`
-is top-level. Children nest at most [`max_child_depth`](../configuration.md)
-levels below a top-level session.
+workspace, whatever its directory. It starts in its parent's directory by
+default, or in the directory its parent names. A session without `child` is
+top-level. Children nest at most [`max_child_depth`](../configuration.md) levels
+below a top-level session.
 
 A top-level session may have been started by another session with
 [`create_top_level_session`](mcp-tools.md#create_top_level_session). Ox keeps no
@@ -276,8 +276,7 @@ Removes the stored key and returns `{}`. With no key stored, it also returns
 
 Requires `path`, an absolute path to an existing directory. Registers the
 directory and returns its workspace ID. An already registered path returns the
-existing ID. A path inside a session's worktree returns `-32602` `path is inside
-a session's worktree`.
+existing ID.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"workspace/create","params":{"path":"/Users/kyle/src/ox"}}
@@ -291,13 +290,13 @@ a session's worktree`.
 
 Returns every workspace with its sessions, each oldest first. A workspace has
 `name` when the user named it. Each session has its `label`, its `harness`, its
-`created_at`, its `directory`, a worktree session its `worktree`, its `state`,
-as the [`state` and `parked` updates](#session-updates) last published it, a
-child session its `child` object, an archived session `"archived": true`, a
-pinned session `"pinned": true`, a paused session `"paused": true`, and an
-unread session `unread`, the history position of its latest turn end that marked
-the session unread (see [`session/unread`](#workspace-and-session-events)). The
-list includes the `pending` model and effort while a change waits or is being
+`created_at`, its current `directory`, its `state`, as the
+[`state` and `parked` updates](#session-updates) last published it, a child
+session its `child` object, an archived session `"archived": true`, a pinned
+session `"pinned": true`, a paused session `"paused": true`, and an unread
+session `unread`, the history position of its latest turn end that marked the
+session unread (see [`session/unread`](#workspace-and-session-events)). The list
+includes the `pending` model and effort while a change waits or is being
 applied. It follows every `state`, `parked`, `processes` and
 `session/configured` notification it reflects and precedes every one it does
 not. The applied settings come from `session/get`.
@@ -360,21 +359,6 @@ replying.
 {"jsonrpc":"2.0","id":4,"result":{}}
 ```
 
-### `workspace/get`
-
-Requires `workspace_id`. Returns `repository`: whether the workspace's directory
-is in a git repository with a commit, outside the worktree directory, so a
-[`session/create`](#sessioncreate) with `worktree` can make a worktree of it.
-The daemon asks git each time; any git failure is `false`.
-
-```json
-{"jsonrpc":"2.0","id":4,"method":"workspace/get","params":{"workspace_id":"workspace-id"}}
-```
-
-```json
-{"jsonrpc":"2.0","id":4,"result":{"repository":true}}
-```
-
 ## Session methods
 
 ### `session/create`
@@ -396,23 +380,9 @@ parked.
 | `model`           | Yes            | One of the harness's models, passed to the harness as is.                                                                                                    |
 | `effort`          | Yes            | One of the model's effort levels, passed to the harness as is. A model without effort levels takes an empty or omitted value, which leaves the effort unset. |
 | `permission_mode` | Yes            | `manual`, `auto`, or `yolo`, applied by Ox; see [Approval lifecycle](#approval-lifecycle).                                                                   |
-| `worktree`        | No             | `true` runs the session in a git worktree of its own.                                                                                                        |
 | `text`, `images`  | Either or both | The first prompt, as in `session/send`.                                                                                                                      |
 
 Each process starts with the session's stored settings.
-
-With `worktree`, the daemon first checks the workspace's repository, refusing
-with `-32000` and git's reason or its own: a workspace outside any git
-repository, a repository without a commit, or a worktree directory inside the
-repository: `worktree directory <worktrees> is inside the repository at <path>`.
-The session's start makes the worktree with git, named for the session ID in the
-worktree directory, on a new branch `ox/<session ID>` from the workspace's
-`HEAD`, with git's hooks off; the worktree directory is in
-[Files](../storage.md#ox-files). The session's `directory` is the worktree's
-copy of the workspace's directory. A workspace directory that is not in the
-worktree, as one holding only untracked files, fails the start with `<path in
-the repository> is not in the worktree`, and the daemon makes no worktree or
-branch.
 
 ```json
 {"jsonrpc":"2.0","id":3,"method":"session/create","params":{"workspace_id":"workspace-id","harness":"claude","model":"claude-haiku-5-5","effort":"low","permission_mode":"manual","text":"Explain this repository."}}
@@ -441,23 +411,13 @@ images or sending the prompt fails, the daemon stops a process started for that
 send, leaving the session parked. It does not stop a process that was already
 running.
 
-A session whose directory is in its own or an ancestor's worktree, when the
-worktree's folder is gone, first has the worktree made again at the same path
-from its branch, with the files `.worktreeinclude` lists. Ox uses the branch in
-Git's registration, the branch saved by archive, or the original Ox branch, in
-that order. Archive saves the branch even if the folder has already been removed
-by hand and Git still registers it. When the branch is gone, Ox makes a new
-branch from the source checkout's `HEAD` (the workspace for a top-level owner,
-the direct parent's directory for a child owner). A failure to make the worktree
-returns `-32000` with the reason. If the worktree path exists but is not the
-session's registered checkout, the daemon leaves it untouched and returns
-`-32000` with the path and reason. Any other session whose directory no longer
-exists returns `-32000` `session directory <directory> no longer exists`.
-Success means the prompt was given to the harness, or is held until it has
-started or a pending model or effort change has applied or failed; its output
-and eventual result arrive through `session/update` notifications. A failed
-start drops the prompt with `prompt_cancelled` and reports why with `exited`. An
-archived session refuses the prompt with `-32000` `session is archived`.
+A start in a directory that no longer exists, the one the session was created
+with, returns `-32000` `session directory <directory> no longer exists`. Success
+means the prompt was given to the harness, or is held until it has started or a
+pending model or effort change has applied or failed; its output and eventual
+result arrive through `session/update` notifications. A failed start drops the
+prompt with `prompt_cancelled` and reports why with `exited`. An archived
+session refuses the prompt with `-32000` `session is archived`.
 
 A first word beginning with `/` in a user prompt names a command or installed
 skill. The commands `/clear` and `/compact [instructions]` are reserved on all
@@ -570,10 +530,10 @@ found`. A folder that cannot be listed, including one reached through a symlink
 that leads outside the directory, returns `-32000` with the reason.
 
 The file methods, this one, `session/read_file`, and `session/list_changes`,
-wait behind the session's first startup operation, including its worktree
-checkout. They acquire the session's directory by the same rules as
-[`session/send`](#sessionsend), without starting a harness. An archived session
-returns `-32000` `session is archived`; a session being deleted returns `-32000`
+wait behind the session's first startup operation and use its current directory,
+without starting a harness. A directory that no longer exists returns `-32000`
+`session directory <directory> no longer exists`. An archived session returns
+`-32000` `session is archived`; a session being deleted returns `-32000`
 `session is being deleted`.
 
 ```json
@@ -589,12 +549,10 @@ returns `-32000` `session is archived`; a session being deleted returns `-32000`
 Requires `session_id` and `path`. A slash-separated `path` is relative to the
 session's `directory`, or a clean absolute path in one of its workspace's
 checkouts: the session's own `directory`, the workspace's `path`, or the
-`directory` of any session with a `worktree` in the same workspace that is
-neither archived nor being deleted. For an absolute path, the deepest checkout
-holding the path is its root. A symlink cannot lead outside the root. A read
-from another session's working copy requires its linked checkout to be present
-and does not restore it. The startup and deletion rules of
-[`session/list_folder`](#sessionlist_folder) also apply.
+`directory` of any other session in the same workspace that is neither archived
+nor being deleted. For an absolute path, the deepest checkout holding the path
+is its root. A symlink cannot lead outside the root. The startup and deletion
+rules of [`session/list_folder`](#sessionlist_folder) also apply.
 
 Returns either the file's `text` (including an empty string) or its raster
 `image`, identified by its bytes as PNG, JPEG, GIF, or WebP. The image contains
@@ -841,31 +799,7 @@ Once shutdown begins, the daemon refuses new destroy requests with `-32000`
 `session not found` if the session stops before handling it. Normal shutdown
 waits for a destroy that has begun tearing down the family.
 
-Deleting a child leaves any borrowed ancestor worktree alone. Every worktree
-owned by the target or a descendant is checked before anything stops. A worktree
-holding work its removal would lose returns `-32004` and leaves the whole family
-as it was, with running turns uninterrupted:
-
-- untracked files or uncommitted changes: `-32004` `worktree has uncommitted
-  changes`;
-- a submodule with commits on none of its remotes: `-32004` `worktree has
-  submodule commits that are not pushed`;
-- a `HEAD` on no branch: `-32004` `worktree HEAD is not on a branch`.
-
-For a descendant checkout the reason includes ` (<worktree root>)`. Once every
-process has exited, owned worktrees are removed deepest first with git, with
-their submodules; their branches are not deleted. Files git ignores are deleted
-with the worktree. Work written to the worktree after the check returns the same
-`-32004` refusal, and any refusal of git's own, such as a locked worktree,
-returns `-32000` with git's reason; either leaves every family member parked and
-listed. Checkouts removed before a failure stay removed; their branches are
-saved for restoration.
-
-A worktree whose folder is gone has its registration cleared. A worktree whose
-workspace folder is gone is still removed; when both are gone, its registration
-is left for git to prune. A worktree whose repository git can no longer reach,
-such as one that was moved, has its folder deleted. A destroy that fails after
-the removal leaves the session listed, and a repeated destroy finishes it.
+Ox leaves every family member's directory as it is.
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"session/destroy","params":{"session_id":"session-id"}}
@@ -884,21 +818,7 @@ session in the family that is not `idle`, `background`, or `parked`, whose
 configuration is in progress, or that is being deleted returns `-32002` and
 archives none. Archiving an archived family succeeds.
 
-Archiving removes every worktree owned by the target and its descendants, as
-[`session/destroy`](#sessiondestroy) does, keeping each branch and leaving
-borrowed checkouts in place. Before anything is archived, a worktree that
-`session/destroy` would refuse with `-32004` returns that error and archives
-none, unless the request carries `discard_changes: true`, which discards unsaved
-work in all owned checkouts. Even with `discard_changes`, Ox does not remove an
-occupied path whose checkout it cannot verify against its source repository.
-
-The response waits for worktree cleanup. A refusal means the request archived no
-sessions. After the family is archived, the result is `{}` if cleanup succeeds,
-or `{ "worktree_warning": "…" }` with the path, reason, and next step for each
-incomplete cleanup. A failure on one checkout does not skip the others. Work
-first detected after the family's processes exit leaves the checkout in place;
-the caller can unarchive to save the work. If Git attempted removal and failed,
-only part of the folder may remain, and Git may no longer register it.
+Archiving leaves every member's directory as it is.
 
 An archived session keeps its history; it refuses `session/send`,
 `session/configure`, and [`send_message`](mcp-tools.md#send_message), and
@@ -908,7 +828,7 @@ An archived session keeps its history; it refuses `session/send`,
 Archived sessions stay archived when the daemon restarts.
 
 ```json
-{"jsonrpc":"2.0","id":10,"method":"session/archive","params":{"session_id":"session-id","discard_changes":true}}
+{"jsonrpc":"2.0","id":10,"method":"session/archive","params":{"session_id":"session-id"}}
 ```
 
 ```json
@@ -920,12 +840,8 @@ Archived sessions stay archived when the daemon restarts.
 Requires `session_id`. Unarchives the session and every session beneath it,
 announcing each with `session/unarchived` before the response. A child whose
 parent is archived returns `-32000` `parent session is archived`. An unarchive
-waits for an archive of the same session in progress to finish. It validates the
-target's directory and each owned descendant checkout, restoring missing
-worktrees ancestor-first by the rules of [`session/send`](#sessionsend), before
-changing any archive flags and without starting a harness. A failure returns
-`-32000` with the reason and leaves all archive flags unchanged; checkouts
-already restored remain on disk.
+waits for an archive of the same session in progress to finish. It starts no
+harness.
 
 ```json
 {"jsonrpc":"2.0","id":11,"method":"session/unarchive","params":{"session_id":"session-id"}}
@@ -1114,10 +1030,10 @@ question fields:
 
 An Ox approval uses the qualified tool name (such as
 `mcp__ox__create_top_level_session`), original arguments and its own request ID
-in every harness. For `create_session`, the approval input shows `dir` as the
-absolute directory the child would run in, including the planned destination
-when `worktree` is `true`. `tool_use_id` is empty when the MCP request did not
-identify its tool use:
+in every harness. For `create_session` and `set_directory`, the approval input
+shows `dir` as the absolute directory the child would start in or the session
+would move to. `tool_use_id` is empty when the MCP request did not identify its
+tool use:
 
 ```json
 {"jsonrpc":"2.0","method":"session/update","params":{"session_id":"session-id","type":"approval","request_id":"shell-request-id","request":{"tool_name":"mcp__ox__shell","input":{"command":"go test ./..."},"tool_use_id":"call_example"},"time":"2026-11-18T19:53:51Z"}}
@@ -1164,6 +1080,7 @@ Every connection receives workspace and session events:
 | `session/labeled`    | `session_id`, `label`                                                                                                            | A top-level session's label changed, to a line of its first prompt, to its generated title, or to the title it was renamed to.                                                                                                                              |
 | `session/configured` | `session_id`, `model`, `effort`, `permission_mode`, `pending` while a model and effort change waits, and `error` when one failed | A session's settings or pending change changed, by `session/configure` or by the harness applying it; `model`, `effort`, and `permission_mode` are the settings the session now uses, and `pending` holds the chosen `model` and `effort` until it applies. |
 | `session/follow_ups` | `session_id`, `follow_ups`, optional `error`                                                                                     | The [editable follow-up list](#sessionqueue_follow_up-sessionedit_follow_up-sessionremove_follow_up) replaces the previous list.                                                                                                                            |
+| `session/moved`      | `session_id`, `directory`                                                                                                        | A session moved to `directory` with [`set_directory`](mcp-tools.md#set_directory).                                                                                                                                                                          |
 | `session/destroyed`  | `session_id`                                                                                                                     | A session was destroyed, after its last update.                                                                                                                                                                                                             |
 | `session/archived`   | `session_id`                                                                                                                     | A session was archived, before the `parked` update that stops its process.                                                                                                                                                                                  |
 | `session/unarchived` | `session_id`                                                                                                                     | A session was unarchived.                                                                                                                                                                                                                                   |
@@ -1209,4 +1126,3 @@ returns:
 | `-32001` | Workspace, session, or image not found.                                                                                                                          |
 | `-32002` | Session is busy, for example a send during a reserved replacement or an archive while a session is working.                                                      |
 | `-32003` | Approval request is no longer pending, including duplicate or cancelled answers.                                                                                 |
-| `-32004` | A worktree holds work its removal would lose.                                                                                                                    |

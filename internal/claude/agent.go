@@ -89,7 +89,8 @@ type Agent struct {
 	// failure, cleared by successful initialize, a write while Claude is idle,
 	// command uptake, a reported transition to running or idle, or a turn result.
 	exitDiagnostic string
-	workspace      string
+	launch         string           // where the process runs, which relative paths start from
+	directory      string           // where the session works, for Auto's file checks
 	killAfter      time.Duration    // how long the process has to exit once asked, before it is killed
 	windows        map[string]int64 // each model's context window, from results
 	// latest is the model and context of the latest main-thread assistant
@@ -143,7 +144,8 @@ func newAgent(input *writer, events chan agent.Event, done chan struct{}, proc *
 		phase:    starting{},
 		settings: options.Settings, onUpdate: options.OnUpdate, onConfigured: options.OnConfigured, onError: options.OnError,
 		onResumable: options.OnResumable, resumable: options.Resume, resumePending: options.Resume != "",
-		workspace: options.Workspace,
+		launch:    options.Workspace,
+		directory: options.Directory,
 		killAfter: killAfter, windows: map[string]int64{},
 	}
 	if a.resumePending {

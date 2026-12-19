@@ -17,8 +17,8 @@ does_not_belong:
 
 # Files and storage
 
-`oxd` stores workspaces, session transcripts, attached images, worktree records,
-and pairing credentials in standard XDG directories on your Mac.
+`oxd` stores workspaces, session transcripts, attached images, and pairing
+credentials in standard XDG directories on your Mac.
 
 ## Ox files
 
@@ -31,7 +31,6 @@ and pairing credentials in standard XDG directories on your Mac.
 | Pairing                   | `$XDG_STATE_HOME/ox/pairing.json` (`~/.local/state/ox/pairing.json`)                                                            | `-pairing`      |
 | Socket                    | `$XDG_RUNTIME_DIR/ox/oxd.sock`, or `$XDG_STATE_HOME/ox/oxd.sock` (`~/.local/state/ox/oxd.sock`) when `XDG_RUNTIME_DIR` is unset | `-socket`       |
 | Shell output              | `$XDG_STATE_HOME/ox/shell-output/` (`~/.local/state/ox/shell-output/`)                                                          | `-shell-output` |
-| Session worktrees         | `$XDG_DATA_HOME/ox/worktrees/` (`~/.local/share/ox/worktrees/`)                                                                 | `-worktrees`    |
 | Claude's generated plugin | `$XDG_DATA_HOME/ox/plugin/` (`~/.local/share/ox/plugin/`)                                                                       | `-plugin`       |
 | Pi's generated extension  | `$XDG_DATA_HOME/ox/pi/ox.js` (`~/.local/share/ox/pi/ox.js`)                                                                     | `-pi`           |
 | `agy`'s custom agent      | `$XDG_DATA_HOME/ox/agy/` (`~/.local/share/ox/agy/`)                                                                             | `-agy`          |
@@ -90,22 +89,10 @@ disk so parked sessions resume cleanly:
 
 ## Session cleanup
 
-| Action      | In `ox.db`                                                                   | Each worktree owned by the session or its descendants | Harness's files |
-| ----------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- | --------------- |
-| **Archive** | The session and its descendants are kept, archived.                          | The folder is normally removed; the branch stays.     | Kept            |
-| **Delete**  | The session and its descendants, with their history and images, are deleted. | The folder is removed; the branch stays.              | Kept            |
+| Action      | In `ox.db`                                                                   | Session directories | Harness's files |
+| ----------- | ---------------------------------------------------------------------------- | ------------------- | --------------- |
+| **Archive** | The session and its descendants are kept, archived.                          | Kept                | Kept            |
+| **Delete**  | The session and its descendants, with their history and images, are deleted. | Kept                | Kept            |
 
-Removing a worktree deletes ignored files too. Changes to those files are not on
-the branch. See
-[Finish or restore work in a worktree](teamwork.md#finish-or-restore-work-in-a-worktree)
-before removing one. Archiving or deleting a child leaves any worktree it
-borrows from an ancestor in place.
-
-If archiving reports incomplete worktree cleanup, some or all of the folder's
-contents can remain. A session in a workspace's own folder, rather than a
-worktree, leaves that folder in place.
-[`session/destroy`](dev/protocol.md#sessiondestroy) and
-[`session/archive`](dev/protocol.md#sessionarchive) state when `oxd` refuses to
-remove a worktree that holds work, and
-[`session/unarchive`](dev/protocol.md#sessionunarchive) how a session's worktree
-is restored before it becomes available again.
+Ox never removes a session's directory. A Git worktree or jj workspace an agent
+made stays until you or an agent removes it.

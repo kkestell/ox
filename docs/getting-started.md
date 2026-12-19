@@ -47,10 +47,7 @@ project.
 1. Choose **New Session** (the pencil at the end of the workspace's name). A new
    session opens with an empty message box.
 2. Check that the **Workspace** button above the message box names your project.
-3. If the folder is a Git repository with at least one commit, a second button
-   reads **New Worktree**. Choose it, then **Work Locally**, so the session
-   reads the folder itself.
-4. Below the message box, choose a model you have set up. Choose the icon beside
+3. Below the message box, choose a model you have set up. Choose the icon beside
    the model and select **Manual**. The hand means Ox will ask before the agent
    runs a shell command.
 
@@ -124,4 +121,4 @@ tab is closed.
 - [Use Ox](usage.md) — models and effort, attachments, skills, and organizing
   the sidebar.
 - [Permissions](permissions.md) — let safe commands run without asking.
-- [Work with a team](teamwork.md) — child sessions and worktrees.
+- [Work with a team](teamwork.md) — child sessions and checkouts.

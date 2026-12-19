@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -86,46 +85,14 @@ type fileContent struct {
 	Image *imageData `json:"image,omitempty"`
 }
 
-type fileCheckout struct {
-	directory string
-	peer      *ownedWorktree
-}
-
-// readFile returns the text or raster image of a regular file in the checkout.
+// readFile returns the text or raster image of a regular file within dir.
 // It checks the file's type before opening it, so a FIFO or device cannot block the open.
-func (checkout fileCheckout) readFile(file string) (fileContent, error) {
-	dir := checkout.directory
+func readFile(dir, file string) (fileContent, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fileContent{}, err
 	}
 	defer root.Close()
-	if peer := checkout.peer; peer != nil {
-		// A peer's worktree was registered by its physical path. Do not read
-		// through a replacement symlink, including at the checkout root.
-		info, err := root.Stat(".")
-		if err != nil {
-			return fileContent{}, err
-		}
-		current, err := os.Lstat(dir)
-		if err != nil {
-			return fileContent{}, err
-		}
-		physical, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			return fileContent{}, err
-		}
-		if physical != dir || !os.SameFile(info, current) {
-			return fileContent{}, errors.New("worktree checkout no longer names its directory")
-		}
-		ready, err := worktreeMade(peer.source, peer.owner.worktree)
-		if err != nil {
-			return fileContent{}, err
-		}
-		if !ready {
-			return fileContent{}, fmt.Errorf("worktree checkout %s is not available", peer.owner.worktree)
-		}
-	}
 	info, err := root.Stat(file)
 	if err != nil {
 		return fileContent{}, err
@@ -185,7 +152,7 @@ func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, fold
 		}
 	}
 	s.onSession(reply, id, input.SessionID, func(sess *session) {
-		dir, err := sess.availableDirectory()
+		dir, err := sess.usable(sess.directory)
 		if err != nil {
 			reply(failure(id, err))
 			return
@@ -208,11 +175,14 @@ func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) 
 	})
 }
 
-// checkoutFile finds the deepest checkout holding a clean absolute path.
-func (sess *session) checkoutFile(dir, path string) (checkout fileCheckout, file string) {
+// checkoutFile finds the deepest checkout holding a clean absolute path: the
+// viewing directory, the workspace, or the directory of another session in
+// it that is not archived or being deleted. It returns the checkout and the
+// path within it, or no checkout.
+func (sess *session) checkoutFile(dir, path string) (checkout, file string) {
 	best := 0
-	consider := func(candidate fileCheckout) {
-		base := strings.TrimRight(candidate.directory, string(filepath.Separator))
+	consider := func(candidate string) {
+		base := strings.TrimRight(candidate, string(filepath.Separator))
 		prefix := base + string(filepath.Separator)
 		if len(prefix) <= best {
 			return
@@ -223,14 +193,13 @@ func (sess *session) checkoutFile(dir, path string) (checkout fileCheckout, file
 			checkout, file, best = candidate, remaining, len(prefix)
 		}
 	}
-	consider(fileCheckout{directory: dir})
-	consider(fileCheckout{directory: sess.workspace})
+	consider(dir)
+	consider(sess.workspace)
 	s := sess.server
 	s.mu.Lock()
 	for _, peer := range s.workspaceOf(sess).sessions {
-		if peer.worktree != "" && !peer.archived && !peer.deleting() {
-			owner := s.ownedWorktreeLocked(peer)
-			consider(fileCheckout{directory: peer.directory, peer: &owner})
+		if peer != sess && !peer.archived && !peer.deleting() {
+			consider(peer.directory)
 		}
 	}
 	s.mu.Unlock()
@@ -238,18 +207,18 @@ func (sess *session) checkoutFile(dir, path string) (checkout fileCheckout, file
 }
 
 // readSessionFile returns a file from the viewing directory or a checkout of
-// the same workspace. A sibling's missing worktree is not restored by a read.
+// the same workspace.
 func (s *Server) readSessionFile(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionPath(reply, id, params, false, func(sess *session, dir, path string) {
-		checkout, file := fileCheckout{directory: dir}, path
+		checkout, file := dir, path
 		if filepath.IsAbs(path) {
 			checkout, file = sess.checkoutFile(dir, path)
-			if checkout.directory == "" {
+			if checkout == "" {
 				reply(invalidParams(id, "path is outside the workspace's checkouts"))
 				return
 			}
 		}
-		content, err := checkout.readFile(file)
+		content, err := readFile(checkout, file)
 		if err != nil {
 			reply(failure(id, err))
 			return

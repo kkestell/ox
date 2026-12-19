@@ -19,7 +19,7 @@ private struct Failure: Error {}
 
 private let creation = Creation(
     workspaceID: "w", harness: "claude", model: "m", effort: "", permissionMode: "manual",
-    worktree: false, prompt: Outgoing(id: "m1", text: "Hello.", images: []))
+    prompt: Outgoing(id: "m1", text: "Hello.", images: []))
 
 private func encoded(_ request: Request) throws -> (method: String, params: [String: AnyHashable]) {
     let object = try json(String(decoding: request.definition.line(id: RequestID(value: 7)), as: UTF8.self))
@@ -271,11 +271,6 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         try expect(.sessionCreate(creation), ["session_id": "s", "message_id": "m"]) {
             if case .created(sessionID: "s", messageID: "m") = $0 { true } else { false }
         }
-        for repository in [true, false] {
-            try expect(.workspaceGet("w"), ["repository": repository]) {
-                if case .repository(repository) = $0 { true } else { false }
-            }
-        }
         try expect(.sessionImage("s", imageID: "i"), ["mime_type": "image/png", "data": "AQID"]) {
             if case .image(Data([1, 2, 3]), .png) = $0 { true } else { false }
         }
@@ -360,11 +355,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try encoded(.sessionInterrupt("s")) == ("session/interrupt", ["session_id": "s"]))
         #expect(try encoded(.workspaceCreate(path: "/w")) == ("workspace/create", ["path": "/w"]))
         #expect(try encoded(.workspaceRemove("w")) == ("workspace/remove", ["workspace_id": "w"]))
-        #expect(try encoded(.workspaceGet("w")) == ("workspace/get", ["workspace_id": "w"]))
-        #expect(try encoded(.sessionArchive("s", discardChanges: false)) == ("session/archive", ["session_id": "s"]))
-        #expect(
-            try encoded(.sessionArchive("s", discardChanges: true))
-                == ("session/archive", ["session_id": "s", "discard_changes": true]))
+        #expect(try encoded(.sessionArchive("s")) == ("session/archive", ["session_id": "s"]))
         #expect(try encoded(.sessionUnarchive("s")) == ("session/unarchive", ["session_id": "s"]))
         #expect(try encoded(.sessionPin("s")) == ("session/pin", ["session_id": "s"]))
         #expect(try encoded(.sessionUnpin("s")) == ("session/unpin", ["session_id": "s"]))
@@ -378,12 +369,12 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             "text": "Hello.",
         ]))
         let attached = image()
-        let worktree = Creation(
+        let withImage = Creation(
             workspaceID: "w", harness: "claude", model: "m", effort: "low", permissionMode: "auto",
-            worktree: true, prompt: Outgoing(id: "m2", text: "", images: [attached]))
-        #expect(try encoded(.sessionCreate(worktree)) == ("session/create", [
+            prompt: Outgoing(id: "m2", text: "", images: [attached]))
+        #expect(try encoded(.sessionCreate(withImage)) == ("session/create", [
             "workspace_id": "w", "harness": "claude", "model": "m", "effort": "low",
-            "permission_mode": "auto", "worktree": true, "text": "",
+            "permission_mode": "auto", "text": "",
             "images": [attached.data.base64EncodedString()] as [AnyHashable],
         ]))
     }
@@ -490,15 +481,12 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(try decode(fixture("list.jsonl")[0], answering: nil) == nil)
     }
 
-    @Test func unsavedWorkErrorDecodesAsUnsavedWork() throws {
-        let inbound = try decode(
-            line(["jsonrpc": "2.0", "id": 4, "error": ["code": -32004, "message": "worktree has uncommitted changes"]]),
-            answering: .sessionInterrupt("s"))
-        guard case .reply(_, .unsavedWork(let reason))? = inbound else {
+    @Test func movedDecodesTheNewDirectory() throws {
+        let inbound = try decode(event("session/moved", ["session_id": "s", "directory": "/tmp/wt"]))
+        guard case .event(.sessionMoved("s", directory: "/tmp/wt"))? = inbound else {
             Issue.record("decoded as \(String(describing: inbound))")
             return
         }
-        #expect(reason == "worktree has uncommitted changes")
     }
 
     @Test func unknownMethodIsSkipped() throws {

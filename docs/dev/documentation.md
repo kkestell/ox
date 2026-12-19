@@ -73,10 +73,10 @@ the first match. A failed step or uncaught page error fails the capture.
 ## Serving a scene
 
 [`scripts/scene.py`](../../scripts/scene.py) starts Ox's Go server on a private
-Unix socket. Each instance has a disposable database, workspaces, worktrees,
-skills, pairing, and in-memory key. A scripted fake harness supplies the example
-turns; no model runs. To open a scene in a browser, serve it and run the relay
-command it prints:
+Unix socket. Each instance has a disposable database, workspaces, skills,
+pairing, and in-memory key. A scripted fake harness supplies the example turns;
+no model runs. To open a scene in a browser, serve it and run the relay command
+it prints:
 
 ```sh
 python3 scripts/scene.py serve parity-messages

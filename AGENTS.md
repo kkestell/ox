@@ -31,8 +31,8 @@ Optimize for learning and code that is cheap to change. See the
 
 ## Code
 
-- Nontrivial changes to `oxd` require the full `/ox-plan`, `/ox-work`, and
-  `/ox-review` cycle. Make trivial changes directly.
+- Nontrivial changes to `oxd` get a plan the user approves before the work and
+  a review of the diff after it. Make trivial changes directly.
 - Keep the change proportional to the task. Before adding a tool, process, or
   test harness, name the requirement that existing code or a direct check
   cannot satisfy. If there is none, leave it out.

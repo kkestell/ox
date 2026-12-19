@@ -42,16 +42,12 @@ struct ContentView: View {
                     Button("Delete", role: .destructive) { store.confirm() }
                 case .removeWorkspace:
                     Button("Remove") { store.confirm() }
-                case .archive:
-                    Button("Archive", role: .destructive) { store.confirm() }
                 }
                 Button("Cancel", role: .cancel) { store.dismissConfirmation() }
             } message: { question in
                 switch question {
                 case .destroy: Text("You can’t undo this action.")
                 case .removeWorkspace: Text("The folder stays on disk.")
-                case .archive(_, let reason):
-                    Text("The \(reason). Archiving deletes the worktree and this work. You can’t undo this action.")
                 }
             }
             .alert(renamingTitle, isPresented: renamingShown, presenting: store.renaming) { prompt in
@@ -71,18 +67,6 @@ struct ContentView: View {
                 isPresented: Binding(get: { store.failure != nil }, set: { if !$0 { store.dismissFailure() } })
             ) {
                 Button("OK") {}
-            }
-            // Dismissing one warning leaves the binding true while more wait,
-            // so the alert presents the next.
-            .alert(
-                "Session Archived — Worktree Cleanup Incomplete",
-                isPresented: Binding(
-                    get: { !store.archiveWarnings.isEmpty }, set: { if !$0 { store.dismissArchiveWarning() } }),
-                presenting: store.archiveWarnings.first
-            ) { _ in
-                Button("OK") {}
-            } message: { warning in
-                Text(warning)
             }
     }
 
@@ -178,8 +162,6 @@ struct ContentView: View {
             "Delete “\(store.listing?.sessions[id]?.label ?? id)”?"
         case .removeWorkspace(let id):
             "Remove “\(store.listing?.workspaces.first { $0.id == id }.map(\.displayName) ?? id)”?"
-        case .archive(let id, _):
-            "Archive “\(store.listing?.sessions[id]?.label ?? id)” anyway?"
         case nil:
             ""
         }

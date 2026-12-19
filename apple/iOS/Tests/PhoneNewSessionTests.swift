@@ -9,7 +9,6 @@ final class PhoneNewSessionTests: OxUITestCase {
         expectTitle("New Session")
         expect(app.buttons["draft-workspace"], "label CONTAINS 'alpha'")
         settingsShow("Test Model", "the default model is chosen")
-        XCTAssertFalse(app.buttons["draft-worktree"].exists, "a plain folder offers no worktree")
         send("start here now")
         expectExists(app.text("You said: start here now"), "the first prompt runs")
         expectTitle("Titled start here now")

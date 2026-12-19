@@ -25,8 +25,7 @@ type session struct {
 	id        string
 	harness   string
 	workspace string       // the workspace's path
-	directory string       // where the harness runs
-	worktree  string       // the root of the session's worktree, or ""
+	launch    string       // where the harness runs
 	child     *store.Child // nil for a top-level session
 	createdAt time.Time
 	ops       chan func()
@@ -44,8 +43,10 @@ type session struct {
 	// child. Guarded by Server.mu.
 	pinned bool
 	paused bool // written by run, read under Server.mu by other goroutines
-	// worktreeBranch is the last branch saved before cleanup, guarded by Server.mu.
-	worktreeBranch string
+	// directory is where the session works: its shell commands, file tree,
+	// and Auto's checks. Written by run under Server.mu, so run reads it
+	// without the lock and other goroutines read it under it.
+	directory string
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.
 	firstLine string
@@ -92,8 +93,8 @@ type session struct {
 // or "".
 func (s *Server) newSession(record *store.Session, workspace, firstLine string) *session {
 	sess := &session{
-		server: s, id: record.ID, harness: record.Harness, workspace: workspace, directory: record.Directory, worktree: record.Worktree, child: record.Child, createdAt: record.CreatedAt,
-		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, paused: record.Paused, worktreeBranch: record.WorktreeBranch, firstLine: firstLine, title: record.Title,
+		server: s, id: record.ID, harness: record.Harness, workspace: workspace, launch: record.LaunchDirectory, directory: record.Directory, child: record.Child, createdAt: record.CreatedAt,
+		ops: make(chan func()), done: make(chan struct{}), archived: record.Archived, pinned: record.Pinned, paused: record.Paused, firstLine: firstLine, title: record.Title,
 		state:       agent.StateParked,
 		finished:    record.Finished,
 		read:        record.Read,
@@ -335,37 +336,29 @@ func (sess *session) post(op func()) bool {
 	}
 }
 
-// availableDirectory acquires the directory for harness and file operations.
-// Neither may use an archived or deleting session's directory.
-func (sess *session) availableDirectory() (string, error) {
+// usable returns dir, the session's launch directory or the directory it
+// works in, for harness and file operations, which may not use an archived or
+// deleting session's directory or one that no longer exists. Run on the
+// session's goroutine.
+func (sess *session) usable(dir string) (string, error) {
 	if sess.isArchived() {
 		return "", errArchived
 	}
 	if sess.deleting() {
 		return "", errDeleting
 	}
-	return sess.ensureDirectory()
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("session directory %s no longer exists", dir)
+	}
+	return dir, nil
 }
 
-// ensureDirectory validates the containing worktree or restores it if absent.
-// Unarchive uses it before making the directory available again.
-func (sess *session) ensureDirectory() (string, error) {
-	s := sess.server
-	s.mu.Lock()
-	var owners []ownedWorktree
-	for ancestor := range s.ancestorsLocked(sess) {
-		if ancestor.worktree != "" {
-			owners = append(owners, s.ownedWorktreeLocked(ancestor))
-		}
-	}
-	s.mu.Unlock()
-	if err := ensureContaining(sess.directory, owners); err != nil {
-		return "", err
-	}
-	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("session directory %s no longer exists", sess.directory)
-	}
-	return sess.directory, nil
+// currentDirectory is the directory the session works in, for a goroutine
+// other than the session's.
+func (sess *session) currentDirectory() string {
+	sess.server.mu.Lock()
+	defer sess.server.mu.Unlock()
+	return sess.directory
 }
 
 func fromUser(update agent.Update) bool {

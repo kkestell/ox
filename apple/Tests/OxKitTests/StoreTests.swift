@@ -1387,8 +1387,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(waiting(h) == (accepted ? [] : ["a"]))
         #expect(h.store.chat(pinned).drafts[approval.id] == (accepted ? nil : draft))
         #expect(h.store.chat(pinned).error == (accepted ? nil : "lost connection to oxd"))
-        h.store.openNewSession()
-        #expect(try await h.peer.request().method == "workspace/get", "reconnect does not resend the approval")
+        h.store.addWorkspace(path: "/tmp/marker")
+        #expect(try await h.peer.request().method == "workspace/create", "reconnect does not resend the approval")
     }
 
     @Test func twoApprovalsAreAnsweredIndependently() async throws {
@@ -1550,8 +1550,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         h.store.frontmost = false
         h.store.select(nil)
         h.store.frontmost = true
-        h.store.openNewSession()
-        #expect(try await h.peer.request().method == "workspace/get", "no mark_read for a session that is not on screen")
+        h.store.addWorkspace(path: "/tmp/marker")
+        #expect(try await h.peer.request().method == "workspace/create", "no mark_read for a session that is not on screen")
     }
 
     @Test func aTurnNotifiesWhileTheAppIsNotInFrontAndReadingWithdrawsIt() async throws {
@@ -1954,14 +1954,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
         // A Claude session and a new-session draft with Claude chosen offer
         // none and ask nothing, and narrowing and choosing asked nothing: the
-        // next request is the new-session draft's probe.
+        // next request is the skill listing below.
         h.store.setDraft(top, "/")
         #expect(h.store.offeredSkills(top).isEmpty)
         h.store.openNewSession()
-        let probe = try await h.peer.request()
-        #expect(probe.method == "workspace/get")
-        try await h.peer.write(reply(probe.id, ["repository": false]))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
         #expect(h.store.newSessions.first?.form.harness == "claude")
         h.store.setDraft(draftID(h), "/")
         #expect(h.store.offeredSkills(draftID(h)).isEmpty)
@@ -2137,15 +2133,9 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         return h.store.newSessions.first?.id ?? ""
     }
 
-    // openDraft starts the new-session draft in workspace, answers its
-    // workspace/get with repository, and types text.
-    private func openDraft(_ h: Harness, repository: Bool, text: String = "Go.") async throws {
+    // openDraft starts the new-session draft in workspace and types text.
+    private func openDraft(_ h: Harness, text: String = "Go.") async throws {
         h.store.openNewSession(workspace: workspace)
-        let probe = try await h.peer.request()
-        #expect(probe.method == "workspace/get")
-        #expect(probe.params["workspace_id"] as? String == workspace)
-        try await h.peer.write(reply(probe.id, ["repository": repository]))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(repository) }
         h.store.setDraft(draftID(h), text)
     }
 
@@ -2165,8 +2155,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
 
     // creating starts the draft, creates, and returns the session/create
     // request.
-    private func creating(_ h: Harness, repository: Bool = false) async throws -> (id: Int, params: [String: Any]) {
-        try await openDraft(h, repository: repository)
+    private func creating(_ h: Harness) async throws -> (id: Int, params: [String: Any]) {
+        try await openDraft(h)
         h.store.create(draftID(h))
         let request = try await h.peer.request()
         #expect(request.method == "session/create")
@@ -2186,20 +2176,13 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         return listing
     }
 
-    @Test func outsideARepositoryNoWorktreeIsOfferedOrSent() async throws {
+    @Test func aDraftCreatesItsSessionWithItsSettings() async throws {
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession()
         #expect(h.store.shownNewSession != nil)
         #expect(h.store.shownNewSession == h.store.newSessions.first)
-        let probe = try await h.peer.request()
         let id = draftID(h)
-        h.store.setDraft(id, "Go.")
-        #expect(!h.store.canCreate(draftID(h)), "the probe has not answered")
-        #expect(!h.store.canSend(id))
-        try await h.peer.write(reply(probe.id, ["repository": false]))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
-        #expect(!h.store.newSessions.first!.offersWorktree)
         h.store.setDraft(id, " \n")
         #expect(!h.store.canCreate(draftID(h)), "blank text")
         #expect(!h.store.canSend(id))
@@ -2218,34 +2201,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(!h.store.canSend(id))
     }
 
-    @Test func inARepositoryTheWorktreeChoiceIsSent() async throws {
-        let h = try Harness()
-        try await h.connect()
-        let (_, params) = try await creating(h, repository: true)
-        #expect(h.store.newSessions.first!.offersWorktree)
-        #expect(params["worktree"] as? Bool == true)
-    }
-
-    @Test func changingTheWorkspaceAsksAgain() async throws {
-        let h = try Harness()
-        try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        h.store.openNewSession(workspace: workspace)
-        let first = try await h.peer.request()
-        var form = h.store.newSessions.first!.form
-        form.workspaceID = "other"
-        h.store.editNewSession(draftID(h), form)
-        let second = try await h.peer.request()
-        #expect(second.method == "workspace/get")
-        #expect(second.params["workspace_id"] as? String == "other")
-        try await h.peer.write([
-            reply(first.id, ["repository": true]), event("session/labeled", ["session_id": top, "label": "Marked"]),
-        ])
-        try await waitUntil { h.session[top]?.label == "Marked" }
-        #expect(h.store.newSessions.first!.repository == .unknown, "the first workspace's answer is ignored")
-        try await h.peer.write(reply(second.id, ["repository": false]))
-        try await waitUntil { h.store.newSessions.first!.repository == .known(false) }
-    }
-
     // A creation whose draft ended with its workspace settles nothing in the
     // draft that replaced it.
     @Test func aDroppedDraftsCreationReplyLeavesTheNextDraft() async throws {
@@ -2255,9 +2210,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
         try await waitUntil { h.store.newSessions.isEmpty }
         h.store.openNewSession(workspace: "other")
-        let probe = try await h.peer.request()
-        try await h.peer.write(reply(probe.id, ["repository": false]))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
         h.store.setDraft(draftID(h), "Again.")
         h.store.create(draftID(h))
         let next = try await h.peer.request()
@@ -2276,8 +2228,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession(workspace: workspace)
-        let probe = try await h.peer.request()
-        try await h.peer.write(reply(probe.id, ["repository": true]))
         h.store.addWorkspace(path: "/tmp/new")
         let create = try await h.peer.request()
         #expect(create.method == "workspace/create")
@@ -2286,16 +2236,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
             reply(create.id, ["workspace_id": "new"]),
         ])
         try await waitUntil { h.store.newSessions.first?.form.workspaceID == "new" }
-        let next = try await h.peer.request()
-        #expect(next.method == "workspace/get", "the draft asks about its new workspace")
     }
 
     @Test func aWorkspaceAddedWhileASessionShowsLeavesTheDraftsWorkspace() async throws {
         let h = try Harness()
         try await h.connect()
         h.store.openNewSession(workspace: workspace)
-        let probe = try await h.peer.request()
-        try await h.peer.write(reply(probe.id, ["repository": true]))
         h.store.setDraft(draftID(h), "Go.")
         h.store.select(top)
         _ = try await h.peer.request()
@@ -2309,7 +2255,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func anAttachmentInFlightFollowsTheDraftToItsNewWorkspace() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let initial = draftID(h)
         let finish = h.store.beginAttachment(initial)
         var form = h.store.newSessions[0].form
@@ -2324,7 +2270,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aDiscardedDraftsAttachmentDoesNotReachItsReplacement() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let discarded = draftID(h)
         let finish = h.store.beginAttachment(discarded)
         try await h.peer.write(event("workspace/removed", ["workspace_id": workspace]))
@@ -2341,7 +2287,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func allProviderLoadsStartBeforeTheDropReturnsAndAttachInOrder() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let first = ControlledImageProvider()
         let second = ControlledImageProvider()
 
@@ -2357,7 +2303,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aProvidersLoadErrorIsTheAttachmentsError() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let provider = ControlledImageProvider()
 
         loadImageProviders([provider], completion: h.store.beginAttachment(draftID(h)))
@@ -2372,7 +2318,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func leavingAListedDraftKeepsItAndLeavingAnEmptyOneEndsIt() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let id = draftID(h)
         try await h.open(top, history: [])
         #expect(h.store.shownNewSession == nil)
@@ -2383,9 +2329,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.transcript.shown == nil)
 
         h.store.openNewSession(workspace: "other")
-        let probe = try await h.peer.request()
-        #expect(probe.method == "workspace/get")
-        #expect(probe.params["workspace_id"] as? String == "other")
         #expect(h.store.newSessions.count == 2, "a listed draft stays and another starts")
         let empty = try #require(h.store.shownNewSession)
         #expect(empty.id != id)
@@ -2429,7 +2372,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aDraftBeingCreatedStaysListedAndCannotBeDiscarded() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false, text: "Go.")
+        try await openDraft(h, text: "Go.")
         let id = draftID(h)
         h.store.create(id)
         #expect(try await h.peer.request().method == "session/create")
@@ -2444,7 +2387,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         defer { try? FileManager.default.removeItem(at: folder.url) }
         let h = try Harness(drafts: folder)
         try await h.connect()
-        try await openDraft(h, repository: false, text: "First")
+        try await openDraft(h, text: "First")
         let first = draftID(h)
         var form = h.store.newSessions[0].form
         form.permissionMode = "auto"
@@ -2534,7 +2477,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func firstPromptWaitsForTheImageToBeVisible() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let id = draftID(h)
         let finish = h.store.beginAttachment(id)
 
@@ -2572,14 +2515,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         finish(.success([png]))
         #expect(!h.store.chat("s1").isLoadingImages)
         #expect(h.store.chat("s1").images.map(\.data) == [png])
-        h.store.openNewSession()
-        #expect(try await h.peer.request().method == "workspace/get", "completion does not send another prompt")
+        h.store.addWorkspace(path: "/tmp/marker")
+        #expect(try await h.peer.request().method == "workspace/create", "completion does not send another prompt")
     }
 
     @Test func creationCarriesThePromptAndOpensTheSession() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false, text: " ")
+        try await openDraft(h, text: " ")
         let id = draftID(h)
         #expect(!h.store.canCreate(draftID(h)), "blank text and no images")
         h.store.attach(id, .success([gif, png]))
@@ -2646,7 +2589,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aRefusedCreationReturnsThePromptToTheDraft() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let id = draftID(h)
         h.store.attach(id, .success([Data("not an image".utf8)]))
         #expect(h.store.chat(id).error == AttachError.notImages.message)
@@ -2691,20 +2634,10 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.selectedSession == nil)
     }
 
-    @Test func aPendingProbeIsAskedAgainOnTheNextConnection() async throws {
-        let h = try Harness()
-        try await h.connect()
-        h.store.openNewSession()
-        #expect(try await h.peer.request().method == "workspace/get")
-        try await h.reconnect()
-        #expect([try await h.peer.request().method, try await h.peer.request().method, try await h.peer.request().method]
-            == ["workspace/list", "harness/list", "workspace/get"])
-    }
-
     @Test func aPromptDroppedAtStartupReturnsToTheNewSessionsComposer() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let attached = attachToDraft(h)
         h.store.create(draftID(h))
         let request = try await h.peer.request()
@@ -2722,7 +2655,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func removingTheDraftsWorkspaceEndsIt() async throws {
         let h = try Harness()
         try await h.connect()
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let id = draftID(h)
         _ = attachToDraft(h)
         #expect(h.store.chats[id] != nil)
@@ -2735,7 +2668,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
     @Test func aListingWithoutTheDraftsWorkspaceEndsIt() async throws {
         let h = try Harness()
         try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
-        try await openDraft(h, repository: false)
+        try await openDraft(h)
         let id = draftID(h)
         try await h.reconnect()
         let list = try await h.peer.request()
@@ -2747,18 +2680,6 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.newSessions.isEmpty)
         #expect(h.store.chats[id] == nil)
         #expect(h.store.draft(id) == "")
-    }
-
-    @Test func aRefusedProbeLeavesTheDraftWithoutAWorktree() async throws {
-        let h = try Harness()
-        try await h.connect()
-        h.store.openNewSession()
-        let probe = try await h.peer.request()
-        h.store.setDraft(draftID(h), "Go.")
-        try await h.peer.write(refuse(probe.id, "workspace not found"))
-        try await waitUntil { h.store.newSessions.first?.repository == .known(false) }
-        #expect(!h.store.newSessions.first!.offersWorktree)
-        #expect(h.store.canCreate(draftID(h)))
     }
 
     // MARK: Sidebar actions
@@ -2900,44 +2821,21 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(h.store.hidden == [grandchild])
         let shown = h.store.sessionGroups.workspaces.flatMap(\.sessions).flatMap { $0.flattened() }.map(\.session.id)
         #expect(!shown.contains(grandchild))
-        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes"))
+        try await h.peer.write(refuse(request.id, "session is busy"))
         try await waitUntil { h.store.failure != nil }
         #expect(h.store.hidden.isEmpty)
     }
 
-    @Test func anArchiveRefusedForUnsavedWorkAsksToDiscardIt() async throws {
+    @Test func aRefusedArchiveRaisesTheAlert() async throws {
         let h = try Harness()
         try await h.connect()
         h.store.archive(pinned)
-        var request = try await h.peer.request()
-        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
-        try await waitUntil { h.store.confirmation != nil }
-        #expect(h.store.confirmation == .archive(pinned, reason: "worktree has uncommitted changes"))
-        #expect(h.store.failure == nil)
-        // Work written during an archive leaves the family archived with its
-        // folder, and the confirmation still discards it.
-        try await h.peer.write(event("session/archived", ["session_id": pinned]))
-        try await waitUntil { h.session[pinned]?.archived == true }
-        h.store.confirm()
-        request = try await h.peer.request()
-        #expect(request.method == "session/archive")
-        #expect(request.params as? [String: AnyHashable] == ["session_id": pinned, "discard_changes": true])
-        #expect(h.store.confirmation == nil)
-        try await h.peer.write(refuse(request.id, "remove worktree: failed"))
-        try await waitUntil { h.store.failure != nil }
-        #expect(h.store.failure == "remove worktree: failed")
-        #expect(h.store.confirmation == nil)
-    }
-
-    @Test func aDeleteRefusedForUnsavedWorkRaisesTheAlert() async throws {
-        let h = try Harness()
-        try await h.connect()
-        h.store.askToDestroy("grandchild")
-        h.store.confirm()
         let request = try await h.peer.request()
-        try await h.peer.write(refuse(request.id, "worktree has uncommitted changes", code: -32004))
+        #expect(request.method == "session/archive")
+        #expect(request.params as? [String: String] == ["session_id": pinned])
+        try await h.peer.write(refuse(request.id, "session is busy", code: -32002))
         try await waitUntil { h.store.failure != nil }
-        #expect(h.store.failure == "worktree has uncommitted changes")
+        #expect(h.store.failure == "session is busy")
         #expect(h.store.confirmation == nil)
     }
 

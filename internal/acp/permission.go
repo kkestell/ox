@@ -66,7 +66,7 @@ func (a *Agent) permission(r record) {
 	} else {
 		route = a.ext.Native(name, input)
 	}
-	if autocheck.Route(a.options.Settings.PermissionMode, route, a.options.Workspace) == autocheck.Run {
+	if autocheck.Route(a.options.Settings.PermissionMode, route.From(a.options.Workspace), a.options.Directory) == autocheck.Run {
 		a.selectOption(r.ID, h.allow)
 		return
 	}

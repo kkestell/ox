@@ -59,8 +59,8 @@ omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
 reason as the text. Besides the shell operations below,
-`create_top_level_session` and `create_session` outside the caller's directory
-ask the user for permission in `manual` and `auto`.
+`create_top_level_session`, and `create_session` and `set_directory` outside the
+caller's directory, ask the user for permission in `manual` and `auto`.
 
 ### `AskUserQuestion`
 
@@ -76,8 +76,9 @@ answer, oldest first. With no matching answer it returns `isError: true` with
 ### `shell`
 
 `shell {command, description?, background?, stdin?}` starts Bash in the session
-directory. If 16 shell processes are already running in the session, Ox refuses
-the launch. The command reads end-of-file from stdin unless `stdin` is `true`.
+directory, the one [`set_directory`](#set_directory) last moved it to. If 16
+shell processes are already running in the session, Ox refuses the launch. The
+command reads end-of-file from stdin unless `stdin` is `true`.
 
 The result is a JSON [process row](protocol.md#sessionget) with `output`. For
 combined stdout and stderr over 16 KiB, `output` keeps the first and last 8 KiB
@@ -116,6 +117,29 @@ and Auto. On `tools/call`, `_meta.tool_use_id` (or
 shell judgment, Auto leaves that call out of the agent's recent actions. Without
 an ID, Auto takes recent actions from the session's latest 100 tool calls.
 
+### `set_directory`
+
+`set_directory {dir}` moves the caller to an existing directory, such as a Git
+worktree or jj workspace the agent made. An absolute `dir` is kept as given, and
+a relative one is appended to the caller's directory. From then, the session's
+[`directory`](protocol.md#workspaces-and-sessions) is `dir`: shell commands
+start there, Auto checks file and shell calls against it, and the file, changes,
+and file-link methods read from it. The harness keeps running, and later
+restarts, in the directory the session was created with. Ox resolves symlinks in
+both paths to decide whether `dir` is the same as or below the caller's
+directory; moving there never asks. Moving elsewhere asks in `manual` and
+`auto`, with the absolute `dir` in the approval request, and moves without
+asking in `yolo`. The move lasts through restarts, and Ox announces it with
+[`session/moved`](protocol.md#workspace-and-session-events). Success returns
+`Your directory is now <dir>. Shell commands run there.`. Refusals:
+
+- a blank or missing `dir`, or arguments that do not decode: `dir is required`;
+- `dir` not an existing directory: `<dir> is not an existing directory`, with
+  `dir` made absolute;
+- `dir` that cannot be resolved: the path resolution error;
+- `dir` that resolves to a different directory once approved: `dir changed since
+  Ox checked it`.
+
 ### `list_models`
 
 `list_models` takes no arguments and returns the JSON that
@@ -127,7 +151,7 @@ an ID, Auto takes recent actions from the session's latest 100 tool calls.
 except the caller and archived sessions, in workspace order and oldest first.
 Each entry has `session_id`, `label` (see
 [`session/labeled`](protocol.md#workspace-and-session-events)), `workspace` (the
-path), its [`directory` and `worktree`](protocol.md#workspaces-and-sessions),
+path), its current [`directory`](protocol.md#workspaces-and-sessions),
 `harness`, `model`, `effort`, `permission_mode`, and `state` (`parked`, or the
 execution state, including `background`).
 
@@ -212,30 +236,25 @@ has a parent to report to`.
 
 `create_session` starts a child of the caller and sends it its first message. It
 takes `name`, `title`, and `message`, and optional `harness`, `model`, `effort`,
-`dir`, and boolean `worktree`. Inherited settings use the caller's latest
-selections, including a pending model or effort change. Without `harness`, the
-child takes the caller's harness. Without `model`, it takes the caller's model,
-which requires the caller's harness. Without `effort`, it takes the caller's
-effort when the model offers it, or else the model's first effort level, or none
-for a model with none. It always takes the caller's permission mode. The
-settings are checked as `session/create` checks them. Without `dir` or
-`worktree: true`, the child runs in the caller's directory. An absolute `dir` is
-kept as given, and a relative one is appended to the caller's directory; either
-must be an existing directory. Ox resolves symlinks in both paths to decide
-whether the child's directory is the same as or below the caller's. Starting
-there never asks. An outside call requires the current harness and a running
-turn in every mode. It asks in `manual` and `auto`, with the absolute `dir` in
-the approval request, and runs without asking in `yolo`. Ox refuses invalid
-settings and ineligible child starts before asking. `worktree: true` is an
-outside call: the approval shows that flag and the planned absolute `dir`. After
-authorization Ox creates a new `ox/<child ID>` branch from the caller's
-checkout's `HEAD`, copies its Git-ignored `.worktreeinclude` matches, and starts
-in the corresponding repository subfolder. It does not copy other uncommitted
-changes. Ox withdraws an unanswered call on Stop, turn end, or cancellation of
+and `dir`. Inherited settings use the caller's latest selections, including a
+pending model or effort change. Without `harness`, the child takes the caller's
+harness. Without `model`, it takes the caller's model, which requires the
+caller's harness. Without `effort`, it takes the caller's effort when the model
+offers it, or else the model's first effort level, or none for a model with
+none. It always takes the caller's permission mode. The settings are checked as
+`session/create` checks them. Without `dir`, the child runs in the caller's
+directory. An absolute `dir` is kept as given, and a relative one is appended to
+the caller's directory; either must be an existing directory. Ox resolves
+symlinks in both paths to decide whether the child's directory is the same as or
+below the caller's. Starting there never asks. An outside call requires the
+current harness and a running turn in every mode. It asks in `manual` and
+`auto`, with the absolute `dir` in the approval request, and runs without asking
+in `yolo`. Ox refuses invalid settings and ineligible child starts before
+asking. Ox withdraws an unanswered call on Stop, turn end, or cancellation of
 the MCP request. The message reaches the child as `send_message` delivers it,
 starting the child. Once the child accepts it, the result is the child as
 created, as JSON: `session_id`, `name`, `harness`, `model`, `effort`,
-`permission_mode`, `directory`, and the root `worktree` if owned. Refusals:
+`permission_mode`, and `directory`. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -244,13 +263,8 @@ created, as JSON: `session_id`, `name`, `harness`, `model`, `effort`,
 - `title` blank, longer than 48 characters, or more than one line: `title must
   be one line of 1 to 48 characters`;
 - a blank `message`: `message is required`;
-- `dir` with `worktree: true`: `dir and worktree cannot be used together`;
-- the source directory cannot have a worktree (including a nonrepository or
-  missing commit), or checkout fails: the Git or checkout error;
-- the caller's repository stores its Git metadata in an ancestor checkout or its
-  per-worktree Git directory: `the source repository is stored inside a
-  session's worktree`;
-- `dir` not an existing directory: `dir must be an existing directory`;
+- `dir` not an existing directory: `<dir> is not an existing directory`, with
+  `dir` made absolute;
 - an explicit `dir` or the caller's directory cannot be resolved: the path
   resolution error;
 - the destination resolves to a different directory before launch: `dir changed
@@ -265,8 +279,6 @@ created, as JSON: `session_id`, `name`, `harness`, `model`, `effort`,
 - a caller being deleted: `session is being deleted`;
 - a caller already `max_child_depth` levels below a top-level session: `child
   sessions nest at most <max_child_depth> deep`;
-- `dir` inside a worktree not owned by the caller or an ancestor, whatever
-  symlinks lead there: `dir is in another session's worktree`;
 - a harness that cannot be launched: the launch error; no child is created;
 - a first message the child's harness refuses: its error; no child is created;
 - the daemon shutting down: `daemon is shutting down`; no child is created.
@@ -278,19 +290,16 @@ according to who prompted the child.
 
 `create_top_level_session` starts a top-level session for the caller and sends
 it its first message. It takes `title` and `message`, and optional `workspace`,
-`worktree`, `harness`, `model`, and `effort`. `workspace` is the absolute path
-of a workspace, matched as [`workspace/create`](protocol.md#workspacecreate)
-matches one, so a symlink to it or a path that differs only in case names it;
-without it, the session starts in the caller's workspace. Unless `worktree` is
-`false`, the session is created in a new worktree as
-[`session/create`](protocol.md#sessioncreate) creates one with `worktree`; with
-`false`, it runs in the workspace's directory. Its settings are resolved as
-`create_session` resolves a child's. The session is published, labeled with
-`title`, and the result returned when it is recorded; the message then reaches
-it as `send_message` delivers it, starting it. A start that fails drops the
-message and tells the caller, and the session remains, parked. The result is
-JSON: `session_id`, `directory`, and `worktree` when it has one. Only the
-current harness can call it during a running turn. Stop, turn end, or
+`harness`, `model`, and `effort`. `workspace` is the absolute path of a
+workspace, matched as [`workspace/create`](protocol.md#workspacecreate) matches
+one, so a symlink to it or a path that differs only in case names it; without
+it, the session starts in the caller's workspace. The session starts in the
+workspace's directory. Its settings are resolved as `create_session` resolves a
+child's. The session is published, labeled with `title`, and the result returned
+when it is recorded; the message then reaches it as `send_message` delivers it,
+starting it. A start that fails drops the message and tells the caller, and the
+session remains, parked. The result is JSON: `session_id` and `directory`. Only
+the current harness can call it during a running turn. Stop, turn end, or
 cancellation of the MCP request withdraws an unanswered call; nothing is created
 until it is allowed. Refusals:
 
@@ -306,8 +315,7 @@ until it is allowed. Refusals:
 - a caller being deleted: `session is being deleted`;
 - `harness`, `model`, or `effort` refused as `create_session` refuses them;
 - the `session/create` refusals that follow its settings checks, such as `daemon
-  is shutting down`, `workspace not found`, or a repository that cannot have a
-  worktree; no session is created.
+  is shutting down` or `workspace not found`; no session is created.
 
 The session is not the caller's child: it sends the caller no
 [reports](#session-reports), the caller cannot message or archive it, and the
@@ -366,9 +374,8 @@ session`, `session not found`, or `cursor out of range`.
 
 `archive_session` takes `session_id`, a child of the caller, and archives it and
 every session beneath it as [`session/archive`](protocol.md#sessionarchive)
-does, without `discard_changes`. Unsaved work in an owned checkout refuses the
-call. Success returns `Archived <session_id>.` followed by any cleanup warnings
-naming the affected roots. Archiving an archived family succeeds.
+does, leaving their directories as they are. Success returns `Archived
+<session_id>.`. Archiving an archived family succeeds.
 
 ### `unarchive_session`
 

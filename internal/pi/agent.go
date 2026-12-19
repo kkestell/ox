@@ -103,7 +103,8 @@ type Agent struct {
 	published *agent.Update
 	usage     []agent.UsageWindow // the subscription usage this process last published
 
-	workspace    string
+	launch       string          // where the process runs, which relative paths start from
+	directory    string          // where the session works, for Auto's file checks
 	approved     map[string]bool // Ox tools that pass through to oxd
 	onUpdate     func(agent.Update)
 	onResumable  func(string)
@@ -117,7 +118,7 @@ func newAgent(stdin io.Writer, events chan agent.Event, done chan struct{}, term
 	a := &Agent{
 		stdin: json.NewEncoder(stdin), events: events, done: done, terminate: terminate, reaped: reaped,
 		phase: &starting{}, calls: map[string]func(record){}, settings: options.Settings, resumed: options.Resume,
-		workspace: options.Workspace, approved: map[string]bool{},
+		launch: options.Workspace, directory: options.Directory, approved: map[string]bool{},
 		onUpdate: options.OnUpdate, onResumable: options.OnResumable, onConfigured: options.OnConfigured, onError: options.OnError,
 	}
 	for _, tool := range options.MCP.Tools {
@@ -763,6 +764,10 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	}
 	return nil
 }
+
+// SetDirectory takes effect at once: Ox routes each tool call by the
+// directory it holds then.
+func (a *Agent) SetDirectory(dir string) { a.directory = dir }
 
 // Configure writes a model or effort change to Pi, one command at a time, and
 // reads it back from Pi's state.

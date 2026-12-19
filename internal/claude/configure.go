@@ -25,6 +25,10 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	return nil
 }
 
+// SetDirectory takes effect at once: Ox routes each can_use_tool request
+// by the directory it holds then.
+func (a *Agent) SetDirectory(dir string) { a.directory = dir }
+
 // Configure sends Claude a control request for each changed setting, one at a
 // time, each after Claude acknowledges the one before.
 func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {

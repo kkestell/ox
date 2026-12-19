@@ -36,7 +36,7 @@ func (a *Agent) controlRequest(requestID string, request json.RawMessage) {
 	if !tool.RequiresUserInteraction {
 		call = fileCall(tool.ToolName, tool.Input)
 	}
-	if autocheck.Route(a.settings.PermissionMode, call, a.workspace) == autocheck.Run {
+	if autocheck.Route(a.settings.PermissionMode, call.From(a.launch), a.directory) == autocheck.Run {
 		a.allow(requestID, tool.Input)
 	} else {
 		a.approvals.Ask(approval)

@@ -127,9 +127,7 @@ private enum Pending: Equatable {
     case stopProcess
     case answer(String, approval: String)
     case markRead(MarkRead)
-    // repository and creation are a new-session draft's workspace/get and
-    // session/create, by the draft's ID.
-    case repository(String)
+    // creation is a new-session draft's session/create, by the draft's ID.
     case creation(String)
     case action(ListAction)
     case file(FileTarget)
@@ -223,9 +221,6 @@ public enum ListAction: Sendable, Hashable {
 public enum Confirmation: Sendable, Equatable {
     case destroy(String)
     case removeWorkspace(String)
-    // archive asks to archive the session anyway, discarding the work in its
-    // worktree that oxd gave as the reason it refused.
-    case archive(String, reason: String)
 }
 
 // Renaming is the Rename prompt: what it renames, the text it opened with,
@@ -358,9 +353,6 @@ public final class Store {
     public private(set) var marking: Set<MarkRead> = []
     // failure is the alert's message: why oxd refused an action.
     public private(set) var failure: String?
-    // archiveWarnings are why archives left worktrees behind, oldest first,
-    // each shown until the user acknowledges it.
-    public private(set) var archiveWarnings: [String] = []
     // confirmation is the question waiting on the user.
     public private(set) var confirmation: Confirmation?
     // renaming is the Rename prompt, while it shows.
@@ -416,8 +408,7 @@ public final class Store {
     @ObservationIgnored private var saved: [SavedDraft] = []
 
     // init starts with the drafts draftFolder holds that still hold text or
-    // an image. Each asks whether its workspace is in a repository once it
-    // shows.
+    // an image.
     public init(
         dial: @escaping @MainActor () async throws -> Connection, retryDelay: Duration,
         notifier: (any Notifier)? = nil, drafts draftFolder: DraftFolder? = nil
@@ -518,7 +509,6 @@ public final class Store {
         link = .up(connection)
         ask(.workspaceList, for: .listing)
         ask(.harnessList, for: .catalog)
-        if let draft = shownNewSession, draft.repository == .unknown { askRepository(draft.id) }
         for (id, image) in images where image.load == .loading {
             ask(.sessionImage(selectedSession!, imageID: id), for: .image(id))
         }
@@ -567,7 +557,6 @@ public final class Store {
         case .stopProcess: settleStopProcess(outcome)
         case .answer(let id, let approval): settleAnswer(id, approval, outcome)
         case .markRead(let mark): settleMarkRead(mark, outcome)
-        case .repository(let id): settleRepository(id, outcome)
         case .creation(let id): settleCreation(id, outcome)
         case .action(let action): settleAction(action, outcome)
         case .file(let target): settleFile(target, outcome)
@@ -605,8 +594,7 @@ public final class Store {
     // requests, except a changes listing in flight, which runs to its end and
     // whose reply is ignored. Its open follow-up editor closes unless a save
     // or removal is in flight. A draft left with nothing in it ends, with any
-    // image it is loading. A shown draft whose repository is unknown asks
-    // about it, and a shown file tree lists the selected session's.
+    // image it is loading. A shown file tree lists the selected session's.
     private func select(item: Selection?, previous: Transcript? = nil) {
         guard item != selection else { return }
         let left = selection
@@ -639,7 +627,6 @@ public final class Store {
             ask(.sessionGet(id), for: .transcript)
         case .newSession(let id):
             transcript = .none
-            if newSession(id)?.repository == .unknown { askRepository(id) }
         case nil:
             transcript = .none
         }
@@ -1444,6 +1431,16 @@ public final class Store {
         }
     }
 
+    // showMovedDirectory shows the selected session's new directory in place
+    // of the one it left: its open file closes and its tree is listed afresh.
+    private func showMovedDirectory() {
+        folders = [:]
+        expanded = []
+        closeFile()
+        changes = nil
+        refreshFiles()
+    }
+
     // refreshFiles lists the selected session's directory, each expanded
     // folder, and its changes again, keeping what the tree shows until the
     // new listings arrive.
@@ -1540,11 +1537,9 @@ public final class Store {
 
     // MARK: New session
 
-    // Each new-session draft is a NewSession, its form and whether its
-    // workspace is in a repository, and the chat under its ID, its text,
-    // images, error, and creation. It asks oxd two things: workspace/get,
-    // settled by settleRepository, and session/create, settled by
-    // settleCreation. It ends when its session is created, the user discards
+    // Each new-session draft is a NewSession, its form, and the chat under
+    // its ID, its text, images, error, and creation. It asks oxd for
+    // session/create, settled by settleCreation. It ends when its session is created, the user discards
     // it, its workspace is gone, or the selection leaves it with nothing in
     // it. The drafts the sidebar lists are saved in draftFolder.
 
@@ -1593,51 +1588,23 @@ public final class Store {
     }
 
     // editNewSession replaces the draft's form while no creation is in
-    // flight. A new workspace takes a new question about its repository.
+    // flight.
     public func editNewSession(_ id: String, _ form: NewSessionForm) {
         guard let index = newSessions.firstIndex(where: { $0.id == id }), !creating(id) else { return }
-        let moved = form.workspaceID != newSessions[index].form.workspaceID
         newSessions[index].form = form
-        if moved {
-            newSessions[index].repository = .unknown
-            askRepository(id)
-        }
         saveDrafts()
     }
 
-    // askRepository asks whether the draft's workspace is in a repository,
-    // forgetting the question about the workspace it left. While the link is
-    // down, connected asks.
-    private func askRepository(_ id: String) {
-        guard let draft = newSession(id) else { return }
-        forget { $0 == .repository(id) }
-        ask(.workspaceGet(draft.form.workspaceID), for: .repository(id))
-    }
-
-    // settleRepository records whether the draft's workspace is in a
-    // repository. When oxd cannot say, as for a workspace removed meanwhile,
-    // the session runs in the workspace directory. A question the lost
-    // connection cut off stays unknown, to be asked on the next.
-    private func settleRepository(_ id: String, _ outcome: Outcome) {
-        guard let index = newSessions.firstIndex(where: { $0.id == id }) else { return }
-        switch outcome {
-        case .reply(.repository(let repository)): newSessions[index].repository = .known(repository)
-        case .reply: newSessions[index].repository = .known(false)
-        case .lost: break
-        }
-    }
-
     // canCreate is whether the draft can create its session: the link is up,
-    // the repository is known, the draft holds text or images, and nothing is
-    // in flight in its chat.
+    // the draft holds text or images, and nothing is in flight in its chat.
     public func canCreate(_ id: String) -> Bool {
-        guard connection != nil, let draft = newSession(id), case .known = draft.repository else { return false }
+        guard connection != nil, newSession(id) != nil else { return false }
         let chat = chat(id)
         return chat.request == nil && chat.sendable(self.draft(id)) && !chat.isLoadingImages
     }
 
     // create takes the draft's prompt and sends it in session/create with its
-    // settings, and a worktree only when the user chose one in a repository.
+    // settings.
     public func create(_ id: String) {
         guard canCreate(id), let draft = newSession(id) else { return }
         let form = draft.form
@@ -1646,7 +1613,7 @@ public final class Store {
             .sessionCreate(
                 Creation(
                     workspaceID: form.workspaceID, harness: form.harness, model: form.model, effort: form.effort,
-                    permissionMode: form.permissionMode, worktree: form.worktree && draft.offersWorktree, prompt: prompt)),
+                    permissionMode: form.permissionMode, prompt: prompt)),
             for: .creation(id))
         chats[id]!.request = .create(prompt)
         chats[id]!.error = nil
@@ -1695,7 +1662,7 @@ public final class Store {
     // draft leaves nothing selected.
     private func dropNewSession(_ id: String) {
         guard newSessions.contains(where: { $0.id == id }) else { return }
-        forget { $0 == .repository(id) || $0 == .creation(id) }
+        forget { $0 == .creation(id) }
         newSessions.removeAll { $0.id == id }
         chats.removeValue(forKey: id)
         texts.removeValue(forKey: id)
@@ -1816,24 +1783,19 @@ public final class Store {
         if ask(request, for: .action(action)) { actions.insert(action) }
     }
 
-    // settleAction ends the action. An archive refused for unsaved work asks
-    // to discard it, one that left a worktree behind queues its warning, and
-    // a workspace added while the draft shows becomes the draft's workspace.
-    // Any other refusal, or the lost connection, raises the alert.
+    // settleAction ends the action. A workspace added while the draft shows
+    // becomes the draft's workspace. A refusal, or the lost connection,
+    // raises the alert.
     private func settleAction(_ action: ListAction, _ outcome: Outcome) {
         actions.remove(action)
         switch (action, outcome) {
-        case (.archive(let session), .reply(.unsavedWork(let reason))):
-            confirmation = .archive(session, reason: reason)
-        case (.archive, .reply(.archived(let warning?))):
-            archiveWarnings.append(warning)
         case (.addWorkspace, .reply(.workspace(let workspaceID))):
             if let draft = shownNewSession {
                 var form = draft.form
                 form.workspaceID = workspaceID
                 editNewSession(draft.id, form)
             }
-        case (_, .reply(.failure(let message))), (_, .reply(.unsavedWork(let message))):
+        case (_, .reply(.failure(let message))):
             failure = message
         case (_, .lost):
             failure = lostConnection
@@ -1843,7 +1805,7 @@ public final class Store {
     }
 
     public func archive(_ id: String) {
-        if canArchive(id) { act(.sessionArchive(id, discardChanges: false), .archive(id)) }
+        if canArchive(id) { act(.sessionArchive(id), .archive(id)) }
     }
 
     public func unarchive(_ id: String) {
@@ -1949,10 +1911,6 @@ public final class Store {
             if canDestroy(id) { act(.sessionDestroy(id), .destroy(id)) }
         case .removeWorkspace(let id):
             if canRemoveWorkspace(id) { act(.workspaceRemove(id), .removeWorkspace(id)) }
-        case .archive(let id, _):
-            // The family is archived already when work written during its
-            // archive kept the worktree's folder.
-            if familyFree(id) { act(.sessionArchive(id, discardChanges: true), .archive(id)) }
         }
     }
 
@@ -1963,10 +1921,6 @@ public final class Store {
 
     public func dismissFailure() {
         failure = nil
-    }
-
-    public func dismissArchiveWarning() {
-        if !archiveWarnings.isEmpty { archiveWarnings.removeFirst() }
     }
 
     // Apply consecutive transcript updates together, before the next reply
@@ -2098,11 +2052,14 @@ public final class Store {
     // settleListing replaces the listing whole. An approval that ended while
     // the link was down sent no update: its session is gone or no longer
     // requires action. A turn notice goes once its session is read on any
-    // device. A draft whose workspace is gone ends.
+    // device. A draft whose workspace is gone ends. A selected session that
+    // moved while the link was down shows its new directory.
     private func settleListing(_ outcome: Outcome) {
         switch outcome {
         case .reply(.listing(let new)):
+            let moved = selectedSession.flatMap { id in listing?.sessions[id].map { $0.directory != new.sessions[id]?.directory } } ?? false
             listing = new
+            if moved { showMovedDirectory() }
             withdrawNotices { key, session in
                 switch key {
                 case .approval: new.sessions[session]?.state != .requiresAction
@@ -2151,6 +2108,9 @@ public final class Store {
             listing!.order[session.workspaceID]!.append(session.id)
         case .sessionLabeled(let id, let label):
             listing!.sessions[id]?.label = label
+        case .sessionMoved(let id, let directory):
+            listing!.sessions[id]?.directory = directory
+            if id == selectedSession { showMovedDirectory() }
         case .sessionConfigured(let id, let settings, let pending, let error):
             listing!.sessions[id]?.pending = pending
             if case .live(id, let live) = transcript { live.configure(settings) }

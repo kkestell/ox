@@ -211,7 +211,7 @@ func TestStopHoldsToolCallUntilAgentEndsCalls(t *testing.T) {
 	}{
 		{"shell", "shell call cancelled", map[string]any{"command": "touch ran"}},
 		{"create_session", "tool call cancelled", map[string]any{"name": "child", "title": "Child", "message": "hi", "dir": ".."}},
-		{"create_top_level_session", "tool call cancelled", map[string]any{"title": "T", "message": "hi", "worktree": false}},
+		{"create_top_level_session", "tool call cancelled", map[string]any{"title": "T", "message": "hi"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			release := make(chan func(), 1)
@@ -587,7 +587,7 @@ func TestNewClearsShellOutput(t *testing.T) {
 	}
 	cfg := fakeConfig(1)
 	cfg.Titling.Harness, cfg.AutoParkMinutes = "titler", new(int)
-	s, err := New(openStore(t), cfg, map[string]agent.Harness{"fake": {Start: fake.Start}, "titler": {Ask: fake.Ask}}, MCP{}, t.TempDir(), dir, "", nil, openrouter.NewMemory(""))
+	s, err := New(openStore(t), cfg, map[string]agent.Harness{"fake": {Start: fake.Start}, "titler": {Ask: fake.Ask}}, MCP{}, dir, "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +679,7 @@ func TestShellTeardown(t *testing.T) {
 				}
 			case "destroy":
 				c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "manual"})
-				call := m.send("tools/call", map[string]any{"name": "create_top_level_session", "arguments": map[string]any{"title": "T", "message": "hi", "worktree": false}})
+				call := m.send("tools/call", map[string]any{"name": "create_top_level_session", "arguments": map[string]any{"title": "T", "message": "hi"}})
 				u := c.update(id, agent.UpdateApproval)
 				c.call("session/destroy", params)
 				first := c.next(func(msg message) bool {

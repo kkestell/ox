@@ -326,7 +326,7 @@ func (sess *session) start(expectedDir string) error {
 	if sess.agent() != nil {
 		return nil
 	}
-	directory, err := sess.availableDirectory()
+	directory, err := sess.usable(sess.launch)
 	if err != nil {
 		return err
 	}
@@ -340,6 +340,7 @@ func (sess *session) start(expectedDir string) error {
 	options := agent.Options{
 		SessionID: sess.id,
 		Workspace: directory,
+		Directory: sess.directory,
 		Resume:    sess.resumeToken,
 		Called:    sess.history.called,
 
@@ -357,7 +358,7 @@ func (sess *session) start(expectedDir string) error {
 		OnConfigured: sess.adopt,
 		OnError:      func(err error) { log.Printf("session %s: %v", sess.id, err) },
 	}
-	// A child may have waited for the parent, approval, or Git since Ox
+	// A child may have waited for the parent or approval since Ox
 	// checked the requested directory. Never follow a redirected symlink.
 	if expectedDir != "" {
 		physical, err := filepath.EvalSymlinks(directory)
@@ -459,26 +460,13 @@ func (sess *session) destroy(reply func(error)) {
 		}
 		return
 	}
-	owners := family.ownedWorktrees()
-	if err := sess.checkWorktrees(owners); err != nil {
-		family.apply(nil)
-		reply(err)
-		return
-	}
 	retired := family.apply(func(m *session) []<-chan struct{} { return m.teardown(true) })
 	go func() {
 		for _, reaped := range retired {
 			<-reaped
 		}
 		var err error
-		for _, w := range slices.Backward(owners) {
-			if err = w.delete(); err != nil {
-				err = w.removalError(sess, err)
-				break
-			}
-		}
-		// A worktree refusal parks everyone without deleting a row. On
-		// success, remove children before their parent, on each owner.
+		// Remove children before their parent, each on its owner.
 		finished := make(chan error)
 		for _, child := range slices.Backward(family.members[1:]) {
 			child.post(func() { finished <- child.finishDelete(err) })

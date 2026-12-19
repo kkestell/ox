@@ -502,6 +502,10 @@ func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
 	return nil
 }
 
+// SetDirectory takes effect at once: Ox routes each permission request by
+// the directory it holds then.
+func (a *Agent) SetDirectory(dir string) { a.options.Directory = dir }
+
 func (a *Agent) Configure(change agent.ModelEffort, done func(error)) {
 	if change == a.options.Settings.ModelEffort() {
 		done(nil)

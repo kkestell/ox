@@ -33,8 +33,12 @@ type Session struct {
 	// ResumeToken is the harness's token for resuming the conversation,
 	// empty until the harness has saved enough to resume it.
 	ResumeToken string
-	// Directory is the absolute directory the harness runs in, fixed at
+	// LaunchDirectory is the absolute directory the harness runs in, fixed at
 	// creation.
+	LaunchDirectory string
+	// Directory is the absolute directory the session works in: where its
+	// shell commands run and its files are browsed. It starts at
+	// LaunchDirectory and moves with set_directory.
 	Directory string
 	CreatedAt time.Time
 	// Child is set for a child session, nil for a top-level one.
@@ -46,10 +50,6 @@ type Session struct {
 	// Title is a top-level session's title: the one the session that started
 	// it gave it, or else its generated title, empty until it has one.
 	Title string
-	// Worktree is the root of the git worktree the session owns, empty for a non-owner. Fixed at creation.
-	Worktree string
-	// WorktreeBranch is the branch archive last saved for restoration, or empty.
-	WorktreeBranch string
 	// Read is the history position through which the user has read the
 	// session, 0 before any.
 	Read int64
@@ -184,16 +184,15 @@ const directPrompt = `json_extract(data, '$.type') = 'prompt' AND json_extract(d
 
 // sessionsQuery selects each session with its facts from the side tables, in
 // creation order, in the columns scanSession reads.
-const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.directory,
-		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''), coalesce(wt.worktree, ''),
-		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(wb.branch, ''), coalesce(rd.position, 0),
+const sessionsQuery = `SELECT s.workspace_id, s.id, s.harness, s.model, s.effort, s.permission_mode, s.resume_token, s.created_at, s.launch_directory, s.directory,
+		c.parent_id, c.name, c.title, a.session_id IS NOT NULL, coalesce(t.title, ''),
+		p.session_id IS NOT NULL, pause.session_id IS NOT NULL, coalesce(rd.position, 0),
 		coalesce((SELECT max(id) FROM events e WHERE e.session_id = s.id
 			AND e.marks_unread), 0),
 		(SELECT created_at FROM events WHERE session_id = s.id AND ` + directPrompt + ` ORDER BY id DESC LIMIT 1)
 	FROM sessions s LEFT JOIN children c ON c.session_id = s.id
-		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id LEFT JOIN worktrees wt ON wt.session_id = s.id
-		LEFT JOIN paused pause ON pause.session_id = s.id
-		LEFT JOIN worktree_branches wb ON wb.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
+		LEFT JOIN archived a ON a.session_id = s.id LEFT JOIN pinned p ON p.session_id = s.id LEFT JOIN titles t ON t.session_id = s.id
+		LEFT JOIN paused pause ON pause.session_id = s.id LEFT JOIN reads rd ON rd.session_id = s.id
 	ORDER BY s.created_at, s.rowid`
 
 // scanSession decodes a row of sessionsQuery into its workspace's ID and its
@@ -202,9 +201,9 @@ func scanSession(rows *sql.Rows) (workspaceID string, r *Session, err error) {
 	r = &Session{}
 	var created string
 	var parentID, name, title, lastUserMessageAt sql.NullString
-	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.Directory,
-		&parentID, &name, &title, &r.Archived, &r.Title, &r.Worktree,
-		&r.Pinned, &r.Paused, &r.WorktreeBranch, &r.Read, &r.Finished, &lastUserMessageAt); err != nil {
+	if err := rows.Scan(&workspaceID, &r.ID, &r.Harness, &r.Model, &r.Effort, &r.PermissionMode, &r.ResumeToken, &created, &r.LaunchDirectory, &r.Directory,
+		&parentID, &name, &title, &r.Archived, &r.Title,
+		&r.Pinned, &r.Paused, &r.Read, &r.Finished, &lastUserMessageAt); err != nil {
 		return "", nil, err
 	}
 	if parentID.Valid {
@@ -272,16 +271,17 @@ func (s *Store) SetWorkspaceName(workspaceID, name string) error {
 	return err
 }
 
-// AddSession stores a session, and with it a child session's child row and a
-// session's title and worktree.
+// AddSession stores a session, launched in its directory, and with it a child
+// session's child row and a session's title.
 func (s *Store) AddSession(workspaceID string, r *Session) error {
 	if !filepath.IsAbs(r.Directory) {
 		return errors.New("session directory must be an absolute path")
 	}
+	r.LaunchDirectory = r.Directory
 	return withTx(s.db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT INTO sessions (id, workspace_id, harness, model, effort, permission_mode, resume_token, created_at, directory)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.ID, workspaceID, r.Harness, r.Model, r.Effort, r.PermissionMode, r.ResumeToken, formatTime(r.CreatedAt), r.Directory); err != nil {
+		if _, err := tx.Exec(`INSERT INTO sessions (id, workspace_id, harness, model, effort, permission_mode, resume_token, created_at, launch_directory, directory)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.ID, workspaceID, r.Harness, r.Model, r.Effort, r.PermissionMode, r.ResumeToken, formatTime(r.CreatedAt), r.LaunchDirectory, r.Directory); err != nil {
 			return err
 		}
 		if c := r.Child; c != nil {
@@ -292,11 +292,6 @@ func (s *Store) AddSession(workspaceID string, r *Session) error {
 		}
 		if r.Title != "" {
 			if _, err := tx.Exec(`INSERT INTO titles (session_id, title) VALUES (?, ?)`, r.ID, r.Title); err != nil {
-				return err
-			}
-		}
-		if r.Worktree != "" {
-			if _, err := tx.Exec(`INSERT INTO worktrees (session_id, worktree) VALUES (?, ?)`, r.ID, r.Worktree); err != nil {
 				return err
 			}
 		}
@@ -317,10 +312,12 @@ func (s *Store) SetTitle(sessionID, title string) error {
 	return err
 }
 
-// SetWorktreeBranch stores the branch to restore after archive.
-func (s *Store) SetWorktreeBranch(sessionID, branch string) error {
-	_, err := s.db.Exec(`INSERT INTO worktree_branches (session_id, branch) VALUES (?, ?)
-		ON CONFLICT (session_id) DO UPDATE SET branch = excluded.branch`, sessionID, branch)
+// SetDirectory stores the directory a session works in.
+func (s *Store) SetDirectory(sessionID, directory string) error {
+	if !filepath.IsAbs(directory) {
+		return errors.New("session directory must be an absolute path")
+	}
+	_, err := s.db.Exec(`UPDATE sessions SET directory = ? WHERE id = ?`, directory, sessionID)
 	return err
 }
 

@@ -145,36 +145,64 @@ func TestImages(t *testing.T) {
 	}
 }
 
-// A session's worktree and the branch it was last on are read with it; a child
-// cannot have one.
-func TestWorktrees(t *testing.T) {
-	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
-	if err := st.AddSession("w", &Session{ID: "owner", Directory: "/t/x/sub", Worktree: "/t/x", CreatedAt: time.Now()}); err != nil {
+// A session moves from the directory it launched in, which stays fixed, and
+// its directory reads back through a reopen.
+func TestDirectories(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ox.db")
+	st := openWorkspace(t, path)
+	if err := st.AddSession("w", &Session{ID: "s", Directory: "/w", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddSession("w", &Session{ID: "plain", Directory: "/w", CreatedAt: time.Now()}); err != nil {
+	if err := st.SetDirectory("s", "relative"); err == nil {
+		t.Fatal("a relative directory was stored")
+	}
+	if err := st.SetDirectory("s", "/elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	child := &Session{ID: "child", Directory: "/t/y/sub", Worktree: "/t/y", CreatedAt: time.Now(),
-		Child: &Child{ParentID: "owner", Name: "worker", Title: "Worker"}}
-	if err := st.AddSession("w", child); err != nil {
+	st.Close()
+	st, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetWorktreeBranch("child", "worker"); err != nil {
-		t.Fatal(err)
-	}
-	for _, branch := range []string{"ox/x", "renamed"} {
-		if err := st.SetWorktreeBranch("owner", branch); err != nil {
-			t.Fatal(err)
-		}
-	}
+	defer st.Close()
 	workspaces, err := st.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sessions := workspaces[0].Sessions; len(sessions) != 3 || sessions[2].Worktree != child.Worktree || sessions[2].WorktreeBranch != "worker" || *sessions[2].Child != *child.Child || sessions[0].Worktree != "/t/x" || sessions[0].WorktreeBranch != "renamed" ||
-		sessions[1].Worktree != "" || sessions[1].WorktreeBranch != "" {
-		t.Fatalf("Workspaces read %+v, %+v", sessions[0], sessions[len(sessions)-1])
+	if got := workspaces[0].Sessions[0]; got.LaunchDirectory != "/w" || got.Directory != "/elsewhere" {
+		t.Fatalf("the session reads back launched in %q, working in %q", got.LaunchDirectory, got.Directory)
+	}
+}
+
+// A database whose sessions predate moving directories opens with each
+// session launched where it works, without the worktree tables.
+func TestOpenAddsLaunchDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ox.db")
+	st := openWorkspace(t, path)
+	if err := st.AddSession("w", &Session{ID: "s", Directory: "/w/sub", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`ALTER TABLE sessions DROP COLUMN launch_directory;
+		CREATE TABLE worktrees (session_id TEXT PRIMARY KEY, worktree TEXT NOT NULL);
+		CREATE TABLE worktree_branches (session_id TEXT PRIMARY KEY, branch TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	workspaces, err := st.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := workspaces[0].Sessions[0]; got.LaunchDirectory != "/w/sub" || got.Directory != "/w/sub" {
+		t.Fatalf("the session reads back launched in %q, working in %q", got.LaunchDirectory, got.Directory)
+	}
+	var n int
+	if err := st.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('worktrees', 'worktree_branches')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("the worktree tables remain: %d, %v", n, err)
 	}
 }
 
@@ -183,7 +211,7 @@ func TestSessionsReadBack(t *testing.T) {
 	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	created := time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC)
 	full := &Session{ID: "full", Harness: "claude", Model: "opus", Effort: "high", PermissionMode: "plan", ResumeToken: "token",
-		Directory: "/t/x/sub", Worktree: "/t/x", Title: "Title", CreatedAt: created}
+		Directory: "/t/x/sub", Title: "Title", CreatedAt: created}
 	child := &Session{ID: "child", Directory: "/w", CreatedAt: created.Add(time.Second),
 		Child: &Child{ParentID: "full", Name: "worker", Title: "Worker"}}
 	titled := &Session{ID: "titled", Directory: "/w", CreatedAt: created.Add(2 * time.Second)}
@@ -212,7 +240,6 @@ func TestSessionsReadBack(t *testing.T) {
 	finished := add(`{"type":"result"}`, true)
 	read := add(`{"type":"parked"}`, false)
 	for _, err := range []error{
-		st.SetWorktreeBranch("full", "ox/x"),
 		st.SetArchived([]string{"full"}, true),
 		st.SetTitle("titled", "Generated"),
 		st.SetPinned("titled", true),
@@ -228,7 +255,7 @@ func TestSessionsReadBack(t *testing.T) {
 	}
 	wantFull := *full
 	wantFull.LastUserMessageAt = latest
-	wantFull.WorktreeBranch, wantFull.Archived, wantFull.Read, wantFull.Finished = "ox/x", true, read, finished
+	wantFull.Archived, wantFull.Read, wantFull.Finished = true, read, finished
 	wantTitled := *titled
 	wantTitled.Title, wantTitled.Pinned = "Generated", true
 	want := []*Session{&wantFull, child, &wantTitled, bare}
@@ -241,7 +268,7 @@ func TestSessionsReadBack(t *testing.T) {
 func TestDeleteSessionDeletesItsRows(t *testing.T) {
 	st := openWorkspace(t, filepath.Join(t.TempDir(), "ox.db"))
 	for _, s := range []*Session{
-		{ID: "parent", Directory: "/t/x", Worktree: "/t/x", CreatedAt: time.Now()},
+		{ID: "parent", Directory: "/t/x", CreatedAt: time.Now()},
 		{ID: "child", Directory: "/w", CreatedAt: time.Now(), Child: &Child{ParentID: "parent", Name: "worker", Title: "Worker"}},
 	} {
 		if err := st.AddSession("w", s); err != nil {
@@ -255,7 +282,6 @@ func TestDeleteSessionDeletesItsRows(t *testing.T) {
 	for _, err := range []error{
 		st.SetRead("parent", position),
 		st.SetTitle("parent", "Title"),
-		st.SetWorktreeBranch("parent", "ox/x"),
 		st.SetArchived([]string{"parent"}, true),
 		st.SetPinned("parent", true),
 		st.SetPaused("parent", true),
@@ -265,7 +291,7 @@ func TestDeleteSessionDeletesItsRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tables := []string{"sessions", "events", "reads", "children", "archived", "pinned", "paused", "titles", "worktrees", "worktree_branches", "images"}
+	tables := []string{"sessions", "events", "reads", "children", "archived", "pinned", "paused", "titles", "images"}
 	rows := func(table string) int {
 		t.Helper()
 		var n int

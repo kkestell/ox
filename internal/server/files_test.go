@@ -19,12 +19,7 @@ import (
 // in another checkout, but neither operation follows symlinks out of its root.
 func TestSessionFiles(t *testing.T) {
 	dir, outside, archived := gitRepo(t), t.TempDir(), t.TempDir()
-	worktrees, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkout := filepath.Join(worktrees, "active")
-	runGit(t, "-C", dir, "worktree", "add", "--detach", checkout)
+	checkout := t.TempDir()
 	for _, folder := range []string{"src", "src/nested", "empty"} {
 		if err := os.Mkdir(filepath.Join(dir, folder), 0o755); err != nil {
 			t.Fatal(err)
@@ -80,17 +75,11 @@ func TestSessionFiles(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "src", "main.go"), filepath.Join(checkout, "leak")); err != nil {
 		t.Fatal(err)
 	}
-	replaced := checkout + "-replaced"
-	if err := os.Symlink(outside, replaced); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Remove(replaced) })
 	st := openStore(t)
 	storeParked(t, st, dir,
 		&store.Session{ID: "s", Harness: "fake"},
-		&store.Session{ID: "w", Harness: "fake", Directory: checkout, Worktree: checkout, Child: &store.Child{ParentID: "s", Name: "worker", Title: "Worker"}},
-		&store.Session{ID: "x", Harness: "fake", Directory: archived, Worktree: archived},
-		&store.Session{ID: "r", Harness: "fake", Directory: replaced, Worktree: replaced},
+		&store.Session{ID: "w", Harness: "fake", Directory: checkout, Child: &store.Child{ParentID: "s", Name: "worker", Title: "Worker"}},
+		&store.Session{ID: "x", Harness: "fake", Directory: archived},
 	)
 	storeParked(t, st, outside, &store.Session{ID: "o", Harness: "fake"})
 	if err := st.SetArchived([]string{"x"}, true); err != nil {
@@ -207,19 +196,10 @@ func TestSessionFiles(t *testing.T) {
 	refused("session/read_file", in("missing.txt"), -32000, "no such file or directory")
 	refused("session/read_file", in(filepath.Join(checkout, "big.txt")), -32000, "file is larger than 1 MiB")
 	refused("session/read_file", in(filepath.Join(checkout, "leak")), -32000, "")
-	refused("session/read_file", in(filepath.Join(replaced, "secret")), -32000, "")
 	for _, path := range []string{"", "../x", checkout + "/../" + filepath.Base(checkout) + "/notes.md"} {
 		refused("session/read_file", in(path), -32602, "path must be relative to the directory or a clean absolute path")
 	}
 	for _, path := range []string{filepath.Join(outside, "secret"), filepath.Join(archived, "notes.md")} {
 		refused("session/read_file", in(path), -32602, "path is outside the workspace's checkouts")
 	}
-
-	runGit(t, "-C", dir, "worktree", "remove", "--force", checkout)
-	path := in(filepath.Join(checkout, "notes.md"))
-	refused("session/read_file", path, -32000, "no such file or directory")
-	if err := os.Mkdir(checkout, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	refused("session/read_file", path, -32000, "restore worktree")
 }

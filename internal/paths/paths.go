@@ -47,12 +47,6 @@ func Pairing() (string, error) {
 	return file("XDG_STATE_HOME", filepath.Join(".local", "state"), "pairing.json")
 }
 
-// Worktrees is the directory of session worktrees, beneath $XDG_DATA_HOME or
-// ~/.local/share.
-func Worktrees() (string, error) {
-	return file("XDG_DATA_HOME", filepath.Join(".local", "share"), "worktrees")
-}
-
 // ShellOutput is the directory of shell commands' full output, beneath
 // $XDG_STATE_HOME or ~/.local/state.
 func ShellOutput() (string, error) {
