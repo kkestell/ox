@@ -312,8 +312,8 @@ struct ActionButton<Target>: View {
     }
 }
 
-// GroupHeading is a row that heads a group in the sidebar: its label, then a
-// chevron, down while the group shows and right while it is hidden. A click or
+// GroupHeading has a leading chevron, down while the group shows and right
+// while it is hidden, followed by the workspace name. A click or
 // tap anywhere on it shows or hides the group, and it never selects. A group
 // with nothing to show, whose open is nil, has no chevron and does not toggle.
 private struct GroupHeading<Label: View>: View {
@@ -322,11 +322,12 @@ private struct GroupHeading<Label: View>: View {
     let toggle: () -> Void
     @ViewBuilder let label: Label
     var body: some View {
-        HStack(spacing: 6) {
-            label
-            if let open { Chevron(open: open).foregroundStyle(.secondary) }
-            Spacer(minLength: 0)
-        }
+        label
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, childIndent)
+            .overlay(alignment: .leading) {
+                if let open { Chevron(open: open).foregroundStyle(.secondary) }
+            }
 #if os(macOS)
         .padding(.bottom, 4)
 #endif
@@ -418,8 +419,7 @@ let childIndent: CGFloat = 20
 let childIndent: CGFloat = 24
 #endif
 
-// A draft's document icon occupies the status dot's column so its prompt
-// lines up with the session titles.
+// Drafts share the session rows' title and trailing status columns.
 private struct SidebarDraftRow: View {
     let store: Store
     let row: SidebarRow
@@ -442,11 +442,12 @@ private struct SidebarDraftRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc").foregroundStyle(.secondary)
-                .frame(width: sidebarIconWidth)
             FadingText(text: label)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "doc").foregroundStyle(.secondary)
+                .frame(width: sidebarIconWidth)
         }
+        .padding(.leading, childIndent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue("Draft")
@@ -516,13 +517,8 @@ struct SessionRow: View, Equatable {
     }
 
     private func row(processes: Int) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: mark == .background || mark == .archived ? "circle" : "circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(dotColor)
-                    .frame(width: sidebarIconWidth)
-                    .accessibilityHidden(true)
+        HStack(spacing: 6) {
+            Group {
 #if os(macOS)
                 TimelineView(.everyMinute) { context in
                     label(processes: processes)
@@ -531,6 +527,9 @@ struct SessionRow: View, Equatable {
 #else
                 label(processes: processes)
 #endif
+            }
+            .padding(.leading, childIndent)
+            .overlay(alignment: .leading) {
                 if let family {
                     // A plain button takes its own click or tap, so the row
                     // neither selects nor opens the session.
@@ -548,6 +547,11 @@ struct SessionRow: View, Equatable {
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
             }
+            Image(systemName: mark == .background || mark == .archived ? "circle" : "circle.fill")
+                .font(.caption2)
+                .foregroundStyle(dotColor)
+                .frame(width: sidebarIconWidth)
+                .accessibilityHidden(true)
         }
     }
 
