@@ -65,18 +65,19 @@ final class PhoneTranscriptTests: OxUITestCase {
         app.buttons["Allow"].tap()
         waitForTurn()
         app.buttons["Processes"].tap()
-        let short = app.buttons["Done, Shell, echo ok"]
+        let short = app.buttons["Done, echo ok"]
         let wrapped = app.staticTexts[long]
         expectExists(short)
         expectExists(wrapped)
-        let title = short.staticTexts["Shell"].frame
+        let title = short.staticTexts["echo ok"].frame
         let icon = short.images["terminal"].frame
         let size = wrapped.frame.size
-        XCTAssertGreaterThan(size.height, short.staticTexts["echo ok"].frame.height)
+        XCTAssertGreaterThan(size.height, title.height)
+        XCTAssertLessThan(short.images["chevron.right"].frame.minX - title.maxX, title.height)
         for state in ["Expanded", "Collapsed"] {
             short.tap()
             expect(short, "value == %@", state)
-            XCTAssertEqual(short.staticTexts["Shell"].frame, title)
+            XCTAssertEqual(short.staticTexts["echo ok"].frame, title)
             XCTAssertEqual(short.images["terminal"].frame, icon)
             XCTAssertEqual(wrapped.frame.size, size)
         }

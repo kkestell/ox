@@ -49,14 +49,13 @@ struct ProcessesView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         ToolStatusIcon(symbol: "terminal", status: process.status)
                         if description.isEmpty {
-                            Text("Shell").fontWeight(.medium)
-                            Text(process.command).font(.toolSummary).foregroundStyle(.secondary)
+                            Text(process.command).monospaced()
                         } else {
                             Text(description).fontWeight(.medium)
                         }
-                        Spacer(minLength: 0)
                         Chevron(open: open).foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
