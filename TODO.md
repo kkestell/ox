@@ -103,12 +103,6 @@ Give every session an agent name, distinct from its title, and attribute message
 - Whether the sidebar shows the name alongside the title.
 - The field's single name across protocol, store, Go, and Ox.app (`from_label` would become `from_name` or similar).
 
-### #552 — Edit settings in the web client and apply them on save
-
-https://github.com/kkestell/ox/issues/552 · label: enhancement
-
-`oxd` and `ox` read `config.json` only at startup, so any change to harnesses, models, defaults, titling, or `web_address` needs a restart. The settings screen (next milestone) should edit the configuration and apply it as soon as it is saved, without restarting `oxd` or `ox`.
-
 ### #622 — Let a session message a top-level session it started
 
 https://github.com/kkestell/ox/issues/622 · label: enhancement
