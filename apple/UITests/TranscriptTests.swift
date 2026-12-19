@@ -139,7 +139,7 @@ final class TranscriptTests: OxUITestCase {
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
         expectExists(app.staticTexts["Line 80."])
-        send("shell echo hi")
+        send("shell Print greeting: echo hi")
         expectExists(app.element("permission-request"), timeout: 20)
         scrollUp()
         activate(app.buttons["Deny"])

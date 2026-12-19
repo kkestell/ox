@@ -1084,7 +1084,7 @@ func checkLiveShellApproval(t *testing.T, c *client, id, dir, file string, appro
 	command := "touch " + file
 	l := &live{t: t, c: c}
 	cards := 0
-	l.turn(id, "Use Ox's shell tool to run `"+command+"`. If denied, do not retry. Then finish briefly.", func(r liveRequest) any {
+	l.turn(id, "Use Ox's shell tool with command `"+command+"` and description `Create "+file+"`. If denied, do not retry. Then finish briefly.", func(r liveRequest) any {
 		if r.ToolName != liveShell || shellCommand(r.Input) != command {
 			return agent.Deny{Message: "not needed for this check"}
 		}

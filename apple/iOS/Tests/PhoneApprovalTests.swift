@@ -5,7 +5,7 @@ final class PhoneApprovalTests: OxUITestCase {
     func testAllowRunsTheCall() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "shell echo approved-output")]), selecting: 0)
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell Print approved output: echo approved-output")]), selecting: 0)
         let card = app.element("permission-request")
         expectExists(card)
         app.buttons["Allow"].tap()

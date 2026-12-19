@@ -17,7 +17,7 @@ import (
 )
 
 func shellTool() tool {
-	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. Set `description` to a short label for the Processes list naming the action and target, e.g. “Run iPhone layout tests”. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and combined output, whose middle, when long, is replaced by a note naming the file that holds all of it, or a process ID once the command has run five seconds, so a command meant only to wait longer, such as `sleep 30`, waits for nothing. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do other work or end the turn until it arrives.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
+	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. Set `description` to a short label for the Processes list naming the action and target, e.g. “Run iPhone layout tests”. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and combined output, whose middle, when long, is replaced by a note naming the file that holds all of it, or a process ID once the command has run five seconds, so a command meant only to wait longer, such as `sleep 30`, waits for nothing. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do other work or end the turn until it arrives.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command", "description"}}}
 }
 func processTool() tool {
 	return tool{name: "shell_process", description: "Manage this session's shell commands. list takes no other fields. read takes a process_id and returns retained output without consuming it. stop requests termination of that process group. write sends literal text (up to 16 KiB, no implicit newline) to a command started with stdin, optionally closing stdin after delivery.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"list", "read", "write", "stop"}}, "process_id": map[string]string{"type": "string"}, "text": map[string]string{"type": "string"}, "close_stdin": map[string]string{"type": "boolean"}}, "required": []string{"action"}}}
@@ -49,11 +49,14 @@ func parseShell(name string, raw json.RawMessage) (a shellArgs, err error) {
 	if name == "shell" {
 		a.action = "launch"
 		get("command", &a.command, true)
-		get("description", &a.description, false)
+		get("description", &a.description, true)
 		get("background", &a.background, false)
 		get("stdin", &a.stdin, false)
 		if strings.TrimSpace(a.command) == "" {
 			return a, errors.New("command is required")
+		}
+		if strings.TrimSpace(a.description) == "" {
+			return a, errors.New("description is required")
 		}
 	} else {
 		get("action", &a.action, true)
@@ -89,7 +92,7 @@ const inlineWait = 5 * time.Second
 type processRow struct {
 	ID          string    `json:"process_id"`
 	Command     string    `json:"command"`
-	Description string    `json:"description,omitempty"`
+	Description string    `json:"description"`
 	Started     time.Time `json:"started_at"`
 	State       string    `json:"state"`
 	Finished    time.Time `json:"finished_at,omitzero"`

@@ -53,25 +53,25 @@ final class PhoneTranscriptTests: OxUITestCase {
     }
 
     func testProcessHeadersKeepTheirSizeAndPosition() throws {
-        let search = "rg -n 'Run a fresh bash|mcp__ox__shell|When .*shell|Run commands with|description.*command' "
+        let description = "Find shell tool descriptions in the server and development scripts"
+        let command = "timeout 30 rg -n 'Run a fresh bash|mcp__ox__shell|When .*shell|Run commands with|description.*command' "
             + "internal scripts -g '!*.json*' -g '!**/*_test.go' -g '!*.sum' | cut -c1-200 | head -75"
-        let command = "timeout 30 \(search)"
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "shell \(command)")]), selecting: 0)
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell \(description): \(command)")]), selecting: 0)
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
         waitForTurn()
-        send("shell echo ok")
+        send("shell Print status: echo ok")
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
         waitForTurn()
         app.buttons["Processes"].tap()
-        let short = app.buttons["Done, echo ok"]
-        let wrapped = app.staticTexts.matching(named(search)).firstMatch
+        let short = app.buttons["Done, Print status"]
+        let wrapped = app.staticTexts[description]
         expectExists(short)
         expectExists(wrapped)
-        let title = short.staticTexts["echo ok"].frame
+        let title = short.staticTexts["Print status"].frame
         let icon = short.images["terminal"].frame
         let size = wrapped.frame.size
         XCTAssertGreaterThan(size.height, title.height)
@@ -80,7 +80,7 @@ final class PhoneTranscriptTests: OxUITestCase {
         for state in ["Expanded", "Collapsed"] {
             short.tap()
             expect(short, "value == %@", state)
-            XCTAssertEqual(short.staticTexts["echo ok"].frame, title)
+            XCTAssertEqual(short.staticTexts["Print status"].frame, title)
             XCTAssertEqual(short.images["terminal"].frame, icon)
             XCTAssertEqual(wrapped.frame.size, size)
         }

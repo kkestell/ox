@@ -760,7 +760,7 @@ func TestMCPProtocol(t *testing.T) {
 	result = mcp.call("tools/list", map[string]any{})
 	// Each tool's required arguments, in any order.
 	want := map[string][]string{
-		"shell": {"command"}, "shell_process": {"action"}, "set_directory": {"dir"},
+		"shell": {"command", "description"}, "shell_process": {"action"}, "set_directory": {"dir"},
 		"list_models": nil, "list_sessions": nil, "notify_user": nil, "send_message": {"text", "to"}, "interrupt_session": {"session_id"}, "read_session": {"to"},
 		"report_to_parent": {"text"}, "archive_session": {"session_id"}, "unarchive_session": {"session_id"}, "create_session": {"message", "name", "title"},
 		"create_top_level_session": {"message", "title"},
@@ -1211,7 +1211,7 @@ func TestSetDirectory(t *testing.T) {
 						t.Fatalf("listed folder after the move: %+v, %v", folder.Entries, err)
 					}
 					if mode == agent.YOLO {
-						if p := shellResult(t, m, "shell", map[string]any{"command": "pwd -P"}, false); p["output"] != mustEval(t, want)+"\n" {
+						if p := shellResult(t, m, "shell", map[string]any{"command": "pwd -P", "description": "Check the working directory"}, false); p["output"] != mustEval(t, want)+"\n" {
 							t.Fatalf("shell ran in %q, want %s", p["output"], want)
 						}
 					}
@@ -1277,7 +1277,7 @@ func TestSetDirectory(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		r := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]string{"command": "pwd -P"}})
+		r := m.send("tools/call", map[string]any{"name": "shell", "arguments": map[string]string{"command": "pwd -P", "description": "Check the working directory"}})
 		u := c.update(id, agent.UpdateApproval)
 		if text, refused := m.tool(tool, map[string]string{"dir": "sub"}); refused {
 			t.Fatal(text)

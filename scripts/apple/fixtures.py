@@ -280,7 +280,7 @@ class Script:
 
     - a prompt in turns: its turn's responses, in order, one for each request of the turn.
     - "reason <text>": reasoning, then a reply.
-    - "shell <command>": a call to Ox's shell tool; the next request, with its result, gets a reply.
+    - "shell <description>: <command>": a call to Ox's shell tool; the next request gets a reply.
     - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds by default,
       for Stop and prompts sent while working.
     - "quiet": a reply of "Working 0." and then 60 seconds without output, for a turn that works while Ox
@@ -323,7 +323,8 @@ class Script:
         if verb == "reason":
             return [("reasoning", f"Thinking about {rest}.\nWeighing {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
-            return [("call", "mcp__ox__shell", {"command": rest})]
+            description, command = rest.split(": ", 1)
+            return [("call", "mcp__ox__shell", {"command": command, "description": description})]
         if verb == "slow" and (not rest or rest.isdigit()):
             return [("slow", int(rest or 60))]
         if prompt == "quiet":

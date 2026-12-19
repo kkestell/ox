@@ -65,7 +65,7 @@ export default function(pi) {
     if (!shell || message.role !== "assistant") return;
     shell = false;
     if (message.stopReason !== "stop" && message.stopReason !== "toolUse") return;
-    const call = { type: "toolCall", id: "stop_approval", name: "mcp__ox__shell", arguments: { command: "true" } };
+    const call = { type: "toolCall", id: "stop_approval", name: "mcp__ox__shell", arguments: { command: "true", description: "Check shell approval" } };
     return { message: { ...message, stopReason: "toolUse", content: [call] } };
   });
   pi.on("message_update", (event, ctx) => {
