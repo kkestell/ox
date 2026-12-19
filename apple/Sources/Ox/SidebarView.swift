@@ -351,7 +351,7 @@ struct Chevron: View {
         Image(systemName: "chevron.right")
             .font(chevronFont)
             .rotationEffect(.degrees(open ? 90 : 0))
-            .frame(width: trailingColumn)
+            .frame(width: sidebarIconWidth)
     }
 
 #if os(macOS)
@@ -418,9 +418,8 @@ let childIndent: CGFloat = 20
 let childIndent: CGFloat = 24
 #endif
 
-// SidebarDraftRow is a new-session draft's row: the first line of the draft's
-// prompt in line with the session titles, and the draft icon, as Mail marks
-// its Drafts mailbox, in the column of session marks.
+// A draft's document icon occupies the status dot's column so its prompt
+// lines up with the session titles.
 private struct SidebarDraftRow: View {
     let store: Store
     let row: SidebarRow
@@ -442,11 +441,11 @@ private struct SidebarDraftRow: View {
     }
 
     private var content: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
+            Image(systemName: "doc").foregroundStyle(.secondary)
+                .frame(width: sidebarIconWidth)
             FadingText(text: label)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "doc").foregroundStyle(.secondary)
-                .frame(minWidth: trailingColumn, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -455,8 +454,7 @@ private struct SidebarDraftRow: View {
     }
 }
 
-// trailingColumn is the width of a row's mark and of a heading's chevron.
-private let trailingColumn: CGFloat = 16
+private let sidebarIconWidth: CGFloat = 16
 
 // Shimmer sweeps a band of the secondary label color across text from its
 // leading to its trailing edge, pauses, and repeats while active. The band
@@ -511,20 +509,28 @@ struct SessionRow: View, Equatable {
         a.session == b.session && a.unread == b.unread && a.indent == b.indent && a.family == b.family
     }
 
-    // A pinned session's title is bold. The title and its chevron take the
-    // row's width up to the mark.
     var body: some View {
         ProcessCount(starts: session.processStarts) { processes in
             row(processes: processes)
         }
     }
 
-    // row marks a session with running shell processes with a green terminal
-    // before its mark.
     private func row(processes: Int) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 6) {
+                Image(systemName: mark == .background || mark == .archived ? "circle" : "circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(dotColor)
+                    .frame(width: sidebarIconWidth)
+                    .accessibilityHidden(true)
+#if os(macOS)
+                TimelineView(.everyMinute) { context in
+                    label(processes: processes)
+                        .help(shortAge(since: session.createdAt, now: context.date))
+                }
+#else
                 label(processes: processes)
+#endif
                 if let family {
                     // A plain button takes its own click or tap, so the row
                     // neither selects nor opens the session.
@@ -537,14 +543,11 @@ struct SessionRow: View, Equatable {
             }
             .padding(.leading, indent)
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if processes > 0 {
-                    Image(systemName: "apple.terminal").foregroundStyle(.green)
-                }
-                Group { trailing }
-                    .frame(minWidth: trailingColumn, alignment: .trailing)
+            if processes > 0 {
+                Image(systemName: "apple.terminal")
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
     }
 
@@ -561,34 +564,14 @@ struct SessionRow: View, Equatable {
 
     private var mark: SessionMark { sessionMark(session, unread: unread) }
 
-    // trailing shows the session's mark: an orange exclamation mark while it
-    // waits on the user, a spinner while it runs, a speech bubble in the
-    // accent color while unread, a clock while background work runs, and
-    // otherwise the time since it was created.
-    @ViewBuilder private var trailing: some View {
+    private var dotColor: Color {
         switch mark {
-        case .waiting: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-        case .running: ProgressView().controlSize(spinnerSize)
-        case .unread: Image(systemName: "bubble.left.fill").foregroundStyle(Color.accentColor)
-        case .background: Image(systemName: "clock").foregroundStyle(.secondary)
-        case .age: age
+        case .waiting: .orange
+        case .running, .background: .green
+        case .unread: .accentColor
+        case .idle, .archived: .gray
         }
     }
-
-    private var age: some View {
-        TimelineView(.everyMinute) { context in
-            Text(shortAge(since: session.createdAt, now: context.date))
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
-    }
-
-#if os(macOS)
-    private let spinnerSize = ControlSize.small
-#else
-    private let spinnerSize = ControlSize.regular
-#endif
 
     private var status: String {
         let state =

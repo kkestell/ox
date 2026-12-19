@@ -214,9 +214,9 @@ private func listing(_ sessions: [Session]) -> Listing {
         #expect(mark(.background, unread: true) == .unread)
         #expect(mark(.background) == .background)
         #expect(mark(.idle, unread: true) == .unread)
-        #expect(mark(.idle) == .age)
-        #expect(mark(.parked) == .age)
-        #expect(mark(.requiresAction, archived: true) == .age, "an archived session shows no state")
+        #expect(mark(.idle) == .idle)
+        #expect(mark(.parked) == .idle)
+        #expect(mark(.requiresAction, archived: true) == .archived)
         #expect(mark(.running, unread: true, archived: true) == .unread)
     }
 

@@ -128,31 +128,28 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden:
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
-// SessionMark is what a session's row shows at its trailing edge.
+// SessionMark is the status dot beside a session's title.
 public enum SessionMark: Equatable, Sendable {
-    case waiting, running, unread, background, age
+    case waiting, running, unread, background, idle, archived
 
     // calls is whether the mark calls for the user.
     public var calls: Bool { self == .waiting || self == .unread }
 }
 
-// sessionMark is a session's mark: waiting on the user, running, unread, with
-// background work, or else its age. An archived session shows only whether it
-// is unread.
+// Waiting and running take precedence over unread, except in the archive.
 public func sessionMark(_ session: Session, unread: Bool) -> SessionMark {
-    if session.archived { return unread ? .unread : .age }
+    if session.archived { return unread ? .unread : .archived }
     return switch session.state {
     case .requiresAction: .waiting
     case .running: .running
     case _ where unread: .unread
     case .background: .background
-    case .idle, .parked: .age
+    case .idle, .parked: .idle
     }
 }
 
-// shortAge is the time from date to now in its largest whole unit, as a
-// session's row shows it: "now" under a minute, then minutes, hours, days,
-// weeks, and years, such as "2m", "4h", and "2d".
+// shortAge is the age in a session title's tooltip: "now" under a minute,
+// otherwise the largest whole unit, such as "2m", "4h", or "2d".
 public func shortAge(since date: Date, now: Date) -> String {
     let minutes = Int(now.timeIntervalSince(date) / 60)
     let hours = minutes / 60
