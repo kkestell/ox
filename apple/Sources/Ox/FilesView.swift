@@ -107,23 +107,27 @@ private struct FolderRows: View {
             Text(message)
                 .foregroundStyle(.secondary)
         case .folder(let open):
-            EntryLabel(name: row.name, status: status, open: open)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
-                .accessibilityAction(.default) { toggle(row.path) }
-                .contentShape(Rectangle())
-                .onTapGesture { toggle(row.path) }
+            let empty = store.folders[row.path] == .value([])
+            HStack(spacing: 6) {
+                EntryLabel(name: row.name, status: status, symbol: "folder")
+                if !empty { Chevron(open: open).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(empty ? "Empty" : open ? "Expanded" : "Collapsed")
+            .accessibilityAction(.default) { toggle(row.path) }
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(row.path) }
         case .file:
             Group {
 #if os(macOS)
-                EntryLabel(name: row.name, status: status, open: nil)
+                EntryLabel(name: row.name, status: status, symbol: "doc")
                     .accessibilityIdentifier("file-\(row.path)")
                     .tag(row.path)
 #else
                 NavigationLink(value: DetailRoute.file(row.path)) {
-                    EntryLabel(name: row.name, status: status, open: nil)
+                    EntryLabel(name: row.name, status: status, symbol: "doc")
                 }
                 .navigationLinkIndicatorVisibility(.hidden)
 #endif
@@ -186,24 +190,20 @@ private struct FolderRows: View {
 
 // EntryLabel is a file's or folder's name, in its Git status's color and
 // faded out where the row cuts it short, with its icon in the secondary
-// color. Reserve the leading chevron's space on files so sibling icons align.
+// color.
 private struct EntryLabel: View {
     let name: String
     let status: FileStatus?
-    // open is whether a folder shows its entries, or nil for a file.
-    let open: Bool?
+    let symbol: String
 
     var body: some View {
         Label {
             FadingText(text: name)
                 .foregroundStyle(color)
         } icon: {
-            Image(systemName: open == nil ? "doc" : "folder")
+            Image(systemName: symbol)
+                .scaleEffect(0.92)
                 .foregroundStyle(.secondary)
-        }
-        .padding(.leading, childIndent)
-        .overlay(alignment: .leading) {
-            if let open { Chevron(open: open).foregroundStyle(.secondary) }
         }
     }
 
