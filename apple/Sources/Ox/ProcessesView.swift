@@ -61,6 +61,8 @@ struct ProcessesView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
 #if os(iOS)
+                    // Center just the header in the tap target. Including the
+                    // details would lift a one-line title when the row opens.
                     .frame(minHeight: 44)
 #endif
                     .contentShape(Rectangle())

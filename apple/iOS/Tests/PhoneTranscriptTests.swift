@@ -1,6 +1,6 @@
 import XCTest
 
-// The transcript across the background and Files, and opening reasoning.
+// The transcript across the background and Files, and opening reasoning and processes.
 final class PhoneTranscriptTests: OxUITestCase {
     // Output that arrives while Ox is in the background, with its connection
     // closed, shows when it returns: the reloaded transcript rests at its
@@ -50,6 +50,36 @@ final class PhoneTranscriptTests: OxUITestCase {
         let kept = try XCTUnwrap(place(), "\(text) stays laid out")
         XCTAssertEqual(kept, top, accuracy: 1, "the view keeps its place across Files")
         XCTAssertTrue(app.buttons["Scroll to Bottom"].exists, "the way back still shows")
+    }
+
+    func testProcessHeadersKeepTheirSizeAndPosition() throws {
+        let long = "echo this command needs more than a single line in the process list"
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell \(long)")]), selecting: 0)
+        expectExists(app.buttons["Allow"])
+        app.buttons["Allow"].tap()
+        waitForTurn()
+        send("shell echo ok")
+        expectExists(app.buttons["Allow"])
+        app.buttons["Allow"].tap()
+        waitForTurn()
+        app.buttons["Processes"].tap()
+        let short = app.buttons["Done, Shell, echo ok"]
+        let wrapped = app.staticTexts[long]
+        expectExists(short)
+        expectExists(wrapped)
+        let title = short.staticTexts["Shell"].frame
+        let icon = short.images["terminal"].frame
+        let size = wrapped.frame.size
+        XCTAssertGreaterThan(size.height, short.staticTexts["echo ok"].frame.height)
+        for state in ["Expanded", "Collapsed"] {
+            short.tap()
+            expect(short, "value == %@", state)
+            XCTAssertEqual(short.staticTexts["Shell"].frame, title)
+            XCTAssertEqual(short.images["terminal"].frame, icon)
+            XCTAssertEqual(wrapped.frame.size, size)
+        }
     }
 
     // Opening a row holds the view still, so its content opens below its
