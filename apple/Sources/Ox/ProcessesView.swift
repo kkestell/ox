@@ -49,14 +49,16 @@ struct ProcessesView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         ToolStatusIcon(symbol: "terminal", status: process.status)
                         if description.isEmpty {
-                            Text(process.command).monospaced()
+                            // Keep the work, not the standard timeout prefix, in the preview.
+                            let command = process.command.replacing(/^\s*timeout\s+\d+[smhd]?\s+/, with: "")
+                            Text(command.split(whereSeparator: \.isWhitespace).joined(separator: " ")).monospaced()
                         } else {
                             Text(description).fontWeight(.medium)
                         }
                         Chevron(open: open).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .lineLimit(nil)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 4)
 #if os(iOS)

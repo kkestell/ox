@@ -53,10 +53,12 @@ final class PhoneTranscriptTests: OxUITestCase {
     }
 
     func testProcessHeadersKeepTheirSizeAndPosition() throws {
-        let long = "echo this command needs more than a single line in the process list"
+        let search = "rg -n 'Run a fresh bash|mcp__ox__shell|When .*shell|Run commands with|description.*command' "
+            + "internal scripts -g '!*.json*' -g '!**/*_test.go' -g '!*.sum' | cut -c1-200 | head -75"
+        let command = "timeout 30 \(search)"
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "shell \(long)")]), selecting: 0)
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell \(command)")]), selecting: 0)
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
         waitForTurn()
@@ -66,13 +68,14 @@ final class PhoneTranscriptTests: OxUITestCase {
         waitForTurn()
         app.buttons["Processes"].tap()
         let short = app.buttons["Done, echo ok"]
-        let wrapped = app.staticTexts[long]
+        let wrapped = app.staticTexts.matching(named(search)).firstMatch
         expectExists(short)
         expectExists(wrapped)
         let title = short.staticTexts["echo ok"].frame
         let icon = short.images["terminal"].frame
         let size = wrapped.frame.size
         XCTAssertGreaterThan(size.height, title.height)
+        XCTAssertLessThan(size.height, 3 * title.height)
         XCTAssertLessThan(short.images["chevron.right"].frame.minX - title.maxX, title.height)
         for state in ["Expanded", "Collapsed"] {
             short.tap()
@@ -81,6 +84,8 @@ final class PhoneTranscriptTests: OxUITestCase {
             XCTAssertEqual(short.images["terminal"].frame, icon)
             XCTAssertEqual(wrapped.frame.size, size)
         }
+        wrapped.tap()
+        expectExists(app.staticTexts.matching(named(command)).firstMatch)
     }
 
     // Opening a row holds the view still, so its content opens below its
