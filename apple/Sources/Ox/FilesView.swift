@@ -93,10 +93,7 @@ private struct FolderRows: View {
         ForEach(treeRows) { row in
             Group { label(row, status: statuses[row.path]) }
                 .padding(.leading, CGFloat(row.depth) * childIndent)
-#if os(iOS)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-#endif
+                .sidebarRow()
         }
     }
 
@@ -189,8 +186,7 @@ private struct FolderRows: View {
 
 // EntryLabel is a file's or folder's name, in its Git status's color and
 // faded out where the row cuts it short, with its icon in the secondary
-// color. A folder's name is followed by the chevron that shows whether it is
-// open, as a session's is by its family's.
+// color. Reserve the leading chevron's space on files so sibling icons align.
 private struct EntryLabel: View {
     let name: String
     let status: FileStatus?
@@ -198,17 +194,16 @@ private struct EntryLabel: View {
     let open: Bool?
 
     var body: some View {
-        HStack(spacing: 6) {
-            Label {
-                FadingText(text: name)
-                    .foregroundStyle(color)
-            } icon: {
-                Image(systemName: open == nil ? "doc" : "folder")
-                    .foregroundStyle(.secondary)
-            }
-            if let open {
-                Chevron(open: open)
-            }
+        Label {
+            FadingText(text: name)
+                .foregroundStyle(color)
+        } icon: {
+            Image(systemName: open == nil ? "doc" : "folder")
+                .foregroundStyle(.secondary)
+        }
+        .padding(.leading, childIndent)
+        .overlay(alignment: .leading) {
+            if let open { Chevron(open: open).foregroundStyle(.secondary) }
         }
     }
 
