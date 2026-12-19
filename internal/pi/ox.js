@@ -124,8 +124,7 @@ The user may see only the question dialog: tool results and text you wrote earli
   })
 }
 
-// answered is Claude Code's AskUserQuestion result for input's answers; see
-// docs/dev/harnesses/claude-code.md.
+// answered formats input's answers as a Claude Code AskUserQuestion result.
 function answered({ questions, answers = {} }) {
   const given = questions.filter((q) => answers[q.question])
   if (given.length === 0) {

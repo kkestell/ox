@@ -1,5 +1,5 @@
 .PHONY: run-dev restart-dev install build-go build-dev test-go test-live update-fixtures lint-go \
-	format-go format-docs measure install-hooks install-skills
+	format-go format-docs install-hooks install-skills
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -53,7 +53,7 @@ build-dev:
 	go build -race -buildvcs=false -o .state/bin/ $(GO_COMMANDS)
 
 test-go: lint-go
-	scripts/one-at-a-time.sh go test -race ./...
+	go test -race ./...
 
 lint-go: $(GOLANGCI_LINT)
 	gofmt -l $$(git ls-files --cached --others --exclude-standard '*.go') | (! grep .)
@@ -73,11 +73,7 @@ update-fixtures:
 # test-live drives Claude Code and Pi with Haiku and agy with Gemini 4 Hydrogen,
 # and checks Auto's decision model.
 test-live:
-	OX_LIVE=1 scripts/one-at-a-time.sh go test -race -count=1 -run TestLive -v ./internal/server
-
-# measure prints size and complexity of every tracked Go file, as staged.
-measure:
-	@python3 scripts/metrics.py
+	OX_LIVE=1 go test -race -count=1 -run TestLive -v ./internal/server
 
 format-docs:
 	dprint fmt

@@ -5,5 +5,5 @@
     "lineWidth": 80,
     "textWrap": "always"
   },
-  "includes": ["docs/**/*.md"]
+  "includes": ["research/**/*.md"]
 }
