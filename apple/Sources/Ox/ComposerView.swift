@@ -699,8 +699,15 @@ struct SettingsLabel: View {
             }
             if pending { ProgressView().controlSize(.mini) }
         }
+        .font(labelFont)
         .lineLimit(1)
     }
+
+#if os(iOS)
+    private let labelFont = Font.subheadline
+#else
+    private let labelFont = Font.callout
+#endif
 }
 
 // NewSessionMenus are a new-session draft's settings menu: the model grouped
