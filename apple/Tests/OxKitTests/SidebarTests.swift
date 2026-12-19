@@ -7,8 +7,8 @@ private func session(
     pinned: Bool = false, archived: Bool = false
 ) -> Session {
     Session(
-        id: id, workspaceID: workspace, label: id, directory: "/\(workspace)", state: state, parentID: parent,
-        archived: archived, pinned: pinned, harness: "claude")
+        id: id, workspaceID: workspace, label: id, directory: "/\(workspace)", state: state,
+        child: parent.map { Session.Child(parentID: $0, name: id) }, archived: archived, pinned: pinned, harness: "claude")
 }
 
 // tree lays sessions out as "id(children)" strings.

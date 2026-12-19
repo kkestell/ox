@@ -8,11 +8,10 @@ import Testing
         matchingSkills(draft: draft, skills: skills).map(\.name)
     }
 
-    @Test func aSlashTokenMatchesNamesWithOrWithoutThePrefix() {
+    @Test func aSlashTokenMatchesSkillNamePrefixesIgnoringCase() {
         #expect(names("/") == ["echo", "review", "explain"])
         #expect(names("/EC") == ["echo"])
-        #expect(names("/ox:e") == ["echo", "explain"])
-        #expect(names("/ox:") == ["echo", "review", "explain"])
+        #expect(names("/e") == ["echo", "explain"])
         #expect(names("/zz") == [])
     }
 
@@ -23,6 +22,6 @@ import Testing
     }
 
     @Test func aSkillsCommandLeavesRoomForArguments() {
-        #expect(Skill(name: "echo").command == "/ox:echo ")
+        #expect(Skill(name: "echo").command == "/echo ")
     }
 }

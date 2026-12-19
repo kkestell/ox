@@ -80,8 +80,9 @@ private func approval(_ tool: String, _ input: [String: JSONValue]) -> Approval 
             fields[try #require(tool["name"] as? String)] = properties.mapValues { $0["type"] as? String ?? "" }
         }
         #expect(ox.names == Set(fields.keys))
-        for (tool, field) in subjectField where ox.name(of: tool) != nil {
-            #expect(fields[tool]?[field] != nil, "\(tool) takes no \(field)")
+        for (tool, field) in subjectField {
+            guard let name = ox.name(of: tool) else { continue }
+            #expect(fields[name]?[field] != nil, "\(name) takes no \(field)")
         }
         var input: [String: JSONValue] = [:]
         for (field, type) in try #require(fields["create_top_level_session"]) {

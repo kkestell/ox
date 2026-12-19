@@ -39,7 +39,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                 #expect(session == params["session_id"] as? String)
                 let type = params["type"] as! String
                 switch (type, update) {
-                case ("prompt", .prompt(let input)), ("prompt_queued", .promptQueued(let input)):
+                case ("prompt", .prompt(let input, _, _)), ("prompt_queued", .promptQueued(let input)):
                     #expect(input.text == params["text"] as? String)
                 case ("reasoning_delta", .reasoningDelta(let text)), ("text_delta", .textDelta(let text)):
                     #expect(text == params["text"] as? String)
@@ -84,7 +84,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         for type in ["prompt", "prompt_queued"] {
             let inbound = try decode(update("s", ["type": type, "message_id": "m", "text": "", "images": ["i1", "i2"]]))
             switch inbound {
-            case .update(_, .prompt(let input))?, .update(_, .promptQueued(let input))?:
+            case .update(_, .prompt(let input, nil, nil))?, .update(_, .promptQueued(let input))?:
                 #expect(input.images == ["i1", "i2"])
             default:
                 Issue.record("\(type) decoded as \(String(describing: inbound))")
@@ -120,8 +120,8 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         #expect(listing.workspaces.map(\.path) == ["/tmp/oxfixture"])
         let order = try #require(listing.order[listing.workspaces[0].id])
         #expect(order == ["top", "child", "grandchild", "pinned", "archived"])
-        #expect(listing.sessions["child"]?.parentID == "top")
-        #expect(listing.sessions["grandchild"]?.parentID == "child")
+        #expect(listing.sessions["child"]?.child == Session.Child(parentID: "top", name: "child"))
+        #expect(listing.sessions["grandchild"]?.child == Session.Child(parentID: "child", name: "grandchild"))
         #expect(listing.sessions["pinned"]?.pinned == true)
         #expect(listing.sessions["archived"]?.archived == true)
         #expect(listing.sessions["archived"]?.state == .parked)
@@ -178,18 +178,15 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
         #expect(transcript.rows.count == 10)
         #expect(transcript.settings == Settings(model: "claude-haiku-5-5", effort: "max", permissionMode: "auto"))
-        #expect(transcript.taken == ["message1", "message2", "message3", "message4"])
         #expect(transcript.context == ContextUsage(tokens: 50000, window: 200000))
     }
 
     @Test func creationReplyDecodes() throws {
-        guard case .reply(_, .created(let session, let message))? = try decode(fixture("create.jsonl")[0], answering: .sessionCreate(creation))
-        else {
+        guard case .reply(_, .created(let session))? = try decode(fixture("create.jsonl")[0], answering: .sessionCreate(creation)) else {
             Issue.record("not a creation reply")
             return
         }
         #expect(session == "pinned")
-        #expect(message == "message1")
     }
 
     @Test func catalogReplyDecodes() throws {
@@ -199,11 +196,12 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         }
         #expect(catalog.harnesses["claude"]?.models.map(\.id) == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
         #expect(catalog.harnesses["claude"]?.models[0].efforts.map(\.id) == ["low", "medium", "high", "xhigh", "max"])
-        #expect(catalog.harnesses["ur"]?.models.count == 3)
-        #expect(catalog.harnesses["pi"]?.models.map(\.id) == ["claude-haiku-5-5"])
+        #expect(catalog.harnesses["pi"]?.models.map(\.id) == [
+            "claude-haiku-5-5", "openrouter/moonshotai/kimi-k3", "openrouter/z-ai/glm-5",
+        ])
         #expect(catalog.harnesses["claude"]?.skills == true)
-        #expect(catalog.harnesses["ur"]?.skills == false)
-        #expect(catalog.harnesses["pi"]?.skills == false)
+        #expect(catalog.harnesses["pi"]?.skills == true)
+        #expect(catalog.commands.map(\.name) == ["clear", "compact"])
         #expect(catalog.permissionModes == [
             Option(id: "manual", name: "Manual"), Option(id: "auto", name: "Auto"), Option(id: "yolo", name: "YOLO"),
         ])
@@ -225,7 +223,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     }
 
     @Test func decodesIPhonePairing() throws {
-        for (request, method) in [(Request.iphonePairing, "iphone/pairing"), (.iphoneUnpair, "iphone/unpair")] {
+        for (request, method) in [(Request.iphonePairing, "remote/pairing"), (.iphoneUnpair, "remote/unpair")] {
             let object = try json(String(decoding: request.definition.line(id: RequestID(value: 7)), as: UTF8.self))
             #expect(object["method"] as? String == method)
             #expect((object["params"] as? [String: Any])?.isEmpty == true)
@@ -265,11 +263,11 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
                 return
             }
         }
-        try expect(.sessionSend("s", text: "", images: []), ["message_id": "m"]) {
-            if case .sent(messageID: "m") = $0 { true } else { false }
+        try expect(.sessionSend("s", .send, text: "", images: []), ["message_id": "m"]) {
+            if case .done = $0 { true } else { false }
         }
         try expect(.sessionCreate(creation), ["session_id": "s", "message_id": "m"]) {
-            if case .created(sessionID: "s", messageID: "m") = $0 { true } else { false }
+            if case .created(sessionID: "s") = $0 { true } else { false }
         }
         try expect(.sessionImage("s", imageID: "i"), ["mime_type": "image/png", "data": "AQID"]) {
             if case .image(Data([1, 2, 3]), .png) = $0 { true } else { false }
@@ -280,7 +278,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             if case .folder([FolderEntry(name: "a", folder: true), FolderEntry(name: "b.txt", folder: false)]) = $0 { true } else { false }
         }
         try expect(.sessionReadFile("s", path: "a"), ["text": "Hello.\n"]) {
-            if case .file("Hello.\n") = $0 { true } else { false }
+            if case .file(.text("Hello.\n")) = $0 { true } else { false }
         }
         try expect(
             .sessionListChanges("s"), ["branch": "b", "files": [["path": "a", "status": "modified", "added": 2, "removed": 1]]]
@@ -335,11 +333,11 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
 
     @Test func requestsEncodeToTheirProtocolLines() throws {
         #expect(try encoded(.harnessList) == ("harness/list", [:]))
-        let send = try encoded(.sessionSend("s", text: "Hi.", images: []))
+        let send = try encoded(.sessionSend("s", .send, text: "Hi.", images: []))
         #expect(send.method == "session/send")
         #expect(send.params == ["session_id": "s", "text": "Hi."], "no images, no images field")
         let withImages = try json(String(
-            decoding: Request.sessionSend("s", text: "", images: [Data([1, 2, 3]), Data([4])])
+            decoding: Request.sessionSend("s", .send, text: "", images: [Data([1, 2, 3]), Data([4])])
                 .definition.line(id: RequestID(value: 7)), as: UTF8.self))
         #expect(withImages["params"] as? [String: AnyHashable] == [
             "session_id": "s", "text": "", "images": ["AQID", "BA=="],
@@ -509,10 +507,10 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         let tool = try row(update)
         let ox = try decodedCatalog().oxTools
         #expect(tool.label(ox) == "Write")
-        #expect(tool.summary(ox) == "/tmp/a.txt")
+        #expect(tool.summary(ox) == .path("/tmp/a.txt", opens: true))
     }
 
-    // Only a call that may be send_message keeps its to and text whole.
+    // A call that may be send_message keeps its to and text whole.
     @Test func largeTextOfAnotherToolIsCompacted() throws {
         let text = "\n" + String(repeating: "x", count: 1 << 20)
         let update = try toolUse("mcp__other__post", ["to": "a\nb", "text": text])
@@ -525,19 +523,19 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
     @Test func summaryOfALineIndentedPastTheCutIsItsText() throws {
         let tool = try row("Odd", "{\"note\":\"\(String(repeating: " ", count: 120))text\"}")
         #expect(tool.input == ["note": "text"])
-        #expect(tool.summary(try decodedCatalog().oxTools) == "text")
+        #expect(tool.summary(try decodedCatalog().oxTools) == .text("text"))
     }
 
     @Test(arguments: [
-        ("mcp__ox__create_session", #"{"name":"n","title":"Plan it","brief":"b"}"#, "CreateSession", "Plan it"),
-        ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", "Top"),
-        ("mcp__ox__list_sessions", "{}", "ListSessions", ""),
-        ("mcp__ox__archive_session", #"{"session_id":"abc"}"#, "ArchiveSession", "abc"),
-        ("view_image", #"{"path":"/tmp/a.png"}"#, "View", "/tmp/a.png"),
-        ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", "b"),
-        ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", String(repeating: "p", count: 120)),
-    ])
-    func toolNames(name: String, input: String, label: String, summary: String) throws {
+        ("mcp__ox__create_session", #"{"name":"n","title":"Plan it"}"#, "CreateSession", .text("Plan it")),
+        ("create_top_level_session", #"{"title":"Top"}"#, "CreateTopLevelSession", .text("Top")),
+        ("mcp__ox__list_sessions", "{}", "ListSessions", .text("")),
+        ("mcp__ox__archive_session", #"{"session_id":"abc"}"#, "ArchiveSession", .text("abc")),
+        ("view_image", #"{"path":"/tmp/a.png"}"#, "View", .path("/tmp/a.png", opens: true)),
+        ("mcp__other__tool", #"{"zeta":"z","alpha":1,"beta":"b"}"#, "mcp__other__tool", .text("b")),
+        ("Grep", "{\"pattern\":\"\(String(repeating: "p", count: 200))\"}", "Grep", .text(String(repeating: "p", count: 120))),
+    ] as [(String, String, String, ToolSummary)])
+    func toolNames(name: String, input: String, label: String, summary: ToolSummary) throws {
         let tool = try row(name, input)
         let ox = try decodedCatalog().oxTools
         #expect(tool.label(ox) == label)
@@ -568,7 +566,7 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         let ox = try decodedCatalog().oxTools
         #expect(tool.label(ox) == "Bash")
         #expect(tool.symbol(ox) == "terminal")
-        #expect(tool.summary(ox) == summary)
+        #expect(tool.summary(ox) == .text(summary))
         #expect(tool.detail(ox) == .shell(Tool.Shell(command: try #require(command as? String))))
     }
 
@@ -580,8 +578,8 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
         let tool = try row(name, input)
         let ox = try decodedCatalog().oxTools
         #expect(tool.label(ox) == "SendMessage")
-        #expect(tool.summary(ox) == summary)
-        #expect(tool.detail(ox) == .message(Tool.Message(to: "abc", text: text)))
+        #expect(tool.summary(ox) == .text(summary))
+        #expect(tool.detail(ox) == .message(Tool.Message(recipient: .session("abc"), text: text)))
     }
 }
 

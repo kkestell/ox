@@ -114,13 +114,14 @@ private struct ItemSummary: Sendable, Equatable {
         #expect(items == (0..<16).map { ItemSummary(depth: $0, lines: Array(repeating: "x", count: $0 == 15 ? 2985 : 1)) })
     }
 
-    @Test func onlyWebAndMailLinksStayLinks() throws {
+    @Test func onlyWebAndMailLinksStayLinksWithoutFileResolution() throws {
         let blocks = parseMarkdown("[x](javascript:alert(1)) [y](https://example.com) [z](mailto:a@b.c)")
         guard case .paragraph(let text) = try #require(blocks.first) else {
             Issue.record("parsed as \(blocks)")
             return
         }
-        let links = text.runs.map { (String(text[$0.range].characters), $0.link?.absoluteString) }
+        let shown = linkingFiles(text, nil)
+        let links = shown.runs.map { (String(shown[$0.range].characters), $0.link?.absoluteString) }
         #expect(links.map(\.0).joined() == "x y z")
         #expect(links.compactMap(\.1) == ["https://example.com", "mailto:a@b.c"])
     }

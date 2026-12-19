@@ -69,7 +69,7 @@ private let numbered = "ox://[fd7a:115c:a1e0::1]:8765?fingerprint=\(fingerprint)
         let proof = "Q5kOFnecTp/TTV4m6kLcOb5BHFgo0CmP7T1aze3pky4="
         let request = try json(String(decoding: pairing.authentication(material), as: UTF8.self))
         #expect(pairing.authentication(material).last == 0x0A)
-        #expect(request["method"] as? String == "iphone/authenticate")
+        #expect(request["method"] as? String == "remote/authenticate")
         #expect(request["id"] as? Int == 0)
         #expect((request["params"] as? [String: Any])?["proof"] as? String == proof)
 

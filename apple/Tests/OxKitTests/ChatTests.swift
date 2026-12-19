@@ -8,15 +8,10 @@ import Testing
         var draft = "Hello."
         let attached = image()
         chat.images = [attached]
-        chat.sent = Sent(messageID: "previous", prompt: Outgoing(id: "old", text: "Old.", images: []))
         let prompt = chat.take(&draft, id: "local")
         #expect(prompt == Outgoing(id: "local", text: "Hello.", images: [attached]))
-        #expect(chat.sent == nil)
-        #expect(chat.outgoing == nil)
         #expect(draft == "")
         #expect(chat.images.isEmpty)
-        chat.request = .send(prompt)
-        #expect(chat.outgoing == prompt)
     }
 
     @Test func restorePutsTheTextAheadOfWhatWasTypedSince() {
@@ -31,7 +26,6 @@ import Testing
         chat.restore(prompt, to: &draft)
         #expect(draft == "First.\nSecond.")
         #expect(chat.images == [first, second])
-        #expect(chat.outgoing == nil)
     }
 
     @Test func restoreWithoutNewTextIsTheOriginal() {
@@ -88,20 +82,25 @@ import Testing
             == .images(["public.jpeg", nil, "com.compuserve.gif"]), "each item's first type in order")
     }
 
-    @Test func pendingFollowsTheRequestThenTheMessageID() {
+    @Test func onlyADraftsCreationIsAPendingPrompt() {
         var chat = Chat()
         var draft = "Go."
         let prompt = chat.take(&draft, id: "local")
-        let other = Input(messageID: "x", text: "Other.")
-        let accepted = Input(messageID: "m", text: "Go.")
-        chat.request = .send(prompt)
-        #expect(chat.pendingPrompt(queued: []) == prompt)
-        #expect(chat.pendingPrompt(queued: [other]) == nil)
-        #expect(chat.pendingPrompt(queued: [accepted]) == nil)
-        chat.request = nil
-        chat.sent = Sent(messageID: "m", prompt: prompt)
-        #expect(chat.pendingPrompt(queued: []) == prompt)
-        #expect(chat.pendingPrompt(queued: [other]) == prompt)
-        #expect(chat.pendingPrompt(queued: [accepted]) == nil)
+        chat.request = .create(prompt)
+        #expect(chat.pendingPrompt == prompt)
+        chat.request = .send(prompt, .send)
+        #expect(chat.pendingPrompt == nil)
+    }
+
+    @Test func actingHoldsASendUnlessItIsQueued() {
+        var chat = Chat()
+        var draft = "Go."
+        let prompt = chat.take(&draft, id: "local")
+        for submit in [Submit.send, .stopAndSend] {
+            chat.request = .send(prompt, submit)
+            #expect(chat.acting == ["local"], "\(submit)")
+        }
+        chat.request = .send(prompt, .queue)
+        #expect(chat.acting.isEmpty)
     }
 }

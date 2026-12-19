@@ -249,10 +249,10 @@ private func acceptPeer(_ listener: Int32) async throws -> Peer {
 
 // PairedListener stands in for oxd's iPhone port on loopback. It serves TLS
 // with the certificate in Fixtures/pairing.p12, a key pair made for these
-// tests, answers each connection's iphone/authenticate as answer says when
+// tests, answers each connection's remote/authenticate as answer says when
 // it arrives, and hands the test the connection's plain bytes as a Peer.
 final class PairedListener: @unchecked Sendable {
-    // Answer is how the listener answers iphone/authenticate.
+    // Answer is how the listener answers remote/authenticate.
     enum Answer {
         // oxd's: its proof for an iPhone that proves the secret, and a
         // refusal for one that does not.
@@ -337,7 +337,7 @@ final class PairedListener: @unchecked Sendable {
         }
     }
 
-    // answer answers connection's iphone/authenticate and returns its plain
+    // answer answers connection's remote/authenticate and returns its plain
     // bytes as a Peer, which sees the stream end at once unless the iPhone
     // was admitted.
     private func answer(_ connection: NWConnection) async throws -> Peer {
@@ -354,7 +354,7 @@ final class PairedListener: @unchecked Sendable {
         let (relay, peer) = (sockets[0], Peer(fd: sockets[1]))
         let first = try await line(connection)
         let request = try #require(try JSONSerialization.jsonObject(with: first.line) as? [String: Any])
-        #expect(request["method"] as? String == "iphone/authenticate")
+        #expect(request["method"] as? String == "remote/authenticate")
         let proof = Data(base64Encoded: (request["params"] as? [String: Any])?["proof"] as? String ?? "") ?? Data()
         let admitted = HMAC<SHA256>.isValidAuthenticationCode(
             proof, authenticating: try exported(connection, Pairing.iPhoneLabel), using: secret)

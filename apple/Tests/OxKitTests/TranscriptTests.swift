@@ -37,6 +37,7 @@ private func kinds(_ rows: [Row]) -> [String] {
         case .inputImages: "images"
         case .reasoning: "reasoning"
         case .tool: "tool"
+        case .shellCompletion: "shellCompletion"
         case .reply: "reply"
         case .replyTail: "tail"
         case .error: "error"
@@ -53,7 +54,7 @@ private func tools(_ rows: [Row]) -> [Tool.Outcome] {
     rows.compactMap { if case .tool(let tool) = $0.kind { tool.outcome } else { nil } }
 }
 
-private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
+private let prompt = Update.prompt(Input(messageID: "m", text: "Go."), sidebarRecency: nil, turnStartedAt: nil)
 
 @Suite struct TranscriptTests {
     @Test func historyAndStreamBuildTheSameRows() throws {
@@ -77,7 +78,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         let imagesLoaded = Transcript(snapshot: try timedDecoder.decode(
             Snapshot.self,
             from: try JSONSerialization.data(withJSONObject: [
-                "model": "m", "permission_mode": "manual", "queued": [], "history": history,
+                "model": "m", "permission_mode": "manual", "queued": [], "processes": [], "history": history,
             ])))
         let imagesStreamed = built(updates(withImages.map { update("s", $0) }))
         #expect(imagesStreamed.rows == imagesLoaded.rows)
@@ -111,7 +112,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
 
     @Test func onlyASendThatRunsOrSucceedsShowsAsAMessage() throws {
         let ox = try decodedCatalog().oxTools
-        let message = Tool.Message(to: "s2", text: "hi")
+        let message = Tool.Message(recipient: .session("s2"), text: "hi")
         func send(_ id: String) -> Update {
             .toolUse(id: id, tool: "mcp__ox__send_message", input: ["to": "s2", "text": "hi"])
         }
@@ -175,30 +176,34 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
         transcript.apply(.promptQueued(b))
         transcript.apply(.promptQueued(c))
         #expect(transcript.queued == [a, b, c])
-        transcript.apply(.prompt(a))
-        transcript.apply(.promptCancelled(messageID: "c"))
+        transcript.apply(.prompt(a, sidebarRecency: nil, turnStartedAt: nil))
+        transcript.apply(.promptCancelled(messageID: "c", error: nil))
         #expect(transcript.queued == [b])
     }
 
     @Test func messagesAndReportsAreReceivedRows() {
-        let transcript = built([
-            .prompt(Input(messageID: "m", text: "Hello.", fromLabel: "Planner")),
-            .prompt(Input(messageID: "r", text: "", reports: [
-                Input.Report(fromLabel: "Child", text: "Done.\n\n# Notes\n"),
-                Input.Report(fromLabel: "Other", text: "Failed."),
-            ])),
-            .prompt(Input(messageID: "a", text: "See.", images: ["i1", "i2"])),
-            .prompt(Input(messageID: "b", text: " \n", images: ["i3"])),
-            .prompt(Input(messageID: "c", text: "Look.", fromLabel: "Planner", images: ["i4"])),
-        ])
+        let planner = Sender(id: "planner", label: "Planner")
+        let child = Sender(id: "child", label: "Child", name: "worker")
+        let other = Sender(id: "other", label: "Other")
+        let prompts: [[String: Any]] = [
+            ["message_id": "m", "text": "Hello.", "from": "planner", "from_label": "Planner"],
+            ["message_id": "r", "reports": [
+                ["from": "child", "from_label": "Child", "from_name": "worker", "text": "Done.\n\n# Notes\n"],
+                ["from": "other", "from_label": "Other", "text": "Failed."],
+            ]],
+            ["message_id": "a", "text": "See.", "images": ["i1", "i2"]],
+            ["message_id": "b", "text": " \n", "images": ["i3"]],
+            ["message_id": "c", "text": "Look.", "from": "planner", "from_label": "Planner", "images": ["i4"]],
+        ]
+        let transcript = built(updates(prompts.map { update("s", ["type": "prompt"].merging($0) { $1 }) }))
         #expect(transcript.rows.map(\.kind) == [
-            .received(from: "Planner", text: "Hello."),
-            .received(from: "Child", text: "Done.\n\n# Notes\n"),
-            .received(from: "Other", text: "Failed."),
+            .received(planner, text: "Hello."),
+            .received(child, text: "Done.\n\n# Notes\n"),
+            .received(other, text: "Failed."),
             .input([.paragraph(AttributedString("See."))]),
             .inputImages(["i1", "i2"], first: false),
             .inputImages(["i3"], first: true),
-            .received(from: "Planner", text: "Look."),
+            .received(planner, text: "Look."),
             .inputImages(["i4"], first: false),
         ])
     }
@@ -242,7 +247,7 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."))
     }
 
     @Test func aToolResultAfterAMidTurnPromptSettlesItsTool() {
-        let next = Update.prompt(Input(messageID: "n", text: "Also."))
+        let next = Update.prompt(Input(messageID: "n", text: "Also."), sidebarRecency: nil, turnStartedAt: nil)
         var transcript = built([prompt, .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"), next, .toolResult(id: "a", isError: false, images: [])])
         #expect(tools(transcript.rows) == [.done])
         transcript = built([prompt, .toolUse(id: "a", tool: "Bash", input: ["command": "ls"], command: "ls"), next, .result(isError: false, text: "ok")])

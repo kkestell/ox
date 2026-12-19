@@ -190,7 +190,7 @@ private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
         #expect(getRequest.params["session_id"] as? String == "s")
         try await reader.peer.write([
             reply(getRequest.id, [
-                "model": "m", "effort": "low", "permission_mode": "manual", "queued": [],
+                "model": "m", "effort": "low", "permission_mode": "manual", "queued": [], "processes": [],
                 "history": [["type": "prompt", "text": "Hi.", "time": "2026-11-30T00:00:00Z"]],
             ]),
             reply(listRequest.id, ["workspaces": []]),
@@ -242,7 +242,7 @@ private func delta(_ text: String) -> Inbound { .update("s", .textDelta(text)) }
     // while the peer reads nothing, and the next request follows it.
     @Test(.timeLimit(.minutes(1))) func aLargeRequestDoesNotBlockTheSender() async throws {
         let reader = try await Reader.unix()
-        reader.connection.send(.sessionSend("s", text: "", images: [Data(count: 4 << 20)]))
+        reader.connection.send(.sessionSend("s", .send, text: "", images: [Data(count: 4 << 20)]))
         reader.connection.send(.workspaceList)
         #expect(try await reader.peer.request().method == "session/send")
         #expect(try await reader.peer.request().method == "workspace/list")
