@@ -4,16 +4,15 @@ import SwiftUI
 import UIKit
 #endif
 
-// ComposerView is the box under the transcript: the session's follow-ups,
-// the prompt and its attached images, over a row of the attach button, the
-// settings menu, and the action buttons. While the session works, Stop
-// stops it, as Escape does while the prompt shows, and a typed prompt
-// steers the turn; Steer's menu also queues it for after the turn or stops
-// the turn and sends it. Otherwise the prompt sends. Editing a follow-up
-// turns the prompt into its editor, with Cancel and Save. A draft that is a
-// slash token opens the skill menu above the box. While an approval waits,
-// its card sits above the prompt, which stays editable, and a prompt sent
-// then queues behind the approval.
+// ComposerView is the box under the transcript. The skill menu, any waiting
+// approval, and the session's follow-ups sit above the prompt and its images.
+// The attach button, settings menu, and action buttons sit below it.
+// While the session works, Stop stops it, as Escape does while the prompt
+// shows, and a typed prompt steers the turn. Steer's menu can also queue
+// it or stop the turn and send it. Otherwise the prompt sends. Editing a
+// follow-up turns the prompt into its editor, with Cancel and Save. A slash
+// token opens the skill menu. While an approval waits, the prompt stays
+// editable and a prompt sent then queues behind the approval.
 struct ComposerView<Settings: View>: View {
     let store: Store
     let session: String
@@ -27,8 +26,6 @@ struct ComposerView<Settings: View>: View {
     // dismissed is the draft Escape closed the skill menu at; the menu stays
     // closed while the draft is unchanged.
     @State private var dismissed: String?
-    // glass joins the skill menu's and the box's glass into one surface.
-    @Namespace private var glass
 
     private var chat: Chat { store.chat(session) }
 
@@ -67,20 +64,19 @@ struct ComposerView<Settings: View>: View {
                 ProgressView("Loading images…")
                     .controlSize(.small)
             }
-            // The menu and the box are one glass surface. The menu rises
-            // out of the box's top edge as it opens and sinks back into it
-            // as it closes.
             let skills = menuSkills
-            GlassEffectContainer(spacing: 20) {
-                VStack(spacing: 0) {
-                    SkillMenu(skills: skills, highlighted: min(highlighted, max(skills.count - 1, 0))) {
+            // The menu and approvals fade in as the glass grows around them.
+            VStack(spacing: 0) {
+                if !skills.isEmpty {
+                    SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
                         store.chooseSkill(session, $0)
                     }
-                    .glassEffectUnion(id: "composer", namespace: glass)
-                    box
-                        .glassEffectUnion(id: "composer", namespace: glass)
+                    .padding([.horizontal, .top], 6)
                 }
+                box
             }
+            .clipShape(RoundedRectangle(cornerRadius: boxCornerRadius))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
             .animation(.smooth, value: skills)
             .animation(.smooth, value: store.front(session)?.id)
         }
@@ -93,15 +89,12 @@ struct ComposerView<Settings: View>: View {
         .padding([.horizontal, .top], 12)
     }
 
-    // box is the glass box: a waiting approval's card, the follow-ups and
-    // why the last change to them failed, then the prompt, over a row of the
-    // attach button, the settings, and the action buttons. An archived
-    // session's box is dimmed and read-only, with Unarchive over its prompt.
+    // An archived session's box is dimmed and read-only, with Unarchive
+    // over its prompt.
     private var box: some View {
-        let approval = store.front(session)
         let archived = store.listing?.sessions[session]?.archived == true
         return VStack(alignment: .leading, spacing: 8) {
-            if let approval {
+            if let approval = store.front(session) {
                 PendingView(store: store, session: session, approval: approval)
                 Divider()
             }
@@ -140,9 +133,6 @@ struct ComposerView<Settings: View>: View {
             .opacity(archived ? 0.5 : 1)
         }
         .padding(boxPadding)
-        // An approval's card stays inside the glass as it fades in and out.
-        .clipShape(RoundedRectangle(cornerRadius: boxCornerRadius))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
     }
 
     // prompt is the attached images over the editor. A follow-up's editor

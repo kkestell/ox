@@ -526,6 +526,14 @@ private struct WorkingRow: View {
 }
 
 private extension Row.Kind {
+    func isToolRow(_ ox: OxTools) -> Bool {
+        switch self {
+        case .shellCompletion: true
+        case .tool(let tool): tool.sentMessage(ox) == nil
+        default: false
+        }
+    }
+
     // accessibilityIdentifier names the row's kind for UI tests.
     func accessibilityIdentifier(_ ox: OxTools) -> String {
         switch self {
@@ -554,16 +562,13 @@ private extension ScrollPhase {
 }
 
 // gap is the space above a row. A reply's chunks sit as far apart as the
-// blocks within a chunk, and a run of tool calls stays compact; a sent
-// message is not part of the run. Any other change from one item to
-// the next opens a wider gap, so separate items read as separate.
+// blocks within a chunk, and a run of tool rows stays compact.
 private func gap(above row: Row, after previous: Row?, _ ox: OxTools) -> CGFloat {
     guard let previous, !row.isBlank else { return 0 }
     switch (previous.kind, row.kind) {
     case (.input, .inputImages(_, false)), (.received, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
-    case (.tool(let a), .tool(let b)) where a.sentMessage(ox) == nil && b.sentMessage(ox) == nil: return 6
-    default: return 20
+    default: return previous.kind.isToolRow(ox) && row.kind.isToolRow(ox) ? 6 : 20
     }
 }
 

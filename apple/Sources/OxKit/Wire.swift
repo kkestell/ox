@@ -1625,8 +1625,6 @@ func compactInput(_ tool: String, _ input: [String: String]) -> [String: String]
 // toolCommand is a shell call's command or process action. Bash and its
 // aliases are kept for old transcripts.
 func toolCommand(_ tool: String, _ input: [String: String]) -> String? {
-    if tool == oxProcessTool, let action = input["action"] {
-        return [action, input["process_id"]].compactMap { $0 }.joined(separator: " ")
-    }
+    if tool == oxProcessTool { return input["action"] }
     return tool == oxShellTool || harnessLabels[tool, default: tool] == "Bash" ? input["command"] : nil
 }

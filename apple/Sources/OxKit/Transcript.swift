@@ -120,7 +120,7 @@ public struct Tool: Sendable, Equatable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let process = try? decoder.decode(ShellProcess.self, from: data) {
-            shell?.result = Shell.Result(output: process.output, detail: process.detail)
+            shell?.result = Shell.Result(output: process.output)
             if tool == oxShellTool, case .ended(let termination, _) = process.state {
                 outcome = termination.outcome
             }
@@ -168,8 +168,7 @@ public extension ShellProcess {
         return .running
     }
 
-    // The process list adds elapsed time to the transcript's result detail
-    // when the row is open. Only the transcript carries command output.
+    // Only the expanded process list row shows status and elapsed time.
     func shell(expanded: Bool, now: Date) -> Tool.Shell {
         var shell = Tool.Shell(command: command)
         if expanded {
@@ -181,14 +180,12 @@ public extension ShellProcess {
     }
 
     fileprivate var detail: String {
-        let status: String
         switch state {
-        case .waiting: status = "Running"
-        case .background: status = "Background"
-        case .stopping: status = "Stopping"
-        case .ended(let termination, _): status = termination.detail
+        case .waiting: "Running"
+        case .background: "Background"
+        case .stopping: "Stopping"
+        case .ended(let termination, _): termination.detail
         }
-        return "\(status) · \(processID)"
     }
 }
 
@@ -217,11 +214,7 @@ private extension ShellTermination {
 }
 
 public extension ShellCompletion {
-    var shell: Tool.Shell {
-        var shell = Tool.Shell(command: command)
-        shell.result = Tool.Shell.Result(output: output, detail: "\(termination.detail) · \(processID)")
-        return shell
-    }
+    var shell: Tool.Shell { Tool.Shell(command: command, output: output) }
 
     var status: Tool.Status { termination.status }
 
