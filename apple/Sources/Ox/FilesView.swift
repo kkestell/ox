@@ -266,8 +266,8 @@ enum DetailRoute: Hashable {
 }
 
 // FileView shows the session's file at path as highlighted source or an image.
-// On iPhone it is titled with the file's name and opens the file while
-// pushed; the Mac opens it in a tab. The Mac leaves source lines unwrapped and
+// On iPhone it is titled with the file's name and reads the file while
+// pushed, with no tab; the Mac opens it in a tab. The Mac leaves source lines unwrapped and
 // scrolls both ways.
 struct FileView: View {
     let store: Store
@@ -278,7 +278,7 @@ struct FileView: View {
 #if os(iOS)
             .navigationTitle(URL(filePath: path).lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
-            .task(id: path) { store.showFile(path) }
+            .task(id: path) { store.readFile(path) }
             .onDisappear { store.closeFile(path) }
 #endif
     }

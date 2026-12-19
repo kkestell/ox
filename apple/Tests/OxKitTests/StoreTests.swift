@@ -2495,6 +2495,8 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(attached.map(\.data) == [png])
         #expect(h.store.canCreate(draftID(h)), "images with blank text")
         h.store.setDraft(id, "Go.")
+        h.store.showFile("a.txt")
+        #expect(try await h.peer.request().method == "workspace/read_file")
         h.store.create(draftID(h))
         let request = try await h.peer.request()
         #expect(h.store.creating(draftID(h)))
@@ -2515,6 +2517,11 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let get = try await h.peer.request()
         #expect(get.method == "session/get", "no session/send")
         #expect(h.store.selectedSession == "s1")
+        // The session keeps the draft's tabs and reads their files from its
+        // own directory.
+        #expect(h.store.panes.groups.map(\.tabs) == [[.chat, .file("a.txt")]])
+        let read = try await h.peer.request()
+        #expect(read.method == "session/read_file" && read.params["path"] as? String == "a.txt")
         guard case .loading("s1", nil) = h.store.transcript else {
             Issue.record("the new session is not loading")
             return

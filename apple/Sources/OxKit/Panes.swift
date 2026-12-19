@@ -105,9 +105,11 @@ public struct Panes: Equatable, Sendable {
     }
 
     // move puts the tab in the group at index, counted among the group's
-    // tabs before the move, and selects it there.
+    // tabs before the move, and selects it there. Like split, it does nothing
+    // for a group no longer in the panes, which a drop can name.
     public mutating func move(_ tab: PaneTab, to group: Int, at index: Int) {
-        guard let source = groups.first(where: { $0.tabs.contains(tab) }) else { return }
+        guard let source = groups.first(where: { $0.tabs.contains(tab) }), groups.contains(where: { $0.id == group })
+        else { return }
         var index = index
         if source.id == group, let from = source.tabs.firstIndex(of: tab), from < index { index -= 1 }
         take(tab)
@@ -119,7 +121,7 @@ public struct Panes: Equatable, Sendable {
     // split moves the tab into a new group at the edge of a group, halving
     // the room that group had. A group's only tab cannot split from it.
     public mutating func split(_ tab: PaneTab, beside group: Int, at edge: SplitEdge) {
-        guard let source = groups.first(where: { $0.tabs.contains(tab) }),
+        guard let source = groups.first(where: { $0.tabs.contains(tab) }), groups.contains(where: { $0.id == group }),
               source.id != group || source.tabs.count > 1 else { return }
         take(tab)
         let new = TabGroup(id: nextID, tabs: [tab], selected: tab)

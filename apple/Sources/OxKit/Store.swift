@@ -600,7 +600,7 @@ public final class Store {
     // session's transcript, images, and files are dropped, with their
     // requests, except a changes listing in flight, which runs to its end and
     // whose reply is ignored. Its panes are kept for its return, which
-    // reads their files again. Its open follow-up editor closes unless a save
+    // reads their files again, unless it is a draft that ended. Its open follow-up editor closes unless a save
     // or removal is in flight. A draft left with nothing in it ends, with any
     // image it is loading. A visible file tree follows the selection.
     private func select(item: Selection?, previous: Transcript? = nil) {
@@ -631,7 +631,11 @@ public final class Store {
         case nil:
             transcript = .none
         }
-        if let left { savedPanes[left] = panes }
+        switch left {
+        case .session?: savedPanes[left!] = panes
+        case .newSession(let id)? where newSession(id) != nil: savedPanes[left!] = panes
+        default: break
+        }
         showMovedDirectory()
         if let item, let saved = savedPanes.removeValue(forKey: item) {
             panes = saved
@@ -1475,10 +1479,16 @@ public final class Store {
     public func showFile(_ path: String) {
         guard fileRoot != nil else { return }
         panes.open(.file(path))
+        readFile(path)
+    }
+
+    // readFile reads the file into fileContents without a tab, as the
+    // iPhone shows a file.
+    public func readFile(_ path: String) {
         fetch(.file(path))
     }
 
-    // closeFile closes the file's tab and drops its contents and read.
+    // closeFile closes the file's tab, if any, and drops its contents and read.
     public func closeFile(_ path: String) {
         panes.close(.file(path))
         fileContents[path] = nil
@@ -1647,6 +1657,8 @@ public final class Store {
             chats[sessionID] = chats.removeValue(forKey: id)
             texts[sessionID] = texts.removeValue(forKey: id)
             let shown = selection == .newSession(id)
+            // The session opens with the tabs the draft had.
+            if shown { savedPanes[.session(sessionID)] = panes }
             dropNewSession(id)
             // The session's transcript loads under the composer, with the
             // loading indicator, until session/get answers.
@@ -1677,6 +1689,7 @@ public final class Store {
         chats.removeValue(forKey: id)
         texts.removeValue(forKey: id)
         draftLabels.removeValue(forKey: id)
+        savedPanes.removeValue(forKey: .newSession(id))
         if selection == .newSession(id) { select(item: nil) }
         saveDrafts()
     }
@@ -2068,6 +2081,10 @@ public final class Store {
         switch outcome {
         case .reply(.listing(let new)):
             let moved = selectedSession.flatMap { id in listing?.sessions[id].map { $0.directory != new.sessions[id]?.directory } } ?? false
+            // A session that moved meanwhile, or is gone, keeps no tabs.
+            for case .session(let id) in savedPanes.keys where listing?.sessions[id]?.directory != new.sessions[id]?.directory {
+                savedPanes[.session(id)] = nil
+            }
             listing = new
             if moved { showMovedDirectory() }
             withdrawNotices { key, session in

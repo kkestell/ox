@@ -131,7 +131,6 @@ struct DetailView: View {
         SessionHostingView(store: store, host: chatHost)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .top)
-            .sessionTitle(session?.label ?? "Ox")
 #else
         SessionContent(store: store, openFile: { route.append(.file($0)) }).sessionTitle(session?.label ?? "Ox")
 #endif
@@ -183,8 +182,8 @@ private struct SessionHostingView: NSViewRepresentable {
     let store: Store
     let host: ChatHost
 
-    func makeNSView(context: Context) -> NSView {
-        let container = NSView()
+    func makeNSView(context: Context) -> ChatContainer {
+        let container = ChatContainer()
         let view = host.view(store)
         view.frame = container.bounds
         view.autoresizingMask = [.width, .height]
@@ -192,7 +191,21 @@ private struct SessionHostingView: NSViewRepresentable {
         return container
     }
 
-    func updateNSView(_ container: NSView, context: Context) {}
+    func updateNSView(_ container: ChatContainer, context: Context) {}
+}
+
+// ChatContainer focuses the prompt each time the chat comes on screen, as
+// its tab is shown or moved. The prompt focuses itself when first made.
+private final class ChatContainer: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window, let prompt = Self.prompt(in: self) else { return }
+        window.makeFirstResponder(prompt)
+    }
+
+    private static func prompt(in view: NSView) -> PromptTextView? {
+        view as? PromptTextView ?? view.subviews.lazy.compactMap(prompt).first
+    }
 }
 #endif
 

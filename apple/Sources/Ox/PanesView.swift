@@ -17,9 +17,12 @@ struct PanesView<Chat: View>: View {
     var body: some View {
         let panes = store.panes
         NodeView(node: panes.root, context: context(panes))
+            .background { ClickMonitor(click: activate) }
             .coordinateSpace(.named(PaneFrames.space))
             .onPreferenceChange(PaneFrames.self) { frames = $0 }
             .overlay(alignment: .topLeading) { dragOverlay }
+            // A tab whose view went away mid-drag never ends its drag.
+            .onChange(of: panes) { drag = nil }
     }
 
     private func context(_ panes: Panes) -> PaneContext {
@@ -27,11 +30,20 @@ struct PanesView<Chat: View>: View {
             store: store, chat: { AnyView(chat()) },
             tabBars: panes.groups.count > 1 || panes.groups[0].tabs.count > 1,
             active: panes.active,
-            onDrag: { tab, location in drag = TabDrag(tab: tab, location: location) },
+            onDrag: { tab, location in drag = location.map { TabDrag(tab: tab, location: $0) } },
             onDrop: { tab, location in
                 if let target = target(tab, at: location) { drop(tab, on: target) }
                 drag = nil
             })
+    }
+
+    // activate makes the group clicked in the one ⌘W and the tab commands
+    // act on, and the one files open in.
+    private func activate(at point: CGPoint) {
+        let clicked = [frames.contents, frames.bars].joined().first { $0.value.contains(point) }?.key
+        guard let clicked, clicked != store.panes.active,
+              let group = store.panes.groups.first(where: { $0.id == clicked }) else { return }
+        store.panes.select(group.selected)
     }
 
     // dragOverlay marks where the dragged tab would land and follows the
@@ -151,8 +163,45 @@ private struct PaneContext {
     // chat is open.
     let tabBars: Bool
     let active: Int
-    let onDrag: (PaneTab, CGPoint) -> Void
+    // onDrag reports the dragged tab's location, nil once its drag ends or
+    // is cancelled.
+    let onDrag: (PaneTab, CGPoint?) -> Void
     let onDrop: (PaneTab, CGPoint) -> Void
+}
+
+// ClickMonitor reports each click in its window that lands within it, at a
+// point in its own coordinates from its top left, and leaves the click to
+// the views it lands on.
+private struct ClickMonitor: NSViewRepresentable {
+    let click: (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+
+    func updateNSView(_ view: MonitorView, context: Context) { view.click = click }
+
+    final class MonitorView: NSView {
+        var click: (CGPoint) -> Void = { _ in }
+        private var monitor: Any?
+
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, event.window === self.window else { return }
+                    let point = self.convert(event.locationInWindow, from: nil)
+                    if self.bounds.contains(point) { self.click(point) }
+                }
+                return event
+            }
+        }
+    }
 }
 
 private struct NodeView: View {
@@ -172,8 +221,10 @@ private struct NodeView: View {
 private struct SplitView: View {
     let split: Panes.Split
     let context: PaneContext
-    // start is the fractions as a divider's drag began.
-    @State private var start: [Double]?
+    // start is the fractions as a divider's drag began, until it ends or is
+    // cancelled. Until the drag's first change is applied, they are the
+    // split's own.
+    @GestureState private var start: [Double]?
 
     private static let minimum: CGFloat = 160
 
@@ -203,10 +254,11 @@ private struct SplitView: View {
                     .contentShape(Rectangle())
                     .pointerStyle(split.vertical ? .rowResize : .columnResize)
                     .gesture(
-                        DragGesture(minimumDistance: 1)
+                        // The panes' space stays put as the divider moves.
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named(PaneFrames.space))
+                            .updating($start) { _, start, _ in start = start ?? split.fractions }
                             .onChanged { value in
                                 let start = start ?? split.fractions
-                                self.start = start
                                 let pair = start[i - 1] + start[i]
                                 let least = min(Self.minimum / length, pair / 2)
                                 let moved = (split.vertical ? value.translation.height : value.translation.width) / length
@@ -214,8 +266,7 @@ private struct SplitView: View {
                                 fractions[i - 1] = min(max(start[i - 1] + moved, least), pair - least)
                                 fractions[i] = pair - fractions[i - 1]
                                 context.store.panes.resize(split.id, fractions)
-                            }
-                            .onEnded { _ in start = nil })
+                            })
             }
             .zIndex(1)
     }
@@ -289,6 +340,9 @@ private struct TabButton: View {
     let active: Bool
     let context: PaneContext
     @State private var hovering = false
+    // dragLocation is where the tab is being dragged, nil once the drag ends
+    // or is cancelled.
+    @GestureState private var dragLocation: CGPoint?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -320,8 +374,9 @@ private struct TabButton: View {
         .onTapGesture { context.store.panes.select(tab) }
         .gesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .named(PaneFrames.space))
-                .onChanged { context.onDrag(tab, $0.location) }
+                .updating($dragLocation) { value, location, _ in location = value.location }
                 .onEnded { context.onDrop(tab, $0.location) })
+        .onChange(of: dragLocation) { context.onDrag(tab, dragLocation) }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -332,6 +387,7 @@ private struct TabButton: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(TabLabel.title(tab))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { context.store.panes.select(tab) }
     }
 
     private var tabHelp: String {

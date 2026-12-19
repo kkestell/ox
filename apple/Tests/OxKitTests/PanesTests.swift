@@ -70,6 +70,16 @@ struct PanesTests {
         #expect(panes.activeTab == .chat)
     }
 
+    // A drop on a group no longer in the panes changes nothing.
+    @Test func aGoneGroupTakesNoTab() {
+        var panes = Panes()
+        panes.open(.file("a"))
+        let before = panes
+        panes.move(.chat, to: 7, at: 0)
+        panes.split(.chat, beside: 7, at: .leading)
+        #expect(panes == before)
+    }
+
     // Moving to the adjacent tab wraps around the active group's ends.
     @Test func adjacentTabsWrap() {
         var panes = Panes()
