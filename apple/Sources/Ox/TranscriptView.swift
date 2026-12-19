@@ -654,7 +654,7 @@ struct RowView: View, Equatable {
             VStack(alignment: .leading, spacing: 6) {
                 if opens {
                     Button {
-                        setExpanded(!expanded)
+                        withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                     } label: {
                         line.contentShape(Rectangle())
                     }
@@ -742,7 +742,7 @@ struct ToolView: View {
         if let shell {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    setExpanded(!expanded)
+                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1039,7 +1039,7 @@ struct MessageView<Icon: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             if opens {
                 Button {
-                    setExpanded(!expanded)
+                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                 } label: {
                     summary.contentShape(Rectangle())
                 }

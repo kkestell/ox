@@ -18,29 +18,27 @@ struct ProcessesView: View {
                 ContentUnavailableView("No Processes", systemImage: "apple.terminal")
             } else {
                 let groups = processGroups(processes)
-                List {
-                    group("Running", groups.running, session: session)
-                    group("Finished", groups.finished, session: session)
+                // List snaps to the new row height when a command opens.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        group("Running", groups.running, session: session)
+                        group("Finished", groups.finished, session: session)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-#if os(iOS)
-                .contentMargins(.top, 8, for: .scrollContent)
-                .environment(\.defaultMinListRowHeight, 44)
-#endif
                 .accessibilityLabel("Shell processes")
             }
         }
     }
 
-    // Use ordinary rows for headings so they don't pin or unpin as a command opens.
     @ViewBuilder private func group(_ title: LocalizedStringKey, _ processes: [ShellProcess], session: String) -> some View {
         if !processes.isEmpty {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-                .sidebarRow()
+                .padding(.vertical, 8)
             ForEach(processes) { process in
                 let open = expanded.contains(process.id)
                 let description = process.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -59,13 +57,15 @@ struct ProcessesView: View {
                         .help("Started \(process.startedAt.formatted())")
                 }
                 .padding(.vertical, 4)
+#if os(iOS)
+                .frame(minHeight: 44)
+#endif
                 .contextMenu {
                     Button(process.state == .stopping ? "Stopping…" : "Stop") {
                         store.stopProcess(session, process.id)
                     }
                     .disabled(!store.canStopProcess(session, process.id))
                 }
-                .sidebarRow()
             }
         }
     }

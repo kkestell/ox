@@ -118,10 +118,7 @@ struct SidebarView: View {
     }
 
     private func toggle(_ key: SidebarGroup) {
-        // Opening matches the timing of UIKit's list updates; closing runs
-        // faster, so the hidden rows are gone before the rows below arrive.
-        let closing = !store.collapsed.contains(key)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+        withAnimation(.disclosure(opening: store.collapsed.contains(key))) {
             store.toggleCollapsed(key)
         }
     }
@@ -177,8 +174,7 @@ struct SidebarView: View {
     }
 
     private func toggleFamily(_ row: SidebarRow) {
-        let closing = store.openFamilies.contains(row)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+        withAnimation(.disclosure(opening: !store.openFamilies.contains(row))) {
             store.toggleFamily(row)
         }
     }
@@ -336,6 +332,14 @@ private struct GroupHeading<Label: View>: View {
     }
 }
 
+extension Animation {
+    // Match UIKit's list updates when opening. Close faster so the hidden
+    // rows are gone before the rows below arrive.
+    static func disclosure(opening: Bool) -> Animation {
+        .easeInOut(duration: opening ? 0.3 : 0.225)
+    }
+}
+
 // Chevron points down when expanded and right when collapsed.
 struct Chevron: View {
     let open: Bool
@@ -343,8 +347,10 @@ struct Chevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
             .font(chevronFont)
-            .rotationEffect(.degrees(open ? 90 : 0))
-            .animation(.easeInOut(duration: open ? 0.3 : 0.225), value: open)
+            // Rotate in place, even when expanding a process changes the row height.
+            .animation(.disclosure(opening: open)) { icon in
+                icon.rotationEffect(.degrees(open ? 90 : 0))
+            }
             .frame(width: sidebarIconWidth)
     }
 
@@ -565,7 +571,7 @@ struct SessionRow: View, Equatable {
 #endif
         case .unread: Image(systemName: "bubble.left.fill").foregroundStyle(Color.accentColor)
         case .background: Image(systemName: "clock").foregroundStyle(.secondary)
-        case .idle: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+        case .idle: EmptyView()
         case .archived: Image(systemName: "archivebox").foregroundStyle(.secondary)
         }
     }

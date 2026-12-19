@@ -181,9 +181,9 @@ private struct FolderRows: View {
     // toggle opens or closes a folder with the timing of the sessions list's
     // groups.
     private func toggle(_ path: String) {
-        let closing = store.expanded.contains(path)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
-            store.setExpanded(path, !closing)
+        let opening = !store.expanded.contains(path)
+        withAnimation(.disclosure(opening: opening)) {
+            store.setExpanded(path, opening)
         }
     }
 }
