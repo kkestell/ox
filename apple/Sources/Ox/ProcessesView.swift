@@ -18,108 +18,56 @@ struct ProcessesView: View {
                 ContentUnavailableView("No Processes", systemImage: "apple.terminal")
             } else {
                 let groups = processGroups(processes)
-                // The clock ticks only while a process runs; a finished row
-                // counts to its finish.
-                TimelineView(.animation(minimumInterval: 1, paused: groups.running.isEmpty)) { context in
-                    List {
-                        Section {
-                            ForEach(groups.running) { row(session, $0, now: context.date) }
-                        }
-                        if !groups.finished.isEmpty {
-                            Section("Finished") {
-                                ForEach(groups.finished) { row(session, $0, now: context.date) }
-                            }
-                        }
-                    }
-                    .accessibilityLabel("Shell processes")
+                List {
+                    group("Running", groups.running, session: session)
+                    group("Finished", groups.finished, session: session)
                 }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+#if os(iOS)
+                .contentMargins(.top, 8, for: .scrollContent)
+                .environment(\.defaultMinListRowHeight, 44)
+#endif
+                .accessibilityLabel("Shell processes")
             }
         }
     }
 
-    private func row(_ session: String, _ process: ShellProcess, now: Date) -> some View {
-        ProcessRow(
-            process: process, now: now, expanded: expanded.contains(process.id),
-            canStop: store.canStopProcess(session, process.id),
-            toggle: { if expanded.remove(process.id) == nil { expanded.insert(process.id) } },
-            stop: { store.stopProcess(session, process.id) })
-    }
-}
-
-// ProcessRow is a process's status, its description or else its command, and
-// the time it has run. Expanded, it shows the whole command. Its context menu
-// stops it.
-private struct ProcessRow: View {
-    let process: ShellProcess
-    let now: Date
-    let expanded: Bool
-    let canStop: Bool
-    let toggle: () -> Void
-    let stop: () -> Void
-
-    var body: some View {
-        let status = processStatus(process)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            StatusIcon(status: status)
-            Button(action: toggle) {
-                title(finished: process.finished)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            Text(formatElapsed((process.finishedAt ?? now).timeIntervalSince(process.startedAt)))
-                .monospacedDigit()
+    // Use ordinary rows for headings so they don't pin or unpin as a command opens.
+    @ViewBuilder private func group(_ title: LocalizedStringKey, _ processes: [ShellProcess], session: String) -> some View {
+        if !processes.isEmpty {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .help("Started \(process.startedAt.formatted())")
-        }
-        .contextMenu {
-            Button(status == .stopping ? "Stopping…" : "Stop", action: stop)
-                .disabled(!canStop)
-        }
-    }
-
-    @ViewBuilder private func title(finished: Bool) -> some View {
-        let description = process.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        VStack(alignment: .leading, spacing: 2) {
-            if description.isEmpty {
-                Text(process.command)
-                    .monospaced()
-                    .lineLimit(expanded ? nil : 1)
-            } else {
-                Text(description)
-                    .lineLimit(expanded ? nil : 1)
-                if expanded {
-                    Text(process.command)
-                        .monospaced()
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+                .sidebarRow()
+            ForEach(processes) { process in
+                let open = expanded.contains(process.id)
+                let description = process.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                TimelineView(.animation(minimumInterval: 1, paused: !open || process.finished)) { context in
+                    ToolView(
+                        label: description.isEmpty ? "Shell" : description, symbol: "terminal",
+                        summary: description.isEmpty ? .text(process.command) : nil,
+                        status: process.status, shell: process.shell(expanded: open, now: context.date),
+                        expanded: open, setExpanded: { show in
+                            if show { expanded.insert(process.id) } else { expanded.remove(process.id) }
+                        })
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
+                        .tint(process.state == .stopping ? .orange : .secondary)
+                        .help("Started \(process.startedAt.formatted())")
                 }
+                .padding(.vertical, 4)
+                .contextMenu {
+                    Button(process.state == .stopping ? "Stopping…" : "Stop") {
+                        store.stopProcess(session, process.id)
+                    }
+                    .disabled(!store.canStopProcess(session, process.id))
+                }
+                .sidebarRow()
             }
         }
-        .foregroundStyle(finished ? .secondary : .primary)
-    }
-}
-
-// StatusIcon is a process's status as an icon: a spinner while it runs, an
-// orange one while it stops, and a mark once it has finished.
-private struct StatusIcon: View {
-    let status: ProcessStatus
-
-    var body: some View {
-        Group {
-            switch status {
-            case .running: ProgressView().controlSize(.small).tint(.secondary)
-            case .stopping: ProgressView().controlSize(.small).tint(.orange)
-            case .exited: Image(systemName: "checkmark").foregroundStyle(.green)
-            case .failed: Image(systemName: "xmark").foregroundStyle(.red)
-            case .stopped: Image(systemName: "stop.fill").foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: 16)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(status.label)
     }
 }
 

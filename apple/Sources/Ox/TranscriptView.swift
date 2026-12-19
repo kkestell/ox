@@ -721,10 +721,11 @@ enum ShownSummary: Equatable {
 // followed by its name and input summary. A path keeps its file name when it
 // truncates, and links to the file it opens. A shell call's row ends in a
 // chevron and opens on a click to its command and output.
-private struct ToolView: View {
+struct ToolView: View {
     let label: String
     let symbol: String
-    let summary: ShownSummary
+    // The process list uses the full description as the label, without a summary.
+    let summary: ShownSummary?
     let status: Tool.Status
     let shell: Tool.Shell?
     let expanded: Bool
@@ -740,7 +741,7 @@ private struct ToolView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             line
                             Chevron(open: expanded).foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
+                            if summary != nil { Spacer(minLength: 0) }
                         }
                         if let detail = shell.result?.detail {
                             HStack(spacing: 6) {
@@ -770,6 +771,8 @@ private struct ToolView: View {
             ToolStatusIcon(symbol: symbol, status: status)
             Text(label).fontWeight(.medium)
             switch summary {
+            case nil:
+                Spacer(minLength: 0)
             case .text(let text):
                 summaryText(text).foregroundStyle(.secondary).truncationMode(.tail)
             case .path(let path, let file?):

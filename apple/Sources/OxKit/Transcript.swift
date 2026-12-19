@@ -162,8 +162,25 @@ private struct ShellWrite: Decodable {
     }
 }
 
-private extension ShellProcess {
-    var detail: String {
+public extension ShellProcess {
+    var status: Tool.Status {
+        if case .ended(let termination, _) = state { return termination.status }
+        return .running
+    }
+
+    // The process list adds elapsed time to the transcript's result detail
+    // when the row is open. Only the transcript carries command output.
+    func shell(expanded: Bool, now: Date) -> Tool.Shell {
+        var shell = Tool.Shell(command: command)
+        if expanded {
+            let elapsed = (finishedAt ?? now).timeIntervalSince(startedAt)
+            let duration = elapsed < 1 ? "<1s" : formatElapsed(elapsed)
+            shell.result = Tool.Shell.Result(output: "", detail: "\(detail) · \(duration)")
+        }
+        return shell
+    }
+
+    fileprivate var detail: String {
         let status: String
         switch state {
         case .waiting: status = "Running"
@@ -189,6 +206,14 @@ private extension ShellTermination {
         if stopped { return .stopped }
         return kind == .exit(0) ? .done : .failed
     }
+
+    var status: Tool.Status {
+        switch outcome {
+        case .done: .done
+        case .stopped: .stopped
+        default: .failed
+        }
+    }
 }
 
 public extension ShellCompletion {
@@ -198,13 +223,7 @@ public extension ShellCompletion {
         return shell
     }
 
-    var status: Tool.Status {
-        switch termination.outcome {
-        case .done: .done
-        case .stopped: .stopped
-        default: .failed
-        }
-    }
+    var status: Tool.Status { termination.status }
 
     var summary: String { firstLine(of: command) }
 }
