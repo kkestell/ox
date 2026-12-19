@@ -1,8 +1,7 @@
 import Foundation
 
 // relativePath is an absolute path inside directory relative to it, "." for
-// the directory itself, and any other path as it is, as the web client's
-// files.ts shows paths.
+// the directory itself, and any other path as it is.
 public func relativePath(_ path: String, in directory: String?) -> String {
     guard let directory, path.hasPrefix("/") else { return path }
     let base = withoutTrailingSlashes(directory)
@@ -14,8 +13,7 @@ public func relativePath(_ path: String, in directory: String?) -> String {
 // FileLinks are the paths a session's transcript links to the file viewer:
 // a path in the session's directory, which opens relative to it, or in
 // another checkout of its workspace, which opens absolute. A relative path
-// starts at its author's directory, the base. It ports the web client's
-// files.ts.
+// starts at its author's directory, the base.
 public struct FileLinks: Sendable, Equatable {
     // directory is the viewing session's, whose viewer opens the files.
     public let directory: String
@@ -112,11 +110,10 @@ extension Listing {
     }
 }
 
-// linkingFiles is text with the links a transcript shows, as the web client's
-// markdown.ts makes them. Web and mail links stay. A file or schemeless link
-// that FileLinks resolves becomes a link to the file, and a bare absolute path
-// outside links and code does too. Every other link is dropped, and with no
-// links every file link is.
+// linkingFiles is text with the links a transcript shows. Web and mail links
+// stay. A file or schemeless link that FileLinks resolves becomes a link to
+// the file, and a bare absolute path outside links and code does too. Every
+// other link is dropped, and with no links every file link is.
 public func linkingFiles(_ text: AttributedString, _ links: FileLinks?) -> AttributedString {
     var result = text
     var bare: [(Range<AttributedString.Index>, URL)] = []
@@ -143,7 +140,7 @@ public func linkingFiles(_ text: AttributedString, _ links: FileLinks?) -> Attri
     return result
 }
 
-// barePaths are the absolute paths in text that markdown.ts links: a slash,
+// barePaths are the absolute paths in text that a transcript links: a slash,
 // not a double slash, at the start or after whitespace or an opening
 // bracket or quote, running to whitespace, a quote, a backtick, or a
 // bracket. A path followed by an opening bracket, one ending in a slash, and

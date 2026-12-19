@@ -1548,7 +1548,8 @@ let subjectField = [
     "send_message": "text", "create_session": "title", "create_top_level_session": "title",
 ]
 
-// The fields that summarize other tools, in the web client's order.
+// The fields that summarize other tools, after a tool's own subject field
+// and before its remaining input keys.
 private let subjectFields = [
     "command", "file_path", "pattern", "path", "Path", "url", "query", "prompt", "description", "skill", "name",
 ]
