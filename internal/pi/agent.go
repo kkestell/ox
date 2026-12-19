@@ -89,6 +89,7 @@ type Agent struct {
 	turn       string // the ID of the input whose run is running
 	last       message
 	boldLabels map[int]*strings.Builder // possible GPT bold labels by content index, cleared at block or message end
+	lastLabel  bool                     // the preceding reasoning block in this message ended in a label
 	approvals  *agent.Approvals         // each request ID is its dialog's ID
 	calls      map[string]func(record)
 	nextID     int
@@ -221,6 +222,7 @@ func (a *Agent) record(r record) {
 			switch e.Type {
 			case "text_delta":
 				if e.Delta != "" {
+					a.lastLabel = false
 					a.publish(agent.Update{Type: agent.UpdateTextDelta, Text: e.Delta})
 				}
 			case "thinking_start":
@@ -264,28 +266,40 @@ func (a *Agent) record(r record) {
 }
 
 const boldMarker = "**"
+const labelSeparator = " "
 
-func reasoningLabel(text string) (string, bool) {
-	line := strings.TrimRight(text, " \t\r\n")
-	body, open := strings.CutPrefix(line, boldMarker)
-	label, closed := strings.CutSuffix(body, boldMarker)
-	escaped := (len(label)-len(strings.TrimRight(label, `\`)))%2 != 0
-	if !open || !closed || escaped || label == "" || strings.TrimSpace(label) != label || strings.ContainsAny(label, "*\r\n") {
-		return "", false
+// GPT can send several labels in one block. Leave the Markdown intact if
+// any nonblank line is prose rather than a standalone bold label.
+func reasoningLabels(text string) string {
+	var labels []string
+	for raw := range strings.Lines(text) {
+		line := strings.TrimRight(raw, " \t\r\n")
+		if line == "" {
+			continue
+		}
+		body, open := strings.CutPrefix(line, boldMarker)
+		label, closed := strings.CutSuffix(body, boldMarker)
+		escaped := (len(label)-len(strings.TrimRight(label, `\`)))%2 != 0
+		if !open || !closed || escaped || label == "" || strings.TrimSpace(label) != label || strings.ContainsAny(label, "*\r") {
+			return ""
+		}
+		labels = append(labels, label)
 	}
-	return label + text[len(line):], true
+	return strings.Join(labels, labelSeparator)
 }
 
 func (a *Agent) thinkingDelta(index int, text string) {
 	if pending := a.boldLabels[index]; pending != nil {
 		pending.WriteString(text)
 		text = pending.String()
-		if strings.HasPrefix(boldMarker, text) || (strings.HasPrefix(text, boldMarker) && !strings.ContainsAny(strings.TrimRight(text, " \t\r\n"), "\r\n")) {
+		line := strings.TrimRight(text, " \t\r\n")
+		line = line[strings.LastIndexByte(line, '\n')+1:]
+		if strings.HasPrefix(boldMarker, line) || strings.HasPrefix(line, boldMarker) {
 			return
 		}
 		delete(a.boldLabels, index)
 	}
-	a.publishReasoning(text)
+	a.publishReasoning(text, false)
 }
 
 func (a *Agent) thinkingEnd(index int, text string) {
@@ -295,26 +309,36 @@ func (a *Agent) thinkingEnd(index int, text string) {
 		if suffix, ok := strings.CutPrefix(pending.String(), text); ok && strings.TrimSpace(suffix) == "" {
 			text += suffix
 		}
-		if label, bold := reasoningLabel(text); bold {
-			text = label
-		} else if pending.Len() == 0 {
-			return
+		if labels := reasoningLabels(text); labels != "" {
+			a.publishReasoning(labels, true)
+		} else if pending.Len() != 0 {
+			a.publishReasoning(text, false)
 		}
-		a.publishReasoning(text)
 	}
 }
 
 func (a *Agent) flushPendingReasoning() {
 	for _, index := range slices.Sorted(maps.Keys(a.boldLabels)) {
-		a.publishReasoning(a.boldLabels[index].String())
+		a.publishReasoning(a.boldLabels[index].String(), false)
 	}
 	clear(a.boldLabels)
+	a.lastLabel = false
 }
 
-func (a *Agent) publishReasoning(text string) {
-	if text != "" {
-		a.publish(agent.Update{Type: agent.UpdateReasoningDelta, Text: text})
+func (a *Agent) publishReasoning(text string, label bool) {
+	if text == "" {
+		return
 	}
+	// Keep consecutive labels on one line, but start prose on a new paragraph.
+	if a.lastLabel {
+		if label {
+			text = labelSeparator + text
+		} else {
+			text = "\n\n" + text
+		}
+	}
+	a.lastLabel = label
+	a.publish(agent.Update{Type: agent.UpdateReasoningDelta, Text: text})
 }
 
 // started ends the start with Pi's state: the model and thinking level must

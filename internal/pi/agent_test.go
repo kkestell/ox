@@ -432,8 +432,10 @@ func TestGPTReasoningBoldLabel(t *testing.T) {
 		final, want         string
 		aborted, interleave bool
 	}{
-		"split markers":      {gpt, []string{"*", "*", "Searching files", "*", "*", "\n\n"}, "", "**Searching files**", "Searching files\n\n", false, false},
-		"multiple lines":     {gpt, []string{"**Searching**", "\n\n", "Check the tree"}, "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", false, false},
+		"split markers":      {gpt, []string{"*", "*", "Searching files", "*", "*", "\n\n"}, "", "**Searching files**", "Searching files", false, false},
+		"stacked labels":     {gpt, []string{"**Searching**\n\n*", "*Comparing files**\n\n"}, "", "**Searching**\n\n**Comparing files**", "Searching Comparing files", false, false},
+		"end-only labels":    {gpt, nil, "", "**Searching**\r\n**Comparing**", "Searching Comparing", false, false},
+		"label with prose":   {gpt, []string{"**Searching**", "\n\n", "Check the tree"}, "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", "**Searching**\n\nCheck the tree", false, false},
 		"heading":            {gpt, []string{"## Searching"}, "## Searching", "## Searching", "## Searching", false, false},
 		"inline bold":        {gpt, []string{"**Searching** files"}, "", "**Searching** files", "**Searching** files", false, false},
 		"two bold spans":     {gpt, []string{"**Searching** and **comparing**"}, "", "**Searching** and **comparing**", "**Searching** and **comparing**", false, false},
@@ -446,7 +448,8 @@ func TestGPTReasoningBoldLabel(t *testing.T) {
 		"end-only multiline": {gpt, nil, "", "**Searching**\nCheck the tree", "", false, false},
 		"final is multiline": {gpt, []string{"**Searching**"}, "", "**Searching**\nCheck the tree", "**Searching**\nCheck the tree", false, false},
 		"Codex GPT":          {"openai-codex/gpt-6.2-sol", []string{"**Searching**"}, "", "**Searching**", "Searching", false, false},
-		"interleaved blocks": {gpt, []string{"*", "*Searching**"}, "Compare results\n\n", "**Searching**", "Compare results\n\nSearching", false, true},
+		"interleaved blocks": {gpt, []string{"*", "*Searching**"}, "Compare results", "**Searching**", "Compare results Searching", false, true},
+		"prose after label":  {gpt, []string{"**Check** the tree"}, "Compare results", "**Check** the tree", "Compare results\n\n**Check** the tree", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, func(o *agent.Options) { o.Settings.Model = tc.model })
