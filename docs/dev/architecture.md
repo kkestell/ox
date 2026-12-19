@@ -15,9 +15,6 @@ does_not_belong:
   - >-
     Lists of packages, files, or modules that only name the code.
   - >-
-    The web client's modules, routes, layouts, and UI behavior, which
-    docs/dev/web-client.md covers.
-  - >-
     Methods, fields, error strings, and other details of the protocol, which
     docs/dev/protocol.md and docs/dev/mcp-tools.md cover.
   - >-
@@ -29,27 +26,25 @@ does_not_belong:
 
 # Ox architecture
 
-`oxd` owns the sessions. A browser page can disconnect and a harness process can
-exit without ending the session either was using.
+`oxd` owns the sessions. A client can disconnect and a harness process can exit
+without ending the session either was using.
 
 ## Processes
 
 ```mermaid
 flowchart LR
-  browser[Browser] -->|HTTP| relay[ox]
-  relay -->|Unix socket| daemon[oxd]
-  native[Paired native client] -->|TLS| daemon
+  mac[Mac app] -->|Unix socket| daemon[oxd]
+  iphone[Paired iPhone app] -->|TLS| daemon
   daemon --> db[(SQLite)]
   daemon -->|stdio| harness[Claude Code, Pi, or agy]
   harness -->|MCP| forwarder[ox-mcp]
   forwarder -->|Unix socket| daemon
 ```
 
-`ox` serves the [web client](web-client.md). `oxd` serves the
-[daemon protocol](protocol.md) and drives a harness process in each running
-session's directory. `ox-mcp` gives the harness access to Ox's tools on behalf
-of its session. A model can ask Ox to start another session; the daemon owns
-that session and its processes.
+`oxd` serves the [daemon protocol](protocol.md) and drives a harness process in
+each running session's directory. `ox-mcp` gives the harness access to Ox's
+tools on behalf of its session. A model can ask Ox to start another session; the
+daemon owns that session and its processes.
 
 ## State owners
 
@@ -59,7 +54,7 @@ that session and its processes.
 | Session            | Its conversation history and read position, settings, pause, input awaiting handoff, harness lifetime, shell commands, and approvals for Ox tools.                |
 | Harness adapter    | The running conversation: native approvals, input handed to the harness but not yet taken, and events that establish when a turn or an interruption has finished. |
 | Process supervisor | A shell process group, its pipes, and confirmation that cleanup is complete.                                                                                      |
-| Store              | Durable records for a single `oxd`. The harness keeps its own resumable conversation; see [Files and storage](../storage.md).                                     |
+| Store              | Durable records for a single `oxd`. The harness keeps its own resumable conversation.                                                                             |
 
 A request carries the change, not the client's copy of the state. The owner
 applies it and queues the response with its updates. A client can load a
@@ -153,21 +148,3 @@ Each process gets an empty private `TMPDIR`, removed when it exits, and Ox's
 skills directory as a workspace root. The appended instructions list the skills.
 The ACP session ID is the resume token. `/clear` starts a new ACP session.
 Subscription usage comes from `agy usage --json` after each turn.
-
-## Web relay
-
-The browser uses one relay address for the UI and its connection to `oxd`,
-including over Tailscale. The installed relay serves the UI itself; a
-[development relay](../../CONTRIBUTING.md#run-a-development-copy) proxies UI
-requests to the checkout’s Vite server.
-
-`ox` gives each page its own daemon connection. Requests go from the page to the
-relay; replies and updates share one ordered stream back to the page. Images are
-fetched separately so a large image does not hold up conversation events. The
-relay writes a heartbeat to each stream, so a write to a page that has gone ends
-its stream and the page can tell a live stream from a dead one.
-
-The relay listens on loopback and, when configured, the Mac's Tailscale address.
-Access to a listener grants access to Ox. The relay checks the host and origin,
-prevents framing, and restricts pairing management to local peers. A native
-client connects directly to the daemon using [pairing](protocol.md#pairing).

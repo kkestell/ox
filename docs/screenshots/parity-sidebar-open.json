@@ -1,9 +1,0 @@
-{
-  "base": "parity-sidebar-families.json",
-  "desktop_actions": [
-    ["wait-text", "Cache remote builds"]
-  ],
-  "phone_actions": [
-    ["wait-text", "Cache remote builds"]
-  ]
-}

@@ -15,7 +15,7 @@ func TestCheck(t *testing.T) {
 		{"make test > /tmp/test.log 2>&1", Run},
 		{"make test-go", Run},
 		{"make format-docs", Run},
-		{"make build-web", Run},
+		{"make build-go", Run},
 		{"make -C sub -j 4 lint VERBOSE=1", Run},
 		{"git add -A && git commit -q -m 'Fix it'", Run},
 		{"gh pr view 12 --json state -q .state", Run},

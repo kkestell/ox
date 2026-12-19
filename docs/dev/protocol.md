@@ -10,8 +10,6 @@ does_not_belong:
     timeouts, how each harness acknowledges a change, and other behavior a
     client cannot observe.
   - >-
-    How the web client presents anything.
-  - >-
     Harness command lines and wire formats, which docs/dev/harnesses/ covers.
   - >-
     How oxd is built, which docs/dev/architecture.md covers.
@@ -28,9 +26,8 @@ session-bound connection.
 
 ## Connection and messages
 
-Clients connect to `oxd`'s Unix [socket](../storage.md#ox-files) or, from a
-[paired](#pairing) client on another device, over TLS to the optional
-[remote port](../configuration.md).
+Clients connect to `oxd`'s Unix socket or, from a [paired](#pairing) client on
+another device, over TLS to the optional `remote_port`.
 
 Each message is one JSON object terminated by a newline. Requests use JSON-RPC
 `"2.0"`, a string, number, or null `id`, and a `method`. The envelope accepts an
@@ -68,15 +65,14 @@ A workspace is a directory. A session is a conversation with a harness in a
 workspace. Its harness is chosen at creation. The daemon recognizes `claude`,
 `pi`, and `agy`; see [architecture](architecture.md#agents) for their
 implementations. The daemon stores workspaces, sessions, and session history in
-its [database](../storage.md#ox-files), and they outlive the daemon. Each
-workspace and session records when it was created, as `created_at`, an RFC 3339
-timestamp. Each session has a `directory`, where it works: its shell commands
-run there, Auto checks its file and shell calls against it, and the file,
-changes, and file-link methods read from it. A top-level session's starts as its
-workspace's directory. The session moves with
-[`set_directory`](mcp-tools.md#set_directory), and the daemon announces each
-move with [`session/moved`](#workspace-and-session-events). Its harness always
-starts in the directory the session was created with.
+its database, and they outlive the daemon. Each workspace and session records
+when it was created, as `created_at`, an RFC 3339 timestamp. Each session has a
+`directory`, where it works: its shell commands run there, Auto checks its file
+and shell calls against it, and the file, changes, and file-link methods read
+from it. A top-level session's starts as its workspace's directory. The session
+moves with [`set_directory`](mcp-tools.md#set_directory), and the daemon
+announces each move with [`session/moved`](#workspace-and-session-events). Its
+harness always starts in the directory the session was created with.
 
 A child session is one another session started with
 [`create_session`](mcp-tools.md#create_session). It has a `child` object, fixed
@@ -84,8 +80,8 @@ at creation: `parent_id`, the session that started it; `name`, unique among that
 parent's children; and `title`, its label. A child belongs to its parent's
 workspace, whatever its directory. It starts in its parent's directory by
 default, or in the directory its parent names. A session without `child` is
-top-level. Children nest at most [`max_child_depth`](../configuration.md) levels
-below a top-level session.
+top-level. Children nest at most `max_child_depth` levels below a top-level
+session.
 
 A top-level session may have been started by another session with
 [`create_top_level_session`](mcp-tools.md#create_top_level_session). Ox keeps no
@@ -104,33 +100,32 @@ conversation without the earlier context; the history keeps the earlier
 transcript. The session parks when the harness exits, including at daemon
 shutdown.
 
-The daemon parks a session after [`auto_park_minutes`](../configuration.md) of
-harness inactivity. See the [Claude agent](architecture.md#the-claude-agent) for
-how its harness tracks background work and schedules.
+The daemon parks a session after `auto_park_minutes` of harness inactivity. See
+the [Claude agent](architecture.md#the-claude-agent) for how its harness tracks
+background work and schedules.
 
 ## Harness methods
 
 ### `harness/list`
 
 Returns `harnesses`, the configured harnesses, each with `models`, its models
-and effort levels as the [configuration file](../configuration.md) lists them,
-and `skills`, whether its sessions run the user's [skills](#skilllist) (true for
-Claude, Pi, and `agy`); `permission_modes`, the permission modes every harness
-takes, `manual`, `auto`, and `yolo`; `defaults`, the harness, model, effort, and
-permission mode a new session starts with; `ox_tools`, Ox's
-[MCP tools](mcp-tools.md#tools): `server`, the name the harnesses register the
-server under, and `names`, the shared tools' names without the harness's prefix,
-excluding [harness-specific questions](mcp-tools.md#mcp-methods); and
-`commands`, the built-in commands, each with its bare `name` and `description`.
-The harnesses name each tool `mcp__<server>__<name>`. Clients autocomplete
-`/name` from `commands` on every harness and from [`skill/list`](#skilllist) on
-harnesses with `skills: true`.
+and effort levels as the configuration file lists them, and `skills`, whether
+its sessions run the user's [skills](#skilllist) (true for Claude, Pi, and
+`agy`); `permission_modes`, the permission modes every harness takes, `manual`,
+`auto`, and `yolo`; `defaults`, the harness, model, effort, and permission mode
+a new session starts with; `ox_tools`, Ox's [MCP tools](mcp-tools.md#tools):
+`server`, the name the harnesses register the server under, and `names`, the
+shared tools' names without the harness's prefix, excluding
+[harness-specific questions](mcp-tools.md#mcp-methods); and `commands`, the
+built-in commands, each with its bare `name` and `description`. The harnesses
+name each tool `mcp__<server>__<name>`. Clients autocomplete `/name` from
+`commands` on every harness and from [`skill/list`](#skilllist) on harnesses
+with `skills: true`.
 
 Clients offer these choices, and the daemon accepts only these in
 [`session/create`](#sessioncreate) and [`session/configure`](#sessionconfigure).
-The catalog reflects the [configuration checks](../configuration.md) at startup.
-A stored session with settings its harness refuses fails to start, reporting the
-refusal in `exited`.
+The catalog reflects the configuration checks at startup. A stored session with
+settings its harness refuses fails to start, reporting the refusal in `exited`.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"harness/list","params":{}}
@@ -144,10 +139,10 @@ refusal in `exited`.
 
 ### `skill/list`
 
-Returns `skills`, the user's [skills](../storage.md#ox-files) sorted by `name`.
-Each has `name`, and `description` and `argument_hint` when its `SKILL.md`
-frontmatter sets `description` and `argument-hint`. The daemon reads the
-directory on every request.
+Returns `skills`, the user's skills sorted by `name`. Each has `name`, and
+`description` and `argument_hint` when its `SKILL.md` frontmatter sets
+`description` and `argument-hint`. The daemon reads the directory on every
+request.
 
 A skill is a directory holding a `SKILL.md`; its name is the frontmatter's
 `name` when that is nonblank and has no whitespace, and the directory's name
@@ -1003,22 +998,20 @@ applies its own [tool rules](mcp-tools.md#tools) in every harness. In `auto`, Ox
 answers each request itself, allowing it, except a question for the user, a call
 of an Ox [tool](mcp-tools.md#tools) that asks, shell commands
 [Auto's shell rules](shell-rules.md) or its decision model send to the user, and
-native file calls
-[Auto's file checks](../permissions.md#how-auto-checks-file-tools) send to the
-user. These reach clients as in `manual`. In `yolo`, Ox answers each request
-itself, allowing it, except a question for the user, which reaches clients as in
-`manual`. A request Ox answers publishes no approval and no `requires_action`
-state. A shell command waiting on the decision model is neither an approval nor
-a state: the session stays `running` until Ox runs the command or publishes its
-approval. Claude always runs in its own manual mode, which asks only about the
-calls its rules do not already allow; see
-[`can_use_tool`](harnesses/claude-code.md#can_use_tool).
+native file calls Auto's file checks send to the user. These reach clients as in
+`manual`. In `yolo`, Ox answers each request itself, allowing it, except a
+question for the user, which reaches clients as in `manual`. A request Ox
+answers publishes no approval and no `requires_action` state. A shell command
+waiting on the decision model is neither an approval nor a state: the session
+stays `running` until Ox runs the command or publishes its approval. Claude
+always runs in its own manual mode, which asks only about the calls its rules do
+not already allow; see [`can_use_tool`](harnesses/claude-code.md#can_use_tool).
 
 For a `judge` verdict, a shell command runs without an approval only if the
-[decision model](../permissions.md#how-auto-checks-shell-commands) returns a
-combined risk below 0.48. For each risk probability `p`, multiply the values
-`1 - p` together and subtract the product from 1. At the threshold or above, or
-when no score is available, the client receives an approval.
+decision model returns a combined risk below 0.48. For each risk probability
+`p`, multiply the values `1 - p` together and subtract the product from 1. At
+the threshold or above, or when no score is available, the client receives an
+approval.
 
 Ox forwards the complete [`can_use_tool`](harnesses/claude-code.md#can_use_tool)
 request, including any display metadata, tool input, permission suggestions, or

@@ -37,7 +37,7 @@ func main() {
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
 	agyDir := flag.String("agy", "", "override the directory oxd adds to agy sessions in the user data directory")
 	pairingPath := flag.String("pairing", "", "override the pairing in the user state directory")
-	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Show Ox and Quit; make install passes it")
+	menuBar := flag.Bool("menu-bar", false, "show a menu bar item with Quit; make install passes it")
 	keyFromEnv := flag.Bool("openrouter-key-env", false, "keep the OpenRouter API key from OPENROUTER_API_KEY in memory instead of the Keychain; make run-dev passes it")
 	var initialWorkspaces []string
 	flag.Func("initial-workspace", "workspace to register when the database has no workspaces; repeatable, make run-dev passes it", func(path string) error {
@@ -134,7 +134,7 @@ func main() {
 		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, shellOutput, skills, key, initialWorkspaces)
 	}
 	if *menuBar {
-		err = runInMenuBar(serve, cfg.WebAddress)
+		err = runInMenuBar(serve)
 	} else {
 		err = serve()
 	}

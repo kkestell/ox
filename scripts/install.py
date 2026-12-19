@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""install.py BUILD installs the binaries built into BUILD and runs oxd and ox
-as launchd agents, restarting them when they already run. install.py run
-starts the installed agents that are not running."""
+"""install.py BUILD installs the binaries built into BUILD and starts or
+restarts oxd as a launchd agent. install.py run starts the installed agent."""
 
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import subprocess
 import sys
 import time
 
-BINARIES = ["ox", "ox-mcp", "oxd"]
+BINARIES = ["ox-mcp", "oxd"]
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "ox"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ox"
 BIN = DATA / "bin"
@@ -42,16 +41,12 @@ def install_binaries(build):
     (BIN / "ur").unlink(missing_ok=True)
 
 
-# oxd shows the menu bar item, whose Quit stops ox and oxd.
-ARGS = {"ox": "", "oxd": " -menu-bar"}
-
-
-def agent(name):
-    label = f"org.kestell.{name}"
-    log = STATE / f"{name}.log"
+def agent():
+    label = "org.kestell.oxd"
+    log = STATE / "oxd.log"
     plist = {
         "Label": label,
-        "ProgramArguments": [SHELL, "-l", "-i", "-c", f"exec '{BIN / name}'{ARGS[name]}"],
+        "ProgramArguments": [SHELL, "-l", "-i", "-c", f"exec '{BIN / 'oxd'}' -menu-bar"],
         "RunAtLoad": True,
         # launchd restarts an agent that fails, and leaves one that Quit
         # stopped, which exits successfully, until login or make install.
@@ -66,8 +61,8 @@ def launchctl(*args, check=True):
     return subprocess.run(["launchctl", *args], check=check, capture_output=True, text=True)
 
 
-def run_agent(name):
-    label, path, plist = agent(name)
+def run_agent():
+    label, path, plist = agent()
     target = f"{DOMAIN}/{label}"
     changed = not path.exists() or path.read_bytes() != plist
     if changed:
@@ -89,8 +84,8 @@ def run_agent(name):
     print(f"started {label}")
 
 
-def start_agent(name):
-    label, path, _ = agent(name)
+def start_agent():
+    label, path, _ = agent()
     target = f"{DOMAIN}/{label}"
     if launchctl("print", target, check=False).returncode == 0:
         # kickstart without -k leaves a running agent alone.
@@ -105,18 +100,14 @@ def main():
         print("usage: install.py BUILD | install.py run", file=sys.stderr)
         return 2
     if sys.argv[1] == "run":
-        if not all(agent(name)[1].exists() for name in ["ox", "oxd"]):
+        if not agent()[1].exists():
             print("Ox is not installed; run make install", file=sys.stderr)
             return 1
-        for name in ["ox", "oxd"]:
-            start_agent(name)
+        start_agent()
         return 0
     install_binaries(Path(sys.argv[1]))
     STATE.mkdir(parents=True, exist_ok=True)
-    # oxd restarts last, so an install run from an Ox session restarts ox
-    # before oxd stops that session.
-    for name in ["ox", "oxd"]:
-        run_agent(name)
+    run_agent()
     return 0
 
 

@@ -1,9 +1,0 @@
-{
-  "base": "skills.json",
-  "platforms": ["phone"],
-  "docs": false,
-  "phone_actions": [
-    ["type", "textbox", "Message", "/"],
-    ["wait", "heading", "Skills"]
-  ]
-}

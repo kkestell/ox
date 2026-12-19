@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,9 +16,6 @@ import (
 
 	"github.com/kkestell/ox/internal/agent"
 )
-
-// tailscaleRanges are the ranges Tailscale assigns a device's addresses from.
-var tailscaleRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
 
 //go:embed default.json
 var defaultConfig []byte
@@ -39,13 +34,6 @@ type Config struct {
 	// RemotePort is the optional remote port, the TCP port for paired clients
 	// on other devices, on every interface.
 	RemotePort *uint16 `json:"remote_port,omitempty"`
-	// WebAddress is the host:port ox serves the web UI on this machine,
-	// defaultWebAddress when the configuration sets none.
-	WebAddress string `json:"web_address,omitempty"`
-	// TailscaleIP and TailscalePort, set together, are this machine's
-	// Tailscale IPv4 address and the port ox also serves the web UI on there.
-	TailscaleIP   netip.Addr `json:"tailscale_ip,omitzero"`
-	TailscalePort uint16     `json:"tailscale_port,omitzero"`
 }
 
 type Defaults struct {
@@ -154,18 +142,6 @@ func Load(path string) (*Config, error) {
 	if config.RemotePort != nil && *config.RemotePort < 1024 {
 		return nil, fmt.Errorf("%s: remote_port must be at least 1024", path)
 	}
-	if config.WebAddress == "" {
-		config.WebAddress = defaultWebAddress
-	}
-	if _, err := WebHost(config.WebAddress); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if config.TailscaleIP.IsValid() != (config.TailscalePort != 0) {
-		return nil, fmt.Errorf("%s: tailscale_ip and tailscale_port are set together", path)
-	}
-	if ip := config.TailscaleIP; ip.IsValid() && !slices.ContainsFunc(tailscaleRanges, func(p netip.Prefix) bool { return p.Contains(ip) }) {
-		return nil, fmt.Errorf("%s: tailscale_ip %s is not a Tailscale address, in 100.64.0.0/10 or fd7a:115c:a1e0::/48", path, ip)
-	}
 	return &config, nil
 }
 
@@ -189,33 +165,6 @@ func (c *Config) Withhold(harness string, models []string) error {
 // stops it, 0 for never.
 func (c *Config) ParkAfter() time.Duration {
 	return time.Duration(*c.AutoParkMinutes) * time.Minute
-}
-
-// Tailnet is the address ox also serves the web UI on over Tailscale, or the
-// zero value when Tailscale is not configured.
-func (c *Config) Tailnet() netip.AddrPort {
-	if !c.TailscaleIP.IsValid() {
-		return netip.AddrPort{}
-	}
-	return netip.AddrPortFrom(c.TailscaleIP, c.TailscalePort)
-}
-
-// defaultWebAddress is where ox serves the web UI when the configuration sets
-// no web_address. 79 and 88 are "OX" in ASCII.
-const defaultWebAddress = "localhost:7988"
-
-// WebHost returns the host addr names, which is localhost or a loopback
-// address. ox has no sign-in, so whoever reaches it drives oxd; only this
-// machine reaches a loopback address, and Tailscale's tailnet the Tailscale one.
-func WebHost(addr string) (string, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", fmt.Errorf("web_address %q: %w", addr, err)
-	}
-	if ip, err := netip.ParseAddr(host); !strings.EqualFold(host, "localhost") && (err != nil || !ip.IsLoopback()) {
-		return "", fmt.Errorf("web_address %q is not on localhost or a loopback address; use tailscale_ip to serve another device", addr)
-	}
-	return host, nil
 }
 
 // writeDefault creates path with the built-in configuration. The file is

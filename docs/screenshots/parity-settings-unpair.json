@@ -1,9 +1,0 @@
-{
-  "base": "settings-pairing.json",
-  "desktop_capture": ["alertdialog", "Unpair all devices?"],
-  "desktop_actions": [
-    ["click", "button", "Settings"],
-    ["click", "button", "Unpair All Devices…"],
-    ["wait", "alertdialog", "Unpair all devices?"]
-  ]
-}

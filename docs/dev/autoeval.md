@@ -9,8 +9,6 @@ does_not_belong:
   - >-
     How a live session handles approvals, which docs/dev/protocol.md covers.
   - >-
-    Choosing a permission mode, which docs/permissions.md covers.
-  - >-
     History, such as what something replaced, what it used to do, or how it
     came to be. Git records it.
 ---

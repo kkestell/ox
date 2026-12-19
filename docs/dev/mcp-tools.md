@@ -6,8 +6,6 @@ does_not_belong:
     Ordinary daemon connections, session snapshots, updates, and JSON-RPC errors, which docs/dev/protocol.md covers.
   - >-
     Component boundaries, which docs/dev/architecture.md covers, and native harness wire formats, which docs/dev/harnesses/ covers.
-  - >-
-    How a user delegates work, which docs/teamwork.md covers.
 ---
 
 # Ox MCP tools
@@ -83,11 +81,11 @@ command reads end-of-file from stdin unless `stdin` is `true`.
 The result is a JSON [process row](protocol.md#sessionget) with `output`. For
 combined stdout and stderr over 16 KiB, `output` keeps the first and last 8 KiB
 separated by `[... N bytes omitted; full output in PATH ...]`, where `PATH` is
-`<process_id>.log` in the [shell output directory](../storage.md#ox-files). When
-saving fails, the note reads `full output not saved: ERROR` instead. Invalid
-UTF-8 is replaced with `�`. Reads and completion notices use the same output
-limit. Ox removes the file when the process leaves the session's list or the
-session's shells close; `oxd` removes leftover files when it starts.
+`<process_id>.log` in the shell output directory. When saving fails, the note
+reads `full output not saved: ERROR` instead. Invalid UTF-8 is replaced with
+`�`. Reads and completion notices use the same output limit. Ox removes the file
+when the process leaves the session's list or the session's shells close; `oxd`
+removes leftover files when it starts.
 
 An inline nonzero exit or signal sets `isError` and still returns the row. After
 five seconds, or immediately with `background:true`, the result identifies a
@@ -108,7 +106,7 @@ write returns `bytes_written` and `stdin_closed`; failure reports any partial
 delivery. Empty text is allowed only to close stdin. Extra or
 action-inapplicable fields are refused.
 
-Launch follows the session's [shell permission rules](../permissions.md).
+Launch follows the session's [approval rules](protocol.md#approval-lifecycle).
 Reading and listing never ask. A write to a command started without `stdin:
 true` is refused before approval. Agent stop and write otherwise ask in Manual
 and Auto. On `tools/call`, `_meta.tool_use_id` (or

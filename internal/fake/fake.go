@@ -9,8 +9,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"io"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +27,6 @@ type Agent struct {
 	settings agent.Settings
 	turn     string              // the ID of the input whose turn is running
 	steps    []agent.Update      // the turn's updates still to publish, one per tick
-	pace     time.Duration       // the delay between the turn's steps
 	reply    string              // the turn's reply, sent once its steps are published; empty keeps it running
 	usage    []agent.UsageWindow // reported after the turn's reply, when the input asked
 	context  *agent.ContextUsage // reported after the turn's reply, when the input asked
@@ -41,9 +38,6 @@ type Agent struct {
 
 // step is the delay between a turn's steps.
 const step = 50 * time.Millisecond
-
-// streamLines is the length of a "stream" reply.
-const streamLines = 100
 
 // maxPieces is the most steps a reply or its reasoning streams in, so a turn's
 // length does not grow with its input.
@@ -132,7 +126,7 @@ func (a *Agent) Handle(event agent.Event) {
 		if len(a.steps) > 0 {
 			a.publish(a.steps[0])
 			a.steps = a.steps[1:]
-			a.after(a.pace, tick{a.turn})
+			a.after(step, tick{a.turn})
 			return
 		}
 		if a.reply != "" {
@@ -180,13 +174,9 @@ func (a *Agent) Idle() bool {
 // the reply, an input "read image" calls Read on red.png, whose result is
 // RedPNG, before the reply, an input "think <text>" streams text as reasoning
 // before the reply, an input "usage <percent> <percent>" reports those
-// percentages of the five-hour and weekly windows after the reply, an input
-// "context <tokens> <window>" reports that context usage after the reply, and
-// an input "stream <milliseconds>" streams a reply of streamLines lines, one
-// line per step, that far apart, as Claude streams a long reply, and an input
-// "play <milliseconds> <path>" publishes the updates in the JSON Lines file at
-// path, one per step, that far apart, before the reply. An input "abort"
-// ends the turn as interrupted without a Stop request.
+// percentages of the five-hour and weekly windows after the reply, and an
+// input "context <tokens> <window>" reports that context usage after the reply.
+// An input "abort" ends the turn as interrupted without a Stop request.
 func (a *Agent) Send(input agent.Input) error {
 	idle := a.Idle()
 	a.tracker.Accept(input)
@@ -194,34 +184,6 @@ func (a *Agent) Send(input agent.Input) error {
 		a.begin()
 	}
 	return nil
-}
-
-// Play takes a scene's opening input and publishes its scripted turn on the
-// session goroutine. Without a result or approval the turn waits for Stop.
-func (a *Agent) Play(turn []agent.Update, background bool, tool string, args json.RawMessage) {
-	var at time.Time
-	publish := a.onUpdate
-	a.onUpdate = func(u agent.Update) { u.Time = at; publish(u) }
-	defer func() { a.onUpdate = publish }()
-	for _, u := range turn {
-		at = u.Time
-		switch u.Type {
-		case agent.UpdatePrompt:
-			a.tracker.Accept(agent.Input{MessageID: u.MessageID, Text: u.Text, Content: u.Text, From: u.From, FromLabel: u.FromLabel, Reports: u.Reports, Images: u.Images})
-			a.turn = a.tracker.Take().MessageID
-		case agent.UpdateResult:
-			if background {
-				a.tracker.SetTasks(1)
-			}
-			a.finish(*u.Result)
-		default:
-			a.publish(u)
-		}
-	}
-	if tool != "" {
-		a.reply = "Done."
-		a.ask(tool, args)
-	}
 }
 
 func (a *Agent) SetPermissionMode(mode agent.PermissionMode) error {
@@ -269,28 +231,7 @@ func (a *Agent) begin() {
 			agent.Update{Type: agent.UpdateToolUse, ToolUseID: id, ToolName: "Read", Input: json.RawMessage(`{"file_path":"red.png"}`)},
 			agent.Update{Type: agent.UpdateToolResult, ToolUseID: id, Result: &agent.Result{}, Images: []agent.Image{redPNG}})
 	}
-	a.pace = step
-	if pace, ok := durationRequest("stream", input.Text); ok {
-		a.pace = pace
-		var lines []string
-		for i := range streamLines {
-			lines = append(lines, fmt.Sprintf("line %d\n\n", i+1))
-		}
-		a.reply = strings.Join(lines, "")
-		for _, line := range lines {
-			a.steps = append(a.steps, agent.Update{Type: agent.UpdateTextDelta, Text: line})
-		}
-	} else if pace, path, ok := playRequest(input.Text); ok {
-		a.pace = pace
-		updates, err := script(path)
-		if err != nil {
-			a.finish(agent.Result{Text: err.Error(), IsError: true})
-			return
-		}
-		a.steps = append(a.steps, updates...)
-	} else {
-		a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
-	}
+	a.steps = append(a.steps, deltas(agent.UpdateTextDelta, a.reply)...)
 	a.usage = usageRequest(input.Text)
 	a.context = contextRequest(input.Text)
 	if d, ok := durationRequest("background", input.Text); ok {
@@ -355,37 +296,6 @@ func durationRequest(verb, text string) (time.Duration, bool) {
 	}
 	ms, err := strconv.Atoi(rest)
 	return time.Duration(ms) * time.Millisecond, err == nil
-}
-
-// playRequest reads a prompt of the form "play <milliseconds> <path>".
-func playRequest(text string) (time.Duration, string, bool) {
-	rest, ok := strings.CutPrefix(text, "play ")
-	if !ok {
-		return 0, "", false
-	}
-	ms, path, ok := strings.Cut(rest, " ")
-	n, err := strconv.Atoi(ms)
-	return time.Duration(n) * time.Millisecond, path, ok && err == nil
-}
-
-// script reads the updates in the JSON Lines file at path.
-func script(path string) ([]agent.Update, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var updates []agent.Update
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	for {
-		var update agent.Update
-		if err := decoder.Decode(&update); err == io.EOF {
-			break
-		} else if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		updates = append(updates, update)
-	}
-	return updates, nil
 }
 
 // usageRequest reads a prompt of the form "usage <percent> <percent>" as the
