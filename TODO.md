@@ -103,77 +103,11 @@ Give every session an agent name, distinct from its title, and attribute message
 - Whether the sidebar shows the name alongside the title.
 - The field's single name across protocol, store, Go, and Ox.app (`from_label` would become `from_name` or similar).
 
-### #543 — Reclaim idle worktrees, manage worktree storage, and use APFS copy-on-write
-
-https://github.com/kkestell/ox/issues/543 · label: enhancement
-
-#### Motivation
-
-Keeping a session's conversation should not require keeping its checkout on disk forever. Worktrees accumulate as sessions accumulate, even when the agents are parked and the work has been committed. Users need visibility into disk usage, a way to reclaim space without losing conversations or branches, and conservative automatic cleanup.
-
-A local measurement during this discussion found 34 directories under Ox's worktree storage root reporting about 22 GiB of allocated space, with the largest reporting 8.3 GiB. Some directories are not obviously associated with current sessions. Build artifacts and local state account for much more of the space than tracked source files. These measurements are estimates, not guaranteed reclaimable bytes.
-
-#### Worktree lifecycle and automatic reclamation
-
-Treat a worktree as a reclaimable working copy, independently of session archival and deletion. Ox already removes worktrees when archiving, preserves their branches, and recreates checkouts on the next prompt after unarchiving. Extend that machinery so a session can remain available with its complete conversation history and no materialized checkout.
-
-- Add a configurable inactivity retention period, provisionally seven days by default, with an option to disable automatic reclamation.
-- Reclaim only when the entire session family is parked, the session is not pinned, and the worktree has been unused for the retention period. Track inactivity durably across daemon restarts.
-- Preserve the actual branch (including renamed branches) and all committed work, even when not merged or pushed. Never remove a branch as part of reclamation.
-- Refuse automatic reclamation for uncommitted changes, untracked files, detached HEAD, unpushed submodule commits, or any failed or uncertain safety check. Do not reclaim from under running agents or race a new prompt or child session starting.
-- Git-clean is not necessarily safe to discard: ignored files may include databases, local settings, secrets, and other unique work. Define a conservative policy that distinguishes known disposable or reproducible files from potentially valuable ignored state; do not silently assume all ignored files are expendable. Explicit user reclamation can offer a clear confirmation when discarding such data.
-- On the next prompt to a reclaimed session or its child, recreate the checkout at its original path from the preserved branch, including the usual `.worktreeinclude` handling. If the branch or repository is unavailable, fail clearly rather than silently resuming from unrelated HEAD. Keep the transcript available throughout.
-- Only automatically reclaim Ox-managed worktrees. Never automatically remove a workspace, an externally managed worktree, or an unidentified directory.
-
-#### Worktree management UI
-
-Provide a dedicated **Worktrees** view on Mac and iPhone, with the live inventory supplied by the daemon on the host Mac.
-
-- Display the owning session and workspace, path, estimated allocated size, last-used time, and Git status (including uncommitted/untracked changes, detached HEAD, and unavailable/unknown status). Show whether a worktree is currently materialized and why it is or is not eligible for automatic reclamation.
-- Show total estimated usage and allow sorting by size, age, and Git status.
-- Offer **Reclaim** for an individual worktree and **Reclaim All Eligible** for safe bulk cleanup, without archiving or deleting sessions. Use the same server-side safety rules as automatic cleanup; recheck before removal rather than trusting a stale UI result.
-- Allow opening the owning session, copying its path, and revealing it in Finder on Mac.
-- Identify orphaned/unrecognized directories in the worktree storage root separately. Surface their usage and status for inspection, but never infer ownership or automatically delete them based on location or name alone.
-- Make the inactivity retention setting discoverable from the worktree view or settings.
-
-Disk usage scans and Git status checks can be expensive. Keep them off the interactive session path, and show unavailable results honestly. On APFS, ordinary allocated-size accounting can count shared blocks in multiple clones; label per-worktree and aggregate values as estimates, not as the number of bytes deletion is guaranteed to free.
-
-#### Reduce the cost of creating worktrees
-
-macOS APFS supports copy-on-write file clones (`clonefile`, also available through `cp -c`). Cloned files are independently writable but initially share physical blocks, unlike hard links. This can reduce both creation time and initial disk use when source and destination are on the same supported filesystem.
-
-- Start with `.worktreeinclude`: use copy-on-write cloning for regular files where supported, preserve independent writes and existing copy semantics, and use ordinary copies where cloning is unavailable (e.g. across volumes). Never use hard links for mutable working files.
-- Investigate cloning tracked checkout files as a follow-up only if worthwhile. Git must still produce the exact requested commit, index, file modes, symlinks, and checkout/filter semantics, without copying dirty workspace content or weakening isolation. Git already shares the object database across worktrees.
-- Encourage project-specific shared dependency and build caches outside individual worktrees where safe. Cloning existing files does not automatically deduplicate build artifacts generated independently after checkout. Do not share mutable build outputs in ways that compromise isolation.
-
-#### Suggested delivery order
-
-1. Worktree inventory and manual reclamation: visibility, size/status estimates, safety, and independent checkout lifecycle.
-2. Conservative automatic reclamation with configurable retention.
-3. APFS cloning of included files; evaluate tracked-file cloning separately.
-4. Guidance for shared caches and disposable generated outputs.
-
-The intended result is that users can retain hundreds of historical sessions without managing their checkouts by hand: recently used worktrees and those containing unfinished or unique work remain on disk; eligible idle checkouts can be recreated when needed.
-
 ### #552 — Edit settings in the web client and apply them on save
 
 https://github.com/kkestell/ox/issues/552 · label: enhancement
 
 `oxd` and `ox` read `config.json` only at startup, so any change to harnesses, models, defaults, titling, or `web_address` needs a restart. The settings screen (next milestone) should edit the configuration and apply it as soon as it is saved, without restarting `oxd` or `ox`.
-
-### #565 — Add an interrupt_session tool for stopping a child session's turn
-
-https://github.com/kkestell/ox/issues/565 · label: enhancement
-
-A parent session has no way to stop a child that is working. `archive_session` refuses a busy family, and no Ox tool interrupts a session, so a parent watching a child go wrong has to wait for its turn to end or ask the user to stop it.
-
-Add an `interrupt_session` tool that takes `session_id`, a child of the caller (the rule `send_message` and `archive_session` use), and an optional `message`. It works whatever the child is doing, including in the middle of a tool call:
-
-- It stops the child's turn and the tools it is running, and drops its untaken inputs, as `session/interrupt` does.
-- With `message`, it sends the message once the turn has ended, starting a new turn, as `send_message` does.
-- It returns once the turn has ended, and once the message is queued if there is one.
-
-The interrupted turn's report and any drop notices currently say the user stopped the session. When the parent interrupts the child, they should name the parent instead.
 
 ### #622 — Let a session message a top-level session it started
 
@@ -235,15 +169,3 @@ References at the revalidation baseline:
 
 - [`internal/process/process.go:140-167`](https://github.com/kkestell/ox/blob/aa3a66f19f16f1def54532af57c76ab5fd0e4632/internal/process/process.go#L140-L167)
 
-### #696 — Deleting an Ox session should not recreate its missing checkout folder
-
-https://github.com/kkestell/ox/issues/696 · label: bug
-
-When the checkout directory is already gone, deleting an Ox session should clean up Git's worktree record without recreating the directory the user removed.
-
-Source: #489, finding `G1` (low in the audit).
-
-References at the revalidation baseline:
-
-- [`internal/server/worktree.go:464-470`](https://github.com/kkestell/ox/blob/aa3a66f19f16f1def54532af57c76ab5fd0e4632/internal/server/worktree.go#L464-L470)
-- [`internal/server/worktree.go:496-511`](https://github.com/kkestell/ox/blob/aa3a66f19f16f1def54532af57c76ab5fd0e4632/internal/server/worktree.go#L496-L511)
