@@ -19,6 +19,7 @@ struct DetailView: View {
     // panel is the inspector's panel, nil while it is closed. The store
     // lists files only while it is .files.
     @State private var panel: InspectorPanel?
+    @State private var chatHost = ChatHost()
 
     private func showing(_ shown: InspectorPanel) -> Binding<Bool> {
         Binding(get: { panel == shown }, set: { panel = $0 ? shown : nil })
@@ -127,7 +128,7 @@ struct DetailView: View {
 
     private var sessionView: some View {
 #if os(macOS)
-        SessionHostingView(store: store)
+        SessionHostingView(store: store, host: chatHost)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .top)
             .sessionTitle(session?.label ?? "Ox")
@@ -159,19 +160,39 @@ struct DetailView: View {
 }
 
 #if os(macOS)
-// The split view assigns the detail its size. Keep the transcript's
-// content-driven layout and transactions out of the window's view graph.
-private struct SessionHostingView: NSViewRepresentable {
-    let store: Store
+// ChatHost holds the session's hosting view while the chat's tab moves
+// between groups or hides behind another tab, so the transcript keeps its
+// scroll position and opened rows.
+@MainActor private final class ChatHost {
+    private var view: NSHostingView<SessionContent>?
 
-    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
-        let store = store
+    func view(_ store: Store) -> NSHostingView<SessionContent> {
+        if let view { return view }
         let view = NSHostingView(rootView: SessionContent(store: store, openFile: { store.showFile($0) }))
         view.sizingOptions = []
+        self.view = view
         return view
     }
+}
 
-    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
+// The split view assigns the detail its size. Keep the transcript's
+// content-driven layout and transactions out of the window's view graph.
+// Each placement of the chat gets a container of its own, which takes the
+// one hosting view from wherever it was.
+private struct SessionHostingView: NSViewRepresentable {
+    let store: Store
+    let host: ChatHost
+
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        let view = host.view(store)
+        view.frame = container.bounds
+        view.autoresizingMask = [.width, .height]
+        container.addSubview(view)
+        return container
+    }
+
+    func updateNSView(_ container: NSView, context: Context) {}
 }
 #endif
 

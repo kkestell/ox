@@ -938,6 +938,14 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         let selected = try await h.peer.requests(3)
         #expect(selected.map(\.method) == ["session/get", "session/list_folder", "session/list_changes"])
         #expect(selected.allSatisfy { $0.params["session_id"] as? String == top })
+
+        // Returning to the session brings back its tabs and reads their
+        // files again.
+        h.store.select(pinned)
+        #expect(h.store.panes.groups.map(\.tabs) == [[.chat, .file("b.txt")]])
+        let returned = try await h.peer.requests(3)
+        #expect(returned.map(\.method) == ["session/get", "session/list_folder", "session/read_file"])
+        #expect(returned.last?.params as? [String: String] == ["session_id": pinned, "path": "b.txt"])
     }
 
     // Refreshes asked for while a listing is in flight send it once more when

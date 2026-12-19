@@ -370,6 +370,9 @@ public final class Store {
     // panes are the chat's and open files' tabs. The views may select,
     // move, split, and resize them; files open and close through the store.
     public var panes = Panes()
+    // savedPanes are the panes of the selections left, which return when
+    // they are selected again.
+    @ObservationIgnored private var savedPanes: [Selection: Panes] = [:]
     // fileContents are the open files' contents by path, each missing until
     // it is read.
     public private(set) var fileContents: [String: Loaded<FileContent>] = [:]
@@ -596,7 +599,8 @@ public final class Store {
     // select(item:) selects a session or draft, or none. The previous
     // session's transcript, images, and files are dropped, with their
     // requests, except a changes listing in flight, which runs to its end and
-    // whose reply is ignored. Its open follow-up editor closes unless a save
+    // whose reply is ignored. Its panes are kept for its return, which
+    // reads their files again. Its open follow-up editor closes unless a save
     // or removal is in flight. A draft left with nothing in it ends, with any
     // image it is loading. A visible file tree follows the selection.
     private func select(item: Selection?, previous: Transcript? = nil) {
@@ -627,7 +631,12 @@ public final class Store {
         case nil:
             transcript = .none
         }
+        if let left { savedPanes[left] = panes }
         showMovedDirectory()
+        if let item, let saved = savedPanes.removeValue(forKey: item) {
+            panes = saved
+            for case .file(let path) in saved.groups.flatMap(\.tabs) { fetch(.file(path)) }
+        }
     }
 
     // settleTranscript shows the selected session's loaded transcript, and
@@ -2111,6 +2120,7 @@ public final class Store {
             listing!.sessions[id]?.label = label
         case .sessionMoved(let id, let directory):
             listing!.sessions[id]?.directory = directory
+            savedPanes[.session(id)] = nil
             if id == selectedSession { showMovedDirectory() }
         case .sessionConfigured(let id, let settings, let pending, let error):
             listing!.sessions[id]?.pending = pending

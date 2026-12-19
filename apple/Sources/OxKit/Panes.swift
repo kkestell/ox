@@ -77,6 +77,14 @@ public struct Panes: Equatable, Sendable {
         active = group.id
     }
 
+    // selectAdjacent shows the tab offset from the one the active group
+    // shows, wrapping around its ends.
+    public mutating func selectAdjacent(_ offset: Int) {
+        let group = groups.first { $0.id == active }!
+        let i = group.tabs.firstIndex(of: group.selected)! + offset
+        select(group.tabs[(i % group.tabs.count + group.tabs.count) % group.tabs.count])
+    }
+
     // open selects the tab, or, when it is not open, adds it to the active
     // group after the tab that group shows.
     mutating func open(_ tab: PaneTab) {

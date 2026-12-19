@@ -69,4 +69,14 @@ struct PanesTests {
         #expect(panes.groups[0].tabs == [.file("a"), .chat, .file("b")])
         #expect(panes.activeTab == .chat)
     }
+
+    // Moving to the adjacent tab wraps around the active group's ends.
+    @Test func adjacentTabsWrap() {
+        var panes = Panes()
+        panes.open(.file("a"))
+        panes.selectAdjacent(1)
+        #expect(panes.activeTab == .chat)
+        panes.selectAdjacent(-1)
+        #expect(panes.activeTab == .file("a"))
+    }
 }
