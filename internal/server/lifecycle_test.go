@@ -1013,7 +1013,9 @@ func (l *lifecycle) pendingReports() int {
 // that can take it has been delivered.
 func (l *lifecycle) settledLocally() bool {
 	for _, sess := range l.sessions {
-		if sess.awaiting {
+		// The fake harness publishes a result before it reports idle. A
+		// snapshot between the two would still list the session as running.
+		if sess.awaiting || !sess.long && sess.state == agent.StateRunning {
 			return false
 		}
 		open := sess.open
