@@ -37,6 +37,7 @@ final class PhoneTranscriptTests: OxUITestCase {
         try launchRunning()
         scrollUp()
         let (text, top) = try midScreenText()
+        app.buttons["More"].tap()
         app.buttons["Files"].tap()
         expectGone(app.prompt)
         back()
@@ -50,6 +51,18 @@ final class PhoneTranscriptTests: OxUITestCase {
         let kept = try XCTUnwrap(place(), "\(text) stays laid out")
         XCTAssertEqual(kept, top, accuracy: 1, "the view keeps its place across Files")
         XCTAssertTrue(app.buttons["Scroll to Bottom"].exists, "the way back still shows")
+    }
+
+    func testRunningProcessIsReachableWithoutOpeningMore() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell Stay running: sleep 86400")]), selecting: 0)
+        expectExists(app.buttons["Allow"])
+        app.buttons["Allow"].tap()
+        let shortcut = app.navigationBars.buttons["Processes · 1 running"]
+        expectExists(shortcut)
+        shortcut.tap()
+        expectExists(app.staticTexts["Running"])
     }
 
     func testProcessHeadersKeepTheirSizeAndPosition() throws {
@@ -66,6 +79,8 @@ final class PhoneTranscriptTests: OxUITestCase {
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
         waitForTurn()
+        XCTAssertFalse(app.buttons["Processes"].exists)
+        app.buttons["More"].tap()
         app.buttons["Processes"].tap()
         let short = app.buttons["Done, Print status"]
         let wrapped = app.staticTexts[description]
@@ -76,7 +91,8 @@ final class PhoneTranscriptTests: OxUITestCase {
         let size = wrapped.frame.size
         XCTAssertGreaterThan(size.height, title.height)
         XCTAssertLessThan(size.height, 3 * title.height)
-        XCTAssertLessThan(short.images["chevron.right"].frame.minX - title.maxX, title.height)
+        let long = app.buttons["Done, \(description)"]
+        XCTAssertEqual(short.images["chevron.right"].frame.midX, long.images["chevron.right"].frame.midX, accuracy: 1)
         for state in ["Expanded", "Collapsed"] {
             short.tap()
             expect(short, "value == %@", state)

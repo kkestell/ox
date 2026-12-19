@@ -40,7 +40,7 @@ struct DetailView: View {
             }
         }
         .sessionTitle(store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox")
-        .navigationSubtitle(activeFolder)
+        .navigationSubtitle(subtitle)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 ProcessCount(starts: session?.processStarts ?? []) { count in
@@ -88,19 +88,17 @@ struct DetailView: View {
                 }
             }
             .toolbar {
-                if let session {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        ProcessCount(starts: session.processStarts) { count in
-                            NavigationLink(value: DetailRoute.processes) {
+                if store.selection != nil {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        ProcessCount(starts: session?.processStarts ?? []) { count in
+                            let processes = Button { route.append(.processes) } label: {
                                 ProcessesButtonLabel(count: count)
                             }
-                        }
-                    }
-                }
-                if store.selection != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink(value: DetailRoute.tree) {
-                            Label("Files", systemImage: "folder")
+                            if count > 0 { processes }
+                            Menu("More", systemImage: "ellipsis") {
+                                if session != nil { processes }
+                                Button("Files", systemImage: "folder") { route.append(.tree) }
+                            }
                         }
                     }
                 }
@@ -132,7 +130,9 @@ struct DetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .top)
 #else
-        SessionContent(store: store, openFile: { route.append(.file($0)) }).sessionTitle(session?.label ?? "Ox")
+        SessionContent(store: store, openFile: { route.append(.file($0)) })
+            .sessionTitle(session?.label ?? "Ox")
+            .navigationSubtitle(subtitle)
 #endif
     }
 
@@ -140,22 +140,19 @@ struct DetailView: View {
         store.selectedSession.flatMap { store.listing?.sessions[$0] }
     }
 
+    private var subtitle: String {
 #if os(macOS)
-    // activeFolder is the absolute path of the folder that holds the file
-    // the active group shows, which is relative to the session's directory
-    // or else absolute, and empty while it shows the chat.
-    private var activeFolder: String {
-        guard case .file(let path) = store.panes.activeTab else { return "" }
-        if path.hasPrefix("/") {
-            let parent = path[..<path.lastIndex(of: "/")!]
-            return parent.isEmpty ? "/" : String(parent)
+        if case .file(let path) = store.panes.activeTab {
+            let directory = session?.directory
+                ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
+            guard let directory else { return "" }
+            let base = URL(filePath: directory, directoryHint: .isDirectory)
+            return URL(filePath: path, relativeTo: base).deletingLastPathComponent().path
         }
-        let directory = store.selectedSession.flatMap { store.listing?.sessions[$0]?.directory }
-            ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
-        guard let directory else { return "" }
-        return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
-    }
 #endif
+        guard let session, let workspace = store.listing?.workspaces.first(where: { $0.id == session.workspaceID }) else { return "" }
+        return "\(workspace.displayName) · \(URL(filePath: session.directory).lastPathComponent)"
+    }
 }
 
 #if os(macOS)

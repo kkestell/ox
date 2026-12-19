@@ -55,16 +55,16 @@ struct ProcessesView: View {
                         } else {
                             Text(description).fontWeight(.medium)
                         }
+                        Spacer(minLength: 0)
                         Chevron(open: open).foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 8)
 #if os(iOS)
                     // Center just the header in the tap target. Including the
                     // details would lift a one-line title when the row opens.
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 50)
 #endif
                     .contentShape(Rectangle())
                 }
@@ -125,7 +125,7 @@ struct ProcessesButtonLabel: View {
     let count: Int
 
     var body: some View {
-        Label("Processes", systemImage: "apple.terminal")
+        Label(count > 0 ? "Processes (\(count))" : "Processes", systemImage: "apple.terminal")
             .badge(count)
             .accessibilityLabel(count > 0 ? "Processes · \(count) running" : "Processes")
     }

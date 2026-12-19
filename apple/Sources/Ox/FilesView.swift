@@ -10,19 +10,20 @@ import SwiftUI
 struct FileTreeView: View {
     let store: Store
 
-    @ViewBuilder var body: some View {
+    var body: some View {
 #if os(macOS)
-        List(selection: selection) { rows }
-            .listStyle(.sidebar)
+        let list = List(selection: selection) { rows }
 #else
-        List { rows }
-            .listStyle(.sidebar)
+        let list = List { rows }
             .contentMargins(.top, 8, for: .scrollContent)
             .environment(\.defaultMinListRowHeight, 44)
             .scrollContentBackground(.hidden)
             .navigationTitle("Files")
             .navigationBarTitleDisplayMode(.inline)
 #endif
+        list.listStyle(.sidebar)
+            // The first listing arrives after the tap's animation transaction.
+            .animation(.disclosure(opening: true), value: store.folders.keys)
     }
 
     @ViewBuilder private var rows: some View {
@@ -112,7 +113,11 @@ private struct FolderRows: View {
             let empty = store.folders[row.path] == .value([])
             HStack(spacing: 6) {
                 EntryLabel(name: row.name, status: status, symbol: "folder")
-                if !empty { Chevron(open: open).foregroundStyle(.secondary) }
+                if open && store.folders[row.path] == nil {
+                    ProgressView().controlSize(.small)
+                } else if !empty {
+                    Chevron(open: open).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -154,7 +159,11 @@ private struct FolderRows: View {
         func add(_ folder: String, depth: Int) {
             switch store.folders[folder] {
             case nil:
-                rows.append(TreeRow(path: folder, name: "", depth: depth, kind: .loading))
+                // Nested folders show progress in their own row, so a listing
+                // with no children never moves the rows below it.
+                if folder.isEmpty {
+                    rows.append(TreeRow(path: folder, name: "", depth: depth, kind: .loading))
+                }
             case .failed(let message):
                 rows.append(TreeRow(path: folder, name: "", depth: depth, kind: .failed(message)))
             case .value(let entries):
