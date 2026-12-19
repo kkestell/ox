@@ -61,6 +61,20 @@ private func fitting(_ spare: Double) -> Follow.Place { Follow.Place(gap: -spare
         #expect(!follow.holdsBottom)
     }
 
+    @Test func theKeyboardReturnsAFollowingViewToTheBottom() {
+        var following = Follow()
+        let fromFollowing = following.keyboardShown()
+        #expect(fromFollowing)
+        var displaced = displaced()
+        let fromDisplaced = displaced.keyboardShown()
+        #expect(fromDisplaced)
+        #expect(displaced.state == .following)
+        var away = away()
+        let fromAway = away.keyboardShown()
+        #expect(!fromAway)
+        #expect(away.state == .away)
+    }
+
     @Test func contentThatOutgrowsTheViewScrollsToTheBottom() {
         var follow = Follow()
         let first = follow.moved(from: fitting(54), to: fitting(24))

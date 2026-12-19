@@ -1,36 +1,39 @@
 import XCTest
 
-// Stopping a turn, and a prompt sent while one works.
+// Sending, stopping a turn, and a prompt sent while one works.
 final class PhoneComposerTests: OxUITestCase {
+    // Sending hides the keyboard, so the reply has the screen.
+    func testSendingHidesTheKeyboard() throws {
+        try launchSession()
+        type("quiet")
+        expectExists(app.keyboards.firstMatch, "the keyboard shows")
+        submit()
+        expectGone(app.keyboards.firstMatch, "the keyboard hides")
+    }
+
     func testStopButtonStops() throws {
         try launchSession()
         send("slow")
-        expect(app.action, "label == 'Stop'")
+        expectExists(app.stop)
         expectExists(app.text("Working 1."), "the reply streams")
-        app.action.tap()
+        app.stop.tap()
         waitForTurn()
         expectExists(app.rows("error").firstMatch.text("Interrupted"))
         XCTAssertFalse(app.text("Working 100.").exists, "the reply stopped early")
     }
 
-    // A context menu opens once Ox is idle, which it is while a turn works
-    // without output.
-    func testAPromptSentWhileWorkingIsPending() throws {
+    // A prompt typed while a turn works steers it, and waits in the
+    // transcript until the harness takes it.
+    func testAPromptSentWhileWorkingSteers() throws {
         try launchSession()
         send("quiet")
-        expect(app.action, "label == 'Stop' AND enabled == true")
+        expectExists(app.stop)
         expectExists(app.text("Working 0."), "the turn's only output arrives")
-        send("after that")
+        type("after that")
+        expect(app.action, "label == 'Steer' AND enabled == true")
+        app.action.tap()
         let pending = app.rows("pending").firstMatch
-        expectExists(pending, "the waiting prompt shows")
+        expectExists(pending, "the steering prompt waits")
         XCTAssertTrue(pending.text("after that").exists)
-        expect(app.action, "label == 'Stop' AND enabled == true")
-        type("more")
-        XCTAssertFalse(app.action.isEnabled, "Send waits while a prompt is pending")
-        contextMenu(app.action, "Stop")
-        expectExists(app.rows("error").firstMatch.text("Interrupted"), "the transcript shows the stop")
-        expectGone(pending, "Stop drops the pending prompt")
-        // The dropped prompt returns ahead of the text typed since.
-        expect(app.prompt, "value == 'after that\\nmore'")
     }
 }

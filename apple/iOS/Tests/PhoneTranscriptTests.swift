@@ -19,6 +19,18 @@ final class PhoneTranscriptTests: OxUITestCase {
         expectAtNewest()
     }
 
+    // The keyboard rising under the prompt lifts the newest row with it.
+    func testTheKeyboardKeepsTheNewestRowInView() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+        expectExists(app.staticTexts["Line 80."])
+        expectAtNewest()
+        app.prompt.tap()
+        expectExists(app.keyboards.firstMatch, "the keyboard shows")
+        expectAtNewest()
+    }
+
     // Files is pushed over the session, and going back finds the view where
     // it was.
     func testKeepsItsPlaceAcrossFiles() throws {

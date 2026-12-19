@@ -121,6 +121,16 @@ public struct Follow: Sendable, Equatable {
         if state == .following || state == .displaced { state = .held }
     }
 
+    // keyboardShown records the iPhone keyboard rising, and returns whether
+    // the view scrolls to its bottom. As the keyboard rises, the view moves
+    // back toward the top by the keyboard's height, which displaces it with
+    // no second move to follow, so a view that followed follows again.
+    public mutating func keyboardShown() -> Bool {
+        guard state == .following || state == .displaced else { return false }
+        state = .following
+        return true
+    }
+
     // returned follows again, as the view scrolls to the bottom.
     public mutating func returned() {
         state = .following

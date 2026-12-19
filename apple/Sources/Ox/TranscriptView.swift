@@ -421,6 +421,9 @@ struct TranscriptView: View {
         }
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            if follow.keyboardShown() { position.scrollTo(edge: .bottom) }
+        }
 #endif
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollPosition($position, anchor: .bottom)

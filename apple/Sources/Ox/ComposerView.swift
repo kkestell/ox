@@ -284,7 +284,7 @@ struct ComposerView<Settings: View>: View {
                         steer ? "Steer" : "Send", symbol: steer ? nil : "arrow.up.circle.fill",
                         enabled: store.canSubmit(session, .send)
                     ) {
-                        store.submit(session, .send)
+                        send(.send)
                     }
                     .accessibilityIdentifier("composer-action")
                     .contextMenu {
@@ -299,11 +299,20 @@ struct ComposerView<Settings: View>: View {
     // offered only while it can also be queued.
     @ViewBuilder private var sendMenu: some View {
         Group {
-            Button("Steer now", systemImage: "arrow.turn.down.right") { store.submit(session, .send) }
-            Button("Queue for after this turn", systemImage: "text.badge.plus") { store.submit(session, .queue) }
-            Button("Stop and send", systemImage: "stop") { store.submit(session, .stopAndSend) }
+            Button("Steer now", systemImage: "arrow.turn.down.right") { send(.send) }
+            Button("Queue for after this turn", systemImage: "text.badge.plus") { send(.queue) }
+            Button("Stop and send", systemImage: "stop") { send(.stopAndSend) }
         }
         .disabled(!store.canSubmit(session, .queue))
+    }
+
+    // send submits the prompt. On iPhone it also hides the keyboard, so the
+    // transcript has the screen while the reply comes in.
+    private func send(_ submit: Submit) {
+        store.submit(session, submit)
+#if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+#endif
     }
 
     // actionButton is a white glyph in an accent circle: symbol, a filled
