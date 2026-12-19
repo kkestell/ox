@@ -95,6 +95,8 @@ func (s *Server) handle(reply replyFunc, request jsonrpc.Request) {
 		s.listWorkspaces(reply, id)
 	case "workspace/remove":
 		s.removeWorkspace(reply, id, params)
+	case "workspace/list_folder", "workspace/read_file", "workspace/list_changes":
+		s.workspaceFiles(reply, request)
 	case "workspace/rename":
 		s.renameWorkspace(reply, id, params)
 	case "harness/list":

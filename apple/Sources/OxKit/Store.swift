@@ -131,9 +131,8 @@ private enum Pending: Equatable {
     case creation(String)
     case action(ListAction)
     case file(FileTarget)
-    // changes is a session/list_changes for the session named, kept across a
-    // selection change so at most one runs at a time.
-    case changes(String)
+    // Keep changes across selections so at most one Git listing runs at a time.
+    case changes(FileRoot)
     case image(String)
 }
 
@@ -362,21 +361,20 @@ public final class Store {
     // shownImage is the file the stored image open at full size is written
     // to, in a temporary folder of its own, for Quick Look to show.
     public private(set) var shownImage: URL?
-    // folders are the selected session's folders the file tree has listed,
+    // folders are the current directory's folders the file tree has listed,
     // by path relative to its directory, "" for the directory itself; a
     // folder not yet listed is missing. Each listing is in fileOrder.
     public private(set) var folders: [String: Loaded<[FolderEntry]>] = [:]
     // expanded are the folders the file tree shows open.
     public private(set) var expanded: Set<String> = []
-    // openFile is the path of the selected session's file shown, and
+    // openFile is the path of the file shown, and
     // fileContent its contents, nil until it is read.
     public private(set) var openFile: String?
     public private(set) var fileContent: Loaded<FileContent>?
-    // changes are the selected session's changes the file tree colors its
+    // changes are the Git changes the file tree colors its
     // rows with, nil until they are listed.
     public private(set) var changes: Loaded<GitChanges>?
-    // showingFileTree is whether the file tree is on screen. The selected
-    // session's folders and changes are listed only while it is.
+    // Folders and changes are listed only while the file tree is on screen.
     public private(set) var showingFileTree = false
 
     // requests are the requests in flight on the connection, by what each
@@ -559,7 +557,7 @@ public final class Store {
         case .creation(let id): settleCreation(id, outcome)
         case .action(let action): settleAction(action, outcome)
         case .file(let target): settleFile(target, outcome)
-        case .changes(let session): settleFile(.changes, outcome, current: session == selectedSession)
+        case .changes(let root): settleFile(.changes, outcome, current: root == fileRoot)
         case .image(let id): settleImage(id, outcome)
         }
     }
@@ -582,6 +580,11 @@ public final class Store {
         if case .session(let id) = selection { id } else { nil }
     }
 
+    private var fileRoot: FileRoot? {
+        if let selectedSession { return .session(selectedSession) }
+        return shownNewSession.map { .workspace($0.form.workspaceID) }
+    }
+
     // select selects a session, or none, and loads its transcript, showing
     // previous until it loads.
     public func select(_ id: String?, previous: Transcript? = nil) {
@@ -593,7 +596,7 @@ public final class Store {
     // requests, except a changes listing in flight, which runs to its end and
     // whose reply is ignored. Its open follow-up editor closes unless a save
     // or removal is in flight. A draft left with nothing in it ends, with any
-    // image it is loading. A shown file tree lists the selected session's.
+    // image it is loading. A visible file tree follows the selection.
     private func select(item: Selection?, previous: Transcript? = nil) {
         guard item != selection else { return }
         let left = selection
@@ -604,16 +607,9 @@ public final class Store {
         selectionGroup = nil
         images = [:]
         dismissImage()
-        folders = [:]
-        expanded = []
-        openFile = nil
-        fileContent = nil
-        changes = nil
-        unsentFiles = []
-        refetch = []
         forget {
             switch $0 {
-            case .transcript, .image, .file: true
+            case .transcript, .image: true
             default: false
             }
         }
@@ -629,7 +625,7 @@ public final class Store {
         case nil:
             transcript = .none
         }
-        refreshFiles()
+        showMovedDirectory()
     }
 
     // settleTranscript shows the selected session's loaded transcript, and
@@ -1430,17 +1426,20 @@ public final class Store {
         }
     }
 
-    // showMovedDirectory shows the selected session's new directory in place
-    // of the one it left: its open file closes and its tree is listed afresh.
+    // Drop the old directory's contents and requests before listing the new one.
     private func showMovedDirectory() {
         folders = [:]
         expanded = []
-        closeFile()
+        openFile = nil
+        fileContent = nil
         changes = nil
+        unsentFiles = []
+        refetch = []
+        forget { if case .file = $0 { true } else { false } }
         refreshFiles()
     }
 
-    // refreshFiles lists the selected session's directory, each expanded
+    // refreshFiles lists the current directory, each expanded
     // folder, and its changes again, keeping what the tree shows until the
     // new listings arrive.
     private func refreshFiles() {
@@ -1460,9 +1459,8 @@ public final class Store {
         }
     }
 
-    // showFile reads a file of the selected session's and shows it.
     public func showFile(_ path: String) {
-        guard selectedSession != nil else { return }
+        guard fileRoot != nil else { return }
         if openFile != path {
             closeFile()
             openFile = path
@@ -1481,10 +1479,10 @@ public final class Store {
     // fetch sends the request for target, a listing only while the file
     // tree is on screen. One already in flight is sent once more when its
     // reply arrives, so a burst of fetches sends at most two. One
-    // session/list_changes runs at a time, whichever session it lists. While
+    // Git listing runs at a time, whichever directory it lists. While
     // the link is down, it is sent on the next connection.
     private func fetch(_ target: FileTarget) {
-        guard let selectedSession, showingFileTree || target.isRead else { return }
+        guard let fileRoot, showingFileTree || target.isRead else { return }
         let inFlight = switch target {
         case .changes: requests.values.contains { if case .changes = $0 { true } else { false } }
         default: asking(.file(target))
@@ -1494,9 +1492,9 @@ public final class Store {
             return
         }
         let sent = switch target {
-        case .folder(let path): ask(.sessionListFolder(selectedSession, path: path), for: .file(target))
-        case .file(let path): ask(.sessionReadFile(selectedSession, path: path), for: .file(target))
-        case .changes: ask(.sessionListChanges(selectedSession), for: .changes(selectedSession))
+        case .folder(let path): ask(.listFolder(fileRoot, path: path), for: .file(target))
+        case .file(let path): ask(.readFile(fileRoot, path: path), for: .file(target))
+        case .changes: ask(.listChanges(fileRoot), for: .changes(fileRoot))
         }
         if sent { unsentFiles.remove(target) } else { unsentFiles.insert(target) }
     }
@@ -1590,7 +1588,9 @@ public final class Store {
     // flight.
     public func editNewSession(_ id: String, _ form: NewSessionForm) {
         guard let index = newSessions.firstIndex(where: { $0.id == id }), !creating(id) else { return }
+        let previous = fileRoot
         newSessions[index].form = form
+        if fileRoot != previous { showMovedDirectory() }
         saveDrafts()
     }
 

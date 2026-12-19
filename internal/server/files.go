@@ -126,6 +126,42 @@ func readFile(dir, file string) (fileContent, error) {
 	return fileContent{Text: &text}, nil
 }
 
+// A draft browses the registered workspace itself, never a session checkout.
+func (s *Server) workspaceFiles(reply replyFunc, request jsonrpc.Request) {
+	id := request.ID
+	var input struct {
+		WorkspaceID string `json:"workspace_id"`
+		Path        string `json:"path"`
+	}
+	if err := decodeParams(request.Params, &input); err != nil {
+		reply(invalidParams(id, err.Error()))
+		return
+	}
+	if input.WorkspaceID == "" {
+		reply(invalidParams(id, "workspace_id is required"))
+		return
+	}
+	s.mu.Lock()
+	w := s.workspace(input.WorkspaceID)
+	s.mu.Unlock()
+	if w == nil {
+		reply(failure(id, errWorkspaceNotFound))
+		return
+	}
+	if (input.Path != "" || request.Method == "workspace/read_file") && !filepath.IsLocal(input.Path) {
+		reply(invalidParams(id, "path must be relative to the directory"))
+		return
+	}
+	switch request.Method {
+	case "workspace/list_folder":
+		replyFolder(reply, id, w.path, input.Path)
+	case "workspace/read_file":
+		replyFile(reply, id, w.path, input.Path)
+	case "workspace/list_changes":
+		replyChanges(reply, id, w.path)
+	}
+}
+
 // fileParams name a session and a path to list or read.
 type fileParams struct {
 	sessionParams
@@ -164,15 +200,19 @@ func (s *Server) onSessionPath(reply replyFunc, id, params json.RawMessage, fold
 // listSessionFolder lists a folder in a session's directory.
 func (s *Server) listSessionFolder(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionPath(reply, id, params, true, func(_ *session, dir, path string) {
-		entries, err := listFolder(dir, path)
-		if err != nil {
-			reply(failure(id, err))
-			return
-		}
-		reply(jsonrpc.Success(id, struct {
-			Entries []folderEntry `json:"entries"`
-		}{entries}))
+		replyFolder(reply, id, dir, path)
 	})
+}
+
+func replyFolder(reply replyFunc, id json.RawMessage, dir, path string) {
+	entries, err := listFolder(dir, path)
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, struct {
+		Entries []folderEntry `json:"entries"`
+	}{entries}))
 }
 
 // checkoutFile finds the deepest checkout holding a clean absolute path: the
@@ -218,11 +258,15 @@ func (s *Server) readSessionFile(reply replyFunc, id, params json.RawMessage) {
 				return
 			}
 		}
-		content, err := readFile(checkout, file)
-		if err != nil {
-			reply(failure(id, err))
-			return
-		}
-		reply(jsonrpc.Success(id, content))
+		replyFile(reply, id, checkout, file)
 	})
+}
+
+func replyFile(reply replyFunc, id json.RawMessage, dir, path string) {
+	content, err := readFile(dir, path)
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, content))
 }

@@ -1,7 +1,7 @@
 import OxKit
 import SwiftUI
 
-// FileTreeView is the selected session's directory as an outline of folders
+// FileTreeView is the session's directory or draft's workspace as an outline of folders
 // that expand in place and files that open, colored by their Git status,
 // headed by its branch and the lines its changes add and remove. Its container
 // tells the store when it is on screen, and the store lists it. On the Mac,
@@ -26,7 +26,7 @@ struct FileTreeView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if store.selectedSession != nil {
+        if store.selection != nil {
 #if os(macOS)
             ChangesSummary(changes: store.changes)
             FolderRows(store: store)
@@ -81,7 +81,7 @@ private enum RowID: Hashable {
     case contents(String)
 }
 
-// FolderRows are the rows of the session's directory and every open folder
+// FolderRows are the rows of the current directory and every open folder
 // within it, each a step in from its folder's row. They are one flat list, so a
 // listing that arrives rebuilds the List's rows; a Mac List does not pick up
 // rows that a nested view adds.
@@ -119,16 +119,28 @@ private struct FolderRows: View {
                 .contentShape(Rectangle())
                 .onTapGesture { toggle(row.path) }
         case .file:
+            Group {
 #if os(macOS)
-            EntryLabel(name: row.name, status: status, open: nil)
-                .accessibilityIdentifier("file-\(row.path)")
-                .tag(row.path)
-#else
-            NavigationLink(value: DetailRoute.file(row.path)) {
                 EntryLabel(name: row.name, status: status, open: nil)
-            }
-            .navigationLinkIndicatorVisibility(.hidden)
+                    .accessibilityIdentifier("file-\(row.path)")
+                    .tag(row.path)
+#else
+                NavigationLink(value: DetailRoute.file(row.path)) {
+                    EntryLabel(name: row.name, status: status, open: nil)
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
 #endif
+            }
+            .contextMenu {
+                if let id = store.selection?.id, !store.creating(id), store.followUpEditor(id) == nil {
+                    Button("Insert Path into Prompt") {
+                        let text = store.draft(id)
+                        let space = text.last.map { !$0.isWhitespace } == true ? " " : ""
+                        store.setDraft(id, text + space + row.path)
+                        store.closeFile()
+                    }
+                }
+            }
         }
     }
 
@@ -296,7 +308,9 @@ struct FileView: View {
             let parent = path[..<path.lastIndex(of: "/")!]
             return parent.isEmpty ? "/" : String(parent)
         }
-        guard let directory = store.selectedSession.flatMap({ store.listing?.sessions[$0]?.directory }) else { return "" }
+        let directory = store.selectedSession.flatMap { store.listing?.sessions[$0]?.directory }
+            ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
+        guard let directory else { return "" }
         return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
     }
 #endif

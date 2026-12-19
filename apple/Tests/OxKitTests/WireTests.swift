@@ -273,15 +273,15 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             if case .image(Data([1, 2, 3]), .png) = $0 { true } else { false }
         }
         try expect(
-            .sessionListFolder("s", path: ""), ["entries": [["name": "a", "folder": true], ["name": "b.txt", "folder": false]]]
+            .listFolder(.session("s"), path: ""), ["entries": [["name": "a", "folder": true], ["name": "b.txt", "folder": false]]]
         ) {
             if case .folder([FolderEntry(name: "a", folder: true), FolderEntry(name: "b.txt", folder: false)]) = $0 { true } else { false }
         }
-        try expect(.sessionReadFile("s", path: "a"), ["text": "Hello.\n"]) {
+        try expect(.readFile(.session("s"), path: "a"), ["text": "Hello.\n"]) {
             if case .file(.text("Hello.\n")) = $0 { true } else { false }
         }
         try expect(
-            .sessionListChanges("s"), ["branch": "b", "files": [["path": "a", "status": "modified", "added": 2, "removed": 1]]]
+            .listChanges(.session("s")), ["branch": "b", "files": [["path": "a", "status": "modified", "added": 2, "removed": 1]]]
         ) {
             if case .changes(Changes(branch: "b", files: [ChangedFile(path: "a", status: .modified, added: 2, removed: 1)])) = $0 {
                 true
@@ -343,9 +343,9 @@ private func encoded(_ request: Request) throws -> (method: String, params: [Str
             "session_id": "s", "text": "", "images": ["AQID", "BA=="],
         ])
         #expect(try encoded(.sessionImage("s", imageID: "i")) == ("session/image", ["session_id": "s", "image_id": "i"]))
-        #expect(try encoded(.sessionListFolder("s", path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))
-        #expect(try encoded(.sessionReadFile("s", path: "a/b")) == ("session/read_file", ["session_id": "s", "path": "a/b"]))
-        #expect(try encoded(.sessionListChanges("s")) == ("session/list_changes", ["session_id": "s"]))
+        #expect(try encoded(.listFolder(.session("s"), path: "")) == ("session/list_folder", ["session_id": "s", "path": ""]))
+        #expect(try encoded(.readFile(.session("s"), path: "a/b")) == ("session/read_file", ["session_id": "s", "path": "a/b"]))
+        #expect(try encoded(.listChanges(.session("s"))) == ("session/list_changes", ["session_id": "s"]))
         #expect(try encoded(.sessionConfigure("s", SettingsPatch(.model, "x"))) == ("session/configure", ["session_id": "s", "model": "x"]))
         #expect(try encoded(.sessionConfigure("s", SettingsPatch(.effort, "high"))) == ("session/configure", ["session_id": "s", "effort": "high"]))
         #expect(try encoded(.sessionConfigure("s", SettingsPatch(.permissionMode, "auto")))

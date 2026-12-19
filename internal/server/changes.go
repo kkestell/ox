@@ -47,15 +47,17 @@ func (s *Server) listSessionChanges(reply replyFunc, id, params json.RawMessage)
 			reply(failure(id, err))
 			return
 		}
-		go func() {
-			result, err := listChanges(dir, maxChangedFiles)
-			if err != nil {
-				reply(failure(id, err))
-				return
-			}
-			reply(jsonrpc.Success(id, result))
-		}()
+		go replyChanges(reply, id, dir)
 	})
+}
+
+func replyChanges(reply replyFunc, id json.RawMessage, dir string) {
+	result, err := listChanges(dir, maxChangedFiles)
+	if err != nil {
+		reply(failure(id, err))
+		return
+	}
+	reply(jsonrpc.Success(id, result))
 }
 
 // listChanges lists net edits against dir's HEAD and non-ignored untracked

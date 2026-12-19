@@ -8,6 +8,21 @@ public struct RequestID: Hashable, Sendable {
     public let value: Int
 }
 
+public enum FileRoot: Sendable, Equatable {
+    case session(String)
+    case workspace(String)
+
+    fileprivate func request(_ method: String, path: String? = nil, reply: @escaping ReplyDecoder) -> Request.Definition {
+        let (scope, id) = switch self {
+        case .session(let id): ("session", id)
+        case .workspace(let id): ("workspace", id)
+        }
+        var params = ["\(scope)_id": JSONValue.string(id)]
+        if let path { params["path"] = .string(path) }
+        return Request.Definition(method: "\(scope)/\(method)", params: params, reply: reply)
+    }
+}
+
 // Request is a request the app sends. Its definition gives its method, its
 // params, and how its reply is read.
 public enum Request: Sendable {
@@ -43,12 +58,11 @@ public enum Request: Sendable {
     case sessionMarkRead(String, through: Int64)
     case sessionDestroy(String)
     case sessionImage(String, imageID: String)
-    // sessionListFolder takes a path relative to the session's directory,
-    // empty for the directory itself. sessionReadFile also takes an absolute
-    // path in another checkout of the session's workspace.
-    case sessionListFolder(String, path: String)
-    case sessionReadFile(String, path: String)
-    case sessionListChanges(String)
+    // Paths are relative to the root. Sessions can also read absolute paths
+    // in another checkout of the same workspace.
+    case listFolder(FileRoot, path: String)
+    case readFile(FileRoot, path: String)
+    case listChanges(FileRoot)
 
     // Definition is a request as the wire carries it: its method, its params,
     // and the decoder of its reply's result.
@@ -160,18 +174,12 @@ public enum Request: Sendable {
                 let result = try ImageResult(from: $0)
                 return .image(result.data, result.type)
             }
-        case .sessionListFolder(let sessionID, let path):
-            return Definition(method: "session/list_folder", params: ["session_id": .string(sessionID), "path": .string(path)]) {
-                .folder(try field($0, "entries"))
-            }
-        case .sessionReadFile(let sessionID, let path):
-            return Definition(method: "session/read_file", params: ["session_id": .string(sessionID), "path": .string(path)]) {
-                .file(try FileContent(from: $0))
-            }
-        case .sessionListChanges(let sessionID):
-            return Definition(method: "session/list_changes", params: ["session_id": .string(sessionID)]) {
-                .changes(try Changes(from: $0))
-            }
+        case .listFolder(let root, let path):
+            return root.request("list_folder", path: path) { .folder(try field($0, "entries")) }
+        case .readFile(let root, let path):
+            return root.request("read_file", path: path) { .file(try FileContent(from: $0)) }
+        case .listChanges(let root):
+            return root.request("list_changes") { .changes(try Changes(from: $0)) }
         }
     }
 }
