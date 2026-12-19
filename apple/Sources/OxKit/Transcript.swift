@@ -13,18 +13,8 @@ public struct Tool: Sendable, Equatable {
 
     // Shell is a shell call's command and the result its row shows.
     public struct Shell: Sendable, Equatable {
-        public struct Result: Sendable, Equatable {
-            public let output: String
-            public var detail: String? = nil
-        }
-
         public let command: String
-        public var result: Result?
-
-        init(command: String, output: String? = nil) {
-            self.command = command
-            result = output.map { Result(output: $0) }
-        }
+        public var output: String?
     }
 
     // Message is a message call's recipient and its text.
@@ -114,13 +104,13 @@ public struct Tool: Sendable, Equatable {
         outcome = isError ? .failed : .done
         if !images.isEmpty { self.images = images }
         guard shell != nil else { return }
-        shell?.result = Shell.Result(output: text)
+        shell?.output = text
         guard tool == oxShellTool || tool == oxProcessTool else { return }
         let data = Data(text.utf8)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let process = try? decoder.decode(ShellProcess.self, from: data) {
-            shell?.result = Shell.Result(output: process.output)
+            shell?.output = process.output
             if tool == oxShellTool, case .ended(let termination, _) = process.state {
                 outcome = termination.outcome
             }
@@ -129,12 +119,12 @@ public struct Tool: Sendable, Equatable {
             case "list":
                 if let processes = try? decoder.decode([ShellProcess].self, from: data) {
                     let lines = processes.map { "\($0.detail)  \(firstLine(of: $0.command))" }
-                    shell?.result = Shell.Result(output: lines.isEmpty ? "No shell processes" : lines.joined(separator: "\n"))
+                    shell?.output = lines.isEmpty ? "No shell processes" : lines.joined(separator: "\n")
                 }
             case "write":
                 if let write = try? decoder.decode(ShellWrite.self, from: data) {
                     let detail = write.stdinClosed ? " · stdin closed" : ""
-                    shell?.result = Shell.Result(output: "Bytes written: \(write.bytesWritten)\(detail)")
+                    shell?.output = "Bytes written: \(write.bytesWritten)\(detail)"
                 }
             default: break
             }
@@ -168,15 +158,11 @@ public extension ShellProcess {
         return .running
     }
 
-    // Only the expanded process list row shows status and elapsed time.
-    func shell(expanded: Bool, now: Date) -> Tool.Shell {
-        var shell = Tool.Shell(command: command)
-        if expanded {
-            let elapsed = (finishedAt ?? now).timeIntervalSince(startedAt)
-            let duration = elapsed < 1 ? "<1s" : formatElapsed(elapsed)
-            shell.result = Tool.Shell.Result(output: "", detail: "\(detail) · \(duration)")
-        }
-        return shell
+    // The expanded process row shows status and elapsed time.
+    func detail(now: Date) -> String {
+        let elapsed = (finishedAt ?? now).timeIntervalSince(startedAt)
+        let duration = elapsed < 1 ? "<1s" : formatElapsed(elapsed)
+        return "\(detail) · \(duration)"
     }
 
     fileprivate var detail: String {

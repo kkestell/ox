@@ -18,8 +18,6 @@ struct ProcessesView: View {
                 ContentUnavailableView("No Processes", systemImage: "apple.terminal")
             } else {
                 let groups = processGroups(processes)
-                // A stack, unlike a List, keeps a row's top in place as it
-                // opens.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         group("Running", groups.running, session: session)
@@ -43,29 +41,56 @@ struct ProcessesView: View {
             ForEach(processes) { process in
                 let open = expanded.contains(process.id)
                 let description = process.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                TimelineView(.animation(minimumInterval: 1, paused: !open || process.finished)) { context in
-                    ToolView(
-                        label: description.isEmpty ? "Shell" : description, symbol: "terminal",
-                        summary: description.isEmpty ? .text(process.command) : nil,
-                        status: process.status, shell: process.shell(expanded: open, now: context.date),
-                        expanded: open, setExpanded: { show in
-                            if show { expanded.insert(process.id) } else { expanded.remove(process.id) }
-                        })
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .tint(process.state == .stopping ? .orange : .secondary)
-                        .help("Started \(process.startedAt.formatted())")
-                }
-                .padding(.vertical, 4)
+                Button {
+                    withAnimation(.disclosure(opening: !open)) {
+                        if open { expanded.remove(process.id) } else { expanded.insert(process.id) }
+                    }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        ToolStatusIcon(symbol: "terminal", status: process.status)
+                        if description.isEmpty {
+                            Text("Shell").fontWeight(.medium)
+                            Text(process.command).font(.toolSummary).foregroundStyle(.secondary)
+                        } else {
+                            Text(description).fontWeight(.medium)
+                        }
+                        Spacer(minLength: 0)
+                        Chevron(open: open).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
 #if os(iOS)
-                .frame(minHeight: 44)
+                    .frame(minHeight: 44)
 #endif
+                    .contentShape(Rectangle())
+                }
+                .font(.tool)
+                .buttonStyle(.disclosure)
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                .tint(process.state == .stopping ? .orange : .secondary)
+                .help("Started \(process.startedAt.formatted())")
                 .contextMenu {
                     Button(process.state == .stopping ? "Stopping…" : "Stop") {
                         store.stopProcess(session, process.id)
                     }
                     .disabled(!store.canStopProcess(session, process.id))
+                }
+                if open {
+                    HStack(alignment: .top, spacing: 6) {
+                        RowIcon(symbol: "terminal").hidden()
+                        VStack(alignment: .leading, spacing: 6) {
+                            TimelineView(.animation(minimumInterval: 1, paused: process.finished)) { context in
+                                Text(process.detail(now: context.date))
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            ShellView(command: process.command)
+                        }
+                    }
+                    .font(.tool)
+                    .textSelection(.enabled)
+                    .padding(.bottom, 4)
                 }
             }
         }

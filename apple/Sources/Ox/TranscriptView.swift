@@ -775,8 +775,7 @@ enum ShownSummary: Equatable {
 struct ToolView: View {
     let label: String
     let symbol: String
-    // The process list uses the full description as the label, without a summary.
-    let summary: ShownSummary?
+    let summary: ShownSummary
     let status: Tool.Status
     let shell: Tool.Shell?
     let expanded: Bool
@@ -788,18 +787,10 @@ struct ToolView: View {
                 Button {
                     withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            line
-                            Chevron(open: expanded).foregroundStyle(.secondary)
-                            if summary != nil { Spacer(minLength: 0) }
-                        }
-                        if let detail = shell.result?.detail {
-                            HStack(spacing: 6) {
-                                RowIcon(symbol: symbol).hidden()
-                                Text(detail).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            }
-                        }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        line
+                        Chevron(open: expanded).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
@@ -808,7 +799,7 @@ struct ToolView: View {
                 if expanded {
                     HStack(alignment: .top, spacing: 6) {
                         RowIcon(symbol: symbol).hidden()
-                        ShellView(shell: shell)
+                        ShellView(command: shell.command, output: shell.output)
                     }
                 }
             }
@@ -823,8 +814,6 @@ struct ToolView: View {
             ToolStatusIcon(symbol: symbol, status: status)
             Text(label).fontWeight(.medium)
             switch summary {
-            case nil:
-                Spacer(minLength: 0)
             case .text(let text):
                 summaryText(text).foregroundStyle(.secondary).truncationMode(.tail)
             case .path(let path, let file?):
@@ -873,14 +862,15 @@ private extension Tool.Status {
 
 // ShellView is a shell call's command and, once it returns, its output,
 // whose lines scroll sideways rather than wrap.
-private struct ShellView: View {
-    let shell: Tool.Shell
+struct ShellView: View {
+    let command: String
+    var output: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(shell.command)
+            Text(command)
                 .padding(10)
-            if let output = shell.result?.output, !output.isEmpty {
+            if let output, !output.isEmpty {
                 Divider()
                 ScrollView(.horizontal) {
                     Text(output)
