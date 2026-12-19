@@ -128,7 +128,7 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = [], hidden:
         archived: archived.filter { !$0.sessions.isEmpty })
 }
 
-// SessionMark is the status dot beside a session's title.
+// SessionMark is the status shown beside a session's title.
 public enum SessionMark: Equatable, Sendable {
     case waiting, running, unread, background, idle, archived
 

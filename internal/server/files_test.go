@@ -15,6 +15,31 @@ import (
 	"github.com/kkestell/ox/internal/store"
 )
 
+func TestWorkspaceFilesWithoutSession(t *testing.T) {
+	c := connect(t, fakeServer(t, openStore(t), 0))
+	dir := gitRepo(t)
+	writeFiles(t, dir, map[string]string{"sub/example": "hello"})
+	id := addWorkspace(t, c, dir)
+	params := map[string]string{"workspace_id": id}
+	if got := c.call("workspace/list_changes", params); !strings.Contains(string(got), `"path":"sub/example"`) {
+		t.Errorf("changes: %s", got)
+	}
+	params["path"] = "sub"
+	if got := c.call("workspace/list_folder", params); !strings.Contains(string(got), `"name":"example"`) {
+		t.Errorf("folder: %s", got)
+	}
+	params["path"] = "sub/example"
+	if got := c.call("workspace/read_file", params); string(got) != `{"text":"hello"}` {
+		t.Errorf("file: %s", got)
+	}
+	for _, path := range []string{"../example", filepath.Join(dir, "sub/example")} {
+		params["path"] = path
+		if c.request("workspace/read_file", params).Error == nil {
+			t.Errorf("accepted %q", path)
+		}
+	}
+}
+
 // Listing stays in the session's directory. Reads may use an absolute path
 // in another checkout, but neither operation follows symlinks out of its root.
 func TestSessionFiles(t *testing.T) {

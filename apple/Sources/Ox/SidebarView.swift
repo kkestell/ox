@@ -118,10 +118,7 @@ struct SidebarView: View {
     }
 
     private func toggle(_ key: SidebarGroup) {
-        // Opening matches the timing of UIKit's list updates; closing runs
-        // faster, so the hidden rows are gone before the rows below arrive.
-        let closing = !store.collapsed.contains(key)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+        withAnimation(.disclosure(opening: store.collapsed.contains(key))) {
             store.toggleCollapsed(key)
         }
     }
@@ -146,8 +143,7 @@ struct SidebarView: View {
         }
     }
 
-    // groupHeading is a workspace group's heading: a chevron when it lists any
-    // draft or session, and the workspace's menu.
+    // A workspace heading toggles its rows and offers the workspace menu.
     private func groupHeading(_ group: ShownGroup) -> some View {
         let archived = group.group == .archivedWorkspace(group.workspace.id)
         let open = !store.collapsed.contains(group.group)
@@ -178,8 +174,7 @@ struct SidebarView: View {
     }
 
     private func toggleFamily(_ row: SidebarRow) {
-        let closing = store.openFamilies.contains(row)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
+        withAnimation(.disclosure(opening: !store.openFamilies.contains(row))) {
             store.toggleFamily(row)
         }
     }
@@ -312,45 +307,50 @@ struct ActionButton<Target>: View {
     }
 }
 
-// GroupHeading is a row that heads a group in the sidebar: its label, then a
-// chevron, down while the group shows and right while it is hidden. A click or
-// tap anywhere on it shows or hides the group, and it never selects. A group
-// with nothing to show, whose open is nil, has no chevron and does not toggle.
+// The whole heading toggles the group without selecting it. Empty groups
+// have nothing to toggle.
 private struct GroupHeading<Label: View>: View {
     let open: Bool?
     let identifier: String
     let toggle: () -> Void
     @ViewBuilder let label: Label
     var body: some View {
-        HStack(spacing: 6) {
-            label
-            if let open { Chevron(open: open).foregroundStyle(.secondary) }
-            Spacer(minLength: 0)
-        }
+        label
+            .frame(maxWidth: .infinity, alignment: .leading)
 #if os(macOS)
-        .padding(.bottom, 4)
+            .padding(.bottom, 4)
 #endif
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(open == nil ? [] : .isButton)
-        .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
-        .accessibilityAction(.default) { if open != nil { toggle() } }
-        .accessibilityIdentifier(identifier)
-        .contentShape(Rectangle())
-        .onTapGesture { if open != nil { toggle() } }
-        .selectionDisabled()
-        .sidebarRow()
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(open == nil ? [] : .isButton)
+            .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+            .accessibilityAction(.default) { if open != nil { toggle() } }
+            .accessibilityIdentifier(identifier)
+            .contentShape(Rectangle())
+            .onTapGesture { if open != nil { toggle() } }
+            .selectionDisabled()
+            .sidebarRow()
     }
 }
 
-// Chevron points down while its group, family, or folder shows and right while
-// it is hidden.
+extension Animation {
+    // Match UIKit's list updates when opening. Close faster so the hidden
+    // rows are gone before the rows below arrive.
+    static func disclosure(opening: Bool) -> Animation {
+        .easeInOut(duration: opening ? 0.3 : 0.225)
+    }
+}
+
+// Chevron points down when expanded and right when collapsed.
 struct Chevron: View {
     let open: Bool
 
     var body: some View {
         Image(systemName: "chevron.right")
             .font(chevronFont)
-            .rotationEffect(.degrees(open ? 90 : 0))
+            // Rotate in place, even when expanding a process changes the row height.
+            .animation(.disclosure(opening: open)) { icon in
+                icon.rotationEffect(.degrees(open ? 90 : 0))
+            }
             .frame(width: sidebarIconWidth)
     }
 
@@ -418,8 +418,7 @@ let childIndent: CGFloat = 20
 let childIndent: CGFloat = 24
 #endif
 
-// A draft's document icon occupies the status dot's column so its prompt
-// lines up with the session titles.
+// Drafts share the session rows' title and trailing status columns.
 private struct SidebarDraftRow: View {
     let store: Store
     let row: SidebarRow
@@ -442,10 +441,10 @@ private struct SidebarDraftRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc").foregroundStyle(.secondary)
-                .frame(width: sidebarIconWidth)
             FadingText(text: label)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "doc").foregroundStyle(.secondary)
+                .frame(width: sidebarIconWidth)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -516,13 +515,8 @@ struct SessionRow: View, Equatable {
     }
 
     private func row(processes: Int) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: mark == .background || mark == .archived ? "circle" : "circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(dotColor)
-                    .frame(width: sidebarIconWidth)
-                    .accessibilityHidden(true)
 #if os(macOS)
                 TimelineView(.everyMinute) { context in
                     label(processes: processes)
@@ -548,6 +542,9 @@ struct SessionRow: View, Equatable {
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
             }
+            statusIcon
+                .frame(width: sidebarIconWidth)
+                .accessibilityHidden(true)
         }
     }
 
@@ -564,12 +561,18 @@ struct SessionRow: View, Equatable {
 
     private var mark: SessionMark { sessionMark(session, unread: unread) }
 
-    private var dotColor: Color {
+    @ViewBuilder private var statusIcon: some View {
         switch mark {
-        case .waiting: .orange
-        case .running, .background: .green
-        case .unread: .accentColor
-        case .idle, .archived: .gray
+        case .waiting: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+        case .running:
+            ProgressView()
+#if os(macOS)
+                .controlSize(.small)
+#endif
+        case .unread: Image(systemName: "bubble.left.fill").foregroundStyle(Color.accentColor)
+        case .background: Image(systemName: "clock").foregroundStyle(.secondary)
+        case .idle: EmptyView()
+        case .archived: Image(systemName: "archivebox").foregroundStyle(.secondary)
         }
     }
 

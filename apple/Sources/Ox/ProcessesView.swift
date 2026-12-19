@@ -58,6 +58,9 @@ struct ProcessesView: View {
                         .help("Started \(process.startedAt.formatted())")
                 }
                 .padding(.vertical, 4)
+#if os(iOS)
+                .frame(minHeight: 44)
+#endif
                 .contextMenu {
                     Button(process.state == .stopping ? "Stopping…" : "Stop") {
                         store.stopProcess(session, process.id)

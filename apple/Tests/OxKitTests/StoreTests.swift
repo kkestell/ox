@@ -824,6 +824,38 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         try await waitUntil { h.store.image("d").load == .loaded(png, .png) }
     }
 
+    @Test func draftFilesFollowTheWorkspace() async throws {
+        let h = try Harness()
+        try await h.connect(listing(workspaces: [["workspace_id": "other", "path": "/tmp/other", "sessions": []]]))
+        h.store.openNewSession(workspace: "other")
+        let draft = try #require(h.store.shownNewSession)
+        h.store.setDraft(draft.id, "Review")
+        h.store.setFileTreeShown(true)
+        let root = try await h.peer.request()
+        let changes = try await h.peer.request()
+        #expect(root.method == "workspace/list_folder")
+        #expect(root.params as? [String: String] == ["workspace_id": "other", "path": ""])
+        #expect(changes.method == "workspace/list_changes")
+        h.store.showFile("a")
+        let read = try await h.peer.request()
+        #expect(read.method == "workspace/read_file")
+        #expect(read.params as? [String: String] == ["workspace_id": "other", "path": "a"])
+        try await h.peer.write(reply(read.id, ["text": "hello"]))
+        try await waitUntil { h.store.fileContent == .value(.text("hello")) }
+
+        var form = draft.form
+        form.workspaceID = workspace
+        h.store.editNewSession(draft.id, form)
+        #expect(h.store.openFile == nil)
+        #expect(h.store.draft(draft.id) == "Review")
+        let next = try await h.peer.request()
+        #expect(next.params["workspace_id"] as? String == workspace)
+        try await h.peer.write([reply(root.id, ["entries": []]), refuse(changes.id, "old workspace")])
+        let refreshed = try await h.peer.request()
+        #expect(refreshed.params["workspace_id"] as? String == workspace)
+        #expect(h.store.folders.isEmpty && h.store.changes == nil)
+    }
+
     @Test func filesListAndReadForTheSelectedSession() async throws {
         let h = try Harness()
         try await h.connect()

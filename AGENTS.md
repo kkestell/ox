@@ -57,6 +57,59 @@
   migrates the database; arguments passed between functions in the workspace;
   files the running process wrote itself.
 
+## Version control
+
+Use Jujutsu (`jj`) for all version-control operations. Git is colocated with jj
+for storage and GitHub. The working copy (`@`) is a commit. Watchman snapshots
+edits automatically; there is no staging area. Bookmarks are for pushing, not
+for starting work.
+
+### Checkpoints
+
+- Inspect the working copy with `jj st` and `jj diff`. Use `jj log` to find
+  change IDs and `jj show <change-id>` to review a checkpoint.
+- After each coherent unit of work passes the applicable checks below, run `jj
+  commit -m "Short imperative summary"`. Checkpoint verified work before a large
+  or risky step, too. This starts a fresh working copy on top of the checkpoint
+  (`@-`).
+- Pass messages with `-m` to `jj commit`, `jj describe` and `jj squash`. Avoid
+  interactive commands and flags that wait for terminal input.
+
+### Recovery and conflicts
+
+Use `jj op log` to find earlier snapshots and operations. Preview one with `jj
+--at-op=<op-id> diff -r @` or `jj --at-op=<op-id> file show -r @ <path>`. Choose
+the narrowest rollback that preserves unrelated work:
+
+- `jj restore <paths>` discards working-copy edits to those paths. Bare `jj
+  restore` discards all working-copy edits.
+- `jj restore --from <change-id> <paths>` retrieves files from a checkpoint.
+- `jj undo` reverses the last operation. `jj op restore <op-id>` restores the
+  whole repository to an earlier operation, including other workspaces' history.
+  The restore itself can be undone.
+
+`jj st` lists conflicted paths and `jj log` marks conflicted commits. Edit files
+to resolve the Git-style conflict markers, confirm with `jj st`, then verify and
+checkpoint.
+
+### Parallel agents
+
+Give each concurrent agent its own workspace based on the last checkpoint: `jj
+workspace add -r @- ../<repo>-<task>`. In Ox, switch to that directory with
+`set_directory`. Run `jj st` there to start automatic snapshots.
+
+After the agent checkpoints its work, note the checkpoint's change ID. From the
+main workspace, run `jj workspace forget <name>` before removing the finished
+workspace directory. The checkpoint remains in `jj log`. To combine checkpoints,
+run `jj new <change-id-a> <change-id-b>`, resolve any conflicts, verify the
+result and checkpoint the merge.
+
+### Pushing
+
+Push only when the user asks. After checkpointing, point `main` at the
+checkpoint with `jj bookmark set main -r @-`, then `jj git push --bookmark
+main`.
+
 ## Checks
 
 Every commit that changes Go code, tests, build files or data the Go build reads

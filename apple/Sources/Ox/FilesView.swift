@@ -1,7 +1,7 @@
 import OxKit
 import SwiftUI
 
-// FileTreeView is the selected session's directory as an outline of folders
+// FileTreeView is the session's directory or draft's workspace as an outline of folders
 // that expand in place and files that open, colored by their Git status,
 // headed by its branch and the lines its changes add and remove. Its container
 // tells the store when it is on screen, and the store lists it. On the Mac,
@@ -26,7 +26,7 @@ struct FileTreeView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        if store.selectedSession != nil {
+        if store.selection != nil {
 #if os(macOS)
             ChangesSummary(changes: store.changes)
             FolderRows(store: store)
@@ -81,7 +81,7 @@ private enum RowID: Hashable {
     case contents(String)
 }
 
-// FolderRows are the rows of the session's directory and every open folder
+// FolderRows are the rows of the current directory and every open folder
 // within it, each a step in from its folder's row. They are one flat list, so a
 // listing that arrives rebuilds the List's rows; a Mac List does not pick up
 // rows that a nested view adds.
@@ -93,10 +93,7 @@ private struct FolderRows: View {
         ForEach(treeRows) { row in
             Group { label(row, status: statuses[row.path]) }
                 .padding(.leading, CGFloat(row.depth) * childIndent)
-#if os(iOS)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-#endif
+                .sidebarRow()
         }
     }
 
@@ -110,25 +107,41 @@ private struct FolderRows: View {
             Text(message)
                 .foregroundStyle(.secondary)
         case .folder(let open):
-            EntryLabel(name: row.name, status: status, open: open)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
-                .accessibilityAction(.default) { toggle(row.path) }
-                .contentShape(Rectangle())
-                .onTapGesture { toggle(row.path) }
-        case .file:
-#if os(macOS)
-            EntryLabel(name: row.name, status: status, open: nil)
-                .accessibilityIdentifier("file-\(row.path)")
-                .tag(row.path)
-#else
-            NavigationLink(value: DetailRoute.file(row.path)) {
-                EntryLabel(name: row.name, status: status, open: nil)
+            let empty = store.folders[row.path] == .value([])
+            HStack(spacing: 6) {
+                EntryLabel(name: row.name, status: status, symbol: "folder")
+                if !empty { Chevron(open: open).foregroundStyle(.secondary) }
             }
-            .navigationLinkIndicatorVisibility(.hidden)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(empty ? "Empty" : open ? "Expanded" : "Collapsed")
+            .accessibilityAction(.default) { toggle(row.path) }
+            .contentShape(Rectangle())
+            .onTapGesture { toggle(row.path) }
+        case .file:
+            Group {
+#if os(macOS)
+                EntryLabel(name: row.name, status: status, symbol: "doc")
+                    .accessibilityIdentifier("file-\(row.path)")
+                    .tag(row.path)
+#else
+                NavigationLink(value: DetailRoute.file(row.path)) {
+                    EntryLabel(name: row.name, status: status, symbol: "doc")
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
 #endif
+            }
+            .contextMenu {
+                if let id = store.selection?.id, !store.creating(id), store.followUpEditor(id) == nil {
+                    Button("Insert Path into Prompt") {
+                        let text = store.draft(id)
+                        let space = text.last.map { !$0.isWhitespace } == true ? " " : ""
+                        store.setDraft(id, text + space + row.path)
+                        store.closeFile()
+                    }
+                }
+            }
         }
     }
 
@@ -168,35 +181,29 @@ private struct FolderRows: View {
     // toggle opens or closes a folder with the timing of the sessions list's
     // groups.
     private func toggle(_ path: String) {
-        let closing = store.expanded.contains(path)
-        withAnimation(.easeInOut(duration: closing ? 0.225 : 0.3)) {
-            store.setExpanded(path, !closing)
+        let opening = !store.expanded.contains(path)
+        withAnimation(.disclosure(opening: opening)) {
+            store.setExpanded(path, opening)
         }
     }
 }
 
 // EntryLabel is a file's or folder's name, in its Git status's color and
 // faded out where the row cuts it short, with its icon in the secondary
-// color. A folder's name is followed by the chevron that shows whether it is
-// open, as a session's is by its family's.
+// color.
 private struct EntryLabel: View {
     let name: String
     let status: FileStatus?
-    // open is whether a folder shows its entries, or nil for a file.
-    let open: Bool?
+    let symbol: String
 
     var body: some View {
-        HStack(spacing: 6) {
-            Label {
-                FadingText(text: name)
-                    .foregroundStyle(color)
-            } icon: {
-                Image(systemName: open == nil ? "doc" : "folder")
-                    .foregroundStyle(.secondary)
-            }
-            if let open {
-                Chevron(open: open)
-            }
+        Label {
+            FadingText(text: name)
+                .foregroundStyle(color)
+        } icon: {
+            Image(systemName: symbol)
+                .scaleEffect(0.92)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -296,7 +303,9 @@ struct FileView: View {
             let parent = path[..<path.lastIndex(of: "/")!]
             return parent.isEmpty ? "/" : String(parent)
         }
-        guard let directory = store.selectedSession.flatMap({ store.listing?.sessions[$0]?.directory }) else { return "" }
+        let directory = store.selectedSession.flatMap { store.listing?.sessions[$0]?.directory }
+            ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
+        guard let directory else { return "" }
         return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
     }
 #endif

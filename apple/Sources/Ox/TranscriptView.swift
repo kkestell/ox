@@ -32,9 +32,7 @@ struct DetailView: View {
         // The inspector hangs off one container, so it keeps its width when
         // a file takes the transcript's place.
         ZStack {
-            if let draft = store.shownNewSession, let catalog = store.catalog {
-                DraftView(store: store, draft: draft, catalog: catalog)
-            } else if let path = store.openFile {
+            if let path = store.openFile {
                 FileView(store: store, path: path)
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
@@ -45,6 +43,8 @@ struct DetailView: View {
                             .keyboardShortcut("[", modifiers: .command)
                         }
                     }
+            } else if let draft = store.shownNewSession, let catalog = store.catalog {
+                DraftView(store: store, draft: draft, catalog: catalog)
             } else {
                 sessionView
             }
@@ -66,7 +66,7 @@ struct DetailView: View {
                 }
                 .help("Files")
                 .accessibilityIdentifier("files")
-                .disabled(session == nil)
+                .disabled(store.selection == nil)
             }
         }
         // The inspector is an inner split beside the transcript, and the
@@ -93,22 +93,24 @@ struct DetailView: View {
                     DraftView(store: store, draft: draft, catalog: catalog)
                 } else {
                     sessionView
-                        .toolbar {
-                            if let session {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    ProcessCount(starts: session.processStarts) { count in
-                                        NavigationLink(value: DetailRoute.processes) {
-                                            ProcessesButtonLabel(count: count)
-                                        }
-                                    }
-                                }
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    NavigationLink(value: DetailRoute.tree) {
-                                        Label("Files", systemImage: "folder")
-                                    }
-                                }
+                }
+            }
+            .toolbar {
+                if let session {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ProcessCount(starts: session.processStarts) { count in
+                            NavigationLink(value: DetailRoute.processes) {
+                                ProcessesButtonLabel(count: count)
                             }
                         }
+                    }
+                }
+                if store.selection != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: DetailRoute.tree) {
+                            Label("Files", systemImage: "folder")
+                        }
+                    }
                 }
             }
             .navigationDestination(for: DetailRoute.self) { route in
@@ -655,7 +657,7 @@ struct RowView: View, Equatable {
             VStack(alignment: .leading, spacing: 6) {
                 if opens {
                     Button {
-                        setExpanded(!expanded)
+                        withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                     } label: {
                         line.contentShape(Rectangle())
                     }
@@ -743,7 +745,7 @@ struct ToolView: View {
         if let shell {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    setExpanded(!expanded)
+                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1040,7 +1042,7 @@ struct MessageView<Icon: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             if opens {
                 Button {
-                    setExpanded(!expanded)
+                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
                 } label: {
                     summary.contentShape(Rectangle())
                 }
