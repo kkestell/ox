@@ -29,10 +29,10 @@ struct FileTreeView: View {
         if store.selectedSession != nil {
 #if os(macOS)
             ChangesSummary(changes: store.changes)
-            FolderRows(store: store, path: "", depth: 0)
+            FolderRows(store: store)
 #else
             Section {
-                FolderRows(store: store, path: "", depth: 0)
+                FolderRows(store: store)
             } header: {
                 ChangesSummary(changes: store.changes)
             }
@@ -49,70 +49,115 @@ struct FileTreeView: View {
 #endif
 }
 
-// FolderRows are the rows of one folder's entries, a step in from its own row
-// for each folder above it, with a spinner until it is listed. An open
-// folder's rows follow its own.
-private struct FolderRows: View {
-    let store: Store
-    let path: String
-    let depth: Int
-
-    var body: some View {
-        Group { rows }
-#if os(iOS)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-#endif
+// TreeRow is one row of the file tree: an entry, or the spinner or error in
+// place of a folder's entries until it is listed.
+private struct TreeRow: Identifiable {
+    enum Kind {
+        case folder(open: Bool)
+        case file
+        case loading
+        case failed(String)
     }
 
-    @ViewBuilder private var rows: some View {
-        switch store.folders[path] {
-        case nil:
+    // path is the entry's path, or the folder's for a spinner or an error.
+    let path: String
+    let name: String
+    let depth: Int
+    let kind: Kind
+
+    // A row's implicit tag is its ID, and RowID's type differs from the
+    // List's String selection, so only the file rows, tagged with their
+    // paths, are selectable.
+    var id: RowID {
+        switch kind {
+        case .folder, .file: .entry(path)
+        case .loading, .failed: .contents(path)
+        }
+    }
+}
+
+private enum RowID: Hashable {
+    case entry(String)
+    case contents(String)
+}
+
+// FolderRows are the rows of the session's directory and every open folder
+// within it, each a step in from its folder's row. They are one flat list, so a
+// listing that arrives rebuilds the List's rows; a Mac List does not pick up
+// rows that a nested view adds.
+private struct FolderRows: View {
+    let store: Store
+
+    var body: some View {
+        let statuses = statuses
+        ForEach(treeRows) { row in
+            Group { label(row, status: statuses[row.path]) }
+                .padding(.leading, CGFloat(row.depth) * childIndent)
+#if os(iOS)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+#endif
+        }
+    }
+
+    @ViewBuilder private func label(_ row: TreeRow, status: FileStatus?) -> some View {
+        switch row.kind {
+        case .loading:
             ProgressView()
                 .controlSize(.small)
-                .padding(.leading, indent)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):
             Text(message)
                 .foregroundStyle(.secondary)
-                .padding(.leading, indent)
-        case .value(let entries):
-            ForEach(entries, id: \.rowID) { entry in
-                let child = path.isEmpty ? entry.name : path + "/" + entry.name
-                let status = statuses[child]
-                if entry.folder {
-                    let open = store.expanded.contains(child)
-                    EntryLabel(name: entry.name, status: status, open: open)
-                        .padding(.leading, indent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityValue(open ? "Expanded" : "Collapsed")
-                        .accessibilityAction(.default) { toggle(child) }
-                        .contentShape(Rectangle())
-                        .onTapGesture { toggle(child) }
-                    if open {
-                        FolderRows(store: store, path: child, depth: depth + 1)
-                    }
-                } else {
+        case .folder(let open):
+            EntryLabel(name: row.name, status: status, open: open)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                .accessibilityAction(.default) { toggle(row.path) }
+                .contentShape(Rectangle())
+                .onTapGesture { toggle(row.path) }
+        case .file:
 #if os(macOS)
-                    EntryLabel(name: entry.name, status: status, open: nil)
-                        .padding(.leading, indent)
-                        .accessibilityIdentifier("file-\(child)")
-                        .tag(child)
+            EntryLabel(name: row.name, status: status, open: nil)
+                .accessibilityIdentifier("file-\(row.path)")
+                .tag(row.path)
 #else
-                    NavigationLink(value: DetailRoute.file(child)) {
-                        EntryLabel(name: entry.name, status: status, open: nil)
-                            .padding(.leading, indent)
-                    }
-                    .navigationLinkIndicatorVisibility(.hidden)
-#endif
-                }
+            NavigationLink(value: DetailRoute.file(row.path)) {
+                EntryLabel(name: row.name, status: status, open: nil)
             }
+            .navigationLinkIndicatorVisibility(.hidden)
+#endif
         }
     }
 
-    private var indent: CGFloat { CGFloat(depth) * childIndent }
+    // treeRows are the rows of the directory and the open folders within it,
+    // in order.
+    private var treeRows: [TreeRow] {
+        var rows: [TreeRow] = []
+        func add(_ folder: String, depth: Int) {
+            switch store.folders[folder] {
+            case nil:
+                rows.append(TreeRow(path: folder, name: "", depth: depth, kind: .loading))
+            case .failed(let message):
+                rows.append(TreeRow(path: folder, name: "", depth: depth, kind: .failed(message)))
+            case .value(let entries):
+                for entry in entries {
+                    let child = folder.isEmpty ? entry.name : folder + "/" + entry.name
+                    if entry.folder {
+                        let open = store.expanded.contains(child)
+                        rows.append(TreeRow(path: child, name: entry.name, depth: depth, kind: .folder(open: open)))
+                        if open { add(child, depth: depth + 1) }
+                    } else {
+                        rows.append(TreeRow(path: child, name: entry.name, depth: depth, kind: .file))
+                    }
+                }
+            }
+        }
+        add("", depth: 0)
+        return rows
+    }
 
     // statuses are the Git statuses of the session's changed files and the
     // folders above them.
@@ -128,17 +173,6 @@ private struct FolderRows: View {
             store.setExpanded(path, !closing)
         }
     }
-}
-
-// RowID identifies an entry's row. A row's implicit tag is its ID, and
-// RowID's type differs from the List's String selection, so only the file
-// rows, tagged with their paths, are selectable.
-private struct RowID: Hashable {
-    let name: String
-}
-
-extension FolderEntry {
-    fileprivate var rowID: RowID { RowID(name: name) }
 }
 
 // EntryLabel is a file's or folder's name, in its Git status's color and
