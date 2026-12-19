@@ -440,7 +440,6 @@ private struct SidebarDraftRow: View {
             Image(systemName: "doc").foregroundStyle(.secondary)
                 .frame(width: sidebarIconWidth)
         }
-        .padding(.leading, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue("Draft")
@@ -530,7 +529,7 @@ struct SessionRow: View, Equatable {
                     .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
                 }
             }
-            .padding(.leading, indent + 4)
+            .padding(.leading, indent)
             .frame(maxWidth: .infinity, alignment: .leading)
             if processes > 0 {
                 Image(systemName: "apple.terminal")
