@@ -1,14 +1,17 @@
-"""Disposable oxd processes and the UI tests' fixture service.
+"""Disposable oxd processes, the stand-in model their Pi replies from, and the
+UI tests' fixture service.
 
-The UI test runners serve the tests over HTTP on 127.0.0.1:
+The UI test runners, and dev.py for the stand-in model, serve over HTTP on
+127.0.0.1:
 
 - POST /oxd starts a disposable oxd from a fixture spec and returns its socket,
   workspaces, and sessions. DELETE /oxd/<id> stops it and removes its files.
 - POST /oxd/<id>/call sends one JSON-RPC request to that oxd.
 - POST /oxd/<id>/wait-idle waits for a session's turn to end on the host.
 - POST /oxd/<id>/stop and /oxd/<id>/start stop and restart that oxd.
-- POST /v1/chat/completions stands in for OpenRouter. Each Ur turn posts there,
-  and the reply follows the turn's last prompt (see Script).
+- POST /v1/chat/completions stands in for a model provider. Each fixture's Pi
+  posts every turn there, and the reply follows the turn's last prompt (see
+  Script).
 
 The UI test runner is sandboxed and cannot reach a Unix socket or start
 processes, so everything outside the app goes through this server.
@@ -28,13 +31,20 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
-APPLE = Path(__file__).resolve().parent
-REPO = APPLE.parent
+REPO = Path(__file__).resolve().parents[2]
+APPLE = REPO / "apple"
+SCRIPTS = REPO / "scripts" / "apple"
+IPHONE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+# MODELS are the stand-in provider's models, as oxd's configuration offers
+# them; Pi lists the provider's models from models.json.
+PROVIDER = "stand-in"
 MODELS = [
-    dict(id="test-model", name="Test Model"),
-    dict(id="other-model", name="Other Model"),
-    dict(id="deep-model", name="Deep Model", efforts=[dict(id="low", name="Low"), dict(id="high", name="High")]),
+    dict(id=f"{PROVIDER}/test-model", name="Test Model"),
+    dict(id=f"{PROVIDER}/other-model", name="Other Model"),
+    dict(id=f"{PROVIDER}/deep-model", name="Deep Model",
+         efforts=[dict(id="low", name="Low"), dict(id="high", name="High")]),
 ]
 
 
@@ -66,13 +76,51 @@ def wait_until(check, what, timeout=20):
 
 
 def config(models):
-    """An oxd configuration whose Ur offers models, with the first as every default."""
+    """An oxd configuration whose Pi offers models, with the first as every default."""
     return dict(
-        harnesses={"ur": {"models": models}},
-        defaults=dict(harness="ur", model=models[0]["id"], permission_mode="manual"),
-        titling=dict(harness="ur", model=models[0]["id"]),
+        harnesses={"pi": {"command": "pi", "models": models}},
+        defaults=dict(harness="pi", model=models[0]["id"], permission_mode="manual"),
+        titling=dict(harness="pi", model=models[0]["id"]),
         max_child_depth=2, auto_park_minutes=0,
     )
+
+
+def pi_models(endpoint, models):
+    """Pi's models.json, adding the stand-in provider at endpoint, the base URL its chat completions are under,
+    with models."""
+    free = dict(input=0, output=0, cacheRead=0, cacheWrite=0)
+    return {"providers": {PROVIDER: dict(baseUrl=endpoint, api="openai-completions", apiKey="stand-in", models=[
+        dict(id=m["id"].removeprefix(PROVIDER + "/"), name=m["name"], reasoning=True, input=["text", "image"],
+             cost=free)
+        for m in models])}}
+
+
+def free_port():
+    """A TCP port no socket uses now on any address, as oxd's remote listener
+    binds every address."""
+    with socket.create_server(("", 0), family=socket.AF_INET6, dualstack_ipv6=True) as reserved:
+        return reserved.getsockname()[1]
+
+
+def pairing(sock, host, port=None):
+    """The pairing code of the oxd at socket sock, which serves paired clients, with host, and port when given,
+    in place of the Mac's. The iPhone app takes the code as its -pairing launch argument."""
+    code = urlsplit(rpc(sock, "remote/pairing")["code"])
+    return code._replace(netloc=f"{host}:{port or code.port}").geturl()
+
+
+@contextlib.contextmanager
+def simulator(name):
+    """Creates an iPhone simulator named name on the newest iOS runtime, yields its UDID, and shuts it down and
+    deletes it afterward."""
+    created = subprocess.run(["xcrun", "simctl", "create", name, IPHONE], capture_output=True, text=True, check=True)
+    udid = created.stdout.strip()
+    try:
+        yield udid
+    finally:
+        # A device that never booted is already shut down.
+        subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
+        subprocess.run(["xcrun", "simctl", "delete", udid], capture_output=True, check=True)
 
 
 def copy_app(destination, bundle_ids):
@@ -99,17 +147,26 @@ class Oxd:
         self.log = self.root / "oxd.log"
         self.process = None
 
-    def write_config(self, config):
+    def write_config(self, config, endpoint):
+        """Writes oxd's config, and Pi's models.json, which lists the stand-in model at endpoint with the
+        config's Pi models."""
         (self.root / "config.json").write_text(json.dumps(config))
+        (self.root / "pi-agent").mkdir(exist_ok=True)
+        models = pi_models(endpoint, config["harnesses"]["pi"]["models"])
+        (self.root / "pi-agent" / "models.json").write_text(json.dumps(models))
 
     def start(self):
         root = self.root
-        env = dict(os.environ, OPENROUTER_API_KEY="stand-in", XDG_CONFIG_HOME=str(root / "xdg-config"))
+        # Pi reads its settings and models from its agent directory, here the
+        # fixture's own, and stays offline.
+        env = dict(os.environ, OPENROUTER_API_KEY="stand-in", XDG_CONFIG_HOME=str(root / "xdg-config"),
+                   PI_CODING_AGENT_DIR=str(root / "pi-agent"), PI_OFFLINE="1")
         with open(self.log, "a") as log:
             self.process = subprocess.Popen([
                 str(self.binary), f"-config={root / 'config.json'}", f"-socket={self.socket}",
-                f"-db={root / 'ox.db'}", f"-ur={root / 'ur'}",
-                f"-plugin={root / 'plugin'}", f"-pairing={root / 'pairing.json'}", "-openrouter-key-env",
+                f"-db={root / 'ox.db'}", f"-plugin={root / 'plugin'}", f"-pi={root / 'pi' / 'ox.js'}",
+                f"-agy={root / 'agy'}", f"-shell-output={root / 'shell-output'}",
+                f"-pairing={root / 'pairing.json'}", "-openrouter-key-env",
                 *self.args,
             ], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
@@ -142,17 +199,18 @@ class Oxd:
 
 
 class Fixture(Oxd):
-    """A fixture's oxd, built from its spec, running Ur against the stand-in model at endpoint."""
+    """A fixture's oxd, built from its spec, running Pi against the stand-in model at endpoint."""
 
-    def __init__(self, endpoint):
-        super().__init__(REPO / "bin" / "oxd", "oxui.", lambda root: [f"-ur-endpoint={endpoint}"])
+    def __init__(self, endpoint, prefix="oxui."):
+        super().__init__(REPO / "bin" / "oxd", prefix, lambda root: [])
+        self.endpoint = endpoint
 
     def setup(self, spec):
         settings = config(MODELS)
         if spec.get("claude"):
             settings["harnesses"]["claude"] = {"command": "claude", "models": [dict(id="haiku", name="Haiku")]}
         settings.update(spec.get("config", {}))
-        self.write_config(settings)
+        self.write_config(settings, self.endpoint)
         self.start()
         self.workspaces = {}
         for workspace in spec.get("workspaces", []):
@@ -168,8 +226,9 @@ class Fixture(Oxd):
 
     def add_session(self, want):
         workspace = self.workspaces[want["workspace"]]
-        created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="ur",
-                      model="test-model", effort="", permission_mode="manual", text=want["prompt"])
+        created = rpc(self.socket, "session/create", workspace_id=workspace["id"], harness="pi",
+                      model=MODELS[0]["id"], effort="", permission_mode=want.get("permission_mode", "manual"),
+                      text=want["prompt"])
         id = created["session_id"]
         # oxd titles a session once its first turn ends, so one whose first
         # turn waits on the user keeps its first prompt's line as its label.
@@ -206,8 +265,9 @@ class Fixture(Oxd):
 class Script:
     """The stand-in model's replies, chosen by the turn's last prompt.
 
+    - a prompt in turns: its turn's responses, in order, one for each request of the turn.
     - "reason <text>": reasoning, then a reply.
-    - "shell <command>": a shell call; the next request, with its result, gets a reply.
+    - "shell <command>": a call to Ox's shell tool; the next request, with its result, gets a reply.
     - "slow" or "slow <seconds>": a reply of numbered paragraphs streamed over 60 seconds by default,
       for Stop and prompts sent while working.
     - "quiet": a reply of "Working 0." and then 60 seconds without output, for a turn that works while Ox
@@ -219,6 +279,10 @@ class Script:
     - anything else: "You said: <prompt>".
     A request without tools is a title request, answered "Titled <first words of its <message>>".
     """
+
+    # turns are scripted turns by prompt, as dev.py gives them: each a
+    # list of responses, each a list of steps as reply returns them.
+    turns = {}
 
     @staticmethod
     def text(message):
@@ -234,6 +298,11 @@ class Script:
         if not body.get("tools"):
             words = re.search(r"<message>(.*?)</message>", cls.text(last), re.S).group(1).split()
             return [("text", "Titled " + " ".join(words[:3]))]
+        start = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        responses = cls.turns.get(cls.text(messages[start]).strip())
+        if responses:
+            answered = sum(1 for m in messages[start:] if m["role"] == "assistant")
+            return responses[min(answered, len(responses) - 1)]
         if last["role"] == "tool":
             return [("text", "Finished: " + cls.text(last)[:60])]
         prompt = cls.text(last).strip()
@@ -241,7 +310,7 @@ class Script:
         if verb == "reason":
             return [("reasoning", f"Thinking about {rest}.\nWeighing {rest}."), ("text", "Reasoned.")]
         if verb == "shell":
-            return [("call", "shell", {"command": rest})]
+            return [("call", "mcp__ox__shell", {"command": rest})]
         if verb == "slow" and (not rest or rest.isdigit()):
             return [("slow", int(rest or 60))]
         if prompt == "quiet":
@@ -342,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
                     for piece in split(step[1]):
                         event(dict(content=piece))
                 elif kind == "reasoning":
-                    event(dict(reasoning_details=[dict(type="reasoning.text", index=0, text=step[1])]))
+                    event(dict(reasoning_content=step[1]))
                 elif kind == "call":
                     _, name, arguments = step
                     event(dict(tool_calls=[dict(index=calls, id=f"call_{time.monotonic_ns()}",
@@ -394,7 +463,7 @@ def serve(fixture_type=Fixture):
     exit."""
     server = Server(("127.0.0.1", 0), Handler)
     host, port = server.server_address
-    Handler.endpoint = f"http://{host}:{port}/v1/chat/completions"
+    Handler.endpoint = f"http://{host}:{port}/v1"
     Handler.fixture_type = fixture_type
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

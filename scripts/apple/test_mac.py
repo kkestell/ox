@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run the Mac UI tests.
 
-Builds oxd, ur, and Ox.app, copies Ox.app under its own bundle ID so the tests
+Builds oxd and Ox.app, copies Ox.app under its own bundle ID so the tests
 never touch the installed Ox or its settings, and serves the tests the fixtures
-in apple/test_support.py.
+in fixtures.py.
 """
 
 import argparse
@@ -16,9 +16,8 @@ import sys
 import tempfile
 import threading
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import test_support
-from test_support import APPLE, REPO
+import fixtures
+from fixtures import APPLE, REPO, SCRIPTS
 
 TEST_APP = APPLE / "build" / "OxUITest.app"
 BUNDLE_ID = "com.kkestell.ox.uitest"
@@ -26,8 +25,9 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 
 
 def build_test_app():
-    subprocess.run(["make", "build-go", "build-mac"], cwd=REPO, check=True)
-    test_support.copy_app(TEST_APP, {TEST_APP: BUNDLE_ID})
+    subprocess.run(["make", "build-go"], cwd=REPO, check=True)
+    subprocess.run([SCRIPTS / "build.sh"], check=True)
+    fixtures.copy_app(TEST_APP, {TEST_APP: BUNDLE_ID})
     # LaunchServices can register the copy before its bundle ID changes, and
     # XCTest finds the app it launches by the ID LaunchServices holds.
     subprocess.run([LSREGISTER, "-f", str(TEST_APP)], check=True)
@@ -56,13 +56,13 @@ def main():
     subprocess.run(["defaults", "delete", BUNDLE_ID], check=False, stderr=subprocess.DEVNULL)
 
     try:
-        with test_support.serve() as fixtures:
+        with fixtures.serve() as url:
             if args.serve:
-                print(f"Serving fixtures at {fixtures}; set OX_FIXTURES to it in the scheme. Interrupt to stop.")
+                print(f"Serving fixtures at {url}; set OX_FIXTURES to it in the scheme. Interrupt to stop.")
                 threading.Event().wait()
             result = APPLE / "build" / "mac-ui-tests.xcresult"
             shutil.rmtree(result, ignore_errors=True)
-            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=fixtures, TEST_RUNNER_OX_TEST_APP=str(TEST_APP))
+            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=url, TEST_RUNNER_OX_TEST_APP=str(TEST_APP))
             if shutil.which("claude"):
                 env["TEST_RUNNER_OX_CLAUDE"] = "1"
             command = ["xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "MacUITests",

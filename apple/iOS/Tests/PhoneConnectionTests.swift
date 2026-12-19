@@ -9,7 +9,7 @@ final class PhoneConnectionTests: OxUITestCase {
         addTeardownBlock { @MainActor in first.stop() }
         let second = try Fixture.start(Spec(workspaces: [WorkspaceSpec(name: "beta")]))
         addTeardownBlock { @MainActor in second.stop() }
-        let current = try XCTUnwrap(URLComponents(string: try XCTUnwrap(first.pairing, "run apple/iOS/test.py")))
+        let current = try XCTUnwrap(URLComponents(string: try XCTUnwrap(first.pairing, "run make test-ios")))
         let other = try XCTUnwrap(URLComponents(string: try XCTUnwrap(second.pairing)))
         let (currentHost, currentPort) = (try XCTUnwrap(current.host), String(try XCTUnwrap(current.port)))
         try open()

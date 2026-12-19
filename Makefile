@@ -1,5 +1,5 @@
-.PHONY: run-dev restart-dev install build-go build-dev test-go test-live update-fixtures lint-go \
-	format-go format-docs install-hooks install-skills
+.PHONY: run-dev restart-dev dev-mac dev-ios build-mac install install-ios build-go build-dev test-go test-live \
+	test-mac test-ios test-bundle update-fixtures lint-go format-go format-docs install-hooks install-skills
 
 # A recipe that fails leaves no target behind, such as a partial download.
 .DELETE_ON_ERROR:
@@ -16,9 +16,9 @@ export OPENROUTER_API_KEY
 
 GO_COMMANDS := ./cmd/ox-mcp ./cmd/oxd
 
-# run-dev starts oxd built from this checkout. It runs dev.py by its absolute
+# run-dev starts oxd built from this checkout. It runs oxd.py by its absolute
 # path, which restart-dev matches to find this checkout's launcher.
-DEV := python3 $(CURDIR)/scripts/dev.py
+DEV := python3 $(CURDIR)/scripts/oxd.py
 
 run-dev:
 	GORACE=halt_on_error=1 $(DEV)
@@ -29,22 +29,40 @@ run-dev:
 ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 
 restart-dev:
-	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/dev\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
+	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/oxd\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
 
-# install builds Ox.app with oxd and ox-mcp, without the race detector, quits
-# the installed app, replaces it, and opens the new one. A running oxd keeps
-# its executable; the new one runs after Quit in the menu bar.
+# dev-mac and dev-ios run this checkout's Mac or iPhone app against a fresh
+# oxd seeded with sample sessions, which reply from a script. SELECT opens the
+# seeded session with that title; see scripts/apple/dev.py.
+dev-mac:
+	python3 scripts/apple/dev.py mac $(if $(SELECT),--select "$(SELECT)")
+
+dev-ios:
+	python3 scripts/apple/dev.py ios $(if $(SELECT),--select "$(SELECT)")
+
+# build-mac builds apple/build/Ox.app with oxd and ox-mcp, without the race
+# detector.
+build-mac:
+	go build -buildvcs=false -o apple/build/bin/ $(GO_COMMANDS)
+	scripts/apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
+
+# install quits the installed app, replaces it with build-mac's, and opens the
+# new one. A running oxd keeps its executable; the new one runs after Quit in
+# the menu bar.
 OX_APP := '^/Applications/Ox[.]app/Contents/MacOS/Ox( |$$)'
 
-install:
-	go build -buildvcs=false -o apple/build/bin/ $(GO_COMMANDS)
-	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
+install: build-mac
 	pkill $(ANCESTORS) -f $(OX_APP) || true
 	@for i in $$(seq 100); do pgrep $(ANCESTORS) -f $(OX_APP) >/dev/null || exit 0; sleep 0.1; done; \
 		echo "Ox did not quit" >&2; exit 1
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
 	open /Applications/Ox.app
+
+# install-ios installs a Release build on the paired iPhone, or on the one
+# IPHONE names by UDID when several are paired.
+install-ios:
+	python3 scripts/apple/install_ios.py $(IPHONE)
 
 build-go:
 	go build -race -buildvcs=false -o bin/ $(GO_COMMANDS)
@@ -69,6 +87,20 @@ format-go:
 # test-go checks them against.
 update-fixtures:
 	go test -race ./internal/server -run TestFixtures -update
+
+# test-mac and test-ios run the UI tests, or those TESTS names as Class or
+# Class/testName. The Mac tests use the pointer and keyboard; the iPhone tests
+# run in a disposable simulator.
+test-mac:
+	python3 scripts/apple/test_mac.py $(TESTS)
+
+test-ios:
+	python3 scripts/apple/test_ios.py $(TESTS)
+
+# test-bundle checks that opening build-mac's Ox.app launches it beside its
+# own oxd.
+test-bundle: build-mac
+	python3 scripts/apple/bundle_test.py
 
 # test-live drives Claude Code and Pi with Haiku and agy with Gemini 4 Hydrogen,
 # and checks Auto's decision model.

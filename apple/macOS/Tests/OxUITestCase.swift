@@ -10,7 +10,7 @@ class OxUITestCase: XCTestCase {
 
     // open launches Ox.app on the running fixture, as a relaunch does.
     func open(select: String? = nil) throws {
-        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["OX_TEST_APP"], "run apple/macOS/test.py")
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["OX_TEST_APP"], "run make test-mac")
         let app = XCUIApplication(url: URL(filePath: path))
         app.launchArguments = ["--socket", fixture.socket, "-ApplePersistenceIgnoreState", "YES"]
         if let select { app.launchArguments += ["-select", select] }
@@ -56,8 +56,8 @@ class OxUITestCase: XCTestCase {
     private static let restingGap: CGFloat = 46
 
     // expectAtNewest waits until the transcript rests at its newest row: no
-    // Scroll to Bottom button shows, and the lowest reply ends just above
-    // the prompt rather than past the end. Each measurement comes from one
+    // Scroll to Bottom button shows, and the lowest row ends just above the
+    // prompt rather than past the end. Each measurement comes from one
     // snapshot, so rows that move while it is taken cannot skew it.
     func expectAtNewest(file: StaticString = #filePath, line: UInt = #line) {
         let deadline = Date.now.addingTimeInterval(10)
@@ -65,7 +65,7 @@ class OxUITestCase: XCTestCase {
         while true {
             if let all = try? elements(app.snapshot()),
                let prompt = all.first(where: { $0.identifier == "prompt" }),
-               let bottom = all.filter({ $0.identifier == "row-reply" }).map(\.frame.maxY).max() {
+               let bottom = all.filter({ $0.identifier.hasPrefix("row-") }).map(\.frame.maxY).max() {
                 let jump = all.contains { $0.elementType == .button && $0.label == "Scroll to Bottom" }
                 let gap = prompt.frame.minY - bottom
                 if !jump && gap >= 0 && gap <= Self.restingGap + 16 { return }

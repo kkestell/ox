@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-APPLE = Path(__file__).resolve().parent.parent
+APPLE = Path(__file__).resolve().parents[2] / "apple"
 BUILD = APPLE / "build" / "iphone"
 APP = BUILD / "Build" / "Products" / "Release-iphoneos" / "Ox.app"
 

@@ -11,7 +11,7 @@ class OxUITestCase: XCTestCase {
     // open launches Ox on the running fixture, as a relaunch does, on the
     // session select names or else the sidebar.
     func open(select: String? = nil) throws {
-        let pairing = try XCTUnwrap(fixture.pairing, "run apple/iOS/test.py")
+        let pairing = try XCTUnwrap(fixture.pairing, "run make test-ios")
         let app = XCUIApplication()
         app.launchArguments = ["-pairing", pairing]
         if let select { app.launchArguments += ["-select", select] }

@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Run the iPhone UI tests on a disposable simulator.
 
-Serves the UI tests' fixtures (see apple/test_support.py), so each test
-starts its own oxd running Ur against the stand-in model. Each oxd also serves
-the iPhone connection, and the app reaches it through a proxy that delays each
+Serves the UI tests' fixtures (see fixtures.py), so each test
+starts its own oxd running Pi against the stand-in model. Each oxd also serves
+paired clients, and the app reaches it through a proxy that delays each
 chunk 150 ms in each direction, as a phone on a network does. The fixture
 returns the oxd's pairing code, at the proxy's address, as pairing.
 """
 
 import argparse
 import os
-from pathlib import Path
 import queue
 import secrets
 import shutil
@@ -21,11 +20,8 @@ import sys
 import threading
 import time
 
-APPLE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(APPLE))
-sys.path.insert(0, str(APPLE.parent / "scripts"))
-import iphone
-import test_support
+import fixtures
+from fixtures import APPLE, REPO
 
 
 class DelayingProxy:
@@ -83,19 +79,17 @@ class DelayingProxy:
         chunks.put(None)
 
 
-class PhoneDaemon(test_support.Fixture):
-    """A fixture's oxd, serving the iPhone connection on a port of its own behind a DelayingProxy."""
+class PhoneDaemon(fixtures.Fixture):
+    """A fixture's oxd, serving paired clients on a port of its own behind a DelayingProxy."""
 
     def setup(self, spec):
-        with socket.socket() as reserved:
-            reserved.bind(("127.0.0.1", 0))
-            port = reserved.getsockname()[1]
+        port = fixtures.free_port()
         self.proxy = DelayingProxy(("127.0.0.1", port))
-        super().setup(dict(spec, config=dict(spec.get("config", {}), iphone_port=port)))
+        super().setup(dict(spec, config=dict(spec.get("config", {}), remote_port=port)))
 
     def describe(self, id):
         host, port = self.proxy.address
-        return dict(super().describe(id), pairing=iphone.pairing(self.socket, host, port))
+        return dict(super().describe(id), pairing=fixtures.pairing(self.socket, host, port))
 
     def close(self):
         self.proxy.close()
@@ -108,17 +102,17 @@ def main():
     args = parser.parse_args()
     # Stopping the run with SIGTERM still deletes the simulator and stops oxd.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    os.chdir(APPLE.parent)
+    os.chdir(REPO)
     subprocess.run(["make", "build-go"], check=True)
 
     result = APPLE / "build" / "ios-tests.xcresult"
     try:
-        with test_support.serve(PhoneDaemon) as fixtures:
-            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=fixtures)
+        with fixtures.serve(PhoneDaemon) as url:
+            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=url)
             if shutil.which("claude"):
                 env["TEST_RUNNER_OX_CLAUDE"] = "1"
             shutil.rmtree(result, ignore_errors=True)
-            with iphone.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
+            with fixtures.simulator(f"Ox Test {secrets.token_hex(3)}") as simulator_id:
                 code = subprocess.run([
                     "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                     "-destination", f"platform=iOS Simulator,id={simulator_id}",

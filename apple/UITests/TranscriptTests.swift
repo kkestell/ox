@@ -87,7 +87,7 @@ final class TranscriptTests: OxUITestCase {
         expectGone(jump)
         expectAtNewest()
 #endif
-        expect(app.action, "label == 'Stop'")
+        expectExists(app.stop)
     }
 
     func testKeepsItsPlaceAcrossAReconnect() throws {

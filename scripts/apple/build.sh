@@ -8,7 +8,7 @@ for executable; do
 	set -- "$@" "$(cd "$(dirname "$executable")" && pwd)/$(basename "$executable")"
 	shift
 done
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../../apple"
 swift build -c release --product Ox
 bin="$(swift build -c release --product Ox --show-bin-path)/Ox"
 app=build/Ox.app

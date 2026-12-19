@@ -136,7 +136,10 @@ extension XCUIApplication {
     // workspace is a workspace's heading under Workspaces, by its ID.
     func workspace(_ id: String) -> XCUIElement { element("workspace-\(id)") }
     var prompt: XCUIElement { textViews["prompt"] }
+    // action is the composer's Send or Steer button, and stop its Stop button,
+    // which shows beside it while a turn works.
     var action: XCUIElement { buttons["composer-action"] }
+    var stop: XCUIElement { buttons["Stop"] }
     var transcript: XCUIElement { scrollViews.containing(.any, identifier: "row-reply").firstMatch }
 
     func rows(_ kind: String) -> XCUIElementQuery {

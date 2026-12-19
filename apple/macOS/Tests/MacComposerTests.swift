@@ -5,7 +5,7 @@ final class MacComposerTests: OxUITestCase {
     func testEscapeStops() throws {
         try launchSession()
         send("slow")
-        expect(app.action, "label == 'Stop'")
+        expectExists(app.stop)
         expectExists(app.text("Working 1."), "the reply streams")
         app.typeKey(.escape, modifierFlags: [])
         waitForTurn()

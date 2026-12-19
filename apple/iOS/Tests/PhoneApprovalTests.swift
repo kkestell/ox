@@ -10,6 +10,7 @@ final class PhoneApprovalTests: OxUITestCase {
         expectExists(card)
         app.buttons["Allow"].tap()
         expectGone(card)
-        expectExists(app.text("Finished: Exit code: 0"), timeout: 20)
+        // The stand-in model answers the call's result with "Finished:".
+        expectExists(app.text("Finished:"), timeout: 20)
     }
 }

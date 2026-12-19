@@ -1,7 +1,7 @@
 import Foundation
 
 // Spec describes the oxd a test starts: its workspaces and sessions.
-// apple/test_support.py builds that oxd, for both UI test runners.
+// scripts/apple/fixtures.py builds that oxd, for both UI test runners.
 struct Spec: Encodable {
     var workspaces: [WorkspaceSpec] = []
     var sessions: [SessionSpec] = []
@@ -20,7 +20,7 @@ struct SessionSpec: Encodable {
     var prompt: String
 }
 
-// Fixture is one disposable oxd, served by test_support.py.
+// Fixture is one disposable oxd, served by scripts/apple/fixtures.py.
 struct Fixture: Decodable {
     struct Workspace: Decodable {
         let id: String
@@ -33,7 +33,7 @@ struct Fixture: Decodable {
     let id: String
     let socket: String
     // pairing is the code that pairs the iPhone app with the fixture's oxd,
-    // which only apple/iOS/test.py serves.
+    // which only make test-ios serves.
     let pairing: String?
     let workspaces: [String: Workspace]
     let sessions: [Session]
@@ -87,7 +87,7 @@ struct Fixture: Decodable {
     }
 
     private static func request(_ method: String, _ path: String, body: Data? = nil) throws -> Data {
-        guard let server else { throw FixtureError("run the UI tests with apple/macOS/test.py or apple/iOS/test.py") }
+        guard let server else { throw FixtureError("run the UI tests with make test-mac or make test-ios") }
         var request = URLRequest(url: server.appending(path: path), timeoutInterval: 120)
         request.httpMethod = method
         request.httpBody = body
