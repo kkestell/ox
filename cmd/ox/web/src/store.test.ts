@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Catalog, ListedSession, Notification, Update, Workspace } from "./protocol.ts";
-import { approvalCount, createStore, frontApproval, readThrough } from "./store.ts";
+import { parseRoute } from "./route.ts";
+import { approvalCount, createStore, frontApproval, readThrough, tabsOf } from "./store.ts";
+import { focusedTab } from "./tabs.ts";
 
 const workspace = (id: string): Workspace => ({
   workspace_id: id,
@@ -57,7 +59,19 @@ const catalog: Catalog = {
 };
 
 describe("store", () => {
-  it("keeps hydrated drafts until the first listing and prunes them on removal", () => {
+  it("focuses the route's tab without disturbing other panes or changing tabs for an inspector", () => {
+    const store = createStore();
+    store.showRoute(parseRoute("#a/files/readme"));
+    const layout = tabsOf(store.get(), "a");
+    expect(layout.preview).toBe("file:readme");
+    expect(focusedTab(layout)).toBe(layout.preview);
+    store.showRoute(parseRoute("#a/processes"));
+    expect(tabsOf(store.get(), "a")).toBe(layout);
+    store.showRoute(parseRoute("#a"));
+    expect(focusedTab(tabsOf(store.get(), "a"))).toBe("chat");
+  });
+
+  it("keeps hydrated drafts and tabs until the first listing and prunes them on removal", () => {
     const store = createStore(
       new Map([
         ["a", { text: "alpha" }],
@@ -65,6 +79,8 @@ describe("store", () => {
         ["missing", { text: "old" }],
       ]),
     );
+    store.showRoute(parseRoute("#a/files/test"));
+    expect(store.get().tabs.has("a")).toBe(true);
     const before = store.get().composers;
     store.apply([delta("a", "before listing")]);
     expect(store.get().composers).toBe(before);
@@ -75,6 +91,7 @@ describe("store", () => {
     expect(store.get().composers).toBe(loaded);
     store.apply([{ method: "session/destroyed", params: { session_id: "a" } }]);
     expect(store.get().composers.has("a")).toBe(false);
+    expect(store.get().tabs.has("a")).toBe(false);
     expect(store.get().composers.get("b")).toBe(before.get("b"));
     store.setListing([]);
     expect(store.get().composers.size).toBe(0);

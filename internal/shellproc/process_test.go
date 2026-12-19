@@ -18,7 +18,7 @@ import (
 
 func startTest(t *testing.T, dir, cmd string, stdin bool) *Process {
 	t.Helper()
-	p, err := Start(dir, cmd, stdin)
+	p, err := Start(dir, cmd, stdin, filepath.Join(t.TempDir(), "out.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,19 +42,37 @@ func TestShellIO(t *testing.T) {
 	}
 }
 func TestShellStartRefusal(t *testing.T) {
-	if p, err := Start(filepath.Join(t.TempDir(), "missing"), "pwd", false); err == nil || p != nil {
+	spool := filepath.Join(t.TempDir(), "out.log")
+	if p, err := Start(filepath.Join(t.TempDir(), "missing"), "pwd", false, spool); err == nil || p != nil {
 		t.Fatalf("started in a missing directory: %v", err)
+	}
+	if _, err := os.Stat(spool); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused start left its output file: %v", err)
 	}
 }
 
 func TestShellCapture(t *testing.T) {
-	p := startTest(t, t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`, false)
+	spool := filepath.Join(t.TempDir(), "out.log")
+	p, err := Start(t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`, false, spool)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := p.Wait(); got.ExitStatus() != 0 {
 		t.Fatal(got)
 	}
-	want := strings.Repeat("a", 4096) + strings.Repeat("b", 4096) + "\n[... 8192 bytes omitted ...]\n" + strings.Repeat("b", 4096) + strings.Repeat("c", 4096)
+	want := strings.Repeat("a", 4096) + strings.Repeat("b", 4096) + "\n[... 8192 bytes omitted; full output in " + spool + " ...]\n" + strings.Repeat("b", 4096) + strings.Repeat("c", 4096)
 	if got := p.Output(); got != want {
 		t.Errorf("bad capture (%d bytes)", len(got))
+	}
+	full := strings.Repeat("a", 4096) + strings.Repeat("b", 16384) + strings.Repeat("c", 4096)
+	if data, err := os.ReadFile(spool); err != nil || string(data) != full {
+		t.Fatalf("saved %d bytes: %v", len(data), err)
+	}
+	if err := p.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(spool); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("discarded output file remains: %v", err)
 	}
 }
 func TestShellCleanup(t *testing.T) {

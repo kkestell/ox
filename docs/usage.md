@@ -110,11 +110,12 @@ stays after **Send** until the session gets a title or its first text prompt.
 A draft left blank is dropped when you leave it. To remove a draft, right-click
 or long-press it and choose **Discard Draft**.
 
-Unsent text and images survive a reload in the same browser at the same Ox
-address. Switching between the local and Tailscale addresses gives you separate
-[drafts](storage.md#browser-storage), even on one Mac. If **Drafts could not be
-saved on this device** appears, copy your text and keep the original images
-before reloading.
+Tabs at the same Ox address in one browser share
+[saved drafts](storage.md#browser-storage). Each tab saves the drafts you edit
+in it, including their images. Another tab shows those changes after reloading;
+the last edit to the same draft is kept. The local and Tailscale addresses have
+separate drafts, even on one Mac. If **Drafts could not be saved on this
+device** appears, copy your text and keep the original images before reloading.
 
 ## Choose a model and effort
 
@@ -237,9 +238,11 @@ arrow beside **Steer** or right-click **Steer**. On a phone, touch and hold
 - **Guide the current work.** Choose **Steer** (or **Steer now** in the send
   menu) or press **Return** on desktop. The message waits for the agent's next
   opportunity to take input: a tool call or approval can hold it up, and if the
-  turn ends first, it can start the next turn. It shows dimmed above the working
-  timer until taken, then appears as an ordinary transcript entry. Ox refuses
-  another send while an input is waiting.
+  turn ends first, it can start the next turn. You can steer again while
+  messages are waiting. The next eligible model step takes your steer together
+  with waiting messages, child reports, and shell completions, in arrival order.
+  Each stays dimmed above the working timer until taken, then appears as an
+  ordinary transcript entry.
 - **Save a separate task for later.** Choose **Queue for after this turn** from
   the send menu. Each task gets its own turn, oldest first. Above three rows,
   choose the queued-message count to expand the list. Choose a row's pencil on
@@ -311,8 +314,10 @@ archived, expand its family in the regular workspace list and choose
 **Unarchive** from the child's menu.
 
 Archiving or deleting the open session closes it on the desktop and returns to
-the session list on a phone. An archived session's transcript stays readable. An
-**Archived** bar with **Unarchive** takes the place of its box and strip.
+the session list on a phone. An archived session's transcript stays readable. If
+archiving stops its harness during a background task, the transcript records a
+stop notice. An **Archived** bar with **Unarchive** takes the place of its box
+and strip.
 [Run a session in a worktree](teamwork.md#run-a-session-in-a-worktree) covers
 archiving and deleting a session that owns a worktree, and
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves on

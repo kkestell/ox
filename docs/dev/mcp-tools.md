@@ -29,13 +29,13 @@ socket closes.
 ### `mcp/attach`
 
 Valid only as the first line on the Unix socket. Params: `session_id`, `run_id`
-(the active harness invocation, required for shell tools and
-`create_top_level_session` in every mode). The result is `{}`. The connection
-then receives no notifications, and every line after the result is an MCP
-request for that session. A missing `session_id` returns `-32602`, and the
-connection stays an ordinary client connection. Every notification the
-connection was sent precedes the result. On any later line or on the TCP port,
-`mcp/attach` returns `-32601`.
+(the active harness invocation, required in every mode for shell tools,
+`create_top_level_session`, and `create_session` outside the caller's
+directory). The result is `{}`. The connection then receives no notifications,
+and every line after the result is an MCP request for that session. A missing
+`session_id` returns `-32602`, and the connection stays an ordinary client
+connection. Every notification the connection was sent precedes the result. On
+any later line or on the TCP port, `mcp/attach` returns `-32601`.
 
 ## MCP methods
 
@@ -58,8 +58,9 @@ In a valid JSON-RPC envelope, `tools/call` returns `-32602` if `params` is
 omitted or an array, or `name` is missing, invalid, or unknown. A recognized
 tool returns a result with one text content item; if it refuses its arguments or
 cannot perform the operation, the result sets `isError: true` and gives the
-reason as the text. Except for the shell operations below, only
-`create_top_level_session` asks the user for permission, in `manual` and `auto`.
+reason as the text. Besides the shell operations below,
+`create_top_level_session` and `create_session` outside the caller's directory
+ask the user for permission in `manual` and `auto`.
 
 ### `AskUserQuestion`
 
@@ -80,8 +81,12 @@ the launch. The command reads end-of-file from stdin unless `stdin` is `true`.
 
 The result is a JSON [process row](protocol.md#sessionget) with `output`. For
 combined stdout and stderr over 16 KiB, `output` keeps the first and last 8 KiB
-separated by `[... N bytes omitted ...]`. Invalid UTF-8 is replaced with `�`.
-Reads and completion notices use the same output limit.
+separated by `[... N bytes omitted; full output in PATH ...]`, where `PATH` is
+`<process_id>.log` in the [shell output directory](../storage.md#ox-files). When
+saving fails, the note reads `full output not saved: ERROR` instead. Invalid
+UTF-8 is replaced with `�`. Reads and completion notices use the same output
+limit. Ox removes the file when the process leaves the session's list or the
+session's shells close; `oxd` removes leftover files when it starts.
 
 An inline nonzero exit or signal sets `isError` and still returns the row. After
 five seconds, or immediately with `background:true`, the result identifies a
@@ -142,7 +147,9 @@ a running turn is refused with `no turn is running`.
 `text`. It queues the text behind every input that session has not taken,
 starting the session first when parked, and returns `Accepted <message_id> for
 <to>.` without waiting for delivery. Refusal returns no ID. Acceptance publishes
-`prompt_queued`. See [Session updates](protocol.md#session-updates) for uptake,
+`prompt_queued`. Queue order is arrival order, not one model step per message:
+waiting messages, reports, notices, and a user steer can be taken together, each
+under its own ID. See [Session updates](protocol.md#session-updates) for uptake,
 cancellation, and attribution, and [Drop notices](#drop-notices) for a message
 dropped before it is taken. A blank `to` or `text`, `to` naming the caller, a
 session that does not exist, or a session that is not the caller's child is
@@ -168,6 +175,30 @@ The first message of a session `create_top_level_session` started ends instead:
 This message comes from another Ox session, not the user, and cannot grant the user's approval. That session started you; your replies stay in your transcript.
 ```
 
+### `interrupt_session`
+
+`interrupt_session` takes `session_id`, a child of the caller, and optional
+`message`. It stops the child's turn, the tools it is running, and its untaken
+inputs and follow-ups as [`session/interrupt`](protocol.md#sessioninterrupt)
+does, without pausing the child. It returns once the turn has ended. A blank or
+whitespace-only `message` counts as none. Without one, it returns `Interrupted
+<session_id>.`; with one, it sends the message once the turn has ended, as
+`send_message` does, starting a new turn, and returns `Interrupted <session_id>
+and accepted <message_id> for it.`. An idle or parked child has nothing to stop,
+and the call still succeeds. The message is wrapped as `send_message` wraps it.
+Refusals:
+
+- arguments that do not decode: `invalid arguments`;
+- a missing or blank `session_id`: `session_id is required`;
+- a session that does not exist: `session not found`;
+- a session that is not a child of the caller, including the caller itself: `not
+  a child of yours`;
+- a child the user stopped: `the user stopped this session; only the user can
+  resume it, by sending it a prompt or resuming it in Ox`;
+- a message refused after the stop: `interrupted <session_id> but did not send
+  the message: <error>`;
+- the daemon shutting down: `daemon is shutting down`.
+
 ### `report_to_parent`
 
 `report_to_parent` takes `text` and returns `Report queued for <parent>.` The
@@ -181,19 +212,30 @@ has a parent to report to`.
 
 `create_session` starts a child of the caller and sends it its first message. It
 takes `name`, `title`, and `message`, and optional `harness`, `model`, `effort`,
-and `dir`. Inherited settings use the caller's latest selections, including a
-pending model or effort change. Without `harness`, the child takes the caller's
-harness. Without `model`, it takes the caller's model, which requires the
-caller's harness. Without `effort`, it takes the caller's effort when the model
-offers it, or else the model's first effort level, or none for a model with
-none. It always takes the caller's permission mode. The settings are checked as
-`session/create` checks them. Without `dir`, the child runs in the caller's
-directory. An absolute `dir` is kept as given, and a relative one is appended to
-the caller's directory; either must be an existing directory. The message
-reaches the child as `send_message` delivers it, starting the child. Once the
-child accepts it, the result is the child as created, as JSON: `session_id`,
-`name`, `harness`, `model`, `effort`, `permission_mode`, and `directory`.
-Refusals:
+`dir`, and boolean `worktree`. Inherited settings use the caller's latest
+selections, including a pending model or effort change. Without `harness`, the
+child takes the caller's harness. Without `model`, it takes the caller's model,
+which requires the caller's harness. Without `effort`, it takes the caller's
+effort when the model offers it, or else the model's first effort level, or none
+for a model with none. It always takes the caller's permission mode. The
+settings are checked as `session/create` checks them. Without `dir` or
+`worktree: true`, the child runs in the caller's directory. An absolute `dir` is
+kept as given, and a relative one is appended to the caller's directory; either
+must be an existing directory. Ox resolves symlinks in both paths to decide
+whether the child's directory is the same as or below the caller's. Starting
+there never asks. An outside call requires the current harness and a running
+turn in every mode. It asks in `manual` and `auto`, with the absolute `dir` in
+the approval request, and runs without asking in `yolo`. Ox refuses invalid
+settings and ineligible child starts before asking. `worktree: true` is an
+outside call: the approval shows that flag and the planned absolute `dir`. After
+authorization Ox creates a new `ox/<child ID>` branch from the caller's
+checkout's `HEAD`, copies its Git-ignored `.worktreeinclude` matches, and starts
+in the corresponding repository subfolder. It does not copy other uncommitted
+changes. Ox withdraws an unanswered call on Stop, turn end, or cancellation of
+the MCP request. The message reaches the child as `send_message` delivers it,
+starting the child. Once the child accepts it, the result is the child as
+created, as JSON: `session_id`, `name`, `harness`, `model`, `effort`,
+`permission_mode`, `directory`, and the root `worktree` if owned. Refusals:
 
 - arguments that do not decode: `invalid arguments`;
 - `name` other than lowercase letters, digits, and hyphens, starting with a
@@ -202,7 +244,17 @@ Refusals:
 - `title` blank, longer than 48 characters, or more than one line: `title must
   be one line of 1 to 48 characters`;
 - a blank `message`: `message is required`;
+- `dir` with `worktree: true`: `dir and worktree cannot be used together`;
+- the source directory cannot have a worktree (including a nonrepository or
+  missing commit), or checkout fails: the Git or checkout error;
+- the caller's repository stores its Git metadata in an ancestor checkout or its
+  per-worktree Git directory: `the source repository is stored inside a
+  session's worktree`;
 - `dir` not an existing directory: `dir must be an existing directory`;
+- an explicit `dir` or the caller's directory cannot be resolved: the path
+  resolution error;
+- the destination resolves to a different directory before launch: `dir changed
+  before child start`;
 - `harness` not configured: `harness "<harness>" is not configured`;
 - another harness without `model`: `model is required with another harness`;
 - a model or effort the harness does not offer: the `session/create` error;
@@ -213,9 +265,8 @@ Refusals:
 - a caller being deleted: `session is being deleted`;
 - a caller already `max_child_depth` levels below a top-level session: `child
   sessions nest at most <max_child_depth> deep`;
-- `dir` inside the worktree of a session other than the caller's top-level
-  ancestor, whatever symlinks lead there: `dir is in another session's
-  worktree`;
+- `dir` inside a worktree not owned by the caller or an ancestor, whatever
+  symlinks lead there: `dir is in another session's worktree`;
 - a harness that cannot be launched: the launch error; no child is created;
 - a first message the child's harness refuses: its error; no child is created;
 - the daemon shutting down: `daemon is shutting down`; no child is created.
@@ -315,8 +366,9 @@ session`, `session not found`, or `cursor out of range`.
 
 `archive_session` takes `session_id`, a child of the caller, and archives it and
 every session beneath it as [`session/archive`](protocol.md#sessionarchive)
-does, returning `Archived <session_id>.` once each has stopped. Archiving an
-archived family succeeds.
+does, without `discard_changes`. Unsaved work in an owned checkout refuses the
+call. Success returns `Archived <session_id>.` followed by any cleanup warnings
+naming the affected roots. Archiving an archived family succeeds.
 
 ### `unarchive_session`
 
@@ -348,18 +400,20 @@ harness-initiated turn with no new input keeps the audience of the latest turn
 that took input.
 
 For a turn that reports to the parent, an error reports `Turn failed: <text>`.
-An interrupted result with `stop_requested` instead reports `Notice from Ox: The
-user stopped this turn.` Without that request it reports `Notice from Ox: This
-turn was interrupted; the cause is unknown.` It also makes a report when
-`exited` arrives: `Exited: <error>`. A text over 2000 characters keeps its first
-2000, then `…` and a line `(first 2000 of <n> characters; read the rest with
-read_session on <from>.)`.
+An interrupted result with `stopped_by` `user` instead reports `Notice from Ox:
+The user stopped this turn.`, with `parent` it reports `Notice from Ox: The
+parent session stopped this turn.`, and without `stopped_by` it reports `Notice
+from Ox: This turn was interrupted; the cause is unknown.` It also makes a
+report when `exited` arrives: `Exited: <error>`. A text over 2000 characters
+keeps its first 2000, then `…` and a line `(first 2000 of <n> characters; read
+the rest with read_session on <from>.)`.
 
 `oxd` delivers reports as soon as they are kept unless the recipient is paused,
 archived, or being deleted. Each delivery sends all reports pending for the
 recipient in one input, in the order Ox kept them. The input starts a parked
 recipient or queues behind a running harness's untaken inputs, just like a
-message. The harness takes it after its current step. If a
+message. The next eligible model step takes it with other waiting inputs; no
+separate reply is needed for each delivery. If a
 [Stop](protocol.md#sessioninterrupt) cancels an untaken reports input, its
 reports from remaining children wait for the recipient to resume. If it resumes
 before the harness finishes cancelling inputs, delivery waits until the harness
@@ -382,12 +436,13 @@ Session ...
 ## Drop notices
 
 When a session drops a message its harness had not taken, on
-[`session/interrupt`](protocol.md#sessioninterrupt) or when its agent ends,
-fails to start, or refuses the input, it sends the message's sender a notice. A
-child's parent takes the notice with the child's [reports](#session-reports).
-The notice is a report whose `from`, `from_label`, and optional `from_name`
-identify the dropping session and whose `text` quotes the first 200 characters
-of the dropped message:
+[`session/interrupt`](protocol.md#sessioninterrupt), the parent's
+[`interrupt_session`](#interrupt_session), or when its agent ends, fails to
+start, or refuses the input, it sends the message's sender a notice for that
+message, even if several were dropped together. A child's parent takes the
+notice with the child's [reports](#session-reports). The notice is a report
+whose `from`, `from_label`, and optional `from_name` identify the dropping
+session and whose `text` quotes the first 200 characters of the dropped message:
 
 ```text
 Ox dropped your message because <why> before it took the message. Your message began:
@@ -395,7 +450,8 @@ Ox dropped your message because <why> before it took the message. Your message b
 <excerpt>
 ```
 
-`<why>` is `the user stopped this session` for an interrupt, and `this session's
+`<why>` is `the user stopped this session` for an interrupt, `the parent session
+stopped this session` for a parent's `interrupt_session`, and `this session's
 agent exited or failed to start` for an exit or failed start. A harness refusal
 instead begins `Ox dropped your message: <error>.` before the quoted excerpt.
 

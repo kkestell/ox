@@ -13,9 +13,19 @@ import {
 } from "./composer.ts";
 import type { Link } from "./connection.ts";
 import { type Draft, type Drafts, type NewSessionForm, type Probe, type Target, temporaryDraft } from "./drafts.ts";
-import { type Files, type Preview, sessionFileLinks } from "./files.ts";
+import { type Files, type Reading, sessionFileLinks } from "./files.ts";
 import { unfinishedStarts } from "./processes.ts";
-import type { Catalog, FollowUp, ListedSession, Notification, SessionSnapshot, Update, Workspace } from "./protocol.ts";
+import type {
+  Catalog,
+  FileContent,
+  FollowUp,
+  ListedSession,
+  Notification,
+  SessionSnapshot,
+  Update,
+  Workspace,
+} from "./protocol.ts";
+import type { Route } from "./route.ts";
 import {
   type Configuration,
   canChoose,
@@ -25,6 +35,18 @@ import {
   settingMenus,
 } from "./settings.ts";
 import { type Collapsed, noneCollapsed, type Section, toggleCollapsed, toggleFamily } from "./sidebar.ts";
+import {
+  closeTab,
+  type Edge,
+  initialTabs,
+  keepTab,
+  moveTab,
+  resizeSplit,
+  showTab,
+  type TabId,
+  type TabLayout,
+  viewTab,
+} from "./tabs.ts";
 import { emptyTranscript, project, type Transcript } from "./transcript.ts";
 import { emptyUsage, projectUsage, type UsageStatus } from "./usage.ts";
 
@@ -79,7 +101,8 @@ export type State = {
   // load is the selected session's session/get, absent with none selected.
   readonly load?: SessionLoad;
   readonly files?: Files;
-  readonly preview?: Preview;
+  readonly tabs: ReadonlyMap<string, TabLayout>;
+  readonly previews: ReadonlyMap<string, Reading<FileContent>>;
   // sourceShown holds the preview keys of Markdown files showing their source.
   readonly sourceShown: ReadonlySet<string>;
   readonly dialog?: Dialog;
@@ -113,6 +136,8 @@ export function createStore(composers: Composers = new Map()) {
     section: "workspaces",
     collapsed: noneCollapsed,
     closedFamilies: new Set(),
+    tabs: new Map(),
+    previews: new Map(),
     sourceShown: new Set(),
     drafts: new Map(),
     composers,
@@ -125,6 +150,9 @@ export function createStore(composers: Composers = new Map()) {
     state = next;
     for (const listener of listeners) listener(previous);
   };
+  function putTabs(id: string, layout: TabLayout) {
+    if (layout !== tabsOf(state, id)) set({ ...state, tabs: new Map(state.tabs).set(id, layout) });
+  }
   function putComposer(id: string, draft: ComposerState) {
     const composers = new Map(state.composers);
     if (!draft.text && !draft.items?.length && !draft.reading?.size && !draft.pending && !draft.error)
@@ -162,8 +190,32 @@ export function createStore(composers: Composers = new Map()) {
     setFiles(files?: Files) {
       if (state.files !== files) set({ ...state, files });
     },
-    setPreview(preview?: Preview) {
-      if (state.preview !== preview) set({ ...state, preview });
+    hydrateTabs(tabs: State["tabs"]) {
+      if (tabs !== state.tabs) set(pruneUnlisted({ ...state, tabs }));
+    },
+    showRoute(route: Route) {
+      if (route.kind !== "session") return;
+      const tab = viewTab(route.view);
+      if (tab) putTabs(route.id, showTab(tabsOf(state, route.id), tab));
+    },
+    keepTab(id: string, tab: TabId) {
+      putTabs(id, keepTab(tabsOf(state, id), tab));
+    },
+    closeTab(id: string, tab: TabId) {
+      putTabs(id, closeTab(tabsOf(state, id), tab));
+    },
+    moveTab(id: string, tab: TabId, pane: number, edge: Edge, before?: TabId) {
+      putTabs(id, moveTab(tabsOf(state, id), tab, pane, edge, before));
+    },
+    resizeSplit(id: string, split: number, ratio: number) {
+      putTabs(id, resizeSplit(tabsOf(state, id), split, ratio));
+    },
+    setPreview(key: string, reading: Reading<FileContent>) {
+      set({ ...state, previews: new Map(state.previews).set(key, reading) });
+    },
+    keepPreviews(keys: ReadonlySet<string>) {
+      const kept = [...state.previews].filter(([key]) => keys.has(key));
+      if (kept.length !== state.previews.size) set({ ...state, previews: new Map(kept) });
     },
     startDraft(workspace_id: string, blank?: string) {
       if (!state.catalog || !state.listing?.some((w) => w.workspace_id === workspace_id)) return;
@@ -175,7 +227,12 @@ export function createStore(composers: Composers = new Map()) {
         return current.id;
       }
       const id = localId();
-      putDraft({ id, text: "", form: { ...state.catalog.defaults, workspace_id, worktree: true } });
+      putDraft({
+        id,
+        created: Date.now(),
+        text: "",
+        form: { ...state.catalog.defaults, workspace_id, worktree: true },
+      });
       return id;
     },
     editForm(id: string, form: NewSessionForm) {
@@ -225,7 +282,7 @@ export function createStore(composers: Composers = new Map()) {
       if (!state.composerStorageError) set({ ...state, composerStorageError: true });
     },
     hydrateComposers(composers: Composers, drafts: Drafts = new Map()) {
-      set(pruneComposers({ ...state, composers, drafts }));
+      set(pruneUnlisted({ ...state, composers, drafts }));
     },
     editComposer(id: string, text: string) {
       const session = listedSession(state, id);
@@ -319,13 +376,13 @@ export function createStore(composers: Composers = new Map()) {
         )
           next = { ...next, load: { ...load, processes, transcript, configuration, usageStatus, follow_ups } };
       }
-      set(next.listing !== state.listing ? pruneComposers(next) : next);
+      set(next.listing !== state.listing ? pruneUnlisted(next) : next);
     },
     setLink(link: Link) {
       if (link !== state.link) set({ ...state, link });
     },
     setListing(listing: readonly Workspace[]) {
-      let next = pruneComposers({ ...state, listing });
+      let next = pruneUnlisted({ ...state, listing });
       const load = next.load;
       if (load?.status === "loaded" && load.transcript.tail?.kind === "reply") {
         const transcript = project(load.transcript, [], undefined, sessionFileLinks(next.listing, load.id));
@@ -456,6 +513,8 @@ export function createStore(composers: Composers = new Map()) {
   };
 }
 
+export const tabsOf = (state: State, id: string) => state.tabs.get(id) ?? initialTabs;
+
 export function composer(state: State, id: string): ComposerState {
   return state.composers.get(id) ?? emptyComposer;
 }
@@ -501,9 +560,11 @@ export function canAnswerApproval(state: State, id: string, request_id: string):
   );
 }
 
-function pruneComposers(state: State): State {
+function pruneUnlisted(state: State): State {
   const listing = state.listing;
   if (!listing) return state;
+  const tabs = [...state.tabs].filter(([id]) => listedSession(state, id));
+  if (tabs.length !== state.tabs.size) state = { ...state, tabs: new Map(tabs) };
   const drafts = [...state.drafts].filter(([, d]) => listing.some((w) => w.workspace_id === d.form.workspace_id));
   if (drafts.length !== state.drafts.size) state = { ...state, drafts: new Map(drafts) };
   let composers: Map<string, ComposerState> | undefined;

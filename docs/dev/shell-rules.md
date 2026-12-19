@@ -19,10 +19,10 @@ does_not_belong:
 In [Auto mode](../permissions.md#how-auto-checks-shell-commands), Ox parses the
 command as Bash. It checks nested commands, including pipelines, substitutions,
 conditionals, loops and functions. The strictest verdict wins: `ask` (ask the
-user), then `judge` (ask the decision model), then `run`. `autoeval` reports the
-same verdict and the first reason at that severity. A parse failure is judged
-with `does not parse`, an empty command with `empty`, and a coprocess with
-`coproc`.
+user), then `judge` (ask the decision model), then `run`.
+[`autoeval`](autoeval.md) reports the same verdict and the first reason at that
+severity. A parse failure is judged with `does not parse`, an empty command with
+`empty`, and a coprocess with `coproc`.
 
 These are static rules about explicit command effects, not OS permissions. They
 do not load utility configuration, inspect symlinks or predict the contents of

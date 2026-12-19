@@ -14,6 +14,7 @@ import (
 
 	"github.com/kkestell/ox/internal/acp"
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/children"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/skills"
@@ -71,10 +72,9 @@ func label(listed map[string]string, model, effort string) (string, error) {
 func Harness(command, dir, skillDir string) agent.Harness {
 	models := models(command)
 	return agent.Harness{
-		Optional:     true,
-		OxQuestions:  true,
-		Skills:       true,
-		Instructions: func(dir string) (string, error) { return instructions(dir), nil },
+		Optional:    true,
+		OxQuestions: true,
+		Skills:      true,
 		Start: func(options agent.Options) (agent.Agent, error) {
 			return start(command, dir, skillDir, models, options)
 		},
@@ -165,6 +165,20 @@ func extensions(options agent.Options, catalog []skills.Entry, usage func(agent.
 				return agent.MCPServer{Name: m.ServerName}.ToolPrefix() + m.ToolName, m.Arguments
 			}
 			return call.Name, call.RawInput
+		},
+		Native: func(name string, input json.RawMessage) autocheck.Call {
+			var file struct {
+				Path string
+			}
+			_ = json.Unmarshal(input, &file)
+			switch name {
+			case "read_file":
+				return autocheck.Read(file.Path, "")
+			case "write_file", "edit_file":
+				return autocheck.Write(file.Path)
+			default:
+				return autocheck.Other
+			}
 		},
 		OxTool: func(call acp.ToolCall) bool {
 			m, ok := mcpTool(call)

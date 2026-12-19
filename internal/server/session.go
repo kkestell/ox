@@ -44,10 +44,7 @@ type session struct {
 	// child. Guarded by Server.mu.
 	pinned bool
 	paused bool // written by run, read under Server.mu by other goroutines
-	// worktreeBranch is the branch a top-level session's worktree was on when
-	// an archive last removed its folder, or "". Written by archive on the
-	// session's goroutine and read by any family member's start, under
-	// Server.mu.
+	// worktreeBranch is the last branch saved before cleanup, guarded by Server.mu.
 	worktreeBranch string
 	// The first nonblank first line of the prompts the user sent a top-level
 	// session, shortened, empty before it has one. Written only by run.
@@ -114,13 +111,12 @@ func (s *Server) newSession(record *store.Session, workspace, firstLine string) 
 	return sess
 }
 
-// sendPrompt refuses a user prompt while any input waits for the agent to
-// take it; a message waits its turn instead.
+// A Stop-and-send reservation owns the first input after the pause.
 func (sess *session) sendPrompt(input agent.Input) (string, error) {
-	if len(sess.snapshot().Queued) != 0 {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.inputs.replacement != nil {
 		return "", agent.ErrBusy
 	}
-	if err := sess.deliver(input); err != nil {
+	if err := sess.deliver(input, "", nil); err != nil {
 		return "", err
 	}
 	sess.setPaused(false)
@@ -129,13 +125,25 @@ func (sess *session) sendPrompt(input agent.Input) (string, error) {
 
 // deliver starts the session for input, stores input's images and sends it.
 // The images are stored before the send, so a client can load them as soon as
-// it sees the input, and deleted when the send fails, so a failed delivery
-// leaves none stored.
-func (sess *session) deliver(input agent.Input) error {
-	if err := sess.start(); err != nil {
+// it sees the input, and deleted when the send fails. A failed delivery
+// calls onFailure, if set, before parking any agent it started. A new child
+// with an explicit dir must start in the physical directory Ox checked.
+func (sess *session) deliver(input agent.Input, expectedDir string, onFailure func(agent.Input, error)) (err error) {
+	starting := sess.agent() == nil
+	defer func() {
+		if err == nil {
+			return
+		}
+		if onFailure != nil {
+			onFailure(input, err)
+		}
+		if starting {
+			sess.stop()
+		}
+	}()
+	if err := sess.start(expectedDir); err != nil {
 		return err
 	}
-	var err error
 	if input.Images, err = sess.storeImages(input.Images); err != nil {
 		log.Printf("session %s: store images: %v", sess.id, err)
 		return err
@@ -180,7 +188,7 @@ func (sess *session) approve(requestID string, response agent.ApprovalResponse) 
 }
 
 // interrupt drops any replacement even if the agent already settled.
-func (sess *session) interrupt(done func(error)) {
+func (sess *session) interrupt(by string, done func(error)) {
 	r, ok := sess.life.phase.(*phaseRunning)
 	if !ok {
 		done(nil)
@@ -191,22 +199,31 @@ func (sess *session) interrupt(done func(error)) {
 		done(nil)
 		return
 	}
-	sess.interruptTurn(r, !replacing, done)
+	sess.interruptTurn(r, !replacing, by, done)
 }
 
-func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, done func(error)) {
-	sess.setPaused(true)
+func (sess *session) interruptTurn(r *phaseRunning, openWindow bool, by string, done func(error)) {
+	if by == agent.StoppedByUser {
+		sess.setPaused(true)
+	}
+	var window *stopWindow
+	switch {
+	case r.stop != nil && !r.stop.reported:
+		window = r.stop
+		if by == agent.StoppedByUser {
+			window.by = by
+		}
+	case openWindow:
+		window = &stopWindow{by: by}
+		r.stop = window
+	}
 	endCalls := sess.withdrawPermissions()
 	sess.interruptShells()
 	sess.dropForStop(r)
-	if r.stop == nil {
-		if !openWindow {
-			r.agent.Interrupt(endCalls, done)
-			return
-		}
-		r.stop = &stopWindow{}
+	if window == nil {
+		r.agent.Interrupt(endCalls, done)
+		return
 	}
-	window := r.stop
 	window.requests++
 	r.agent.Interrupt(endCalls, func(err error) {
 		window.requests--
@@ -304,10 +321,7 @@ func (sess *session) acceptMessage(message agent.Input) error {
 	if sess.paused {
 		return errPaused
 	}
-	if err := sess.start(); err != nil {
-		return err
-	}
-	return sess.send(message)
+	return sess.deliver(message, "", nil)
 }
 
 // post runs op on the session's goroutine. It reports false once the session
@@ -338,13 +352,15 @@ func (sess *session) availableDirectory() (string, error) {
 func (sess *session) ensureDirectory() (string, error) {
 	s := sess.server
 	s.mu.Lock()
-	top, _ := s.topLocked(sess)
-	root, branch, directory := top.worktree, top.worktreeBranch, top.directory
-	s.mu.Unlock()
-	if root != "" && within(sess.directory, root) {
-		if err := ensureWorktree(sess.id, sess.workspace, root, directory, branch); err != nil {
-			return "", err
+	var owners []ownedWorktree
+	for ancestor := range s.ancestorsLocked(sess) {
+		if ancestor.worktree != "" {
+			owners = append(owners, s.ownedWorktreeLocked(ancestor))
 		}
+	}
+	s.mu.Unlock()
+	if err := ensureContaining(sess.directory, owners); err != nil {
+		return "", err
 	}
 	if info, err := os.Stat(sess.directory); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("session directory %s no longer exists", sess.directory)
@@ -411,9 +427,9 @@ func (sess *session) update(update agent.Update) {
 	case agent.UpdateResult:
 		result := *update.Result
 		result.Quiet = !sess.notify && !result.IsError && !result.Interrupted
-		if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil {
-			result.StopRequested = true
-			r.stop = nil
+		if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil && !r.stop.reported {
+			result.StoppedBy = r.stop.by
+			r.stop.reported = true
 		}
 		update.Result = &result
 		fallthrough
@@ -529,6 +545,14 @@ func (sess *session) markRead(through int64) {
 	}
 }
 
+// stopper names who asked Ox to stop the running phase's turn, or "".
+func (sess *session) stopper() string {
+	if r, ok := sess.life.phase.(*phaseRunning); ok && r.stop != nil {
+		return r.stop.by
+	}
+	return ""
+}
+
 // tellDropped sends the sender of a dropped message a notice that it was
 // not taken. A parent receives the notice with the child's reports; a
 // top-level creator takes it directly.
@@ -540,7 +564,7 @@ func (sess *session) tellDropped(update agent.Update) {
 		s.mu.Unlock()
 		return
 	}
-	text := droppedText(update)
+	text := droppedText(update, sess.stopper())
 	if update.From == sess.reportsTo() {
 		sess.keepReportLocked(text)
 		s.mu.Unlock()

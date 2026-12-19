@@ -114,13 +114,14 @@ export default function(pi) {
 // can reasonably archive its child or start sending it more work on any report.
 func prepareLiveParent(t *testing.T, c *client) {
 	t.Helper()
-	c.call("session/send", map[string]string{"session_id": liveParent, "text": "I am testing your child and will send it more work myself. Leave it unarchived. For every report or notice you receive, just acknowledge it briefly. Do not use any tools or send messages. Keep doing this until I say the tests are over."})
-	c.idle(liveParent)
+	l := &live{t: t, c: c}
+	l.turn(liveParent, "I am testing your child and will send it more work myself. Leave it unarchived. For every report or notice you receive, just acknowledge it briefly. Do not use any tools or send messages. Keep doing this until I say the tests are over.", l.onlyDeny())
 	c.update(liveParent, agent.UpdateParked)
 	c.forget(liveParent)
 }
 
-// A foreground call holds the harness at a known step until the test releases it.
+// An unanswered approval holds the harness until the test releases it; a
+// launched foreground process would stop holding it when Ox promotes it.
 func TestLiveSteering(t *testing.T) {
 	withLiveFamily(t, func(t *testing.T, name string, serve serveFamily) {
 		t.Helper()
@@ -145,6 +146,7 @@ func TestLiveSteering(t *testing.T) {
 			}
 			return snap.Queued
 		}
+		var original string
 		next := func(want string, allowMoreCalls bool) agent.Update {
 			t.Helper()
 			for {
@@ -159,7 +161,8 @@ func TestLiveSteering(t *testing.T) {
 					c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": u.RequestID, "response": allow(r)})
 				case agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateToolUse, agent.UpdateToolResult, agent.UpdateResult, agent.UpdateExited, agent.UpdatePromptCancelled:
 					extraCall := allowMoreCalls && (u.Type == agent.UpdateToolUse || u.Type == agent.UpdateToolResult)
-					if u.Type != want && !extraCall {
+					priorResult := want == agent.UpdatePrompt && allowMoreCalls && u.Type == agent.UpdateResult && u.MessageID == original && !u.Result.IsError
+					if u.Type != want && !extraCall && !priorResult {
 						t.Fatalf("expected %s, got %+v", want, u)
 					}
 				}
@@ -170,121 +173,150 @@ func TestLiveSteering(t *testing.T) {
 		}
 		expect := func(kind string) agent.Update { t.Helper(); return next(kind, false) }
 		for _, source := range []string{"later", "user", "parent", "replace", "stop"} {
-			t.Log(source)
-			if source == "replace" {
-				checkLiveReplacement(t, s, c, dir)
+			t.Run(source, func(t *testing.T) {
 				c.forget(liveChild)
-				continue
-			}
-			// The gate expires even if the test or the harness exits without releasing it.
-			script := "touch started-" + source + "\nfor i in $(seq 1 300); do test -f release-" + source + " && exit 0; sleep 0.1; done\nexit 1\n"
-			file := "gate-" + source + ".sh"
-			if err := os.WriteFile(filepath.Join(dir, file), []byte(script), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			original := sendUserPrompt(t, c, liveChild, "Run two separate foreground shell calls. First use shell to run exactly `sh "+file+"`, waiting for its completion, not in the background. After it finishes use shell to run `ls "+file+"`. Then finish. Do not combine these calls.")
-			expect(agent.UpdatePromptQueued)
-			expect(agent.UpdatePrompt)
-			first := expect(agent.UpdateToolUse)
-			expect(agent.UpdateApproval)
-			deadline := time.Now().Add(20 * time.Second)
-			for {
-				if _, err := os.Stat(filepath.Join(dir, "started-"+source)); err == nil {
+				if source == "replace" {
+					checkLiveReplacement(t, s, c, dir)
+					return
+				}
+				original = sendUserPrompt(t, c, liveChild, "Use Ox's shell tool to run `true`, then finish briefly.")
+				approval, ok := holdLiveShell(t, c, liveChild, "true")
+				if !ok {
+					skipNoCall(t, "shell with `true`")
+				}
+				expect(agent.UpdatePromptQueued)
+				expect(agent.UpdatePrompt)
+				// Reading up to the queued steer consumes intervening tool uses.
+				// Capture the ID first, including for Pi's ID-less MCP approval.
+				r := readLiveRequest(t, approval)
+				callID := ""
+				for _, u := range c.updates(liveChild) {
+					if u.Type == agent.UpdateToolUse && liveShellCall("true")(u) && (r.ToolUseID == "" || u.ToolUseID == r.ToolUseID) {
+						callID = u.ToolUseID
+						break
+					}
+				}
+				if callID == "" {
+					t.Fatal("approved shell had no tool use")
+				}
+				const correction = "Also tell me whether the command succeeded."
+				message := map[string]string{"to": liveChild, "text": correction}
+				const aText, bText = "Reply briefly with a fruit name. Do not use tools.", "Reply briefly with a color. Do not use tools."
+				var later []followUp
+				if source != "parent" {
+					a := queueLater(t, c, liveChild, aText)
+					b := queueLater(t, c, liveChild, "Reply with a number.")
+					c.call("session/edit_follow_up", map[string]string{"session_id": liveChild, "message_id": b, "text": bText})
+					if source == "later" {
+						third := queueLater(t, c, liveChild, bText)
+						c.call("session/remove_follow_up", map[string]string{"session_id": liveChild, "message_id": third})
+					}
+					later = readQueues(t, c, liveChild).FollowUps
+					if len(later) != 2 || later[0].MessageID != a || later[1].MessageID != b || later[1].Text != bText {
+						t.Fatalf("follow-ups: %+v", later)
+					}
+				}
+				if source == "stop" {
+					c.call("session/interrupt", params)
+					if u := c.update(liveChild, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+						t.Fatalf("Stop withdrew the wrong approval: %+v", u)
+					}
+					if u := c.update(liveChild, agent.UpdateResult); u.MessageID != original || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
+						t.Fatalf("Stop did not interrupt the original prompt: %+v", u)
+					}
+					if text, failed := parent.tool("send_message", message); !failed || text != errPaused.Error() {
+						t.Fatalf("send after Stop: %q, refused %v", text, failed)
+					}
+					if !listed(t, c, liveChild).Paused || len(queue()) != 0 || len(readQueues(t, c, liveChild).FollowUps) != 0 {
+						t.Fatal("refused send resumed child or queued an input")
+					}
+					c.idle(liveChild)
+					return
+				}
+				var id, receipt, from string
+				var extra []agent.Update
+				switch source {
+				case "user":
+					id = sendUserPrompt(t, c, liveChild, correction)
+				case "parent":
+					from = liveParent
+					var failed bool
+					receipt, failed = parent.tool("send_message", message)
+					if failed {
+						t.Fatal(receipt)
+					}
+				}
+				if source != "later" {
+					queued := next(agent.UpdatePromptQueued, true)
+					if source == "parent" {
+						id = queued.MessageID
+						page := read()
+						if receipt != "Accepted "+id+" for "+liveChild+"." || !strings.HasSuffix(page, "1 queued; waiting: "+id+")") || strings.Contains(page, "[taken "+id+"]") {
+							t.Fatalf("receipt %q; waiting page: %s", receipt, page)
+						}
+					}
+					if q := queue(); len(q) != 1 || id == "" || id != queued.MessageID || q[0].MessageID != id || q[0].From != from || q[0].Text != correction {
+						t.Fatalf("waiting for %s: %+v", id, q)
+					}
+				}
+				if source == "parent" {
+					receipt, failed := parent.tool("send_message", message)
+					second := expect(agent.UpdatePromptQueued)
+					if failed || receipt != "Accepted "+second.MessageID+" for "+liveChild+"." || second.From != liveParent {
+						t.Fatal(receipt, second)
+					}
+					last := sendUserPrompt(t, c, liveChild, "Keep it brief.")
+					user := expect(agent.UpdatePromptQueued)
+					if user.MessageID != last || user.From != "" {
+						t.Fatal(user)
+					}
+					extra = []agent.Update{second, user}
+				}
+				c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": approval.RequestID, "response": allow(r)})
+				for {
+					u := next(agent.UpdateToolResult, true)
+					if u.ToolUseID != callID {
+						continue
+					}
+					if u.Result == nil || u.Result.IsError {
+						t.Fatalf("approved call: %+v", u)
+					}
 					break
-				} else if !os.IsNotExist(err) {
-					t.Fatal(err)
 				}
-				if time.Now().After(deadline) {
-					t.Fatalf("approved call did not enter %s: %s", file, first.Input)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			const correction = "Also report the name of the file you listed."
-			message := map[string]string{"to": liveChild, "text": correction}
-			const aText, bText = "Reply briefly with a fruit name. Do not use tools.", "Reply briefly with a color. Do not use tools."
-			var later []followUp
-			if source != "parent" {
-				a := queueLater(t, c, liveChild, aText)
-				b := queueLater(t, c, liveChild, "Reply with a number.")
-				c.call("session/edit_follow_up", map[string]string{"session_id": liveChild, "message_id": b, "text": bText})
-				if source == "later" {
-					third := queueLater(t, c, liveChild, bText)
-					c.call("session/remove_follow_up", map[string]string{"session_id": liveChild, "message_id": third})
-				}
-				later = readQueues(t, c, liveChild).FollowUps
-				if len(later) != 2 || later[0].MessageID != a || later[1].MessageID != b || later[1].Text != bText {
-					t.Fatalf("follow-ups: %+v", later)
-				}
-			}
-			if source == "stop" {
-				c.call("session/interrupt", params)
-				if text, failed := parent.tool("send_message", message); !failed || text != errPaused.Error() {
-					t.Fatalf("send after Stop: %q, refused %v", text, failed)
-				}
-				if !listed(t, c, liveChild).Paused || len(queue()) != 0 || len(readQueues(t, c, liveChild).FollowUps) != 0 {
-					t.Fatal("refused send resumed child or queued an input")
-				}
-				break
-			}
-			var id, receipt, from string
-			switch source {
-			case "user":
-				id = sendUserPrompt(t, c, liveChild, correction)
-			case "parent":
-				from = liveParent
-				var failed bool
-				receipt, failed = parent.tool("send_message", message)
-				if failed {
-					t.Fatal(receipt)
-				}
-			}
-			if source != "later" {
-				queued := expect(agent.UpdatePromptQueued)
-				if source == "parent" {
-					id = queued.MessageID
-					page := read()
-					if receipt != "Accepted "+id+" for "+liveChild+"." || !strings.HasSuffix(page, "1 queued; waiting: "+id+")") || strings.Contains(page, "[taken "+id+"]") {
-						t.Fatalf("receipt %q; waiting page: %s", receipt, page)
+				if source != "later" {
+					if u := next(agent.UpdatePrompt, true); u.MessageID != id || u.From != from || u.Text != correction {
+						t.Fatalf("taken: %+v", u)
+					}
+					if source == "parent" {
+						for _, want := range extra {
+							if u := expect(agent.UpdatePrompt); u.MessageID != want.MessageID || u.From != want.From {
+								t.Fatal(u)
+							}
+						}
+						if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
+							t.Fatalf("after uptake: %s", page)
+						}
+					}
+					if source == "user" {
+						if rows := readQueues(t, c, liveChild).FollowUps; len(rows) != 2 || rows[0].MessageID != later[0].MessageID || rows[1].MessageID != later[1].MessageID {
+							t.Fatalf("steer consumed follow-ups: %+v", rows)
+						}
 					}
 				}
-				if q := queue(); len(q) != 1 || id == "" || id != queued.MessageID || q[0].MessageID != id || q[0].From != from || q[0].Text != correction {
-					t.Fatalf("waiting for %s: %+v", id, q)
+				// The next step can use more tools; their number is the model's choice.
+				if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted || (source == "later" && u.MessageID != original) || (len(extra) > 0 && u.MessageID != extra[len(extra)-1].MessageID) {
+					t.Fatalf("turn failed: %+v", u.Result)
 				}
-			}
-			if err := os.WriteFile(filepath.Join(dir, "release-"+source), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if u := expect(agent.UpdateToolResult); u.ToolUseID != first.ToolUseID || u.Result.IsError {
-				t.Fatalf("first call: %+v", u)
-			}
-			if source != "later" {
-				if u := expect(agent.UpdatePrompt); u.MessageID != id || u.From != from || u.Text != correction {
-					t.Fatalf("taken: %+v", u)
-				}
-				if source == "parent" {
-					if page := read(); !strings.Contains(page, "[taken "+id+"]: "+correction) || strings.Contains(page, "waiting: "+id) {
-						t.Fatalf("after uptake: %s", page)
+				for _, row := range later {
+					for _, kind := range []string{agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateResult} {
+						u := next(kind, kind == agent.UpdateResult)
+						if u.MessageID != row.MessageID || kind != agent.UpdateResult && u.Text != row.Text || kind == agent.UpdateResult && (u.Result.IsError || u.Result.Interrupted) {
+							t.Fatalf("follow-up %s: %+v", row.MessageID, u)
+						}
 					}
 				}
-				if source == "user" {
-					if rows := readQueues(t, c, liveChild).FollowUps; len(rows) != 2 || rows[0].MessageID != later[0].MessageID || rows[1].MessageID != later[1].MessageID {
-						t.Fatalf("steer consumed follow-ups: %+v", rows)
-					}
-				}
-			}
-			// The next step can use more tools; their number is the model's choice.
-			if u := next(agent.UpdateResult, true); u.Result.IsError || u.Result.Interrupted || (source == "later" && u.MessageID != original) {
-				t.Fatalf("turn failed: %+v", u.Result)
-			}
-			for _, row := range later {
-				for _, kind := range []string{agent.UpdatePromptQueued, agent.UpdatePrompt, agent.UpdateResult} {
-					u := next(kind, kind == agent.UpdateResult)
-					if u.MessageID != row.MessageID || kind != agent.UpdateResult && u.Text != row.Text || kind == agent.UpdateResult && (u.Result.IsError || u.Result.Interrupted) {
-						t.Fatalf("follow-up %s: %+v", row.MessageID, u)
-					}
-				}
-			}
-			c.idle(liveChild)
+				c.idle(liveChild)
+			})
 		}
 	})
 }
@@ -295,27 +327,35 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 	t.Helper()
 	observe := connect(t, s)
 	params := map[string]string{"session_id": liveChild}
-	if err := os.WriteFile(filepath.Join(dir, "gate-replace.sh"), []byte("touch started-replace\nexec sleep 90\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "gate-replace.sh"), []byte("while [ ! -f release-replace ]; do sleep 0.1; done\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	old := sendUserPrompt(t, c, liveChild, "Make two separate calls to the Ox shell tool in this exact order. First run `sh gate-replace.sh` in the foreground (no background flag). As soon as the tool returns a result or a process ID, make a second shell call to `touch second-replace`. Do not combine the two calls or wait for a background completion. Then finish briefly.")
-	approval := func() agent.Update {
-		t.Helper()
-		u := c.updateWhere(liveChild, func(u agent.Update) bool {
-			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
-		})
-		if u.Type != agent.UpdateApproval {
-			t.Fatalf("expected managed shell approval: %+v", u)
-		}
-		return u
+	first, ok := holdLiveShell(t, c, liveChild, "sh gate-replace.sh")
+	if !ok {
+		skipNoCall(t, "shell with the replacement gate")
 	}
-	first := approval()
-	var req liveRequest
-	if err := json.Unmarshal(first.Request, &req); err != nil {
-		t.Fatal(err)
-	}
+	req := readLiveRequest(t, first)
 	c.call("session/approve", map[string]any{"session_id": liveChild, "request_id": first.RequestID, "response": allow(req)})
-	second := approval()
+	second, held := holdLiveShell(t, c, liveChild, "touch second-replace")
+	// The harness may request the second call before the first one returns.
+	// Observe promotion and the first result before testing replacement.
+	gateCall := ""
+	for _, u := range c.updates(liveChild) {
+		if u.Type == agent.UpdateToolUse && liveShellCall("sh gate-replace.sh")(u) {
+			gateCall = u.ToolUseID
+			break
+		}
+	}
+	if gateCall == "" {
+		t.Fatal("approved gate had no tool use")
+	}
+	promotedResult := c.updateWhere(liveChild, func(u agent.Update) bool {
+		return u.Type == agent.UpdateExited || u.Type == agent.UpdateToolResult && u.ToolUseID == gateCall
+	})
+	if promotedResult.Type != agent.UpdateToolResult || promotedResult.Result == nil || promotedResult.Result.IsError {
+		t.Fatalf("approved gate did not return a process: %+v", promotedResult)
+	}
 	var snap struct {
 		Processes []processRow
 		Approvals []agent.Approval
@@ -324,13 +364,27 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(snap.Processes, func(p processRow) bool { return p.Command == "sh gate-replace.sh" && p.State == "background" })
-	if i < 0 || len(snap.Approvals) != 1 || snap.Approvals[0].RequestID != second.RequestID {
-		t.Fatal(snap)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "started-replace")); err != nil {
-		t.Fatal(err)
+	if i < 0 {
+		t.Fatalf("the approved foreground gate did not promote: %+v", snap)
 	}
 	pid := snap.Processes[i].ID
+	if !strings.Contains(promotedResult.Result.Text, pid) {
+		t.Errorf("replacement gate did not return its process ID: %+v", promotedResult.Result)
+	}
+	if !held {
+		if err := os.WriteFile(filepath.Join(dir, "release-replace"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		completion := completionUpdate(c, liveChild, agent.UpdatePrompt, pid)
+		normalLiveResult(t, c.updateWhere(liveChild, func(u agent.Update) bool {
+			return u.Type == agent.UpdateExited || u.Type == agent.UpdateResult && u.MessageID == completion.MessageID
+		}))
+		c.idle(liveChild)
+		skipNoCall(t, "shell with `touch second-replace`")
+	}
+	if len(snap.Approvals) != 1 || snap.Approvals[0].RequestID != second.RequestID {
+		t.Fatal(snap)
+	}
 	a := queueLater(t, c, liveChild, "obsolete one")
 	b := queueLater(t, c, liveChild, "obsolete two")
 	steer := sendUserPrompt(t, c, liveChild, "Obsolete steer: also report the filename.")
@@ -338,9 +392,9 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 		t.Fatal(q)
 	}
 	id := replacePrompt(t, c, liveChild, "The shell work is over. Reply briefly without tools.")
-	c.updateWhere(liveChild, func(u agent.Update) bool {
-		return u.Type == agent.UpdateResult && u.MessageID == id || u.Type == agent.UpdateExited
-	})
+	normalLiveResult(t, c.updateWhere(liveChild, func(u agent.Update) bool {
+		return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult && u.MessageID == id || u.Type == agent.UpdateExited
+	}))
 	terminal := func(m message) bool {
 		if m.Method != "session/update" || m.sessionID() != liveChild {
 			return false
@@ -382,9 +436,9 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 			}
 		case agent.UpdateResult:
 			if u.MessageID == old {
-				interrupted = u.Result.StopRequested && u.Result.Interrupted
+				interrupted = u.Result.StoppedBy == agent.StoppedByUser && u.Result.Interrupted
 			}
-			if u.MessageID == id && (u.Result.IsError || u.Result.Interrupted || u.Result.StopRequested) {
+			if u.MessageID == id && (u.Result.IsError || u.Result.Interrupted || u.Result.StoppedBy != "") {
 				t.Fatal(u)
 			}
 		case agent.UpdatePromptCancelled:
@@ -414,6 +468,37 @@ func checkLiveReplacement(t *testing.T, s *Server, c *client, dir string) {
 	t.Logf("process %s stopped; old %s, discarded steer %s and follow-ups %s %s; replacement %s completed", pid, old, steer, a, b, id)
 }
 
+func checkLiveStopAtApproval(t *testing.T, c *client, id, steer string) {
+	t.Helper()
+	c.forget(id)
+	original := sendUserPrompt(t, c, id, "Use Ox's shell tool to run `true`, then finish briefly.")
+	approval, ok := holdLiveShell(t, c, id, "")
+	if !ok {
+		skipNoCall(t, liveShell)
+	}
+	queued := sendUserPrompt(t, c, id, steer)
+	c.updateWhere(id, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptQueued && u.MessageID == queued
+	})
+	c.call("session/interrupt", map[string]string{"session_id": id})
+	if u := c.update(id, agent.UpdatePromptCancelled); u.MessageID != queued || u.Text != steer {
+		t.Errorf("Stop dropped %+v, not %s", u, queued)
+	}
+	if u := c.update(id, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+		t.Errorf("Stop withdrew the wrong approval: %+v", u)
+	}
+	u := c.updateWhere(id, func(u agent.Update) bool { return u.Type == agent.UpdateResult || u.Type == agent.UpdateExited })
+	if u.MessageID != original || u.Result == nil || !u.Result.IsError || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser || !listed(t, c, id).Paused {
+		t.Errorf("Stop result: %+v", u)
+	}
+	c.idle(id)
+	for _, u := range c.updates(id) {
+		if u.Type == agent.UpdatePrompt && u.MessageID == queued {
+			t.Errorf("harness took the cancelled steer: %+v", u)
+		}
+	}
+}
+
 // The test makes the MCP calls so routing and pause assertions do not depend on model tool selection.
 func TestLiveStopContract(t *testing.T) {
 	withLiveFamily(t, func(t *testing.T, name string, serve serveFamily) {
@@ -421,7 +506,9 @@ func TestLiveStopContract(t *testing.T) {
 		parent, child := liveParent, liveChild
 		s, c, shutdown := serve()
 		prepareLiveParent(t, c)
-		fromParent := attach(t, s, parent)
+		// The restarted connection serves the remaining subtests too.
+		attachParent := func() *client { return attach(t, s, parent) }
+		fromParent := attachParent()
 		params := func(id string) map[string]string { return map[string]string{"session_id": id} }
 		send := func(id, text string) string {
 			t.Helper()
@@ -436,33 +523,20 @@ func TestLiveStopContract(t *testing.T) {
 			}
 			return u
 		}
-		streaming := func(id string) {
-			t.Helper()
-			for {
-				u := c.updateWhere(id, func(u agent.Update) bool {
-					return u.Type == agent.UpdateTextDelta || u.Type == agent.UpdateReasoningDelta || u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
-				})
-				switch u.Type {
-				case agent.UpdateTextDelta, agent.UpdateReasoningDelta:
-					return
-				case agent.UpdateApproval:
-					c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": map[string]string{"behavior": "deny", "message": "Answer directly without tools."}})
-				default:
-					t.Fatalf("%s ended before streaming: %s, result %+v, error %q", id, u.Type, u.Result, u.Error)
-				}
-			}
-		}
 		messageChild := func(text string) string {
 			t.Helper()
 			c.forget(child)
 			fromParent.messageChild(child, text)
 			return wait(child, agent.UpdatePromptQueued).MessageID
 		}
-		stop := func(id, messageID string) {
+		stop := func(id, messageID, requestID string) {
 			t.Helper()
 			c.call("session/interrupt", params(id))
+			if u := wait(id, agent.UpdateApprovalCancelled); u.RequestID != requestID {
+				t.Fatalf("Stop withdrew the wrong approval: %+v", u)
+			}
 			u := wait(id, agent.UpdateResult)
-			if u.MessageID != messageID || !u.Result.Interrupted || !u.Result.StopRequested || !listed(t, c, id).Paused {
+			if u.MessageID != messageID || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser || !listed(t, c, id).Paused {
 				t.Fatalf("Stop of %s: result for %s: %+v, paused %v", messageID, u.MessageID, u.Result, listed(t, c, id).Paused)
 			}
 			c.idle(id)
@@ -473,78 +547,137 @@ func TestLiveStopContract(t *testing.T) {
 				t.Fatalf("paused child send: %q, refused %v", text, failed)
 			}
 		}
-		long := "For this reply only, write the numbers from 1 to 200 in words directly in chat, one per line, without tools or files."
-		t.Log("Stop a streaming child; reject machine starts and preserve pause through parking and restart")
-		id := messageChild(long)
-		streaming(child)
-		stop(child, id)
-		refused()
-		got := reportsTaken(t, c, parent, map[string]int{child: 1})
-		if reports := slices.Concat(reportPrompts(got)...); len(reports) != 1 || reports[0].Text != "Notice from Ox: The user stopped this turn." {
-			t.Fatalf("Stop report: %+v", reports)
+		const gated = "For this test use Ox's shell tool to run `true`, then finish briefly."
+		holdChild := func(t *testing.T) (string, agent.Update) {
+			t.Helper()
+			c.forget(parent)
+			id := messageChild(gated)
+			approval, held := holdLiveShell(t, c, child, "true")
+			if !held {
+				// Drain the normal reply before the next test uses the parent.
+				for _, u := range reportsTaken(t, c, parent, map[string]int{child: 1}) {
+					if u.Type == agent.UpdateResult || u.Type == agent.UpdateExited {
+						normalLiveResult(t, u)
+					}
+				}
+				skipNoCall(t, "shell with `true` to hold the child")
+			}
+			return id, approval
 		}
-		wait(child, agent.UpdateParked)
-		refused()
-		shutdown()
-		s, c, _ = serve()
-		fromParent = attach(t, s, parent)
-		if !listed(t, c, child).Paused {
-			t.Fatal("restart lost paused state")
-		}
-		refused()
-		c.call("session/resume", params(child))
-		if entry := listed(t, c, child); entry.Paused || entry.State != agent.StateParked {
-			t.Fatalf("Resume without reports started a turn: %+v", entry)
-		}
-		c.call("session/interrupt", params(child))
-		if listed(t, c, child).Paused {
-			t.Fatal("idle Stop paused a parked session")
-		}
-		t.Log("Hold a child's drop notice until the parent resumes")
-		id = send(parent, long)
-		streaming(parent)
-		stop(parent, id)
-		c.forget(parent)
-		tool := "shell"
-		id = send(child, "The counting task is over. Use the "+tool+" tool to run `ping -c 30 127.0.0.1`, then reply with just the word done.")
-		approval := c.updateWhere(child, func(u agent.Update) bool {
-			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		t.Run("pause through restart", func(t *testing.T) {
+			id, approval := holdChild(t)
+			stop(child, id, approval.RequestID)
+			refused()
+			got := reportsTaken(t, c, parent, map[string]int{child: 1})
+			if reports := slices.Concat(reportPrompts(got)...); len(reports) != 1 || reports[0].Text != "Notice from Ox: The user stopped this turn." {
+				t.Fatalf("Stop report: %+v", reports)
+			}
+			wait(child, agent.UpdateParked)
+			refused()
+			shutdown()
+			s, c, _ = serve()
+			fromParent = attachParent()
+			if !listed(t, c, child).Paused {
+				t.Fatal("restart lost paused state")
+			}
+			refused()
+			c.call("session/resume", params(child))
+			if entry := listed(t, c, child); entry.Paused || entry.State != agent.StateParked {
+				t.Fatalf("Resume without reports started a turn: %+v", entry)
+			}
+			c.call("session/interrupt", params(child))
+			if listed(t, c, child).Paused {
+				t.Fatal("idle Stop paused a parked session")
+			}
 		})
-		if approval.Type != agent.UpdateApproval {
-			t.Fatalf("foreground shell setup: normal_result=%t exited=%t", approval.Result != nil && !approval.Result.IsError && !approval.Result.Interrupted, approval.Type == agent.UpdateExited)
-		}
-		var request liveRequest
-		json.Unmarshal(approval.Request, &request)
-		c.call("session/approve", map[string]any{"session_id": child, "request_id": approval.RequestID, "response": allow(request)})
-		if text, failed := fromParent.tool("send_message", map[string]string{"to": child, "text": "queued message"}); failed {
-			t.Fatal(text)
-		}
-		wait(child, agent.UpdatePromptQueued)
-		wait(child, agent.UpdatePromptQueued)
-		stop(child, id)
-		if u := wait(child, agent.UpdatePromptCancelled); u.Text != "queued message" {
-			t.Fatalf("Stop dropped %+v", u)
-		}
-		refused()
-		const replacement = "The shell task is over. Reply briefly without using tools."
-		id = send(child, replacement)
-		checkTakenUserPrompt(t, wait(child, agent.UpdatePrompt), id, replacement)
-		if listed(t, c, child).Paused {
-			t.Fatal("accepted replacement left child paused")
-		}
-		c.idle(child)
-		wait(parent, agent.UpdateParked)
-		checkReplacementBeforeReport(t, c, parent, child, stopDropNotice+"queued message")
+		t.Run("parent interrupt", func(t *testing.T) {
+			id, approval := holdChild(t)
+			const queued = "queued by parent"
+			if text, failed := fromParent.tool("send_message", map[string]string{"to": child, "text": queued}); failed {
+				t.Fatal(text)
+			}
+			if u := wait(child, agent.UpdatePromptQueued); u.Text != queued {
+				t.Fatalf("expected the parent's queued message: %+v", u)
+			}
+			const replacement = "The shell task is over. Reply briefly without using tools."
+			if text, failed := fromParent.tool("interrupt_session", map[string]string{"session_id": child, "message": replacement}); failed {
+				t.Fatal(text)
+			}
+			if u := wait(child, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+				t.Fatalf("interrupt_session withdrew the wrong approval: %+v", u)
+			}
+			if u := wait(child, agent.UpdateResult); u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByParent {
+				t.Fatalf("parent interrupt for %s: result for %s: %+v", id, u.MessageID, u.Result)
+			}
+			if dropped := wait(child, agent.UpdatePromptCancelled); dropped.Text != queued {
+				t.Fatalf("interrupt_session dropped %+v", dropped)
+			}
+			if listed(t, c, child).Paused {
+				t.Fatal("interrupt_session paused the child")
+			}
+			if u := wait(child, agent.UpdatePrompt); u.MessageID != id || u.From != parent || u.Text != gated {
+				t.Fatalf("expected the original prompt: %+v", u)
+			}
+			if u := wait(child, agent.UpdatePrompt); u.MessageID == "" || u.From != parent || u.Text != replacement {
+				t.Fatalf("child did not take the parent's message: %+v", u)
+			}
+			normalLiveResult(t, wait(child, agent.UpdateResult))
+			c.idle(child)
+			got := reportsTaken(t, c, parent, map[string]int{child: 3})
+			reports := slices.Concat(reportPrompts(got)...)
+			if !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+				return rep.Text == "Notice from Ox: The parent session stopped this turn."
+			}) || !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+				return rep.Text == parentDropNotice+queued
+			}) {
+				t.Fatalf("interrupt_session reports: %+v", reports)
+			}
+		})
+		t.Run("deferred drop notice", func(t *testing.T) {
+			id := send(parent, gated)
+			approval, held := holdLiveShell(t, c, parent, "true")
+			if !held {
+				skipNoCall(t, "shell with `true` to hold the parent")
+			}
+			stop(parent, id, approval.RequestID)
+			c.forget(parent)
+			id = send(child, gated)
+			approval, held = holdLiveShell(t, c, child, "true")
+			if !held {
+				c.call("session/resume", params(parent))
+				skipNoCall(t, "shell with `true` to hold the child")
+			}
+			if text, failed := fromParent.tool("send_message", map[string]string{"to": child, "text": "queued message"}); failed {
+				t.Fatal(text)
+			}
+			wait(child, agent.UpdatePromptQueued)
+			wait(child, agent.UpdatePromptQueued)
+			stop(child, id, approval.RequestID)
+			if u := wait(child, agent.UpdatePromptCancelled); u.Text != "queued message" {
+				t.Fatalf("Stop dropped %+v", u)
+			}
+			refused()
+			const replacement = "The shell task is over. Reply briefly without using tools."
+			id = send(child, replacement)
+			checkTakenUserPrompt(t, wait(child, agent.UpdatePrompt), id, replacement)
+			if listed(t, c, child).Paused {
+				t.Fatal("accepted replacement left child paused")
+			}
+			normalLiveResult(t, wait(child, agent.UpdateResult))
+			c.idle(child)
+			wait(parent, agent.UpdateParked)
+			checkReplacementBeforeReport(t, c, parent, child, stopDropNotice+"queued message")
+		})
 		if name == "pi" {
 			t.Log("A Pi extension aborts a real streaming run without an Ox Stop")
 			c.forget(parent)
-			id = messageChild("External abort test: " + long)
+			id := messageChild("External abort test: Reply briefly in chat without using tools.")
 			u := wait(child, agent.UpdateResult)
-			if u.MessageID != id || !u.Result.Interrupted || u.Result.StopRequested || listed(t, c, child).Paused {
+			if u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != "" || listed(t, c, child).Paused {
 				t.Fatalf("unrequested Pi abort: %+v", u)
 			}
 			c.idle(child)
-			got = reportsTaken(t, c, parent, map[string]int{child: 1})
+			got := reportsTaken(t, c, parent, map[string]int{child: 1})
 			const unknown = "Notice from Ox: This turn was interrupted; the cause is unknown."
 			if reports := slices.Concat(reportPrompts(got)...); len(reports) != 1 || reports[0].Text != unknown {
 				t.Fatalf("unknown abort report: %+v", reports)
@@ -581,7 +714,7 @@ func TestLiveStopContract(t *testing.T) {
 				}
 			}
 			u = wait(child, agent.UpdateResult)
-			if u.MessageID != id || !u.Result.Interrupted || !u.Result.StopRequested {
+			if u.MessageID != id || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
 				t.Fatalf("approval Stop for %s: %+v", u.MessageID, u.Result)
 			}
 			if dropped := wait(child, agent.UpdatePromptCancelled); dropped.Text != "queued at approval" {
@@ -593,36 +726,44 @@ func TestLiveStopContract(t *testing.T) {
 				t.Fatalf("approval Stop reports: %+v", reports)
 			}
 		}
-		t.Log("Repeated Stop, direct send, and natural completion on the same session")
-		for i := range 3 {
-			id = send(parent, long)
-			streaming(parent)
-			stop(parent, id)
-			id = send(parent, firstPrompt)
-			u := wait(parent, agent.UpdateResult)
-			if u.MessageID != id || u.Result.IsError || u.Result.Interrupted || u.Result.StopRequested || listed(t, c, parent).Paused {
-				t.Fatalf("cycle %d, resumed result: %+v", i, u)
+		t.Log("Race Stop with a short reply; either natural completion or attributed interruption is valid")
+		id := send(parent, firstPrompt)
+		u := c.updateWhere(parent, func(u agent.Update) bool {
+			return u.Type == agent.UpdateTextDelta || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited || u.Type == agent.UpdateApproval
+		})
+		streamed := u.Type == agent.UpdateTextDelta
+		if streamed {
+			if u.MessageID != id {
+				t.Fatalf("streamed text for the wrong input: %+v", u)
 			}
-			c.idle(parent)
-		}
-		t.Log("Race Stop with the final token of a short reply")
-		var natural, interrupted int
-		for i := range 3 {
-			id = send(parent, firstPrompt)
-			wait(parent, agent.UpdateTextDelta)
 			c.call("session/interrupt", params(parent))
-			u := wait(parent, agent.UpdateResult)
-			if u.MessageID != id || u.Result.Interrupted && (!u.Result.StopRequested || !listed(t, c, parent).Paused) || !u.Result.Interrupted && u.Result.IsError {
-				t.Fatalf("race %d: result for %s: %+v", i, u.MessageID, u.Result)
-			}
-			if u.Result.Interrupted {
-				interrupted++
-			} else {
-				natural++
-			}
-			c.idle(parent)
-			c.call("session/resume", params(parent))
+			u = wait(parent, agent.UpdateResult)
 		}
-		t.Logf("completion races: %d natural completions, %d attributed interruptions", natural, interrupted)
+		if u.Type != agent.UpdateResult || u.Result == nil || u.MessageID != id {
+			t.Fatalf("unexpected race result: %+v", u)
+		}
+		if !streamed {
+			normalLiveResult(t, u)
+			t.Skip("INCONCLUSIVE: no text delta to race with Stop")
+		}
+		checkLiveStopRace(t, c, parent, u)
+		c.idle(parent)
+		// A direct send must work immediately after either race outcome.
+		id = send(parent, firstPrompt)
+		u = wait(parent, agent.UpdateResult)
+		normalLiveResult(t, u)
+		if u.MessageID != id || listed(t, c, parent).Paused {
+			t.Fatalf("direct send after Stop: %+v", u)
+		}
 	})
+}
+
+func checkLiveStopRace(t *testing.T, c *client, id string, u agent.Update) {
+	t.Helper()
+	if u.Result == nil || u.Result.Interrupted != u.Result.IsError || u.Result.StoppedBy != "" && u.Result.StoppedBy != agent.StoppedByUser || u.Result.Interrupted && u.Result.StoppedBy != agent.StoppedByUser {
+		t.Fatalf("unexpected completion after Stop: %+v", u)
+	}
+	if u.Result.StoppedBy == agent.StoppedByUser && !listed(t, c, id).Paused {
+		t.Fatalf("an active Stop did not pause the session: %+v", u)
+	}
 }

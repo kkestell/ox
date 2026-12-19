@@ -178,7 +178,7 @@ var worktreeConfig = &config.Config{
 // worktrees.
 func worktreeServer(t *testing.T, st *store.Store, worktrees string) *Server {
 	t.Helper()
-	s, err := open(st, worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
+	s, err := open(st, worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: fake.Start, Ask: fake.Ask}}, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func recordingServer(t *testing.T, st *store.Store, worktrees string) (*Server, 
 		starts <- [2]string{options.SessionID, options.Workspace}
 		return fake.Start(options)
 	}
-	s, err := open(st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, worktrees, "", openrouter.NewMemory(""))
+	s, err := open(st, lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, worktrees, os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,20 +633,27 @@ func TestWorkspaceWithAStartingSessionIsNotRemoved(t *testing.T) {
 	}
 }
 
-// Stopping oxd during a session's first checkout waits for it, and the
-// session stays stored with its worktree.
+// Shutdown waits for an admitted session's checkout without starting its
+// harness or holding up the stop of an unrelated session.
 func TestWorktreeCloseDuringCheckout(t *testing.T) {
 	repo := gitRepo(t)
 	worktrees := t.TempDir()
 	st := openStore(t)
-	s := worktreeServer(t, st, worktrees)
+	s, launches := recordingServer(t, st, worktrees)
 	c := connect(t, s)
 	open, waiting := gitGate(t, "worktree add")
 	var created struct {
 		SessionID string `json:"session_id"`
+		MessageID string `json:"message_id"`
 	}
-	json.Unmarshal(c.call("session/create", createParams(addWorkspace(t, c, filepath.Join(repo, "sub")))), &created)
+	workspace := addWorkspace(t, c, filepath.Join(repo, "sub"))
+	json.Unmarshal(c.call("session/create", createParams(workspace)), &created)
 	waiting(1)
+	ready := createFake(t, c, workspace, "approve Read {}", nil)
+	c.update(ready, agent.UpdateApproval)
+	if launched := <-launches; launched[0] != ready {
+		t.Fatalf("unexpected launch while checkout was held: %v", launched)
+	}
 	s.mu.Lock()
 	done := s.sessions[created.SessionID].done
 	s.mu.Unlock()
@@ -661,26 +668,33 @@ func TestWorktreeCloseDuringCheckout(t *testing.T) {
 		close(closed)
 	}()
 	expired := expiry(t)
-	for {
-		s.mu.Lock()
-		closing := s.closed
-		s.mu.Unlock()
-		if closing {
-			break
-		}
-		select {
-		case <-closed:
-			t.Fatal("Close returned during a checkout")
-		case <-expired:
-			t.Fatal("shutdown did not start during checkout")
-		case <-time.After(10 * time.Millisecond):
-		}
+	c.update(ready, agent.UpdateParked)
+	select {
+	case <-closed:
+		t.Fatal("Close returned during a checkout")
+	default:
 	}
 	open()
+	terminal := func() agent.Update {
+		return c.updateWhere(created.SessionID, func(u agent.Update) bool {
+			return u.Type == agent.UpdatePromptCancelled || u.Type == agent.UpdateExited || u.Type == agent.UpdatePromptQueued
+		})
+	}
+	if dropped := terminal(); dropped.Type != agent.UpdatePromptCancelled || dropped.MessageID != created.MessageID {
+		t.Fatalf("shutdown did not drop the opening prompt: %+v", dropped)
+	}
+	if exited := terminal(); exited.Type != agent.UpdateExited || exited.Error != "daemon is shutting down" {
+		t.Fatalf("shutdown did not report the refused launch: %+v", exited)
+	}
 	select {
 	case <-closed:
 	case <-expired:
 		t.Fatal("Close did not return once the checkout ended")
+	}
+	select {
+	case launched := <-launches:
+		t.Fatalf("shutdown allowed an uncommitted launch: %v", launched)
+	default:
 	}
 	sess := listed(t, connect(t, worktreeServer(t, st, worktrees)), created.SessionID)
 	if !exists(sess.Worktree) || !slices.Contains(oxBranches(t, repo), worktreeBranch(sess.Worktree)) {
@@ -694,7 +708,8 @@ func TestWorktreeCloseDuringCheckout(t *testing.T) {
 func TestWorktreeDelete(t *testing.T) {
 	repo := gitRepo(t)
 	runGit(t, "-C", repo, "config", "status.showUntrackedFiles", "no")
-	c := connect(t, worktreeServer(t, openStore(t), t.TempDir()))
+	s, _ := recordingServer(t, openStore(t), t.TempDir())
+	c := connect(t, s)
 	workspaceID := addWorkspace(t, c, filepath.Join(repo, "sub"))
 	sess := worktreeSession(t, c, workspaceID)
 	destroy := func() message {
@@ -730,6 +745,23 @@ func TestWorktreeDelete(t *testing.T) {
 	runGit(t, "-C", sess.Worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib")
 	runGit(t, "-C", sess.Worktree, "commit", "-q", "-m", "add lib")
 	checkout := filepath.Join(sess.Worktree, "lib")
+	// Isolating from the submodule would leave the new branch in Git metadata
+	// the owner's checkout removal below destroys, even for a clean checkout.
+	c.call("session/configure", map[string]string{"session_id": sess.SessionID, "permission_mode": "yolo"})
+	parent, finish := activeCaller(t, s, c, sess.SessionID)
+	borrower := parent.child(map[string]string{"name": "borrower", "title": "Borrower", "message": "hi", "dir": checkout})
+	finish()
+	reportsTaken(t, c, sess.SessionID, map[string]int{borrower.SessionID: 1})
+	fromLib, finishLib := activeCaller(t, s, c, borrower.SessionID)
+	if text, refused := fromLib.tool("create_session", map[string]any{"name": "isolated", "title": "Isolated", "message": "hi", "worktree": true}); !refused || text != "the source repository is stored inside a session's worktree" {
+		t.Fatalf("isolating from a disposable submodule returned %q, refused=%v", text, refused)
+	}
+	finishLib()
+	c.idle(borrower.SessionID)
+	if got := oxBranches(t, checkout); len(got) != 0 {
+		t.Fatalf("refusal left submodule branches: %v", got)
+	}
+
 	inside := filepath.Join(checkout, "untracked.txt")
 	if err := os.WriteFile(inside, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -789,10 +821,24 @@ func TestWorktreeDelete(t *testing.T) {
 	}
 }
 
-// A grandchild may still write to the shared worktree as its process exits.
+// isolatedChild starts a worktree child from a running turn and waits for
+// its parent to finish receiving its first report.
+func isolatedChild(t *testing.T, s *Server, c *client, parent string) childResult {
+	t.Helper()
+	c.call("session/configure", map[string]string{"session_id": parent, "permission_mode": "yolo"})
+	m, finish := activeCaller(t, s, c, parent)
+	kid := m.child(map[string]any{"name": "isolated", "title": "Isolated", "message": "hi", "worktree": true})
+	finish()
+	reportsTaken(t, c, parent, map[string]int{kid.SessionID: 1})
+	return kid
+}
+
+// A grandchild may still write to the child's worktree as its process exits.
 // The second worktree check must precede even the first descendant's removal.
 func TestFamilyDeleteWaitsForGrandchild(t *testing.T) {
 	gate := make(chan struct{})
+	reap := sync.OnceFunc(func() { close(gate) })
+	defer reap()
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
 		if filepath.Base(o.Workspace) == "sub" {
@@ -800,28 +846,31 @@ func TestFamilyDeleteWaitsForGrandchild(t *testing.T) {
 		}
 		return a, err
 	}
-	s, err := open(openStore(t), lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), lifecycleConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
 	c := connect(t, s)
 	root := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
-	child := attach(t, s, root.SessionID).child(map[string]string{"name": "kid", "title": "Kid", "message": "hello"}).SessionID
-	reportsTaken(t, c, root.SessionID, map[string]int{child: 1})
+	owner := isolatedChild(t, s, c, root.SessionID)
+	if owner.Worktree == "" {
+		t.Fatal("child did not get its own checkout")
+	}
+	child := owner.SessionID
 	leaf := attach(t, s, child).child(map[string]string{"name": "leaf", "title": "Leaf", "dir": "sub", "message": "wait 60000"}).SessionID
 	params := map[string]string{"session_id": root.SessionID}
 	request := c.send("session/destroy", params)
 	c.update(root.SessionID, "parked")
-	late := filepath.Join(root.Worktree, "sub", "late.txt")
+	late := filepath.Join(owner.Worktree, "sub", "late.txt")
 	if err := os.WriteFile(late, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if response := c.request("session/destroy", map[string]string{"session_id": leaf}); response.Error == nil || response.Error.Message != "session is being deleted" {
 		t.Fatalf("overlapping delete returned %+v", response)
 	}
-	close(gate)
-	unsaved(t, c.response(request), "worktree has uncommitted changes")
+	reap()
+	unsaved(t, c.response(request), "worktree has uncommitted changes ("+owner.Worktree+")")
 	for _, id := range []string{root.SessionID, child, leaf} {
 		if state := listed(t, c, id).State; state != agent.StateParked {
 			t.Fatalf("after refusal %s is %s, not parked", id, state)
@@ -836,8 +885,8 @@ func TestFamilyDeleteWaitsForGrandchild(t *testing.T) {
 			t.Fatalf("destroyed %s, want %s", got, id)
 		}
 	}
-	if _, err := os.Stat(root.Worktree); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("deleting the family left its worktree: %v", err)
+	if exists(root.Worktree) || exists(owner.Worktree) {
+		t.Fatal("deleting the family left a worktree")
 	}
 }
 
@@ -907,6 +956,7 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 		t.Fatalf("git registers %v", paths)
 	}
 
+	t.Log("delete makes no folder for a registration whose parent folder is gone too")
 	sess = worktreeSession(t, c, sub)
 	if err := os.RemoveAll(worktrees); err != nil {
 		t.Fatal(err)
@@ -914,6 +964,9 @@ func TestWorktreeDeleteAfterRemovedByHand(t *testing.T) {
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
 	if paths := registered(t, repo); len(paths) != 1 {
 		t.Fatalf("git registers %v", paths)
+	}
+	if _, err := os.Stat(worktrees); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("delete made %s again: %v", worktrees, err)
 	}
 }
 
@@ -926,7 +979,7 @@ func TestWorktreeUnarchiveDuringDestroy(t *testing.T) {
 		a, err := fake.Start(o)
 		return gatedReap{a, gate}, err
 	}
-	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1241,12 +1294,19 @@ func TestWorktreeArchivePartialRemoval(t *testing.T) {
 }
 
 func TestWorktreeArchiveLateChanges(t *testing.T) {
+	for _, path := range []string{"rpc", "mcp"} {
+		t.Run(path, func(t *testing.T) { archiveLateChanges(t, path) })
+	}
+}
+
+func archiveLateChanges(t *testing.T, path string) {
+	t.Helper()
 	gate := make(chan struct{})
 	start := func(o agent.Options) (agent.Agent, error) {
 		a, err := fake.Start(o)
 		return gatedReap{a, gate}, err
 	}
-	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(openStore(t), worktreeConfig, 0, map[string]agent.Harness{"fake": {Start: start, Ask: fake.Ask}}, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1255,12 +1315,27 @@ func TestWorktreeArchiveLateChanges(t *testing.T) {
 	defer release()
 	c := connect(t, s)
 	sess := worktreeSession(t, c, addWorkspace(t, c, gitRepo(t)))
+	var caller *client
+	if path == "mcp" {
+		caller = attach(t, s, sess.SessionID)
+		child := isolatedChild(t, s, c, sess.SessionID)
+		sess = listed(t, c, child.SessionID)
+	}
 	params := map[string]string{"session_id": sess.SessionID}
-	request := c.send("session/archive", params)
+	var request string
+	if caller == nil {
+		request = c.send("session/archive", params)
+	} else {
+		request = caller.send("tools/call", map[string]any{"name": "archive_session", "arguments": params})
+	}
 	c.next(func(m message) bool { return m.Method == "session/archived" && m.sessionID() == sess.SessionID })
 	writeFiles(t, sess.Worktree, map[string]string{"late.txt": "save me"})
 	release()
-	requireArchiveWarning(t, c.response(request), sess.Worktree, "uncommitted changes", "unarchive", "save")
+	if caller == nil {
+		requireArchiveWarning(t, c.response(request), sess.Worktree, "uncommitted changes", "unarchive", "save")
+	} else if text, refused := caller.toolResult("archive_session", caller.response(request).Result); refused || !strings.HasPrefix(text, "Archived "+sess.SessionID+".") || !strings.Contains(text, sess.Worktree) || !strings.Contains(text, "uncommitted changes") {
+		t.Fatalf("archive warning: %q, refused=%v", text, refused)
+	}
 	if !listed(t, c, sess.SessionID).Archived {
 		t.Fatal("late changes prevented archive")
 	}
@@ -1411,6 +1486,93 @@ func TestWorktreeArchive(t *testing.T) {
 	}
 }
 
+// Shared descendants borrow their containing owner's checkout. Subtree
+// operations affect both owners only when the top-level session is targeted.
+func TestArchiveOwnedChildWorktree(t *testing.T) {
+	repo := gitRepo(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := openStore(t)
+	parent, child, leaf := fakeSession("parent"), fakeSession("child"), fakeSession("leaf")
+	parent.Worktree, child.Worktree = filepath.Join(base, "parent"), filepath.Join(base, "child")
+	parent.Directory, child.Directory = filepath.Join(parent.Worktree, "sub"), filepath.Join(child.Worktree, "sub")
+	leaf.Directory = child.Directory
+	child.Child = &store.Child{ParentID: parent.ID, Name: "child", Title: "Child"}
+	leaf.Child = &store.Child{ParentID: child.ID, Name: "leaf", Title: "Leaf"}
+	storeParked(t, st, filepath.Join(repo, "sub"), parent, child, leaf)
+	s, starts := recordingServer(t, st, base)
+	c := connect(t, s)
+	params := func(id string) map[string]string { return map[string]string{"session_id": id} }
+	// Acquiring the leaf first restores its owner's missing source, then its
+	// owner; neither checkout is named after the borrowing session.
+	c.call("session/list_folder", params(leaf.ID))
+	runGit(t, "-C", child.Worktree, "branch", "-m", "retained")
+	writeFiles(t, child.Directory, map[string]string{"file.txt": "child's work"})
+	runGit(t, "-C", child.Worktree, "commit", "-qam", "owned work")
+	c.call("session/archive", params(child.ID))
+	if exists(child.Worktree) || !exists(parent.Worktree) || listed(t, c, parent.ID).Archived || !listed(t, c, leaf.ID).Archived {
+		t.Fatal("child archive affected wrong checkouts or flags")
+	}
+	c.call("session/unarchive", params(child.ID))
+	writeFiles(t, child.Directory, map[string]string{"unsaved": "unsaved"})
+	for _, method := range []string{"session/archive", "session/destroy"} {
+		unsaved(t, c.request(method, params(parent.ID)), "worktree has uncommitted changes ("+child.Worktree+")")
+		if listed(t, c, parent.ID).Archived || listed(t, c, child.ID).Archived || !exists(parent.Worktree) || !exists(child.Worktree) {
+			t.Fatal("refusal changed family")
+		}
+	}
+	c.call("session/archive", map[string]any{"session_id": parent.ID, "discard_changes": true})
+	if exists(parent.Worktree) || exists(child.Worktree) {
+		t.Fatal("family archive left a checkout")
+	}
+	// The second restore fails after the first succeeds. All flags stay set.
+	if err := os.Mkdir(child.Worktree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	requireWorktreeRefusal(t, c.request("session/unarchive", params(parent.ID)), child.Worktree)
+	for _, m := range []*store.Session{parent, child, leaf} {
+		if !listed(t, c, m.ID).Archived {
+			t.Fatalf("exposed %s before restore", m.ID)
+		}
+	}
+	if !exists(parent.Worktree) {
+		t.Fatal("lost successful restore")
+	}
+	if err := os.Remove(child.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	request := c.send("session/unarchive", params(parent.ID))
+	c.next(func(m message) bool { return m.Method == "session/unarchived" && m.sessionID() == parent.ID })
+	if data, err := os.ReadFile(filepath.Join(leaf.Directory, "file.txt")); err != nil || string(data) != "child's work" || runGit(t, "-C", child.Worktree, "branch", "--show-current") != "retained" {
+		t.Fatal("did not restore child's saved branch before unarchive")
+	}
+	if r := c.response(request); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	select {
+	case start := <-starts:
+		t.Fatalf("started harness: %v", start)
+	default:
+	}
+	// Delete may remove the child successfully before Git refuses its
+	// parent. The still-listed child must resume on the branch it owned.
+	runGit(t, "-C", repo, "worktree", "lock", parent.Worktree)
+	if r := c.request("session/destroy", params(parent.ID)); r.Error == nil || exists(child.Worktree) || !exists(parent.Worktree) {
+		t.Fatalf("partial deletion: %+v", r)
+	}
+	for _, m := range []*store.Session{parent, child, leaf} {
+		if got := listed(t, c, m.ID); got.State != agent.StateParked {
+			t.Fatalf("partial deletion left %+v", got)
+		}
+	}
+	c.call("session/list_folder", params(leaf.ID))
+	if got := runGit(t, "-C", child.Worktree, "branch", "--show-current"); got != "retained" {
+		t.Fatalf("restored %q after partial deletion", got)
+	}
+}
+
 // A worktree whose branch was renamed is made again from the renamed branch,
 // which its archive stores through a restart.
 func TestWorktreeArchiveRenamedBranch(t *testing.T) {
@@ -1422,6 +1584,8 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "hi"})
 	c.idle(sess.SessionID)
 	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
+	// A tag with the same name makes Git abbreviate this branch as heads/renamed.
+	runGit(t, "-C", repo, "tag", "renamed")
 	c.call("session/archive", map[string]string{"session_id": sess.SessionID})
 	if exists(sess.Worktree) {
 		t.Fatal("the worktree folder remains")
@@ -1431,12 +1595,43 @@ func TestWorktreeArchiveRenamedBranch(t *testing.T) {
 	s, starts := recordingServer(t, st, worktrees)
 	c = connect(t, s)
 	c.call("session/unarchive", map[string]string{"session_id": sess.SessionID})
-	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "HEAD"); got != "refs/heads/renamed" {
 		t.Fatalf("the worktree made again is on %s, not the renamed branch", got)
 	}
 	c.call("session/send", map[string]string{"session_id": sess.SessionID, "text": "back"})
 	if got := startedIn(t, starts, sess.SessionID); got != sess.Directory {
 		t.Fatalf("the session started in %s, not its worktree's %s", got, sess.Directory)
+	}
+}
+
+// Archive saves the branch from Git's registration even if the folder was
+// removed by hand. After a restart only the saved branch can restore the worktree.
+func TestWorktreeArchiveRenamedBranchAfterRemovedByHand(t *testing.T) {
+	repo := gitRepo(t)
+	st, worktrees := openStore(t), t.TempDir()
+	s := worktreeServer(t, st, worktrees)
+	c := connect(t, s)
+	sess := worktreeSession(t, c, addWorkspace(t, c, filepath.Join(repo, "sub")))
+	runGit(t, "-C", sess.Worktree, "branch", "-m", "renamed")
+	runGit(t, "-C", sess.Worktree, "commit", "--allow-empty", "-qm", "worktree work")
+	commit := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD")
+	if err := os.RemoveAll(sess.Worktree); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]string{"session_id": sess.SessionID}
+	c.call("session/archive", params)
+	if paths := registered(t, repo); slices.Contains(paths, sess.Worktree) {
+		t.Fatalf("git still registers the removed worktree: %v", paths)
+	}
+	s.Close()
+
+	c = connect(t, worktreeServer(t, st, worktrees))
+	c.call("session/unarchive", params)
+	if got := runGit(t, "-C", sess.Worktree, "symbolic-ref", "--short", "HEAD"); got != "renamed" {
+		t.Fatalf("the restored worktree is on %s, not renamed", got)
+	}
+	if got := runGit(t, "-C", sess.Worktree, "rev-parse", "HEAD"); got != commit {
+		t.Fatalf("the restored worktree has commit %s, want %s", got, commit)
 	}
 }
 
@@ -1636,12 +1831,19 @@ func TestWorktreeAfterRestart(t *testing.T) {
 	if sess.Worktree == "" {
 		t.Fatalf("session %s was created without a worktree", sess.SessionID)
 	}
+	kid := isolatedChild(t, s, c, sess.SessionID)
+	if kid.Worktree == "" {
+		t.Fatal("child did not get its own checkout")
+	}
+	kidParams := map[string]string{"session_id": kid.SessionID}
+	runGit(t, "-C", kid.Worktree, "branch", "-m", "child-retained")
+	c.call("session/archive", kidParams)
 	// A restart parks the sessions; they keep where they work.
 	samePlace := func(a, b listedEntry) bool {
 		return a.SessionID == b.SessionID && a.Directory == b.Directory && a.Worktree == b.Worktree && a.Archived == b.Archived
 	}
 	before := allListed(t, c)
-	if len(before) != 2 || !samePlace(before[0], sess) {
+	if len(before) != 3 || !samePlace(before[0], sess) {
 		t.Fatalf("listed %+v, with the worktree session %+v not first", before, sess)
 	}
 	s.Close()
@@ -1650,9 +1852,13 @@ func TestWorktreeAfterRestart(t *testing.T) {
 	if after := allListed(t, c); !slices.EqualFunc(after, before, samePlace) {
 		t.Fatalf("after a restart the sessions were listed %+v, not %+v", after, before)
 	}
+	c.call("session/unarchive", kidParams)
+	if branch := runGit(t, "-C", kid.Worktree, "branch", "--show-current"); branch != "child-retained" {
+		t.Fatalf("after restart the child restored branch %q, not child-retained", branch)
+	}
 	c.call("session/destroy", map[string]string{"session_id": sess.SessionID})
-	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the worktree folder remains: %v", err)
+	if exists(sess.Worktree) || exists(kid.Worktree) {
+		t.Fatal("an owned worktree remains")
 	}
 }
 

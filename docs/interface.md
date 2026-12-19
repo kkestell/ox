@@ -24,20 +24,22 @@ Look up controls, keys, marks, and figures here. For tasks, see
 
 ## Layout
 
-On the desktop, the window holds the sidebar, the session, and, when open, a
-[file](files.md#preview-a-file) and the inspector, which shows either the
-[file tree](files.md) or [processes](#processes):
+On the desktop, the window holds the sidebar, the session's tabs and, when open,
+the inspector:
 
 - The sidebar's top row holds **Hide Sidebar**, then **Add Workspace**, **Show
   Archived**, and **Settings**. **Show Archived** switches the list between
   workspaces and archived sessions. Each workspace's name ends in its **New
   Session** pencil.
-- The session's top row holds its title and the ellipsis **Session Actions**
-  menu. With the sidebar hidden, **Show Sidebar** leads it. An open file's top
-  row holds its name, its folder, and **Close File**. **Processes** and
-  **Files** sit at the window's top right. The inspector opens on **Files** for
-  each session.
-- Drag the edge between any two columns to resize them.
+- The header spans the session and inspector. It holds the title and the
+  ellipsis **Session Actions** menu, with **Show Sidebar** on the left when the
+  sidebar is hidden. **Processes** and **Files** on the right switch the
+  inspector between [processes](#processes) and the [file tree](files.md). Each
+  session starts with the file tree open.
+- **Chat**, files and transcript images are [tabs](files.md#arrange-tabs) you
+  can stack or split into panes. The tab strip appears when you open a file or
+  image. An italic tab is a preview.
+- Drag the edge between columns or panes to resize them.
 
 Header icons are muted by default. The icon stands out when its panel, list, or
 menu is open.
@@ -104,7 +106,9 @@ the desktop send shortcuts.
 | Permission request reply                          | **Return**                   | Denies the call, with the typed text as the reason.                                                    |
 | Question, outside the text field                  | **1–9**                      | Picks the numbered choice or focuses Other. A single choice advances unless this is the last question. |
 | Question                                          | **Return**                   | Moves to the next question, or submits on the last.                                                    |
-| Column edges                                      | **Left**, **Right**          | Resizes the sidebar, an open file, or the inspector.                                                   |
+| Tab strip                                         | **Left**, **Right**          | Selects the adjacent tab in the pane.                                                                  |
+| Column edges and vertical split dividers          | **Left**, **Right**          | Resizes the sidebar, inspector or adjacent panes.                                                      |
+| Horizontal split dividers                         | **Up**, **Down**             | Resizes the panes above and below the divider.                                                         |
 | Tool output in the transcript                     | **Left**, **Right**          | Scrolls the output sideways.                                                                           |
 
 ## Sidebar marks
@@ -139,10 +143,9 @@ then minutes, hours, days, weeks, and years, such as `7m` or `3d`.
   >
 </picture>
 
-A running session's title shimmers. Only pinned sessions have bold titles. A
-session becomes read when you view it with Ox's window in front. A child session
-is unread after a turn you prompted; a later turn answering only its parent does
-not clear that mark.
+Only pinned sessions have bold titles. A session becomes read when you view it
+with Ox's window in front. A child session is unread after a turn you prompted;
+a later turn answering only its parent does not clear that mark.
 
 ## Processes
 
@@ -212,10 +215,9 @@ you can read the last inventory but cannot stop a command.
 - Messages to and from child sessions show the other session's name; messages
   from top-level sessions show their title. Choose an expandable message to read
   all of it, including any returned tool output.
-- Choose an attached or returned image to open it in the
-  [file preview](files.md#preview-a-file). On the desktop, the preview opens
-  beside the chat; **Close File** closes it. On a phone, **Back** closes the
-  image screen.
+- Choose an attached or returned image to open an **Image**
+  [preview tab](files.md#preview-a-file) on the desktop. On a phone, **Back**
+  closes the image screen.
 - Plain web URLs in messages are clickable links. Local file links and absolute
   file paths
   [open in the file preview](files.md#open-a-file-from-the-transcript).

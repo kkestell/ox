@@ -292,7 +292,7 @@ test.describe("archived file links", () => {
 test.describe("desktop", () => {
   test.beforeEach(() => test.skip(isPhone(), "covers the desktop layout"));
 
-  test("opens files beside the chat and Close File closes the split", async ({ page, oxd }) => {
+  test("opens files beside the chat and closes the split with the tab", async ({ page }) => {
     await page.goto("/#Bb2");
     await expect(heading(page, "Beta")).toBeVisible();
     await page.goto("/#Aa1");
@@ -305,10 +305,9 @@ test.describe("desktop", () => {
     const first = button(page, "rate #1.ts");
     await expect(first).toHaveAccessibleDescription("modified");
     await first.click();
-    await expect(heading(page, "rate #1.ts")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "rate #1.ts" })).toHaveAttribute("title", "src/rate #1.ts");
     const preview = page.getByRole("region", { name: "File preview" });
     await expect(preview).toHaveText("const firstRate = 1;");
-    await expect(page.getByText(join(oxd.dir, "worktrees/Aa1/src"), { exact: true })).toBeVisible();
     await expect(first).toHaveAttribute("aria-current", "page");
     await button(page, "second.ts").click();
     await expect(page).toHaveURL(/#Aa1\/files\/src\/second\.ts$/);
@@ -318,15 +317,15 @@ test.describe("desktop", () => {
     await expect(heading(page, "Alpha notes")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await button(page, "Files").click();
-    await expect(heading(page, "second.ts")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "second.ts" })).toBeVisible();
     await expect(preview).toContainText("const secondRate = 2;");
     await button(page, "Files").click();
     await expect(button(page, "second.ts")).toHaveAttribute("aria-current", "page");
     await expect(preview).toContainText("const secondRate = 2;");
-    await button(page, "Close File").click();
+    await button(page, "Close second.ts").click();
     await expect(page).toHaveURL(/#Aa1$/);
     await expect(preview).toHaveCount(0);
-    await expect(heading(page, "second.ts")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "second.ts" })).toHaveCount(0);
     await expect(heading(page, "Alpha notes")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await expect(button(page, "src")).toBeVisible();
@@ -498,7 +497,7 @@ test.describe("viewer states", () => {
     const choose = async (name: string) => {
       if (isPhone()) await button(page, "Back").click();
       await button(page, name).click();
-      await expect(heading(page, name)).toBeVisible();
+      await expect(page.getByRole(isPhone() ? "heading" : "tab", { name, exact: true })).toBeVisible();
     };
     await choose("plain.txt");
     await expect(preview).toHaveText(markup);

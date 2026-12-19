@@ -274,6 +274,9 @@ test("opens Processes immediately, delays the badge, and preserves the chat draf
     await expect(panel).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/#a$/);
+    // The panel can load before the workspace listing that supplies the chat header.
+    // Advancing the clock can close the stream before that listing arrives.
+    await expect(page.getByRole("heading", { name: "Preview", exact: true })).toBeVisible();
   }
   await page.clock.pauseAt(first);
   await page.clock.runFor(4_999);

@@ -138,7 +138,7 @@ func startOxd(t *testing.T) (socket string, p *client, sessionID string) {
 	// configuration's harnesses.
 	echo := agent.Harness{Start: fake.Start, Ask: fake.Ask}
 	harnesses := map[string]agent.Harness{cfg.Defaults.Harness: echo, cfg.Titling.Harness: echo}
-	s, err := server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), "", nil, openrouter.NewMemory(""))
+	s, err := server.New(st, cfg, harnesses, server.MCP{}, t.TempDir(), t.TempDir(), "", nil, openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

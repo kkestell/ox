@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ import (
 )
 
 func shellTool() tool {
-	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and bounded combined output, or a process ID once the command has run five seconds, so a command meant only to wait longer, such as `sleep 30`, waits for nothing. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do other work or end the turn until it arrives.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
+	return tool{name: "shell", description: "Run a fresh bash -c command in this session's directory. The command reads end-of-file from stdin unless stdin is true, which lets shell_process write to it. Returns exit status and combined output, whose middle, when long, is replaced by a note naming the file that holds all of it, or a process ID once the command has run five seconds, so a command meant only to wait longer, such as `sleep 30`, waits for nothing. Set background for an immediate ID. Started does not mean ready. Ox delivers a completion for a detached command; do other work or end the turn until it arrives.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"command": map[string]string{"type": "string"}, "description": map[string]string{"type": "string"}, "background": map[string]string{"type": "boolean"}, "stdin": map[string]string{"type": "boolean"}}, "required": []string{"command"}}}
 }
 func processTool() tool {
 	return tool{name: "shell_process", description: "Manage this session's shell commands. list takes no other fields. read takes a process_id and returns retained output without consuming it. stop requests termination of that process group. write sends literal text (up to 16 KiB, no implicit newline) to a command started with stdin, optionally closing stdin after delivery.", inputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"action": map[string]any{"type": "string", "enum": []string{"list", "read", "write", "stop"}}, "process_id": map[string]string{"type": "string"}, "text": map[string]string{"type": "string"}, "close_stdin": map[string]string{"type": "boolean"}}, "required": []string{"action"}}}
@@ -190,18 +191,10 @@ func (s *session) judgeShell(p *toolPermission, toolUseID string, args shellArgs
 		return
 	}
 	situation := autocheck.Situation{Dir: s.directory, UserMessages: messages, RecentActions: actions, Action: autocheck.Action{Tool: p.approval.ToolName, Command: args.command, Description: args.description}}
-	read := s.server.harnesses[s.harness].Instructions
 	judge, cancel := context.WithCancel(p.ctx)
 	p.cancel = cancel
 	go func() {
-		var err error
-		if read != nil {
-			situation.Instructions, err = read(situation.Dir)
-		}
-		runs := false
-		if err == nil {
-			runs, err = s.server.decider.Runs(judge, situation)
-		}
+		runs, err := s.server.decider.Runs(judge, situation)
 		s.post(func() {
 			if !slices.Contains(s.permissions, p) {
 				return
@@ -279,15 +272,17 @@ func (s *session) launchShell(a shellArgs, reply shellReply) {
 			return
 		}
 	}
-	proc, err := shellproc.Start(s.directory, a.command, a.stdin)
+	id := newID()
+	proc, err := shellproc.Start(s.directory, a.command, a.stdin, filepath.Join(s.server.shells, id+".log"))
 	if err != nil {
 		reply("", err)
 		return
 	}
 	if i >= 0 {
+		s.discardOutput(entries[i])
 		entries = slices.Delete(entries, i, i+1)
 	}
-	p := &invocation{ID: newID(), Command: a.command, Description: a.description, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
+	p := &invocation{ID: id, Command: a.command, Description: a.description, Started: time.Now(), State: "waiting", process: proc, turn: s.shells.turn, inline: reply}
 	s.shells.entries = append(entries, p)
 	if a.background {
 		s.promote(p)
@@ -359,6 +354,11 @@ func (s *session) takeShellNotice(u agent.Update) {
 		delete(s.shells.origins, u.MessageID)
 	}
 }
+func (s *session) discardOutput(p *invocation) {
+	if err := p.process.Discard(); err != nil {
+		log.Printf("session %s: discard shell output: %v", s.id, err)
+	}
+}
 func (s *session) stopProcess(id string) error {
 	p := s.findProcess(id)
 	if p == nil {
@@ -400,6 +400,7 @@ func (s *session) closeShells() []<-chan struct{} {
 			p.process.Kill()
 			reaped = append(reaped, p.process.Reaped())
 		}
+		s.discardOutput(p)
 	}
 	hadEntries := len(s.shells.entries) > 0
 	s.endShellTurn()

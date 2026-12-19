@@ -99,8 +99,11 @@ func (sess *session) report(update agent.Update, to audience) {
 }
 
 func interruptionNotice(r *agent.Result) string {
-	if r.StopRequested {
+	switch r.StoppedBy {
+	case agent.StoppedByUser:
 		return "Notice from Ox: The user stopped this turn."
+	case agent.StoppedByParent:
+		return "Notice from Ox: The parent session stopped this turn."
 	}
 	return "Notice from Ox: This turn was interrupted; the cause is unknown."
 }
@@ -269,13 +272,17 @@ func reportsInput(reports []agent.Report) agent.Input {
 // droppedRunes is how much of a dropped message its drop notice quotes.
 const droppedRunes = 200
 
-func droppedText(update agent.Update) string {
+func droppedText(update agent.Update, by string) string {
 	if update.Error != "" {
 		return fmt.Sprintf("Ox dropped your message: %s. Your message began:\n\n%s", update.Error, cut(update.Text, droppedRunes))
 	}
 	why := "this session's agent exited or failed to start"
 	if update.Interrupted {
-		why = "the user stopped this session"
+		if by == agent.StoppedByParent {
+			why = "the parent session stopped this session"
+		} else {
+			why = "the user stopped this session"
+		}
 	}
 	return fmt.Sprintf("Ox dropped your message because %s before it took the message. Your message began:\n\n%s", why, cut(update.Text, droppedRunes))
 }

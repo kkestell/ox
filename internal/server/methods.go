@@ -410,9 +410,7 @@ func (s *Server) createWorkspace(reply replyFunc, id, params json.RawMessage) {
 		reply(invalidParams(id, "path must be an absolute directory path"))
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	w, err := s.addWorkspaceLocked(input.Path)
+	w, err := s.addWorkspace(input.Path)
 	if err != nil {
 		reply(failure(id, err))
 		return
@@ -422,9 +420,8 @@ func (s *Server) createWorkspace(reply replyFunc, id, params json.RawMessage) {
 	}{w.id}))
 }
 
-// addWorkspaceLocked registers an existing directory or returns its workspace.
-// The caller holds s.mu.
-func (s *Server) addWorkspaceLocked(path string) (*workspace, error) {
+// addWorkspace registers an existing directory or returns its workspace.
+func (s *Server) addWorkspace(path string) (*workspace, error) {
 	if !filepath.IsAbs(path) {
 		return nil, &codedError{jsonrpc.InvalidParams, "path must be an absolute directory path"}
 	}
@@ -438,14 +435,24 @@ func (s *Server) addWorkspaceLocked(path string) (*workspace, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// While workspaceAt checks directories without s.mu, a workspace can
+	// disappear, but no other addition can register this directory.
+	s.addingWorkspace.Lock()
+	defer s.addingWorkspace.Unlock()
+	match := s.workspaceAt(info)
+	owner := s.worktreeOwner(physical)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed {
 		return nil, errShuttingDown
 	}
-	if s.worktreeOwnerLocked(physical) != nil {
+	if owner != nil {
 		return nil, &codedError{jsonrpc.InvalidParams, "path is inside a session's worktree"}
 	}
-	if w := s.workspaceAtLocked(info); w != nil {
-		return w, nil
+	if match != nil && slices.Contains(s.workspaces, match) {
+		return match, nil
 	}
 	w := &workspace{id: newID(), path: path, createdAt: time.Now()}
 	if err := s.store.AddWorkspace(&store.Workspace{ID: w.id, Path: w.path, CreatedAt: w.createdAt}); err != nil {
@@ -460,11 +467,13 @@ func (s *Server) addWorkspaceLocked(path string) (*workspace, error) {
 	return w, nil
 }
 
-// workspaceAtLocked returns the workspace whose directory info describes, or
-// nil. A symlink or a path that differs only in case can name a workspace's
-// directory. The caller holds s.mu.
-func (s *Server) workspaceAtLocked(info os.FileInfo) *workspace {
-	for _, w := range s.workspaces {
+// workspaceAt finds the directory in a snapshot of the workspaces. A symlink
+// or a path that differs only in case can name the same directory.
+func (s *Server) workspaceAt(info os.FileInfo) *workspace {
+	s.mu.Lock()
+	workspaces := slices.Clone(s.workspaces)
+	s.mu.Unlock()
+	for _, w := range workspaces {
 		if existing, err := os.Stat(w.path); err == nil && os.SameFile(info, existing) {
 			return w
 		}
@@ -866,7 +875,7 @@ func (s *Server) approveSession(reply replyFunc, id, params json.RawMessage) {
 
 func (s *Server) interruptSession(reply replyFunc, id, params json.RawMessage) {
 	s.onSessionID(reply, id, params, func(sess *session) {
-		sess.interrupt(replyEmpty(reply, id))
+		sess.interrupt(agent.StoppedByUser, replyEmpty(reply, id))
 	})
 }
 

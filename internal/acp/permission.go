@@ -60,10 +60,11 @@ func (a *Agent) permission(r record) {
 		return
 	}
 	name, input := a.ext.Tool(call)
-	route := autocheck.Other
+	route := autocheck.Question
 	if name == agent.AskUserQuestion {
-		route = autocheck.Question
 		h.question = input
+	} else {
+		route = a.ext.Native(name, input)
 	}
 	if autocheck.Route(a.options.Settings.PermissionMode, route, a.options.Workspace) == autocheck.Run {
 		a.selectOption(r.ID, h.allow)

@@ -244,11 +244,6 @@ export function sessionStatus(session: ListedSession): SessionStatus {
   return session.state === "background" ? "background" : "idle";
 }
 
-// titleEmphasis bolds pinned sessions and shimmers running ones.
-export function titleEmphasis(session: ListedSession) {
-  return { bold: !!session.pinned, shimmer: sessionStatus(session) === "running" };
-}
-
 // shortAge is the time from createdAt, an RFC 3339 time, to now, in
 // milliseconds, in its largest whole unit: "now" under a minute, then "Nm",
 // "Nh", "Nd", "Nw", and "Ny".

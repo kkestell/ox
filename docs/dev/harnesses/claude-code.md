@@ -256,6 +256,11 @@ runs and no conversation is created:
     `result`, Claude starts the prompt as its own turn (`started`, a new `system
     init`, its own `result`) with no `idle` in between. `idle` follows only the
     last turn.
+- In 2.1.351, two `priority:next` frames written during a tool call both
+  reported `started` before the next assistant output. With no tool calls left,
+  three waiting UUIDs started together after the current result and before one
+  new response. Of four frames written to an idle process, the first started
+  alone.
 - A message cannot be withdrawn once written, short of an interrupt with
   `cancel_queued`.
 - Slash commands and user-invocable skills are plain prompt text: `/review
@@ -560,6 +565,16 @@ An MCP tool's request also carries `mcp_server` `{name, source}` and
 In `manual`, Claude runs `Read`, read-only Bash such as `ls -la`, `cat`, `find`,
 `grep`, and `git status`, and calls a settings `allow` rule matches, without a
 request, and asks for `touch`, `rm`, `rm -f`, and `Write` (Haiku, 2.1.332).
+
+In `manual`, `Read`, `Glob`, and `Grep` outside the working directory send
+`can_use_tool`, as does `Write` inside it. Observed inputs (Haiku, 2.1.345):
+
+| `tool_name` | `input`                                                             |
+| ----------- | ------------------------------------------------------------------- |
+| `Read`      | `{"file_path":"/etc/hosts","limit":1}`                              |
+| `Glob`      | `{"pattern":"*.conf","path":"/etc"}`                                |
+| `Grep`      | `{"pattern":"localhost","path":"/etc/hosts","output_mode":"count"}` |
+| `Write`     | `{"file_path":"/private/tmp/f3probe/notes.txt","content":"hi"}`     |
 
 Order on stdout: the assistant `tool_use`, `session_state_changed
 requires_action`, the `control_request`, then `running` again after the answer.

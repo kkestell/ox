@@ -146,17 +146,13 @@ Optimize for learning and code that is cheap to change. See the
 - When something you cannot change blocks a check, stop and ask the user, with
   the command and its error.
 
-## Pull requests
+## Commits
 
-- Start development work from `origin/dev`. Open pull requests with
-  `--base dev` and squash-merge them. The fast Linux development CI check
-  does not replace the local checks under Tests. Work lands as a pull
-  request unless the user asks otherwise.
-- Release only at the user's request, with the version they choose. Follow
-  [Branches and releases](CONTRIBUTING.md#branches-and-releases).
-- A pull request that changes the web client carries screenshots of the change
-  at desktop and phone widths, uploaded with `gh pr create --attach` or
-  `gh pr edit --attach`.
+- Work lands as commits on `main`; there are no pull requests or other
+  long-lived branches. CI on every push to `main` does not replace the local
+  checks under Tests: run them before pushing.
+- Tag only a versioned release the user requests, with the version they
+  choose. Follow [Commits and releases](CONTRIBUTING.md#commits-and-releases).
 
 ## Docs
 
@@ -172,7 +168,7 @@ lists.
 For every change, check the affected user guides as well as the developer
 docs against the resulting behavior. When a change adds or alters a feature,
 workflow, setting, or visible state, update the guides that teach it, including
-any affected screenshots, in the same pull request. Updating developer docs
+any affected screenshots, in the same commit. Updating developer docs
 alone does not satisfy this requirement.
 
 Edit a document only when the change alters a fact it owns. Write

@@ -26,10 +26,10 @@ type exited struct{}
 // start fails, or Ox stops the agent.
 type starting struct{}
 
-// prompting holds the agent from the first client input written until Claude
-// reports idle with nothing untaken. The first untaken input, if any, has
-// been written.
+// prompting lasts from the first write until Claude reports idle with no
+// outstanding frames.
 type prompting struct {
+	sent      int    // queued inputs already written to Claude
 	messageID string // the latest input written, which the releasing update names
 	turn      string // the client input whose turn is running, until its result
 }
@@ -70,11 +70,11 @@ type Agent struct {
 
 	phase phase
 	// tracker holds every input Claude has not taken, oldest first, and
-	// Claude's reported state. Only the first input is ever written, and only
-	// in prompting.
+	// Claude's reported state.
 	tracker          *agent.Tracker
 	approvals        *agent.Approvals
-	stops            []stop         // interrupts written whose turn has not ended
+	stops            []func(error)  // interrupts written whose turn has not ended
+	stopped          []stoppedCalls // interrupts' Ox calls not yet answered
 	settings         agent.Settings // the settings the process is using
 	onUpdate         func(agent.Update)
 	onResumable      func(string)
@@ -213,7 +213,9 @@ func (a *Agent) handleOutput(m message) {
 	a.noteConversation(m)
 	switch m.Type {
 	case "control_response":
-		a.controlResponse(m.Response)
+		if !a.interruptAnswered(m.Response) {
+			a.controlResponse(m.Response)
+		}
 	case "control_request":
 		a.controlRequest(m.RequestID, m.Request)
 	case "control_cancel_request":
@@ -262,9 +264,9 @@ func (a *Agent) noteConversation(m message) {
 func (a *Agent) commandLifecycle(m message) {
 	switch m.State {
 	case "started":
-		a.commandStarted(m.CommandUUID)
+		a.finishFrame(m.CommandUUID, true)
 	case "cancelled":
-		a.commandCancelled(m.CommandUUID)
+		a.finishFrame(m.CommandUUID, false)
 	}
 }
 
@@ -447,11 +449,7 @@ func exitReason(exit process.Exit) string {
 // or is killed, in the background.
 func (a *Agent) Stop() {
 	a.proc.Terminate(a.killAfter)
-	reason := ""
-	if _, prompting := a.phase.(*prompting); prompting {
-		reason = "Claude was stopped"
-	}
-	a.end(reason)
+	a.end(a.tracker.StopReason("Claude"))
 }
 
 // end ends the agent, for its process's exit, Stop, or a start Ox gave up
@@ -478,11 +476,16 @@ func (a *Agent) end(reason string) {
 		done(err)
 	}
 	a.approvals.Withdraw()
+	stopped := a.stopped
+	a.stopped = nil
+	for _, calls := range stopped {
+		calls.end()
+	}
 	if reason != "" {
 		a.publish(final)
 	}
 	a.phase = exited{}
-	a.settleStops("")
+	a.settleStops()
 	close(a.done)
 }
 

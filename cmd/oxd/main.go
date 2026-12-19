@@ -33,6 +33,7 @@ func main() {
 	dbPath := flag.String("db", "", "override the database in the user state directory")
 	configPath := flag.String("config", "", "override the configuration in the user config directory")
 	worktreesDir := flag.String("worktrees", "", "override the session worktree directory in the user data directory")
+	shellOutputDir := flag.String("shell-output", "", "override the directory of shell commands' full output in the user state directory")
 	pluginDir := flag.String("plugin", "", "override the directory of Claude's ox plugin in the user data directory")
 	piPath := flag.String("pi", "", "override Pi's ox extension in the user data directory")
 	agyDir := flag.String("agy", "", "override the directory oxd adds to agy sessions in the user data directory")
@@ -57,6 +58,7 @@ func main() {
 	defaultPath(dbPath, paths.Database)
 	defaultPath(configPath, paths.Config)
 	defaultPath(worktreesDir, paths.Worktrees)
+	defaultPath(shellOutputDir, paths.ShellOutput)
 	defaultPath(pluginDir, paths.Plugin)
 	defaultPath(piPath, paths.Pi)
 	defaultPath(agyDir, paths.Agy)
@@ -69,6 +71,11 @@ func main() {
 	}
 	// Git resolves a relative worktree path against the workspace.
 	worktrees, err := absolute(*worktreesDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Agents read the output files from their own workspaces.
+	shellOutput, err := absolute(*shellOutputDir)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -131,7 +138,7 @@ func main() {
 		log.Fatal(err)
 	}
 	serve := func() error {
-		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, skills, key, initialWorkspaces)
+		return run(listener, remote, *dbPath, cfg, harnesses, server.MCP{Forwarder: forwarder, Socket: socket}, worktrees, shellOutput, skills, key, initialWorkspaces)
 	}
 	if *menuBar {
 		err = runInMenuBar(serve, cfg.WebAddress)
@@ -171,7 +178,7 @@ func listenRemote(port *uint16, path string) (*remoteListener, error) {
 // run holds the listeners, remote's when it is not nil, until every session
 // has stopped and every child process has exited. The database lock protects
 // the history repair that loading the server does.
-func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, skills string, key openrouter.Key, initialWorkspaces []string) error {
+func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *config.Config, harnesses map[string]agent.Harness, mcp server.MCP, worktrees, shellOutput, skills string, key openrouter.Key, initialWorkspaces []string) error {
 	defer listener.Close()
 	var paired *pairing.File
 	if remote != nil {
@@ -183,7 +190,7 @@ func run(listener net.Listener, remote *remoteListener, dbPath string, cfg *conf
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer st.Close()
-	s, err := server.New(st, cfg, harnesses, mcp, worktrees, skills, paired, key)
+	s, err := server.New(st, cfg, harnesses, mcp, worktrees, shellOutput, skills, paired, key)
 	if err != nil {
 		return fmt.Errorf("load database: %w", err)
 	}

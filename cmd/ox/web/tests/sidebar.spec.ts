@@ -603,7 +603,7 @@ test.describe("archive cleanup warning", () => {
 test.describe("menu dialogs", () => {
   test.use({
     scene: {
-      directories: { Co2Wip00aaa: { file_contents: { "work.txt": "Uncommitted work.\n" } } },
+      directories: { Co3Kid00aaa: { file_contents: { "work.txt": "Uncommitted work.\n" } } },
       workspaces: [
         {
           name: "cobalt",
@@ -616,6 +616,7 @@ test.describe("menu dialogs", () => {
               state: "idle",
               worktree: true,
               ago: 50,
+              children: [{ id: "Co3Kid00aaa", label: "Draft", state: "parked", worktree: true, ago: 40 }],
             },
           ],
         },
@@ -682,7 +683,7 @@ test.describe("menu dialogs", () => {
     await expect(failed).toHaveCount(0);
   });
 
-  test("Archiving a worktree that holds work confirms first", async ({ page }) => {
+  test("Archiving a worktree that holds work confirms first", async ({ page, oxd }) => {
     await page.goto("/");
     const archives = recorded(page, "session/archive");
     const row = button(page, "Work in progress");
@@ -691,7 +692,7 @@ test.describe("menu dialogs", () => {
       await show(page, "Work in progress");
       await item(page, "Archive").click();
       await expect(dialog).toHaveAccessibleDescription(
-        "The worktree has uncommitted changes. Archiving deletes the worktree and this work. You can’t undo this action.",
+        `The worktree has uncommitted changes (${oxd.dir}/worktrees/Co3Kid00aaa). Archiving discards unsaved work in every worktree owned by this session or its descendants. You can’t undo this action.`,
       );
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     };

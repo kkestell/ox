@@ -47,9 +47,9 @@ background immediately. A process ID alone means the command started, not that
 it succeeded or is ready. Ox delivers the final status and output when the
 command ends, so the agent need not poll for completion.
 
-For long output, Ox keeps only the beginning and end, with the omitted byte
-count in between. If the agent needs the full log, ask it to save the output to
-a file when it runs the command.
+For long output, the agent sees the beginning and end, with a note in between
+naming the file that holds all of it. Ox deletes the file when the session is
+archived or deleted, or when the process leaves the session's list of 16.
 
 > Run the unit tests in the background and review the documentation while they
 > run.
@@ -113,14 +113,20 @@ instruction or approval from you.
 ### `create_session`
 
 Starts a child session with a fresh conversation, gives it a task, and returns
-its session ID. Use it for bounded work that will contribute to the parent's
-result: investigation, implementation, or independent review. Ox instructs
-agents to start children only when you or their assigning session asks them to
-delegate.
+its session ID, working directory, and worktree path if it owns one. Use it for
+bounded work that will contribute to the parent's result: investigation,
+implementation, or independent review. Ox instructs agents to start children
+only when you or their assigning session asks them to delegate.
 
 The agent provides a unique child name, a sidebar title, and the first message.
-It can choose a different harness, model, effort, or existing working directory.
-See [Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
+It can choose a different harness, model, or effort. The child shares the
+parent's directory by default. The agent can name another existing directory or
+request a new Git worktree from the parent's current commit, but not both.
+Creating a worktree or starting a child outside the agent's directory and its
+subdirectories requires approval in
+[Manual and Auto](permissions.md#permission-modes). The approval card shows the
+full destination path. See
+[Delegate to child sessions](teamwork.md#delegate-to-child-sessions) for
 inherited settings and the limit on nesting children.
 
 > Start a child session to review the changed files. Have it report findings
@@ -157,6 +163,18 @@ can grant your approval.
 
 > Ask the reviewer child to check the error handling as well.
 
+### `interrupt_session`
+
+Stops one of the agent's direct children by session ID, together with the tools
+it is running, and drops the inputs and follow-ups the child has not taken.
+Optionally gives the child a new message once the turn has ended, which starts
+its next turn. The call returns once the turn has ended and the message is
+queued. The child is not paused, unlike a session you stop, so the agent can
+message it again. A child you stopped refuses the call. As with `send_message`,
+the agent cannot interrupt any other session.
+
+> Stop the reviewer child and tell it to check only the parser.
+
 ### `report_to_parent`
 
 Sends an explicit update of up to 2,000 characters from a child to its parent
@@ -180,7 +198,9 @@ Archives one of the agent's direct children and all sessions beneath it when
 that work is done. An archive preserves the transcripts but prevents new
 messages and removes the family from `list_sessions`. Every member must be
 parked, idle, or running only background tasks. Pending input, a settings change
-in progress, or deletion blocks archiving the family.
+in progress, or deletion blocks archiving the family. The agent cannot discard
+unsaved work in any owned checkout. If cleanup is incomplete after archive, the
+result tells it which checkout needs attention.
 
 > Archive the finished review children; keep the implementation child active.
 

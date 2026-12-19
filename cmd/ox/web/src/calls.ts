@@ -11,7 +11,6 @@ import {
   invalidatesFiles,
   joinPath,
   type PreviewTarget,
-  previewTarget,
   type Reading,
   setFolder,
 } from "./files.ts";
@@ -61,7 +60,7 @@ export function connected(next: Rpc) {
   call("workspace/list", {}).then(({ workspaces }) => {
     store.setListing(workspaces);
     refreshFiles(true);
-    syncPreview(true);
+    for (const target of shownPreviews.values()) readPreview(target, true);
   }, quiet);
   call("harness/list", {}).then(store.setCatalog, quiet);
   loadSelected();
@@ -183,9 +182,12 @@ function refreshFiles(force = false) {
 export const readFile = (session_id: string, path: string) => call("session/read_file", { session_id, path });
 
 function readPreview(target: PreviewTarget, force: boolean) {
-  if (target.view.kind === "file" && !canBrowseFiles(listedSession(store.get(), target.id))) return store.setPreview();
-  const old = store.get().preview;
-  const previous = old?.key === target.key ? old.reading : undefined;
+  if (target.view.kind === "file") {
+    const session = listedSession(store.get(), target.id);
+    if (!session) return;
+    if (session.archived) return store.setPreview(target.key, { status: "failed", error: "session is archived" });
+  }
+  const previous = store.get().previews.get(target.key);
   if (!force && previous?.status === "loading") {
     trailing.add(previous);
     return;
@@ -194,7 +196,7 @@ function readPreview(target: PreviewTarget, force: boolean) {
     status: "loading",
     data: previous && "data" in previous ? previous.data : undefined,
   };
-  store.setPreview({ key: target.key, reading: request });
+  store.setPreview(target.key, request);
   if (store.get().link !== "connected") return;
   const { id: session_id, view } = target;
   const fetch =
@@ -202,9 +204,9 @@ function readPreview(target: PreviewTarget, force: boolean) {
       ? readFile(session_id, view.path)
       : call("session/image", { session_id, image_id: view.image_id }).then((image) => ({ image }));
   const settle = (reading: Reading<FileContent>) => {
-    if (store.get().preview?.reading !== request) return;
-    store.setPreview({ key: target.key, reading });
-    if (trailing.has(request)) readPreview(target, true);
+    if (store.get().previews.get(target.key) !== request) return;
+    store.setPreview(target.key, reading);
+    if (trailing.has(request) && shownPreviews.has(target.key)) readPreview(target, true);
   };
   fetch.then(
     (data) => settle({ status: "ready", data }),
@@ -214,10 +216,17 @@ function readPreview(target: PreviewTarget, force: boolean) {
   );
 }
 
-function syncPreview(force = false) {
-  const target = previewTarget(currentRoute());
-  if (!target) return store.setPreview();
-  if (force || store.get().preview?.key !== target.key) readPreview(target, true);
+let shownPreviews = new Map<string, PreviewTarget>();
+
+// Hidden panels keep their reading, but refresh only when shown again.
+export function demandPreviews(
+  shown: readonly PreviewTarget[] = [],
+  kept: ReadonlySet<string> = new Set(shown.map((t) => t.key)),
+) {
+  const previous = shownPreviews;
+  shownPreviews = new Map(shown.map((t) => [t.key, t]));
+  store.keepPreviews(kept);
+  for (const target of shown) if (!previous.has(target.key)) readPreview(target, true);
 }
 
 export function notificationsApplied(batch: readonly Notification[]) {
@@ -227,8 +236,14 @@ export function notificationsApplied(batch: readonly Notification[]) {
     deselectSession();
   const files = store.get().files;
   if (files && invalidatesFiles(batch, files.id)) refreshFiles();
-  const target = previewTarget(currentRoute());
-  if (target?.view.kind === "file" && invalidatesFiles(batch, target.id)) readPreview(target, false);
+  for (const target of shownPreviews.values()) {
+    if (
+      target.view.kind === "file" &&
+      (invalidatesFiles(batch, target.id) ||
+        batch.some(({ method, params }) => method === "session/unarchived" && params.session_id === target.id))
+    )
+      readPreview(target, false);
+  }
 }
 
 // A linked path is an instruction to reveal its ancestors once, not to keep
@@ -513,6 +528,7 @@ export function listingChanged(previous: State) {
 }
 
 function deselectSession() {
+  demandPreviews();
   demandFiles();
   select(undefined);
 }
@@ -536,5 +552,5 @@ export function routeChanged() {
   }
   probeSelected();
   if (selectedSession(route) !== store.get().load?.id) loadSelected();
-  syncPreview();
+  store.showRoute(route);
 }

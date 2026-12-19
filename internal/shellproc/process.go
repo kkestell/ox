@@ -29,7 +29,22 @@ type Process struct {
 	status             syscall.WaitStatus // published by closing done
 }
 
-func Start(dir, command string, stdin bool) (*Process, error) {
+// Start runs command and saves all of its output in a new file at spool,
+// which Discard removes.
+func Start(dir, command string, stdin bool, spool string) (*Process, error) {
+	file, err := os.OpenFile(spool, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	p, err := start(dir, command, stdin, spool, file)
+	if err != nil {
+		file.Close()
+		os.Remove(spool)
+	}
+	return p, err
+}
+
+func start(dir, command string, stdin bool, spool string, file *os.File) (*Process, error) {
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -39,7 +54,7 @@ func Start(dir, command string, stdin bool) (*Process, error) {
 	}
 	defer writer.Close()
 	cmd.Stdout, cmd.Stderr = writer, writer
-	p := &Process{stop: make(chan struct{}), kill: make(chan struct{}), done: make(chan struct{})}
+	p := &Process{output: capture{path: spool, file: file}, stop: make(chan struct{}), kill: make(chan struct{}), done: make(chan struct{})}
 	if stdin {
 		in, feed, err := os.Pipe()
 		if err != nil {
@@ -105,6 +120,7 @@ func (p *Process) supervise(cmd *exec.Cmd, out *os.File) {
 	}
 	out.Close()
 	<-drained
+	p.output.file.Close()
 	p.status = cmd.ProcessState.Sys().(syscall.WaitStatus)
 	children.Done(cmd)
 	close(p.done)
@@ -115,6 +131,9 @@ func (p *Process) Kill()                    { p.killOnce.Do(func() { close(p.kil
 func (p *Process) Reaped() <-chan struct{}  { return p.done }
 func (p *Process) Wait() syscall.WaitStatus { <-p.done; return p.status }
 func (p *Process) Output() string           { return p.output.text() }
+
+// Discard removes the file of the full output, even while the command runs.
+func (p *Process) Discard() error { return os.Remove(p.output.path) }
 
 // Stdin reports whether the command was started with a stdin that Write feeds.
 func (p *Process) Stdin() bool { return p.stdin != nil }
@@ -157,15 +176,24 @@ func (p *Process) Write(ctx context.Context, text string, eof bool) (n int, err 
 	return n, err
 }
 
+// capture keeps the beginning and end of the output and saves all of it in
+// file. A failed save leaves err set and saves nothing more, so the output
+// keeps draining.
 type capture struct {
 	mu         sync.Mutex
 	head, tail []byte
 	total      int64
+	path       string
+	file       *os.File
+	err        error
 }
 
 func (c *capture) Write(b []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.err == nil {
+		_, c.err = c.file.Write(b)
+	}
 	n := len(b)
 	c.total += int64(n)
 	take := min(half-len(c.head), n)
@@ -185,7 +213,11 @@ func (c *capture) text() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if dropped := c.total - int64(len(c.head)+len(c.tail)); dropped > 0 {
-		return fmt.Sprintf("%s\n[... %d bytes omitted ...]\n%s", strings.ToValidUTF8(string(c.head), "�"), dropped, strings.ToValidUTF8(string(c.tail), "�"))
+		full := "full output in " + c.path
+		if c.err != nil {
+			full = "full output not saved: " + c.err.Error()
+		}
+		return fmt.Sprintf("%s\n[... %d bytes omitted; %s ...]\n%s", strings.ToValidUTF8(string(c.head), "�"), dropped, full, strings.ToValidUTF8(string(c.tail), "�"))
 	}
 	return strings.ToValidUTF8(string(c.head)+string(c.tail), "�")
 }

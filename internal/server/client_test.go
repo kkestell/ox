@@ -33,7 +33,7 @@ func newServer(st *store.Store, cfg *config.Config, parkAfter time.Duration, har
 		}
 		harnesses["titler"] = agent.Harness{Ask: fake.Ask}
 	}
-	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), "", openrouter.NewMemory(""))
+	return open(st, cfg, parkAfter, harnesses, mcp, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 }
 
 // fakeConfig offers the fake harness's model m and allows children down to
@@ -447,10 +447,11 @@ type childResult struct {
 	Harness   string `json:"harness"`
 	agent.Settings
 	Directory string `json:"directory"`
+	Worktree  string `json:"worktree,omitempty"`
 }
 
 // child calls create_session as c's session and fails unless it succeeds.
-func (c *client) child(arguments map[string]string) childResult {
+func (c *client) child(arguments any) childResult {
 	c.t.Helper()
 	text, refused := c.tool("create_session", arguments)
 	var child childResult

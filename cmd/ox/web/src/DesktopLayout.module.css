@@ -42,44 +42,9 @@
   align-items: center;
 }
 
-.header,
-.inspectorDivider::before {
+.header {
   border-bottom: 1px solid var(--color-pane-separator);
   background: var(--color-header);
-}
-
-/* The inspector shares the adjacent pane's header. */
-.inspectorDivider {
-  display: grid;
-  flex: none;
-  grid-template-rows: var(--header-height) 1fr;
-}
-
-.inspectorDivider::before {
-  content: "";
-}
-
-/* The last pane reserves room for the inspector toggles. */
-.detail > :last-child > .header::after {
-  content: "";
-  flex: none;
-  width: calc(2 * var(--icon-button-size) + var(--space-4));
-}
-
-/* The file's name lines up with the session title's. */
-.preview > .header > :first-child {
-  padding-inline-start: var(--space-5);
-}
-
-/* The inspector toggles stay in the chat's focus order and sit over
-   whichever header is last. */
-.inspectorToggles {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  position: absolute;
-  inset-block-start: calc((var(--header-height) - var(--icon-button-size)) / 2);
-  inset-inline-end: var(--space-4);
 }
 
 .title {
@@ -103,19 +68,19 @@
   position: relative;
   display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
 }
 
 /* In a narrow window the sidebar and inspector shrink toward their minimums
    before the chat goes below its own. */
-.detail:has(> .inspector) {
+.detail:has(.inspector) {
   min-width: calc(var(--detail-min-width) + var(--inspector-min-width));
 }
 
-.chat {
+.main {
   display: flex;
   flex: 1;
-  flex-direction: column;
   min-width: var(--detail-min-width);
 }
 
@@ -123,14 +88,6 @@
   display: flex;
   flex: 1;
   min-height: 0;
-}
-
-.preview {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: var(--preview-width);
-  min-width: var(--preview-min-width);
 }
 
 .inspector {

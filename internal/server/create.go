@@ -56,8 +56,7 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	record.ID = newID()
 	record.Directory = w.path
 	if worktree {
-		record.Worktree = filepath.Join(worktrees, record.ID)
-		record.Directory = filepath.Join(record.Worktree, prefix)
+		record.Worktree, record.Directory = worktreePathsForSession(record.ID, worktrees, prefix)
 	}
 	sess, err := s.storeSession(w, record, firstLine(prompt))
 	if err != nil {
@@ -68,21 +67,16 @@ func (s *Server) createTopLevel(workspaceID string, record *store.Session, workt
 	go sess.run()
 	// Posted under s.mu, so the first operation runs before the end Close
 	// posts.
-	sess.post(func() { sess.deliverFirst(first(sess)) })
+	sess.post(func() { _ = sess.deliver(first(sess), "", sess.reportFirstFailure) })
 	if sess.firstLine != "" {
 		go sess.generateTitle(prompt)
 	}
 	return nil
 }
 
-// deliverFirst hands a new session its first input, starting it. No request
-// waits on the input, so one the session cannot take is recorded as dropped,
-// with the reason as the session's exit, and the session stays parked.
-func (sess *session) deliverFirst(input agent.Input) {
-	err := sess.deliver(input)
-	if err == nil {
-		return
-	}
+// reportFirstFailure drops a new session's opening input and records the
+// reason as its exit. No request is waiting for the delivery outcome.
+func (sess *session) reportFirstFailure(input agent.Input, err error) {
 	log.Printf("session %s: first input: %v", sess.id, err)
 	dropped := input.Update(agent.UpdatePromptCancelled)
 	// A failed delivery leaves no image stored for the drop to name.
@@ -90,7 +84,6 @@ func (sess *session) deliverFirst(input agent.Input) {
 	dropped.Time = time.Now()
 	sess.update(dropped)
 	sess.update(agent.Update{Type: agent.UpdateExited, Error: err.Error(), Time: dropped.Time})
-	sess.stop()
 }
 
 // admitSessionLocked checks a top-level session's creation and returns its
@@ -140,17 +133,17 @@ func (s *Server) publishLocked(w *workspace, sess *session) {
 	}{w.id, sess.infoLocked()})
 }
 
-// addChild checks that parent may have the child record names now, in the
-// directory whose physical form is physical, or "" for parent's own, then adds
-// it with text as its first message, on parent's goroutine. The checks hold
-// until publication: only parent's goroutine creates its children or archives
-// it, and its depth is fixed. Only shutdown can intervene, so it is decided at
-// publication. The child is launched off s.mu and published only once its
-// agent holds the first message. A launch or first Send that fails leaves no
-// child.
-func (s *Server) addChild(parent *session, record *store.Session, physical, text string) error {
+func worktreePathsForSession(id, worktrees, prefix string) (root, directory string) {
+	root = filepath.Join(worktrees, id)
+	return root, filepath.Join(root, prefix)
+}
+
+// The parent's goroutine owns the child until first handoff succeeds. Only
+// placement checks see its worktree while the agent is starting.
+func (s *Server) addChild(parent *session, record *store.Session, args childArgs) error {
+	owner := s.worktreeOwner(args.placementPath())
 	s.mu.Lock()
-	err := s.checkChildLocked(parent, record.Child.Name, physical)
+	err := s.checkChildLocked(parent, record.Child.Name, owner)
 	// The parent is a member while its goroutine runs.
 	w := s.workspaceOf(parent)
 	label := parent.labelLocked()
@@ -159,69 +152,75 @@ func (s *Server) addChild(parent *session, record *store.Session, physical, text
 		return err
 	}
 
-	sess, err := s.launch(w, record, func(sess *session) error {
-		return sess.acceptMessage(messageInput(parent, label, sess, text))
-	})
+	sess, err := s.storeSession(w, record, "")
 	if err != nil {
 		return err
 	}
-
-	s.mu.Lock()
-	if s.closed {
+	expected := args.physical
+	made := false
+	wt := args.newWorktree
+	if wt != nil {
+		s.mu.Lock()
+		s.startingWorktrees[sess] = struct{}{}
 		s.mu.Unlock()
-		s.discardUnpublished(sess)
-		return errShuttingDown
+		err = wt.create(parent.directory, record.Directory, owner)
+		made = err == nil
+		expected = record.Directory
 	}
-	s.publishLocked(w, sess)
-	s.mu.Unlock()
-	go sess.run()
-	return nil
-}
-
-// launch stores the session record describes in w and has first hand it its
-// first input, which starts its agent, without s.mu. The session is not
-// published, so the caller owns it until it publishes it or discards it with
-// discardUnpublished. A failure leaves no agent or stored row.
-func (s *Server) launch(w *workspace, record *store.Session, first func(*session) error) (*session, error) {
-	sess, err := s.storeSession(w, record, "")
-	if err != nil {
-		return nil, err
+	if err == nil {
+		err = sess.deliver(messageInput(parent, label, sess, args.Message), expected, nil)
 	}
-	if err := first(sess); err != nil {
-		s.discardUnpublished(sess)
-		return nil, err
+	if err == nil {
+		s.mu.Lock()
+		if !s.closed {
+			delete(s.startingWorktrees, sess)
+			s.publishLocked(w, sess)
+			s.mu.Unlock()
+			go sess.run()
+			return nil
+		}
+		s.mu.Unlock()
+		err = errShuttingDown
 	}
-	return sess, nil
-}
-
-// discardUnpublished ends a session that was never published, whose agent
-// stops and whose processes exit first, so its directory can be removed, then
-// deletes its stored row.
-func (s *Server) discardUnpublished(sess *session) {
 	sess.discard()
-	if err := s.store.DeleteSession(sess.id); err != nil {
-		log.Printf("session %s: delete unpublished session: %v", sess.id, err)
+	var cleanup error
+	if made {
+		if removeErr := wt.discard(); removeErr != nil {
+			cleanup = fmt.Errorf("discard %s: %w", wt.root, removeErr)
+		}
 	}
+	cleanup = errors.Join(cleanup, s.store.DeleteSession(sess.id))
+	s.mu.Lock()
+	delete(s.startingWorktrees, sess)
+	s.mu.Unlock()
+	if cleanup != nil {
+		log.Printf("session %s: discard unpublished child: %v", sess.id, cleanup)
+		return errors.Join(err, cleanup)
+	}
+	return err
 }
 
-// checkChildLocked reports why parent may not have a child named name now, in
-// the directory whose physical form is physical, or "" for parent's own. Only
-// the family of a worktree's owner works in it. The caller holds s.mu.
-func (s *Server) checkChildLocked(parent *session, name, physical string) error {
+// checkChildLocked reports why parent may not have a child named name now,
+// using the given owner's checkout, if any. The caller holds s.mu.
+func (s *Server) checkChildLocked(parent *session, name string, owner *session) error {
 	if slices.ContainsFunc(s.children(parent), func(other *session) bool { return other.child.Name == name }) {
 		return fmt.Errorf("a child named %q already exists", name)
 	}
 	if err := s.checkStarterLocked(parent); err != nil {
 		return err
 	}
-	top, depth := s.topLocked(parent)
+	depth := -1
+	for ancestor := range s.ancestorsLocked(parent) {
+		depth++
+		if ancestor == owner {
+			owner = nil
+		}
+	}
 	if depth >= s.config.MaxChildDepth {
 		return fmt.Errorf("child sessions nest at most %d deep", s.config.MaxChildDepth)
 	}
-	if physical != "" {
-		if owner := s.worktreeOwnerLocked(physical); owner != nil && owner != top {
-			return errors.New("dir is in another session's worktree")
-		}
+	if owner != nil {
+		return errors.New("dir is in another session's worktree")
 	}
 	return nil
 }
@@ -286,6 +285,6 @@ func (s *Server) startedRecord(caller *session, harnessName, model, effort strin
 		return nil, err
 	}
 	return &store.Session{
-		ID: newID(), Harness: harnessName, Model: model, Effort: effort, PermissionMode: settings.PermissionMode,
+		Harness: harnessName, Model: model, Effort: effort, PermissionMode: settings.PermissionMode,
 	}, nil
 }

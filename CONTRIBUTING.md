@@ -14,7 +14,7 @@ under `make run-dev` and `make test-live`.
 1. Clone the repository, enter it, and install the pre-commit hook:
 
    ```sh
-   git clone --branch dev https://github.com/kkestell/ox.git
+   git clone https://github.com/kkestell/ox.git
    cd ox
    make install-hooks
    ```
@@ -73,45 +73,31 @@ it. It signs the binaries with the identity
   built-in Claude catalog and use Haiku 5.5. Pi needs access to
   `opencode-go/claude-haiku-5-5` at `low`, or set `OX_LIVE_PI_MODEL` to an
   available `provider/model` with that level. Check `agy models` for
-  `gemini-4-hydrogen-low` and `gemini-pro-orchestrator-argon`. The tests switch
-  to Argon to exercise a model without effort levels.
+  `gemini-4-hydrogen-low`. `INCONCLUSIVE` skips
+  mark scenarios where the model did not supply a needed tool call. They do
+  not count as coverage of that scenario; observed Ox failures still fail.
 
 On macOS, the Go, web, and live suites run one at a time across every checkout
 on the machine: each waits for the lock in
 `~/.local/state/ox/test.lock` that `scripts/one-at-a-time.sh` holds.
 
-## Branches and releases
+## Commits and releases
 
-`dev` is the development branch and the default base for pull requests.
-Branch from `dev` and squash-merge into it after its Linux CI check passes:
-Go and documentation formatting, and the web client's Biome checks. The
-check does not build or run tests, and does not require a rebase after
-unrelated changes land.
+`main` is the only branch. Commit to it and push; there are no pull requests.
 
-`main` is the stable installation branch. Release pull requests come from
-`dev`. Release CI checks documentation formatting and runs `make test-go` on
-Linux. On macOS it builds, vets, and race-tests the Go code and runs the full
-`make test-web` suite, including Playwright. Both jobs must pass. Live harness
+CI runs on every push to `main`. On Linux it checks documentation formatting
+and runs `make test-go`. On macOS it builds, vets, and race-tests the Go code
+and runs the full `make test-web` suite, including Playwright. Live harness
 tests run separately.
 
-To release, choose a version and open a pull request:
+For a versioned release, tag a commit on `main` whose CI passed with the chosen
+version:
 
 ```sh
-gh pr create --base main --head dev --title 'Release vX.Y.Z'
-```
-
-After release CI passes, merge with a merge commit, not a squash, so the
-next release contains only changes since the last one. Tag the resulting
-commit on `main` with the chosen version:
-
-```sh
-gh pr merge --merge
 git fetch origin main
 git tag -a vX.Y.Z origin/main -m 'Release vX.Y.Z'
 git push origin vX.Y.Z
 ```
-
-Continue developing on `dev`.
 
 ## Make targets
 
@@ -147,6 +133,7 @@ make screenshots        # capture the web client in every scene, light and dark 
 | Change what `oxd` serves to clients | [Daemon protocol](docs/dev/protocol.md) |
 | Change the tools agents call | [Ox MCP tools](docs/dev/mcp-tools.md) |
 | Change how Auto judges shell commands | [Shell rules](docs/dev/shell-rules.md) |
+| Measure Auto against recorded Bash calls | [Evaluate Auto](docs/dev/autoeval.md) |
 | Change how Ox drives Claude Code, Pi, or `agy` | [Claude Code](docs/dev/harnesses/claude-code.md), [Pi](docs/dev/harnesses/pi.md), [Antigravity CLI](docs/dev/harnesses/antigravity.md) |
 | Change scenes or screenshots | [Scenes and screenshots](docs/dev/documentation.md) |
 | Follow the project's rules for code, tests, and docs | [AGENTS.md](AGENTS.md) |

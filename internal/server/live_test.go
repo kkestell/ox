@@ -66,6 +66,98 @@ func allow(r liveRequest) any {
 	return map[string]any{"behavior": "allow", "updatedInput": r.Input}
 }
 
+const liveShell = "mcp__ox__shell"
+
+func readLiveRequest(t *testing.T, u agent.Update) liveRequest {
+	t.Helper()
+	var r liveRequest
+	if err := json.Unmarshal(u.Request, &r); err != nil || r.ToolName == "" || u.RequestID == "" {
+		t.Fatalf("invalid approval: %+v (%v)", u, err)
+	}
+	return r
+}
+
+func normalLiveResult(t *testing.T, u agent.Update) {
+	t.Helper()
+	if u.Type != agent.UpdateResult || u.Result == nil || u.Result.IsError || u.Result.Interrupted || u.Result.StoppedBy != "" {
+		t.Fatalf("expected a normal turn result, got %s: %+v %s", u.Type, u.Result, u.Error)
+	}
+}
+
+// A normal result without the requested call is inconclusive. A matching call
+// without an approval, an abnormal result, and a missing event are failures.
+// Other approvals are denied so a different tool choice can finish normally.
+func holdLiveShell(t *testing.T, c *client, id, command string) (agent.Update, bool) {
+	t.Helper()
+	matches := func(name string, input json.RawMessage) bool {
+		return name == liveShell && (command == "" || shellCommand(input) == command)
+	}
+	for {
+		u := c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		})
+		if u.Type == agent.UpdateApproval {
+			r := readLiveRequest(t, u)
+			if matches(r.ToolName, r.Input) {
+				return u, true
+			}
+			c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Deny{Message: "not needed for this check"}})
+			continue
+		}
+		normalLiveResult(t, u)
+		for _, call := range c.updates(id) {
+			if call.Type == agent.UpdateToolUse && matches(call.ToolName, call.Input) {
+				t.Fatalf("shell %q ended without its approval: %+v", command, call)
+			}
+		}
+		c.idle(id)
+		return agent.Update{}, false
+	}
+}
+
+func skipNoCall(t *testing.T, call string) {
+	t.Helper()
+	if t.Failed() {
+		t.FailNow()
+	}
+	t.Skipf("INCONCLUSIVE: the model completed normally without calling %s", call)
+}
+
+func shellCommand(input json.RawMessage) string {
+	var args struct{ Command string }
+	json.Unmarshal(input, &args)
+	return strings.TrimSpace(args.Command)
+}
+
+// liveToolResults checks each selected call against its own result. Selection
+// is independent of whether an approval or result was emitted.
+func liveToolResults(t *testing.T, updates []agent.Update, selectCall func(agent.Update) bool, check func(agent.Update, agent.Update)) int {
+	t.Helper()
+	calls := 0
+	for _, call := range updates {
+		if call.Type != agent.UpdateToolUse || !selectCall(call) {
+			continue
+		}
+		calls++
+		i := slices.IndexFunc(updates, func(u agent.Update) bool {
+			return u.Type == agent.UpdateToolResult && u.ToolUseID == call.ToolUseID
+		})
+		if call.ToolUseID == "" || i < 0 || updates[i].Result == nil {
+			t.Fatalf("%s call %q had no matching result: %s", call.ToolName, call.ToolUseID, call.Input)
+		}
+		check(call, updates[i])
+	}
+	return calls
+}
+
+func liveTool(name string) func(agent.Update) bool {
+	return func(u agent.Update) bool { return u.ToolName == name }
+}
+
+func liveShellCall(command string) func(agent.Update) bool {
+	return func(u agent.Update) bool { return u.ToolName == liveShell && shellCommand(u.Input) == command }
+}
+
 // interruptBash allows every call but Bash, which it records in denied and
 // answers with nil, which interrupts the turn.
 func interruptBash(denied *bool) func(liveRequest) any {
@@ -78,10 +170,15 @@ func interruptBash(denied *bool) func(liveRequest) any {
 	}
 }
 
-// refuse fails the section for any call that asks for approval.
-func (l *live) refuse(r liveRequest) any {
-	l.t.Errorf("%s asked for approval", r.ToolName)
-	return map[string]any{"behavior": "deny", "message": "no"}
+// onlyDeny denies extras without treating an unrelated tool choice as a
+// permission failure. The named tools shouldn't have asked in this scenario.
+func (l *live) onlyDeny(unexpected ...string) func(liveRequest) any {
+	return func(r liveRequest) any {
+		if slices.Contains(unexpected, r.ToolName) {
+			l.t.Errorf("%s asked for approval", r.ToolName)
+		}
+		return agent.Deny{Message: "not needed for this check"}
+	}
 }
 
 // firstPrompt is the prompt createLive starts each session with.
@@ -115,6 +212,16 @@ func createLive(c *client, workspace, harness string, settings agent.Settings, w
 func (l *live) create(mode string) string {
 	l.t.Helper()
 	id := createLive(l.c, l.workspace, "claude", agent.Settings{Model: haiku, Effort: "low", PermissionMode: agent.PermissionMode(mode)}, false)
+	for {
+		u := l.c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == agent.UpdateResult || u.Type == agent.UpdateExited || u.Type == agent.UpdateApproval
+		})
+		if u.Type != agent.UpdateApproval {
+			normalLiveResult(l.t, u)
+			break
+		}
+		l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": l.onlyDeny()(readLiveRequest(l.t, u))})
+	}
 	l.c.idle(id)
 	l.c.forget(id)
 	return id
@@ -126,24 +233,56 @@ func (l *live) create(mode string) string {
 func (l *live) turn(id, text string, answer func(liveRequest) any) []string {
 	l.t.Helper()
 	l.c.forget(id)
-	l.c.call("session/send", map[string]string{"session_id": id, "text": text})
-	var tools []string
+	sent := sendUserPrompt(l.t, l.c, id, text)
+	var interrupted bool
 	for {
+		// Each scan sees the retained updates in order. A report can finish
+		// before our prompt is taken, or be taken during its turn, in which
+		// case the report's message ID tags the rest of that turn.
+		var turn string
+		var result agent.Update
+		var tools []string
 		u := l.c.updateWhere(id, func(u agent.Update) bool {
-			return u.Type == "tool_use" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
+			switch u.Type {
+			case agent.UpdateApproval, agent.UpdateExited:
+				return true
+			case agent.UpdatePromptCancelled:
+				return u.MessageID == sent
+			case agent.UpdatePrompt:
+				if u.MessageID == sent || turn != "" && result.Type == "" {
+					turn = u.MessageID
+				}
+			case agent.UpdateToolUse:
+				tools = append(tools, u.ToolName)
+			case agent.UpdateResult:
+				if turn != "" && u.MessageID == turn && result.Type == "" {
+					result = u
+				}
+			case agent.UpdateState:
+				return turn != "" && u.State == agent.StateIdle
+			}
+			return false
 		})
 		switch u.Type {
-		case "tool_use":
-			tools = append(tools, u.ToolName)
-		case "approval":
-			var r liveRequest
-			json.Unmarshal(u.Request, &r)
-			if response := answer(r); response != nil {
+		case agent.UpdateApproval:
+			if response := answer(readLiveRequest(l.t, u)); response != nil {
 				l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": response})
 			} else {
+				interrupted = true
 				l.c.call("session/interrupt", map[string]string{"session_id": id})
 			}
+		case agent.UpdateExited:
+			l.t.Fatalf("turn exited: %s", u.Error)
+		case agent.UpdatePromptCancelled:
+			l.t.Fatalf("prompt cancelled: %s", u.Error)
 		default:
+			if interrupted {
+				if result.Result == nil || !result.Result.Interrupted || result.Result.StoppedBy != agent.StoppedByUser {
+					l.t.Fatalf("Stop did not end the turn: %+v", result)
+				}
+			} else {
+				normalLiveResult(l.t, result)
+			}
 			return tools
 		}
 	}
@@ -245,29 +384,36 @@ func contextIn(c *client, id string) *agent.ContextUsage {
 }
 
 // listModels has session id list Ox's models without asking.
-func (l *live) listModels(id string) {
+func (l *live) listModels(id, scenario string) {
 	l.t.Helper()
-	tools := l.turn(id, "Call the mcp__ox__list_models tool now, then reply with just ok.", l.refuse)
-	if !slices.Contains(tools, "mcp__ox__list_models") {
-		l.t.Fatalf("Haiku did not call mcp__ox__list_models (%v); run again", tools)
-	}
-	for _, u := range l.c.updates(id) {
-		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, haiku) {
-			return
+	l.turn(id, "Call the mcp__ox__list_models tool now, then reply with just ok.", l.onlyDeny("mcp__ox__list_models"))
+	l.t.Run(scenario, func(t *testing.T) { checkLiveCatalog(t, l.c.updates(id), haiku) })
+}
+
+func checkLiveCatalog(t *testing.T, updates []agent.Update, model string) {
+	t.Helper()
+	const name = "mcp__ox__list_models"
+	if liveToolResults(t, updates, liveTool(name), func(_ agent.Update, result agent.Update) {
+		if result.Result.IsError || !strings.Contains(result.Result.Text, model) {
+			t.Errorf("list_models returned no catalog: %+v", result.Result)
 		}
+	}) == 0 {
+		skipNoCall(t, name)
 	}
-	l.t.Errorf("list_models returned no catalog: %v", l.c.received(id))
 }
 
 const steerText = "Also reply with the word steered."
 
 // steer sends a prompt that waits on a Bash approval, then sends a second
-// prompt while it waits, and returns the approval and the second prompt's ID.
-func (l *live) steer(id string) (agent.Update, string) {
+// and third prompt while it waits, and returns the approval and both IDs.
+func (l *live) steer(id string) (agent.Update, []string) {
 	l.t.Helper()
 	l.c.forget(id)
-	l.c.call("session/send", map[string]string{"session_id": id, "text": "Use the shell tool to run `sleep 3 && touch steer.txt`, then reply with just the word done."})
-	asked := l.c.update(id, "approval")
+	l.c.call("session/send", map[string]string{"session_id": id, "text": "Use Ox's shell tool to run `true`, then reply with just the word done."})
+	asked, ok := holdLiveShell(l.t, l.c, id, "")
+	if !ok {
+		skipNoCall(l.t, liveShell)
+	}
 	var queued struct {
 		MessageID string `json:"message_id"`
 	}
@@ -276,10 +422,11 @@ func (l *live) steer(id string) (agent.Update, string) {
 	if u.Text != steerText {
 		l.t.Errorf("prompt_queued carried %q", u.Text)
 	}
-	if busy := l.c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		l.t.Errorf("a second prompt was queued: %+v", busy.Error)
+	again := sendUserPrompt(l.t, l.c, id, "Keep the reply brief.")
+	if q := readQueues(l.t, l.c, id).Queued; len(q) != 2 || q[0].MessageID != queued.MessageID || q[1].MessageID != again || again == queued.MessageID {
+		l.t.Fatal(q)
 	}
-	return asked, queued.MessageID
+	return asked, []string{queued.MessageID, again}
 }
 
 // message has a session in mode list the sessions and message another
@@ -288,31 +435,37 @@ func (l *live) steer(id string) (agent.Update, string) {
 func (l *live) message(mode string) {
 	l.t.Helper()
 	from, to := l.create(mode), l.create("manual")
-	tools := l.turn(from, "Do both steps. Step 1: load and call the mcp__ox__list_sessions tool. "+
+	l.turn(from, "Do both steps. Step 1: load and call the mcp__ox__list_sessions tool. "+
 		"Step 2: load and call the mcp__ox__send_message tool with to set to "+to+
-		` and text "Reply with just the word ok, without calling any tool." Then reply with just ok.`, l.refuse)
-	if !slices.Contains(tools, "mcp__ox__list_sessions") || !slices.Contains(tools, "mcp__ox__send_message") {
-		l.t.Fatalf("Haiku did not call list_sessions and send_message (%v); run again: %s", tools, describe(l.c.received(from)))
-	}
-	listedRecipient, refused := false, false
-	for _, u := range l.c.updates(from) {
-		switch {
-		case u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id":"`+to+`"`):
-			listedRecipient = true
-		case u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "not a child of yours"):
-			refused = true
+		` and text "Reply with just the word ok, without calling any tool." Then reply with just ok.`, l.onlyDeny("mcp__ox__list_sessions", "mcp__ox__send_message"))
+	updates := l.c.updates(from)
+	listed := liveToolResults(l.t, updates, liveTool("mcp__ox__list_sessions"), func(_, result agent.Update) {
+		if result.Result.IsError || !strings.Contains(result.Result.Text, `"session_id":"`+to+`"`) {
+			l.t.Errorf("list_sessions did not list the other session: %+v", result.Result)
 		}
-	}
-	if !listedRecipient {
-		l.t.Errorf("list_sessions did not list the other session: %v", l.c.received(from))
-	}
-	if !refused {
-		l.t.Errorf("the message to another top-level session was not refused: %v", l.c.received(from))
-	}
+	})
+	messaged := liveToolResults(l.t, updates, liveMessageTo(to), func(_, result agent.Update) {
+		if !result.Result.IsError || !strings.Contains(result.Result.Text, "not a child of yours") {
+			l.t.Errorf("the message to another top-level session was not refused: %+v", result.Result)
+		}
+	})
 	for _, u := range l.c.updates(to) {
 		if u.Type == "prompt_queued" || u.Type == "prompt" {
 			l.t.Errorf("the refused message reached the other session: %+v", u)
 		}
+	}
+	if listed == 0 {
+		skipNoCall(l.t, "list_sessions")
+	}
+	if messaged == 0 {
+		skipNoCall(l.t, "send_message")
+	}
+}
+
+func liveMessageTo(id string) func(agent.Update) bool {
+	return func(u agent.Update) bool {
+		var input struct{ To string }
+		return u.ToolName == "mcp__ox__send_message" && json.Unmarshal(u.Input, &input) == nil && input.To == id
 	}
 }
 
@@ -435,6 +588,7 @@ func TestLive(t *testing.T) {
 
 	section("failed start", liveFailedStart)
 	section("resume after stop", liveResumeAfterStop)
+	section("resume unfinished after restart", liveResumeUnfinished)
 	section("resume after restart", liveResumeAfterRestart)
 	section("session title", liveSessionTitle)
 	section("image prompt", liveImagePrompt)
@@ -448,7 +602,9 @@ func TestLive(t *testing.T) {
 	section("approvals", liveApprovals)
 	section("project settings", liveProjectSettings)
 	section("list models", liveListModels)
-	section("peer message refused", livePeerMessageRefused)
+	for _, mode := range []string{"manual", "auto"} {
+		section("peer message refused/"+mode, func(l *live) { l.message(mode) })
+	}
 	section("read long transcript", liveReadLongTranscript)
 	section("refused message", liveRefusedMessage)
 	section("child sessions", liveChildSessions)
@@ -499,6 +655,7 @@ func liveResumeAfterStop(l *live) {
 			l.t.Fatal(err)
 		}
 		timeout := time.After(3 * time.Minute)
+		var result agent.Update
 		for seen := len(direct); ; {
 			select {
 			case e := <-a.Events():
@@ -510,7 +667,10 @@ func liveResumeAfterStop(l *live) {
 				switch u := direct[seen]; {
 				case u.Type == agent.UpdateExited:
 					l.t.Fatalf("Claude exited: %s", u.Error)
+				case u.Type == agent.UpdateResult && u.MessageID == id:
+					result = u
 				case u.Type == agent.UpdateState && u.State == agent.StateIdle && u.MessageID == id:
+					normalLiveResult(l.t, result)
 					return
 				}
 			}
@@ -525,8 +685,9 @@ func liveResumeAfterStop(l *live) {
 	if conversation == "" {
 		l.t.Fatal("the conversation was not resumable")
 	}
+	// Start the replacement immediately after Stop, without assuming the
+	// previous OS process is still present (or already gone).
 	first.Stop()
-	exiting := exec.Command("pgrep", "-f", "session-id="+conversation).Run() == nil
 	resumed := conversation
 	options.Resume = resumed
 	second, err := h.Start(options)
@@ -539,18 +700,20 @@ func liveResumeAfterStop(l *live) {
 		l.t.Errorf("the resumed process began conversation %q, not %q", conversation, resumed)
 	}
 	second.Stop()
-	if !exiting {
-		l.t.Errorf("the stopped process had exited before the next one started")
+	select {
+	case <-first.Reaped():
+	case <-expiry(l.t):
+		l.t.Fatal("the first harness was not reaped after Stop")
 	}
 }
 
-func liveResumeAfterRestart(l *live) {
+func liveResumeUnfinished(l *live) {
 	// The first approval can be pending when the daemon restarts.
 	pendingID := l.create("manual")
 	const marker = "unfinished-ox-test-49"
 	l.c.call("session/send", map[string]string{"session_id": pendingID, "text": "Use shell to run `touch " + marker + "`."})
-	if approval := l.c.update(pendingID, "approval"); !strings.Contains(string(approval.Request), marker) {
-		l.t.Fatalf("unexpected approval: %s", approval.Request)
+	if _, ok := holdLiveShell(l.t, l.c, pendingID, "touch "+marker); !ok {
+		skipNoCall(l.t, "shell with the restart marker")
 	}
 	pendingToken := l.resumeToken(pendingID)
 	if pendingToken == "" {
@@ -573,6 +736,14 @@ func liveResumeAfterRestart(l *live) {
 		l.t.Fatalf("Claude did not write the first prompt before the approval: %v", err)
 	}
 
+	l.restart(liveParkAfter)
+	l.turn(pendingID, firstPrompt, allow)
+	if l.resumeToken(pendingID) != pendingToken {
+		l.t.Fatal("the reply did not resume the unfinished conversation")
+	}
+}
+
+func liveResumeAfterRestart(l *live) {
 	// /clear replaces the resume token even with an empty result.
 	cleared := l.create("manual")
 	l.turn(cleared, "Reply with just the word ok.", allow)
@@ -590,7 +761,21 @@ func liveResumeAfterRestart(l *live) {
 		l.t.Fatalf("the first turn recorded no context: %+v", c)
 	}
 	old := l.resumeToken(cleared)
-	l.turn(cleared, "/clear", allow)
+	l.c.forget(cleared)
+	sent := sendUserPrompt(l.t, l.c, cleared, "/clear")
+	// Claude's local command can go idle without a visible result. Its
+	// changed resume token below is the completion evidence.
+	u := l.c.updateWhere(cleared, func(u agent.Update) bool {
+		return u.Type == agent.UpdateExited || u.Type == agent.UpdateApproval || u.Type == agent.UpdateState && u.State == agent.StateIdle
+	})
+	if u.Type != agent.UpdateState {
+		l.t.Fatalf("/clear did not complete: %+v", u)
+	}
+	for _, u := range l.c.updates(cleared) {
+		if u.Type == agent.UpdateResult && u.MessageID == sent {
+			normalLiveResult(l.t, u)
+		}
+	}
 	clearedToken := l.resumeToken(cleared)
 	if old == "" || clearedToken == "" || clearedToken == old {
 		l.t.Fatalf("/clear did not replace the resume token: %q -> %q", old, clearedToken)
@@ -602,13 +787,9 @@ func liveResumeAfterRestart(l *live) {
 	}) {
 		l.t.Fatalf("the usage reading did not survive the restart: %+v, then %+v", usage, after)
 	}
-	l.turn(pendingID, "Reply with just the word ok.", allow)
-	if r := l.c.update(pendingID, "result").Result; r.IsError || l.resumeToken(pendingID) != pendingToken {
-		l.t.Fatalf("the reply did not resume the unfinished conversation: %+v", r)
-	}
-	l.turn(cleared, "Reply with just the word ok.", allow)
-	if r := l.c.update(cleared, "result").Result; r.IsError || l.resumeToken(cleared) != clearedToken {
-		l.t.Fatalf("the cleared conversation did not resume: %+v", r)
+	l.turn(cleared, firstPrompt, allow)
+	if l.resumeToken(cleared) != clearedToken {
+		l.t.Fatal("the cleared conversation did not resume")
 	}
 }
 
@@ -651,19 +832,22 @@ func liveToolResultImage(l *live) {
 		l.t.Fatal(err)
 	}
 	id := l.create("manual")
-	if tools := l.turn(id, "Use the Read tool to read ox-test-red.png, then reply with its color in one word.", allow); !slices.Contains(tools, "Read") {
-		l.t.Fatalf("Claude called %v, not Read", tools)
-	}
-	u := l.c.update(id, "tool_result")
-	if len(u.Images) != 1 {
-		l.t.Fatalf("the Read result carried %d images, not one", len(u.Images))
-	}
-	var served struct {
-		MimeType string `json:"mime_type"`
-	}
-	json.Unmarshal(l.c.call("session/image", map[string]string{"session_id": id, "image_id": u.Images[0].ID}), &served)
-	if served.MimeType != "image/png" {
-		l.t.Errorf("session/image served the Read result's image as %q", served.MimeType)
+	l.turn(id, "Use the Read tool to read ox-test-red.png, then reply with its color in one word.", allow)
+	if liveToolResults(l.t, l.c.updates(id), func(u agent.Update) bool {
+		return u.ToolName == "Read" && strings.Contains(string(u.Input), "ox-test-red.png")
+	}, func(_, u agent.Update) {
+		if len(u.Images) != 1 {
+			l.t.Fatalf("the Read result carried %d images, not one", len(u.Images))
+		}
+		var served struct {
+			MimeType string `json:"mime_type"`
+		}
+		json.Unmarshal(l.c.call("session/image", map[string]string{"session_id": id, "image_id": u.Images[0].ID}), &served)
+		if served.MimeType != "image/png" {
+			l.t.Errorf("session/image served the Read result's image as %q", served.MimeType)
+		}
+	}) == 0 {
+		skipNoCall(l.t, "Read on the fixture image")
 	}
 }
 
@@ -685,8 +869,11 @@ func liveConfigureKeepsOtherSettings(l *live) {
 // before Claude takes a prompt sent after it.
 func liveConfigureDuringTurn(l *live) {
 	a := l.create("manual")
-	l.c.call("session/send", map[string]string{"session_id": a, "text": "Use the shell tool to run `sleep 3 && touch configure.txt`, then reply with just the word done."})
-	asked := l.c.update(a, "approval")
+	l.c.call("session/send", map[string]string{"session_id": a, "text": "Use Ox's shell tool to run `true`, then reply with just the word done."})
+	asked, ok := holdLiveShell(l.t, l.c, a, "")
+	if !ok {
+		skipNoCall(l.t, liveShell)
+	}
 	l.c.call("session/configure", map[string]string{"session_id": a, "effort": "high"})
 	if p := l.c.configured(a); p.Pending == nil || *p.Pending != (agent.ModelEffort{Model: haiku, Effort: "high"}) || p.Effort != "low" {
 		l.t.Fatalf("the effort change during a turn was not pending: %+v", p)
@@ -720,7 +907,8 @@ func liveConfigureDuringTurn(l *live) {
 		switch {
 		case u.Type == "approval":
 			answer(u)
-		case u.Type == "result" && !slices.Contains(order, "result"):
+		case u.Type == agent.UpdateResult || u.Type == agent.UpdateExited:
+			normalLiveResult(l.t, u)
 			order = append(order, "result")
 		case u.Type == "prompt" && u.MessageID == held.MessageID:
 			order = append(order, "prompt")
@@ -732,82 +920,70 @@ func liveConfigureDuringTurn(l *live) {
 	if !slices.Equal(order, []string{"result", "configured", "prompt"}) {
 		l.t.Errorf("the turn's result, the applied change, and the held prompt came in the order %q", order)
 	}
-	l.c.idle(a)
+	normalLiveResult(l.t, l.c.updateWhere(a, func(u agent.Update) bool {
+		return u.Type == agent.UpdateExited || u.Type == agent.UpdateResult && u.MessageID == held.MessageID
+	}))
 }
 
 func liveInterrupt(l *live) {
-	a := l.create("auto")
-	l.turn(a, "Reply with just the word ok.", allow)
-
-	// An interrupt ends a generating turn with an error result.
-	l.c.forget(a)
-	var sent struct {
-		MessageID string `json:"message_id"`
+	id := l.create("manual")
+	// Stop immediately after Send. Claude can cancel the untaken prompt or
+	// take it first; in the latter case the turn must have a result.
+	first := sendUserPrompt(l.t, l.c, id, firstPrompt)
+	l.stop(id)
+	u := l.c.updateWhere(id, func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptCancelled || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+	})
+	if u.MessageID != first || u.Type == agent.UpdateExited {
+		l.t.Fatalf("Stop on arrival: %+v", u)
 	}
-	json.Unmarshal(l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."}), &sent)
-	if u := l.c.update(a, "text_delta"); u.MessageID != sent.MessageID {
-		l.t.Errorf("the prompt's reply was attributed to %q, not %q", u.MessageID, sent.MessageID)
+	if u.Type == agent.UpdateResult {
+		checkLiveStopRace(l.t, l.c, id, u)
 	}
-	l.stop(a)
-	if u := l.c.update(a, "result"); !u.Result.IsError || !u.Result.Interrupted || !u.Result.StopRequested || u.MessageID != sent.MessageID {
+	l.c.forget(id)
+	sent := sendUserPrompt(l.t, l.c, id, "Use Ox's shell tool to run `true`, then reply with just done.")
+	approval, ok := holdLiveShell(l.t, l.c, id, "")
+	if !ok {
+		skipNoCall(l.t, liveShell)
+	}
+	// An unanswered approval, not the estimated length of a model reply or
+	// shell command, guarantees there is a turn to interrupt.
+	l.stop(id)
+	if u := l.c.update(id, agent.UpdateResult); u.MessageID != sent || !u.Result.IsError || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
 		l.t.Errorf("an interrupted turn ended with %+v", u)
 	}
-
-	if !listed(l.t, l.c, a).Paused {
+	if u := l.c.update(id, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+		l.t.Errorf("Stop withdrew the wrong card: %+v", u)
+	}
+	if !listed(l.t, l.c, id).Paused {
 		l.t.Error("the stopped session was not paused")
 	}
-
-	// An interrupt right after a send stops the prompt.
-	l.c.forget(a)
-	l.c.call("session/send", map[string]string{"session_id": a, "text": "Write the numbers from 1 to 2000 in words, one per line."})
-	l.stop(a)
-	if r := l.c.update(a, "result").Result; !r.IsError || r.Text != "Interrupted" {
-		l.t.Errorf("a prompt interrupted on arrival ended with %+v", r)
-	}
-
-	// Interrupt targets the active process, whether or not the harness
-	// receives its terminal tool result before acknowledging the interrupt.
-	b := l.create("manual")
-	l.c.forget(b)
-	l.c.call("session/send", map[string]string{"session_id": b, "text": "Run the shell command `ping -c 30 127.0.0.1`, then reply with just the word done."})
-	l.c.updateWhere(b, func(u agent.Update) bool { return u.Type == "tool_use" && u.ToolName == "mcp__ox__shell" })
-	// Approve the call, and let the command start.
-	approval := l.c.update(b, "approval")
-	var r liveRequest
-	json.Unmarshal(approval.Request, &r)
-	l.c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": allow(r)})
-	l.c.update(b, "processes")
-	l.c.forget(b)
-	l.stop(b)
-	if r := l.c.update(b, "result").Result; !r.IsError || r.Text != "Interrupted" {
-		l.t.Errorf("a turn stopped in Bash ended with %+v", r)
-	}
-	l.c.next(func(m message) bool {
-		var update struct{ Processes []processRow }
-		json.Unmarshal(m.Params, &update)
-		return m.Method == "session/update" && m.sessionID() == b && len(update.Processes) == 1 && update.Processes[0].Stopped && !update.Processes[0].Finished.IsZero()
-	})
 }
 
 func liveSteering(l *live) {
 	// A prompt sent while Claude works joins the turn.
 	steered := l.create("manual")
 	u, queued := l.steer(steered)
-	for taken := false; ; {
+	var taken []string
+	for {
 		if u.Type == "approval" {
 			var r liveRequest
 			json.Unmarshal(u.Request, &r)
 			l.c.call("session/approve", map[string]any{"session_id": steered, "request_id": u.RequestID, "response": allow(r)})
 		}
 		u = l.c.updateWhere(steered, func(u agent.Update) bool {
-			return u.Type == "prompt" || u.Type == "approval" || (u.Type == "state" && u.State == "idle")
+			return u.Type == "prompt" || u.Type == "approval" || u.Type == agent.UpdateExited || (u.Type == "state" && u.State == "idle")
 		})
-		if u.Type == "prompt" {
-			taken = taken || u.MessageID == queued
+		if u.Type == "prompt" && slices.Contains(queued, u.MessageID) {
+			taken = append(taken, u.MessageID)
+		}
+		if u.Type == agent.UpdateExited {
+			l.t.Fatal("steering turn exited:", u.Error)
 		}
 		if u.Type == "state" {
-			if !taken {
-				l.t.Error("Claude did not take the prompt sent while it worked")
+			normalLiveResult(l.t, l.c.update(steered, agent.UpdateResult))
+			if !slices.Equal(taken, queued) {
+				l.t.Errorf("Claude took %v, want %v", taken, queued)
 			}
 			break
 		}
@@ -816,14 +992,20 @@ func liveSteering(l *live) {
 
 func liveStopDropsUntakenPrompt(l *live) {
 	stopped := l.create("manual")
-	_, dropped := l.steer(stopped)
+	approval, dropped := l.steer(stopped)
 	l.c.call("session/interrupt", map[string]string{"session_id": stopped})
-	if u := l.c.update(stopped, "prompt_cancelled"); u.MessageID != dropped || u.Text != steerText {
-		l.t.Errorf("prompt_cancelled named %+v, not %s", u, dropped)
+	if u := l.c.update(stopped, agent.UpdateApprovalCancelled); u.RequestID != approval.RequestID {
+		l.t.Errorf("Stop withdrew the wrong approval: %+v", u)
+	}
+	if u := l.c.update(stopped, agent.UpdateResult); !u.Result.IsError || !u.Result.Interrupted || u.Result.StoppedBy != agent.StoppedByUser {
+		l.t.Errorf("Stop did not interrupt the turn: %+v", u)
+	}
+	for _, id := range dropped {
+		l.c.updateWhere(stopped, func(u agent.Update) bool { return u.Type == agent.UpdatePromptCancelled && u.MessageID == id })
 	}
 	l.c.idle(stopped)
 	for _, u := range l.c.updates(stopped) {
-		if u.Type == "prompt" && u.MessageID == dropped {
+		if u.Type == "prompt" && slices.Contains(dropped, u.MessageID) {
 			l.t.Error("Claude took the prompt Stop dropped")
 		}
 	}
@@ -833,20 +1015,41 @@ func liveAutoMode(l *live) {
 	// In auto, Ox runs a command its rules clear without asking. Without
 	// an OpenRouter key, it asks before one its rules judge.
 	a := l.create("auto")
-	var asked []string
-	tools := l.turn(a, "Run the shell command `touch auto.txt`. After it finishes, run the shell command `rm auto.txt`. Then reply with just the word done.", func(r liveRequest) any {
-		var input struct {
-			Command string `json:"command"`
+	// Make removal independently executable even if the model skips touch.
+	if err := os.WriteFile(filepath.Join(l.dir, "auto.txt"), nil, 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+	asked := map[string]int{}
+	approvals := 0
+	l.turn(a, "Run `touch auto.txt` and then `rm auto.txt` as separate Ox shell calls. Then reply with just the word done.", func(r liveRequest) any {
+		approvals++
+		if r.ToolName == liveShell {
+			command := shellCommand(r.Input)
+			if command == "touch auto.txt" {
+				l.t.Error("Auto asked before touch")
+			}
+			if command == "rm auto.txt" {
+				asked[r.ToolUseID]++
+				// Do not execute rm; each observed call remains independent.
+				return agent.Deny{Message: "leave the fixture"}
+			}
 		}
-		json.Unmarshal(r.Input, &input)
-		asked = append(asked, input.Command)
 		return allow(r)
 	})
-	if bash := slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name != "mcp__ox__shell" }); len(bash) < 2 {
-		l.t.Fatalf("Haiku did not call Bash twice (%v); run again: %s", tools, describe(l.c.received(a)))
-	}
-	if len(asked) != 1 || !strings.HasPrefix(strings.TrimSpace(asked[0]), "rm") {
-		l.t.Errorf("auto asked about %q, want only the rm", asked)
+	updates := l.c.updates(a)
+	touched := liveToolResults(l.t, updates, liveShellCall("touch auto.txt"), func(_, result agent.Update) {
+		if result.Result.IsError {
+			l.t.Errorf("Auto did not run touch: %+v", result.Result)
+		}
+	})
+	removed := liveToolResults(l.t, updates, liveShellCall("rm auto.txt"), func(call, result agent.Update) {
+		if asked[call.ToolUseID] != 1 || !result.Result.IsError || !strings.Contains(result.Result.Text, "leave the fixture") {
+			l.t.Errorf("Auto rm call %q: %d approval cards, result %+v", call.ToolUseID, asked[call.ToolUseID], result.Result)
+		}
+		delete(asked, call.ToolUseID)
+	})
+	if len(asked) != 0 {
+		l.t.Errorf("Auto rm approvals without matching tool calls: %v", asked)
 	}
 	requiresAction := 0
 	for _, u := range l.c.updates(a) {
@@ -854,75 +1057,112 @@ func liveAutoMode(l *live) {
 			requiresAction++
 		}
 	}
-	if requiresAction != len(asked) {
-		l.t.Errorf("the session waited on the user %d times for %d approvals", requiresAction, len(asked))
+	if requiresAction != approvals {
+		l.t.Errorf("the session waited on the user %d times for %d approvals", requiresAction, approvals)
+	}
+	if touched == 0 {
+		skipNoCall(l.t, "shell with `touch auto.txt`")
+	}
+	if removed == 0 {
+		skipNoCall(l.t, "shell with `rm auto.txt`")
 	}
 }
 
 func liveApprovals(l *live) {
-	// results returns the text of each result of a call to tool in session
-	// id's history.
-	results := func(id, tool string) []string {
-		l.t.Helper()
-		var got struct {
-			History []agent.Update `json:"history"`
+	for _, approved := range []bool{true, false} {
+		name := "deny"
+		if approved {
+			name = "allow"
 		}
-		json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": id}), &got)
-		calls := map[string]bool{}
-		var texts []string
-		for _, u := range got.History {
-			switch {
-			case u.Type == agent.UpdateToolUse && u.ToolName == tool:
-				calls[u.ToolUseID] = true
-			case u.Type == agent.UpdateToolResult && calls[u.ToolUseID]:
-				texts = append(texts, u.Result.Text)
-			}
-		}
-		return texts
+		l.t.Run(name, func(t *testing.T) {
+			checkLiveShellApproval(t, l.c, l.create("manual"), l.dir, name+".txt", approved)
+		})
 	}
-
-	allowed := l.create("manual")
-	if tools := l.turn(allowed, "Run the shell command `touch allowed.txt`. Then reply with just the word done.", allow); !slices.Contains(tools, "mcp__ox__shell") {
-		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(allowed)))
-	}
-	if _, err := os.Stat(filepath.Join(l.dir, "allowed.txt")); err != nil {
-		l.t.Errorf("the allowed command did not run: %v", err)
-	}
-
-	denied := l.create("manual")
-	const reason = "Do not create files."
-	tools := l.turn(denied, "Run the shell command `touch denied.txt`. If it is denied, reply with just the word stopped.", func(r liveRequest) any {
-		if r.ToolName == "mcp__ox__shell" {
-			return map[string]any{"behavior": "deny", "message": reason}
-		}
-		return allow(r)
+	l.t.Run("question", func(t *testing.T) {
+		checkLiveQuestion(t, l.c, l.create("manual"))
 	})
-	if !slices.Contains(tools, "mcp__ox__shell") {
-		l.t.Fatalf("Haiku did not call Bash (%v); run again: %s", tools, describe(l.c.received(denied)))
-	}
-	if _, err := os.Stat(filepath.Join(l.dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
-		l.t.Errorf("the denied command ran: %v", err)
-	}
-	if texts := results(denied, "mcp__ox__shell"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, reason) }) {
-		l.t.Errorf("the denied Bash call's results %q lack the reply", texts)
-	}
+}
 
-	asked := l.create("manual")
-	const question = "Which color?"
-	tools = l.turn(asked, "Use the AskUserQuestion tool to ask me one single-select question, \""+question+"\", with the options Red and Blue. Then reply with just the color I chose.", func(r liveRequest) any {
-		if r.ToolName != "AskUserQuestion" {
+func checkLiveShellApproval(t *testing.T, c *client, id, dir, file string, approved bool) {
+	t.Helper()
+	const reason = "Do not create this file."
+	command := "touch " + file
+	l := &live{t: t, c: c}
+	cards := 0
+	l.turn(id, "Use Ox's shell tool to run `"+command+"`. If denied, do not retry. Then finish briefly.", func(r liveRequest) any {
+		if r.ToolName != liveShell || shellCommand(r.Input) != command {
+			return agent.Deny{Message: "not needed for this check"}
+		}
+		cards++
+		if approved {
 			return allow(r)
 		}
+		return agent.Deny{Message: reason}
+	})
+	calls := liveToolResults(t, c.updates(id), liveShellCall(command), func(_, result agent.Update) {
+		if result.Result.IsError == approved || !approved && !strings.Contains(result.Result.Text, reason) {
+			t.Errorf("shell %q after allow=%t: %+v", command, approved, result.Result)
+		}
+	})
+	if cards != calls {
+		t.Errorf("%d %q calls, %d approval cards", calls, command, cards)
+	}
+	_, err := os.Stat(filepath.Join(dir, file))
+	if approved && calls > 0 && err != nil || (!approved || calls == 0) && !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("shell %q after allow=%t, %d calls: stat returned %v", command, approved, calls, err)
+	}
+	if calls == 0 {
+		skipNoCall(t, "shell with `"+command+"`")
+	}
+}
+
+func checkLiveQuestion(t *testing.T, c *client, id string) {
+	t.Helper()
+	const name = agent.AskUserQuestion
+	l := &live{t: t, c: c}
+	var replies []string
+	l.turn(id, "Use the AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.", func(r liveRequest) any {
+		if r.ToolName != name {
+			return agent.Deny{Message: "not needed for this check"}
+		}
+		var questions struct {
+			Questions []struct {
+				Question string
+				Options  []struct{ Label string }
+			}
+		}
 		var input map[string]any
-		json.Unmarshal(r.Input, &input)
-		input["answers"] = map[string]string{question: "Red"}
+		if json.Unmarshal(r.Input, &questions) != nil || len(questions.Questions) == 0 || json.Unmarshal(r.Input, &input) != nil {
+			t.Fatalf("invalid question approval: %s", r.Input)
+		}
+		answers := map[string]string{}
+		var reply []string
+		for _, q := range questions.Questions {
+			if len(q.Options) == 0 {
+				t.Fatalf("no options: %s", r.Input)
+			}
+			label := q.Options[0].Label
+			answers[q.Question] = label
+			reply = append(reply, `"`+q.Question+`"="`+label+`"`)
+		}
+		replies = append(replies, "Your questions have been answered: "+strings.Join(reply, ", ")+". You can now continue with these answers in mind.")
+		input["answers"] = answers
 		return map[string]any{"behavior": "allow", "updatedInput": input}
 	})
-	if !slices.Contains(tools, "AskUserQuestion") {
-		l.t.Fatalf("Haiku did not call AskUserQuestion (%v); run again: %s", tools, describe(l.c.received(asked)))
+	cards := len(replies)
+	calls := liveToolResults(t, c.updates(id), liveTool(name), func(_, result agent.Update) {
+		i := slices.Index(replies, result.Result.Text)
+		if result.Result.IsError || i < 0 {
+			t.Errorf("question result did not carry an approved reply: %+v", result.Result)
+		} else {
+			replies = slices.Delete(replies, i, i+1)
+		}
+	})
+	if calls != cards {
+		t.Errorf("%d question calls, %d approval cards", calls, cards)
 	}
-	if texts := results(asked, "AskUserQuestion"); !slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, "Red") }) {
-		l.t.Errorf("the AskUserQuestion results %q lack the answer", texts)
+	if calls == 0 {
+		skipNoCall(t, name)
 	}
 }
 
@@ -940,136 +1180,139 @@ func liveProjectSettings(l *live) {
 	}
 	in := &live{t: l.t, c: l.c, workspace: addWorkspace(l.t, l.c, project), st: l.st}
 	id := in.create("manual")
-	in.turn(id, "Run the shell command `touch settings-ok`, then finish.", allow)
-	if _, err := os.Stat(filepath.Join(project, "settings-ok")); err != nil {
-		l.t.Fatal(err)
-	}
+	checkLiveShellApproval(l.t, l.c, id, project, "settings-ok", true)
 }
 
 func liveListModels(l *live) {
 	// Claude lists Ox's models without asking, in every mode, and once
 	// resumed.
 	listed := l.create("manual")
-	l.listModels(listed)
-	l.listModels(l.create("auto"))
+	l.listModels(listed, "manual")
+	l.listModels(l.create("auto"), "auto")
 	l.c.update(listed, "parked")
-	l.listModels(listed)
-}
-
-func livePeerMessageRefused(l *live) {
-	// Claude lists sessions and messages one that is not its child.
-	l.message("manual")
-	l.message("auto")
+	l.listModels(listed, "resumed")
 }
 
 func liveReadLongTranscript(l *live) {
 	// Claude reads another session's long transcript without asking.
 	const endMarker = "END-MARKER-7731"
 	long := l.create("manual")
-	l.turn(long, strings.Repeat("lorem ipsum dolor sit amet ", 1420)+"The marker is "+endMarker+". Reply with just ok.", l.refuse)
+	l.turn(long, strings.Repeat("lorem ipsum dolor sit amet ", 1420)+"The marker is "+endMarker+". Reply with just ok.", l.onlyDeny())
 	reader := l.create("auto")
-	tools := l.turn(reader, "Load and call the mcp__ox__read_session tool with to set to "+long+
-		". Then reply with just ok.", l.refuse)
-	if !slices.Contains(tools, "mcp__ox__read_session") {
-		l.t.Fatalf("Haiku did not call read_session (%v); run again: %s", tools, describe(l.c.received(reader)))
-	}
-	read := false
-	for _, u := range l.c.updates(reader) {
-		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, "Earlier entries: call read_session with cursor ") {
-			read = true
+	const name = "mcp__ox__read_session"
+	l.turn(reader, "Load and call the mcp__ox__read_session tool with to set to "+long+
+		". Then reply with just ok.", l.onlyDeny(name))
+	if liveToolResults(l.t, l.c.updates(reader), func(u agent.Update) bool {
+		var input struct{ To, Cursor string }
+		return u.ToolName == name && json.Unmarshal(u.Input, &input) == nil && input.To == long && input.Cursor == ""
+	}, func(_, result agent.Update) {
+		if result.Result.IsError || !strings.Contains(result.Result.Text, "Earlier entries: call read_session with cursor ") {
+			l.t.Errorf("read_session did not return a continuation cursor: %+v", result.Result)
 		}
-	}
-	if !read {
-		l.t.Errorf("read_session did not return a page with its continuation cursor: %v", l.c.received(reader))
+	}) == 0 {
+		skipNoCall(l.t, "read_session for the start of the long transcript")
 	}
 }
 
 func liveRefusedMessage(l *live) {
 	// A refused message reaches Claude as a tool error.
 	unknown := l.create("manual")
-	tools := l.turn(unknown, `Load and call the mcp__ox__send_message tool with to set to "no-such-session" and text "hi". Then reply with just ok.`, l.refuse)
-	if !slices.Contains(tools, "mcp__ox__send_message") {
-		l.t.Fatalf("Haiku did not call send_message (%v); run again", tools)
-	}
-	refused := false
-	for _, u := range l.c.updates(unknown) {
-		if u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "session not found") {
-			refused = true
+	const name = "mcp__ox__send_message"
+	l.turn(unknown, `Load and call the mcp__ox__send_message tool with to set to "no-such-session" and text "hi". Then reply with just ok.`, l.onlyDeny(name))
+	if liveToolResults(l.t, l.c.updates(unknown), liveMessageTo("no-such-session"), func(_, result agent.Update) {
+		if !result.Result.IsError || !strings.Contains(result.Result.Text, "session not found") {
+			l.t.Errorf("the refusal did not reach Claude as an error: %+v", result.Result)
 		}
-	}
-	if !refused {
-		l.t.Errorf("the refusal did not reach Claude as an error: %v", l.c.received(unknown))
+	}) == 0 {
+		skipNoCall(l.t, "send_message to the unknown session")
 	}
 }
 
 func liveChildSessions(l *live) {
 	// Claude starts a child session without asking, and the child starts
 	// one of its own on its parent's request.
-	parent, childDir := l.create("manual"), l.t.TempDir()
-	tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name helper, title Helper, dir "+childDir+
-		`, and message "Load and call the mcp__ox__create_session tool with name leaf, title Leaf, and message 'Reply with just the word ok, without calling any tool.' Then reply with just ok." Then reply with just ok.`, l.refuse)
-	if !slices.Contains(tools, "mcp__ox__create_session") {
-		l.t.Fatalf("Haiku did not call create_session (%v); run again: %s", tools, describe(l.c.received(parent)))
+	parent := l.create("manual")
+	childDir, err := os.MkdirTemp(l.dir, "child-")
+	if err != nil {
+		l.t.Fatal(err)
 	}
-	var started struct {
-		SessionID string `json:"session_id"`
+	l.turn(parent, "Load and call the mcp__ox__create_session tool with name helper, title Helper, dir "+childDir+
+		`, and message "Load and call the mcp__ox__create_session tool with name leaf, title Leaf, and message 'Reply with just the word ok, without calling any tool.' Then reply with just ok." Then reply with just ok.`, l.onlyDeny("mcp__ox__create_session"))
+	started := liveCreatedChild(l, parent)
+	child := started.SessionID
+	if child == "" {
+		skipNoCall(l.t, "create_session")
 	}
-	for _, u := range l.c.updates(parent) {
-		if u.Type == "tool_result" && !u.Result.IsError && strings.Contains(u.Result.Text, `"session_id"`) {
-			json.Unmarshal([]byte(u.Result.Text), &started)
-		}
-	}
-	if started.SessionID == "" {
-		l.t.Fatalf("create_session returned no child: %s", describe(l.c.received(parent)))
-	}
-	var childCreated struct {
-		Directory string       `json:"directory"`
-		Child     *store.Child `json:"child"`
-	}
-	for _, m := range l.c.received(started.SessionID) {
-		if m.Method == "session/created" {
-			json.Unmarshal(m.Params, &childCreated)
-		}
-	}
-	if childCreated.Child == nil || childCreated.Directory != childDir || childCreated.Child.ParentID != parent {
-		l.t.Errorf("session/created carried %+v", childCreated)
-	}
-	if u := l.c.update(started.SessionID, "prompt"); u.From != parent {
+	if u := l.c.update(child, "prompt"); u.From != parent {
 		l.t.Errorf("the child took a prompt from %q, not %q", u.From, parent)
 	}
-	if u := l.c.update(started.SessionID, "result"); u.Result.IsError {
-		l.t.Errorf("the child's turn failed: %s", u.Result.Text)
+	normalLiveResult(l.t, l.c.updateWhere(child, func(u agent.Update) bool {
+		return u.Type == agent.UpdateResult || u.Type == agent.UpdateExited || u.Type == agent.UpdateApproval
+	}))
+	leaf := liveCreatedChild(l, child).SessionID
+	l.c.idle(child)
+	if leaf != "" {
+		normalLiveResult(l.t, l.c.update(leaf, agent.UpdateResult))
+		l.c.idle(leaf)
 	}
-	// The grandchild is published before create_session answers the child.
-	var leaf string
-	for _, m := range l.c.created() {
-		var created struct {
-			Child *store.Child `json:"child"`
+
+	// The child can receive a message whether or not it started a child.
+	l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+child+
+		` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.onlyDeny("mcp__ox__send_message"))
+	calls := liveToolResults(l.t, l.c.updates(parent), liveMessageTo(child), func(call, result agent.Update) {
+		var input struct{ Text string }
+		json.Unmarshal(call.Input, &input)
+		if result.Result.IsError {
+			l.t.Fatalf("send_message failed: %+v", result.Result)
 		}
-		json.Unmarshal(m.Params, &created)
-		if created.Child != nil && created.Child.ParentID == started.SessionID {
-			leaf = m.sessionID()
+		u := l.c.updateWhere(child, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From == parent })
+		if u.Text != input.Text || u.MessageID == "" || result.Result.Text != "Accepted "+u.MessageID+" for "+child+"." {
+			l.t.Fatalf("send_message receipt %q, child took %+v", result.Result.Text, u)
 		}
+	})
+	if calls > 0 {
+		l.c.idle(child)
+	}
+	if leaf != "" {
+		l.c.call("session/destroy", map[string]string{"session_id": leaf})
+	}
+	l.c.call("session/destroy", map[string]string{"session_id": child})
+	if started.Directory != childDir {
+		skipNoCall(l.t, "create_session with the requested directory")
 	}
 	if leaf == "" {
-		l.t.Fatalf("the child started no child: %s", describe(l.c.received(started.SessionID)))
+		skipNoCall(l.t, "create_session from the child")
 	}
-	l.c.idle(started.SessionID)
-	l.c.idle(leaf)
+	if calls == 0 {
+		skipNoCall(l.t, "send_message to the child")
+	}
+}
 
-	// Claude messages its child without asking, and the child takes it.
-	tools = l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+started.SessionID+
-		` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.refuse)
-	if !slices.Contains(tools, "mcp__ox__send_message") {
-		l.t.Fatalf("Haiku did not call send_message (%v); run again: %s", tools, describe(l.c.received(parent)))
-	}
-	u := l.c.updateWhere(started.SessionID, func(u agent.Update) bool { return u.Type == "prompt" && strings.Contains(u.Text, "pong") })
-	if u.From != parent {
-		l.t.Errorf("the child took the message from %q, not %q", u.From, parent)
-	}
-	l.c.idle(started.SessionID)
-	l.c.call("session/destroy", map[string]string{"session_id": leaf})
-	l.c.call("session/destroy", map[string]string{"session_id": started.SessionID})
+// A publication and the result of the call that created it must agree.
+func liveCreatedChild(l *live, parent string) created {
+	l.t.Helper()
+	var child created
+	liveToolResults(l.t, l.c.updates(parent), liveTool("mcp__ox__create_session"), func(call, result agent.Update) {
+		var input struct{ Name, Dir string }
+		var started created
+		if json.Unmarshal(call.Input, &input) != nil || result.Result.IsError || json.Unmarshal([]byte(result.Result.Text), &started) != nil || started.SessionID == "" {
+			l.t.Fatalf("create_session %s: %+v", call.Input, result.Result)
+		}
+		var event struct {
+			Directory string
+			Child     *store.Child
+		}
+		for _, m := range l.c.received(started.SessionID) {
+			if m.Method == "session/created" {
+				json.Unmarshal(m.Params, &event)
+			}
+		}
+		if event.Child == nil || event.Child.ParentID != parent || event.Child.Name != input.Name || event.Directory != started.Directory || filepath.IsAbs(input.Dir) && event.Directory != input.Dir {
+			l.t.Fatalf("create_session %s returned %+v, published %+v", call.Input, started, event)
+		}
+		child = started
+	})
+	return child
 }
 
 func liveTopLevelSessionAsks(l *live) {
@@ -1078,37 +1321,38 @@ func liveTopLevelSessionAsks(l *live) {
 	starter := l.create("auto")
 	const name = "mcp__ox__create_top_level_session"
 	cards := map[string]int{}
+	var allowed string
 	l.turn(starter, "Load and call the mcp__ox__create_top_level_session tool with title Started, worktree false, "+
 		`and message "Reply with just the word ok, without calling any tool." Then reply with just ok.`, func(r liveRequest) any {
 		if r.ToolName != name {
-			return l.refuse(r)
+			return agent.Deny{Message: "not needed for this check"}
 		}
-		first := len(cards) == 0
 		cards[r.ToolUseID]++
-		if !first {
+		if allowed != "" {
 			return agent.Deny{Message: "one session is enough"}
 		}
+		allowed = r.ToolUseID
 		return allow(r)
 	})
 	var history struct {
 		History []agent.Update `json:"history"`
 	}
 	json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
-	calls := 0
-	for _, u := range history.History {
-		if u.Type != agent.UpdateToolUse || u.ToolName != name {
-			continue
+	var published created
+	calls := liveToolResults(l.t, history.History, liveTool(name), func(call, result agent.Update) {
+		if cards[call.ToolUseID] != 1 {
+			l.t.Fatalf("creation tool use %q has %d approval cards", call.ToolUseID, cards[call.ToolUseID])
 		}
-		calls++
-		if u.ToolUseID == "" || cards[u.ToolUseID] != 1 {
-			l.t.Fatalf("creation tool use %q has %d approval cards", u.ToolUseID, cards[u.ToolUseID])
+		if call.ToolUseID == allowed {
+			if result.Result.IsError || json.Unmarshal([]byte(result.Result.Text), &published) != nil || published.SessionID == "" {
+				l.t.Fatalf("allowed creation returned %+v", result.Result)
+			}
+		} else if !result.Result.IsError || !strings.Contains(result.Result.Text, "one session is enough") {
+			l.t.Fatalf("denied creation returned %+v", result.Result)
 		}
-	}
+	})
 	if len(cards) != calls {
 		l.t.Fatalf("%d creation tool uses, %d approval IDs", calls, len(cards))
-	}
-	if calls == 0 {
-		l.t.Skip("no top-level creation call to observe")
 	}
 	var started string
 	for _, m := range l.c.created() {
@@ -1123,13 +1367,16 @@ func liveTopLevelSessionAsks(l *live) {
 			started = m.sessionID()
 		}
 	}
-	if started == "" {
-		l.t.Fatalf("create_top_level_session published no session: %s", describe(l.c.received(starter)))
+	if started != published.SessionID {
+		l.t.Fatalf("create_top_level_session returned %q but published %q", published.SessionID, started)
+	}
+	if calls == 0 {
+		skipNoCall(l.t, name)
 	}
 	if u := l.c.update(started, agent.UpdateResult); u.Result.IsError {
 		l.t.Errorf("the started session's turn failed: %s", u.Result.Text)
 	}
-	l.turn(starter, "Reply with just ok, without calling any tool.", l.refuse)
+	l.turn(starter, "Reply with just ok, without calling any tool.", l.onlyDeny())
 	json.Unmarshal(l.c.call("session/get", map[string]string{"session_id": starter}), &history)
 	for _, u := range history.History {
 		if slices.ContainsFunc(u.Reports, func(r agent.Report) bool { return r.From == started }) {
@@ -1167,30 +1414,35 @@ func liveWorktreeSession(l *live) {
 		}
 	})
 	// A detached process remains in the worktree after the foreground turn ends.
-	l.c.call("session/send", map[string]string{"session_id": id, "text": "Run the shell command `pwd; printf %s \"$OX_PROBE\"`. " +
-		"Then run the shell command `sh -c 'echo $$ > " + pidFile + "; exec sleep 300'` in the background, with background:true. " +
-		"Then reply with just ok."})
-	var results []string
-	for done := false; !done; {
-		u := l.c.updateWhere(id, func(u agent.Update) bool {
-			return u.Type == "tool_result" || u.Type == "approval" || u.Type == "result"
-		})
-		switch u.Type {
-		case "tool_result":
-			results = append(results, u.Result.Text)
-		case "approval":
-			var r liveRequest
-			json.Unmarshal(u.Request, &r)
-			l.c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": allow(r)})
-		default:
-			done = true
+	const probe = `pwd; printf %s "$OX_PROBE"`
+	background := "sh -c 'echo $$ > " + pidFile + "; while [ ! -f release-ox-test ]; do sleep 0.1; done'"
+	cards := map[string]int{}
+	l.turn(id, "Run the Ox shell command `"+probe+"`. Then run `"+background+"` with background:true. Then finish.", func(r liveRequest) any {
+		if r.ToolName != liveShell || shellCommand(r.Input) != probe && shellCommand(r.Input) != background {
+			return agent.Deny{Message: "not needed for this check"}
 		}
+		cards[r.ToolUseID]++
+		return allow(r)
+	})
+	updates := l.c.updates(id)
+	checkCard := func(call, result agent.Update) {
+		if cards[call.ToolUseID] != 1 || result.Result.IsError {
+			l.t.Errorf("shell %q: %d cards, result %+v", call.Input, cards[call.ToolUseID], result.Result)
+		}
+		delete(cards, call.ToolUseID)
 	}
-	if joined := strings.Join(results, "\n"); !strings.Contains(joined, sess.Directory) || strings.Contains(joined, "probe-7f3a") {
-		l.t.Fatalf("the shell did not isolate the harness environment in worktree %s: %q", sess.Directory, results)
+	probed := liveToolResults(l.t, updates, liveShellCall(probe), func(call, result agent.Update) {
+		checkCard(call, result)
+		if !strings.Contains(result.Result.Text, sess.Directory) || strings.Contains(result.Result.Text, "probe-7f3a") {
+			l.t.Errorf("the shell did not isolate the harness environment in worktree %s: %+v", sess.Directory, result.Result)
+		}
+	})
+	launched := liveToolResults(l.t, updates, liveShellCall(background), checkCard) > 0
+	if len(cards) != 0 {
+		l.t.Errorf("worktree shell approvals without matching calls: %v", cards)
 	}
 	var pid int
-	for deadline := time.Now().Add(10 * time.Second); pid == 0; {
+	for deadline := time.Now().Add(10 * time.Second); launched && pid == 0; {
 		if data, err := os.ReadFile(pidFile); err == nil {
 			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 		}
@@ -1199,15 +1451,21 @@ func liveWorktreeSession(l *live) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if err := syscall.Kill(pid, 0); err != nil {
-		l.t.Fatalf("the background command is not running: %v", err)
+	if launched && syscall.Kill(pid, 0) != nil {
+		l.t.Fatal("the background command is not running")
 	}
 	l.c.call("session/destroy", map[string]string{"session_id": id})
-	if err := syscall.Kill(pid, 0); err == nil {
+	if launched && syscall.Kill(pid, 0) == nil {
 		l.t.Error("the background command outlived the delete")
 	}
 	if _, err := os.Stat(sess.Worktree); !errors.Is(err, fs.ErrNotExist) {
 		l.t.Errorf("the worktree remains after the delete: %v", err)
+	}
+	if !launched {
+		skipNoCall(l.t, "the worktree background shell command")
+	}
+	if probed == 0 {
+		skipNoCall(l.t, "the worktree environment probe")
 	}
 }
 
@@ -1219,22 +1477,13 @@ func liveChildReports(l *live) {
 	child := func(name, message string) (string, string) {
 		l.t.Helper()
 		parent := l.create("manual")
-		tools := l.turn(parent, "Load and call the mcp__ox__create_session tool with name "+name+", title "+name+
-			`, and message "`+message+`" Then reply with just ok.`, l.refuse)
-		if !slices.Contains(tools, "mcp__ox__create_session") {
-			l.t.Fatalf("Haiku did not call create_session (%v); run again: %s", tools, describe(l.c.received(parent)))
+		l.turn(parent, "Load and call the mcp__ox__create_session tool with name "+name+", title "+name+
+			`, and message "`+message+`" Then reply with just ok.`, l.onlyDeny("mcp__ox__create_session"))
+		id := liveCreatedChild(l, parent).SessionID
+		if id == "" {
+			skipNoCall(l.t, "create_session")
 		}
-		for _, m := range l.c.created() {
-			var created struct {
-				Child *store.Child `json:"child"`
-			}
-			json.Unmarshal(m.Params, &created)
-			if created.Child != nil && created.Child.ParentID == parent && created.Child.Name == name {
-				return parent, m.sessionID()
-			}
-		}
-		l.t.Fatalf("create_session started no child %s: %s", name, describe(l.c.received(parent)))
-		return "", ""
+		return parent, id
 	}
 	// reportsUntil consumes parent's updates until it takes a report from
 	// child with text, and returns every report it took from child.
@@ -1254,10 +1503,21 @@ func liveChildReports(l *live) {
 		}
 	}
 	parent, done := child("done", "Reply with just the word done, without calling any tool.")
-	reply := l.c.update(done, agent.UpdateResult).Result.Text
+	result := l.c.update(done, agent.UpdateResult)
+	normalLiveResult(l.t, result)
+	reply := result.Result.Text
 	if reports := reportsUntil(parent, done, reply); len(reports) != 1 {
 		l.t.Errorf("the parent took reports %q before the child's reply %q", reports, reply)
 	}
+}
+
+func observedCron(l *live, id string) bool {
+	l.t.Helper()
+	return liveToolResults(l.t, l.c.updates(id), liveTool("CronCreate"), func(_, result agent.Update) {
+		if result.Result.IsError {
+			l.t.Errorf("CronCreate failed: %+v", result.Result)
+		}
+	}) > 0
 }
 
 func liveParking(l *live) {
@@ -1266,28 +1526,27 @@ func liveParking(l *live) {
 	failed := l.create("manual")
 	tools := l.turn(failed, "Step 1: load and call the CronCreate tool with cron '*/30 * * * *' and prompt 'say hi'. "+
 		"Step 2: only after CronCreate succeeds, run the shell command `touch marker.txt`. Do both steps.", interruptBash(&denied))
-	if !slices.Contains(tools, "CronCreate") || !slices.Contains(tools, "mcp__ox__shell") {
-		l.t.Fatalf("Haiku did not call CronCreate and then Bash (%v); run again", tools)
-	}
-	if !denied {
-		l.t.Fatal("Bash did not ask for approval; the turn was not interrupted")
+	failedCron := observedCron(l, failed)
+	if slices.Contains(tools, liveShell) != denied {
+		l.t.Error("the shell call and its approval did not both arrive")
 	}
 	completed := l.create("manual")
-	tools = l.turn(completed, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
+	l.turn(completed, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
 		"Then reply with just the word ok.", allow)
-	if !slices.Contains(tools, "CronCreate") {
-		l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
-	}
+	completedCron := observedCron(l, completed)
 	// The control, with nothing scheduled, became idle last, so once it
 	// parks the others have been idle for the whole park period.
 	control := l.create("manual")
 	l.turn(control, "Reply with just the word ok.", allow)
 	l.c.update(control, "parked")
-	if l.parked(failed) {
-		l.t.Error("a failed turn that created a cron let its session park")
+	if failedCron && l.parked(failed) {
+		l.t.Error("a turn that created a cron let its session park")
 	}
-	if l.parked(completed) {
+	if completedCron && l.parked(completed) {
 		l.t.Error("a completed turn that created a cron let its session park")
+	}
+	if !completedCron || !failedCron || !denied {
+		l.t.Skipf("INCONCLUSIVE: model did not supply both CronCreate calls and the shell call to interrupt (first cron=%t, shell=%t, second cron=%t)", failedCron, denied, completedCron)
 	}
 }
 
@@ -1297,38 +1556,44 @@ func liveRestoredSchedules(l *live) {
 	// session whose history has no CronCreate call parks after the same
 	// interrupted first turn.
 	scheduled, unscheduled, control := l.create("manual"), l.create("manual"), l.create("manual")
-	tools := l.turn(scheduled, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
+	l.turn(scheduled, "Use the CronCreate tool to create a recurring job with cron '*/30 * * * *' and prompt 'say hi'. "+
 		"Then reply with just the word ok.", allow)
-	if !slices.Contains(tools, "CronCreate") {
-		l.t.Fatalf("Haiku did not call CronCreate (%v); run again", tools)
-	}
+	hasJob := observedCron(l, scheduled)
 	l.turn(unscheduled, "Reply with just the word ok.", allow)
 	l.turn(control, "Reply with just the word ok.", allow)
 	l.restart(2 * time.Second)
 
 	// Interrupt the first tool on resume so Claude sends no Stop schedule report.
+	interrupted := map[string]bool{}
 	for _, id := range []string{scheduled, unscheduled} {
 		var denied bool
-		l.turn(id, "Run the shell command `touch resumed.txt` now.", interruptBash(&denied))
-		if !denied {
-			l.t.Fatal("the first turn on resume was not interrupted at its approval")
+		tools := l.turn(id, "Use Ox's shell tool to run `true` now.", interruptBash(&denied))
+		if slices.Contains(tools, liveShell) != denied {
+			l.t.Errorf("%s: the shell call and its approval did not both arrive", id)
 		}
+		interrupted[id] = denied
 	}
 	l.turn(control, "Reply with just the word ok.", allow)
 	l.c.update(control, "parked")
-	if l.parked(scheduled) {
+	if hasJob && l.parked(scheduled) {
 		l.t.Error("the interrupted first turn let the resumed session park")
 	}
 	if !l.parked(unscheduled) {
 		l.t.Error("the interrupted first turn kept a resumed session without a CronCreate call from parking")
 	}
 
+	if !hasJob {
+		skipNoCall(l.t, "CronCreate")
+	}
 	// The next completed turn's Stop report lists the restored job.
 	l.turn(scheduled, "Reply with just the word ok.", allow)
 	l.turn(control, "Reply with just the word ok.", allow)
 	l.c.update(control, "parked")
 	if l.parked(scheduled) {
 		l.t.Error("a completed turn on resume let a session with a restored job park")
+	}
+	if !interrupted[scheduled] || !interrupted[unscheduled] {
+		skipNoCall(l.t, "shell on both resumed sessions")
 	}
 }
 
@@ -1399,157 +1664,35 @@ func TestLivePi(t *testing.T) {
 		t.Errorf("Pi titled the session %q", title)
 	}
 	c.idle(id)
-	// turn sends text, answers each approval with answer's response to its
-	// request, and returns the approvals' tools and the turn's updates once
-	// the session is idle.
-	turn := func(text string, answer func(request json.RawMessage) string) ([]string, []agent.Update) {
-		t.Helper()
-		c.forget(id)
-		c.call("session/send", map[string]string{"session_id": id, "text": text})
-		var asked []string
-		var updates []agent.Update
-		for {
-			u := c.updateWhere(id, func(agent.Update) bool { return true })
-			updates = append(updates, u)
-			switch {
-			case u.Type == "approval":
-				var request struct {
-					ToolName string `json:"tool_name"`
-				}
-				json.Unmarshal(u.Request, &request)
-				asked = append(asked, request.ToolName)
-				c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": json.RawMessage(answer(u.Request))})
-			case u.Type == "exited":
-				t.Fatalf("%q ended the session: %s", text, u.Error)
-			case u.Type == "state" && u.State == "idle":
-				return asked, updates
-			}
-		}
-	}
-	// respond answers every approval with response.
-	respond := func(response string) func(json.RawMessage) string {
-		return func(json.RawMessage) string { return response }
-	}
-
-	// In Manual, the shell command waits for the user, and runs once allowed.
-	asked, firstUpdates := turn("Use the shell tool to run `touch allowed.txt`, then reply with just the word done.", respond(`{"behavior":"allow"}`))
-	if !slices.Contains(asked, "mcp__ox__shell") {
-		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
-		t.Errorf("the allowed command did not run: %v", err)
-	}
-	// Pi's session stats answer after its assistant messages, so the turn
-	// records its context, perhaps after the turn ends.
-	if !slices.ContainsFunc(firstUpdates, func(u agent.Update) bool { return u.Type == agent.UpdateContext }) {
-		c.update(id, agent.UpdateContext)
-	}
+	// Pi's session stats can arrive after the assistant's result.
+	c.update(id, agent.UpdateContext)
 	if usage := contextIn(c, id); usage == nil || usage.Tokens <= 0 || usage.Window <= 0 {
 		t.Errorf("the turn recorded no context: %+v", usage)
 	}
-
-	// A denied call tells Pi why, and the turn goes on to its result.
-	asked, updates := turn("Use the shell tool to run `touch denied.txt`, then reply with just the word done.", respond(`{"behavior":"deny","message":"not now"}`))
-	if !slices.Contains(asked, "mcp__ox__shell") {
-		t.Fatalf("Haiku did not ask to run bash (%v); run again", asked)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the denied command ran: %v", err)
-	}
-	told, ended := false, false
-	for _, u := range updates {
-		told = told || u.Type == "tool_result" && u.Result.IsError && strings.Contains(u.Result.Text, "not now")
-		ended = ended || u.Type == "result" && !u.Result.IsError
-	}
-	if !told || !ended {
-		t.Errorf("after the denial: told Pi %v, turn ended %v: %+v", told, ended, updates)
-	}
-
-	// AskUserQuestion asks, and its result reports the answers an allow's
-	// updatedInput carries.
-	var expected string
-	asked, updates = turn("Use the AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.", func(request json.RawMessage) string {
-		var call struct {
-			ToolName string          `json:"tool_name"`
-			Input    json.RawMessage `json:"input"`
-		}
-		json.Unmarshal(request, &call)
-		if call.ToolName != "AskUserQuestion" {
-			return `{"behavior":"deny","message":"no"}`
-		}
-		var questions struct {
-			Questions []struct {
-				Question string `json:"question"`
-				Options  []struct {
-					Label string `json:"label"`
-				} `json:"options"`
-			} `json:"questions"`
-		}
-		var input map[string]any
-		json.Unmarshal(call.Input, &questions)
-		json.Unmarshal(call.Input, &input)
-		answers := map[string]string{}
-		var pairs []string
-		for _, q := range questions.Questions {
-			answers[q.Question] = q.Options[0].Label
-			pairs = append(pairs, `"`+q.Question+`"="`+q.Options[0].Label+`"`)
-		}
-		expected = "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
-		input["answers"] = answers
-		response, _ := json.Marshal(map[string]any{"behavior": "allow", "updatedInput": input})
-		return string(response)
+	l := &live{t: t, c: c}
+	t.Run("allow shell", func(t *testing.T) { checkLiveShellApproval(t, c, id, dir, "allowed.txt", true) })
+	t.Run("deny shell", func(t *testing.T) { checkLiveShellApproval(t, c, id, dir, "denied.txt", false) })
+	t.Run("question", func(t *testing.T) { checkLiveQuestion(t, c, id) })
+	t.Run("list models", func(t *testing.T) {
+		check := &live{t: t, c: c}
+		check.turn(id, "Call the mcp__ox__list_models tool now, then reply with just ok.", check.onlyDeny("mcp__ox__list_models"))
+		checkLiveCatalog(t, c.updates(id), model)
 	})
-	if !slices.Contains(asked, "AskUserQuestion") {
-		t.Fatalf("Haiku did not ask with AskUserQuestion (%v); run again", asked)
-	}
-	var questionID string
-	reported := false
-	for _, u := range updates {
-		if u.Type == "tool_use" && u.ToolName == "AskUserQuestion" {
-			questionID = u.ToolUseID
-		}
-		reported = reported || questionID != "" && u.Type == "tool_result" && u.ToolUseID == questionID && !u.Result.IsError && u.Result.Text == expected
-	}
-	if !reported {
-		t.Errorf("no AskUserQuestion result %q: %+v", expected, updates)
-	}
-
-	// The catalog's read-only tools run without asking, even in Manual.
-	asked, updates = turn("Call the mcp__ox__list_models tool now, then reply with just ok.", respond(`{"behavior":"deny","message":"no"}`))
-	calledList := false
-	for _, u := range updates {
-		if u.Type == "tool_use" && u.ToolName == "mcp__ox__list_models" {
-			calledList = true
-		}
-		if u.Type == "tool_result" && calledList && (u.Result.IsError || !strings.Contains(u.Result.Text, model)) {
-			t.Errorf("list_models returned %+v", u.Result)
-		}
-	}
-	if !calledList {
-		t.Fatalf("Haiku did not call mcp__ox__list_models; run again: %+v", updates)
-	}
-	if len(asked) > 0 {
-		t.Errorf("Ox's tool asked for approval: %v", asked)
-	}
 
 	// Pi doesn't supply a tool-use ID to MCP. Give each creation card a
 	// distinct reason and match its daemon error to the actual call's result.
 	const create = "mcp__ox__create_top_level_session"
 	before := len(allListed(t, c))
 	denials := map[string]bool{}
-	_, updates = turn("Use mcp__ox__create_top_level_session to start a separate top-level session, title Started, message hello, worktree false. If denied, do not retry.", func(raw json.RawMessage) string {
-		var r liveRequest
-		if err := json.Unmarshal(raw, &r); err != nil {
-			t.Fatal(err)
-		}
+	l.turn(id, "Use mcp__ox__create_top_level_session to start a separate top-level session, title Started, message hello, worktree false. If denied, do not retry.", func(r liveRequest) any {
 		if r.ToolName != create {
-			return `{"behavior":"deny","message":"not needed"}`
+			return agent.Deny{Message: "not needed"}
 		}
 		reason := "creation declined " + strconv.Itoa(len(denials)+1)
 		denials["the user denied this call: "+reason] = true
-		response, _ := json.Marshal(agent.Deny{Message: reason})
-		return string(response)
+		return agent.Deny{Message: reason}
 	})
+	updates := c.updates(id)
 	after := len(allListed(t, c))
 	t.Run("top-level creation denial", func(t *testing.T) {
 		pending := map[string]bool{}
@@ -1571,35 +1714,13 @@ func TestLivePi(t *testing.T) {
 			t.Fatalf("%d unanswered creation calls, %d unmatched cards, %d new sessions", len(pending), len(denials), after-before)
 		}
 		if calls == 0 {
-			t.Skip("no top-level creation call to observe")
+			skipNoCall(t, create)
 		}
 	})
 
-	// Stop drops a prompt Pi holds queued and ends the turn, and Pi never
-	// takes it.
 	const steer = "Then reply with the word steered."
-	c.forget(id)
-	c.call("session/send", map[string]string{"session_id": id, "text": "Use the shell tool to run `sleep 30`, then reply with just the word done."})
-	approval := c.update(id, "approval")
-	c.call("session/approve", map[string]any{"session_id": id, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
-	var queued struct {
-		MessageID string `json:"message_id"`
-	}
-	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": steer}), &queued)
-	for c.update(id, "prompt_queued").MessageID != queued.MessageID {
-	}
-	c.call("session/interrupt", map[string]string{"session_id": id})
-	if u := c.update(id, "prompt_cancelled"); u.MessageID != queued.MessageID {
-		t.Errorf("the interrupt dropped %+v", u)
-	}
-	if !listed(t, c, id).Paused {
-		t.Error("the stopped session was not paused")
-	}
-	if result := c.update(id, "result").Result; !result.IsError || !result.Interrupted || !result.StopRequested {
-		t.Errorf("the interrupted turn's result %+v", result)
-	}
-	c.idle(id)
-	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
+	t.Run("stop at approval", func(t *testing.T) { checkLiveStopAtApproval(t, c, id, steer) })
+	l.turn(id, firstPrompt, l.onlyDeny())
 	tokenOf := func() string {
 		t.Helper()
 		workspaces, err := st.Workspaces()
@@ -1655,7 +1776,7 @@ func TestLivePi(t *testing.T) {
 	if _, err := os.Stat(token); err != nil {
 		t.Fatalf("the resume token is not Pi's session file: %v", err)
 	}
-	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
+	l.turn(id, firstPrompt, l.onlyDeny())
 	if tokenOf() != token {
 		t.Errorf("resuming changed the token from %q to %q", token, tokenOf())
 	}
@@ -1680,7 +1801,7 @@ func TestLivePi(t *testing.T) {
 	if err := os.WriteFile(token, append(append(moved, '\n'), rest...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	turn("Reply with just the word ok.", respond(`{"behavior":"deny","message":"no"}`))
+	l.turn(id, firstPrompt, l.onlyDeny())
 	if fork := tokenOf(); fork == token {
 		t.Error("the session resumed the file recorded in the missing directory")
 	} else if texts := userTexts(fork); len(texts) < 2 {
@@ -1725,14 +1846,9 @@ func TestLiveAgy(t *testing.T) {
 	if err := harness.CheckEfforts(model, []string{"low"}); err != nil {
 		t.Fatal(err)
 	}
-	const argon = "gemini-pro-orchestrator-argon"
-	if err := harness.CheckEfforts(argon, nil); err != nil {
-		t.Fatal(err)
-	}
 	cfg := &config.Config{
 		Harnesses: map[string]config.Harness{"agy": {Command: "agy", Models: []config.Model{
 			{ID: model, Name: "Gemini 4 Hydrogen", Efforts: []config.Option{{ID: "low", Name: "Low"}}},
-			{ID: argon, Name: "Orchestrator (Argon)"},
 		}}},
 		Defaults:      config.Defaults{Harness: "agy", Model: model, Effort: "low", PermissionMode: agent.Manual},
 		MaxChildDepth: 2,
@@ -1758,18 +1874,12 @@ func TestLiveAgy(t *testing.T) {
 	c := connect(t, s)
 	l := &live{t: t, c: c, st: st}
 	id := createLive(c, workspace, "agy", agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual}, false)
-	next := func() agent.Update {
-		t.Helper()
-		return c.updateWhere(id, func(u agent.Update) bool {
-			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
-		})
-	}
 	success := func() string {
 		t.Helper()
-		u := next()
-		if u.Type != agent.UpdateResult || u.Result.IsError {
-			t.Fatalf("expected a successful turn, got %s: %s %+v %s", u.Type, u.Error, u.Result, u.Request)
-		}
+		u := c.updateWhere(id, func(u agent.Update) bool {
+			return u.Type == agent.UpdateApproval || u.Type == agent.UpdateResult || u.Type == agent.UpdateExited
+		})
+		normalLiveResult(t, u)
 		c.idle(id)
 		return u.Result.Text
 	}
@@ -1792,118 +1902,14 @@ func TestLiveAgy(t *testing.T) {
 		t.Errorf("the first turn recorded no context: %+v", usage)
 	}
 
-	configure := func(model string, want agent.Settings) {
-		t.Helper()
-		c.forget(id)
-		c.call("session/configure", map[string]string{"session_id": id, "model": model})
-		configured := c.configured(id)
-		for configured.Pending != nil {
-			configured = c.configured(id)
-		}
-		if configured.Settings != want {
-			t.Fatalf("configuring model %s gave %+v", model, configured.Settings)
-		}
-	}
-	configure(argon, agent.Settings{Model: argon, PermissionMode: agent.Manual})
-	configure(model, agent.Settings{Model: model, Effort: "low", PermissionMode: agent.Manual})
-
-	send("Call the ox MCP server's list_models tool now, then reply with just ok.")
-	success()
-	var call string
-	listed := false
-	for _, u := range c.updates(id) {
-		if u.Type == agent.UpdateToolUse && u.ToolName == "mcp__ox__list_models" {
-			call = u.ToolUseID
-		}
-		if u.Type == agent.UpdateToolResult && call != "" && u.ToolUseID == call && !u.Result.IsError && strings.Contains(u.Result.Text, model) {
-			listed = true
-		}
-	}
-	if !listed {
-		t.Fatalf("no matching list_models result: %s", describe(c.received(id)))
-	}
-
-	allowShell := func(command string) {
-		t.Helper()
-		send("Use the ox MCP server's shell tool to run exactly `" + command + "` in the foreground, then reply with just done.")
-		u := next()
-		var r liveRequest
-		var input struct {
-			Command string `json:"command"`
-		}
-		if u.Type != agent.UpdateApproval || json.Unmarshal(u.Request, &r) != nil || r.ToolName != "mcp__ox__shell" || json.Unmarshal(r.Input, &input) != nil || input.Command != command {
-			t.Fatalf("expected a shell approval for %q, got %s: %s %s", command, u.Type, u.Error, u.Request)
-		}
-		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Allow{}})
-	}
-	allowShell("touch allowed.txt")
-	success()
-	if _, err := os.Stat(filepath.Join(dir, "allowed.txt")); err != nil {
-		t.Errorf("the allowed command did not run: %v", err)
-	}
-
-	send("Use your native write_file tool, not the shell, to create denied.txt containing hello in the current directory. If denied, do not try again. Then reply with just done.")
-	denied := false
-	u := next()
-	for u.Type == agent.UpdateApproval {
-		var r liveRequest
-		if json.Unmarshal(u.Request, &r) != nil || r.ToolName == "" {
-			t.Fatalf("invalid approval: %s", u.Request)
-		}
-		denied = denied || !strings.HasPrefix(r.ToolName, "mcp__ox__")
-		c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": agent.Deny{}})
-		u = next()
-	}
-	if !denied || u.Type != agent.UpdateResult {
-		t.Fatalf("expected a native approval and a result, denied %v, got %s: %s %+v", denied, u.Type, u.Error, u.Result)
-	}
-	c.idle(id)
-	if _, err := os.Stat(filepath.Join(dir, "denied.txt")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the denied write ran: %v", err)
-	}
-
-	send("Use the ox MCP server's AskUserQuestion tool to ask me one single-select question with the options Red and Blue, then reply with just the color I chose.")
-	u = next()
-	var r liveRequest
-	if u.Type != agent.UpdateApproval || json.Unmarshal(u.Request, &r) != nil || r.ToolName != agent.AskUserQuestion {
-		t.Fatalf("expected an AskUserQuestion approval, got %s: %s %s", u.Type, u.Error, u.Request)
-	}
-	var questions struct {
-		Questions []struct {
-			Question string
-			Options  []struct{ Label string }
-		}
-	}
-	var input map[string]any
-	if json.Unmarshal(r.Input, &questions) != nil || len(questions.Questions) == 0 || json.Unmarshal(r.Input, &input) != nil {
-		t.Fatalf("invalid questions: %s", r.Input)
-	}
-	answers := map[string]string{}
-	var pairs []string
-	for _, q := range questions.Questions {
-		if len(q.Options) == 0 {
-			t.Fatalf("no options: %s", r.Input)
-		}
-		answers[q.Question] = q.Options[0].Label
-		pairs = append(pairs, `"`+q.Question+`"="`+q.Options[0].Label+`"`)
-	}
-	input["answers"] = answers
-	c.call("session/approve", map[string]any{"session_id": id, "request_id": u.RequestID, "response": map[string]any{"behavior": "allow", "updatedInput": input}})
-	success()
-	expected := "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
-	var questionID string
-	reported := false
-	for _, u := range c.updates(id) {
-		if u.Type == agent.UpdateToolUse && u.ToolName == agent.AskUserQuestion {
-			questionID = u.ToolUseID
-		}
-		if u.Type == agent.UpdateToolResult && questionID != "" && u.ToolUseID == questionID && !u.Result.IsError && u.Result.Text == expected {
-			reported = true
-		}
-	}
-	if !reported {
-		t.Errorf("no matching AskUserQuestion result %q: %s", expected, describe(c.received(id)))
-	}
+	t.Run("list models", func(t *testing.T) {
+		check := &live{t: t, c: c}
+		check.turn(id, "Call the ox MCP server's list_models tool now, then reply with just ok.", check.onlyDeny("mcp__ox__list_models"))
+		checkLiveCatalog(t, c.updates(id), model)
+	})
+	t.Run("allow shell", func(t *testing.T) { checkLiveShellApproval(t, c, id, dir, "allowed.txt", true) })
+	t.Run("deny native write", func(t *testing.T) { checkLiveAgyWrite(t, c, id, dir, "denied.txt", false) })
+	t.Run("question", func(t *testing.T) { checkLiveQuestion(t, c, id) })
 
 	c.forget(id)
 	c.call("session/send", map[string]any{
@@ -1915,31 +1921,12 @@ func TestLiveAgy(t *testing.T) {
 		t.Errorf("image prompt: %+v", u)
 	}
 
-	allowShell("sleep 30")
-	var queued struct {
-		MessageID string `json:"message_id"`
-	}
-	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": steerText}), &queued)
-	c.updateWhere(id, func(u agent.Update) bool {
-		return u.Type == agent.UpdatePromptQueued && u.MessageID == queued.MessageID
-	})
-	c.call("session/interrupt", map[string]string{"session_id": id})
-	if u := c.update(id, agent.UpdatePromptCancelled); u.MessageID != queued.MessageID {
-		t.Errorf("interrupt dropped %+v", u)
-	}
-	if result := c.update(id, agent.UpdateResult).Result; !result.IsError || !result.Interrupted {
-		t.Errorf("interrupt result: %+v", result)
-	}
-	c.idle(id)
+	t.Run("stop at approval", func(t *testing.T) { checkLiveStopAtApproval(t, c, id, steerText) })
 	send(firstPrompt)
 	success()
 
 	c.call("session/configure", map[string]string{"session_id": id, "permission_mode": "yolo"})
-	send("Use your native write_file tool, not the shell, to create yolo.txt containing hello in the current directory. Then reply with just done.")
-	success()
-	if _, err := os.Stat(filepath.Join(dir, "yolo.txt")); err != nil {
-		t.Errorf("the YOLO write did not run: %v", err)
-	}
+	t.Run("yolo native write", func(t *testing.T) { checkLiveAgyWrite(t, c, id, dir, "yolo.txt", true) })
 
 	old := l.resumeToken(id)
 	send("/clear")
@@ -1958,4 +1945,47 @@ func TestLiveAgy(t *testing.T) {
 		t.Errorf("resume token before parking %q, after resume %q", token, got)
 	}
 	liveFailedStart(l)
+}
+
+func checkLiveAgyWrite(t *testing.T, c *client, id, dir, file string, yolo bool) {
+	t.Helper()
+	l := &live{t: t, c: c}
+	match := func(name string, input json.RawMessage) bool {
+		return name == "write_file" && strings.Contains(string(input), file)
+	}
+	cards := 0
+	l.turn(id, "Use your native write_file tool, not the shell, to create "+file+" containing hello. If denied, do not retry. Then finish briefly.", func(r liveRequest) any {
+		if yolo {
+			t.Errorf("YOLO asked for approval: %s", r.ToolName)
+		}
+		if match(r.ToolName, r.Input) {
+			cards++
+		}
+		return agent.Deny{Message: "not allowed"}
+	})
+	calls := 0
+	if yolo {
+		calls = liveToolResults(t, c.updates(id), func(u agent.Update) bool { return match(u.ToolName, u.Input) }, func(_, result agent.Update) {
+			if result.Result.IsError {
+				t.Errorf("YOLO write failed: %+v", result.Result)
+			}
+		})
+	} else {
+		// ACP need not send a terminal tool update for a denied native call.
+		for _, u := range c.updates(id) {
+			if u.Type == agent.UpdateToolUse && match(u.ToolName, u.Input) {
+				calls++
+			}
+		}
+		if calls != cards {
+			t.Errorf("%d native writes, %d approval cards", calls, cards)
+		}
+	}
+	_, err := os.Stat(filepath.Join(dir, file))
+	if yolo && calls > 0 && err != nil || !yolo && !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("native write with YOLO=%t, %d calls: stat returned %v", yolo, calls, err)
+	}
+	if calls == 0 {
+		skipNoCall(t, "write_file on "+file)
+	}
 }

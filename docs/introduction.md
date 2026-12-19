@@ -84,12 +84,13 @@ A top-level session in a Git workspace runs in one of two working copies:
 | **New Worktree** | The commit the worktree started from. Each session gets its own folder, index, and `ox/<session ID>` branch. | Independent changes that merge later.                                 |
 
 In a shared folder, an edit or a branch switch by one session affects every
-session working there. A new worktree starts from the workspace's current
-commit, so a task that depends on uncommitted edits needs those edits committed
-first, or the shared folder.
+session working there. A new top-level worktree starts from the workspace's
+current commit, so a task that depends on uncommitted edits needs those edits
+committed first, or the shared folder.
 
 By default, children run in their parent's directory, sharing its changes even
-when the parent works in a worktree.
+when the parent works in a worktree. A child can instead start in a new worktree
+from its parent's current commit, which may differ from the workspace's commit.
 
 A worktree separates a session's edits. Every agent runs as your user, with your
 credentials and your whole file system; [permission modes](permissions.md)

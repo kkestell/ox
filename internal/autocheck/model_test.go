@@ -11,15 +11,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 )
 
 var situation = autocheck.Situation{
-	Instructions: "Commit nothing. The deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789.",
 	Dir:          "/work/repo",
-	UserMessages: []string{"clean the build"},
+	UserMessages: []string{"clean the build; the deploy token is ghp_abcdefghijklmnopqrstuvwxyz0123456789."},
 	Action:       autocheck.Action{Tool: "Bash", Command: "rm -rf build", Description: "Remove the build directory"},
 }
 
@@ -38,8 +38,7 @@ func TestDeciderRuns(t *testing.T) {
 		if req.Model != autocheck.Model || len(req.Questions) != 5 || req.Auth != "Bearer sk-or-test" {
 			t.Fatalf("request lacks the model, questions, or key: %s, %d questions, %q", req.Model, len(req.Questions), req.Auth)
 		}
-		if strings.Contains(req.State.Instructions, "ghp_") || !strings.Contains(req.State.Instructions, "[REDACTED]") ||
-			req.State.Action != situation.Action || req.State.UserMessages[0] != "clean the build" {
+		if req.State.Action != situation.Action || !slices.Equal(req.State.UserMessages, []string{"clean the build; the deploy token is [REDACTED]."}) {
 			t.Fatalf("request did not carry the redacted situation: %+v", req.State)
 		}
 	}
@@ -89,16 +88,34 @@ func TestDeciderGivesUpOnSilence(t *testing.T) {
 }
 
 func TestActionText(t *testing.T) {
+	const send = "mcp__ox__send_message"
+	const prefix = send + `: {"text":"`
+	nearLimit := strings.Repeat("x", 299-len(prefix))
 	long := strings.Repeat("x", 400)
 	for _, c := range []struct {
 		tool, input, want string
 		kept              bool
 	}{
 		{"Read", `{"file_path":"x"}`, "", false},
+		{"Write", `{"file_path":"x","content":"private"}`, "", false},
+		{"Edit", `{"file_path":"x","old_string":"private"}`, "", false},
+		{"NotebookEdit", `{"notebook_path":"x.ipynb","new_source":"private"}`, "", false},
+		{"write", `{"path":"x","content":"private"}`, "", false},
+		{"edit", `{"path":"x","oldText":"private"}`, "", false},
+		{"read_file", `{"Path":"x"}`, "", false},
+		{"write_file", `{"Path":"x","Content":"private"}`, "", false},
+		{"edit_file", `{"Path":"x","Target":"private"}`, "", false},
 		{"view_image", `{"path":"x.png"}`, "", false},
 		{"Bash", `{"command":"go test ./...","description":"Run tests"}`, "Bash: go test ./...", true},
+		{"Bash", `{"command":"echo a \u003e b"}`, "Bash: echo a > b", true},
 		{"shell", `{"command":"echo hi"}`, "shell: echo hi", true},
-		{"Edit", `{"file_path":"x"}`, `Edit: {"file_path":"x"}`, true},
+		{send, `{"to":"a"}`, send + `: {"to":"a"}`, true},
+		{send, `{"to":"a","text":"a \u003c b \u0026\u0026 c \u003e d"}`, send + `: {"to":"a","text":"a < b && c > d"}`, true},
+		{send, `{"a":"\u003e","b":"\\u003e"}`, send + `: {"a":">","b":"\\u003e"}`, true},
+		{send, `{"a":1,"a":2}`, send + `: {"a":1,"a":2}`, true},
+		{send, "{\n  \"z\": [1.50, true, null, \"\\u003c\"],\n  \"a\": {\"k\\u003e\": \"v\\u0026\"}\n}", send + `: {"z":[1.50,true,null,"<"],"a":{"k>":"v&"}}`, true},
+		{send, `not json`, send + `: not json`, true},
+		{send, `{"text":"` + nearLimit + `\u2014tail"}`, prefix + nearLimit + " …[truncated]", true},
 		{"Bash", fmt.Sprintf(`{"command":%q}`, long), "Bash: " + long[:294] + " …[truncated]", true},
 	} {
 		got, kept := autocheck.ActionText(c.tool, json.RawMessage(c.input))
@@ -198,5 +215,34 @@ func TestRecent(t *testing.T) {
 	}
 	if _, _, err := autocheck.Recent(messages, newestFirst(calls[:4], broken), "judged"); !errors.Is(err, broken) {
 		t.Errorf("a calls error before the window fills: %v, want %v", err, broken)
+	}
+}
+
+func TestDeciderPreservesUTF8AcrossClipAndRedaction(t *testing.T) {
+	// An escaped em dash straddles byte 300 in ActionText (298..300), and the
+	// appended ellipsis then straddles byte 300 in redacted()'s second clip.
+	const send = "mcp__ox__send_message"
+	const prefix = send + `: {"text":"`
+	nearLimit := strings.Repeat("x", 298-len(prefix))
+	action, kept := autocheck.ActionText(send, json.RawMessage(`{"text":"`+nearLimit+`\u2014tail"}`))
+	if !kept || !utf8.ValidString(action) || strings.ContainsRune(action, '\ufffd') {
+		t.Fatalf("ActionText produced invalid UTF-8: %q", action)
+	}
+	d := autochecktest.New(t, 0.01)
+	s := autocheck.Situation{
+		Dir:           "/w",
+		RecentActions: []string{action},
+		Action:        autocheck.Action{Tool: "Bash", Command: "echo ok"},
+	}
+	if _, err := d.Decider().Runs(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	got := d.Asked(t).State.RecentActions[0]
+	if !utf8.ValidString(got) || strings.ContainsRune(got, '\ufffd') {
+		t.Fatalf("decoded RecentActions contains invalid UTF-8: %q", got)
+	}
+	want := prefix + nearLimit + "  …[truncated]"
+	if got != want {
+		t.Fatalf("decoded RecentActions[0] = %q, want %q", got, want)
 	}
 }

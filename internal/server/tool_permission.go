@@ -28,27 +28,42 @@ type toolPermission struct {
 func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.RawMessage, toolUseID string, reply func(string, error)) {
 	refuse := func(err error) { reply("", err) }
 	shell := t.name == "shell" || t.name == "shell_process"
+	child := t.name == "create_session"
 	var args shellArgs
-	if shell {
-		var err error
-		if args, err = parseShell(t.name, raw); err != nil {
-			refuse(err)
-			return
-		}
-	} else if t.permission != autocheck.Approved && (len(raw) == 0 || raw[0] != '{') {
-		refuse(errors.New("invalid arguments"))
+	var childInput childArgs
+	var err error
+	switch {
+	case shell:
+		args, err = parseShell(t.name, raw)
+	case child:
+		childInput, err = parseChild(s, raw)
+	case t.permission != autocheck.Approved && (len(raw) == 0 || raw[0] != '{'):
+		err = errors.New("invalid arguments")
+	}
+	if err != nil {
+		refuse(err)
 		return
 	}
 	if !s.post(func() {
 		kind := "tool"
 		route := t.permission
-		// Session tools can post back to their own caller and wait. Only shell
-		// process operations execute inline on the caller's goroutine.
+		// Shell operations and child creation run inline on the caller's
+		// goroutine. Other session tools can post back to it and wait.
 		run := func() { go t.call(s.server, s, raw, reply) }
 		turn := s.shells.turn
-		if shell {
+		switch {
+		case shell:
 			kind = "shell"
-		} else if route != autocheck.Approved {
+		case child:
+			route = childInput.permission
+			if route == autocheck.OxTool {
+				if err := s.server.checkChild(s, childInput); err != nil {
+					refuse(err)
+					return
+				}
+			}
+			run = func() { s.server.startChild(s, childInput, reply) }
+		case route != autocheck.Approved:
 			s.server.mu.Lock()
 			err := s.server.checkStarterLocked(s)
 			s.server.mu.Unlock()
@@ -78,7 +93,11 @@ func (s *session) callTool(ctx context.Context, runID string, t tool, raw json.R
 			return
 		}
 		qualified := "mcp__" + mcpServerName + "__" + t.name
-		request, _ := json.Marshal(map[string]any{"tool_name": qualified, "input": raw, "tool_use_id": toolUseID})
+		input := raw
+		if child {
+			input = childInput.approvalInput(raw)
+		}
+		request, _ := json.Marshal(map[string]any{"tool_name": qualified, "input": input, "tool_use_id": toolUseID})
 		p := &toolPermission{
 			ctx: ctx, refuse: refuse, cancelled: errors.New(kind + " call cancelled"),
 			approval: agent.Approval{RequestID: "ox-" + newID(), ToolName: qualified, Request: request},

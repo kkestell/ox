@@ -2,17 +2,17 @@ import { expect, it } from "vitest";
 import {
   canSteer,
   cluster,
-  decodeComposers,
+  decodeComposer,
   editLastOnUp,
   editPatch,
   eligible,
   emptyComposer,
-  encodeComposers,
   keyAction,
   queueEditor,
   queueView,
   ready,
   restore,
+  storedComposer,
 } from "./composer.ts";
 import type { ListedSession, SessionState } from "./protocol.ts";
 
@@ -85,10 +85,10 @@ it.each(["send", "queue", "stop_and_send"] as const)(
     expect(ready({ text: "", items: [first] })).toBe(true);
     expect(ready({ text: "x", reading: new Set([Symbol()]) })).toBe(false);
     expect(ready({ text: "", items: [first, next] })).toBe(false);
-    const saved = encodeComposers(
-      new Map([["s", { text: "later", items: [next], pending: { kind, text: "", items: [first] } }]]),
-    );
-    expect(JSON.parse(saved)).toEqual([["s", "later", ["one", "two"]]]);
+    const saved = storedComposer({ text: "later", items: [next], pending: { kind, text: "", items: [first] } });
+    expect(saved).toEqual({ text: "later", images: ["one", "two"] });
+    const load = (keys: unknown) => (Array.isArray(keys) ? keys.map((key) => (key === "one" ? first : next)) : []);
+    expect(decodeComposer(JSON.stringify(saved), load)).toEqual({ text: "later", items: [first, next] });
     expect(restore("", "later")).toBe("later");
   },
 );
@@ -151,23 +151,11 @@ it("patches only changed follow-up fields and refuses empty or unchanged prompts
 it("restores the taken text ahead of later editing and saves only unsent text", () => {
   expect(restore("first", "")).toBe("first");
   expect(restore("first", "next")).toBe("first\nnext");
-  const saved = encodeComposers(
-    new Map([
-      ["a", { text: "next", pending: { kind: "send", text: "first" }, error: "error" }],
-      ["b", emptyComposer],
-      ["c", { text: " draft ", pending: { kind: "interrupt" } }],
-    ]),
-  );
-  expect(JSON.parse(saved)).toEqual([
-    ["a", "first\nnext"],
-    ["c", " draft "],
-  ]);
-  expect(decodeComposers(saved)).toEqual(
-    new Map([
-      ["a", { text: "first\nnext" }],
-      ["c", { text: " draft " }],
-    ]),
-  );
-  for (const invalid of [null, "not JSON", "{}", '[null,[1,"x"],["a",1],["b",""]]'])
-    expect(decodeComposers(invalid).size).toBe(0);
+  const saved = storedComposer({ text: "next", pending: { kind: "send", text: "first" }, error: "error" });
+  expect(saved).toEqual({ text: "first\nnext", images: [] });
+  expect(storedComposer(emptyComposer)).toBeUndefined();
+  expect(storedComposer({ text: " draft ", pending: { kind: "interrupt" } })).toEqual({ text: " draft ", images: [] });
+  expect(decodeComposer(JSON.stringify(saved), () => [])).toEqual({ text: "first\nnext" });
+  for (const invalid of [null, "not JSON", "{}", '{"text":1,"images":[]}', '{"text":"","images":[]}'])
+    expect(decodeComposer(invalid, () => [])).toBeUndefined();
 });

@@ -238,32 +238,43 @@ func TestTimedOutStartShowsStderr(t *testing.T) {
 	}
 }
 
-// Inputs wait for Pi to start, then go to Pi one at a time, each once Pi has
-// answered the one before.
-func TestSendsOnePromptAtATime(t *testing.T) {
+const boundary = `{"type":"extension_ui_request","method":"input","title":"ox:next-input","id":"step"}`
+
+func TestPromptsAtStepBoundary(t *testing.T) {
 	f := newFixture(t, nil)
 	f.send("a")
 	f.send("b")
 	f.ready()
 	first := f.one("prompt")
-	if first.Message != "a" || first.StreamingBehavior != "steer" {
+	if first.Message != "a\n\nb" || first.StreamingBehavior != "steer" {
 		t.Errorf("first prompt %+v", first)
 	}
 	f.feed(response(first.ID, "prompt", true, `{"disposition":"started"}`), agentStart, systemMessage, userMessage)
+	f.wantKinds("prompt_queued a", "state running a", "prompt_queued b", "prompt a", "prompt b")
+	for _, in := range []agent.Input{{MessageID: "c", From: "child", Content: "same"}, {MessageID: "d", From: "other", Content: "report"}, {MessageID: "e", Content: "same", Images: []agent.Image{{MimeType: "image/png", Data: []byte{42}}}}} {
+		if err := f.a.Send(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.feed(`{"type":"turn_end"}`)
+	f.these()
+	f.feed(boundary)
 	second := f.one("prompt")
-	if second.Message != "b" {
-		t.Errorf("second prompt %+v", second)
+	if second.Message != "same\n\nreport\n\nsame" || len(second.Images) != 1 || !bytes.Equal(second.Images[0].Data, []byte{42}) {
+		t.Fatal(second)
 	}
 	f.feed(response(second.ID, "prompt", true, `{"disposition":"queued"}`))
-	f.wantKinds("prompt_queued a", "state running a", "prompt_queued b", "prompt a")
-	if got := f.a.Snapshot().Queued; len(got) != 1 || got[0].MessageID != "b" {
-		t.Errorf("queued %+v", got)
+	if c := f.one("extension_ui_response"); c.ID != "step" {
+		t.Fatal(c)
 	}
-	// Pi takes the steer at its next turn.
+	f.wantKinds("prompt_queued c", "prompt_queued d", "prompt_queued e")
+	if got := f.a.Snapshot().Queued; len(got) != 3 {
+		t.Fatal(got)
+	}
 	f.feed(userMessage)
-	f.wantKinds("prompt b")
+	f.wantKinds("prompt c", "prompt d", "prompt e")
 	f.feed(assistantEnd("done", "stop", ""), settled)
-	f.wantKinds("result b", "state idle b")
+	f.wantKinds("result e", "state idle e")
 	if !f.a.Idle() {
 		t.Error("the agent is not idle after the run")
 	}
@@ -290,11 +301,12 @@ func TestCompactWaitsForRun(t *testing.T) {
 			f := newFixture(t, nil)
 			f.running()
 			f.send("steer")
+			f.feed(boundary)
 			steer := f.one("prompt")
 			f.builtin("compact", agent.Compact, "retain the code changes")
 			f.send("later")
-			f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`), userMessage)
-			f.these()
+			f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`), userMessage, boundary)
+			f.these("extension_ui_response", "extension_ui_response")
 			f.feed(assistantEnd("done", "stop", ""), settled)
 			commands := f.these("get_session_stats", "compact")
 			if commands[1].CustomInstructions != "retain the code changes" {
@@ -346,24 +358,35 @@ func TestHandledAndRefusedPrompts(t *testing.T) {
 				if running {
 					f.running()
 					f.send("earlier")
-					f.feed(response(f.one("prompt").ID, "prompt", true, `{"disposition":"queued"}`))
 				} else {
 					f.ready()
 				}
 				f.send("later")
+				if running {
+					f.feed(boundary)
+					f.send("next") // not in the frame Pi is about to refuse
+				}
 				f.kinds()
 				f.feed(response(f.one("prompt").ID, "prompt", handled, `{"disposition":"handled"}`))
 				reason := "pi refused the input: refused"
 				if handled {
 					reason = "pi handled this input without adding it to the conversation"
 				}
-				if u := f.updates[0]; u.Error != reason || u.Interrupted {
-					t.Fatalf("cancellation: %+v", u)
+				for _, u := range f.updates {
+					if u.Type == agent.UpdatePromptCancelled && (u.Error != reason || u.Interrupted) {
+						t.Fatal(u)
+					}
 				}
 				if running {
-					f.wantKinds("prompt_cancelled later")
-					f.feed(userMessage)
-					f.wantKinds("prompt earlier")
+					f.wantKinds("prompt_cancelled earlier", "prompt_cancelled later")
+					f.one("extension_ui_response")
+					f.feed(boundary)
+					c := f.one("prompt")
+					if c.Message != "next" {
+						t.Fatal(c)
+					}
+					f.feed(response(c.ID, "prompt", true, `{"disposition":"queued"}`), userMessage)
+					f.wantKinds("prompt next")
 				} else {
 					f.wantKinds("prompt_cancelled later", "state idle later")
 				}
@@ -648,6 +671,7 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	f := newFixture(t, nil)
 	f.running()
 	f.send("b")
+	f.feed(boundary)
 	steer := f.one("prompt")
 	f.send("c")
 	stops := 0
@@ -671,7 +695,11 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 		t.Errorf("ended calls %v before Pi answered clear_queue", ended)
 	}
 	f.feed(response(clear.ID, "clear_queue", true, ""))
-	abort := f.one("abort")
+	commands := f.these("extension_ui_response", "abort")
+	if commands[0].ID != "step" {
+		t.Fatal(commands)
+	}
+	abort := commands[1]
 	if !slices.Equal(ended, []int{1, 2}) {
 		t.Fatalf("calls ended once Pi cleared its queue: %v", ended)
 	}
@@ -700,18 +728,19 @@ func TestInterruptWithQueuedSteers(t *testing.T) {
 	}
 }
 
-func TestInterruptRefusesApprovalWhilePromptUnanswered(t *testing.T) {
+func TestInterruptBeforeBoundaryRefusesApproval(t *testing.T) {
 	f := newFixture(t, nil)
 	f.running()
 	f.feed(toolCall("x", "bash", `{"command":"make"}`))
 	f.send("b")
-	steer := f.one("prompt")
+	f.these()
 	f.a.Interrupt(func() {}, func(error) {})
 	if err := f.a.Approve("x", agent.Allow{}); err == nil || err.Error() != "turn is stopping" {
 		t.Errorf("Approve: got %v, want turn is stopping", err)
 	}
-	f.these()
-	f.feed(response(steer.ID, "prompt", true, `{"disposition":"queued"}`))
+	if len(f.a.Snapshot().Queued) != 0 {
+		t.Fatal("kept the unwritten steer")
+	}
 	clear := f.one("clear_queue")
 	f.feed(response(clear.ID, "clear_queue", true, ""))
 	if c := f.these("extension_ui_response", "abort")[0]; !c.Cancelled || c.ID != "x" {

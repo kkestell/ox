@@ -1,7 +1,7 @@
 ---
 covers: >-
   How to have agents delegate to child sessions and start top-level sessions,
-  how to run sessions in Git worktrees, and the skills bundled in skills/.
+  and how to run sessions in Git worktrees.
 does_not_belong:
   - >-
     The concepts of sessions, context, and working copies, which
@@ -62,20 +62,28 @@ name each child by the short name its parent gave it.
 - **Reports:** when a child replies to other sessions, Ox sends its parent the
   first 2,000 characters. A child can also send its parent an explicit update
   without ending its turn. Reports reach the parent after its current step, even
-  during a long turn. If you stopped the parent, they wait until you
+  during a long turn. Reports from several children and your own steer can reach
+  the same model step; the parent need not reply to one before seeing the rest.
+  If you stopped the parent, they wait until you
   [resume it](usage.md#steer-or-stop-a-turn). An interrupted child reports the
   interruption instead of a reply.
 - **Messages:** a parent's correction steers a working child just like yours.
-  See [`send_message`](tools.md#send_message) for how the parent checks delivery
-  and which sessions it can message.
+  Each message has its own receipt, and the parent can check when the child took
+  it. See [`send_message`](tools.md#send_message) for how the parent checks
+  delivery and which sessions it can message. A parent can stop a working
+  child's turn with [`interrupt_session`](tools.md#interrupt_session), which
+  does not pause the child.
 - **Talking to a child:** select a child to read its transcript, answer its
   approvals, or send it a prompt. Its reply to you stays in the child. If the
   same turn also took input from another session, the parent gets a notice
   instead of the reply.
 - **Settings:** a child takes its parent's harness, model, and effort unless the
   agent asks for others, and always its parent's permission mode. It runs in its
-  parent's directory unless the agent names another existing directory. A child
-  cannot start in a different family's Ox worktree.
+  parent's directory unless the agent names another existing directory or asks
+  for a new worktree. In [Manual and Auto](permissions.md#permission-modes),
+  starting a child outside the parent's directory and its subdirectories,
+  including in a new worktree, requires your approval. A child can use an
+  existing Ox worktree only if its parent or another ancestor owns it.
 - **Cleanup:** the parent's agent can archive and unarchive its own children.
   Archiving a session archives its whole family.
 
@@ -90,7 +98,17 @@ the same directory:
 > Start a fresh child session on Pi with GPT-6.2 Sol to review the uncommitted
 > changes here. Have it report findings without editing files.
 
-The reviewer reads the code itself, not the parent's reasoning about it.
+The reviewer reads the code itself, not the parent's reasoning about it. To let
+a child edit independently instead, ask:
+
+> Start a child in its own worktree from your current commit. Have it implement
+> the parser and report the branch when it's ready.
+
+The child gets its own branch and the corresponding subfolder of the parent's
+checkout. It does not inherit the parent's uncommitted edits. Its report does
+not merge its branch. If the source repository keeps its Git data in a session's
+worktree, as an initialized submodule can, use a separate clone as the source.
+That keeps the child's branch from being removed with the source checkout.
 
 ## Start a separate top-level session
 
@@ -127,35 +145,40 @@ new-session draft shows a **Worktree** menu above the message box. It starts on
 If your workspace is a subfolder of a repository, Ox checks out the repository
 and starts in the corresponding subfolder. That folder must exist in the commit.
 If it contains only untracked files, choose **Work Locally** instead. Children
-share the worktree unless you ask for another directory.
+share the worktree unless you ask for another directory or a new worktree.
 
 ### Finish or restore work in a worktree
 
-Before archiving or deleting the top-level session, copy out any files Git
-ignores. **Ignored files disappear with the worktree without a warning**,
-including edits to a copied `.env`.
+Before archiving or deleting a session, copy out any files Git ignores.
+**Ignored files disappear with the worktree without a warning**, including edits
+to a copied `.env`.
 
 Commit changes you want to keep on a branch. If `HEAD` is detached, create a
 branch at that commit. Push any local submodule commits to their remotes.
 
-Choose **Archive** from the session menu. Ox normally removes the worktree but
-keeps the branch. If it finds uncommitted changes, unpushed submodule commits,
-or a detached `HEAD`, it asks first. Choose **Archive** in that dialog only if
-you are willing to lose that work. **Delete…** refuses instead with **Can’t
-Delete Session**. Save the work as above before trying again.
+Choose **Archive** from the session menu. Ox normally removes every worktree
+owned by the session and its descendants but keeps their branches. A borrowed
+ancestor checkout stays in place. If it finds uncommitted changes, unpushed
+submodule commits, or a detached `HEAD`, it asks first. Choose **Archive** in
+that dialog only if you are willing to discard unsaved work in all those
+checkouts. **Delete…** refuses instead with **Can’t Delete Session**. Save the
+work as above before trying again.
 
 **Session Archived — Worktree Cleanup Incomplete** means the session is already
 in **Archived**. Inspect the folder named in the warning. If work appeared while
 the family was stopping, the checkout is still there: unarchive the session to
 save it. If Git failed during removal, only part of the folder may remain.
 
-Unarchiving restores a missing worktree from the branch it was on when archived.
-If that branch is gone, Ox starts a new branch from the workspace's current
-commit. If Ox cannot restore the directory, the family stays archived. If a
-folder remains at the session path but Git no longer recognizes it as the
-session's worktree, Ox leaves it untouched. Stop any process still writing
-there, move the entire folder (including hidden files) to a safe location
-outside the session path, then unarchive to get a fresh checkout.
+Unarchiving restores each owned worktree from the branch it was on when
+archived, before making any session in the family available. If you removed the
+folder before archiving, Ox uses the branch Git still lists for that worktree,
+even if you renamed it. If that branch is gone, Ox starts a new branch from the
+source checkout's current commit (the parent's checkout for a child). If Ox
+cannot restore the directory, the family stays archived. If a folder remains at
+the session path but Git no longer recognizes it as the session's worktree, Ox
+leaves it untouched. Stop any process still writing there, move the entire
+folder (including hidden files) to a safe location outside the session path,
+then unarchive to get a fresh checkout.
 [Session cleanup](storage.md#session-cleanup) lists what each action leaves.
 
 ### Copy ignored files into worktrees
@@ -174,33 +197,3 @@ as `.env`:
 Each new worktree, and each worktree made again from its branch, gets a copy of
 every untracked file that matches `.worktreeinclude` and that Git ignores. The
 copies are independent of the originals.
-
-## Use the bundled skills
-
-Install the development and audit skills from the Ox checkout, replacing any
-installed copies:
-
-```sh
-make install-skills
-```
-
-They are copied to the [skills folder](storage.md#ox-files). To run one, type
-**/** in the message box and choose it. They keep their plans, work logs,
-reviews, and audits in the [records folder](storage.md#ox-files), which every
-checkout shares.
-
-| Skill               | Does                                                                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/ox-task`          | Carries one task through `/ox-plan`, `/ox-work`, and `/ox-review`, each in its own child session in the shared checkout, and commits the task. |
-| `/ox-plan`          | Explores a change and writes a plan in `plans/`.                                                                                               |
-| `/ox-work`          | Implements a plan, writes a work log in `work/`, and stages the changes.                                                                       |
-| `/ox-review`        | Reviews a change, fixes every finding, writes a review in `reviews/`, and stages the fixes.                                                    |
-| `/ox-audit-defects` | Audits Ox for structures that let classes of defects happen, and writes the audit in `audits/defects/`.                                        |
-| `/ox-audit-docs`    | Audits Ox's documentation against `AGENTS.md`, fixes it, and writes a report in `audits/docs/`.                                                |
-
-Run `/ox-task` in a clean checkout: it stops if there are already changes. Check
-the Pi models in its [stage table](../skills/ox-task/SKILL.md#child-sessions)
-against a new draft's [model picker](usage.md#choose-a-model-and-effort). The
-built-in configuration includes GPT-6.2 Sol but not GPT-6.2 Astra, which hard
-tasks and complex fixes need. If your Pi account offers Astra,
-[add it to Pi's models](configuration.md#harnesses) with the required effort.

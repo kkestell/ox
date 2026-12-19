@@ -17,6 +17,7 @@ import (
 	"github.com/kkestell/ox/internal/autocheck/autochecktest"
 	"github.com/kkestell/ox/internal/config"
 	"github.com/kkestell/ox/internal/fake"
+	"github.com/kkestell/ox/internal/openrouter"
 )
 
 // Keep the turn open with a native approval. The MCP connection uses the
@@ -56,7 +57,7 @@ func shellResult(t *testing.T, m *client, name string, args map[string]any, want
 	return got
 }
 func TestManagedShell(t *testing.T) {
-	_, c, m, id, _ := shellFixture(t, "yolo")
+	s, c, m, id, _ := shellFixture(t, "yolo")
 	launch := func(cmd string, failed bool) map[string]any {
 		return shellResult(t, m, "shell", map[string]any{"command": cmd}, failed)
 	}
@@ -68,6 +69,14 @@ func TestManagedShell(t *testing.T) {
 	}
 	if row := launch("cat", false); row["state"] != "exited" || row["output"] != "" || row["exit_code"] != float64(0) {
 		t.Fatal(row)
+	}
+	long := launch("seq 10000", false)
+	file := filepath.Join(s.shells, long["process_id"].(string)+".log")
+	if output := long["output"].(string); !strings.Contains(output, "bytes omitted; full output in "+file+" ...]") || strings.Contains(output, "\n5000\n") {
+		t.Fatal(output)
+	}
+	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), "\n5000\n") || !strings.HasSuffix(string(data), "\n10000\n") {
+		t.Fatalf("saved %d bytes: %v", len(data), err)
 	}
 	const description = "Read input"
 	row := shellResult(t, m, "shell", map[string]any{"command": "cat; exit 3", "description": description, "stdin": true}, false)
@@ -100,7 +109,7 @@ func TestManagedShell(t *testing.T) {
 		Queued    []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snap)
-	if len(snap.Processes) != 4 || snap.Processes[3].Description != description || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
+	if len(snap.Processes) != 5 || snap.Processes[4].Description != description || len(snap.Queued) != 1 || snap.Queued[0].MessageID != u.MessageID {
 		t.Fatalf("snapshot %+v", snap)
 	}
 	p := shellResult(t, m, "shell", map[string]any{"command": "sleep 60", "background": true}, false)
@@ -201,6 +210,7 @@ func TestStopHoldsToolCallUntilAgentEndsCalls(t *testing.T) {
 		args            map[string]any
 	}{
 		{"shell", "shell call cancelled", map[string]any{"command": "touch ran"}},
+		{"create_session", "tool call cancelled", map[string]any{"name": "child", "title": "Child", "message": "hi", "dir": ".."}},
 		{"create_top_level_session", "tool call cancelled", map[string]any{"title": "T", "message": "hi", "worktree": false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -255,7 +265,6 @@ func TestShellJudgment(t *testing.T) {
 	s, c, m, id, dir := shellFixture(t, "auto")
 	model := autochecktest.New(t, 0.01)
 	s.decider = model.Decider()
-	s.harnesses["fake"] = agent.Harness{Start: fake.Start, Instructions: func(string) (string, error) { return "Do not push.", nil }}
 	cmd := "rm -rf build"
 	args := map[string]any{"command": cmd, "description": "clean generated files"}
 	s.mu.Lock()
@@ -263,6 +272,8 @@ func TestShellJudgment(t *testing.T) {
 	s.mu.Unlock()
 	const judged = "toolu_judged"
 	sess.post(func() {
+		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: "prior_message", ToolName: "mcp__ox__send_message", Input: json.RawMessage(`{"to":"a","text":"a < b && c > d"}`)}, false)
+		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: "prior_write", ToolName: "Write", Input: json.RawMessage(`{"file_path":"a.go","content":"private"}`)}, false)
 		sess.history.record(agent.Update{Type: agent.UpdateToolUse, ToolUseID: judged, ToolName: "mcp__ox__shell", Input: json.RawMessage(shellJSON(args))}, false)
 	})
 	raw := m.call("tools/call", map[string]any{"name": "shell", "arguments": args, "_meta": map[string]string{"claudecode/toolUseId": judged}})
@@ -271,10 +282,10 @@ func TestShellJudgment(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 	seen := model.Asked(t).State
-	if len(seen.RecentActions) != 0 {
-		t.Fatalf("prior actions include the call under judgment: %q", seen.RecentActions)
+	if want := []string{`mcp__ox__send_message: {"to":"a","text":"a < b && c > d"}`}; !slices.Equal(seen.RecentActions, want) {
+		t.Fatalf("prior actions = %q, want %q", seen.RecentActions, want)
 	}
-	if seen.Dir != dir || seen.Instructions != "Do not push." || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
+	if seen.Dir != dir || seen.Action.Command != cmd || seen.Action.Description != "clean generated files" || len(seen.UserMessages) != 1 {
 		t.Fatal(seen)
 	}
 	model.Fail(500)
@@ -395,7 +406,9 @@ func TestStopKeepsEarlierCompletion(t *testing.T) {
 	for _, ending := range []string{"cancel before result", "cancel after result", "current after result", "replace", "exit"} {
 		t.Run(ending, func(t *testing.T) {
 			gate := filepath.Join(t.TempDir(), "end-first")
-			const cancel = `printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+			const cancel = `for uuid in $queued; do
+printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+done
 `
 			const aborted = `echo '{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}'
 `
@@ -410,10 +423,14 @@ func TestStopKeepsEarlierCompletion(t *testing.T) {
 			case "exit":
 				stop = "exit 1\n"
 			}
-			s, c, _ := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+result+idle+takePrompt+`read notice
-uuid=${notice##*'"uuid":"'}; uuid=${uuid%%'"'*}
-read stop
-case "$stop" in *'"subtype":"interrupt"'*) ;; *) exit 2;; esac
+			s, c, _ := claudeReporting(t, takePrompt+"while [ ! -e '"+gate+"' ]; do sleep 0.05; done\n"+result+idle+takePrompt+`queued=
+while read line; do
+case "$line" in
+*'"subtype":"interrupt"'*) break;;
+*'"type":"user"'*) uuid=${line##*'"uuid":"'}; queued="$queued ${uuid%%'"'*}";;
+*) exit 2;;
+esac
+done
 `+stop+idle+"while true; do\n"+takePrompt+result+idle+"done")
 			const id = "child"
 			params := map[string]string{"session_id": id}
@@ -548,10 +565,38 @@ func TestShellCapacity(t *testing.T) {
 	if text, failed := m.tool("shell_process", map[string]string{"action": "read", "process_id": first}); !failed || text != "unknown process_id" {
 		t.Fatal(text)
 	}
+	if _, err := os.Stat(filepath.Join(s.shells, first+".log")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("evicted process kept its output file: %v", err)
+	}
 	var snapshot agent.Snapshot
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
 	if len(snapshot.Queued) != 1 || snapshot.Queued[0].ShellCompletion.ProcessID != first {
 		t.Fatal("eviction lost the completion")
+	}
+}
+
+func TestNewClearsShellOutput(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shell-output")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"stale.log", "other.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := fakeConfig(1)
+	cfg.Titling.Harness, cfg.AutoParkMinutes = "titler", new(int)
+	s, err := New(openStore(t), cfg, map[string]agent.Harness{"fake": {Start: fake.Start}, "titler": {Ask: fake.Ask}}, MCP{}, t.TempDir(), dir, "", nil, openrouter.NewMemory(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if _, err := os.Stat(filepath.Join(dir, "stale.log")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale output survived: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "other.txt")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -658,6 +703,9 @@ func TestShellTeardown(t *testing.T) {
 			}
 			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 				t.Fatalf("process %d survived %s: %v", pid, action, err)
+			}
+			if _, err := os.Stat(filepath.Join(s.shells, p["process_id"].(string)+".log")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("output file survived %s: %v", action, err)
 			}
 		})
 	}

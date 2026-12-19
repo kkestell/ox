@@ -6,10 +6,11 @@ import { App } from "./App.tsx";
 import { attention, subscribeAttention } from "./attention.ts";
 import { connected, listingChanged, markRead, notificationsApplied, routeChanged } from "./calls.ts";
 import { connect } from "./connection.ts";
-import { select, subscribeRoute } from "./navigation.ts";
+import { currentRoute, select, subscribeRoute } from "./navigation.ts";
 import { browserShow, createNotices } from "./notices.ts";
 import { installPromptStorage } from "./promptStorage.ts";
 import { store } from "./store.ts";
+import { installTabStorage } from "./tabStorage.ts";
 
 void installPromptStorage(store).then(start);
 
@@ -19,6 +20,8 @@ function start() {
   console.info(`ox: page loaded at ${location.href} by ${navigation?.type ?? "unknown"}`);
   for (const type of ["pageshow", "pagehide"] as const)
     addEventListener(type, (event) => console.info(`ox: ${type}${event.persisted ? " (persisted)" : ""}`));
+  installTabStorage(store);
+  store.showRoute(currentRoute());
   const notices = createNotices(browserShow(select));
   connect({
     onConnect: connected,

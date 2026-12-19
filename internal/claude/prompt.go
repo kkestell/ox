@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -33,7 +34,6 @@ func harness(command string, thinkingSummaries bool, plugin string, l limits) ag
 			}
 			return start(options, command, thinkingSummaries, plugin, l)
 		},
-		Instructions:           func(dir string) (string, error) { return instructions(dir), nil },
 		CheckEfforts:           check,
 		TakesThinkingSummaries: true,
 		Skills:                 true,
@@ -43,24 +43,24 @@ func harness(command string, thinkingSummaries bool, plugin string, l limits) ag
 	}
 }
 
-// Send queues an input behind every input Claude has not taken. Claude takes
-// it into the running turn after its current tool call, or runs it next if
-// the turn ends first. The agent writes it at once when nothing is untaken
-// and Claude can take input; otherwise it writes it once Claude has answered
-// initialize, a configuration has ended, or Claude has taken or dropped the
-// input ahead of it.
+// Claude can take several priority:next frames at one boundary. A builtin
+// must have its own handoff and no later frame may pass it.
 func (a *Agent) Send(input agent.Input) error {
-	switch a.phase.(type) {
-	case available, *prompting:
-		if a.tracker.Len() == 0 {
-			if err := a.write(input); err != nil {
-				return err
-			}
-		}
+	var direct bool
+	switch p := a.phase.(type) {
+	case available:
+		direct = a.tracker.Len() == 0
+	case *prompting:
+		head, queued := a.tracker.First()
+		direct = !queued || (head.Builtin == "" && input.Builtin == "" && p.sent == a.tracker.Len())
 	case starting, startTimedOut, *configuring, timedOut:
-		// Held until ready, or dropped by the end.
 	case exited:
 		return agent.ErrExited
+	}
+	if direct && len(a.stops) == 0 {
+		if err := a.write(input); err != nil {
+			return err
+		}
 	}
 	a.tracker.Accept(input)
 	return nil
@@ -88,24 +88,31 @@ func (a *Agent) write(input agent.Input) error {
 		a.phase = p
 	}
 	p.messageID = input.MessageID
+	p.sent++
 	return nil
 }
 
-// writeNext writes the first untaken input. A failed write means Claude is
-// exiting, and its exit ends the agent and drops every untaken input.
+// writeNext writes the waiting inputs once no written frame is outstanding. A
+// failed write means Claude is exiting, and its exit ends the agent and drops
+// every untaken input.
 func (a *Agent) writeNext() {
-	next, ok := a.tracker.First()
-	if !ok {
+	if p, ok := a.phase.(*prompting); ok && p.sent > 0 {
 		return
 	}
-	if err := a.write(next); err != nil {
-		a.onError(err)
+	if len(a.stops) > 0 {
+		return
+	}
+	for _, in := range a.tracker.NextBatch() {
+		if err := a.write(in); err != nil {
+			a.onError(err)
+			return
+		}
 	}
 }
 
 // ready makes the agent available, once Claude has answered initialize, a
 // configuration has ended, or a prompt has been released, and writes the
-// first untaken input.
+// first waiting group.
 func (a *Agent) ready() {
 	a.phase = available{}
 	a.writeNext()
@@ -114,24 +121,25 @@ func (a *Agent) ready() {
 // Interrupt drops every input not yet written to Claude, then asks Claude to
 // stop the running turn and to drop the written input it has not taken.
 // Claude ends the turn with an error result and an idle state, which end the
-// prompts as usual. Its control response carries nothing Ox uses. done waits
-// in stops until Claude reports idle, takes an input other than the written
-// one, or the agent ends. Server tool calls end at once.
+// prompts as usual. After a successful write, done waits until Claude reports
+// idle or the agent ends. A failed write reaches done at once. Server tool
+// calls end once Claude answers the interrupt or the agent ends, or at once if
+// no interrupt needs to be written.
 func (a *Agent) Interrupt(endCalls func(), done func(error)) {
-	endCalls()
-	written, target := 0, ""
-	if _, prompting := a.phase.(*prompting); prompting && a.tracker.Len() > 0 {
-		first, _ := a.tracker.First()
-		written, target = 1, first.MessageID
+	written := 0
+	if p, ok := a.phase.(*prompting); ok {
+		written = p.sent
 	}
 	a.tracker.DropFrom(written)
 	switch a.phase.(type) {
 	case starting, available, *prompting, *configuring:
 		if a.tracker.Idle() {
+			endCalls()
 			done(nil)
 			return
 		}
 	case startTimedOut, timedOut, exited:
+		endCalls()
 		done(nil)
 		return
 	}
@@ -139,67 +147,64 @@ func (a *Agent) Interrupt(endCalls func(), done func(error)) {
 	if written > 0 {
 		request["cancel_queued"] = true
 	}
-	if err := a.input.Control(newUUID(), request); err != nil {
+	requestID := newUUID()
+	if err := a.input.Control(requestID, request); err != nil {
+		a.stopped = append(a.stopped, stoppedCalls{end: endCalls})
 		done(fmt.Errorf("interrupt Claude: %w", err))
 		return
 	}
-	a.stops = append(a.stops, stop{done, target})
+	a.stopped = append(a.stopped, stoppedCalls{requestID, endCalls})
+	a.stops = append(a.stops, done)
 }
 
-// stop is an interrupt waiting for the turn it stopped to end. target is the
-// input written and untaken when it was sent: Claude can take that input
-// after the interrupt only to stop it, which ends nothing.
-type stop struct {
-	done   func(error)
-	target string
+// stoppedCalls holds the Ox calls that keep Claude from taking queued input.
+// Claude drops that input before acknowledging a successful interrupt. A
+// failed write leaves no requestID; the calls wait for Claude's exit.
+type stoppedCalls struct {
+	requestID string
+	end       func()
 }
 
-// settleStops answers every interrupt waiting for its turn to end, except one
-// whose target Claude has just taken.
-func (a *Agent) settleStops(taken string) {
-	var waiting []stop
-	var settled []stop
-	for _, s := range a.stops {
-		if taken != "" && s.target == taken {
-			waiting = append(waiting, s)
-		} else {
-			settled = append(settled, s)
+// interruptAnswered ends the tool calls held for this interrupt, if any.
+func (a *Agent) interruptAnswered(response controlReply) bool {
+	for i, calls := range a.stopped {
+		if calls.requestID == "" || calls.requestID != response.RequestID {
+			continue
 		}
+		a.stopped = slices.Delete(a.stopped, i, i+1)
+		if response.Subtype != "success" {
+			a.onError(fmt.Errorf("Claude refused interrupt (%s): %s", response.Subtype, response.Error))
+		}
+		calls.end()
+		return true
 	}
-	a.stops = waiting
-	for _, s := range settled {
-		s.done(nil)
+	return false
+}
+
+func (a *Agent) settleStops() {
+	stops := a.stops
+	a.stops = nil
+	for _, done := range stops {
+		done(nil)
 	}
 }
 
-// waiting returns the prompting phase whose written input is id, or nil.
-func (a *Agent) waiting(id string) *prompting {
+// A lifecycle record names one submitted frame. A late cancellation after
+// uptake names no outstanding frame and changes nothing.
+func (a *Agent) finishFrame(id string, taken bool) {
 	p, ok := a.phase.(*prompting)
-	if first, has := a.tracker.First(); has && ok && id == first.MessageID {
-		return p
-	}
-	return nil
-}
-
-func (a *Agent) commandStarted(id string) {
-	a.exitDiagnostic = ""
-	p := a.waiting(id)
-	if p == nil {
+	first, queued := a.tracker.First()
+	if !ok || p.sent == 0 || !queued || first.MessageID != id {
 		return
 	}
-	p.turn = id
-	a.tracker.Take()
-	a.settleStops(id)
-	a.writeNext()
-}
-
-// commandCancelled handles Claude dropping a prompt. Claude also reports a
-// taken prompt whose turn it interrupted as cancelled, which changes nothing.
-func (a *Agent) commandCancelled(id string) {
-	if a.waiting(id) == nil {
-		return
+	p.sent--
+	if taken {
+		a.exitDiagnostic = ""
+		p.turn = id
+		a.tracker.Take()
+	} else {
+		a.tracker.DropFirst()
 	}
-	a.tracker.DropFirst()
 	a.writeNext()
 }
 
@@ -214,13 +219,16 @@ func (a *Agent) sessionState(state string) {
 		return
 	}
 	a.approvals.Withdraw()
-	if p, ok := a.phase.(*prompting); ok && a.tracker.Len() == 0 {
+	if p, ok := a.phase.(*prompting); ok && p.sent == 0 {
 		a.tracker.Report(state, p.messageID)
-		a.ready()
+		a.phase = available{}
 	} else {
 		a.tracker.Report(state, "")
 	}
-	a.settleStops("")
+	a.settleStops()
+	if _, ok := a.phase.(available); ok {
+		a.writeNext()
+	}
 }
 
 // publish reports an update, tagged with the client prompt whose turn

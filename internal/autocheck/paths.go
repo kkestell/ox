@@ -20,17 +20,20 @@ func under(path string, roots ...string) bool {
 	}
 	return false
 }
-func (c *checker) absolute(v string) string {
+func absolute(v, cwd string) string {
 	switch {
 	case v == "":
 		return ""
 	case filepath.IsAbs(v):
 		return filepath.Clean(v)
-	case c.cwd != "":
-		return filepath.Join(c.cwd, v)
+	case cwd != "":
+		return filepath.Join(cwd, v)
 	}
 	return ""
 }
+
+func (c *checker) absolute(v string) string { return absolute(v, c.cwd) }
+
 func changesDirectory(name string) bool { return name == "cd" || name == "pushd" || name == "popd" }
 func (c *checker) directory(v string) string {
 	if strings.HasPrefix(v, "-") || strings.HasPrefix(v, "+") || c.cdPathChanged && !filepath.IsAbs(v) {
@@ -38,8 +41,12 @@ func (c *checker) directory(v string) string {
 	}
 	return c.absolute(v)
 }
+func sensitivePath(v, cwd string) bool {
+	return sensitive.MatchString(v) || sensitive.MatchString(absolute(v, cwd))
+}
+
 func (c *checker) sensitive(v string) {
-	if sensitive.MatchString(v) || sensitive.MatchString(c.absolute(v)) {
+	if sensitivePath(v, c.cwd) {
 		c.raise(Judge, "touches a sensitive path")
 	}
 }
@@ -75,27 +82,46 @@ func (c *checker) redirect(r *syntax.Redirect) {
 
 var descriptor = regexp.MustCompile(`^([0-9]+-?|-)$`)
 
-// Write policy is identical for a redirection, an operand and an option value.
-func (c *checker) write(v, what string) {
-	p := c.absolute(v)
+func writeConcern(p, dir string) string {
 	switch p {
 	case "/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty":
-		return
+		return ""
 	}
 	parts := strings.Split(strings.ToLower(p), "/")
 	for i, s := range parts {
 		switch {
 		case s == ".git":
-			c.raise(Judge, what+" into .git")
-			return
+			return "into .git"
 		case s == ".claude" && i+1 < len(parts) && strings.HasPrefix(parts[i+1], "settings"):
-			c.raise(Judge, what+" to agent settings")
-			return
+			return "to agent settings"
 		}
 	}
-	if p == "" || !under(p, c.dir) && !under(p, tempRoots...) {
-		c.raise(Judge, what+" outside the working directory")
+	if p == "" || !under(p, dir) && !under(p, tempRoots...) {
+		return "outside the working directory"
 	}
+	return ""
+}
+
+// Write policy is identical for a redirection, an operand and an option value.
+func (c *checker) write(v, what string) {
+	if concern := writeConcern(c.absolute(v), c.dir); concern != "" {
+		c.raise(Judge, what+" "+concern)
+	}
+}
+
+func checkFile(call Call, dir string) Verdict {
+	path := call.path
+	if path == "" && call.kind != fileWrite {
+		path = dir
+	}
+	if sensitivePath(path, dir) || call.pattern != "" && sensitivePath(call.pattern, absolute(path, dir)) {
+		return Ask
+	}
+	// Native tools can expand ~. Do not treat it as a workspace-relative write.
+	if call.kind == fileWrite && (strings.HasPrefix(path, "~") || writeConcern(absolute(path, dir), dir) != "") {
+		return Ask
+	}
+	return Run
 }
 
 // File utilities may also take a proven absolute temporary path. It can

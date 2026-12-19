@@ -317,9 +317,10 @@ take()
 assert receive()["request"]["subtype"] == "interrupt"
 ${stopped}
 take()
-steer = receive()
+steers = [receive(), receive()]
 assert receive()["request"]["subtype"] == "interrupt"
-emit({"type":"command_lifecycle", "state":"cancelled", "command_uuid":steer["uuid"]})
+for steer in steers:
+    emit({"type":"command_lifecycle", "state":"cancelled", "command_uuid":steer["uuid"]})
 ${stopped}
 take()`)("steers by default, queues for later, or stops and sends a working draft", async ({ page, oxd }, info) => {
   await oxd.rpc("session/send", { session_id: "n", text: "Check the files." });
@@ -388,6 +389,13 @@ take()`)("steers by default, queues for later, or stops and sends a working draf
   await steerNow(page);
   expect((await steer).postDataJSON().params.text).toBe("Steer me");
   await expect(page.getByRole("group", { name: "Queued input" })).toHaveText("Steer me");
+  await editor.fill("One more thing");
+  await steerNow(page);
+  const pending = page.getByRole("group", { name: "Queued input" });
+  await expect(pending.getByText("Steer me", { exact: true })).toBeVisible();
+  await expect(pending.getByText("One more thing", { exact: true })).toBeVisible();
+  await expect(editor).toHaveValue("");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await editor.fill("Do this instead");
   const replace = sent(page, "session/stop_and_send");
   if (phone()) await menuAction(page, "Stop and send");
@@ -631,17 +639,31 @@ test("keeps drafts across selection and reload, and removes accepted text", asyn
   await page.reload();
   await expect(editor).toHaveValue("alpha draft");
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto("/#b");
+  const beta = message(other);
+  await expect(beta).toHaveValue("beta draft");
   await button(page, "Send").click();
   await expect(
     page.getByRole("region", { name: "Transcript" }).getByText("alpha draft", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Model:/ })).toBeEnabled();
+  await beta.fill("beta edited");
+  await page.reload();
+  await expect(editor).toHaveValue("");
+  await expect(page.getByRole("img", { name: "Image 1 of 1" })).toHaveCount(0);
   await editor.fill("next draft");
+  await beta.fill("beta edited again");
   await page.reload();
   await expect(editor).toHaveValue("next draft");
   await expect(page.getByRole("img", { name: "Image 1 of 1" })).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Transcript" }).getByRole("img", { name: "Attached image 1" }),
   ).toBeVisible();
+  if (phone()) await button(page, "Back").click();
+  await button(page, "Beta").click();
+  await expect(editor).toHaveValue("beta edited again");
+  await other.close();
 });
 
 test("pastes images into a working session without replacing typed text and sends just the images", async ({

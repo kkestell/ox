@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -345,7 +347,7 @@ func TestSkillListServesSkills(t *testing.T) {
 		skillsDir:                           `{"skills":[{"name":"echo","description":"Echo the arguments.","argument_hint":"[text]"},{"name":"plain"}]}`,
 		filepath.Join(skillsDir, "missing"): `{"skills":[]}`,
 	} {
-		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), dir, openrouter.NewMemory(""))
+		s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), dir, openrouter.NewMemory(""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,7 +417,7 @@ func TestOpenRouterKey(t *testing.T) {
 func TestOpenRouterKeyFailure(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "titler"}}
 	harnesses := map[string]agent.Harness{"titler": {Ask: fake.Ask}}
-	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), "", failingKey{})
+	s, err := open(openStore(t), cfg, 0, harnesses, MCP{}, os.TempDir(), os.TempDir(), "", failingKey{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +619,7 @@ func TestUserCommandsResolveBeforeDelivery(t *testing.T) {
 			}
 			cfg := fakeConfig(0)
 			cfg.Titling.Harness = "titler"
-			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), tc.dir, openrouter.NewMemory(""))
+			s, err := open(st, cfg, 0, map[string]agent.Harness{"fake": {Start: start, Skills: tc.skills}, "titler": {Ask: fake.Ask}}, MCP{}, os.TempDir(), os.TempDir(), tc.dir, openrouter.NewMemory(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -907,6 +909,92 @@ func TestPromptImages(t *testing.T) {
 	}
 	if response := image(dropped.Images[0].ID); response.Error == nil || response.Error.Code != notFound {
 		t.Fatalf("a dropped prompt's image answered %+v", response.Error)
+	}
+}
+
+// A synchronous delivery failure leaves a parked session parked and an
+// already running harness available to take the next prompt.
+func TestFailedDeliveryOnlyStopsNewHarness(t *testing.T) {
+	for _, failure := range []struct {
+		name, reason string
+	}{
+		{"image storage", "image refused"},
+		{"send", "send input: broken pipe"},
+	} {
+		t.Run(failure.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ox.db")
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			const id = "session"
+			storeParked(t, st, t.TempDir(), fakeSession(id))
+			if failure.name == "image storage" {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err = db.Exec(`CREATE TRIGGER refuse BEFORE INSERT ON images BEGIN SELECT RAISE(ABORT,'image refused'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			launches := make(chan struct{}, 4)
+			refusedImages := make(chan string, 2)
+			start := func(o agent.Options) (agent.Agent, error) {
+				launches <- struct{}{}
+				a, err := fake.Start(o)
+				return sendGateAgent{a, func(in agent.Input) error {
+					if in.Text != "refuse" {
+						return nil
+					}
+					if len(in.Images) != 1 || in.Images[0].ID == "" {
+						return errors.New("send did not receive one stored image")
+					}
+					refusedImages <- in.Images[0].ID
+					return errors.New("send input: broken pipe")
+				}}, err
+			}
+			s, err := newServer(st, fakeConfig(0), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			c := connect(t, s)
+			params := map[string]string{"session_id": id}
+			refuse := func(wantState string) {
+				t.Helper()
+				response := c.request("session/send", map[string]any{"session_id": id, "text": "refuse", "images": []string{pngBase64(16)}})
+				if response.Error == nil || response.Error.Code != operationFailed || !strings.Contains(response.Error.Message, failure.reason) {
+					t.Fatalf("send returned %+v, want %q", response.Error, failure.reason)
+				}
+				var snapshot agent.Snapshot
+				json.Unmarshal(c.call("session/get", params), &snapshot)
+				if snapshot.State != wantState || len(snapshot.Queued) != 0 {
+					t.Fatalf("failed delivery left %+v, want %s with nothing queued", snapshot, wantState)
+				}
+				if failure.name == "send" {
+					imageID := <-refusedImages
+					if response := c.request("session/image", map[string]string{"session_id": id, "image_id": imageID}); response.Error == nil || response.Error.Code != notFound {
+						t.Fatalf("failed delivery left its image: %+v", response)
+					}
+				}
+			}
+			refuse(agent.StateParked)
+			attempts := len(launches)
+			sendUserPrompt(t, c, id, "retry")
+			c.idle(id)
+			if got := len(launches); got != attempts+1 {
+				t.Fatalf("retry did not launch a new harness: %d launches after %d", got, attempts)
+			}
+			refuse(agent.StateIdle)
+			sendUserPrompt(t, c, id, "again")
+			c.idle(id)
+			if got := len(launches); got != attempts+1 {
+				t.Fatalf("send after failure did not reuse the existing harness: %d launches", got)
+			}
+		})
 	}
 }
 
@@ -1542,7 +1630,7 @@ func TestSessionLabel(t *testing.T) {
 // New refuses a titling harness that cannot title sessions.
 func TestTitlingHarnessNeedsAsk(t *testing.T) {
 	cfg := &config.Config{Titling: config.Titling{Harness: "fake"}}
-	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), "", openrouter.NewMemory(""))
+	_, err := open(openStore(t), cfg, 0, map[string]agent.Harness{"fake": {Start: fake.Start}}, MCP{}, os.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err == nil || !strings.Contains(err.Error(), `"fake"`) {
 		t.Fatalf("New returned %v", err)
 	}
@@ -2097,7 +2185,7 @@ func TestApprovalAnsweredOnce(t *testing.T) {
 	}
 }
 
-// A prompt sent while the harness works is queued, one at a time, until the
+// A prompt sent while the harness works is queued until the
 // harness takes it or Stop drops it.
 func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 	s := fakeServer(t, openStore(t), 0)
@@ -2145,14 +2233,15 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 			if queued := c.update(id, "prompt_queued"); queued.MessageID != sent.MessageID || queued.Text != nextPrompt {
 				t.Fatalf("prompt_queued names another prompt: %+v", queued)
 			}
-			if busy := c.request("session/send", map[string]string{"session_id": id, "text": "again"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-				t.Fatalf("a second prompt was queued: %+v", busy.Error)
+			var again string
+			if ending == "stop" {
+				again = sendUserPrompt(t, c, id, "again")
 			}
 			var snapshot struct {
 				Queued []agent.Input `json:"queued"`
 			}
 			json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-			if len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != nextPrompt {
+			if len(snapshot.Queued) == 0 || snapshot.Queued[0].MessageID != sent.MessageID || snapshot.Queued[0].Text != nextPrompt || (again != "" && (len(snapshot.Queued) != 2 || snapshot.Queued[1].MessageID != again || again == sent.MessageID)) {
 				t.Fatalf("the snapshot does not hold the queued prompt: %+v", snapshot.Queued)
 			}
 
@@ -2164,6 +2253,9 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 				c.call("session/interrupt", map[string]string{"session_id": id})
 				if cancelled := c.update(id, "prompt_cancelled"); cancelled.MessageID != sent.MessageID || cancelled.Text != nextPrompt {
 					t.Fatalf("prompt_cancelled names another prompt: %+v", cancelled)
+				}
+				if u := c.update(id, "prompt_cancelled"); u.MessageID != again {
+					t.Fatal(u)
 				}
 				c.idle(id)
 				json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &history)
@@ -2197,7 +2289,7 @@ func TestPromptQueuedWhileClaudeWorks(t *testing.T) {
 	}
 }
 
-// A directory reached through a symlink is the workspace it already is.
+// Aliases and concurrent requests for a directory all name one workspace.
 func TestSameDirectoryIsOneWorkspace(t *testing.T) {
 	s, err := newServer(openStore(t), &config.Config{}, 0, nil, MCP{})
 	if err != nil {
@@ -2210,25 +2302,55 @@ func TestSameDirectoryIsOneWorkspace(t *testing.T) {
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
-	add := func(path string) string {
-		workspaceID := addWorkspace(t, c, path)
-		return workspaceID
-	}
-	if first, again := add(dir), add(link); first != again {
+	first := addWorkspace(t, c, dir)
+	if again := addWorkspace(t, c, link); first != again {
 		t.Fatalf("the directory and a symlink to it are two workspaces: %s, %s", first, again)
 	}
-	if first, viaParent := add(filepath.Dir(dir)), add(link+"/.."); first != viaParent {
-		t.Fatalf("the path through a symlink followed by .. named another workspace: %s, %s", first, viaParent)
+	parent := addWorkspace(t, c, filepath.Dir(dir))
+	if viaParent := addWorkspace(t, c, link+"/.."); parent != viaParent {
+		t.Fatalf("the path through a symlink followed by .. named another workspace: %s, %s", parent, viaParent)
 	}
+
+	workspaceID := func(data json.RawMessage) string {
+		t.Helper()
+		var w struct {
+			ID string `json:"workspace_id"`
+		}
+		if err := json.Unmarshal(data, &w); err != nil || w.ID == "" {
+			t.Fatalf("missing workspace_id in %s: %v", data, err)
+		}
+		return w.ID
+	}
+	create, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "workspace/create", "params": map[string]string{"path": t.TempDir()}})
+	const requests = 8
+	replies := make(chan *jsonrpc.Response, requests)
+	for range requests {
+		go func() { replies <- answer(s, string(create)) }()
+	}
+	var concurrent string
+	for range requests {
+		reply := <-replies
+		if reply.Error != nil {
+			t.Fatal(reply.Error)
+		}
+		result, _ := json.Marshal(reply.Result)
+		id := workspaceID(result)
+		if concurrent != "" && concurrent != id {
+			t.Fatalf("concurrent creates returned different workspaces: %s, %s", concurrent, id)
+		}
+		concurrent = id
+	}
+	// The connection receives every announcement before this reply.
+	c.call("workspace/list", map[string]any{})
 	c.drain()
-	var announced int
+	var announced []string
 	for _, m := range c.backlog {
 		if m.Method == "workspace/created" {
-			announced++
+			announced = append(announced, workspaceID(m.Params))
 		}
 	}
-	if announced != 2 {
-		t.Fatalf("%d workspaces were announced for two directories", announced)
+	if want := []string{first, parent, concurrent}; !slices.Equal(announced, want) {
+		t.Fatalf("announced workspaces %v, want %v", announced, want)
 	}
 }
 
@@ -2277,6 +2399,133 @@ func TestDestroyWaitsForParkedProcesses(t *testing.T) {
 		}
 		c.next(func(m message) bool { return m.Method == "session/destroyed" && m.sessionID() == id })
 	})
+}
+
+// Shutdown joins a committed family delete whether it succeeds or the store
+// refuses it.
+func TestShutdownFinishesCommittedDelete(t *testing.T) {
+	for _, outcome := range []string{"success", "store refusal"} {
+		t.Run(outcome, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "ox.db")
+			st, err := store.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { st.Close() })
+			const parent, child = "parent", "child"
+			kid := fakeSession(child)
+			kid.Child = &store.Child{ParentID: parent, Name: child, Title: "Child"}
+			storeParked(t, st, t.TempDir(), fakeSession(parent), kid)
+			if outcome == "store refusal" {
+				db, err := sql.Open("sqlite", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err := db.Exec(`CREATE TRIGGER refuse BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				start := func(o agent.Options) (agent.Agent, error) {
+					a, err := fake.Start(o)
+					return gatedReap{a, gate}, err
+				}
+				s, err := newServer(st, fakeConfig(1), 0, map[string]agent.Harness{"fake": {Start: start}}, MCP{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(s.Close)
+				reap := sync.OnceFunc(func() { close(gate) })
+				t.Cleanup(reap)
+				c := bubbleClient(t, s)
+				for _, id := range []string{parent, child} {
+					sendUserPrompt(t, c, id, "hi")
+					c.idle(id)
+				}
+				destroy := c.send("session/destroy", map[string]string{"session_id": parent})
+				c.update(parent, agent.UpdateParked)
+				closed := make(chan struct{})
+				go func() {
+					s.Close()
+					close(closed)
+				}()
+				synctest.Wait()
+				select {
+				case <-closed:
+					t.Fatal("Close returned while the delete was still waiting for processes")
+				default:
+				}
+				reap()
+				synctest.Wait()
+				select {
+				case <-closed:
+				default:
+					t.Fatal("Close did not return after the delete finished")
+				}
+
+				response := c.response(destroy)
+				wantRows := 0
+				if outcome == "store refusal" {
+					wantRows = 2
+					if response.Error == nil || !strings.Contains(response.Error.Message, "delete refused") {
+						t.Fatalf("destroy did not report the store refusal: %+v", response.Error)
+					}
+				} else {
+					if response.Error != nil {
+						t.Fatalf("committed destroy failed: %+v", response.Error)
+					}
+					for _, id := range []string{child, parent} {
+						c.next(func(m message) bool { return m.Method == "session/destroyed" && m.sessionID() == id })
+					}
+				}
+				workspaces, err := st.Workspaces()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := len(workspaces[0].Sessions); got != wantRows {
+					t.Fatalf("after Close, the store lists %d sessions, want %d", got, wantRows)
+				}
+			})
+		})
+	}
+}
+
+// A destroy admitted before Close must still refuse on its owner if shutdown
+// has begun by the time the owner checks the family.
+func TestDestroyRefusedOnceShutdownBegins(t *testing.T) {
+	st := openStore(t)
+	const id = "session"
+	storeParked(t, st, t.TempDir(), fakeSession(id))
+	s := fakeServer(t, st, 0)
+	c := connect(t, s)
+	sendUserPrompt(t, c, id, "hi")
+	c.idle(id)
+
+	s.mu.Lock()
+	sess := s.sessions[id]
+	s.closed = true
+	s.mu.Unlock()
+	reply := make(chan error, 1)
+	if !sess.post(func() { sess.destroy(func(err error) { reply <- err }) }) {
+		t.Fatal("session ended before the destroy reached it")
+	}
+	if err := <-reply; !errors.Is(err, errShuttingDown) {
+		t.Fatalf("destroy during shutdown returned %v, want %v", err, errShuttingDown)
+	}
+	running := make(chan bool, 1)
+	if !sess.post(func() { running <- !sess.deleting() && sess.agent() != nil }) || !<-running {
+		t.Fatal("the refused destroy stopped the session")
+	}
+	workspaces, err := st.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := workspaces[0].Sessions; len(rows) != 1 || rows[0].ID != id {
+		t.Fatalf("the refused destroy changed the stored sessions: %+v", rows)
+	}
 }
 
 // Shutdown stops the current agent even when a parked agent is still exiting.
@@ -2465,9 +2714,8 @@ func (ms *messaging) runB() {
 	ms.c.idle(ms.b)
 }
 
-// waiting has B wait on an approval with a prompt from the user queued and
-// A's message waiting behind it, and returns the approval and both inputs.
-func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent.Update) {
+// waiting queues A's messages, then a user steer, behind B's pending approval.
+func (ms *messaging) waiting(userText string, messages ...string) (agent.Update, []agent.Update) {
 	t, c, a, b := ms.t, ms.c, ms.a, ms.b
 	t.Helper()
 	c.forget(b)
@@ -2476,40 +2724,43 @@ func (ms *messaging) waiting(userText, fromAText string) (agent.Update, [2]agent
 	later := queueLater(t, c, b, "separate task")
 	queueLater(t, c, b, "another separate task")
 	c.forget(b)
+	var inputs []agent.Update
+	var waiting []string
+	for _, text := range messages {
+		receipt, refused := ms.fromA.tool("send_message", map[string]string{"to": b, "text": text})
+		u := c.update(b, "prompt_queued")
+		if refused || u.From != a || u.FromLabel != "first from A" || u.Text != text || u.MessageID == "" || receipt != "Accepted "+u.MessageID+" for "+b+"." {
+			t.Fatal(receipt, u)
+		}
+		inputs = append(inputs, u)
+		waiting = append(waiting, u.MessageID)
+	}
 	c.call("session/send", map[string]string{"session_id": b, "text": userText})
 	queued := c.update(b, "prompt_queued")
 	if queued.From != "" || queued.Text != userText {
 		t.Fatalf("prompt_queued is not the user's prompt: %+v", queued)
 	}
-	receipt, refused := ms.fromA.tool("send_message", map[string]string{"to": b, "text": fromAText})
-	if refused {
-		t.Fatal(receipt)
-	}
-	waiting := c.update(b, "prompt_queued")
-	if receipt != "Accepted "+waiting.MessageID+" for "+b+"." || queued.MessageID == waiting.MessageID {
-		t.Fatalf("receipt %q for user %s and parent %s", receipt, queued.MessageID, waiting.MessageID)
-	}
-	if waiting.MessageID == "" || waiting.From != a || waiting.FromLabel != "first from A" || waiting.Text != fromAText {
-		t.Fatalf("prompt_queued is not A's message: %+v", waiting)
-	}
+	inputs = append(inputs, queued)
 	var got struct {
 		Queued []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": b}), &got)
-	if len(got.Queued) != 2 || got.Queued[0].MessageID != queued.MessageID || got.Queued[1].MessageID != waiting.MessageID || got.Queued[1].FromLabel != "first from A" {
-		t.Fatalf("the snapshot does not hold the full queue in order: %+v", got.Queued)
+	if len(got.Queued) != len(inputs) {
+		t.Fatal(got.Queued)
 	}
-	if busy := c.request("session/send", map[string]string{"session_id": b, "text": "user"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		t.Fatalf("a user prompt was queued beside a message: %+v", busy.Error)
+	for i, u := range inputs {
+		if got.Queued[i].MessageID != u.MessageID || got.Queued[i].From != u.From {
+			t.Fatal(got.Queued)
+		}
 	}
 	if rows := readQueues(t, c, b).FollowUps; len(rows) != 2 || rows[0].MessageID != later {
 		t.Fatalf("steering consumed follow-ups: %+v", rows)
 	}
-	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, later) || strings.Contains(text, "separate task") || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, "(waiting for approval: T, 2 queued; waiting: "+waiting.MessageID+")") || strings.Contains(text, "[taken "+waiting.MessageID+"]") {
+	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, later) || strings.Contains(text, "separate task") || !strings.Contains(text, "Tool: T\n") || !strings.HasSuffix(text, fmt.Sprintf("(waiting for approval: T, %d queued; waiting: %s)", len(inputs), strings.Join(waiting, ", "))) || slices.ContainsFunc(waiting, func(id string) bool { return strings.Contains(text, "[taken "+id+"]") }) {
 		t.Fatalf("read_session of a waiting session returned %q, %v", text, refused)
 	}
 	c.forget(b)
-	return asked, [2]agent.Update{queued, waiting}
+	return asked, inputs
 }
 
 // notified waits for the notice that Stop on B dropped A's message, text,
@@ -2614,18 +2865,22 @@ func TestMessagesWaitBehindQueuedInputs(t *testing.T) {
 	c, b := ms.c, ms.b
 
 	t.Log("inputs wait their turn in order")
-	approval, waitingInputs := ms.waiting("same correction", "same correction")
+	approval, waitingInputs := ms.waiting("same correction", "one more report", "same correction")
 	c.call("session/approve", map[string]any{"session_id": b, "request_id": approval.RequestID, "response": json.RawMessage(`{"behavior":"allow"}`)})
 	for _, want := range waitingInputs {
 		if taken := c.update(b, "prompt"); taken.MessageID != want.MessageID || taken.From != want.From || taken.Text != want.Text || taken.FromLabel != want.FromLabel {
 			t.Fatalf("the next input %+v was not taken: %+v", want, taken)
 		}
 	}
+	reply := c.update(b, "result")
+	if reply.MessageID != waitingInputs[2].MessageID || !strings.Contains(reply.Result.Text, "one more report") || strings.Count(reply.Result.Text, "same correction") != 2 {
+		t.Fatal(reply)
+	}
 	if text, refused := ms.fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Count(text, "[taken "+waitingInputs[1].MessageID+"]: same correction") != 1 || strings.Contains(text, "waiting:") {
 		t.Fatalf("after uptake: %q", text)
 	}
 	for _, u := range c.updates(b) {
-		if u.Type == "prompt_queued" {
+		if u.Type == "prompt_queued" && slices.ContainsFunc(waitingInputs, func(want agent.Update) bool { return u.MessageID == want.MessageID }) {
 			t.Fatalf("an input was announced again when taken: %+v", u)
 		}
 	}
@@ -2667,7 +2922,7 @@ func TestStopDropsUntakenInputs(t *testing.T) {
 		t.Fatalf("after Stop B is listed as %+v", got)
 	}
 
-	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[1].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
+	if text, refused := fromA.tool("read_session", map[string]string{"to": b}); refused || strings.Contains(text, dropped[0].MessageID) || !strings.Contains(text, "Tool: T (failed)") || !strings.Contains(text, "Notice from Ox: The user stopped this turn.") {
 		t.Fatalf("read_session of an interrupted session returned %q, %v", text, refused)
 	}
 
@@ -2745,10 +3000,17 @@ func TestInputsWaitForConfiguration(t *testing.T) {
 	if first := c.next(func(m message) bool { return applied(m) || isPrompt(m) }); !applied(first) {
 		t.Fatalf("an input was taken before the configuration applied: %+v", first)
 	}
-	for _, want := range []string{prompt.MessageID, sent.MessageID, later} {
+	for _, want := range []string{prompt.MessageID, sent.MessageID} {
 		if taken := c.update(b, "prompt"); taken.MessageID != want {
 			t.Fatalf("%s was not taken next after the configuration: %+v", want, taken)
 		}
+	}
+	reply := c.update(b, "result")
+	if reply.MessageID != sent.MessageID || !strings.Contains(reply.Result.Text, "not the user") {
+		t.Fatal(reply)
+	}
+	if next := c.update(b, "prompt"); next.MessageID != later {
+		t.Fatal(next)
 	}
 	c.idle(b)
 }
@@ -3652,7 +3914,7 @@ func TestSettingsChangeDuringTurn(t *testing.T) {
 		want(failed, applied, nil)
 	}
 
-	t.Log("held input is queued for session/get and refuses another prompt; an interrupt drops it, ends the turn, and the change applies")
+	t.Log("session/get lists both held inputs; an interrupt drops it, ends the turn, and the change applies")
 	c.call("session/send", map[string]string{"session_id": id, "text": "approve T {}"})
 	c.update(id, "approval")
 	configure("effort", "low")
@@ -3661,21 +3923,22 @@ func TestSettingsChangeDuringTurn(t *testing.T) {
 		MessageID string `json:"message_id"`
 	}
 	json.Unmarshal(c.call("session/send", map[string]string{"session_id": id, "text": "held"}), &held)
-	if busy := c.request("session/send", map[string]string{"session_id": id, "text": "another"}); busy.Error == nil || busy.Error.Code != sessionBusy {
-		t.Fatalf("a second prompt was accepted beside held input: %+v", busy.Error)
-	}
+	another := sendUserPrompt(t, c, id, "another")
 	var snapshot struct {
 		State  string        `json:"state"`
 		Queued []agent.Input `json:"queued"`
 	}
 	json.Unmarshal(c.call("session/get", map[string]string{"session_id": id}), &snapshot)
-	if snapshot.State != agent.StateRequiresAction || len(snapshot.Queued) != 1 || snapshot.Queued[0].MessageID != held.MessageID {
+	if snapshot.State != agent.StateRequiresAction || len(snapshot.Queued) != 2 || snapshot.Queued[0].MessageID != held.MessageID || snapshot.Queued[1].MessageID != another {
 		t.Fatalf("session/get reported %+v, not the held input queued", snapshot)
 	}
 	c.forget(id)
 	c.call("session/interrupt", map[string]string{"session_id": id})
 	if dropped := c.update(id, "prompt_cancelled"); dropped.MessageID != held.MessageID {
 		t.Fatalf("the interrupt did not drop the held input: %+v", dropped)
+	}
+	if u := c.update(id, "prompt_cancelled"); u.MessageID != another {
+		t.Fatal(u)
 	}
 	applied.Effort = "low"
 	want(c.configured(id), applied, nil)

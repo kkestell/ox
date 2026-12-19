@@ -96,14 +96,14 @@ files in `harbor`; your project will give you a different file to check.
     srcset="images/getting-started-file-desktop-dark.png"
   >
   <img
-    alt="src/main.ts open in a pane between the transcript and the Files pane, with the Close File button in its header"
+    alt="The main.ts tab open beside the Chat tab, with the file tree on the right"
     src="images/getting-started-file-desktop-light.png"
   >
 </picture>
 
-3. Close the file. On the desktop, choose **Close File** (the X in the file's
-   header). On a phone, choose **Back** (the arrow before the file's name) to
-   return to the tree, and **Back** again to reach the transcript.
+3. Close the file. On the desktop, choose the X on the file's tab. On a phone,
+   choose **Back** (the arrow before the file's name) to return to the tree, and
+   **Back** again to reach the transcript.
 4. Ask a follow-up in the same session:
 
    > Explain the entry point in more detail. Keep this read-only.

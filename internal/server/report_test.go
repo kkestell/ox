@@ -144,7 +144,7 @@ func TestStopPausesSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(stored.History, func(u agent.Update) bool {
-		return u.Type == agent.UpdateResult && u.Result.Interrupted && u.Result.StopRequested
+		return u.Type == agent.UpdateResult && u.Result.Interrupted && u.Result.StoppedBy == agent.StoppedByUser
 	}) {
 		t.Fatalf("missing attributed Stop in history: %+v", stored.History)
 	}
@@ -160,6 +160,9 @@ func TestStopPausesSession(t *testing.T) {
 		r.c.forget(one)
 		if text, refused := r.fromP.tool("send_message", map[string]string{"to": one, "text": "machine prompt"}); !refused || text != errPaused.Error() {
 			t.Fatalf("paused message: %q, refused %v", text, refused)
+		}
+		if text, refused := r.fromP.tool("interrupt_session", params); !refused || text != errPaused.Error() {
+			t.Fatalf("paused interrupt_session: %q, refused %v", text, refused)
 		}
 		r.c.call("session/get", params)
 		if slices.ContainsFunc(r.c.updates(one), func(u agent.Update) bool { return u.Type == agent.UpdatePromptQueued }) {
@@ -201,6 +204,97 @@ func TestStopPausesSession(t *testing.T) {
 	checkReplacementBeforeReport(t, r.c, r.p, one, stopDropNotice+"waiting")
 }
 
+func TestInterruptSessionTool(t *testing.T) {
+	r := newReporting(t)
+	c, p := r.c, r.p
+	one := r.child("one", "One", "hi")
+	reportsTaken(t, c, p, map[string]int{one: 1})
+
+	t.Log("interrupt_session stops the child's turn, drops its untaken input, and sends the message after the turn ends")
+	c.forget(one)
+	r.fromP.messageChild(one, "wait 60000")
+	c.update(one, agent.UpdatePrompt)
+	r.fromP.messageChild(one, "waiting")
+	text, refused := r.fromP.tool("interrupt_session", map[string]string{"session_id": one, "message": "after the stop"})
+	messageID, ok := strings.CutPrefix(text, "Interrupted "+one+" and accepted ")
+	messageID, hasSuffix := strings.CutSuffix(messageID, " for it.")
+	if refused || !ok || !hasSuffix || messageID == "" {
+		t.Fatalf("interrupt_session returned %q, refused %t", text, refused)
+	}
+	var stored struct{ History []agent.Update }
+	if err := json.Unmarshal(c.call("session/get", map[string]string{"session_id": one}), &stored); err != nil {
+		t.Fatal(err)
+	}
+	var interrupted bool
+	for _, u := range stored.History {
+		if u.Type == agent.UpdateResult && u.Result != nil && u.Result.Interrupted && u.Result.StoppedBy == agent.StoppedByParent {
+			interrupted = true
+		}
+	}
+	if !interrupted {
+		t.Fatalf("history after interrupt_session: %+v", stored.History)
+	}
+	if !slices.ContainsFunc(c.updates(one), func(u agent.Update) bool {
+		return u.Type == agent.UpdatePromptCancelled && u.Text == "waiting"
+	}) {
+		t.Fatalf("interrupt_session dropped no working input: %+v", c.updates(one))
+	}
+	if listed(t, c, one).Paused {
+		t.Fatal("interrupt_session paused the child")
+	}
+	for _, m := range c.received(one) {
+		if m.Method == "session/paused" {
+			t.Fatal("interrupt_session paused the child")
+		}
+	}
+	prompt := c.update(one, agent.UpdatePrompt)
+	if prompt.MessageID != messageID || prompt.From != p || prompt.Text != "after the stop" {
+		t.Fatalf("prompt after interrupt_session: %+v", prompt)
+	}
+	got := reportsTaken(t, c, p, map[string]int{one: 3})
+	reports := slices.Concat(reportPrompts(got)...)
+	if !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+		return rep.Text == "Notice from Ox: The parent session stopped this turn."
+	}) || !slices.ContainsFunc(reports, func(rep agent.Report) bool {
+		return rep.Text == parentDropNotice+"waiting"
+	}) {
+		t.Fatalf("reports after interrupt_session: %+v", reports)
+	}
+	if page, refused := r.fromP.tool("read_session", map[string]string{"to": one}); refused || !strings.Contains(page, "Notice from Ox: The parent session stopped this turn.") {
+		t.Fatalf("read_session after interrupt_session returned %q, refused %t", page, refused)
+	}
+
+	t.Log("interrupt_session without a message stops the turn and sends nothing")
+	c.forget(one)
+	r.fromP.messageChild(one, "wait 60000")
+	c.update(one, agent.UpdatePrompt)
+	if text, refused := r.fromP.tool("interrupt_session", map[string]string{"session_id": one}); refused || text != "Interrupted "+one+"." {
+		t.Fatalf("interrupt_session without a message returned %q, refused %t", text, refused)
+	}
+	c.idle(one)
+	var snap struct {
+		agent.Snapshot
+		History []agent.Update
+	}
+	if err := json.Unmarshal(c.call("session/get", map[string]string{"session_id": one}), &snap); err != nil {
+		t.Fatal(err)
+	}
+	resultAt := -1
+	for i, u := range snap.History {
+		if u.Type == agent.UpdateResult && u.Result != nil && u.Result.Interrupted && u.Result.StoppedBy == agent.StoppedByParent {
+			resultAt = i
+		}
+	}
+	if resultAt < 0 || snap.State != agent.StateIdle || len(snap.Queued) != 0 {
+		t.Fatalf("after interrupt_session without a message: state %q, %d queued, history %+v", snap.State, len(snap.Queued), snap.History)
+	}
+	for _, u := range snap.History[resultAt+1:] {
+		if u.Type == agent.UpdatePrompt {
+			t.Fatalf("interrupt_session without a message started a turn: %+v", u)
+		}
+	}
+}
+
 func sendUserPrompt(t *testing.T, c *client, sessionID, text string) string {
 	t.Helper()
 	var result struct {
@@ -229,6 +323,7 @@ func checkTakenUserPrompt(t *testing.T, u agent.Update, id, text string) {
 }
 
 const stopDropNotice = "Ox dropped your message because the user stopped this session before it took the message. Your message began:\n\n"
+const parentDropNotice = "Ox dropped your message because the parent session stopped this session before it took the message. Your message began:\n\n"
 
 func checkReplacementBeforeReport(t *testing.T, c *client, parent, child string, expected ...string) {
 	t.Helper()
@@ -262,10 +357,10 @@ func TestStopRacesNaturalCompletion(t *testing.T) {
 	fromParent.messageChild("child", "work")
 	c.update("child", agent.UpdatePrompt)
 	c.call("session/interrupt", map[string]string{"session_id": "child"})
-	if r := c.update("child", agent.UpdateResult).Result; r.Text != "finished naturally" || r.IsError || r.Interrupted || !r.StopRequested {
+	if r := c.update("child", agent.UpdateResult).Result; r.Text != "finished naturally" || r.IsError || r.Interrupted || r.StoppedBy != agent.StoppedByUser {
 		t.Fatalf("naturally completed turn: %+v", r)
 	}
-	if r := c.update("child", agent.UpdateResult).Result; !r.Interrupted || r.StopRequested {
+	if r := c.update("child", agent.UpdateResult).Result; !r.Interrupted || r.StoppedBy != "" {
 		t.Fatalf("later interruption: %+v", r)
 	}
 	got := slices.Concat(reportPrompts(reportsTaken(t, c, "parent-session", map[string]int{"child": 2}))...)
@@ -317,7 +412,7 @@ done )`)
 			}
 			image := map[string]string{"session_id": "child", "image_id": q.Images[0].ID}
 			o.call("session/image", image)
-			if r := o.update("child", "result").Result; r.Text != "natural" || !r.StopRequested {
+			if r := o.update("child", "result").Result; r.Text != "natural" || r.StoppedBy != agent.StoppedByUser {
 				t.Fatal(r)
 			}
 			if ending == "disconnect" {
@@ -360,7 +455,7 @@ done )`)
 				t.Fatal(err)
 			}
 			if ending != "exit" {
-				if r := o.update("child", "result").Result; r.Text != "unrelated" || r.StopRequested {
+				if r := o.update("child", "result").Result; r.Text != "unrelated" || r.StoppedBy != "" {
 					t.Fatal(r)
 				}
 			}
@@ -558,7 +653,7 @@ func TestUnrequestedInterruptIsCauseUnknown(t *testing.T) {
 	r.c.call("session/resume", map[string]string{"session_id": one})
 	r.fromP.messageChild(one, "abort")
 	result := r.c.update(one, agent.UpdateResult).Result
-	if !result.Interrupted || result.StopRequested {
+	if !result.Interrupted || result.StoppedBy != "" {
 		t.Fatalf("spontaneous abort: %+v", result)
 	}
 	got := reportPrompts(reportsTaken(t, r.c, r.p, map[string]int{one: 1}))
@@ -744,11 +839,15 @@ func TestResumeBeforeReportCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release.Close()
-	s, c, _ := claudeReporting(t, takePrompt+`read report
-uuid=${report##*'"uuid":"'}; uuid=${uuid%%'"'*}
+	s, c, _ := claudeReporting(t, takePrompt+`read first
+uuid=${first##*'"uuid":"'}; uuid=${uuid%%'"'*}
+read second
+secondID=${second##*'"uuid":"'}; secondID=${secondID%%'"'*}
 read stop
-read go < '`+gate+`'
+case "$stop" in *'"cancel_queued":true'*) ;; *) exit 2;; esac
 printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$uuid"
+read go < '`+gate+`'
+printf '{"type":"command_lifecycle","state":"cancelled","command_uuid":"%s"}\n' "$secondID"
 echo '{"type":"result","subtype":"success","result":"stopped"}'
 echo '{"type":"system","subtype":"session_state_changed","state":"idle"}'
 `+takePrompt+`echo '{"type":"result","subtype":"success","result":"done"}'
@@ -767,7 +866,7 @@ exec cat >/dev/null`)
 	}
 	params := map[string]string{"session_id": parent}
 	stop := c.send("session/interrupt", params)
-	if u := c.update(parent, agent.UpdatePromptCancelled); len(u.Reports) != 1 || u.Reports[0].Text != "second" {
+	if u := c.update(parent, agent.UpdatePromptCancelled); len(u.Reports) != 1 || u.Reports[0].Text != "first" {
 		t.Fatal(u)
 	}
 	other := connect(t, s)

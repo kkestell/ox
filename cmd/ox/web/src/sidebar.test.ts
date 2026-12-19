@@ -13,7 +13,6 @@ import {
   shortAge,
   sidebarGroups,
   sidebarRuns,
-  titleEmphasis,
   toggleCollapsed,
   toggleFamily,
   workspaceMenu,
@@ -79,7 +78,7 @@ it("orders each pin tier by the root's own creation or last direct prompt", () =
 
 it("puts nonblank drafts newest first in Workspaces and omits them from Archived", () => {
   const form = { workspace_id: "/a", worktree: true, harness: "pi", model: "m", effort: "", permission_mode: "auto" };
-  const draft = (id: string, text: string) => ({ id, text, form });
+  const draft = (id: string, text: string) => ({ id, created: 0, text, form });
   const drafts = new Map([draft("old", "first"), draft("new", "second"), draft("blank", " \n ")].map((d) => [d.id, d]));
   drafts.set("old", draft("old", " \n Edited first\nother"));
   const listing = [workspace("/a")];
@@ -304,23 +303,6 @@ it("gives a row the first status of waiting, running, unread, background, and id
   expect(mark({ archived: true, state: "requires_action" })).toBe("archived");
   expect(mark({ archived: true, state: "running", unread: 4 })).toBe("unread");
   expect(mark({ archived: true, state: "background" })).toBe("archived");
-});
-
-it("bolds only pinned titles and shimmers only running ones", () => {
-  const emphasis = (fields: Partial<ListedSession>) => titleEmphasis(session("s", fields));
-  for (const fields of [
-    { state: "requires_action" },
-    { state: "idle", unread: 4 },
-    { archived: true, state: "parked", unread: 4 },
-    { state: "background" },
-    { state: "parked" },
-    { archived: true, state: "running" },
-  ] as const) {
-    expect(emphasis(fields)).toEqual({ bold: false, shimmer: false });
-    expect(emphasis({ ...fields, pinned: true })).toEqual({ bold: true, shimmer: false });
-  }
-  expect(emphasis({ state: "running", unread: 4 })).toEqual({ bold: false, shimmer: true });
-  expect(emphasis({ pinned: true, state: "running", unread: 4 })).toEqual({ bold: true, shimmer: true });
 });
 
 it("lists a session's menu", () => {

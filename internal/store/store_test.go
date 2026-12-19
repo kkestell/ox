@@ -155,10 +155,13 @@ func TestWorktrees(t *testing.T) {
 	if err := st.AddSession("w", &Session{ID: "plain", Directory: "/w", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	child := &Session{ID: "child", Directory: "/t/x/sub", Worktree: "/t/x", CreatedAt: time.Now(),
+	child := &Session{ID: "child", Directory: "/t/y/sub", Worktree: "/t/y", CreatedAt: time.Now(),
 		Child: &Child{ParentID: "owner", Name: "worker", Title: "Worker"}}
-	if err := st.AddSession("w", child); err == nil {
-		t.Fatal("a child with a worktree was stored")
+	if err := st.AddSession("w", child); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetWorktreeBranch("child", "worker"); err != nil {
+		t.Fatal(err)
 	}
 	for _, branch := range []string{"ox/x", "renamed"} {
 		if err := st.SetWorktreeBranch("owner", branch); err != nil {
@@ -169,7 +172,7 @@ func TestWorktrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sessions := workspaces[0].Sessions; len(sessions) != 2 || sessions[0].Worktree != "/t/x" || sessions[0].WorktreeBranch != "renamed" ||
+	if sessions := workspaces[0].Sessions; len(sessions) != 3 || sessions[2].Worktree != child.Worktree || sessions[2].WorktreeBranch != "worker" || *sessions[2].Child != *child.Child || sessions[0].Worktree != "/t/x" || sessions[0].WorktreeBranch != "renamed" ||
 		sessions[1].Worktree != "" || sessions[1].WorktreeBranch != "" {
 		t.Fatalf("Workspaces read %+v, %+v", sessions[0], sessions[len(sessions)-1])
 	}

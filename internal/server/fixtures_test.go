@@ -98,7 +98,7 @@ func TestFixtures(t *testing.T) {
 	harnesses := map[string]agent.Harness{
 		"claude": {Start: fake.Start, Skills: true}, "pi": {Start: fake.Start, Skills: true}, "titler": {Ask: titler},
 	}
-	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), "", openrouter.NewMemory(""))
+	s, err := open(st, cfg, time.Hour, harnesses, MCP{}, t.TempDir(), os.TempDir(), "", openrouter.NewMemory(""))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kkestell/ox/internal/agent"
+	"github.com/kkestell/ox/internal/autocheck"
 	"github.com/kkestell/ox/internal/jsonrpc"
 	"github.com/kkestell/ox/internal/process"
 )
@@ -27,6 +28,8 @@ type Extensions struct {
 	LostConversation func(jsonrpc.Error) bool
 	// Tool returns the name and input Ox shows for a tool call.
 	Tool func(ToolCall) (name string, input json.RawMessage)
+	// Native classifies a native tool call, given the name and input Tool returns.
+	Native func(name string, input json.RawMessage) autocheck.Call
 	// OxTool identifies calls to Ox's MCP server, which oxd decides.
 	OxTool func(ToolCall) bool
 	// Usage reads subscription usage on a separate goroutine after a turn.
@@ -300,7 +303,7 @@ func (a *Agent) Send(in agent.Input) error {
 		return agent.ErrExited
 	}
 	if a.Idle() && in.Builtin == "" {
-		if err := a.prompt(in); err != nil {
+		if err := a.prompt([]agent.Input{in}); err != nil {
 			return err
 		}
 		a.tracker.Accept(in)
@@ -325,8 +328,11 @@ func (a *Agent) writeNext() {
 			a.tracker.Refuse(0, a.ext.Name+" does not run /"+string(in.Builtin))
 			continue
 		}
-		if a.prompt(in) == nil {
-			a.tracker.Take()
+		batch := a.tracker.NextBatch()
+		if a.prompt(batch) == nil {
+			for range batch {
+				a.tracker.Take()
+			}
 		}
 		return
 	}
@@ -356,18 +362,20 @@ func (a *Agent) cleared(r record) {
 	a.sessionConfigured(r, "", func() { finish(agent.Result{Text: "Conversation cleared"}) })
 }
 
-func (a *Agent) prompt(in agent.Input) error {
+func (a *Agent) prompt(batch []agent.Input) error {
 	blocks := []map[string]any{}
-	if in.Content != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": in.Content})
-	}
-	for _, image := range in.Images {
-		blocks = append(blocks, map[string]any{"type": "image", "mimeType": image.MimeType, "data": image.Data})
+	for _, in := range batch {
+		if in.Content != "" {
+			blocks = append(blocks, map[string]any{"type": "text", "text": in.Content})
+		}
+		for _, image := range in.Images {
+			blocks = append(blocks, map[string]any{"type": "image", "mimeType": image.MimeType, "data": image.Data})
+		}
 	}
 	if err := a.call("session/prompt", map[string]any{"sessionId": a.sessionID, "prompt": blocks}, a.answered); err != nil {
 		return err
 	}
-	a.turn = &turn{inputID: in.MessageID, held: map[string]held{}}
+	a.turn = &turn{inputID: batch[len(batch)-1].MessageID, held: map[string]held{}}
 	return nil
 }
 
@@ -571,11 +579,7 @@ func (a *Agent) giveUp(reason string) {
 }
 
 func (a *Agent) Stop() {
-	reason := ""
-	if a.tracker.State() != agent.StateIdle {
-		reason = a.ext.Name + " was stopped"
-	}
-	a.giveUp(reason)
+	a.giveUp(a.tracker.StopReason(a.ext.Name))
 }
 
 func (a *Agent) exit(e process.Exit) {
