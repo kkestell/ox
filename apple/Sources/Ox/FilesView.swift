@@ -5,7 +5,7 @@ import SwiftUI
 // that expand in place and files that open, colored by their Git status,
 // headed by its branch and the lines its changes add and remove. Its container
 // tells the store when it is on screen, and the store lists it. On the Mac,
-// clicking a file shows it in the detail; on iPhone, tapping one pushes it.
+// clicking a file shows it in a tab; on iPhone, tapping one pushes it.
 // Its rows are laid out as the sessions list's are.
 struct FileTreeView: View {
     let store: Store
@@ -41,10 +41,12 @@ struct FileTreeView: View {
     }
 
 #if os(macOS)
-    // selection is the file shown. Only Back closes it, so clicking outside
-    // the rows leaves it shown.
+    // selection is the file the active group shows. Clicking outside the
+    // rows leaves it shown.
     private var selection: Binding<String?> {
-        Binding(get: { store.openFile }, set: { if let path = $0 { store.showFile(path) } })
+        Binding(
+            get: { if case .file(let path) = store.panes.activeTab { path } else { nil } },
+            set: { if let path = $0 { store.showFile(path) } })
     }
 #endif
 }
@@ -138,7 +140,7 @@ private struct FolderRows: View {
                         let text = store.draft(id)
                         let space = text.last.map { !$0.isWhitespace } == true ? " " : ""
                         store.setDraft(id, text + space + row.path)
-                        store.closeFile()
+                        store.panes.select(.chat)
                     }
                 }
             }
@@ -263,16 +265,27 @@ enum DetailRoute: Hashable {
     case processes
 }
 
-// FileView shows the session's file at path as highlighted source or an image,
-// titled with its name and, on the Mac, the folder that holds it. The Mac
-// leaves source lines unwrapped and scrolls both ways.
+// FileView shows the session's file at path as highlighted source or an image.
+// On iPhone it is titled with the file's name and opens the file while
+// pushed; the Mac opens it in a tab. The Mac leaves source lines unwrapped and
+// scrolls both ways.
 struct FileView: View {
     let store: Store
     let path: String
 
     var body: some View {
+        content
+#if os(iOS)
+            .navigationTitle(URL(filePath: path).lastPathComponent)
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: path) { store.showFile(path) }
+            .onDisappear { store.closeFile(path) }
+#endif
+    }
+
+    private var content: some View {
         Group {
-            switch store.openFile == path ? store.fileContent : nil {
+            switch store.fileContents[path] {
             case nil:
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -286,27 +299,5 @@ struct FileView: View {
                 FileImageView(data: data)
             }
         }
-        .navigationTitle(URL(filePath: path).lastPathComponent)
-#if os(macOS)
-        .navigationSubtitle(folder)
-#else
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: path) { store.showFile(path) }
-#endif
     }
-
-#if os(macOS)
-    // folder is the absolute path of the folder that holds the file, which
-    // is relative to the session's directory or else absolute.
-    private var folder: String {
-        if path.hasPrefix("/") {
-            let parent = path[..<path.lastIndex(of: "/")!]
-            return parent.isEmpty ? "/" : String(parent)
-        }
-        let directory = store.selectedSession.flatMap { store.listing?.sessions[$0]?.directory }
-            ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
-        guard let directory else { return "" }
-        return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
-    }
-#endif
 }

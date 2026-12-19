@@ -841,12 +841,12 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(read.method == "workspace/read_file")
         #expect(read.params as? [String: String] == ["workspace_id": "other", "path": "a"])
         try await h.peer.write(reply(read.id, ["text": "hello"]))
-        try await waitUntil { h.store.fileContent == .value(.text("hello")) }
+        try await waitUntil { h.store.fileContents["a"] == .value(.text("hello")) }
 
         var form = draft.form
         form.workspaceID = workspace
         h.store.editNewSession(draft.id, form)
-        #expect(h.store.openFile == nil)
+        #expect(h.store.panes == Panes() && h.store.fileContents.isEmpty)
         #expect(h.store.draft(draft.id) == "Review")
         let next = try await h.peer.request()
         #expect(next.params["workspace_id"] as? String == workspace)
@@ -901,26 +901,30 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         #expect(read.method == "session/read_file")
         #expect(read.params as? [String: String] == ["session_id": pinned, "path": "b.txt"])
         try await h.peer.write(reply(read.id, ["text": "bee\n"]))
-        try await waitUntil { h.store.fileContent != nil }
-        #expect(h.store.openFile == "b.txt" && h.store.fileContent == .value(.text("bee\n")))
+        try await waitUntil { h.store.fileContents["b.txt"] != nil }
+        #expect(h.store.panes.activeTab == .file("b.txt") && h.store.fileContents["b.txt"] == .value(.text("bee\n")))
 
-        // A read for a file closed since finds nothing.
+        // Files open side by side, each in its tab, and a read for a file
+        // closed since finds nothing.
         h.store.showFile("a9.txt")
         let stale = try await h.peer.request()
         h.store.showFile("a10.txt")
         let current = try await h.peer.request()
+        h.store.closeFile("a9.txt")
         try await h.peer.write([
             reply(stale.id, ["text": "nine"]), event("session/labeled", ["session_id": top, "label": "Marked"]),
         ])
         try await waitUntil { h.session[top]?.label == "Marked" }
-        #expect(h.store.fileContent == nil)
+        #expect(h.store.fileContents["a9.txt"] == nil)
         try await h.peer.write(reply(current.id, ["text": "ten"]))
-        try await waitUntil { h.store.fileContent != nil }
-        #expect(h.store.openFile == "a10.txt" && h.store.fileContent == .value(.text("ten")))
-        h.store.closeFile()
-        #expect(h.store.openFile == nil && h.store.fileContent == nil)
+        try await waitUntil { h.store.fileContents["a10.txt"] != nil }
+        #expect(h.store.panes.groups.map(\.tabs) == [[.chat, .file("b.txt"), .file("a10.txt")]])
+        #expect(h.store.fileContents == ["b.txt": .value(.text("bee\n")), "a10.txt": .value(.text("ten"))])
+        h.store.closeFile("a10.txt")
+        #expect(h.store.panes.activeTab == .file("b.txt") && h.store.fileContents["a10.txt"] == nil)
 
         // A read pending at a lost connection is sent on the next.
+        h.store.closeFile("b.txt")
         h.store.showFile("b.txt")
         _ = try await h.peer.request()
         try await h.reconnect()
@@ -930,7 +934,7 @@ private func delta(_ text: String) -> [String: Any] { ["type": "text_delta", "me
         // Selecting another session drops the files, and the shown tree
         // lists the new selection's.
         h.store.select(top)
-        #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.openFile == nil && h.store.changes == nil)
+        #expect(h.store.folders.isEmpty && h.store.expanded.isEmpty && h.store.panes == Panes() && h.store.changes == nil)
         let selected = try await h.peer.requests(3)
         #expect(selected.map(\.method) == ["session/get", "session/list_folder", "session/list_changes"])
         #expect(selected.allSatisfy { $0.params["session_id"] as? String == top })

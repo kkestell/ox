@@ -6,8 +6,8 @@ import SwiftUI
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
 // new-session draft selected, it shows the draft. The Files button shows the
-// session's file tree: on the Mac in the inspector, with the file opened from
-// it in place of the transcript, and on iPhone pushed over the session, with
+// session's file tree: on the Mac in the inspector, with the files opened from
+// it in tabs beside the chat's, and on iPhone pushed over the session, with
 // the file opened from it pushed over the tree. The Processes button shows
 // the session's shell processes the same way: in the inspector in place of
 // the file tree, or pushed over the session.
@@ -29,26 +29,17 @@ struct DetailView: View {
 
     var body: some View {
 #if os(macOS)
-        // The inspector hangs off one container, so it keeps its width when
-        // a file takes the transcript's place.
-        ZStack {
-            if let path = store.openFile {
-                FileView(store: store, path: path)
-                    .toolbar {
-                        ToolbarItem(placement: .navigation) {
-                            Button(action: store.closeFile) {
-                                Label("Back", systemImage: "chevron.left")
-                            }
-                            .help("Back")
-                            .keyboardShortcut("[", modifiers: .command)
-                        }
-                    }
-            } else if let draft = store.shownNewSession, let catalog = store.catalog {
+        // The inspector hangs off one container, so it keeps its width as
+        // the panes change.
+        PanesView(store: store) {
+            if let draft = store.shownNewSession, let catalog = store.catalog {
                 DraftView(store: store, draft: draft, catalog: catalog)
             } else {
                 sessionView
             }
         }
+        .sessionTitle(store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox")
+        .navigationSubtitle(activeFolder)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 ProcessCount(starts: session?.processStarts ?? []) { count in
@@ -148,6 +139,23 @@ struct DetailView: View {
     private var session: Session? {
         store.selectedSession.flatMap { store.listing?.sessions[$0] }
     }
+
+#if os(macOS)
+    // activeFolder is the absolute path of the folder that holds the file
+    // the active group shows, which is relative to the session's directory
+    // or else absolute, and empty while it shows the chat.
+    private var activeFolder: String {
+        guard case .file(let path) = store.panes.activeTab else { return "" }
+        if path.hasPrefix("/") {
+            let parent = path[..<path.lastIndex(of: "/")!]
+            return parent.isEmpty ? "/" : String(parent)
+        }
+        let directory = store.selectedSession.flatMap { store.listing?.sessions[$0]?.directory }
+            ?? store.shownWorkspaces.first { $0.id == store.shownNewSession?.form.workspaceID }?.path
+        guard let directory else { return "" }
+        return URL(filePath: directory).appending(path: path).deletingLastPathComponent().path
+    }
+#endif
 }
 
 #if os(macOS)
@@ -168,8 +176,8 @@ private struct SessionHostingView: NSViewRepresentable {
 #endif
 
 // SessionContent is the selected session's transcript and composer. A file
-// link in the transcript opens through openFile: on the Mac in place of the
-// transcript, and on iPhone pushed over the session.
+// link in the transcript opens through openFile: on the Mac in a tab, and on
+// iPhone pushed over the session.
 private struct SessionContent: View {
     let store: Store
     let openFile: (String) -> Void

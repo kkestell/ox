@@ -367,10 +367,12 @@ public final class Store {
     public private(set) var folders: [String: Loaded<[FolderEntry]>] = [:]
     // expanded are the folders the file tree shows open.
     public private(set) var expanded: Set<String> = []
-    // openFile is the path of the file shown, and
-    // fileContent its contents, nil until it is read.
-    public private(set) var openFile: String?
-    public private(set) var fileContent: Loaded<FileContent>?
+    // panes are the chat's and open files' tabs. The views may select,
+    // move, split, and resize them; files open and close through the store.
+    public var panes = Panes()
+    // fileContents are the open files' contents by path, each missing until
+    // it is read.
+    public private(set) var fileContents: [String: Loaded<FileContent>] = [:]
     // changes are the Git changes the file tree colors its
     // rows with, nil until they are listed.
     public private(set) var changes: Loaded<GitChanges>?
@@ -1430,8 +1432,8 @@ public final class Store {
     private func showMovedDirectory() {
         folders = [:]
         expanded = []
-        openFile = nil
-        fileContent = nil
+        panes = Panes()
+        fileContents = [:]
         changes = nil
         unsentFiles = []
         refetch = []
@@ -1459,21 +1461,21 @@ public final class Store {
         }
     }
 
+    // showFile opens the file's tab, or selects it if open, and reads the
+    // file again.
     public func showFile(_ path: String) {
         guard fileRoot != nil else { return }
-        if openFile != path {
-            closeFile()
-            openFile = path
-        }
+        panes.open(.file(path))
         fetch(.file(path))
     }
 
-    public func closeFile() {
-        openFile = nil
-        fileContent = nil
-        forget { if case .file(.file) = $0 { true } else { false } }
-        unsentFiles = unsentFiles.filter { if case .file = $0 { false } else { true } }
-        refetch = refetch.filter { if case .file = $0 { false } else { true } }
+    // closeFile closes the file's tab and drops its contents and read.
+    public func closeFile(_ path: String) {
+        panes.close(.file(path))
+        fileContents[path] = nil
+        forget { $0 == .file(.file(path)) }
+        unsentFiles.remove(.file(path))
+        refetch.remove(.file(path))
     }
 
     // fetch sends the request for target, a listing only while the file
@@ -1523,10 +1525,10 @@ public final class Store {
             if folders[path] != loaded { folders[path] = loaded }
         case (.folder(let path), .failure(let message)):
             if folders[path] != .failed(message) { folders[path] = .failed(message) }
-        case (.file, .file(let content)):
-            fileContent = .value(content)
-        case (.file, .failure(let message)):
-            fileContent = .failed(message)
+        case (.file(let path), .file(let content)):
+            fileContents[path] = .value(content)
+        case (.file(let path), .failure(let message)):
+            fileContents[path] = .failed(message)
         default:
             break
         }
