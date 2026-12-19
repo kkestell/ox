@@ -6,17 +6,16 @@ import UIKit
 
 // ComposerView is the box under the transcript. The skill menu, any waiting
 // approval, and the session's follow-ups sit above the prompt and its images.
-// The attach button, settings menu, and action buttons sit below it.
+// The attach button and action buttons sit below it.
 // While the session works, Stop stops it, as Escape does while the prompt
 // shows, and a typed prompt steers the turn. Steer's menu can also queue
 // it or stop the turn and send it. Otherwise the prompt sends. Editing a
 // follow-up turns the prompt into its editor, with Cancel and Save. A slash
 // token opens the skill menu. While an approval waits, the prompt stays
 // editable and a prompt sent then queues behind the approval.
-struct ComposerView<Settings: View>: View {
+struct ComposerView: View {
     let store: Store
     let session: String
-    @ViewBuilder let settings: Settings
     // actionSize is the action buttons' diameter, which follows the text
     // size.
     @ScaledMetric private var actionSize = defaultActionSize
@@ -123,7 +122,6 @@ struct ComposerView<Settings: View>: View {
                     .font(.title3)
                     .foregroundStyle(.primary)
                     .disabled(followUp?.editable == false)
-                settings
                 Spacer(minLength: 0)
                 actions
                     .frame(height: actionSize)
@@ -351,42 +349,175 @@ private let editQueued = "Edit queued message"
 
 // StatusLine is the line under the composer, outside the transcript, so the
 // transcript fades under the composer and never shows behind the line. Its
-// content sits at its trailing edge, and it keeps one line's height while
-// empty, so the composer stays put when content arrives.
-struct StatusLine<Content: View>: View {
-    @ViewBuilder let content: Content
+// content sits at its leading and trailing edges, and it keeps one line's
+// height while empty, so the composer stays put when content arrives.
+struct StatusLine<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    init(
+        @ViewBuilder leading: () -> Leading = { EmptyView() },
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) {
+        self.leading = leading()
+        self.trailing = trailing()
+    }
 
     var body: some View {
-        // The blank line sets the height; the content lies over it.
-        Text(" ")
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .overlay(alignment: .trailing) { content }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, boxPadding)
-            .frame(maxWidth: 800)
-            .frame(maxWidth: .infinity)
-            .padding(12)
+        ZStack {
+            // The blank line sets the minimum height, so the composer stays
+            // put when status content arrives.
+            Text(" ").hidden()
+            HStack(spacing: 12) {
+                leading
+                Spacer(minLength: 0)
+                trailing.layoutPriority(1)
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, boxPadding)
+        .frame(maxWidth: 800)
+        .frame(maxWidth: .infinity)
+        .padding(12)
     }
+}
+
+// UsageStatus shows subscription usage and the context ring in the status
+// line. On macOS, usage windows sit horizontally beside the ring; on iOS,
+// tapping the ring opens a popover with context details and stacked windows.
+struct UsageStatus: View {
+    let windows: [UsageWindow]
+    let context: ContextUsage?
+#if os(iOS)
+    @State private var showingPopover = false
+#endif
+
+    var body: some View {
+#if os(macOS)
+        HStack(spacing: 16) {
+            if !windows.isEmpty { UsageLine(windows: windows) }
+            if let context { ContextRing(context: context) }
+        }
+#else
+        if context != nil || !windows.isEmpty {
+            Button {
+                showingPopover = true
+            } label: {
+                if let context {
+                    ContextRing(context: context)
+                } else {
+                    Image(systemName: "gauge.with.dots.needle.50percent")
+                        .foregroundStyle(.primary)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(6)
+            .contentShape(Rectangle())
+            .padding(-6)
+            .accessibilityLabel(context != nil ? "Context and usage" : "Usage")
+            .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
+                popoverContent
+            }
+        }
+#endif
+    }
+
+#if os(iOS)
+    private var popoverContent: some View {
+        TimelineView(.everyMinute) { timeline in
+            VStack(alignment: .leading, spacing: 16) {
+                if let context {
+                    let percent = Int((context.fraction * 100).rounded())
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Context")
+                            .font(.subheadline.weight(.semibold))
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("\(percent)%")
+                                .fontWeight(.medium)
+                            Spacer()
+                            Text("\(context.tokens.formatted()) / \(context.window.formatted()) tokens")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        UsageBar(fraction: context.fraction)
+                    }
+                }
+                if !windows.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Usage")
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(windows, id: \.intervalSeconds) { window in
+                            windowRow(window, at: timeline.date)
+                        }
+                    }
+                }
+            }
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(.primary)
+            .padding(16)
+            .frame(minWidth: 240, idealWidth: 260)
+        }
+        .presentationCompactAdaptation(.popover)
+    }
+
+    @ViewBuilder private func windowRow(_ window: UsageWindow, at now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch window.reading(at: now) {
+            case .reset:
+                HStack(alignment: .firstTextBaseline) {
+                    Text(window.longName).fontWeight(.medium)
+                    Spacer()
+                    Text("reset").foregroundStyle(.secondary)
+                }
+            case .current(let percent, let pace, let left):
+                HStack(alignment: .firstTextBaseline) {
+                    Text(window.longName).fontWeight(.medium)
+                    Spacer()
+                    Text("\(percent)%").foregroundStyle(pace?.color ?? .primary)
+                }
+                UsageBar(
+                    fraction: window.usedFraction, tick: window.elapsedFraction(at: now),
+                    tint: pace?.color ?? .secondary)
+                Text("\(pace?.label ?? "even pace") · resets in \(left)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+#endif
 }
 
 // ContextRing is the share of the model's context window in use: a ring
 // that fills clockwise from the bottom.
 struct ContextRing: View {
     let context: ContextUsage
+#if os(iOS)
+    @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 16
+    @ScaledMetric(relativeTo: .caption) private var lineWidth: CGFloat = 2.5
+#else
     @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 11
     @ScaledMetric(relativeTo: .caption) private var lineWidth: CGFloat = 2
+#endif
 
     var body: some View {
         let summary = "\(Int((context.fraction * 100).rounded()))% of \(context.window.formatted()) tokens used"
         ZStack {
+#if os(iOS)
+            Circle().stroke(.tertiary, lineWidth: lineWidth)
+#else
             Circle().stroke(.quaternary, lineWidth: lineWidth)
+#endif
             // A trim starts at 3 o'clock and runs clockwise; the turn starts
             // it at 6 o'clock.
             Circle()
                 .trim(from: 0, to: context.fraction)
+#if os(iOS)
+                .stroke(.primary, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+#else
                 .stroke(.secondary, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+#endif
                 .rotationEffect(.degrees(90))
         }
         .frame(width: diameter, height: diameter)
@@ -397,33 +528,75 @@ struct ContextRing: View {
     }
 }
 
-// UsageLine is the session's subscription usage, one entry per limit,
-// refreshed each minute.
+// UsageLine is the session's subscription usage, one horizontal bar section
+// per limit, refreshed each minute.
 struct UsageLine: View {
     let windows: [UsageWindow]
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            HStack(spacing: 8) {
-                ForEach(Array(windows.enumerated()), id: \.element.intervalSeconds) { index, window in
-                    if index > 0 { Text("·").foregroundStyle(.tertiary) }
-                    label(window, at: context.date)
+            HStack(spacing: 16) {
+                ForEach(windows, id: \.intervalSeconds) { window in
+                    section(window, at: context.date)
                 }
             }
         }
     }
 
-    // label is a window such as "5h 22% 1h 44m", its percentage colored by
-    // how far its use runs from its pace.
-    private func label(_ window: UsageWindow, at now: Date) -> Text {
+    // section is a window such as "5h [==|--] 22% 1h 44m", its bar and
+    // percentage colored by how far its use runs from its pace.
+    @ViewBuilder private func section(_ window: UsageWindow, at now: Date) -> some View {
         switch window.reading(at: now) {
         case .reset:
-            return Text("\(window.name) reset")
+            Text("\(window.name) reset")
         case .current(let percent, let pace, let left):
-            let used = Text("\(percent)%").foregroundStyle(pace?.color ?? .secondary)
-            let remaining = Text(left).foregroundStyle(.tertiary)
-            return Text("\(window.name) \(used) \(remaining)")
+            HStack(spacing: 6) {
+                Text(window.name)
+                UsageBar(
+                    fraction: window.usedFraction, tick: window.elapsedFraction(at: now),
+                    tint: pace?.color ?? .secondary
+                )
+                .frame(width: 48)
+                Text("\(percent)%").foregroundStyle(pace?.color ?? .primary)
+                Text(left).foregroundStyle(.tertiary)
+            }
         }
+    }
+}
+
+// UsageBar is a horizontal pill bar showing a fraction filled, with an optional
+// vertical tick marking elapsed progress through a usage window.
+private struct UsageBar: View {
+    let fraction: Double
+    var tick: Double? = nil
+    var tint: Color = .secondary
+
+    private let trackHeight: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.fill.secondary)
+                    .frame(height: trackHeight)
+                if fraction > 0 {
+                    Rectangle()
+                        .fill(tint)
+                        .frame(width: width * min(max(fraction, 0), 1), height: trackHeight)
+                        .clipShape(Capsule())
+                }
+                if let tick {
+                    Rectangle()
+                        .fill(.primary)
+                        .frame(width: 1, height: trackHeight + 4)
+                        .offset(x: max(0, min(width - 1, width * min(max(tick, 0), 1) - 0.5)))
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: trackHeight + 4)
+        .accessibilityHidden(true)
     }
 }
 
@@ -435,6 +608,23 @@ extension UsageWindow.Pace {
         case .over: .orange
         case .veryOver: .red
         }
+    }
+
+    fileprivate var label: String {
+        switch self {
+        case .veryUnder, .under: "behind pace"
+        case .over, .veryOver: "ahead of pace"
+        }
+    }
+}
+
+// permissionSymbol is the SF Symbol for a permission mode ID.
+private func permissionSymbol(_ mode: String) -> String {
+    switch mode {
+    case "manual": "hand.raised"
+    case "auto": "checkmark.shield"
+    case "yolo": "bolt"
+    default: "shield"
     }
 }
 
@@ -452,15 +642,19 @@ struct SettingsMenus: View {
         } label: {
             SettingsLabel(
                 harness: harness, model: name(menus, .model), effort: name(menus, .effort),
-                pending: menus.contains(where: \.pending))
+                permissionMode: option(menus, .permissionMode), pending: menus.contains(where: \.pending))
         }
         .settingsMenuStyle()
         .accessibilityIdentifier("composer-settings")
     }
 
+    private func option(_ menus: [SettingMenu], _ field: SettingsPatch.Field) -> Option? {
+        guard let menu = menus.first(where: { $0.field == field }), !menu.current.isEmpty else { return nil }
+        return Option(id: menu.current, name: menu.choices.first { $0.id == menu.current }?.name ?? menu.current)
+    }
+
     private func name(_ menus: [SettingMenu], _ field: SettingsPatch.Field) -> String? {
-        guard let menu = menus.first(where: { $0.field == field }) else { return nil }
-        return menu.choices.first { $0.id == menu.current }?.name ?? menu.current
+        option(menus, field)?.name
     }
 }
 
@@ -485,11 +679,13 @@ struct SettingPicker: View {
 }
 
 // SettingsLabel is the composer's settings menu button: the harness's icon,
-// the model, and the effort beside it in secondary text.
+// the model, the effort beside it in secondary text, and the permission mode's
+// icon.
 struct SettingsLabel: View {
     let harness: String
     let model: String?
     let effort: String?
+    let permissionMode: Option?
     var pending = false
 
     var body: some View {
@@ -497,6 +693,11 @@ struct SettingsLabel: View {
             HarnessIcon(harness: harness)
             if let model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
             if let effort { Text(effort).foregroundStyle(.secondary) }
+            if let permissionMode {
+                Image(systemName: permissionSymbol(permissionMode.id))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(permissionMode.name)
+            }
             if pending { ProgressView().controlSize(.mini) }
         }
         .lineLimit(1)
@@ -513,13 +714,18 @@ struct NewSessionMenus: View {
 
     var body: some View {
         let form = draft.form
+        let mode = form.permissionMode.isEmpty
+            ? nil
+            : catalog.permissionModes.first { $0.id == form.permissionMode }
+                ?? Option(id: form.permissionMode, name: form.permissionMode)
         Menu {
             pickers
         } label: {
             SettingsLabel(
                 harness: form.harness,
                 model: catalog.harnesses[form.harness]?.models.first { $0.id == form.model }?.name ?? form.model,
-                effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name)
+                effort: form.efforts(in: catalog).first { $0.id == form.effort }?.name,
+                permissionMode: mode)
         }
         .settingsMenuStyle()
         .accessibilityIdentifier("composer-settings")

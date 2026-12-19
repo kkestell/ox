@@ -225,21 +225,20 @@ private struct SessionContent: View {
             content
                 .safeAreaBar(edge: .bottom) {
                     if let session, composing {
-                        ComposerView(store: store, session: session.id) {
-                            SettingsMenus(store: store, session: session.id, harness: session.harness)
-                        }
-                        // Each session gets its own editor, which takes focus
-                        // as soon as the session is selected.
-                        .id(session.id)
+                        ComposerView(store: store, session: session.id)
+                            // Each session gets its own editor, which takes focus
+                            // as soon as the session is selected.
+                            .id(session.id)
                     }
                 }
             if let session, composing {
                 StatusLine {
+                    SettingsMenus(store: store, session: session.id, harness: session.harness)
+                        .disabled(session.archived)
+                        .opacity(session.archived ? 0.5 : 1)
+                } trailing: {
                     if !session.archived {
-                        HStack(spacing: 8) {
-                            UsageLine(windows: store.usage(session.id))
-                            if let context = store.context(session.id) { ContextRing(context: context) }
-                        }
+                        UsageStatus(windows: store.usage(session.id), context: store.context(session.id))
                     }
                 }
             }
@@ -319,14 +318,14 @@ private struct DraftView: View {
                     DraftRows(store: store, draft: draft)
                 }
                 .safeAreaBar(edge: .bottom) {
-                    ComposerView(store: store, session: draft.id) {
-                        NewSessionMenus(store: store, draft: draft, catalog: catalog)
-                    }
-                    // Each draft gets its own editor, which takes focus each
-                    // time the draft appears.
-                    .id(draft.id)
+                    ComposerView(store: store, session: draft.id)
+                        // Each draft gets its own editor, which takes focus each
+                        // time the draft appears.
+                        .id(draft.id)
                 }
-            StatusLine {}
+            StatusLine {
+                NewSessionMenus(store: store, draft: draft, catalog: catalog)
+            }
         }
         .droppingImages { store.beginAttachment(draft.id) }
         .sessionTitle("New Session")
@@ -615,7 +614,7 @@ private func gap(above row: Row, after previous: Row?, _ ox: OxTools) -> CGFloat
     switch (previous.kind, row.kind) {
     case (.input, .inputImages(_, false)), (.received, .inputImages(_, false)): return 8
     case (.reply, .reply), (.reply, .replyTail): return 10
-    default: return previous.kind.isToolRow(ox) && row.kind.isToolRow(ox) ? 6 : 20
+    default: return previous.kind.isToolRow(ox) && row.kind.isToolRow(ox) ? 8 : 20
     }
 }
 
@@ -813,6 +812,7 @@ struct ToolView: View {
                     }
                 }
             }
+            .font(.tool)
         } else {
             line
         }
@@ -834,11 +834,12 @@ struct ToolView: View {
                 summaryText(path).foregroundStyle(.secondary).truncationMode(.head)
             }
         }
+        .font(.tool)
         .accessibilityElement(children: opensFile ? .contain : .combine)
     }
 
     private func summaryText(_ text: String) -> some View {
-        Text(text).font(.callout.monospaced()).lineLimit(1)
+        Text(text).font(.toolSummary).lineLimit(1)
     }
 
     private var opensFile: Bool {

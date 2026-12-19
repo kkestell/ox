@@ -537,6 +537,24 @@ public struct UsageWindow: Sendable, Equatable, Decodable {
     // name is the window's length, such as "5h" or "7d".
     public var name: String { compact(intervalSeconds, units: 1) }
 
+    // longName is the window's readable name, such as "5-hour" or "Weekly".
+    public var longName: String {
+        let short = name
+        if short == "7d" { return "Weekly" }
+        if short.hasSuffix("h") { return "\(short.dropLast())-hour" }
+        return short
+    }
+
+    // usedFraction is the share of the window used, from 0 to 1.
+    public var usedFraction: Double { min(max(usedPercent / 100, 0), 1) }
+
+    // elapsedFraction is the share of the window passed at now, from 0 to 1.
+    public func elapsedFraction(at now: Date) -> Double {
+        let left = Int(resetsAt.timeIntervalSince(now).rounded(.up))
+        guard left > 0, intervalSeconds > 0 else { return 1 }
+        return min(max(Double(max(intervalSeconds - left, 0)) / Double(intervalSeconds), 0), 1)
+    }
+
     // reading is the window at now. Use within 10 points of the share of time
     // passed has no pace, and use 25 points or more off it is very under or
     // very over.

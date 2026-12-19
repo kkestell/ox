@@ -48,8 +48,12 @@ extension Font {
 #if os(iOS)
     static let code = Font.footnote.monospaced()
     static let smallCode = Font.caption.monospaced()
+    static let tool = Font.subheadline
+    static let toolSummary = Font.footnote.monospaced()
 #else
     static let code = Font.body.monospaced()
     static let smallCode = Font.callout.monospaced()
+    static let tool = Font.callout
+    static let toolSummary = Font.subheadline.monospaced()
 #endif
 }

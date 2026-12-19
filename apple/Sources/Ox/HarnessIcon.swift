@@ -5,7 +5,7 @@ import SwiftUI
 // harness shows nothing.
 struct HarnessIcon: View {
     let harness: String
-    @ScaledMetric private var size = defaultSize
+    @ScaledMetric(relativeTo: .caption) private var size = defaultSize
 
     var body: some View {
         switch harness {
@@ -32,9 +32,9 @@ struct HarnessIcon: View {
 
     // defaultSize is the icon's side at the default text size.
 #if os(macOS)
-    private static let defaultSize: CGFloat = 13
+    private static let defaultSize: CGFloat = 11
 #else
-    private static let defaultSize: CGFloat = 16
+    private static let defaultSize: CGFloat = 13
 #endif
 }
 

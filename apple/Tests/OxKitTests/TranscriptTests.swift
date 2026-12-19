@@ -295,6 +295,13 @@ private let prompt = Update.prompt(Input(messageID: "m", text: "Go."), sidebarRe
         }
         #expect(window(18000, 50, 9000).name == "5h")
         #expect(window(604800, 50, 9000).name == "7d")
+        #expect(window(18000, 50, 9000).longName == "5-hour")
+        #expect(window(604800, 50, 9000).longName == "Weekly")
+        #expect(window(18000, 50, 9000).usedFraction == 0.5)
+        #expect(window(18000, 150, 9000).usedFraction == 1)
+        #expect(window(18000, -5, 9000).usedFraction == 0)
+        #expect(window(18000, 50, 9000).elapsedFraction(at: epoch) == 0.5)
+        #expect(window(18000, 50, 0).elapsedFraction(at: epoch) == 1)
         #expect(window(18000, 52.4, 9000).reading(at: epoch) == .current(percent: 52, pace: nil, left: "2h 30m"))
         #expect(window(604800, 3, 6 * 86400 + 9 * 3600 + 120).reading(at: epoch) == .current(percent: 3, pace: nil, left: "6d 9h"))
         #expect(window(18000, 50, 20).reading(at: epoch) == .current(percent: 50, pace: .veryUnder, left: "1m"))
