@@ -91,7 +91,7 @@ def pi_models(endpoint, models):
     free = dict(input=0, output=0, cacheRead=0, cacheWrite=0)
     return {"providers": {PROVIDER: dict(baseUrl=endpoint, api="openai-completions", apiKey="stand-in", models=[
         dict(id=m["id"].removeprefix(PROVIDER + "/"), name=m["name"], reasoning=True, input=["text", "image"],
-             cost=free)
+             contextWindow=200000, cost=free)
         for m in models])}}
 
 
@@ -397,8 +397,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
 
-        def event(delta, finish=None):
+        def event(delta, finish=None, usage=None):
             chunk = dict(choices=[dict(delta=delta, finish_reason=finish)])
+            if usage is not None:
+                chunk["usage"] = usage
             self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
             self.wfile.flush()
 
@@ -435,7 +437,13 @@ class Handler(BaseHTTPRequestHandler):
                         for piece in split(text):
                             event(dict(content=piece))
                             time.sleep(0.05)
-            event({}, finish)
+            prompt_tokens = min(170000, 32000 + len(body.get("messages", [])) * 12000)
+            completion_tokens = 1200
+            event({}, finish, usage=dict(
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=prompt_tokens + completion_tokens,
+            ))
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):

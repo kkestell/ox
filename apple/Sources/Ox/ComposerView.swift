@@ -5,8 +5,8 @@ import UIKit
 #endif
 
 // ComposerView is the box under the transcript. The skill menu, any waiting
-// approval, and the session's follow-ups sit above the prompt and its images.
-// The attach button and action buttons sit below it.
+// approval, and the session's follow-ups sit above the attached images and the
+// prompt row, which holds the attach button, editor, and action buttons.
 // While the session works, Stop stops it, as Escape does while the prompt
 // shows, and a typed prompt steers the turn. Steer's menu can also queue
 // it or stop the turn and send it. Otherwise the prompt sends. Editing a
@@ -104,55 +104,54 @@ struct ComposerView: View {
                     .accessibilityIdentifier("follow-up-error")
             }
             FollowUpsView(store: store, session: session)
-            prompt
+            images
                 .disabled(archived || followUp?.editable == false)
                 .opacity(archived ? 0.5 : 1)
-                .overlay {
-                    if archived {
-                        Button("Unarchive") { store.unarchive(session) }
-                            .buttonStyle(.glassProminent)
-                            .disabled(!store.canUnarchive(session))
-                    }
-                }
-            HStack(spacing: 12) {
+            HStack(alignment: .bottom, spacing: 8) {
                 AttachButton(openAttachment: {
                     let target = store.attachmentTarget(session)
                     return { store.beginAttachment(session, to: target) }
                 })
                     .font(.title3)
                     .foregroundStyle(.primary)
-                    .disabled(followUp?.editable == false)
-                Spacer(minLength: 0)
+                    .frame(width: actionSize, height: actionSize)
+                    .disabled(archived || followUp?.editable == false)
+                editor
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, minHeight: actionSize)
+                    .disabled(archived || followUp?.editable == false)
                 actions
                     .frame(height: actionSize)
+                    .disabled(archived)
             }
-            .frame(minHeight: actionSize)
-            .disabled(archived)
             .opacity(archived ? 0.5 : 1)
+            .overlay {
+                if archived {
+                    Button("Unarchive") { store.unarchive(session) }
+                        .buttonStyle(.glassProminent)
+                        .disabled(!store.canUnarchive(session))
+                }
+            }
         }
         .padding(boxPadding)
     }
 
-    // prompt is the attached images over the editor. A follow-up's editor
-    // shows its stored images and the images added to it.
-    @ViewBuilder private var prompt: some View {
-        VStack(spacing: 4) {
-            if let followUp {
-                if !followUp.retained.isEmpty {
-                    StoredImagesView(ids: followUp.retained) { store.removeFollowUpImage(session, $0) }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 6)
-                }
-                if !followUp.draft.added.isEmpty {
-                    AttachmentsView(images: followUp.draft.added) { store.removeFollowUpImage(session, $0) }
-                        .padding(.top, 6)
-                }
-            } else if !chat.images.isEmpty {
-                AttachmentsView(images: chat.images) { store.detach(session, $0) }
+    // images are the attached images above the prompt row. A follow-up's
+    // editor shows its stored images and the images added to it.
+    @ViewBuilder private var images: some View {
+        if let followUp {
+            if !followUp.retained.isEmpty {
+                StoredImagesView(ids: followUp.retained) { store.removeFollowUpImage(session, $0) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
             }
-            editor
-                .padding(.vertical, 4)
+            if !followUp.draft.added.isEmpty {
+                AttachmentsView(images: followUp.draft.added) { store.removeFollowUpImage(session, $0) }
+                    .padding(.top, 6)
+            }
+        } else if !chat.images.isEmpty {
+            AttachmentsView(images: chat.images) { store.detach(session, $0) }
+                .padding(.top, 6)
         }
     }
 
