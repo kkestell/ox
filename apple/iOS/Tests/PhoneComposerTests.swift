@@ -2,6 +2,15 @@ import XCTest
 
 // Sending, stopping a turn, and a prompt sent while one works.
 final class PhoneComposerTests: OxUITestCase {
+    func testUsageRingOpensSubscriptionWindows() throws {
+        try launchSession()
+        let ring = app.buttons["Context and usage"]
+        expectExists(ring)
+        ring.tap()
+        expectExists(app.staticTexts["5-hour"])
+        XCTAssertTrue(app.staticTexts["Weekly"].exists)
+    }
+
     // Sending hides the keyboard, so the reply has the screen.
     func testSendingHidesTheKeyboard() throws {
         try launchSession()

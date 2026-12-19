@@ -211,6 +211,19 @@ class Fixture(Oxd):
             settings["harnesses"]["claude"] = {"command": "claude", "models": [dict(id="haiku", name="Haiku")]}
         settings.update(spec.get("config", {}))
         self.write_config(settings, self.endpoint)
+        # Emit after session_start, when Ox's extension is listening for subscription usage.
+        extensions = self.root / "pi-agent" / "extensions"
+        extensions.mkdir()
+        (extensions / "usage.js").write_text("""export default function (pi) {
+  const now = Math.floor(Date.now() / 1000)
+  pi.on("agent_start", () => pi.events.emit("subscription-usage/status/v1", {
+    v: 1, status: "ready", windows: [
+      { usedPercent: 78, windowMinutes: 300, resetsAt: now + 2 * 3600 + 14 * 60 },
+      { usedPercent: 22, windowMinutes: 10080, resetsAt: now + 4 * 86400 + 9 * 3600 },
+    ],
+  }))
+}
+""")
         self.start()
         self.workspaces = {}
         for workspace in spec.get("workspaces", []):

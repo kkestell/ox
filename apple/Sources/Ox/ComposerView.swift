@@ -347,83 +347,73 @@ struct ComposerView: View {
 private let editQueued = "Edit queued message"
 
 // StatusLine is the line under the composer, outside the transcript, so the
-// transcript fades under the composer and never shows behind the line. Its
-// content sits at its leading and trailing edges, and it keeps one line's
-// height while empty, so the composer stays put when content arrives.
-struct StatusLine<Leading: View, Trailing: View>: View {
-    @ViewBuilder let leading: Leading
-    @ViewBuilder let trailing: Trailing
-
-    init(
-        @ViewBuilder leading: () -> Leading = { EmptyView() },
-        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
-    ) {
-        self.leading = leading()
-        self.trailing = trailing()
-    }
+// transcript fades under the composer and never shows behind the line.
+struct StatusLine<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        ZStack {
-            // The blank line sets the minimum height, so the composer stays
-            // put when status content arrives.
-            Text(" ").hidden()
-            HStack(spacing: 12) {
-                leading
-                Spacer(minLength: 0)
-                trailing.layoutPriority(1)
-            }
-        }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .padding(.horizontal, boxPadding)
-        .frame(maxWidth: 800)
-        .frame(maxWidth: .infinity)
-        .padding(12)
+        HStack(spacing: 12) { content }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, boxPadding)
+            .frame(maxWidth: 800)
+            .frame(maxWidth: .infinity)
+            .padding(12)
     }
 }
 
 // UsageStatus shows subscription usage and the context ring in the status
-// line. On macOS, usage windows sit horizontally beside the ring; on iOS,
-// tapping the ring opens a popover with context details and stacked windows.
+// line. On iPhone and in narrow Mac panes the windows stack in a popover.
 struct UsageStatus: View {
     let windows: [UsageWindow]
     let context: ContextUsage?
-#if os(iOS)
     @State private var showingPopover = false
-#endif
 
     var body: some View {
-#if os(macOS)
-        HStack(spacing: 16) {
-            if !windows.isEmpty { UsageLine(windows: windows) }
-            if let context { ContextRing(context: context) }
-        }
-#else
         if context != nil || !windows.isEmpty {
-            Button {
-                showingPopover = true
-            } label: {
+#if os(macOS)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    if !windows.isEmpty { UsageLine(windows: windows) }
+                    if let context { ContextRing(context: context) }
+                }
+                usageButton
+            }
+#else
+            usageButton
+#endif
+        }
+    }
+
+    private var usageButton: some View {
+        Button {
+            showingPopover = true
+        } label: {
+            Group {
                 if let context {
                     ContextRing(context: context)
                 } else {
                     Image(systemName: "gauge.with.dots.needle.50percent")
-                        .foregroundStyle(.primary)
                 }
             }
-            .buttonStyle(.plain)
-            .padding(6)
+#if os(iOS)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
-            .padding(-6)
-            .accessibilityLabel(context != nil ? "Context and usage" : "Usage")
-            .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
-                popoverContent
-            }
-        }
 #endif
+        }
+        .buttonStyle(.plain)
+#if os(iOS)
+        // Expand the tap target without moving the ring or the composer.
+        .padding(-13)
+#endif
+        .accessibilityLabel(context != nil ? "Context and usage" : "Usage")
+        .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
+            popoverContent
+        }
     }
 
-#if os(iOS)
     private var popoverContent: some View {
         TimelineView(.everyMinute) { timeline in
             VStack(alignment: .leading, spacing: 16) {
@@ -458,7 +448,9 @@ struct UsageStatus: View {
             .padding(16)
             .frame(minWidth: 240, idealWidth: 260)
         }
+#if os(iOS)
         .presentationCompactAdaptation(.popover)
+#endif
     }
 
     @ViewBuilder private func windowRow(_ window: UsageWindow, at now: Date) -> some View {
@@ -485,7 +477,6 @@ struct UsageStatus: View {
             }
         }
     }
-#endif
 }
 
 // ContextRing is the share of the model's context window in use: a ring
@@ -579,17 +570,14 @@ private struct UsageBar: View {
                 Capsule()
                     .fill(.fill.secondary)
                     .frame(height: trackHeight)
-                if fraction > 0 {
-                    Rectangle()
-                        .fill(tint)
-                        .frame(width: width * min(max(fraction, 0), 1), height: trackHeight)
-                        .clipShape(Capsule())
-                }
+                Capsule()
+                    .fill(tint)
+                    .frame(width: width * fraction, height: trackHeight)
                 if let tick {
                     Rectangle()
                         .fill(.primary)
                         .frame(width: 1, height: trackHeight + 4)
-                        .offset(x: max(0, min(width - 1, width * min(max(tick, 0), 1) - 0.5)))
+                        .offset(x: (width - 1) * tick)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -780,7 +768,7 @@ extension View {
         menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
-            .fixedSize()
+            .layoutPriority(1)
             .menuOrder(.fixed)
             .tint(.primary)
 #else

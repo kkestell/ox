@@ -551,8 +551,8 @@ public struct UsageWindow: Sendable, Equatable, Decodable {
     // elapsedFraction is the share of the window passed at now, from 0 to 1.
     public func elapsedFraction(at now: Date) -> Double {
         let left = Int(resetsAt.timeIntervalSince(now).rounded(.up))
-        guard left > 0, intervalSeconds > 0 else { return 1 }
-        return min(max(Double(max(intervalSeconds - left, 0)) / Double(intervalSeconds), 0), 1)
+        guard left > 0 else { return 1 }
+        return Double(max(intervalSeconds - left, 0)) / Double(intervalSeconds)
     }
 
     // reading is the window at now. Use within 10 points of the share of time
@@ -561,8 +561,7 @@ public struct UsageWindow: Sendable, Equatable, Decodable {
     public func reading(at now: Date) -> Reading {
         let left = Int(resetsAt.timeIntervalSince(now).rounded(.up))
         guard left > 0 else { return .reset }
-        let passed = 100 * Double(max(intervalSeconds - left, 0)) / Double(intervalSeconds)
-        let ahead = usedPercent - passed
+        let ahead = usedPercent - 100 * elapsedFraction(at: now)
         let pace: Pace? =
             switch ahead {
             case ...(-25): .veryUnder

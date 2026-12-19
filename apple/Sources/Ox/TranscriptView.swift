@@ -236,8 +236,8 @@ private struct SessionContent: View {
                     SettingsMenus(store: store, session: session.id, harness: session.harness)
                         .disabled(session.archived)
                         .opacity(session.archived ? 0.5 : 1)
-                } trailing: {
                     if !session.archived {
+                        Spacer(minLength: 0)
                         UsageStatus(windows: store.usage(session.id), context: store.context(session.id))
                     }
                 }

@@ -231,31 +231,6 @@ SCENARIO = dict(
 )
 
 
-# Emits fixed subscription usage windows through Pi's event bus so Ox's
-# extension forwards them to oxd, giving dev sessions realistic usage bars.
-USAGE_EXTENSION = """const now = Math.floor(Date.now() / 1000);
-const status = {
-  v: 1,
-  status: "ready",
-  windows: [
-    { usedPercent: 78, windowMinutes: 300, resetsAt: now + 2 * 3600 + 14 * 60 },
-    { usedPercent: 22, windowMinutes: 10080, resetsAt: now + 4 * 86400 + 9 * 3600 },
-  ],
-};
-export default function (pi) {
-  const emit = () => pi.events.emit("subscription-usage/status/v1", status);
-  pi.on("session_start", () => setTimeout(emit, 0));
-  pi.on("turn_end", emit);
-}
-"""
-
-
-def write_usage_extension(fixture):
-    extensions = fixture.root / "pi-agent" / "extensions"
-    extensions.mkdir(parents=True, exist_ok=True)
-    (extensions / "usage.js").write_text(USAGE_EXTENSION)
-
-
 def results(sock, id):
     """The number of turns the session at id has finished."""
     history = rpc(sock, "session/get", session_id=id)["history"]
@@ -352,7 +327,6 @@ def main():
             print("Seeding oxd…", flush=True)
             config = dict(remote_port=port) if args.platform == "ios" else {}
             fixture.setup(dict(workspaces=SCENARIO["workspaces"], config=config))
-            write_usage_extension(fixture)
             ids = seed(fixture)
             print(f"oxd: {fixture.socket}", flush=True)
             for title, id in ids.items():
