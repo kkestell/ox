@@ -32,8 +32,9 @@ under `make run-dev` and `make test-live`.
    leaves the previous daemon running. Press Control-C in the original
    terminal to stop it.
 
-To replace an installed copy, quit Ox.app and choose Quit from the Ox menu
-bar item before running `make install`.
+To replace an installed copy, quit Ox.app before running `make install`. A
+running `oxd` keeps its version until you choose Quit from the Ox menu bar
+item.
 
 ## Validate a change
 

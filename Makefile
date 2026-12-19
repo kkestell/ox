@@ -23,21 +23,22 @@ DEV := python3 $(CURDIR)/scripts/dev.py
 run-dev:
 	GORACE=halt_on_error=1 $(DEV)
 
-# restart-dev rebuilds and restarts this checkout's oxd. On macOS, pkill
-# skips its own ancestors unless given -a; the launcher is an ancestor of
-# every Ox session's shell.
+# restart-dev rebuilds and restarts this checkout's oxd. On macOS, pkill and
+# pgrep skip their own ancestors unless given -a; the launcher, or Ox.app,
+# which starts oxd, is an ancestor of every Ox session's shell.
 ANCESTORS := $(if $(filter Darwin,$(shell uname -s)),-a)
 
 restart-dev:
 	@pkill -USR2 $(ANCESTORS) -xf '[^ ]*[Pp]ython[0-9.]* $(CURDIR)/scripts/dev\.py' ||{ echo "make run-dev is not running in $(CURDIR)" >&2; exit 1; }
 
 # install builds Ox.app with oxd and ox-mcp, without the race detector, and
-# replaces the installed app once neither it nor its daemon is running.
+# replaces the installed app once the app is not running. A running oxd keeps
+# its executable; the new one runs after Quit in the menu bar.
 install:
 	go build -buildvcs=false -o apple/build/bin/ $(GO_COMMANDS)
 	apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
-	@if pgrep -f '^/Applications/Ox[.]app/Contents/' >/dev/null; then \
-		echo "quit Ox and its menu bar oxd first" >&2; exit 1; \
+	@if pgrep $(ANCESTORS) -f '^/Applications/Ox[.]app/Contents/MacOS/Ox( |$$)' >/dev/null; then \
+		echo "quit Ox first" >&2; exit 1; \
 	fi
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
