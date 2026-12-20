@@ -2619,14 +2619,14 @@ func (a configuringAgent) Configure(change agent.ModelEffort, done func(error)) 
 // parked, with D on a harness that cannot be launched. A has run its first
 // prompt.
 type messaging struct {
-	t            *testing.T
-	c            *client
-	fromA, fromB *client
-	a, b, cs, d  string
-	dir          string
-	configuring  <-chan func() // release on B's owner when the test permits
-	ownerB       *session
-	asked        <-chan string // the text of each titling request
+	t                   *testing.T
+	c                   *client
+	fromA, fromB, fromC *client
+	a, b, cs, d         string
+	dir                 string
+	configuring         <-chan func() // release on B's owner when the test permits
+	ownerB              *session
+	asked               <-chan string // the text of each titling request
 }
 
 func newMessaging(t *testing.T) *messaging {
@@ -2671,7 +2671,7 @@ func newMessaging(t *testing.T) *messaging {
 	c := connect(t, s)
 	c.call("session/send", map[string]string{"session_id": a, "text": "first from A\nmore"})
 	c.idle(a)
-	return &messaging{t: t, c: c, fromA: attach(t, s, a), fromB: attach(t, s, b), a: a, b: b, cs: cs, d: d, dir: dir, configuring: configuring, ownerB: s.sessions[b], asked: asked}
+	return &messaging{t: t, c: c, fromA: attach(t, s, a), fromB: attach(t, s, b), fromC: attach(t, s, cs), a: a, b: b, cs: cs, d: d, dir: dir, configuring: configuring, ownerB: s.sessions[b], asked: asked}
 }
 
 // peerEntry is a session's list_sessions entry.
@@ -3088,9 +3088,31 @@ func TestStopDuringConfigurationDropsInputs(t *testing.T) {
 	})
 }
 
-// A read leaves a parked session parked. A message to any session but a child
-// that can be launched is refused, as is a read of the reader itself or of no
-// session, and neither reaches anyone.
+func TestTopLevelSessionsExchangeMessages(t *testing.T) {
+	ms := newMessaging(t)
+	ms.c.forget(ms.a)
+	for _, m := range []struct {
+		sender         *client
+		from, to, text string
+	}{
+		{ms.fromA, ms.a, ms.cs, "question"},
+		{ms.fromC, ms.cs, ms.a, "answer"},
+	} {
+		receipt, refused := m.sender.tool("send_message", map[string]string{"to": m.to, "text": m.text})
+		if refused {
+			t.Fatal(receipt)
+		}
+		u := ms.c.update(m.to, agent.UpdatePrompt)
+		if u.From != m.from || u.Text != m.text || u.MessageID == "" || receipt != "Accepted "+u.MessageID+" for "+m.to+"." {
+			t.Fatalf("receipt %q, peer took %+v", receipt, u)
+		}
+		echo := ms.c.update(m.to, agent.UpdateResult).Result.Text
+		if !strings.Contains(echo, "not the user") || !strings.Contains(echo, "send_message with to set to "+m.from) {
+			t.Fatalf("peer was not told who sent the message and how to answer: %q", echo)
+		}
+	}
+}
+
 func TestSendMessageRefusals(t *testing.T) {
 	ms := newMessaging(t)
 	c, fromA, fromB, a, b, cs, d := ms.c, ms.fromA, ms.fromB, ms.a, ms.b, ms.cs, ms.d
@@ -3120,7 +3142,8 @@ func TestSendMessageRefusals(t *testing.T) {
 		{fromA, map[string]string{"text": "hi"}, "to and text are required"},
 		{fromA, map[string]string{"to": a, "text": "hi"}, "cannot send a message to yourself"},
 		{fromA, map[string]string{"to": "nobody", "text": "hi"}, "session not found"},
-		{fromA, map[string]string{"to": cs, "text": "hi"}, "not a child of yours"},
+		{ms.fromC, map[string]string{"to": b, "text": "hi"}, "not a child of yours"},
+		{fromB, map[string]string{"to": cs, "text": "hi"}, "not a child of yours"},
 		{fromB, map[string]string{"to": a, "text": "hi"}, "not a child of yours"},
 	} {
 		if text, refused := refusal.from.tool("send_message", refusal.arguments); !refused || text != refusal.reason {

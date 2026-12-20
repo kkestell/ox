@@ -1560,20 +1560,6 @@ func TestCreateTopLevelSession(t *testing.T) {
 		t.Fatalf("first agent message moved recency from %d to %d", published.SidebarRecency, recency)
 	}
 
-	t.Log("the started session is not the creator's child: the creator cannot message or archive it")
-	for _, call := range []struct {
-		name      string
-		arguments map[string]string
-	}{
-		{"send_message", map[string]string{"to": first.SessionID, "text": "hi"}},
-		{"archive_session", map[string]string{"session_id": first.SessionID}},
-		{"unarchive_session", map[string]string{"session_id": first.SessionID}},
-	} {
-		if text, refused := fromCreator.tool(call.name, call.arguments); !refused || text != "not a child of yours" {
-			t.Fatalf("%s to the started session returned %q, %v", call.name, text, refused)
-		}
-	}
-
 	t.Log("workspace names another workspace by its path or a symlink to it")
 	elsewhere := start(creator, map[string]any{"title": "Elsewhere", "message": "hi", "workspace": other})
 	if w := listed(t, c, elsewhere.SessionID).WorkspaceID; w != inOther || elsewhere.Directory != other {
@@ -1648,9 +1634,12 @@ func TestCreateTopLevelSession(t *testing.T) {
 	// The creator cannot take reports during this wait or while stopped.
 	c.call("session/send", map[string]string{"session_id": creator, "text": "wait 60000"})
 	c.update(creator, agent.UpdatePrompt)
-	c.call("session/send", map[string]string{"session_id": first.SessionID, "text": "short"})
+	fromCreator = attach(t, s, creator)
+	if text, refused := fromCreator.tool("send_message", map[string]string{"to": first.SessionID, "text": "short"}); refused {
+		t.Fatal(text)
+	}
 	c.idle(first.SessionID)
-	attach(t, s, creator).messageChild(kid, "short")
+	fromCreator.messageChild(kid, "short")
 	c.idle(kid)
 	c.call("session/interrupt", map[string]string{"session_id": creator})
 	c.call("session/resume", map[string]string{"session_id": creator})

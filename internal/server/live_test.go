@@ -426,8 +426,7 @@ func (l *live) steer(id string) (agent.Update, []string) {
 }
 
 // message has a session in mode list the sessions and message another
-// top-level one, without asking, and Ox refuses the message, which never
-// reaches the other session.
+// top-level one without asking for approval.
 func (l *live) message(mode string) {
 	l.t.Helper()
 	from, to := l.create(mode), l.create("manual")
@@ -440,22 +439,28 @@ func (l *live) message(mode string) {
 			l.t.Errorf("list_sessions did not list the other session: %+v", result.Result)
 		}
 	})
-	messaged := liveToolResults(l.t, updates, liveMessageTo(to), func(_, result agent.Update) {
-		if !result.Result.IsError || !strings.Contains(result.Result.Text, "not a child of yours") {
-			l.t.Errorf("the message to another top-level session was not refused: %+v", result.Result)
-		}
-	})
-	for _, u := range l.c.updates(to) {
-		if u.Type == "prompt_queued" || u.Type == "prompt" {
-			l.t.Errorf("the refused message reached the other session: %+v", u)
-		}
-	}
+	messaged := l.checkMessages(from, to)
 	if listed == 0 {
 		skipNoCall(l.t, "list_sessions")
 	}
 	if messaged == 0 {
 		skipNoCall(l.t, "send_message")
 	}
+}
+
+func (l *live) checkMessages(from, to string) int {
+	l.t.Helper()
+	return liveToolResults(l.t, l.c.updates(from), liveMessageTo(to), func(call, result agent.Update) {
+		var input struct{ Text string }
+		json.Unmarshal(call.Input, &input)
+		if result.Result.IsError {
+			l.t.Fatalf("send_message failed: %+v", result.Result)
+		}
+		u := l.c.updateWhere(to, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From == from })
+		if u.Text != input.Text || u.MessageID == "" || result.Result.Text != "Accepted "+u.MessageID+" for "+to+"." {
+			l.t.Fatalf("send_message receipt %q, recipient took %+v", result.Result.Text, u)
+		}
+	})
 }
 
 func liveMessageTo(id string) func(agent.Update) bool {
@@ -598,7 +603,7 @@ func TestLive(t *testing.T) {
 	section("project settings", liveProjectSettings)
 	section("list models", liveListModels)
 	for _, mode := range []string{"manual", "auto"} {
-		section("peer message refused/"+mode, func(l *live) { l.message(mode) })
+		section("peer message/"+mode, func(l *live) { l.message(mode) })
 	}
 	section("read long transcript", liveReadLongTranscript)
 	section("refused message", liveRefusedMessage)
@@ -1254,17 +1259,7 @@ func liveChildSessions(l *live) {
 	// The child can receive a message whether or not it started a child.
 	l.turn(parent, "Load and call the mcp__ox__send_message tool with to set to "+child+
 		` and text "Reply with just the word pong, without calling any tool." Then reply with just ok.`, l.onlyDeny("mcp__ox__send_message"))
-	calls := liveToolResults(l.t, l.c.updates(parent), liveMessageTo(child), func(call, result agent.Update) {
-		var input struct{ Text string }
-		json.Unmarshal(call.Input, &input)
-		if result.Result.IsError {
-			l.t.Fatalf("send_message failed: %+v", result.Result)
-		}
-		u := l.c.updateWhere(child, func(u agent.Update) bool { return u.Type == agent.UpdatePrompt && u.From == parent })
-		if u.Text != input.Text || u.MessageID == "" || result.Result.Text != "Accepted "+u.MessageID+" for "+child+"." {
-			l.t.Fatalf("send_message receipt %q, child took %+v", result.Result.Text, u)
-		}
-	})
+	calls := l.checkMessages(parent, child)
 	if calls > 0 {
 		l.c.idle(child)
 	}

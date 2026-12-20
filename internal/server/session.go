@@ -548,7 +548,7 @@ func (sess *session) stopper() string {
 
 // tellDropped sends the sender of a dropped message a notice that it was
 // not taken. A parent receives the notice with the child's reports; a
-// top-level creator takes it directly.
+// top-level peer takes it directly.
 func (sess *session) tellDropped(update agent.Update) {
 	s := sess.server
 	s.mu.Lock()
