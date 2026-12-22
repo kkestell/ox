@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
+use ur_protocol::ResponseBody;
 
 use super::super::session::{Item, Outcome, ToolStatus};
 use super::super::*;
@@ -144,8 +145,11 @@ fn corrected_final_text_supersedes_appends_in_the_same_read() {
     event(&mut c, delta);
     c.session.publish();
     assert_eq!(c.feed(format!("{delta}\n{ANSWER}\n").as_bytes()), None);
-    assert_eq!(c.session.items[1], text("done", true));
-    assert_eq!(c.session.changed[&1], None);
+    let replaced = ResponseBody::Item {
+        position: 1,
+        item: text("done", true),
+    };
+    assert_eq!(c.session.updates().collect::<Vec<_>>(), [replaced]);
 }
 
 #[test]

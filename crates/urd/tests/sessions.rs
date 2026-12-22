@@ -260,6 +260,54 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
 }
 
 #[test]
+fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let mut client = Client::new(&paths);
+    client.send(1, RequestBody::WatchSessions);
+    assert_eq!(client.reply(1), ResponseBody::SnapshotEnd);
+    let id = server.start("ordered");
+    server.send(id, "one");
+    server.ready(id);
+    let shown = [
+        user("one"),
+        json!({"Text":{"text":"one", "thinking":false, "complete":true}}),
+        json!({"Outcome":"Completed"}),
+    ];
+    let mut open = |request, states: &[SessionState]| {
+        client.send(request, RequestBody::OpenConversation { session: id });
+        for state in states {
+            let ResponseBody::Session { session } = client.reply(1) else {
+                panic!("expected a summary")
+            };
+            assert_eq!(session.state, *state);
+        }
+        for shown in &shown {
+            let ResponseBody::Item { item, .. } = client.reply(request) else {
+                panic!("expected an item")
+            };
+            assert_eq!(serde_json::to_value(item).unwrap(), *shown);
+        }
+        assert_eq!(client.reply(request), ResponseBody::SnapshotEnd);
+    };
+    open(
+        2,
+        &[
+            SessionState::Stopped(Stop::Parked),
+            SessionState::Starting,
+            SessionState::Ready,
+            SessionState::Working { work: 1 },
+            SessionState::Ready,
+        ],
+    );
+    server.stop(id);
+    open(
+        3,
+        &[SessionState::Stopping, SessionState::Stopped(Stop::User)],
+    );
+}
+
+#[test]
 fn stalled_conversation_does_not_block_output_or_commands() {
     let (_dir, paths) = roots();
     let server = serve(&paths);

@@ -206,7 +206,7 @@ fn requests(
                 directory,
                 harness,
             } => sessions
-                .start_child(&token, &name, message, directory, harness)
+                .start_child(&token, name, message, directory, harness)
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::SendMessage { token, to, text } => sessions
                 .send_from(&token, &to, text)

@@ -562,6 +562,27 @@ fn stop_is_final_even_if_replies_arrive_before_exit() {
     }
 }
 
+#[test]
+fn only_the_users_stop_pauses_a_session() {
+    let mut stopped = ready().session;
+    assert!(stopped.stop());
+    assert!(stopped.unsaved().paused);
+    let mut archived = ready().session;
+    archived.archive(|| Ok(())).unwrap();
+    assert_eq!(archived.state, stopped.state);
+    assert!(!archived.unsaved().paused);
+}
+
+#[test]
+fn a_session_is_archived_only_when_idle_and_once_saved() {
+    let mut busy = working().session;
+    busy.archive(|| panic!("saved")).unwrap_err();
+    assert_eq!(busy.state, State::Working(1));
+    let mut unsaved = ready().session;
+    unsaved.archive(|| anyhow::bail!("disk full")).unwrap_err();
+    assert_eq!(unsaved.state, State::Ready);
+}
+
 fn startup() -> Change {
     Change::Ready(Vec::new())
 }
@@ -609,6 +630,42 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     );
 }
 
+/// A child of session `parent` called "tests".
+fn child_of(parent: i64) -> store::NewChild {
+    store::NewChild {
+        parent,
+        name: "tests".to_owned().try_into().unwrap(),
+        message: from_session("project-1", "go"),
+    }
+}
+
+fn save(store: &store::Store, id: i64, session: &mut Session) -> Option<i64> {
+    session.save(|session| store.save(id, session)).unwrap()
+}
+
+#[test]
+fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store::Store::open(&dir.path().join("ur.db")).unwrap();
+    let parent = store.create("/project", "goose", &[], None).unwrap().0;
+    let child = child_of(parent);
+    let child = store.create("/project", "goose", &[], Some(&child));
+    let child = child.unwrap().0;
+    let waiting = store.waiting(child).unwrap();
+    let mut s = Session::new(Some(parent), Vec::new(), Vec::new(), waiting);
+    s.apply(startup());
+    s.prompt().unwrap();
+    s.apply(Change::Finish(Outcome::Completed));
+    s.save(|_| anyhow::bail!("disk full")).unwrap_err();
+    assert_eq!(save(&store, child, &mut s), Some(parent));
+    assert_eq!(save(&store, child, &mut s), None);
+    assert_eq!(store.waiting(child).unwrap(), []);
+    let reports: Vec<_> = (store.waiting(parent).unwrap().into_iter())
+        .map(|prompt| prompt.message)
+        .collect();
+    assert_eq!(reports, [from_session("tests", "Turn completed.")]);
+}
+
 #[test]
 fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let dir = tempfile::tempdir().unwrap();
@@ -626,7 +683,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         s.prompt().unwrap();
         s.steer().unwrap();
         s.apply(Change::Add(read_call(ToolStatus::Pending)));
-        store.save(id, &mut s).unwrap();
+        save(&store, id, &mut s);
         id
     };
     let (store, resume) = store::Store::open(&path).unwrap();
@@ -677,16 +734,12 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
         let waiting = store.waiting(id).unwrap();
         let mut s = Session::new(None, Vec::new(), Vec::new(), waiting);
         s.closed(stop);
-        store.save(id, &mut s).unwrap();
+        save(&store, id, &mut s);
         let (_, resume) = store::Store::open(&path).unwrap();
         assert_eq!(resume, [] as [i64; 0]);
     }
     assert_eq!(store.waiting(id).unwrap().len(), 1);
-    let child = store::NewChild {
-        parent: id,
-        name: "tests",
-        message: from_session("project-1", "go"),
-    };
+    let child = child_of(id);
     let child = store.create("/project", "goose", &[], Some(&child));
     let child = child.unwrap().0;
     let mut s = Session::new(
@@ -696,7 +749,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
         store.waiting(child).unwrap(),
     );
     s.closed(Stop::Failed("no login".into()));
-    store.save(child, &mut s).unwrap();
+    save(&store, child, &mut s);
     store.report(child, "Stopped").unwrap();
     let (_, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
@@ -762,17 +815,10 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
-    let create = |child: Option<&store::NewChild<'_>>| {
-        store.create("/project", "goose", &[], child).unwrap().0
-    };
+    let create =
+        |child: Option<&store::NewChild>| store.create("/project", "goose", &[], child).unwrap().0;
     let [paused, parked] = [create(None), create(None)];
-    let children = [paused, parked].map(|parent| {
-        create(Some(&store::NewChild {
-            parent,
-            name: "tests",
-            message: from_session("project-1", "go"),
-        }))
-    });
+    let children = [paused, parked].map(|parent| create(Some(&child_of(parent))));
     let texts = |store: &store::Store, id| -> Vec<String> {
         let waiting = store.waiting(id).unwrap().into_iter();
         waiting.map(|prompt| prompt.message.text).collect()
@@ -789,11 +835,11 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
         .unwrap();
     let mut s = start(paused, None);
     s.prompt().unwrap();
-    store.save(paused, &mut s).unwrap();
+    save(&store, paused, &mut s);
     assert!(s.interrupt(1));
-    store.save(paused, &mut s).unwrap();
+    save(&store, paused, &mut s);
     s.closed(Stop::Parked);
-    store.save(paused, &mut s).unwrap();
+    save(&store, paused, &mut s);
     assert_eq!(texts(&store, paused), [] as [&str; 0]);
     store
         .enqueue(paused, &from_session("tests", "refused"))
@@ -804,7 +850,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
         s.prompt().unwrap();
         s.apply(Change::Finish(Outcome::Completed));
         s.closed(Stop::Parked);
-        store.save(id, &mut s).unwrap();
+        save(&store, id, &mut s);
     }
     drop(store);
 

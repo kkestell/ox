@@ -4,11 +4,9 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ResponseBody, SessionInfo};
+use ur_protocol::{ChildName, ResponseBody, SessionInfo};
 
-use super::session::{
-    Author, Item, Message, Outcome, Pause, Prompt, Session, Setting, State, Stop,
-};
+use super::session::{Author, Item, Message, Outcome, Prompt, Session, Setting, State, Stop};
 
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
@@ -43,20 +41,25 @@ PRAGMA user_version = 11;";
 
 pub(super) struct Store(Mutex<Connection>);
 
-pub(super) struct Stopped {
+/// What a session's agent is started with.
+pub(super) struct Setup {
     pub parent: Option<i64>,
     pub directory: String,
     pub harness: String,
     pub settings: Vec<Setting>,
+}
+
+pub(super) struct Stopped {
+    pub setup: Setup,
     pub conversation: Option<String>,
     pub items: Vec<Item>,
     pub waiting: Vec<Prompt>,
 }
 
 /// What a parent chooses for a child.
-pub(super) struct NewChild<'a> {
+pub(super) struct NewChild {
     pub parent: i64,
-    pub name: &'a str,
+    pub name: ChildName,
     /// The first message it takes.
     pub message: Message,
 }
@@ -98,14 +101,44 @@ fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
     Ok(prompts)
 }
 
+/// The setup of session `id`, unless it is archived.
+fn setup(db: &Connection, id: i64) -> Result<Setup> {
+    let (parent, directory, harness, settings, archived) = db.query_row(
+        "SELECT parent, directory, harness, settings, archived FROM sessions WHERE id=?",
+        [id],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, bool>(4)?,
+            ))
+        },
+    )?;
+    ensure!(!archived, "session is archived");
+    Ok(Setup {
+        parent,
+        directory,
+        harness,
+        settings: serde_json::from_str(&settings)?,
+    })
+}
+
 /// Save `text` for the parent of session `id`, if it has one.
 fn report(db: &Connection, id: i64, text: &str) -> Result<()> {
-    db.execute(
-        "INSERT INTO inbox(session, message)
-            SELECT parent, json_object('from', json_object('Session', name), 'text', ?)
-            FROM sessions WHERE id=? AND parent IS NOT NULL",
-        params![text, id],
+    let (parent, name) = db.query_row(
+        "SELECT parent, name FROM sessions WHERE id=?",
+        [id],
+        |row| Ok((row.get::<_, Option<i64>>(0)?, row.get(1)?)),
     )?;
+    if let Some(parent) = parent {
+        let message = Message {
+            from: Author::Session(name),
+            text: text.into(),
+        };
+        add(db, parent, &message)?;
+    }
     Ok(())
 }
 
@@ -286,24 +319,22 @@ impl Store {
         directory: &str,
         harness: &str,
         settings: &[Setting],
-        child: Option<&NewChild<'_>>,
+        child: Option<&NewChild>,
     ) -> Result<(i64, String)> {
-        let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
-        let name = if let Some(&NewChild { parent, name, .. }) = child {
+        let name = if let Some(NewChild { parent, name, .. }) = child {
+            let name = name.as_str();
             ensure!(
-                !name.is_empty() && name.chars().all(valid),
-                "a name is letters, digits, - and _"
-            );
-            ensure!(
-                !named(&tx, Some(parent), name)?,
+                !named(&tx, Some(*parent), name)?,
                 "you already have a child named {name}"
             );
             name.to_owned()
         } else {
             let folder = Path::new(directory).file_name().unwrap_or_default();
-            let folder = folder.to_string_lossy().replace(|c| !valid(c), "-");
+            let folder = folder
+                .to_string_lossy()
+                .replace(|c| !ChildName::allows(c), "-");
             let mut number = 1;
             while named(&tx, None, &format!("{folder}-{number}"))? {
                 number += 1;
@@ -330,30 +361,17 @@ impl Store {
         Ok((id, name))
     }
 
+    /// The setup of session `id`, unless it is archived.
+    pub fn setup(&self, id: i64) -> Result<Setup> {
+        setup(&self.0.lock().unwrap(), id)
+    }
+
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let db = self.0.lock().unwrap();
-        let (directory, harness, settings, conversation, archived, parent) = db.query_row(
-            "SELECT directory, harness, settings, conversation, archived, parent
-                FROM sessions WHERE id=?",
-            [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, bool>(4)?,
-                    row.get(5)?,
-                ))
-            },
-        )?;
-        ensure!(!archived, "session is archived");
+        let sql = "SELECT conversation FROM sessions WHERE id=?";
         Ok(Stopped {
-            parent,
-            directory,
-            harness,
-            settings: serde_json::from_str(&settings)?,
-            conversation,
+            setup: setup(&db, id)?,
+            conversation: db.query_row(sql, [id], |row| row.get(0))?,
             items: items(&db, id)?,
             waiting: waiting(&db, id)?,
         })
@@ -437,9 +455,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn save(&self, id: i64, session: &mut Session) -> Result<()> {
-        session.dirty.sort_unstable();
-        session.dirty.dedup();
+    pub fn save(&self, id: i64, session: &Session) -> Result<()> {
+        let unsaved = session.unsaved();
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
@@ -451,7 +468,7 @@ impl Store {
                 id
             ],
         )?;
-        for &index in &session.dirty {
+        for &index in &unsaved.items {
             tx.execute(
                 "INSERT OR REPLACE INTO items VALUES (?, ?, ?)",
                 params![
@@ -461,26 +478,19 @@ impl Store {
                 ],
             )?;
         }
-        for prompt in &session.taken {
+        for prompt in &unsaved.taken {
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
-        if session.pause == Pause::Unsaved {
+        if unsaved.paused {
             tx.execute(
                 "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from.Session') IS NULL",
                 [id],
             )?;
             tx.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;
         }
-        for text in &session.reports {
+        for text in &unsaved.reports {
             report(&tx, id, text)?;
         }
-        tx.commit()?;
-        session.dirty.clear();
-        session.taken.clear();
-        if session.pause == Pause::Unsaved {
-            session.pause = Pause::Saved;
-        }
-        session.reports.clear();
-        Ok(())
+        Ok(tx.commit()?)
     }
 }

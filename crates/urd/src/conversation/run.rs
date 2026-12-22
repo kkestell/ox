@@ -15,10 +15,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use ur_harness::{Launch, ToolServer};
-use ur_protocol::{Paths, ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{ChildName, Paths, ResponseBody, SessionInfo, SessionState};
 
 use super::session::Session;
-use super::store::{NewChild, Stopped, Store};
+use super::store::{NewChild, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
 };
@@ -246,13 +246,13 @@ impl Sessions {
     pub fn start_child(
         self: &Arc<Self>,
         token: &str,
-        name: &str,
+        name: ChildName,
         message: String,
         directory: Option<String>,
         harness: Option<String>,
     ) -> Result<i64> {
         let id = self.holder(token)?;
-        let parent = self.store.load(id)?;
+        let parent = self.store.setup(id)?;
         ensure!(
             parent.parent.is_none(),
             "a child session can’t start sessions"
@@ -303,7 +303,7 @@ impl Sessions {
         directory: &Path,
         harness: &str,
         settings: &[Setting],
-        child: Option<&NewChild<'_>>,
+        child: Option<&NewChild>,
     ) -> Result<i64> {
         let harness = self.harness(harness)?;
         ensure!(directory.is_absolute(), "expected an absolute directory");
@@ -400,9 +400,7 @@ impl Sessions {
 
     /// Save `session` and any reports it made, and wake the parent they are for.
     fn save(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
-        let parent = session.parent.filter(|_| !session.reports.is_empty());
-        self.store.save(id, session)?;
-        if let Some(parent) = parent {
+        if let Some(parent) = session.save(|session| self.store.save(id, session))? {
             self.wake(parent);
         }
         Ok(())
@@ -444,14 +442,17 @@ impl Sessions {
         id: i64,
     ) -> Result<()> {
         let Stopped {
-            parent,
-            directory,
-            harness,
-            settings,
+            setup,
             conversation,
             items,
             waiting,
         } = self.store.load(id)?;
+        let Setup {
+            parent,
+            directory,
+            harness,
+            settings,
+        } = setup;
         let harness = self.harness(&harness)?;
         // Each harness keeps its files in a directory of its own.
         let home = self.data.join(harness.id());
@@ -495,7 +496,7 @@ impl Sessions {
         conversation.session.publish();
         self.publish(id, |info| conversation.session.summarize(info));
         // So the next urd starts the agent for the messages waiting if this one stops first.
-        let saved = self.store.save(id, &mut conversation.session);
+        let saved = self.save(id, &mut conversation.session);
         let sessions = Arc::clone(self);
         let name = harness.name().to_owned();
         thread::spawn(move || {
@@ -611,12 +612,11 @@ impl Conversation {
             Action::Configure(setting, value) => self.configure(&setting, &value),
             Action::Interrupt(work) => self.interrupt(work),
             Action::Stop => self.stop(),
-            Action::Archive(true) if self.session.state == State::Ready => {
-                sessions.store.archive(id, true)?;
-                self.session.archived = true;
-                self.session.stop(Stop::User).then_some(Command::Stop)
+            Action::Archive(true) => {
+                (self.session).archive(|| sessions.store.archive(id, true))?;
+                Some(Command::Stop)
             }
-            Action::Archive(_) => None,
+            Action::Archive(false) => None,
         };
         command.context("action not available for this session and work")
     }
@@ -678,7 +678,7 @@ impl Conversation {
                     Input::Output(bytes) => self.feed(&bytes),
                     Input::WriteFailed(error) => self
                         .session
-                        .stop(Stop::Failed(format!("writing agent input: {error}")))
+                        .fail(format!("writing agent input: {error}"))
                         .then_some(Command::Stop),
                     Input::Eof(result) => {
                         result?;
@@ -691,10 +691,10 @@ impl Conversation {
                         };
                         if self.session.state == State::Starting {
                             let stderr = stderr.take().expect("one end of output").join();
-                            self.session.stop(Stop::Failed(format!(
+                            self.session.fail(format!(
                                 "{harness} exited during startup: {exit:?} {}",
                                 stderr.unwrap_or_default().trim()
-                            )));
+                            ));
                         }
                         self.exited(exit);
                         None
@@ -703,7 +703,7 @@ impl Conversation {
                 }
             };
             let summary = self.session.shown() != before;
-            if summary || !self.session.dirty.is_empty() {
+            if summary || !self.session.unsaved().items.is_empty() {
                 sessions.save(id, &mut self.session)?;
             }
             self.session.publish();

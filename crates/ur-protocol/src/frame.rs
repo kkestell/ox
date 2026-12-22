@@ -53,6 +53,7 @@ mod tests {
             "not json\n",
             "{\n",
             "{\"id\":7,\"type\":\"unknown\"}\n",
+            "{\"id\":7,\"type\":\"start_child\",\"token\":\"\",\"name\":\"a b\",\"message\":\"\"}\n",
         ] {
             assert_eq!(
                 read_message::<Request>(line.as_bytes()).unwrap_err().kind(),
