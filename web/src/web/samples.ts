@@ -1,15 +1,8 @@
 // Stand-ins for what the page shows and urd does not have yet: a draft's
-// settings, approvals, shell commands, and child sessions. They live in this
-// page and never reach urd. Each goes when urd gains the real thing.
+// settings, approvals, and shell commands. They live in this page and never
+// reach urd. Each goes when urd gains the real thing.
 
-import type {
-  Approval,
-  ApprovalMode,
-  ProcessRow,
-  SessionId,
-  SessionSummary,
-} from "./session";
-import type { Entry } from "./entries";
+import type { Approval, ApprovalMode, ProcessRow, SessionId } from "./session";
 import type { Setting } from "./urd";
 
 /**
@@ -38,40 +31,10 @@ export const sampleSettings: readonly Setting[] = [
   },
 ];
 
-/** The ID of the one child session. */
-export const sampleChildId: SessionId = "sample";
-
-/** A child of `parent`, which shows what only a child or a stopped session does. */
-export function sampleChild(parent: SessionSummary): SessionSummary {
-  return {
-    ...parent,
-    id: sampleChildId,
-    title: null,
-    label: "Sample: child session",
-    parent: parent.id,
-    phase: "stored",
-    failure: null,
-    stopped: true,
-  };
-}
-
-export const sampleEntries: readonly Entry[] = [
-  { id: 0, kind: "user", text: "Show me what a child session looks like." },
-  {
-    id: 1,
-    kind: "agent",
-    text: "This session is sample data. urd has no child sessions yet, so nothing sent here goes anywhere.",
-  },
-];
-
-export const sampleSteers: readonly string[] = ["Sample steer"];
-
 /** This page's sample approvals and commands, by session. */
 export class Samples {
   private readonly began = Date.now();
-  private readonly modes = new Map<SessionId, ApprovalMode>([
-    [sampleChildId, "manual"],
-  ]);
+  private readonly modes = new Map<SessionId, ApprovalMode>();
   private readonly answered = new Set<SessionId>();
   /** When the user stopped each session's running command. */
   private readonly stops = new Map<SessionId, number>();

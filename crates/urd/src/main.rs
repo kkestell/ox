@@ -3,10 +3,12 @@
 mod conversation;
 mod lock;
 mod log;
+mod mcp;
 mod server;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -32,13 +34,25 @@ const PARK_AFTER: Duration = Duration::from_mins(10);
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if let [command, socket, token] = args.as_slice()
+        && command == "mcp"
+    {
+        let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+        return match mcp::serve(Path::new(socket), token, input, output) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("urd mcp: {error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let park_after = match args.as_slice() {
         [] => Some(PARK_AFTER),
         [flag, ms] if flag == "--park-after" => ms.parse().ok().map(Duration::from_millis),
         _ => None,
     };
     let Some(park_after) = park_after else {
-        eprintln!("usage: urd [--park-after <milliseconds>]");
+        eprintln!("usage: urd [--park-after <milliseconds>]\n       urd mcp <socket> <token>");
         return ExitCode::from(2);
     };
     daemon(park_after)

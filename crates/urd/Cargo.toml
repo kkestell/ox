@@ -15,6 +15,7 @@ signal-hook = { workspace = true, features = ["iterator"] }
 ur-agents.workspace = true
 ur-harness.workspace = true
 ur-protocol.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 # Both mimalloc and bundled SQLite need a C compiler the Linux lint on macOS lacks.
 [target.'cfg(target_os = "macos")'.dependencies]

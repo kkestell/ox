@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolStatus};
+use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
 
 /// Ur's ID for Claude Code, also the name of its directory.
 pub const ID: &str = "claude";
@@ -18,7 +18,7 @@ pub const NAME: &str = "Claude Code";
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "claude";
 
-/// Launch arguments, before the one that names the conversation.
+/// Launch arguments, before those that name the tool server and the conversation.
 ///
 /// Claude marks the end of work only with session state events. Background tasks would
 /// outlive a parked agent, and another Claude session's message would start work no one asked for.
@@ -133,15 +133,19 @@ impl Claude {
     ///
     /// Claude keeps its configuration, login and conversations in `home`, a directory of its
     /// own, and ignores the user's Claude settings and the inherited `ANTHROPIC_*` and
-    /// `CLAUDE*` variables. The conversation ID is a UUID made from `session`.
+    /// `CLAUDE*` variables. The conversation ID is a UUID made from `session`. `tools` is its
+    /// only MCP server.
     #[must_use]
-    pub fn start(session: i64, saved: bool, home: &Path) -> (Self, Launch) {
+    pub fn start(session: i64, saved: bool, home: &Path, tools: &ToolServer) -> (Self, Launch) {
         let conversation = format!("00000000-0000-4000-8000-{session:012x}");
         let name = if saved {
             format!("--resume={conversation}")
         } else {
             format!("--session-id={conversation}")
         };
+        // Without `alwaysLoad`, Claude would have to search for the tools before using them.
+        let server = json!({"command":tools.program, "args":tools.args, "alwaysLoad":true});
+        let servers = format!("--mcp-config={}", json!({"mcpServers":{"ur":server}}));
         let mut first = control("1", &json!({"subtype":"get_settings"}));
         first.extend(control("2", &json!({"subtype":"initialize"})));
         let claude = Self {
@@ -158,7 +162,7 @@ impl Claude {
             args: ARGS
                 .iter()
                 .map(OsString::from)
-                .chain([name.into()])
+                .chain([servers.into(), name.into()])
                 .collect(),
             env: inherited
                 .map(|key| (key, None))

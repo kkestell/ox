@@ -17,7 +17,6 @@ import { folderPath, socketPath } from "../src/shared/api";
 import { Connection } from "../src/web/connection";
 import type { Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
-import { sampleChildId } from "../src/web/samples";
 import page from "./fixtures/css-module/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
@@ -42,10 +41,9 @@ function start() {
 }
 
 beforeAll(() => {
-  copyFileSync(
-    join(crates, "urd/tests/fixtures/acp/agent"),
-    join(home, "agent"),
-  );
+  const fixtures = join(crates, "urd/tests/fixtures");
+  copyFileSync(join(fixtures, "acp/agent"), join(home, "agent"));
+  copyFileSync(join(fixtures, "claude/agent"), join(home, "claude"));
   mkdirSync(join(home, ".config/ur"), { recursive: true });
   writeFileSync(
     join(home, ".config/ur/config.json"),
@@ -116,13 +114,13 @@ class Page {
   }
 
   /** Starts a session in a new folder called `name`, with `prompt`. */
-  async start(name: string, prompt: string) {
+  async start(name: string, prompt: string, agent = "fixture") {
     const folder = join(home, name);
     mkdirSync(folder);
     await this.model.addWorkspace(folder, null);
     const { route } = this.model.state;
     if (route.kind !== "draft") throw new Error("expected a draft");
-    this.model.chooseAgent(route.id, "fixture");
+    this.model.chooseAgent(route.id, agent);
     this.model.editDraft(route.id, { text: prompt });
     await this.model.submitDraft(route.id);
     const shown = this.model.state.route;
@@ -223,7 +221,7 @@ test("a working session shows its steers and stops on request", async () => {
   page.model.compose(id, "Skip it");
   await page.model.send(id);
   await page.until((state) => state.server?.watched?.steers.length === 1);
-  expect(page.watched?.steers).toEqual(["Skip it"]);
+  expect(page.watched?.steers).toEqual([{ from: null, text: "Skip it" }]);
   await page.model.cancel(id);
   await page.until((state) => state.server?.watched?.phase === "ready");
   expect(page.model.state.dialog).toBeNull();
@@ -232,6 +230,50 @@ test("a working session shows its steers and stops on request", async () => {
     ["agent", "wait"],
     ["notice", "Interrupted"],
   ]);
+  page.stop();
+});
+
+test("a child nests under its parent, and each shows the other’s messages", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("family", "Hello", "claude");
+  await page.until(settled(id));
+  const tools = (await Bun.file(join(folder, "tools")).json()) as {
+    mcpServers: { ur: { command: string; args: string[] } };
+  };
+  const { command, args } = tools.mcpServers.ur;
+  const call = {
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "create_session",
+      arguments: { name: "tests", message: "Run", harness: "fixture" },
+    },
+  };
+  const tool = Bun.spawn([command, ...args], {
+    stdin: new Blob([`${JSON.stringify(call)}\n`]),
+  });
+  expect(await tool.exited).toBe(0);
+
+  await page.until(
+    (state) =>
+      settled(id)(state) && state.server?.watched?.entries.length === 6,
+  );
+  expect(page.watched?.entries[3]).toMatchObject({
+    kind: "message",
+    from: "tests",
+  });
+  const sessions = [...(page.model.state.server?.sessions.values() ?? [])];
+  const child = sessions.find(({ parent }) => parent === id);
+  expect(child).toMatchObject({ label: "tests", stopped: false });
+  page.model.navigate({ kind: "session", id: child?.id ?? "" });
+  await page.until(settled(child?.id ?? ""));
+  expect(page.watched?.entries[0]).toEqual({
+    id: 0,
+    kind: "message",
+    from: "family-1",
+    text: "Run",
+  });
   page.stop();
 });
 
@@ -244,7 +286,7 @@ test("an agent that fails to start says why and leaves the prompt waiting", asyn
       server?.watched?.id === id && server.watched.failure !== null,
   );
   expect(page.watched?.failure).toContain("fixture startup failed");
-  expect(page.watched?.steers).toEqual(["Hello"]);
+  expect(page.watched?.steers).toEqual([{ from: null, text: "Hello" }]);
   page.stop();
 });
 
@@ -283,14 +325,6 @@ test("samples stand in for what urd lacks and stay in the page", async () => {
   expect(page.watched?.asking).toBeTrue();
   await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
   expect(page.watched).toMatchObject({ asking: false, approvals: [] });
-
-  const child = page.model.state.server?.sessions.get(sampleChildId);
-  expect(child?.parent).not.toBeNull();
-  page.model.navigate({ kind: "session", id: sampleChildId });
-  expect(shown(page.watched?.entries)?.[0]?.[0]).toBe("user");
-  page.model.compose(sampleChildId, "Hello");
-  await page.model.send(sampleChildId);
-  expect(page.model.state.dialog).toMatchObject({ title: "Can’t Send" });
   page.stop();
 });
 

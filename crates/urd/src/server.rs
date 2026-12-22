@@ -12,8 +12,8 @@ pub(crate) use watch::Watch;
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    ClientInfo, HarnessInfo, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, Welcome, read_message, write_message,
+    Author, ClientInfo, HarnessInfo, Hello, HelloReply, Message, PROTOCOL, Paths, Request,
+    RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 use crate::{
@@ -115,7 +115,7 @@ impl Client {
 
 fn refusal(error: &anyhow::Error) -> ResponseBody {
     ResponseBody::Error {
-        message: error.to_string(),
+        message: format!("{error:#}"),
     }
 }
 
@@ -191,11 +191,25 @@ fn requests(
             } => sessions
                 .configure(session, setting, value)
                 .map(|()| ResponseBody::Accepted),
-            RequestBody::StartSession { directory, harness } => (sessions.harness(&harness))
-                .and_then(|harness| sessions.start(&directory, harness))
+            RequestBody::StartSession { directory, harness } => sessions
+                .start(&directory, &harness)
                 .map(|session| ResponseBody::SessionStarted { session }),
-            RequestBody::Send { session, text } => sessions
-                .send(session, &text)
+            RequestBody::Send { session, text } => {
+                let from = Author::User;
+                let sent = sessions.send(session, &Message { from, text });
+                sent.map(|()| ResponseBody::Accepted)
+            }
+            RequestBody::StartChild {
+                token,
+                name,
+                message,
+                directory,
+                harness,
+            } => sessions
+                .start_child(&token, &name, message, directory, harness)
+                .map(|session| ResponseBody::SessionStarted { session }),
+            RequestBody::SendMessage { token, to, text } => sessions
+                .send_from(&token, &to, text)
                 .map(|()| ResponseBody::Accepted),
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))

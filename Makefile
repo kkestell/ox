@@ -45,7 +45,8 @@ CLAUDE ?= $(shell command -v claude)
 
 .PHONY: test-claude
 test-claude:
-	UR_TEST_CLAUDE=$(CLAUDE) scripts/test-named.sh '-p urd --test sessions' claude_resumes_its_context
+	UR_TEST_CLAUDE=$(CLAUDE) scripts/test-named.sh '-p urd --test sessions' \
+		claude_resumes_its_context claude_starts_a_child_and_hears_from_it
 
 # format rewrites the code in the style lint checks.
 format: web-deps

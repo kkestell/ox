@@ -1,0 +1,272 @@
+//! Exercise child sessions through a real daemon, the tools it gives a scripted Claude Code
+//! and scripted children.
+
+mod common;
+
+use std::fs;
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::thread;
+
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use ur_protocol::{Paths, RequestBody, ResponseBody, SessionInfo, SessionState, Stop};
+
+use common::{Client, request, roots, scripted, until};
+
+/// Creates a session on `harness` in `folder`.
+fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
+    let directory = paths.state().join(folder);
+    fs::create_dir_all(&directory).unwrap();
+    let start = RequestBody::StartSession {
+        directory: directory.display().to_string(),
+        harness: harness.into(),
+    };
+    let ResponseBody::SessionStarted { session } = request(paths, start) else {
+        panic!("start failed")
+    };
+    session
+}
+
+/// Runs the tool server that the Claude in `folder` was last given and calls `tool`.
+fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<String, String> {
+    let file = paths.state().join(folder).join("tools");
+    let servers: Value = until("the agent recording its tools", || {
+        serde_json::from_slice(&fs::read(&file).ok()?).ok()
+    });
+    let server = &servers["mcpServers"]["ur"];
+    let args: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
+    let mut urd = Command::new(server["command"].as_str().unwrap())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+        "params":{"name":tool, "arguments":arguments}});
+    writeln!(urd.stdin.take().unwrap(), "{call}").unwrap();
+    let output = urd.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    let text = text.to_owned();
+    if reply["result"]["isError"] == true {
+        Err(text)
+    } else {
+        Ok(text)
+    }
+}
+
+/// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`.
+fn child(paths: &Paths, name: &str, message: &str) {
+    fs::create_dir_all(paths.state().join(name)).unwrap();
+    let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
+        "harness":"fixture"});
+    call(paths, "parent", "create_session", &arguments).unwrap();
+}
+
+fn message(paths: &Paths, to: &str, text: &str) -> Result<String, String> {
+    let arguments = json!({"to":to, "message":text});
+    call(paths, "parent", "send_message", &arguments)
+}
+
+fn send(paths: &Paths, session: i64, text: &str) -> ResponseBody {
+    let text = text.into();
+    request(paths, RequestBody::Send { session, text })
+}
+
+fn sessions(paths: &Paths) -> Vec<SessionInfo> {
+    let mut list = Client::new(paths);
+    list.send(1, RequestBody::WatchSessions);
+    let mut sessions = Vec::new();
+    while let ResponseBody::Session { session } = list.reply(1) {
+        sessions.push(session);
+    }
+    sessions
+}
+
+fn session(paths: &Paths, name: &str) -> SessionInfo {
+    let mut sessions = sessions(paths).into_iter();
+    sessions.find(|session| session.name == name).unwrap()
+}
+
+/// Waits for the agent in `folder` to have taken `count` messages and returns them.
+fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
+    let file = paths.state().join(folder).join("received");
+    until(&format!("{count} messages reaching {folder}"), || {
+        let received = fs::read_to_string(&file).ok()?;
+        let lines: Vec<_> = received.lines().map(String::from).collect();
+        (lines.len() >= count).then_some(lines)
+    })
+}
+
+/// What the parent's agent reads when `name` reports `text`.
+fn report(name: &str, text: &str) -> String {
+    format!("Message from {name}, a session you started, not from the user:\\n\\n{text}")
+}
+
+#[test]
+fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let parent = start(&paths, "parent", "claude");
+    child(&paths, "tests", "one");
+    let received = |count| received(&paths, "parent", count);
+    assert_eq!(received(1), [report("tests", "Turn completed.\\n\\none")]);
+    message(&paths, "tests", "two").unwrap();
+    assert_eq!(received(2)[1], report("tests", "Turn completed.\\n\\ntwo"));
+    message(&paths, "tests", "quit").unwrap();
+    let failed = "Turn failed: Agent exited during work";
+    assert_eq!(received(3)[2], report("tests", failed));
+
+    let tests = session(&paths, "tests");
+    assert_eq!(tests.parent, Some(parent));
+    assert_eq!(session(&paths, "parent-1").parent, None);
+    start(&paths, "parent", "fixture");
+    session(&paths, "parent-2");
+
+    let refused =
+        |arguments: Value| call(&paths, "parent", "create_session", &arguments).unwrap_err();
+    let again = refused(json!({"name":"tests", "message":"three"}));
+    assert_eq!(again, "you already have a child named tests");
+    refused(json!({"name":"not a name", "message":"three"}));
+    refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
+    let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
+    assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");
+    message(&paths, "parent-2", "three").unwrap_err();
+    assert_eq!(sessions(&paths).len(), 3);
+}
+
+#[test]
+fn a_child_that_cannot_start_reports_why() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    start(&paths, "parent", "claude");
+    child(&paths, "startup", "one");
+    let taken = received(&paths, "parent", 1);
+    assert!(taken[0].contains("fixture startup failed"), "{taken:?}");
+
+    // The next urd finds a message for an agent it can't run.
+    child(&paths, "delayed", "two");
+    drop(daemon);
+    fs::write(paths.state().join("agent"), []).unwrap();
+    let _daemon = scripted(&paths, &[]);
+    let failed = report("delayed", "Stopped before taking your message:");
+    until("the delayed child's failure reaching its parent", || {
+        let taken = received(&paths, "parent", 1);
+        taken
+            .iter()
+            .any(|line| line.starts_with(&failed))
+            .then_some(())
+    });
+}
+
+#[test]
+fn a_child_has_its_first_message_before_anyone_sees_it() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    start(&paths, "parent", "claude");
+    let mut list = Client::new(&paths);
+    list.send(1, RequestBody::WatchSessions);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            loop {
+                if let ResponseBody::Session { session } = list.reply(1)
+                    && session.name == "delayed"
+                {
+                    let sent = send(&paths, session.id, "user");
+                    assert_eq!(sent, ResponseBody::Accepted);
+                    return;
+                }
+            }
+        });
+        child(&paths, "delayed", "first");
+    });
+    fs::write(paths.state().join("delayed/start"), []).unwrap();
+    let taken = received(&paths, "delayed", 2);
+    let taken = taken.iter().map(|line| line.split_once(' ').unwrap().1);
+    assert_eq!(taken.collect::<Vec<_>>(), ["first", "user"]);
+    // The user took part, so the answers are not the parent's.
+    let ended = "Turn ended. The user took part, so the answer went to them.";
+    assert_eq!(received(&paths, "parent", 1), [report("delayed", ended)]);
+}
+
+#[test]
+fn a_stopped_session_refuses_messages_and_holds_reports_until_the_user_prompts_it() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let parent = start(&paths, "parent", "claude");
+    child(&paths, "tests", "stream");
+    received(&paths, "tests", 1);
+    let stop = |session| request(&paths, RequestBody::StopSession { session });
+    assert_eq!(stop(parent), ResponseBody::Accepted);
+    until("the parent stopping", || {
+        let state = session(&paths, "parent-1").state;
+        (state == SessionState::Stopped(Stop::User)).then_some(())
+    });
+    fs::write(paths.state().join("tests/finish"), []).unwrap();
+    let db = Connection::open(paths.database()).unwrap();
+    until("the report waiting", || {
+        let sql = "SELECT count(*) FROM inbox WHERE session=?";
+        let count: i64 = db.query_row(sql, [parent], |row| row.get(0)).unwrap();
+        (count == 1).then_some(())
+    });
+    assert!(session(&paths, "parent-1").paused);
+    assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
+    let completed = report("tests", "Turn completed.\\n\\nprefix middle end");
+    assert_eq!(received(&paths, "parent", 2), [&*completed, "go on"]);
+    assert!(!session(&paths, "parent-1").paused);
+
+    let tests = session(&paths, "tests").id;
+    assert_eq!(stop(tests), ResponseBody::Accepted);
+    let refused = message(&paths, "tests", "more").unwrap_err();
+    assert!(refused.contains("the user stopped"), "{refused}");
+    // A prompt no agent could take leaves the session as it was.
+    until("the child stopping", || {
+        let state = session(&paths, "tests").state;
+        (state == SessionState::Stopped(Stop::User)).then_some(())
+    });
+    let agent = paths.state().join("agent");
+    let aside = paths.state().join("aside");
+    fs::rename(&agent, &aside).unwrap();
+    assert!(matches!(
+        send(&paths, tests, "go on"),
+        ResponseBody::Error { .. }
+    ));
+    message(&paths, "tests", "more").unwrap_err();
+    fs::rename(&aside, &agent).unwrap();
+    assert_eq!(send(&paths, tests, "go on"), ResponseBody::Accepted);
+    message(&paths, "tests", "more").unwrap();
+}
+
+#[test]
+fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    start(&paths, "parent", "claude");
+    fs::create_dir(paths.state().join("kid")).unwrap();
+    let arguments = json!({"name":"kid", "message":"one", "directory":"../kid"});
+    call(&paths, "parent", "create_session", &arguments).unwrap();
+    let heading = "Message from parent-1, the session that started you, not from the user. \
+        Your answers go to it when your turn ends:";
+    let taken = received(&paths, "kid", 1);
+    assert_eq!(taken, [format!("{heading}\\n\\none")]);
+    let done = report("kid", "Turn completed.\\n\\nok");
+    assert_eq!(received(&paths, "parent", 1), [done]);
+
+    let nested = json!({"name":"nested", "message":"one"});
+    let refused = call(&paths, "kid", "create_session", &nested).unwrap_err();
+    assert_eq!(refused, "a child session can’t start sessions");
+    let up = json!({"to":"parent-1", "message":"halfway"});
+    call(&paths, "kid", "send_message", &up).unwrap();
+    assert_eq!(received(&paths, "parent", 2)[1], report("kid", "halfway"));
+
+    let session = session(&paths, "kid").id;
+    let stopped = request(&paths, RequestBody::StopSession { session });
+    assert_eq!(stopped, ResponseBody::Accepted);
+    until("the child's agent ending", || {
+        let refused = call(&paths, "kid", "send_message", &up).err()?;
+        assert_eq!(refused, "this agent has been stopped");
+        Some(())
+    });
+}

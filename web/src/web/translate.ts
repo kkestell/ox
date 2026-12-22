@@ -1,8 +1,8 @@
 // urd's sessions and items as the page shows them.
 
-import type { Agent, SessionPhase, SessionSummary } from "./session";
+import type { Agent, SessionPhase, SessionSummary, Steer } from "./session";
 import type { Entry, ToolStatus } from "./entries";
-import type { Item, SessionInfo, SessionState } from "./urd";
+import type { Item, Message, SessionInfo, SessionState } from "./urd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";
@@ -35,10 +35,10 @@ export function summaryOf(
     updatedAt: info.id,
     phase: phaseOf(info.state),
     failure: failureOf(info.state),
-    parent: null,
-    label: null,
+    parent: info.parent === null ? null : String(info.parent),
+    label: info.parent === null ? null : info.name,
     archived: info.archived,
-    stopped: false,
+    stopped: info.paused,
     settings: info.settings,
   };
 }
@@ -86,10 +86,20 @@ function blockText(block: unknown) {
     : JSON.stringify(block, null, 2);
 }
 
+/** A message the agent has not taken. */
+export function steerOf({ from, text }: Message): Steer {
+  return { from: typeof from === "object" ? from.Session : null, text };
+}
+
 /** The item at `position` in its session. */
 export function entryOf(position: number, item: Item): Entry {
   const id = position;
-  if ("User" in item) return { id, kind: "user", text: item.User };
+  if ("Message" in item) {
+    const { from, text } = item.Message;
+    if (from === "User") return { id, kind: "user", text };
+    if (from === "Ur") return { id, kind: "notice", text };
+    return { id, kind: "message", from: from.Session, text };
+  }
   if ("Text" in item) {
     const { text, thinking } = item.Text;
     return { id, kind: thinking ? "thought" : "agent", text };

@@ -2,9 +2,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::super::session::{Outcome, ToolStatus};
+use super::super::session::{Item, Outcome, ToolStatus};
 use super::super::*;
-use super::{queued, read_call, send, text, values, written};
+use super::{holding, queued, read_call, send, text, tools, user, values, written};
 
 fn start() -> (Conversation, Command) {
     let (agent, launch) = Agent::start(
@@ -13,6 +13,7 @@ fn start() -> (Conversation, Command) {
         None,
         Path::new("/project"),
         Path::new("/pi"),
+        &tools(),
     );
     assert_eq!(
         launch.args[launch.args.len() - 2..],
@@ -22,10 +23,7 @@ fn start() -> (Conversation, Command) {
         launch.env.last().unwrap(),
         &("PI_CODING_AGENT_DIR".into(), Some("/pi".into()))
     );
-    (
-        Conversation::start(agent, Vec::new(), Vec::new(), Vec::new()),
-        Command::Write(launch.first),
-    )
+    (holding(agent, Vec::new()), Command::Write(launch.first))
 }
 
 /// Asserts that `command` clears Pi's queue with `id`, then aborts with the next ID.
@@ -100,7 +98,7 @@ fn recorded_reads() {
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"].as_str().unwrap();
     assert_eq!(written(send(&mut c, message).unwrap()), prompt);
-    assert_eq!(c.session.items, [Item::User(message.into())]);
+    assert_eq!(c.session.items, [user(message)]);
     let mut fragments = 0;
     for line in lines {
         assert_eq!(c.session.state, State::Working(1));
@@ -121,7 +119,7 @@ fn recorded_reads() {
     assert_eq!(
         c.session.items,
         [
-            Item::User(message.into()),
+            user(message),
             read("first.txt", "part"),
             read("second.txt", "two"),
             text("part two", true),
@@ -173,7 +171,7 @@ fn interrupt_waits_for_the_right_reply_and_settlement() {
             Some(&Item::Outcome(Outcome::Interrupted))
         );
         c.deliver().unwrap();
-        assert_eq!(c.session.items.last(), Some(&Item::User("too soon".into())));
+        assert_eq!(c.session.items.last(), Some(&user("too soon")));
         assert_eq!(c.interrupt(1), None);
         assert_eq!(c.session.state, State::Working(2));
     }
@@ -234,7 +232,7 @@ fn retry_is_one_submission() {
         );
         event(&mut c, r#"{"type":"agent_end"}"#);
         assert_eq!(c.session.state, State::Working(1));
-        let mut expected = vec![Item::User("hi".into())];
+        let mut expected = vec![user("hi")];
         if retry {
             event(&mut c, r#"{"type":"auto_retry_start"}"#);
             event(&mut c, r#"{"type":"agent_start"}"#);
@@ -410,11 +408,7 @@ fn takes_steers_in_order_and_interrupt_drops_the_rest() {
     event(&mut c, USER);
     assert_eq!(
         c.session.items,
-        [
-            Item::User("hi".into()),
-            read_call(ToolStatus::Pending),
-            Item::User("left".into())
-        ]
+        [user("hi"), read_call(ToolStatus::Pending), user("left")]
     );
     assert_eq!(queued(&c), ["right"]);
     clears_and_aborts(c.interrupt(1).unwrap(), 5);
@@ -446,9 +440,9 @@ fn steer_after_settling_continues_the_work() {
     assert_eq!(
         c.session.items,
         [
-            Item::User("hi".into()),
+            user("hi"),
             text("done", true),
-            Item::User("late".into()),
+            user("late"),
             text("done", true),
             Item::Outcome(Outcome::Completed)
         ]

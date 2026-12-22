@@ -16,7 +16,9 @@ use std::thread;
 use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
-use ur_protocol::{Item, Outcome, Paths, RequestBody, ResponseBody, SessionState, Setting, Stop};
+use ur_protocol::{
+    Author, Item, Message, Outcome, Paths, RequestBody, ResponseBody, SessionState, Setting, Stop,
+};
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
 use loopback::{chunk, has};
@@ -129,8 +131,8 @@ impl Server<'_> {
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
         until("submitting the prompt", || {
             let items = self.items(session);
-            let last = items.iter().rev().find_map(|item| item.get("User"));
-            (last == Some(&json!(text))).then_some(())
+            let last = items.iter().rev().find(|item| !item["Message"].is_null());
+            (last == Some(&user(text))).then_some(())
         });
     }
 
@@ -195,7 +197,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     assert_eq!(working.state, SessionState::Working { work: 1 });
     let user = ResponseBody::Item {
         position: 0,
-        item: Item::User("stream".into()),
+        item: Item::Message(from_user("stream")),
     };
     let text = |s: &str, complete| ResponseBody::Item {
         position: 1,
@@ -320,12 +322,35 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     server.stop(other);
 }
 
+fn from_user(text: &str) -> Message {
+    Message {
+        from: Author::User,
+        text: text.into(),
+    }
+}
+
+/// The item of a message from the user.
+fn user(text: &str) -> Value {
+    json!({"Message":from_user(text)})
+}
+
+fn texts(messages: Vec<Message>) -> Vec<String> {
+    messages.into_iter().map(|message| message.text).collect()
+}
+
 fn work(prompt: &str, outcome: &str) -> [Value; 3] {
     [
-        json!({"User":prompt}),
+        user(prompt),
         json!({"Text":{"text":prompt,"thinking":false,"complete":outcome == "Completed"}}),
         json!({"Outcome":outcome}),
     ]
+}
+
+/// The work of a scripted agent that Ur told to continue.
+fn continued() -> [Value; 3] {
+    let mut work = work(CONTINUE, "Completed");
+    work[0]["Message"]["from"] = json!("Ur");
+    work
 }
 
 #[test]
@@ -456,8 +481,8 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
         server.items(session),
         [
             &work("one", "Completed")[..],
-            &[json!({"User":"wait two"}), json!({"Outcome":"Interrupted"})],
-            &work(CONTINUE, "Completed"),
+            &[user("wait two"), json!({"Outcome":"Interrupted"})],
+            &continued(),
             &work("three", "Completed"),
             &work("four", "Completed"),
         ]
@@ -486,7 +511,7 @@ fn waiting(paths: &Paths, session: i64) -> Vec<String> {
     let mut waiting = Vec::new();
     loop {
         match view.reply(1) {
-            ResponseBody::Queued { texts } => waiting = texts,
+            ResponseBody::Queued { messages } => waiting = texts(messages),
             ResponseBody::SnapshotEnd => return waiting,
             _ => (),
         }
@@ -496,8 +521,8 @@ fn waiting(paths: &Paths, session: i64) -> Vec<String> {
 /// The next change to the prompts waiting that `view` shows.
 fn next_queue(view: &mut Client) -> Vec<String> {
     loop {
-        if let ResponseBody::Queued { texts } = view.reply(1) {
-            return texts;
+        if let ResponseBody::Queued { messages } = view.reply(1) {
+            return texts(messages);
         }
     }
 }
@@ -729,7 +754,7 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     );
     let items = server.items(broken);
     assert_eq!(items.len(), 2);
-    assert_eq!(items[0]["User"], large);
+    assert_eq!(items[0], user(&large));
     assert_eq!(items[1]["Outcome"], failure);
 
     let session = server.create("startup");
@@ -809,11 +834,11 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert_eq!(after, format!("{before}{pid} {CONTINUE}\n"));
     let items = reopened.items(session);
     assert_eq!(items[..3], work("done", "Completed"));
-    assert_eq!(items[3], json!({"User":"wait here"}));
+    assert_eq!(items[3], user("wait here"));
     assert_eq!(items[4]["Tool"]["result"][0]["text"], "part");
     assert_eq!(items[5]["Tool"]["status"], "Unknown");
     assert_eq!(items[6], json!({"Outcome":"Interrupted"}));
-    assert_eq!(items[7..], work(CONTINUE, "Completed"));
+    assert_eq!(items[7..], continued());
 }
 
 fn goose_daemon(root: &Path, paths: &Paths, listener: &TcpListener, args: &[&str]) -> Daemon {
@@ -930,9 +955,9 @@ impl<'a> Agent<'a> {
         assert_eq!(
             items,
             [
-                json!({"User":text}),
+                user(text),
                 answer("One."),
-                json!({"User":steer}),
+                user(steer),
                 answer("Two."),
                 json!({"Outcome":"Completed"})
             ]
@@ -1175,12 +1200,9 @@ fn claude_daemon(root: &Path, paths: &Paths) -> Daemon {
     daemon
 }
 
-#[test]
-#[ignore = "requires Claude Code"]
-fn claude_resumes_its_context() {
+/// Installs the Claude Code under test and points Ur's Claude at a provider, which it returns.
+fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     let claude = std::env::var_os("UR_TEST_CLAUDE").expect("UR_TEST_CLAUDE names Claude Code");
-    let (dir, paths) = roots();
-    let root = dir.path();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
@@ -1197,6 +1219,78 @@ fn claude_resumes_its_context() {
         settings.to_string(),
     )
     .unwrap();
+    listener
+}
+
+#[test]
+#[ignore = "requires Claude Code"]
+fn claude_starts_a_child_and_hears_from_it() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_claude(root, &paths);
+    let _daemon = claude_daemon(root, &paths);
+    let parent = Agent::start(&paths, listener, root, "claude");
+    // The next requests of the parent and its child, which come in either order.
+    let both = || {
+        let [a, b] = [parent.accept(), parent.accept()];
+        if has(&a.1, "Delegate.") {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let (mut stream, body) = parent.send("Delegate.");
+    let tools = body["tools"].to_string();
+    for tool in ["mcp__ur__create_session", "mcp__ur__send_message"] {
+        assert!(tools.contains(tool), "{tools}");
+    }
+    let call = json!({"type":"tool_use", "id":"toolu_0", "name":"mcp__ur__create_session",
+        "input":{"name":"tests", "message":"Count the trees."}});
+    anthropic(&mut stream, &call);
+    let ((mut stream, body), (mut child, first)) = both();
+    assert!(has(&body, "Started tests."), "{body}");
+    assert!(
+        has(
+            &first,
+            "Message from project-1, the session that started you"
+        ),
+        "{first}"
+    );
+    assert!(has(&first, "Count the trees."), "{first}");
+    parent.answer(&mut stream, "Waiting.");
+    parent.stream(&mut child, "Two trees.");
+    let (mut stream, body) = parent.accept();
+    assert!(
+        has(&body, "Message from tests, a session you started"),
+        "{body}"
+    );
+    assert!(
+        has(&body, "Turn completed.") && has(&body, "Two trees."),
+        "{body}"
+    );
+
+    let call = json!({"type":"tool_use", "id":"toolu_1", "name":"mcp__ur__send_message",
+        "input":{"to":"tests", "message":"Name them."}});
+    anthropic(&mut stream, &call);
+    let ((mut stream, body), (mut child, second)) = both();
+    assert!(has(&body, "Sent to tests."), "{body}");
+    assert!(
+        has(&second, "Two trees.") && has(&second, "Name them."),
+        "{second}"
+    );
+    parent.answer(&mut stream, "Waiting again.");
+    parent.stream(&mut child, "Maple and oak.");
+    let (mut stream, body) = parent.accept();
+    assert!(has(&body, "Maple and oak."), "{body}");
+    parent.answer(&mut stream, "Done.");
+}
+
+#[test]
+#[ignore = "requires Claude Code"]
+fn claude_resumes_its_context() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_claude(root, &paths);
     let daemon = claude_daemon(root, &paths);
     let claude = Agent::start(&paths, listener, root, "claude");
     let session = claude.id;

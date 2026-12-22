@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
-use ur_harness::{Item, Setting};
+use ur_harness::{Item, Message, Setting};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,17 +76,24 @@ pub struct HarnessInfo {
 pub struct SessionInfo {
     /// Ur's permanent session ID.
     pub id: i64,
+    /// The session that started it, if one did.
+    pub parent: Option<i64>,
+    /// Permanent name, unique among the sessions with its parent. Messages carry it.
+    pub name: String,
     /// Canonical working directory.
     pub directory: String,
     /// Name of its agent program.
     pub harness: String,
-    /// Short title from the first prompt, empty before one arrives.
+    /// Short title from the user's first prompt, empty before one arrives.
     pub title: String,
     /// Settings as the agent last reported them, with the values the user chose since, in
     /// the agent's order. Empty before the agent first starts.
     pub settings: Vec<Setting>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
+    /// The user stopped its agent or work and has not prompted it since: it refuses other
+    /// sessions' messages, and those waiting stay until the user does.
+    pub paused: bool,
     /// Current state and available actions.
     pub state: SessionState,
 }
@@ -166,6 +173,30 @@ pub enum RequestBody {
         /// User's prompt.
         text: String,
     },
+    /// Start a child of the session whose agent holds `token` and send it its first message.
+    /// Each of the child's turns reports to its parent.
+    StartChild {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The child's permanent name.
+        name: String,
+        /// The child's first message.
+        message: String,
+        /// Working directory, if not the parent's. A relative one starts there.
+        directory: Option<String>,
+        /// ID of an agent program from `Harnesses`, if not the parent's.
+        harness: Option<String>,
+    },
+    /// Send a message from the session whose agent holds `token`, as `Send` does. Refused
+    /// while the recipient is paused.
+    SendMessage {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// Name of the session's parent or of a child of it.
+        to: String,
+        /// What to say.
+        text: String,
+    },
     /// Change a setting of a session that is not starting or stopping: a stopped one applies
     /// it when its agent next starts, if the agent still offers it, and a running one passes
     /// it to its agent at once.
@@ -177,21 +208,21 @@ pub enum RequestBody {
         /// One of the setting's choices.
         value: String,
     },
-    /// Interrupt the specified work and drop the prompts waiting, without ending the session.
+    /// Interrupt the specified work, drop the user's prompts waiting and pause the session.
     Interrupt {
         /// Session ID.
         session: i64,
         /// Work ID, so a late interrupt cannot stop the next answer.
         work: usize,
     },
-    /// Stop the agent, drop the prompts waiting and keep the conversation; the next Send
-    /// resumes it.
+    /// Stop the agent, drop the user's prompts waiting and pause the session; the next Send
+    /// resumes the conversation.
     StopSession {
         /// Session ID.
         session: i64,
     },
     /// Archive or unarchive a stopped session; archiving a ready session stops its agent first.
-    /// Archiving is refused while a prompt waits.
+    /// Archiving is refused while a prompt of the user's waits.
     ArchiveSession {
         /// Session ID.
         session: i64,
@@ -247,18 +278,18 @@ pub enum ResponseBody {
         /// Whether the agent finished this block.
         complete: bool,
     },
-    /// Replace the prompts the agent has not yet taken, oldest first. The snapshot includes
-    /// them only when there are some.
+    /// Replace the messages the agent will take next, oldest first. The snapshot includes them
+    /// only when there are some.
     Queued {
-        /// Text of each prompt.
-        texts: Vec<String>,
+        /// Each message.
+        messages: Vec<Message>,
     },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
         session: i64,
     },
-    /// A session accepted Send, Interrupt, Stop or Archive, or applied Configure.
+    /// A session accepted Send, `SendMessage`, Interrupt, Stop or Archive, or applied Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -272,7 +303,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::Choice;
+    use ur_harness::{Author, Choice};
 
     use super::*;
 
@@ -291,13 +322,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":13,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":14,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":14,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":15,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 14,
+                protocol: 15,
                 ..hello
             }
         );
@@ -307,7 +338,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":13,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":14,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -431,6 +462,34 @@ mod tests {
     }
 
     #[test]
+    fn agent_requests_have_their_wire_form() {
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::StartChild {
+                    token: "<token>".into(),
+                    name: "tests".into(),
+                    message: "Run them".into(),
+                    directory: None,
+                    harness: Some("pi".into()),
+                },
+            },
+            r#"{"id":2,"type":"start_child","token":"<token>","name":"tests","message":"Run them","directory":null,"harness":"pi"}"#,
+        );
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::SendMessage {
+                    token: "<token>".into(),
+                    to: "tests".into(),
+                    text: "Stop at one".into(),
+                },
+            },
+            r#"{"id":2,"type":"send_message","token":"<token>","to":"tests","text":"Stop at one"}"#,
+        );
+    }
+
+    #[test]
     fn watch_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
@@ -455,6 +514,8 @@ mod tests {
             ResponseBody::Session {
                 session: SessionInfo {
                     id: 42,
+                    parent: Some(7),
+                    name: "tests".into(),
                     directory: "/tmp".into(),
                     harness: "Goose".into(),
                     title: "Read".into(),
@@ -468,10 +529,11 @@ mod tests {
                         }],
                     }],
                     archived: false,
+                    paused: false,
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,
@@ -484,9 +546,12 @@ mod tests {
         response(
             ResponseBody::Item {
                 position: 0,
-                item: Item::User("Read".into()),
+                item: Item::Message(Message {
+                    from: Author::User,
+                    text: "Read".into(),
+                }),
             },
-            r#"{"id":1,"type":"item","position":0,"item":{"User":"Read"}}"#,
+            r#"{"id":1,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read"}}}"#,
         );
         response(
             ResponseBody::Append {
@@ -498,9 +563,12 @@ mod tests {
         );
         response(
             ResponseBody::Queued {
-                texts: vec!["Skip it".into()],
+                messages: vec![Message {
+                    from: Author::Session("tests".into()),
+                    text: "Done".into(),
+                }],
             },
-            r#"{"id":1,"type":"queued","texts":["Skip it"]}"#,
+            r#"{"id":1,"type":"queued","messages":[{"from":{"Session":"tests"},"text":"Done"}]}"#,
         );
     }
 }

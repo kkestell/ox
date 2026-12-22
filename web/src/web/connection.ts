@@ -3,14 +3,7 @@
 // urd's requests.
 
 import type { ConnectionEvents, Socket, Stored } from "./model";
-import {
-  sampleChild,
-  sampleChildId,
-  sampleEntries,
-  Samples,
-  sampleSettings,
-  sampleSteers,
-} from "./samples";
+import { Samples, sampleSettings } from "./samples";
 import type {
   Agent,
   Command,
@@ -19,9 +12,10 @@ import type {
   SessionId,
   SessionSnapshot,
   SessionSummary,
+  Steer,
 } from "./session";
 import type { Entry } from "./entries";
-import { entryOf, summaryOf } from "./translate";
+import { entryOf, steerOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
@@ -45,16 +39,8 @@ type Watch = Pending<null> & {
   id: number;
   session: SessionId;
   /** What has arrived of its history, until all of it has. */
-  history: { entries: Entry[]; steers: string[] } | null;
+  history: { entries: Entry[]; steers: Steer[] } | null;
 };
-
-/** urd's ID for `session`. */
-function urdId(session: SessionId) {
-  if (session === sampleChildId) {
-    throw new Error("This session is sample data. urd doesn’t have it.");
-  }
-  return Number(session);
-}
 
 export class Connection implements Socket {
   private ws: WebSocket | null = null;
@@ -65,8 +51,6 @@ export class Connection implements Socket {
   private readonly pending = new Map<number, Pending<Response>>();
   private agents: Agent[] = [];
   private readonly sessions = new Map<SessionId, SessionInfo>();
-  /** The sample child's parent, if there is a session to be one. */
-  private sampleParent: SessionId | null = null;
   private readonly samples = new Samples();
   private workspaces: string[];
   /** The ID of the request that watches the sessions. */
@@ -129,18 +113,18 @@ export class Connection implements Socket {
       case "session.watch":
         return this.openConversation(command.session);
       case "session.prompt": {
-        const session = urdId(command.session);
+        const session = Number(command.session);
         await this.request({ type: "send", session, text: command.text });
         return null;
       }
       case "session.configure": {
         const { setting, value } = command;
-        const session = urdId(command.session);
+        const session = Number(command.session);
         await this.request({ type: "configure", session, setting, value });
         return null;
       }
       case "session.cancel": {
-        const session = urdId(command.session);
+        const session = Number(command.session);
         const state = this.sessions.get(command.session)?.state;
         // Otherwise it ended, or is ending, already.
         if (typeof state === "object" && "Working" in state) {
@@ -152,14 +136,14 @@ export class Connection implements Socket {
       case "session.stop":
         await this.request({
           type: "stop_session",
-          session: urdId(command.session),
+          session: Number(command.session),
         });
         return null;
       case "session.archive":
       case "session.unarchive":
         await this.request({
           type: "archive_session",
-          session: urdId(command.session),
+          session: Number(command.session),
           archived: command.type === "session.archive",
         });
         return null;
@@ -187,33 +171,27 @@ export class Connection implements Socket {
 
   /** Session `session` as the page shows it, if there is one. */
   private summary(session: SessionId): SessionSummary | null {
-    const sample = session === sampleChildId;
-    const id = sample ? this.sampleParent : session;
-    const info = id === null ? undefined : this.sessions.get(id);
+    const info = this.sessions.get(session);
     if (info === undefined) return null;
-    const known: SessionSummary = {
-      ...summaryOf(info, this.agents),
+    const known = summaryOf(info, this.agents);
+    return {
+      ...known,
       mode: this.samples.mode(session),
       asking: this.samples.approvals(session, info.directory).length > 0,
-      processStarts: [],
-    };
-    const shown = sample ? sampleChild(known) : known;
-    return {
-      ...shown,
-      processStarts: this.processes(shown)
+      processStarts: this.processes(known)
         .filter(({ finishedAt }) => finishedAt === undefined)
         .map(({ startedAt }) => Date.parse(startedAt)),
     };
   }
 
-  private processes({ id, phase }: SessionSummary) {
+  private processes({ id, phase }: Pick<SessionSummary, "id" | "phase">) {
     return phase === "stored" ? [] : this.samples.processes(id);
   }
 
   private snapshot(
     summary: SessionSummary,
     entries: readonly Entry[],
-    steers: readonly string[],
+    steers: readonly Steer[],
   ): SessionSnapshot {
     return {
       ...summary,
@@ -242,20 +220,10 @@ export class Connection implements Socket {
     this.watch?.resolve(null);
     this.watch = null;
     if (session === null) return null;
-    if (session === sampleChildId) {
-      const summary = this.summary(session);
-      if (summary !== null) {
-        this.events.onMessage({
-          type: "session.reset",
-          session: this.snapshot(summary, sampleEntries, sampleSteers),
-        });
-      }
-      return null;
-    }
     return new Promise<null>((resolve, reject) => {
       const id = this.post({
         type: "open_conversation",
-        session: urdId(session),
+        session: Number(session),
       });
       const history = { entries: [], steers: [] };
       this.watch = { id, session, history, resolve, reject };
@@ -352,14 +320,12 @@ export class Connection implements Socket {
     } else if (response.type === "snapshot_end") {
       this.ready = true;
       this.retryMs = firstRetryMs;
-      this.sampleParent =
-        [...this.sessions].find(([, info]) => !info.archived)?.[0] ?? null;
       this.events.onLink("open");
       this.events.onMessage({
         type: "snapshot",
         agents: this.agents,
         workspaces: this.workspaces,
-        sessions: [...this.sessions.keys(), sampleChildId].flatMap(
+        sessions: [...this.sessions.keys()].flatMap(
           (id) => this.summary(id) ?? [],
         ),
       });
@@ -385,7 +351,7 @@ export class Connection implements Socket {
         break;
       }
       case "queued": {
-        const steers = response.texts;
+        const steers = response.messages.map(steerOf);
         if (history !== null) history.steers = steers;
         else this.events.onMessage({ type: "session.steers", session, steers });
         break;

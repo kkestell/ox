@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use ur_acp::Acp;
 use ur_claude::Claude;
-use ur_harness::{Change, Item, Launch, Phase};
+use ur_harness::{Change, Item, Launch, Phase, ToolServer};
 use ur_pi::Pi;
 
 /// An agent program this build runs.
@@ -140,6 +140,7 @@ impl Agent {
         conversation: Option<&str>,
         directory: &Path,
         home: &Path,
+        tools: &ToolServer,
     ) -> (Self, Launch) {
         match harness {
             Harness::Pi => {
@@ -147,7 +148,7 @@ impl Agent {
                 (Self::Pi(pi), launch)
             }
             Harness::Claude => {
-                let (claude, launch) = Claude::start(session, conversation.is_some(), home);
+                let (claude, launch) = Claude::start(session, conversation.is_some(), home, tools);
                 (Self::Claude(claude), launch)
             }
             Harness::Acp { command, env, .. } => {

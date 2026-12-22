@@ -14,11 +14,14 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
-use ur_harness::Launch;
+use ur_harness::{Launch, ToolServer};
 use ur_protocol::{Paths, ResponseBody, SessionInfo, SessionState};
 
-use super::store::{Stopped, Store};
-use super::{Agent, ChildExit, Command, Conversation, Harness, State, Stop};
+use super::session::Session;
+use super::store::{NewChild, Stopped, Store};
+use super::{
+    Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
+};
 use crate::log::Log;
 use crate::server::Watch;
 
@@ -30,13 +33,21 @@ pub(crate) struct Sessions {
     /// The harnesses this urd runs, the default first.
     harnesses: Vec<Harness>,
     data: PathBuf,
+    socket: PathBuf,
     park_after: Duration,
     active: Mutex<HashMap<i64, SyncSender<Input>>>,
     /// Agents not yet reaped, by session.
-    agents: Mutex<HashMap<i64, Pid>>,
+    agents: Mutex<HashMap<i64, Running>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
     log: Log,
+}
+
+/// An agent process.
+pub(crate) struct Running {
+    pid: Pid,
+    /// What its tool server shows to act for its session.
+    token: String,
 }
 
 struct Summaries {
@@ -54,7 +65,7 @@ pub(crate) enum Action {
 enum Input {
     Open(Arc<Watch>, Sender<()>),
     Request(Action, Sender<Result<()>>),
-    /// A prompt was saved for the session.
+    /// A message was saved for the session.
     Prompted,
     Output(Vec<u8>),
     Eof(io::Result<()>),
@@ -131,6 +142,7 @@ impl Sessions {
             store,
             harnesses,
             data: paths.data().into(),
+            socket: paths.socket(),
             park_after,
             active: Mutex::new(HashMap::new()),
             agents: Mutex::new(HashMap::new()),
@@ -138,9 +150,7 @@ impl Sessions {
             log,
         });
         for id in resume {
-            if let Err(error) = sessions.start_agent(&mut sessions.active.lock().unwrap(), id) {
-                sessions.log.line(&format!("session {id}: {error:#}"));
-            }
+            sessions.resume(id);
         }
         Ok(sessions)
     }
@@ -148,15 +158,15 @@ impl Sessions {
     /// Stops every agent and waits for it to exit, so none still writes a conversation
     /// the next urd resumes. While the guard lives, no agent starts and no exit is
     /// recorded, so the next urd finds their sessions running and marks them interrupted.
-    pub fn stop_agents(&self) -> MutexGuard<'_, HashMap<i64, Pid>> {
+    pub fn stop_agents(&self) -> MutexGuard<'_, HashMap<i64, Running>> {
         let agents = self.agents.lock().unwrap();
-        for &pid in agents.values() {
-            let _ = kill_process(pid, Signal::TERM);
+        for agent in agents.values() {
+            let _ = kill_process(agent.pid, Signal::TERM);
         }
         // Leave each exit for its thread to reap.
-        for &pid in agents.values() {
+        for agent in agents.values() {
             let _ = waitid(
-                WaitId::Pid(pid),
+                WaitId::Pid(agent.pid),
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
@@ -217,27 +227,103 @@ impl Sessions {
     }
 
     /// The harness with ID `id`, which the configuration may no longer list.
-    pub fn harness(&self, id: &str) -> Result<&Harness> {
+    fn harness(&self, id: &str) -> Result<&Harness> {
         let harness = self.harnesses.iter().find(|harness| harness.id() == id);
-        harness.with_context(|| format!("no agent {id} is configured"))
+        harness.with_context(|| {
+            let ids: Vec<_> = self.harnesses.iter().map(Harness::id).collect();
+            format!("no agent {id} is configured, only {}", ids.join(", "))
+        })
     }
 
-    pub fn start(self: &Arc<Self>, directory: &str, harness: &Harness) -> Result<i64> {
-        let directory = Path::new(directory);
+    /// Create a session of the user's and start its agent.
+    pub fn start(self: &Arc<Self>, directory: &str, harness: &str) -> Result<i64> {
+        self.create(Path::new(directory), harness, &[], None)
+    }
+
+    /// Create a child of the session whose agent holds `token`, in `directory` and on
+    /// `harness` if not on its parent's, and start its agent on `message`.
+    pub fn start_child(
+        self: &Arc<Self>,
+        token: &str,
+        name: &str,
+        message: String,
+        directory: Option<String>,
+        harness: Option<String>,
+    ) -> Result<i64> {
+        let id = self.holder(token)?;
+        let parent = self.store.load(id)?;
+        ensure!(
+            parent.parent.is_none(),
+            "a child session can’t start sessions"
+        );
+        let directory = Path::new(&parent.directory).join(directory.unwrap_or_default());
+        let harness = harness.unwrap_or_else(|| parent.harness.clone());
+        let settings = if harness == parent.harness {
+            parent.settings
+        } else {
+            Vec::new()
+        };
+        let from = Author::Session(self.summaries.lock().unwrap().rows[&id].name.clone());
+        let child = NewChild {
+            parent: id,
+            name,
+            message: Message {
+                from,
+                text: message,
+            },
+        };
+        self.create(&directory, &harness, &settings, Some(&child))
+    }
+
+    /// Send `text` from the session whose agent holds `token` to its parent or child `to`.
+    pub fn send_from(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
+        let id = self.holder(token)?;
+        let (to, from) = {
+            let list = self.summaries.lock().unwrap();
+            let sender = &list.rows[&id];
+            let mut rows = list.rows.values();
+            let to = rows
+                .find(|s| s.name == to && (s.parent == Some(id) || sender.parent == Some(s.id)))
+                .with_context(|| format!("you have no parent or child named {to}"))?;
+            (to.id, Author::Session(sender.name.clone()))
+        };
+        self.send(to, &Message { from, text })
+    }
+
+    /// The session whose running agent holds `token`.
+    fn holder(&self, token: &str) -> Result<i64> {
+        let agents = self.agents.lock().unwrap();
+        let holder = agents.iter().find(|(_, agent)| agent.token == token);
+        Ok(*holder.context("this agent has been stopped")?.0)
+    }
+
+    fn create(
+        self: &Arc<Self>,
+        directory: &Path,
+        harness: &str,
+        settings: &[Setting],
+        child: Option<&NewChild<'_>>,
+    ) -> Result<i64> {
+        let harness = self.harness(harness)?;
         ensure!(directory.is_absolute(), "expected an absolute directory");
-        let dir = directory.canonicalize()?;
+        let dir = (directory.canonicalize())
+            .with_context(|| format!("opening {}", directory.display()))?;
         ensure!(dir.is_dir(), "not a directory");
         let directory = dir.to_str().context("directory is not UTF-8")?;
+        // Until the agent starts, so nothing else can reach the session first.
         let mut active = self.active.lock().unwrap();
         let mut list = self.summaries.lock().unwrap();
-        let id = self.store.start(directory, harness.id())?;
+        let (id, name) = (self.store).create(directory, harness.id(), settings, child)?;
         let info = SessionInfo {
             id,
+            parent: child.map(|child| child.parent),
+            name,
             directory: directory.into(),
             harness: harness.name().into(),
             title: String::new(),
-            settings: Vec::new(),
+            settings: settings.to_vec(),
             archived: false,
+            paused: false,
             state: SessionState::Stopped(Stop::Parked),
         };
         let row = ResponseBody::Session {
@@ -246,7 +332,8 @@ impl Sessions {
         list.rows.insert(id, info);
         Watch::publish(&mut list.watchers, &Arc::from([row]));
         drop(list);
-        self.start_agent(&mut active, id)?;
+        self.start_agent(&mut active, id)
+            .context("the session exists, but its agent did not start")?;
         Ok(id)
     }
 
@@ -264,11 +351,11 @@ impl Sessions {
         self.request(id, Action::Configure(setting, value))
     }
 
-    /// Save a prompt for session `id` and have its agent take it, starting one if none runs.
-    pub fn send(self: &Arc<Self>, id: i64, text: &str) -> Result<()> {
+    /// Save a message for session `id` and have its agent take it, starting one if none runs.
+    pub fn send(self: &Arc<Self>, id: i64, message: &Message) -> Result<()> {
         let mut active = self.active.lock().unwrap();
-        // Under the lock, so a session that is ending finds the prompt or is gone.
-        let prompt = self.store.enqueue(id, text)?;
+        // Under the lock, so a session that is ending finds the message or is gone.
+        let (prompt, paused) = self.store.enqueue(id, message)?;
         if let Some(session) = active.get(&id).cloned() {
             drop(active);
             let _ = session.send(Input::Prompted);
@@ -276,9 +363,48 @@ impl Sessions {
         }
         let started = self.start_agent(&mut active, id);
         if started.is_err() {
-            self.store.withdraw(prompt)?;
+            self.store.withdraw(id, prompt, paused)?;
         }
         started
+    }
+
+    /// Have session `id`'s agent take what waits for it, starting one if none runs.
+    fn resume(self: &Arc<Self>, id: i64) {
+        let mut active = self.active.lock().unwrap();
+        if let Some(session) = active.get(&id).cloned() {
+            drop(active);
+            let _ = session.send(Input::Prompted);
+            return;
+        }
+        let started = match self.store.waiting(id) {
+            Ok(waiting) if waiting.is_empty() => Ok(()),
+            Ok(_) => self.start_agent(&mut active, id),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = started {
+            let failure = format!("{error:#}");
+            self.log.line(&format!("session {id}: {failure}"));
+            if let Err(error) = self.undelivered(id, &failure) {
+                self.log.line(&format!("session {id}: {error:#}"));
+            }
+        }
+    }
+
+    /// Resume session `id` on another thread, so the caller, itself a session, never waits
+    /// for another.
+    fn wake(self: &Arc<Self>, id: i64) {
+        let sessions = Arc::clone(self);
+        thread::spawn(move || sessions.resume(id));
+    }
+
+    /// Save `session` and any reports it made, and wake the parent they are for.
+    fn save(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
+        let parent = session.parent.filter(|_| !session.reports.is_empty());
+        self.store.save(id, session)?;
+        if let Some(parent) = parent {
+            self.wake(parent);
+        }
+        Ok(())
     }
 
     pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
@@ -317,6 +443,7 @@ impl Sessions {
         id: i64,
     ) -> Result<()> {
         let Stopped {
+            parent,
             directory,
             harness,
             settings,
@@ -328,28 +455,39 @@ impl Sessions {
         // Each harness keeps its files in a directory of its own.
         let home = self.data.join(harness.id());
         fs::create_dir_all(&home)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let socket = self.socket.to_str().context("socket path is not UTF-8")?;
+        let tools = ToolServer {
+            program: env::current_exe()?,
+            args: vec!["mcp".into(), socket.into(), token.clone()],
+        };
         let (agent, launch) = Agent::start(
             harness,
             id,
             conversation.as_deref(),
             Path::new(&directory),
             &home,
+            &tools,
         );
         let mut command = command(&launch, Path::new(&directory))?;
         let mut child = {
             let mut agents = self.agents.lock().unwrap();
             let child = command.spawn()?;
-            agents.insert(id, Pid::from_child(&child));
+            let pid = Pid::from_child(&child);
+            agents.insert(id, Running { pid, token });
             child
         };
-        let mut conversation = Conversation::start(agent, settings, items, waiting);
+        let mut conversation = Conversation {
+            session: Session::new(parent, settings, items, waiting),
+            agent,
+        };
         let (tx, rx) = mpsc::sync_channel(4);
         active.insert(id, tx.clone());
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
         conversation.session.publish();
         self.publish(id, |info| conversation.session.summarize(info));
-        // So the next urd starts the agent for the prompts waiting if this one stops first.
+        // So the next urd starts the agent for the messages waiting if this one stops first.
         let saved = self.store.save(id, &mut conversation.session);
         let sessions = Arc::clone(self);
         let name = harness.name().to_owned();
@@ -360,33 +498,58 @@ impl Sessions {
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 conversation.session.closed(Stop::Failed(error.to_string()));
-                if let Err(error) = sessions.store.save(id, &mut conversation.session) {
+                if let Err(error) = sessions.save(id, &mut conversation.session) {
                     sessions.log.line(&format!("session {id}: {error:#}"));
                 }
                 let _ = child.kill();
                 let _ = sessions.reap(id, &mut child);
             }
-            let mut active = sessions.active.lock().unwrap();
-            active.remove(&id);
-            // The agent may have stopped before the session heard of the last prompts.
-            match sessions.store.waiting(id) {
-                Ok(waiting) => conversation.session.wait(waiting),
-                Err(error) => sessions.log.line(&format!("session {id}: {error:#}")),
-            }
-            conversation.session.publish();
-            let watchers = std::mem::take(&mut conversation.session.watchers);
-            sessions.stopped.lock().unwrap().insert(id, watchers);
-            sessions.publish(id, |info| conversation.session.summarize(info));
-            // Prompts waiting start another agent, but not after a failure, which could
-            // repeat without end.
-            let stop = &conversation.session.state;
-            if matches!(stop, State::Stopped(Stop::Parked | Stop::User))
-                && !conversation.session.waiting().is_empty()
-                && let Err(error) = sessions.start_agent(&mut active, id)
-            {
+            if let Err(error) = sessions.ended(id, &mut conversation.session) {
                 sessions.log.line(&format!("session {id}: {error:#}"));
             }
         });
+        Ok(())
+    }
+
+    /// Record that `session` has no agent, and start another for the messages still waiting.
+    fn ended(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
+        let mut active = self.active.lock().unwrap();
+        active.remove(&id);
+        // The agent may have stopped before the session heard of the last messages.
+        let waiting = self.store.waiting(id).map(|waiting| session.wait(waiting));
+        session.publish();
+        let watchers = std::mem::take(&mut session.watchers);
+        self.stopped.lock().unwrap().insert(id, watchers);
+        self.publish(id, |info| session.summarize(info));
+        waiting?;
+        if session.waiting().is_empty() {
+            return Ok(());
+        }
+        // Not after a failure, which could repeat without end.
+        let failure = match &session.state {
+            State::Stopped(Stop::Failed(error)) => error.clone(),
+            State::Stopped(Stop::Exited(exit)) => format!("the agent exited: {exit:?}"),
+            _ => {
+                drop(active);
+                self.resume(id);
+                return Ok(());
+            }
+        };
+        self.undelivered(id, &failure)
+    }
+
+    /// Tell session `id`'s parent, if it has one, that `failure` kept the session's agent from
+    /// a message Ur accepted.
+    fn undelivered(self: &Arc<Self>, id: i64, failure: &str) -> Result<()> {
+        let parent = self.summaries.lock().unwrap().rows[&id].parent;
+        let mut waiting = self.store.waiting(id)?.into_iter();
+        if let Some(parent) = parent
+            && waiting.any(|prompt| prompt.message.from != Author::User)
+        {
+            let report = format!("Stopped before taking your message: {failure}");
+            self.store.report(id, &report)?;
+            self.wake(parent);
+        }
         Ok(())
     }
 }
@@ -444,7 +607,7 @@ impl Conversation {
             Action::Archive(true) if self.session.state == State::Ready => {
                 sessions.store.archive(id, true)?;
                 self.session.archived = true;
-                self.stop()
+                self.session.stop(Stop::User).then_some(Command::Stop)
             }
             Action::Archive(_) => None,
         };
@@ -453,7 +616,7 @@ impl Conversation {
 
     fn run(
         &mut self,
-        sessions: &Sessions,
+        sessions: &Arc<Sessions>,
         id: i64,
         child: &mut Child,
         (harness, first): (&str, Vec<u8>),
@@ -465,13 +628,12 @@ impl Conversation {
         // Answered once the agent applies or refuses the setting.
         let mut configuring = None;
         loop {
-            let before = self.session.state.clone();
-            let settings = self.session.settings.clone();
+            let before = self.session.shown();
             let mut reply = None;
             let command = if let Some(command) = self.deliver() {
                 Some(command)
             } else {
-                let input = if before == State::Ready {
+                let input = if self.session.state == State::Ready {
                     match rx.recv_timeout(sessions.park_after) {
                         Err(RecvTimeoutError::Timeout) => Input::Park,
                         input => input?,
@@ -533,9 +695,9 @@ impl Conversation {
                     Input::Park => self.park(),
                 }
             };
-            let summary = self.session.state != before || self.session.settings != settings;
+            let summary = self.session.shown() != before;
             if summary || !self.session.dirty.is_empty() {
-                sessions.store.save(id, &mut self.session)?;
+                sessions.save(id, &mut self.session)?;
             }
             self.session.publish();
             if summary {

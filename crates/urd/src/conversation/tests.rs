@@ -4,9 +4,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice};
+use ur_harness::{Change, Choice, ToolServer};
 
-use super::session::{Outcome, ToolStatus};
+use super::session::{Item, Outcome, ToolStatus};
 use super::*;
 
 fn goose() -> Harness {
@@ -18,6 +18,31 @@ fn goose() -> Harness {
     }
 }
 
+pub(super) fn tools() -> ToolServer {
+    ToolServer {
+        program: "/bin/urd".into(),
+        args: vec!["mcp".into(), "/state/urd.sock".into(), "token".into()],
+    }
+}
+
+pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
+    Conversation {
+        session: Session::new(None, settings, Vec::new(), Vec::new()),
+        agent,
+    }
+}
+
+fn from_user(text: &str) -> Message {
+    Message {
+        from: Author::User,
+        text: text.into(),
+    }
+}
+
+pub(super) fn user(text: &str) -> Item {
+    Item::Message(from_user(text))
+}
+
 fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation, Command) {
     let (agent, launch) = Agent::start(
         &goose(),
@@ -25,6 +50,7 @@ fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation
         conversation,
         Path::new("/project"),
         Path::new("/goose"),
+        &tools(),
     );
     assert_eq!(
         (&*launch.program, &*launch.args),
@@ -34,10 +60,7 @@ fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation
         launch.env,
         [("GOOSE_PATH_ROOT".into(), Some("/goose".into()))]
     );
-    (
-        Conversation::start(agent, stored, Vec::new(), Vec::new()),
-        Command::Write(launch.first),
-    )
+    (holding(agent, stored), Command::Write(launch.first))
 }
 
 fn start() -> (Conversation, Command) {
@@ -50,14 +73,18 @@ pub(super) fn send(c: &mut Conversation, text: &str) -> Option<Command> {
     let mut waiting = c.session.waiting().to_vec();
     waiting.push(Prompt {
         id: ID.fetch_add(1, Ordering::Relaxed),
-        text: text.into(),
+        message: from_user(text),
     });
     c.session.wait(waiting);
     c.deliver()
 }
 
 fn queued(c: &Conversation) -> Vec<&str> {
-    c.session.waiting().iter().map(|p| &*p.text).collect()
+    c.session
+        .waiting()
+        .iter()
+        .map(|p| &*p.message.text)
+        .collect()
 }
 
 fn written(command: Command) -> Value {
@@ -204,7 +231,7 @@ fn recorded_reads() {
     assert_eq!(
         session.items,
         [
-            Item::User("Read first.txt and second.txt.".into()),
+            user("Read first.txt and second.txt."),
             read("first.txt", "part"),
             read("second.txt", "two"),
             text("part two", true),
@@ -228,7 +255,7 @@ fn thoughts_answers_and_calls_take_turns() {
     assert_eq!(
         c.session.items,
         [
-            Item::User("hi".into()),
+            user("hi"),
             Item::Text {
                 text: "looking".into(),
                 thinking: true,
@@ -335,7 +362,7 @@ fn interrupt_cancels_and_leaves_the_answer_incomplete() {
         [text("Partial", false), Item::Outcome(Outcome::Interrupted)]
     );
     c.deliver().unwrap();
-    assert_eq!(c.session.items[3], Item::User("too soon".into()));
+    assert_eq!(c.session.items[3], user("too soon"));
     assert_eq!(c.interrupt(1), None);
     assert_eq!(c.session.state, State::Working(2));
 }
@@ -363,9 +390,9 @@ fn steers_follow_the_turn_in_order_and_interrupt_drops_the_rest() {
     assert_eq!(
         c.session.items,
         [
-            Item::User("hi".into()),
+            user("hi"),
             text("done", true),
-            Item::User("left".into()),
+            user("left"),
             Item::Outcome(Outcome::Completed)
         ]
     );
@@ -530,14 +557,14 @@ fn startup() -> Change {
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     let [one, two] = [(1, "one"), (2, "two")].map(|(id, text)| Prompt {
         id,
-        text: text.into(),
+        message: from_user(text),
     });
-    let mut s = Session::new(Vec::new(), Vec::new(), vec![one.clone(), two]);
+    let mut s = Session::new(None, Vec::new(), Vec::new(), vec![one.clone(), two]);
     assert_eq!(s.prompt(), None);
     s.apply(startup());
     assert_eq!(s.prompt(), Some(one));
     assert_eq!(s.prompt(), None);
-    assert_eq!(s.items, [Item::User("one".into())]);
+    assert_eq!(s.items, [user("one")]);
     assert!(s.interrupt(1));
     assert!(!s.interrupt(1));
     s.apply(Change::Finish(Outcome::Interrupted));
@@ -575,11 +602,11 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
-        let id = store.start("/project", "goose").unwrap();
+        let id = store.create("/project", "goose", &[], None).unwrap().0;
         for text in ["first", "second", "third"] {
-            store.enqueue(id, text).unwrap();
+            store.enqueue(id, &from_user(text)).unwrap();
         }
-        let mut s = Session::new(Vec::new(), Vec::new(), store.waiting(id).unwrap());
+        let mut s = Session::new(None, Vec::new(), Vec::new(), store.waiting(id).unwrap());
         s.apply(startup());
         s.prompt().unwrap();
         s.apply(Change::Finish(Outcome::Completed));
@@ -598,9 +625,9 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
     );
     let expected = [
-        Item::User("first".into()),
+        user("first"),
         Item::Outcome(Outcome::Completed),
-        Item::User("second".into()),
+        user("second"),
         read_call(ToolStatus::Unknown),
         Item::Outcome(Outcome::Interrupted),
     ];
@@ -611,13 +638,169 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
             .enumerate()
             .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
             .chain([ur_protocol::ResponseBody::Queued {
-                texts: vec![
-                    "Ur restarted during your work. Continue where you left off.".into(),
-                    "third".into(),
+                messages: vec![
+                    Message {
+                        from: Author::Ur,
+                        text: "Ur restarted during your work. Continue where you left off.".into(),
+                    },
+                    from_user("third"),
                 ],
             }])
             .collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn reopen_leaves_a_failed_session_until_a_child_reports() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let id = store.create("/project", "goose", &[], None).unwrap().0;
+    store.enqueue(id, &from_user("old")).unwrap();
+    for stop in [
+        Stop::Failed("no login".into()),
+        Stop::Exited(ChildExit::Code(1)),
+    ] {
+        let waiting = store.waiting(id).unwrap();
+        let mut s = Session::new(None, Vec::new(), Vec::new(), waiting);
+        s.closed(stop);
+        store.save(id, &mut s).unwrap();
+        let (_, resume) = store::Store::open(&path).unwrap();
+        assert_eq!(resume, [] as [i64; 0]);
+    }
+    assert_eq!(store.waiting(id).unwrap().len(), 1);
+    let child = store::NewChild {
+        parent: id,
+        name: "tests",
+        message: from_session("project-1", "go"),
+    };
+    let child = store.create("/project", "goose", &[], Some(&child));
+    let child = child.unwrap().0;
+    let mut s = Session::new(
+        Some(id),
+        Vec::new(),
+        Vec::new(),
+        store.waiting(child).unwrap(),
+    );
+    s.closed(Stop::Failed("no login".into()));
+    store.save(child, &mut s).unwrap();
+    store.report(child, "Stopped").unwrap();
+    let (_, resume) = store::Store::open(&path).unwrap();
+    assert_eq!(resume, [id]);
+}
+
+fn from_session(name: &str, text: &str) -> Message {
+    Message {
+        from: Author::Session(name.into()),
+        text: text.into(),
+    }
+}
+
+#[test]
+fn a_report_carries_the_answers_of_a_turn_without_the_user() {
+    let asked = Item::Message(from_session("parent", "go"));
+    let continued = Item::Message(Message {
+        from: Author::Ur,
+        text: "continue".into(),
+    });
+    let thought = Item::Text {
+        text: "hm".into(),
+        thinking: true,
+        complete: true,
+    };
+    let ended = |outcome| Item::Outcome(outcome);
+    let failed = || ended(Outcome::Failed("raw error".into()));
+    let report = |items: &[Item]| super::session::report(items);
+    let earlier = [asked.clone(), text("old", true), ended(Outcome::Completed)];
+    let turn = [asked.clone(), text("a", true), thought, text("b", true)];
+    let with = |last| [&earlier[..], &turn, &[text("cut", false), last]].concat();
+    assert_eq!(
+        report(&with(ended(Outcome::Completed))).unwrap(),
+        "Turn completed.\n\na\n\nb"
+    );
+    assert_eq!(
+        report(&with(failed())).unwrap(),
+        "Turn failed: raw error\n\na\n\nb"
+    );
+    // The user's part of a turn is not the parent's, nor is any other turn of the user's.
+    let shared = [asked.clone(), text("a", true), user("me"), failed()];
+    assert_eq!(
+        report(&shared).unwrap(),
+        "Turn ended. The user took part, so the answer went to them."
+    );
+    assert_eq!(report(&[user("me"), text("a", true), failed()]), None);
+    // A restart splits a turn, which stays one turn to the parent.
+    let split = |by: Item| {
+        report(&[
+            by,
+            text("a", true),
+            ended(Outcome::Interrupted),
+            continued.clone(),
+            text("b", true),
+            ended(Outcome::Completed),
+        ])
+    };
+    assert_eq!(split(asked).unwrap(), "Turn completed.\n\na\n\nb");
+    assert_eq!(split(user("me")), None);
+}
+
+#[test]
+fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let create = |child: Option<&store::NewChild<'_>>| {
+        store.create("/project", "goose", &[], child).unwrap().0
+    };
+    let [paused, parked] = [create(None), create(None)];
+    let children = [paused, parked].map(|parent| {
+        create(Some(&store::NewChild {
+            parent,
+            name: "tests",
+            message: from_session("project-1", "go"),
+        }))
+    });
+    let texts = |store: &store::Store, id| -> Vec<String> {
+        let waiting = store.waiting(id).unwrap().into_iter();
+        waiting.map(|prompt| prompt.message.text).collect()
+    };
+    let start = |id, parent| {
+        let mut s = Session::new(parent, Vec::new(), Vec::new(), store.waiting(id).unwrap());
+        s.apply(startup());
+        s
+    };
+    store.enqueue(paused, &from_user("one")).unwrap();
+    store.enqueue(paused, &from_user("two")).unwrap();
+    store
+        .enqueue(paused, &from_session("tests", "held"))
+        .unwrap();
+    let mut s = start(paused, None);
+    s.prompt().unwrap();
+    store.save(paused, &mut s).unwrap();
+    assert!(s.interrupt(1));
+    store.save(paused, &mut s).unwrap();
+    s.closed(Stop::Parked);
+    store.save(paused, &mut s).unwrap();
+    assert_eq!(texts(&store, paused), [] as [&str; 0]);
+    store
+        .enqueue(paused, &from_session("tests", "refused"))
+        .unwrap_err();
+    // Each child ends its turn, and this urd stops before waking either parent.
+    for (id, parent) in children.into_iter().zip([paused, parked]) {
+        let mut s = start(id, Some(parent));
+        s.prompt().unwrap();
+        s.apply(Change::Finish(Outcome::Completed));
+        s.closed(Stop::Parked);
+        store.save(id, &mut s).unwrap();
+    }
+    drop(store);
+
+    let (store, resume) = store::Store::open(&path).unwrap();
+    assert_eq!(resume, [parked]);
+    assert_eq!(texts(&store, parked), ["Turn completed."]);
+    assert!(store.summaries(str::to_owned).unwrap()[&paused].paused);
+    store.enqueue(paused, &from_user("three")).unwrap();
+    assert_eq!(texts(&store, paused), ["held", "Turn completed.", "three"]);
 }
 
 /// The ID and value of each setting.
@@ -767,6 +950,7 @@ fn start_claude() -> (Conversation, Command) {
         None,
         Path::new("/project"),
         Path::new("/claude"),
+        &tools(),
     );
     assert_eq!(
         launch.args.last().unwrap(),
@@ -776,10 +960,7 @@ fn start_claude() -> (Conversation, Command) {
         launch.env.last().unwrap(),
         &("CLAUDE_CONFIG_DIR".into(), Some("/claude".into()))
     );
-    (
-        Conversation::start(agent, Vec::new(), Vec::new(), Vec::new()),
-        Command::Write(launch.first),
-    )
+    (holding(agent, Vec::new()), Command::Write(launch.first))
 }
 
 /// Claude's models: Opus, under two aliases, and Haiku, which takes no effort.
@@ -853,7 +1034,7 @@ fn claude_recorded_read() {
     assert_eq!(
         c.session.items,
         [
-            Item::User(message.into()),
+            user(message),
             Item::Text {
                 text: "Look first.".into(),
                 complete: true,
@@ -948,14 +1129,14 @@ fn claude_takes_a_steer_after_the_running_tool() {
     assert_eq!(
         c.session.items,
         [
-            Item::User("slow".into()),
+            user("slow"),
             Item::Tool {
                 name: "Bash".into(),
                 arguments: json!({"command":"sleep 30"}),
                 status: ToolStatus::Succeeded,
                 result: vec![json!({"type":"text","text":"done"})],
             },
-            Item::User("stop".into()),
+            user("stop"),
             Item::Outcome(Outcome::Completed)
         ]
     );
@@ -976,8 +1157,8 @@ fn claude_runs_a_late_steer_before_ending_the_work() {
     assert_eq!(
         c.session.items,
         [
-            Item::User("slow".into()),
-            Item::User("late".into()),
+            user("slow"),
+            user("late"),
             Item::Outcome(Outcome::Completed)
         ]
     );
@@ -998,10 +1179,7 @@ fn claude_interrupt_drops_steers_not_taken() {
     assert_eq!(queued(&c), [] as [&str; 0]);
     assert_eq!(
         c.session.items,
-        [
-            Item::User("slow".into()),
-            Item::Outcome(Outcome::Interrupted)
-        ]
+        [user("slow"), Item::Outcome(Outcome::Interrupted)]
     );
     assert_eq!(c.session.state, State::Ready);
 }

@@ -6,7 +6,9 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ResponseBody, SessionInfo};
 
-use super::session::{Item, Outcome, Prompt, Session, Setting, State, Stop};
+use super::session::{
+    Author, Item, Message, Outcome, Pause, Prompt, Session, Setting, State, Stop,
+};
 
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
@@ -15,13 +17,17 @@ const CONTINUE: &str = "Ur restarted during your work. Continue where you left o
 const SCHEMA: &str = "
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
+    parent INTEGER REFERENCES sessions(id),
+    name TEXT NOT NULL,
     directory TEXT NOT NULL,
     harness TEXT NOT NULL,
     state TEXT NOT NULL,
     settings TEXT NOT NULL DEFAULT '[]',
     conversation TEXT,
-    archived INTEGER NOT NULL DEFAULT 0
+    archived INTEGER NOT NULL DEFAULT 0,
+    paused INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+CREATE UNIQUE INDEX names ON sessions(COALESCE(parent, 0), name);
 CREATE TABLE items (
     session INTEGER NOT NULL REFERENCES sessions(id),
     position INTEGER NOT NULL,
@@ -31,13 +37,14 @@ CREATE TABLE items (
 CREATE TABLE inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session INTEGER NOT NULL REFERENCES sessions(id),
-    text TEXT NOT NULL
+    message TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 10;";
+PRAGMA user_version = 11;";
 
 pub(super) struct Store(Mutex<Connection>);
 
 pub(super) struct Stopped {
+    pub parent: Option<i64>,
     pub directory: String,
     pub harness: String,
     pub settings: Vec<Setting>,
@@ -46,13 +53,21 @@ pub(super) struct Stopped {
     pub waiting: Vec<Prompt>,
 }
 
+/// What a parent chooses for a child.
+pub(super) struct NewChild<'a> {
+    pub parent: i64,
+    pub name: &'a str,
+    /// The first message it takes.
+    pub message: Message,
+}
+
 fn needs_schema(db: &Connection) -> Result<bool> {
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version == 0 && !db.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
         return Ok(true);
     }
     ensure!(
-        version == 10,
+        version == 11,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -68,26 +83,58 @@ fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
 }
 
 fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
-    let mut query = db.prepare("SELECT id, text FROM inbox WHERE session=? ORDER BY id")?;
-    let prompts = query.query_map([id], |row| {
-        Ok(Prompt {
+    let mut query = db.prepare(
+        "SELECT inbox.id, message FROM inbox JOIN sessions ON sessions.id=session
+            WHERE session=? AND NOT paused AND NOT archived ORDER BY inbox.id",
+    )?;
+    let mut rows = query.query([id])?;
+    let mut prompts = Vec::new();
+    while let Some(row) = rows.next()? {
+        prompts.push(Prompt {
             id: row.get(0)?,
-            text: row.get(1)?,
-        })
-    })?;
-    Ok(prompts.collect::<rusqlite::Result<_>>()?)
+            message: serde_json::from_str(&row.get::<_, String>(1)?)?,
+        });
+    }
+    Ok(prompts)
+}
+
+/// Save `text` for the parent of session `id`, if it has one.
+fn report(db: &Connection, id: i64, text: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO inbox(session, message)
+            SELECT parent, json_object('from', json_object('Session', name), 'text', ?)
+            FROM sessions WHERE id=? AND parent IS NOT NULL",
+        params![text, id],
+    )?;
+    Ok(())
+}
+
+/// Save `message` for session `id` to take, and return the message's ID.
+fn add(db: &Connection, id: i64, message: &Message) -> Result<i64> {
+    db.execute(
+        "INSERT INTO inbox(session, message) VALUES (?, ?)",
+        params![id, serde_json::to_string(message)?],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+/// Whether `parent`, or no session, has a child called `name`.
+fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
+    let mut query = db.prepare("SELECT 1 FROM sessions WHERE parent IS ? AND name=?")?;
+    Ok(query.exists(params![parent, name])?)
 }
 
 impl Store {
     /// Open the database and mark the sessions the previous `urd` left running interrupted.
-    /// Returns those with prompts waiting, which include one to continue any work it stopped.
+    /// Returns those with messages to take, which include one to continue any work it stopped,
+    /// except where the agent last failed: only a child's report or a new message tries that
+    /// one again.
     pub fn open(path: &Path) -> Result<(Self, Vec<i64>)> {
         let mut db = Connection::open(path)?;
         let tx = db.transaction()?;
         if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
         }
-        let mut resume = Vec::new();
         {
             let mut query = tx.prepare(
                 "SELECT id, state FROM sessions WHERE json_type(state, '$.Stopped') IS NULL",
@@ -100,14 +147,15 @@ impl Store {
             for (id, state) in open {
                 let state = serde_json::from_str::<State>(&state)?;
                 if matches!(state, State::Working(_)) {
-                    // Ahead of the prompts that were waiting for the agent.
+                    // Ahead of the messages that were waiting for the agent.
+                    let message = Message {
+                        from: Author::Ur,
+                        text: CONTINUE.into(),
+                    };
                     tx.execute(
                         "INSERT INTO inbox SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
-                        params![id, CONTINUE],
+                        params![id, serde_json::to_string(&message)?],
                     )?;
-                }
-                if !waiting(&tx, id)?.is_empty() {
-                    resume.push(id);
                 }
                 if matches!(
                     state,
@@ -115,10 +163,10 @@ impl Store {
                         | State::Interrupting(_)
                         | State::Stopping { working: true, .. }
                 ) {
-                    let mut items = tx.prepare(
+                    let mut query = tx.prepare(
                         "SELECT position, body FROM items WHERE session=? ORDER BY position DESC",
                     )?;
-                    let mut rows = items.query([id])?;
+                    let mut rows = query.query([id])?;
                     let mut next = None;
                     while let Some(row) = rows.next()? {
                         let position: i64 = row.get(0)?;
@@ -142,6 +190,12 @@ impl Store {
                             serde_json::to_string(&Item::Outcome(Outcome::Interrupted))?
                         ],
                     )?;
+                    // Continued work reports once it ends.
+                    if !matches!(state, State::Working(_))
+                        && let Some(text) = super::session::report(&items(&tx, id)?)
+                    {
+                        report(&tx, id, &text)?;
+                    }
                 }
                 tx.execute(
                     "UPDATE sessions SET state=? WHERE id=?",
@@ -152,6 +206,16 @@ impl Store {
                 )?;
             }
         }
+        let resume = tx
+            .prepare(
+                "SELECT DISTINCT session FROM inbox JOIN sessions ON sessions.id=session
+                    WHERE NOT paused AND NOT archived
+                    AND (COALESCE(json_type(state, '$.Stopped.Failed'),
+                            json_type(state, '$.Stopped.Exited')) IS NULL
+                        OR parent IS NULL AND json_type(message, '$.from.Session') IS NOT NULL)",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         tx.commit()?;
         Ok((Self(Mutex::new(db)), resume))
     }
@@ -161,8 +225,9 @@ impl Store {
         let db = self.0.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings,
-                (SELECT body FROM items WHERE session=id AND json_type(body,'$.User') IS NOT NULL
-                 ORDER BY position LIMIT 1), archived FROM sessions",
+                (SELECT json_extract(body,'$.Message.text') FROM items
+                 WHERE session=id AND json_extract(body,'$.Message.from')='User'
+                 ORDER BY position LIMIT 1), archived, parent, name, paused FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -170,20 +235,19 @@ impl Store {
             let id = row.get(0)?;
             let state = serde_json::from_str::<State>(&row.get::<_, String>(3)?)?;
             let settings = serde_json::from_str(&row.get::<_, String>(4)?)?;
-            let mut info = SessionInfo {
+            let prompt: Option<String> = row.get(5)?;
+            let info = SessionInfo {
                 id,
+                parent: row.get(7)?,
+                name: row.get(8)?,
                 directory: row.get(1)?,
                 harness: name(&row.get::<_, String>(2)?),
-                title: String::new(),
+                title: super::session::title(&prompt.unwrap_or_default()),
                 settings,
                 archived: row.get(6)?,
+                paused: row.get(9)?,
                 state: state.summary(),
             };
-            if let Some(body) = row.get::<_, Option<String>>(5)?
-                && let Item::User(text) = serde_json::from_str(&body)?
-            {
-                info.title = super::session::title(&text);
-            }
             result.insert(id, info);
         }
         Ok(result)
@@ -215,23 +279,62 @@ impl Store {
         Ok(result)
     }
 
-    pub fn start(&self, directory: &str, harness: &str) -> Result<i64> {
-        let db = self.0.lock().unwrap();
-        db.execute(
-            "INSERT INTO sessions(directory, harness, state) VALUES (?, ?, ?)",
+    /// Add a session without an agent and return its ID and name. One that is no child is named
+    /// after its directory.
+    pub fn create(
+        &self,
+        directory: &str,
+        harness: &str,
+        settings: &[Setting],
+        child: Option<&NewChild<'_>>,
+    ) -> Result<(i64, String)> {
+        let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        let name = if let Some(&NewChild { parent, name, .. }) = child {
+            ensure!(
+                !name.is_empty() && name.chars().all(valid),
+                "a name is letters, digits, - and _"
+            );
+            ensure!(
+                !named(&tx, Some(parent), name)?,
+                "you already have a child named {name}"
+            );
+            name.to_owned()
+        } else {
+            let folder = Path::new(directory).file_name().unwrap_or_default();
+            let folder = folder.to_string_lossy().replace(|c| !valid(c), "-");
+            let mut number = 1;
+            while named(&tx, None, &format!("{folder}-{number}"))? {
+                number += 1;
+            }
+            format!("{folder}-{number}")
+        };
+        tx.execute(
+            "INSERT INTO sessions(parent, name, directory, harness, state, settings)
+                VALUES (?, ?, ?, ?, ?, ?)",
             params![
+                child.map(|child| child.parent),
+                name,
                 directory,
                 harness,
-                serde_json::to_string(&State::Stopped(Stop::Parked))?
+                serde_json::to_string(&State::Stopped(Stop::Parked))?,
+                serde_json::to_string(settings)?
             ],
         )?;
-        Ok(db.last_insert_rowid())
+        let id = tx.last_insert_rowid();
+        if let Some(child) = child {
+            add(&tx, id, &child.message)?;
+        }
+        tx.commit()?;
+        Ok((id, name))
     }
 
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let db = self.0.lock().unwrap();
-        let (directory, harness, settings, conversation, archived) = db.query_row(
-            "SELECT directory, harness, settings, conversation, archived FROM sessions WHERE id=?",
+        let (directory, harness, settings, conversation, archived, parent) = db.query_row(
+            "SELECT directory, harness, settings, conversation, archived, parent
+                FROM sessions WHERE id=?",
             [id],
             |row| {
                 Ok((
@@ -240,11 +343,13 @@ impl Store {
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
                     row.get::<_, bool>(4)?,
+                    row.get(5)?,
                 ))
             },
         )?;
         ensure!(!archived, "session is archived");
         Ok(Stopped {
+            parent,
             directory,
             harness,
             settings: serde_json::from_str(&settings)?,
@@ -254,29 +359,52 @@ impl Store {
         })
     }
 
-    /// Save a prompt for session `id` to take, and return the prompt's ID.
-    pub fn enqueue(&self, id: i64, text: &str) -> Result<i64> {
-        self.0
-            .lock()
-            .unwrap()
+    /// Save a message for session `id` to take, and return the message's ID and whether the
+    /// session was paused. The user's ends a pause, and another's is refused during one.
+    pub fn enqueue(&self, id: i64, message: &Message) -> Result<(i64, bool)> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        let (archived, paused): (bool, bool) = tx
             .query_row(
-                "INSERT INTO inbox(session, text) SELECT id, ? FROM sessions
-                    WHERE id=? AND NOT archived RETURNING id",
-                params![text, id],
-                |row| row.get(0),
+                "SELECT archived, paused FROM sessions WHERE id=?",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .context("session is archived")
+            .with_context(|| format!("no session {id}"))?;
+        ensure!(!archived, "session is archived");
+        if message.from == Author::User {
+            tx.execute("UPDATE sessions SET paused=0 WHERE id=?", [id])?;
+        } else {
+            ensure!(
+                !paused,
+                "the user stopped this session; it takes no messages until they prompt it"
+            );
+        }
+        let prompt = add(&tx, id, message)?;
+        tx.commit()?;
+        Ok((prompt, paused))
     }
 
-    /// Delete a prompt no agent has been offered.
-    pub fn withdraw(&self, prompt: i64) -> Result<()> {
-        let db = self.0.lock().unwrap();
-        db.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
-        Ok(())
+    /// Give the parent of session `id` a report no turn of the session made.
+    pub fn report(&self, id: i64, text: &str) -> Result<()> {
+        report(&self.0.lock().unwrap(), id, text)
     }
 
-    /// The prompts waiting for session `id`'s agent, oldest first.
+    /// Undo an [`enqueue`](Self::enqueue) of a message no agent has been offered.
+    pub fn withdraw(&self, id: i64, prompt: i64, paused: bool) -> Result<()> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
+        tx.execute(
+            "UPDATE sessions SET paused=? WHERE id=?",
+            params![paused, id],
+        )?;
+        Ok(tx.commit()?)
+    }
+
+    /// The messages session `id`'s agent may take, oldest first: none while the session is
+    /// paused or archived.
     pub fn waiting(&self, id: i64) -> Result<Vec<Prompt>> {
         waiting(&self.0.lock().unwrap(), id)
     }
@@ -291,11 +419,14 @@ impl Store {
         Ok(())
     }
 
-    /// Archive session `id`, unless a prompt is waiting for its agent, or unarchive it.
+    /// Archive session `id`, unless a prompt of the user's is waiting, or unarchive it.
     pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
         let db = self.0.lock().unwrap();
+        let mut prompts = db.prepare(
+            "SELECT 1 FROM inbox WHERE session=? AND json_extract(message,'$.from')='User'",
+        )?;
         ensure!(
-            !archived || waiting(&db, id)?.is_empty(),
+            !archived || !prompts.exists([id])?,
             "a prompt is waiting for this session"
         );
         let changed = db.execute(
@@ -333,13 +464,23 @@ impl Store {
         for prompt in &session.taken {
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
-        if session.cancelled {
-            tx.execute("DELETE FROM inbox WHERE session=?", [id])?;
+        if session.pause == Pause::Unsaved {
+            tx.execute(
+                "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from.Session') IS NULL",
+                [id],
+            )?;
+            tx.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;
+        }
+        for text in &session.reports {
+            report(&tx, id, text)?;
         }
         tx.commit()?;
         session.dirty.clear();
         session.taken.clear();
-        session.cancelled = false;
+        if session.pause == Pause::Unsaved {
+            session.pause = Pause::Saved;
+        }
+        session.reports.clear();
         Ok(())
     }
 }

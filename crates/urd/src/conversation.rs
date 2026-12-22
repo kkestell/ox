@@ -9,7 +9,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use session::{Item, Prompt, Session, Setting, State, Stop};
+use session::{Author, Message, Prompt, Session, Setting, State, Stop};
 use ur_agents::Agent;
 pub(crate) use ur_agents::Harness;
 use ur_harness::Phase;
@@ -27,23 +27,32 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn start(agent: Agent, settings: Vec<Setting>, items: Vec<Item>, waiting: Vec<Prompt>) -> Self {
-        Self {
-            session: Session::new(settings, items, waiting),
-            agent,
-        }
-    }
-
-    /// Give the agent the oldest prompt waiting that it lacks: to begin work if it is ready,
+    /// Give the agent the oldest message waiting that it lacks: to begin work if it is ready,
     /// or as a steer if it is working.
     fn deliver(&mut self) -> Option<Command> {
-        let bytes = if let Some(Prompt { text, .. }) = self.session.prompt() {
-            self.agent.prompt(&text)
+        let bytes = if let Some(Prompt { message, .. }) = self.session.prompt() {
+            self.agent.prompt(&self.addressed(message))
         } else {
-            let Prompt { id, text } = self.session.steer()?;
-            self.agent.steer(id, &text)
+            let Prompt { id, message } = self.session.steer()?;
+            self.agent.steer(id, &self.addressed(message))
         };
         Some(Command::Write(bytes))
+    }
+
+    /// `message` as the agent reads it: under a heading if another session sent it, so it
+    /// can't pass for the user's.
+    fn addressed(&self, Message { from, text }: Message) -> String {
+        let Author::Session(name) = from else {
+            return text;
+        };
+        // A child has no children, so a child's messages are its parent's.
+        let sender = if self.session.parent.is_some() {
+            "the session that started you, not from the user. Your answers go to it when your \
+             turn ends"
+        } else {
+            "a session you started, not from the user"
+        };
+        format!("Message from {name}, {sender}:\n\n{text}")
     }
 
     fn interrupt(&mut self, work: usize) -> Option<Command> {

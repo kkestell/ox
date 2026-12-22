@@ -91,7 +91,7 @@ export type SessionSummary = {
   failure: string | null;
   /** The session that started it, if one did. */
   parent: SessionId | null;
-  /** The label its parent gave it, if it is a child. */
+  /** The name its parent gave it, if it is a child. */
   label: string | null;
   /** Archived sessions refuse messages and leave the session lists. */
   archived: boolean;
@@ -112,13 +112,16 @@ export type SessionSummary = {
   settings: readonly Setting[];
 };
 
+/** A message waiting for the agent: the user's, unless it is `from` a session. */
+export type Steer = { from: string | null; text: string };
+
 /** Everything the page needs to show one session. */
 export type SessionSnapshot = SessionSummary & {
   entries: readonly Entry[];
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
-  /** The user's prompts that the agent has not taken, oldest first. */
-  steers: readonly string[];
+  /** The messages the agent will take next, oldest first. */
+  steers: readonly Steer[];
   /** Its shell commands, oldest first; none while it is not open. */
   processes: readonly ProcessRow[];
 };
@@ -153,7 +156,7 @@ export type SessionEvent =
       approvals: readonly Approval[];
     }
   /** The steers waiting changed; this is the whole new list. */
-  | { type: "session.steers"; session: SessionId; steers: readonly string[] }
+  | { type: "session.steers"; session: SessionId; steers: readonly Steer[] }
   /** The session's shell commands changed; this is the whole new list. */
   | {
       type: "session.processes";

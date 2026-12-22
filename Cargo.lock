@@ -370,6 +370,7 @@ dependencies = [
  "ur-agents",
  "ur-harness",
  "ur-protocol",
+ "uuid",
 ]
 
 [[package]]

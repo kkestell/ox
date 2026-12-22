@@ -96,7 +96,9 @@ while IFS= read -r line; do
             continue ;;
         *'"method":"session/prompt"'*)
             prompt_id=$(field id)
-            prompt=$(field text) ;;
+            prompt=$(field text)
+            # Without the heading of another session's message.
+            prompt=${prompt##*\\n\\n} ;;
         *) exit 2 ;;
     esac
     if [ "$prompt" = pending ]; then

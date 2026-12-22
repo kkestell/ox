@@ -53,12 +53,13 @@ pub fn pid(raw: u32) -> Pid {
 pub struct Daemon(pub Child);
 
 pub fn scripted(paths: &Paths, args: &[&str]) -> Daemon {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp/agent");
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let config = paths.state().join(".config/ur");
     fs::create_dir_all(&config).unwrap();
     let agent = paths.state().join("agent");
     if !agent.exists() {
-        fs::copy(fixture, agent).unwrap();
+        fs::copy(fixtures.join("acp/agent"), agent).unwrap();
+        fs::copy(fixtures.join("claude/agent"), paths.state().join("claude")).unwrap();
     }
     let agents = r#"{"agents":[{"id":"fixture","name":"Fixture","command":["agent"]}]}"#;
     fs::write(config.join("config.json"), agents).unwrap();

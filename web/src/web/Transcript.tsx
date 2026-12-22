@@ -94,6 +94,16 @@ const Row = memo(function Row({
   switch (entry.kind) {
     case "user":
       return <div className={styles.user}>{entry.text}</div>;
+    case "message":
+      return (
+        <section
+          className={styles.message}
+          aria-label={`Message from ${entry.from}`}
+        >
+          <p className={styles.from}>From {entry.from}</p>
+          <Markdown text={entry.text} streaming={false} />
+        </section>
+      );
     case "agent":
       return <Markdown text={entry.text} streaming={streaming} />;
     case "thought":

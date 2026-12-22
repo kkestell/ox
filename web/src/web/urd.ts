@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 13;
+export const protocol = 14;
 
 export type Hello = {
   protocol: number;
@@ -45,6 +45,10 @@ export type SessionState =
 
 export type SessionInfo = {
   id: number;
+  /** The session that started it, if one did. */
+  parent: number | null;
+  /** Permanent, and unique among its parent's children. */
+  name: string;
   directory: string;
   /** The name of its agent, not its ID. */
   harness: string;
@@ -52,11 +56,19 @@ export type SessionInfo = {
   title: string;
   settings: readonly Setting[];
   archived: boolean;
+  /** Whether the user stopped it and has not prompted it since. */
+  paused: boolean;
   state: SessionState;
 };
 
+export type Message = {
+  /** The user, Ur itself, or a parent or child by its name. */
+  from: "User" | "Ur" | { Session: string };
+  text: string;
+};
+
 export type Item =
-  | { User: string }
+  | { Message: Message }
   | { Text: { text: string; thinking: boolean; complete: boolean } }
   | {
       Tool: {
@@ -89,7 +101,7 @@ export type Response = { id: number } & (
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }
-  | { type: "queued"; texts: string[] }
+  | { type: "queued"; messages: Message[] }
   | { type: "session_started"; session: number }
   | { type: "accepted" }
   | { type: "error"; message: string }

@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
-pub(super) use ur_harness::{Item, Outcome, Setting, ToolStatus};
+pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{ResponseBody, SessionInfo, SessionState};
 
@@ -49,8 +49,56 @@ impl State {
 
 pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
     ResponseBody::Queued {
-        texts: waiting.iter().map(|prompt| prompt.text.clone()).collect(),
+        messages: (waiting.iter())
+            .map(|prompt| prompt.message.clone())
+            .collect(),
     }
+}
+
+/// What a child tells its parent of the turn that ends `items`: how it ended and its answers.
+/// Once the user takes part those are the user's, and the parent learns only that it ended. A
+/// turn only the user took part in is none of the parent's.
+pub(super) fn report(items: &[Item]) -> Option<String> {
+    let (Item::Outcome(outcome), items) = items.split_last()? else {
+        return None;
+    };
+    let from = |item: &Item, is: fn(&Author) -> bool| matches!(item, Item::Message(message) if is(&message.from));
+    // Work Ur had to continue after a restart is one turn with what came before.
+    let continued = |next| {
+        let item = items.get(next);
+        item.is_some_and(|item| from(item, |author| *author == Author::Ur))
+    };
+    let start = (1..=items.len())
+        .rev()
+        .find(|&next| matches!(items[next - 1], Item::Outcome(_)) && !continued(next));
+    let turn = &items[start.unwrap_or(0)..];
+    if turn
+        .iter()
+        .any(|item| from(item, |author| *author == Author::User))
+    {
+        let mut turn = turn.iter();
+        let joined = turn.any(|item| from(item, |author| matches!(author, Author::Session(_))));
+        return joined
+            .then(|| "Turn ended. The user took part, so the answer went to them.".into());
+    }
+    let mut report = match outcome {
+        Outcome::Completed => "Turn completed.".to_owned(),
+        Outcome::Interrupted => "Turn interrupted.".to_owned(),
+        Outcome::Truncated => "Turn stopped at the output limit.".to_owned(),
+        Outcome::Failed(error) => format!("Turn failed: {error}"),
+    };
+    for item in turn {
+        if let Item::Text {
+            text,
+            thinking: false,
+            complete: true,
+        } = item
+        {
+            report.push_str("\n\n");
+            report.push_str(text);
+        }
+    }
+    Some(report)
 }
 
 pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
@@ -72,14 +120,25 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     true
 }
 
-/// A prompt a session accepted and its agent has not taken.
+/// A message a session accepted and its agent has not taken.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Prompt {
     pub id: i64,
-    pub text: String,
+    pub message: Message,
+}
+
+/// Whether the user stopped the agent or its work and has not prompted it since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Pause {
+    Off,
+    /// The next save deletes the user's prompts waiting and records the pause.
+    Unsaved,
+    Saved,
 }
 
 pub(super) struct Session {
+    /// The session to report each turn to.
+    pub parent: Option<i64>,
     pub state: State,
     /// Stored settings until startup ends, then those the agent reports.
     pub settings: Vec<Setting>,
@@ -99,9 +158,10 @@ pub(super) struct Session {
     pub changed: BTreeMap<usize, Option<usize>>,
     pub watchers: Vec<Weak<Watch>>,
     pub archived: bool,
+    pub pause: Pause,
     /// The conversation the agent reported it saved, to resume.
     pub conversation: Option<String>,
-    /// The saved prompts waiting for the agent to take them, oldest first.
+    /// The saved messages waiting for the agent to take them, oldest first.
     waiting: Vec<Prompt>,
     /// `waiting` as of the last publish.
     published: Vec<Prompt>,
@@ -109,18 +169,24 @@ pub(super) struct Session {
     offered: Vec<Prompt>,
     /// IDs of prompts the agent took, to delete with the next save.
     pub taken: Vec<i64>,
-    /// Whether the next save deletes the prompts waiting.
-    pub cancelled: bool,
+    /// Reports of ended turns, to give the parent with the next save.
+    pub reports: Vec<String>,
     next_work: usize,
 }
 
 impl Session {
-    pub fn new(settings: Vec<Setting>, items: Vec<Item>, waiting: Vec<Prompt>) -> Self {
+    pub fn new(
+        parent: Option<i64>,
+        settings: Vec<Setting>,
+        items: Vec<Item>,
+        waiting: Vec<Prompt>,
+    ) -> Self {
         let next_work = 1 + items
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
             .count();
         Self {
+            parent,
             state: State::Starting,
             unapplied: (settings.iter())
                 .map(|s| (s.id.clone(), s.value.clone()))
@@ -135,22 +201,32 @@ impl Session {
             changed: BTreeMap::new(),
             watchers: Vec::new(),
             archived: false,
+            pause: Pause::Off,
             conversation: None,
             waiting,
             published: Vec::new(),
             offered: Vec::new(),
             taken: Vec::new(),
-            cancelled: false,
+            reports: Vec::new(),
             next_work,
         }
+    }
+
+    /// What the session's summary shows that can change once it has a title.
+    pub fn shown(&self) -> (State, Vec<Setting>, Pause) {
+        (self.state.clone(), self.settings.clone(), self.pause)
     }
 
     pub fn summarize(&self, info: &mut SessionInfo) {
         info.state = self.state.summary();
         info.archived = self.archived;
+        info.paused = self.pause != Pause::Off;
         info.settings.clone_from(&self.settings);
         if info.title.is_empty()
-            && let Some(Item::User(text)) = self.items.last()
+            && let Some(Item::Message(Message {
+                from: Author::User,
+                text,
+            })) = self.items.last()
         {
             info.title = title(text);
         }
@@ -199,8 +275,11 @@ impl Session {
         Watch::publish(&mut self.watchers, &rows);
     }
 
-    /// Replace the prompts waiting with those saved.
+    /// Replace the messages waiting with those saved, none of which are held by a pause.
     pub fn wait(&mut self, waiting: Vec<Prompt>) {
+        if !waiting.is_empty() {
+            self.pause = Pause::Off;
+        }
         self.waiting = waiting;
     }
 
@@ -233,13 +312,14 @@ impl Session {
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.taken.push(prompt.id);
-        self.add(Item::User(prompt.text));
+        self.add(Item::Message(prompt.message));
     }
 
-    /// Drop the prompts waiting. The agent may still take those it holds.
+    /// Drop the user's prompts waiting and hold the other messages until the user's next
+    /// prompt. The agent may still take those it has.
     pub fn cancel(&mut self) {
         self.waiting.clear();
-        self.cancelled = true;
+        self.pause = Pause::Unsaved;
     }
 
     fn begin(&mut self) {
@@ -393,6 +473,9 @@ impl Session {
         self.offered.clear();
         self.close_items();
         self.add(Item::Outcome(outcome));
+        if self.parent.is_some() {
+            self.reports.extend(report(&self.items));
+        }
         if let State::Stopping { working, .. } = &mut self.state {
             *working = false;
         } else {

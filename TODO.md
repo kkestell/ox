@@ -9,7 +9,7 @@ This checklist adapts Ox’s workflows (`3a89f35e`) and Taikonaut’s approach t
 agent tools for Ur. Checked items are already in Ur (`8013b81f`).
 
 Ur’s web client uses [sample data](web/src/web/samples.ts) for draft model and
-effort choices, permission modes, approvals, processes, and a child session.
+effort choices, permission modes, approvals, and processes.
 Those controls don’t affect real agents yet.
 
 ## Workspaces and sessions
@@ -209,17 +209,22 @@ Those controls don’t affect real agents yet.
   sessions, and page through another session’s transcript, state, pending
   approvals, and which messages the agent has taken. Treat other sessions’
   transcripts as records, not instructions or user approval.
-- [ ] Start named child sessions with an initial task, inherited permissions,
-  optional harness, model, effort, and directory overrides, and a configurable
-  nesting limit. Ask before starting outside the parent directory unless in YOLO.
+- [x] Let Claude start named child sessions with an initial task, on its own
+  harness, settings, and directory or another harness and directory.
+- [ ] Give every harness the tools Claude has to start and message sessions. Add
+  inherited permissions, model and effort overrides, and a configurable nesting
+  limit; children can’t start sessions yet. Ask before starting outside the
+  parent directory unless in YOLO.
 - [ ] Let top-level agents start independent top-level sessions in the same
   or another registered workspace, with approval in Manual and Auto.
 - [ ] Show nested session families. Keep running, waiting, and unread children
   visible through collapsed families. Let the user open and prompt a child directly.
-- [ ] Exchange messages between top-level sessions and from parents to children.
-  Wake parked recipients, distinguish queued from taken messages, notify senders
-  of dropped messages, and show expandable messages with sender and recipient names.
-- [ ] Deliver child progress reports and final replies to parents, including
+- [x] Exchange messages between a parent and its children. Wake parked recipients,
+  and show each message with its sender’s name. While the user has a session
+  stopped, hold the messages waiting for it and refuse new ones.
+- [ ] Exchange messages between top-level sessions. Show held messages, tell
+  queued from taken ones, and make long messages expandable.
+- [x] Deliver the answers of each child’s turn to its parent, including
   failures and interruptions. When the user joins a delegated turn, send the
   reply to the user and a completion notice to the parent.
 - [ ] Let parents interrupt their own children and optionally send replacement

@@ -14,6 +14,16 @@ export type TextEntry = {
   text: string;
 };
 
+/** What another session said to this one. */
+export type MessageEntry = {
+  id: EntryId;
+  kind: "message";
+  /** The other session's name. */
+  from: string;
+  /** Markdown. */
+  text: string;
+};
+
 export type ToolEntry = {
   id: EntryId;
   kind: "tool";
@@ -28,7 +38,7 @@ export type ToolEntry = {
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
 
-export type Entry = TextEntry | ToolEntry | EndEntry;
+export type Entry = TextEntry | MessageEntry | ToolEntry | EndEntry;
 
 export type TranscriptChange =
   /** An entry whole: a new one at the end of the transcript, or one's new state. */

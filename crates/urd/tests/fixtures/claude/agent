@@ -1,0 +1,30 @@
+#!/bin/sh
+# A scripted Claude Code. It records its tool server and its prompts, and answers each "ok".
+set -eu
+
+reply() {
+    id=${line#*\"request_id\":\"}
+    printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":%s}}\n' "${id%%\"*}" "$1"
+}
+
+for arg; do
+    case $arg in
+        --mcp-config=*) printf '%s' "${arg#*=}" > tools ;;
+    esac
+done
+while IFS= read -r line; do
+    case $line in
+        *'"subtype":"get_settings"'*) reply '{"applied":{"model":"fixture"}}' ;;
+        *'"subtype":"initialize"'*) reply '{"models":[]}' ;;
+        *'"type":"user"'*)
+            prompt=${line#*\"content\":\"}
+            uuid=${line#*\"uuid\":\"}
+            [ "$uuid" = "$line" ] || printf '{"type":"command_lifecycle","command_uuid":"%s","state":"started"}\n' "${uuid%%\"*}"
+            printf '%s\n' "${prompt%%\",\"role\"*}" >> received
+            echo '{"type":"system","subtype":"init"}'
+            echo '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"ok"}]}}'
+            echo '{"type":"result","subtype":"success"}'
+            echo '{"type":"system","subtype":"session_state_changed","state":"idle"}' ;;
+        *) exit 2 ;;
+    esac
+done

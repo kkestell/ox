@@ -2,6 +2,7 @@
 //! session.
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,11 +36,31 @@ pub enum ToolStatus {
     Unknown,
 }
 
+/// Who wrote a message to an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Author {
+    /// The user.
+    User,
+    /// Ur itself.
+    Ur,
+    /// The session with this name, a parent or child of the one that gets the message.
+    Session(String),
+}
+
+/// A message to an agent, which begins or steers its work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    /// Its author.
+    pub from: Author,
+    /// What it says.
+    pub text: String,
+}
+
 /// One conversation item, identified by its position within the session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Item {
-    /// Submitted prompt.
-    User(String),
+    /// A message the agent took.
+    Message(Message),
     /// Assistant output.
     Text {
         /// Block content so far.
@@ -145,6 +166,15 @@ pub enum Change {
     Finish(Outcome),
     /// The agent saved its conversation under this ID; later launches resume it.
     Saved(String),
+}
+
+/// The MCP server, on its standard streams, that gives one agent Ur's tools.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolServer {
+    /// Executable.
+    pub program: PathBuf,
+    /// Arguments.
+    pub args: Vec<String>,
 }
 
 /// How to run one agent.

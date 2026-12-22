@@ -2,7 +2,8 @@
 //!
 //! Clients can start sessions, change their settings, send prompts, interrupt work,
 //! stop, archive and resume sessions.
-//! They can also list clients.
+//! They can also list clients. An agent can start child sessions of its own and exchange
+//! messages with them.
 //!
 //! # Examples
 //! Connect to `urd` and list its clients, including this connection:
@@ -22,7 +23,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 13, one JSON line per message:
+//! Session requests and successful replies in protocol 14, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -38,10 +39,10 @@
 //! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"high","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"state":{"Stopped":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"high","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
-//! {"id":6,"type":"item","position":0,"item":{"User":"Read README.md"}}
+//! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md"}}}
 //! {"id":6,"type":"item","position":1,"item":{"Outcome":"Interrupted"}}
 //! {"id":6,"type":"snapshot_end"}
 //! ```
@@ -68,4 +69,4 @@ pub use message::{
 #[doc(inline)]
 pub use paths::Paths;
 #[doc(inline)]
-pub use ur_harness::{Choice, Item, Outcome, Setting, ToolStatus};
+pub use ur_harness::{Author, Choice, Item, Message, Outcome, Setting, ToolStatus};

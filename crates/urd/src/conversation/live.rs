@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::session::{Item, Outcome, State, ToolStatus};
-use super::tests::send;
+use super::tests::{holding, send, tools, user};
 use super::{Agent, Command, Conversation, Harness};
 
 #[path = "../../tests/common/loopback.rs"]
@@ -150,7 +150,7 @@ fn read_interrupt_follow_up() {
         env: BTreeMap::new(),
     };
     let project = root.join("project");
-    let (agent, launch) = Agent::start(&goose, 1, None, &project, &root.join("home"));
+    let (agent, launch) = Agent::start(&goose, 1, None, &project, &root.join("home"), &tools());
     let version = isolated(root, &listener, &launch.program)
         .arg("--version")
         .status();
@@ -169,7 +169,7 @@ fn read_interrupt_follow_up() {
         output,
         listener,
     };
-    let mut c = Conversation::start(agent, Vec::new(), Vec::new(), Vec::new());
+    let mut c = holding(agent, Vec::new());
     goose.write(Command::Write(launch.first));
     goose.ready(&mut c, &[]);
     let model = c.session.settings.iter().find(|s| s.id == "model");
@@ -177,7 +177,7 @@ fn read_interrupt_follow_up() {
 
     let prompt = "Read a.txt and b.txt.";
     let (mut stream, first) = goose.prompt(&mut c, prompt);
-    let mut expected = vec![Item::User(prompt.into())];
+    let mut expected = vec![user(prompt)];
     for (index, (path, contents)) in FILES.into_iter().enumerate() {
         assert!(!first.to_string().contains(contents));
         let arguments = json!({"command":format!("cat {path}")});
@@ -212,7 +212,7 @@ fn read_interrupt_follow_up() {
     goose.write(c.interrupt(work).unwrap());
     assert_eq!(c.session.state, State::Interrupting(work));
     expected.extend([
-        Item::User("Continue".into()),
+        user("Continue"),
         text("Partial", false),
         Item::Outcome(Outcome::Interrupted),
     ]);
@@ -223,7 +223,7 @@ fn read_interrupt_follow_up() {
     assert!(has(&last, "Two trees."));
     chunk(&mut stream, &json!({"content":"Two."}), Some("stop"));
     expected.extend([
-        Item::User(follow.into()),
+        user(follow),
         text("Two.", true),
         Item::Outcome(Outcome::Completed),
     ]);
