@@ -117,7 +117,7 @@ export type SessionSnapshot = SessionSummary & {
   entries: readonly Entry[];
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
-  /** The user's prompts to the turn running that the agent has not taken, oldest first. */
+  /** The user's prompts that the agent has not taken, oldest first. */
   steers: readonly string[];
   /** Its shell commands, oldest first; none while it is not open. */
   processes: readonly ProcessRow[];

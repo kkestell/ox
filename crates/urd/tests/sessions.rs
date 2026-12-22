@@ -93,11 +93,7 @@ impl Server<'_> {
     fn ready(&self, session: i64) {
         until("waiting for Ready", || {
             let state = self.state(session);
-            // A starting agent's session may still be stored as parked.
-            assert!(
-                state["Stopped"].is_null() || state["Stopped"] == "Parked",
-                "{state}"
-            );
+            assert!(state["Stopped"].is_null(), "{state}");
             (state == "Ready").then_some(())
         });
     }
@@ -429,6 +425,9 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     assert_eq!(archive(false), ResponseBody::Accepted);
     server.send(session, "wait two");
     assert_eq!(server.state(session), json!({"Working":2}));
+    until("the agent receiving the prompt", || {
+        (received(&paths, "resume") == ["one", "wait two"]).then_some(())
+    });
     drop(server);
 
     let server = serve_with(&paths, &["--park-after", "100"]);
@@ -466,6 +465,43 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     );
 }
 
+/// The prompts the scripted agents in `checkout` received, oldest first.
+fn received(paths: &Paths, checkout: &str) -> Vec<String> {
+    let received = fs::read_to_string(paths.state().join(checkout).join("received"));
+    let received = received.unwrap_or_default();
+    let prompts = received.lines().map(|l| l.split_once(' ').unwrap().1);
+    prompts.map(String::from).collect()
+}
+
+fn accept(paths: &Paths, session: i64, text: &str) {
+    let text = text.into();
+    let send = RequestBody::Send { session, text };
+    assert_eq!(request(paths, send), ResponseBody::Accepted);
+}
+
+/// The prompts waiting for `session`'s agent, as a new view of the conversation shows them.
+fn waiting(paths: &Paths, session: i64) -> Vec<String> {
+    let mut view = Client::new(paths);
+    view.send(1, RequestBody::OpenConversation { session });
+    let mut waiting = Vec::new();
+    loop {
+        match view.reply(1) {
+            ResponseBody::Queued { texts } => waiting = texts,
+            ResponseBody::SnapshotEnd => return waiting,
+            _ => (),
+        }
+    }
+}
+
+/// The next change to the prompts waiting that `view` shows.
+fn next_queue(view: &mut Client) -> Vec<String> {
+    loop {
+        if let ResponseBody::Queued { texts } = view.reply(1) {
+            return texts;
+        }
+    }
+}
+
 #[test]
 fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     let (_dir, paths) = roots();
@@ -475,71 +511,202 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     fs::write(&start, []).unwrap();
     server.ready(session);
     server.stop(session);
-    // The next agent stays starting, so a losing Send cannot become a steer.
+    // The next agent stays starting, so both prompts wait.
     fs::remove_file(&start).unwrap();
     let barrier = Barrier::new(2);
-    let send = |mut client: Client, prompt: &str| {
+    let send = |prompt| {
         barrier.wait();
-        client.send(
-            1,
-            RequestBody::Send {
-                session,
-                text: prompt.into(),
-            },
-        );
-        client.reply(1)
+        accept(&paths, session, prompt);
     };
-    let winner = thread::scope(|scope| {
-        let a = Client::new(&paths);
-        let b = Client::new(&paths);
-        let a = scope.spawn(|| send(a, "wait a"));
-        let b = send(b, "wait b");
-        match (a.join().unwrap(), b) {
-            (ResponseBody::Accepted, ResponseBody::Error { .. }) => "wait a",
-            (ResponseBody::Error { .. }, ResponseBody::Accepted) => "wait b",
-            replies => panic!("expected one accepted Send: {replies:?}"),
-        }
+    thread::scope(|scope| {
+        scope.spawn(|| send("wait a"));
+        send("wait b");
     });
-    fs::write(&start, []).unwrap();
-    until("submitting the winning prompt", || {
-        (server.state(session) == json!({"Working":1})).then_some(())
-    });
+    let queue = waiting(&paths, session);
+    let (first, second) = match [&*queue[0], &*queue[1]] {
+        ["wait a", "wait b"] => ("wait a", "wait b"),
+        ["wait b", "wait a"] => ("wait b", "wait a"),
+        _ => panic!("expected both prompts: {queue:?}"),
+    };
+    assert_eq!(queue.len(), 2);
     let mut view = Client::new(&paths);
     view.send(1, RequestBody::OpenConversation { session });
     while view.reply(1) != ResponseBody::SnapshotEnd {}
-    let steer = RequestBody::Send {
-        session,
-        text: "steer".into(),
-    };
-    assert_eq!(request(&paths, steer), ResponseBody::Accepted);
-    let mut queues = Vec::new();
-    while queues.is_empty() {
-        if let ResponseBody::Queued { texts } = view.reply(1) {
-            queues.push(texts);
-        }
-    }
+    fs::write(&start, []).unwrap();
+    assert_eq!(next_queue(&mut view), [second]);
+    until("the first prompt beginning", || {
+        (server.state(session) == json!({"Working":1})).then_some(())
+    });
     assert_eq!(
         request(&paths, RequestBody::Interrupt { session, work: 1 }),
         ResponseBody::Accepted
     );
-    while queues.last() != Some(&Vec::new()) {
-        if let ResponseBody::Queued { texts } = view.reply(1) {
-            queues.push(texts);
-        }
-    }
-    assert_eq!(queues, [vec!["steer".to_owned()], vec![]]);
+    assert_eq!(next_queue(&mut view), [] as [&str; 0]);
     server.ready(session);
     server.send(session, "follow up");
     server.ready(session);
     server.stop(session);
-    let pid = agent(&paths, "delayed", winner);
+    let pid = agent(&paths, "delayed", first);
     assert_eq!(
         fs::read_to_string(paths.state().join("delayed/received")).unwrap(),
-        format!("{pid} {winner}\n{pid} follow up\n")
+        format!("{pid} {first}\n{pid} follow up\n")
     );
     let items = server.items(session);
-    assert_eq!(items[..3], work(winner, "Interrupted"));
+    assert_eq!(items[..3], work(first, "Interrupted"));
     assert_eq!(items[3..], work("follow up", "Completed"));
+}
+
+#[test]
+fn prompts_sent_during_startup_and_interruption_arrive_once_in_order() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let session = server.create("delayed");
+    let checkout = paths.state().join("delayed");
+    accept(&paths, session, "one");
+    accept(&paths, session, "two");
+    assert_eq!(waiting(&paths, session), ["one", "two"]);
+    fs::write(checkout.join("start"), []).unwrap();
+    until("both prompts arriving", || {
+        (received(&paths, "delayed").len() == 2).then_some(())
+    });
+    server.ready(session);
+    server.send(session, "stream");
+    // The agent reads nothing more until told to finish, so the interruption lasts.
+    let work = server.state(session)["Working"].as_u64().unwrap();
+    let work = usize::try_from(work).unwrap();
+    let interrupt = RequestBody::Interrupt { session, work };
+    assert_eq!(request(&paths, interrupt), ResponseBody::Accepted);
+    accept(&paths, session, "three");
+    accept(&paths, session, "four");
+    assert_eq!(waiting(&paths, session), ["three", "four"]);
+    fs::write(checkout.join("finish"), []).unwrap();
+    until("the later prompts arriving", || {
+        (received(&paths, "delayed").len() == 5).then_some(())
+    });
+    server.ready(session);
+    assert_eq!(
+        received(&paths, "delayed"),
+        ["one", "two", "stream", "three", "four"]
+    );
+    assert_eq!(waiting(&paths, session), [] as [&str; 0]);
+}
+
+#[test]
+fn waiting_prompts_survive_a_restart_during_work_and_during_startup() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let working = server.start("working");
+    server.send(working, "wait one");
+    until("the agent beginning", || {
+        (received(&paths, "working") == ["wait one"]).then_some(())
+    });
+    accept(&paths, working, "steer");
+    let starting = server.create("delayed");
+    let start = paths.state().join("delayed/start");
+    fs::write(&start, []).unwrap();
+    server.ready(starting);
+    server.stop(starting);
+    fs::remove_file(&start).unwrap();
+    accept(&paths, starting, "early");
+    drop(server);
+
+    fs::write(&start, []).unwrap();
+    let server = serve(&paths);
+    until("the prompts arriving", || {
+        (received(&paths, "working").len() == 3 && received(&paths, "delayed").len() == 1)
+            .then_some(())
+    });
+    server.ready(working);
+    server.ready(starting);
+    assert_eq!(received(&paths, "working"), ["wait one", CONTINUE, "steer"]);
+    assert_eq!(received(&paths, "delayed"), ["early"]);
+}
+
+#[test]
+fn a_prompt_sent_as_the_agent_stops_starts_another() {
+    let (_dir, paths) = roots();
+    let server = serve_with(&paths, &["--park-after", "100"]);
+    let session = server.create("crash");
+    let checkout = paths.state().join("crash");
+    // The agent stays after SIGTERM until released.
+    until("parking the agent", || {
+        checkout.join("terminated").exists().then_some(())
+    });
+    accept(&paths, session, "late");
+    assert_eq!(waiting(&paths, session), ["late"]);
+    fs::write(checkout.join("release"), []).unwrap();
+    until("the prompt arriving", || {
+        (received(&paths, "crash") == ["late"]).then_some(())
+    });
+}
+
+#[test]
+fn a_send_racing_with_parking_or_archiving_is_delivered_or_refused() {
+    let (_dir, paths) = roots();
+    let server = serve_with(&paths, &["--park-after", "0"]);
+    let session = server.create("race");
+    let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
+    let mut sent = Vec::new();
+    for round in 0..10 {
+        let parked = format!("parked {round}");
+        accept(&paths, session, &parked);
+        sent.push(parked);
+        let text = format!("archived {round}");
+        let barrier = Barrier::new(2);
+        let reply = thread::scope(|scope| {
+            scope.spawn(|| {
+                barrier.wait();
+                archive(true)
+            });
+            barrier.wait();
+            let text = text.clone();
+            request(&paths, RequestBody::Send { session, text })
+        });
+        match reply {
+            ResponseBody::Accepted => sent.push(text),
+            ResponseBody::Error { message } => assert!(message.contains("archived"), "{message}"),
+            reply => panic!("unexpected reply: {reply:?}"),
+        }
+        until("unarchiving", || {
+            (archive(false) == ResponseBody::Accepted).then_some(())
+        });
+    }
+    until("every accepted prompt arriving", || {
+        (received(&paths, "race").len() >= sent.len()).then_some(())
+    });
+    until("parking the last agent", || {
+        (server.state(session) == json!({"Stopped":"Parked"})).then_some(())
+    });
+    assert_eq!(received(&paths, "race"), sent);
+}
+
+#[test]
+fn a_failed_start_keeps_its_prompt_for_the_next_send() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let session = server.create("startup");
+    server.stopped(session);
+    let mut view = Client::new(&paths);
+    view.send(1, RequestBody::OpenConversation { session });
+    while view.reply(1) != ResponseBody::SnapshotEnd {}
+    let mut list = watch(&paths);
+    accept(&paths, session, "kept");
+    assert_eq!(next_queue(&mut view), ["kept"]);
+    assert!(matches!(next_stop(&mut list, session).0, Stop::Failed(_)));
+    assert_eq!(waiting(&paths, session), ["kept"]);
+    let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
+    let ResponseBody::Error { message } = archive(true) else {
+        panic!("archived a session with a prompt waiting")
+    };
+    assert!(message.contains("waiting"), "{message}");
+    assert_eq!(archive(false), ResponseBody::Accepted);
+    assert_eq!(waiting(&paths, session), ["kept"]);
+    fs::write(paths.state().join("startup/start"), []).unwrap();
+    accept(&paths, session, "next");
+    until("both prompts arriving", || {
+        (received(&paths, "startup").len() == 2).then_some(())
+    });
+    assert_eq!(received(&paths, "startup"), ["kept", "next"]);
 }
 
 #[test]
@@ -632,8 +799,10 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     drop(server);
     let reopened = serve(&paths);
     exited(agent(&paths, "crash", "wait here"));
+    // The agent is also ready just before it is told to continue.
     until("continuing the interrupted work", || {
-        (reopened.state(session) == "Ready").then_some(())
+        let last = reopened.items(session).pop();
+        (last == Some(json!({"Outcome":"Completed"}))).then_some(())
     });
     let after = fs::read_to_string(received).unwrap();
     let pid = agent(&paths, "crash", CONTINUE);

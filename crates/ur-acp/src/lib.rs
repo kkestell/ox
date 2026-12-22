@@ -37,7 +37,7 @@ pub struct Acp {
     /// Messages to write after the entire read.
     deferred: Vec<u8>,
     /// Steers to send, oldest first, each as a prompt once the one before ends.
-    steers: VecDeque<String>,
+    steers: VecDeque<(i64, String)>,
     cancelled: bool,
     /// The text block the next chunk of the same kind extends, and whether it is a thought.
     text: Option<(usize, bool)>,
@@ -214,10 +214,10 @@ impl Acp {
         self.request(Pending::Prompt, "session/prompt", &params)
     }
 
-    /// Queue a steer, which ACP cannot add to a prompt in progress. Once the prompt ends
+    /// Queue the steer `id`, which ACP cannot add to a prompt in progress. Once the prompt ends
     /// its turn, the steer follows as a prompt of its own in the same work.
-    pub fn steer(&mut self, steer: &str) {
-        self.steers.push_back(steer.into());
+    pub fn steer(&mut self, id: i64, steer: &str) {
+        self.steers.push_back((id, steer.into()));
     }
 
     /// Encode a cancellation, which also drops steers not yet sent.
@@ -387,9 +387,9 @@ impl Acp {
         if outcome == Outcome::Completed {
             self.close_text(out);
             if !self.cancelled
-                && let Some(steer) = self.steers.pop_front()
+                && let Some((id, steer)) = self.steers.pop_front()
             {
-                out.changes.push(Change::Taken);
+                out.changes.push(Change::Taken(id));
                 let request = self.send(&steer);
                 self.deferred.extend(request);
                 return Ok(());

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::session::{Outcome, ToolStatus};
 use super::super::*;
-use super::{read_call, text, values, written};
+use super::{queued, read_call, send, text, values, written};
 
 fn start() -> (Conversation, Command) {
     let (agent, launch) = Agent::start(
@@ -23,7 +23,7 @@ fn start() -> (Conversation, Command) {
         &("PI_CODING_AGENT_DIR".into(), Some("/pi".into()))
     );
     (
-        Conversation::start(agent, Vec::new(), Vec::new()),
+        Conversation::start(agent, Vec::new(), Vec::new(), Vec::new()),
         Command::Write(launch.first),
     )
 }
@@ -69,7 +69,7 @@ fn ready() -> Conversation {
 
 fn working() -> Conversation {
     let mut c = ready();
-    c.send("hi").unwrap();
+    send(&mut c, "hi").unwrap();
     c
 }
 
@@ -99,7 +99,7 @@ fn recorded_reads() {
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"].as_str().unwrap();
-    assert_eq!(written(c.send(message).unwrap()), prompt);
+    assert_eq!(written(send(&mut c, message).unwrap()), prompt);
     assert_eq!(c.session.items, [Item::User(message.into())]);
     let mut fragments = 0;
     for line in lines {
@@ -165,14 +165,15 @@ fn interrupt_waits_for_the_right_reply_and_settlement() {
         event(&mut c, &ABORT.replace('4', "2"));
         event(&mut c, &ABORT.replace("abort", "prompt"));
         assert_eq!(c.session.state, State::Interrupting(1));
-        assert_eq!(c.send("too soon"), None);
+        assert_eq!(send(&mut c, "too soon"), None);
         event(&mut c, second);
         assert_eq!(c.session.items[1], read_call(ToolStatus::NotRun));
         assert_eq!(
             c.session.items.last(),
             Some(&Item::Outcome(Outcome::Interrupted))
         );
-        c.send("again").unwrap();
+        c.deliver().unwrap();
+        assert_eq!(c.session.items.last(), Some(&Item::User("too soon".into())));
         assert_eq!(c.interrupt(1), None);
         assert_eq!(c.session.state, State::Working(2));
     }
@@ -200,7 +201,7 @@ fn preflight_interrupt_does_not_escape_a_refused_prompt() {
             c.session.items[1],
             Item::Outcome(Outcome::Failed("denied".into()))
         );
-        c.send("next").unwrap();
+        send(&mut c, "next").unwrap();
         event(&mut c, r#"{"type":"agent_start"}"#);
         assert_eq!(c.session.state, State::Working(2));
     }
@@ -396,7 +397,7 @@ fn takes_steers_in_order_and_interrupt_drops_the_rest() {
     event(&mut c, USER);
     for (id, steer) in [("3", "left"), ("4", "right")] {
         assert_eq!(
-            written(c.send(steer).unwrap()),
+            written(send(&mut c, steer).unwrap()),
             json!({"id":id, "type":"prompt", "message":steer, "streamingBehavior":"steer"})
         );
         event(
@@ -404,7 +405,7 @@ fn takes_steers_in_order_and_interrupt_drops_the_rest() {
             &STARTED.replace('2', id).replace("started", "queued"),
         );
     }
-    assert_eq!(c.session.queued, ["left", "right"]);
+    assert_eq!(queued(&c), ["left", "right"]);
     event(&mut c, REQUESTED);
     event(&mut c, USER);
     assert_eq!(
@@ -415,12 +416,12 @@ fn takes_steers_in_order_and_interrupt_drops_the_rest() {
             Item::User("left".into())
         ]
     );
-    assert_eq!(c.session.queued, ["right"]);
+    assert_eq!(queued(&c), ["right"]);
     clears_and_aborts(c.interrupt(1).unwrap(), 5);
-    assert_eq!(c.send("too late"), None);
+    assert_eq!(send(&mut c, "too late"), None);
     event(&mut c, ABORTED);
     event(&mut c, &ABORT.replace('4', "6"));
-    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(queued(&c), ["too late"]);
     assert_eq!(
         c.session.items.last(),
         Some(&Item::Outcome(Outcome::Interrupted))
@@ -434,7 +435,7 @@ fn steer_after_settling_continues_the_work() {
     event(&mut c, STARTED);
     event(&mut c, USER);
     event(&mut c, ANSWER);
-    c.send("late").unwrap();
+    send(&mut c, "late").unwrap();
     event(&mut c, SETTLED);
     assert_eq!(c.session.state, State::Working(1));
     event(&mut c, &STARTED.replace('2', "3"));
@@ -481,7 +482,7 @@ fn unavailable_model_or_invalid_output_fails_startup() {
     ] {
         let (mut c, _) = start();
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
-        assert_eq!(c.send("no"), None);
+        assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.stop(), None);
         c.exited(ChildExit::Code(0));
         assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));

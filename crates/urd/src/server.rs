@@ -195,7 +195,7 @@ fn requests(
                 .and_then(|harness| sessions.start(&directory, harness))
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::Send { session, text } => sessions
-                .request(session, Action::Send(text))
+                .send(session, &text)
                 .map(|()| ResponseBody::Accepted),
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))

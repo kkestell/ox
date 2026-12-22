@@ -47,6 +47,12 @@ impl State {
     }
 }
 
+pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
+    ResponseBody::Queued {
+        texts: waiting.iter().map(|prompt| prompt.text.clone()).collect(),
+    }
+}
+
 pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     match item {
         Item::Tool { status, .. } if *status == ToolStatus::Pending => {
@@ -64,6 +70,13 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A prompt a session accepted and its agent has not taken.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Prompt {
+    pub id: i64,
+    pub text: String,
 }
 
 pub(super) struct Session {
@@ -88,16 +101,21 @@ pub(super) struct Session {
     pub archived: bool,
     /// The conversation the agent reported it saved, to resume.
     pub conversation: Option<String>,
-    /// Steers the agent has not taken, oldest first. Not saved.
-    pub queued: Vec<String>,
-    // Between publishes, Send only adds steers and agent output only removes them, so a
-    // changed length is a changed queue.
-    published: usize,
+    /// The saved prompts waiting for the agent to take them, oldest first.
+    waiting: Vec<Prompt>,
+    /// `waiting` as of the last publish.
+    published: Vec<Prompt>,
+    /// Steers the agent holds, including any cancelled since.
+    offered: Vec<Prompt>,
+    /// IDs of prompts the agent took, to delete with the next save.
+    pub taken: Vec<i64>,
+    /// Whether the next save deletes the prompts waiting.
+    pub cancelled: bool,
     next_work: usize,
 }
 
 impl Session {
-    pub fn new(settings: Vec<Setting>, items: Vec<Item>) -> Self {
+    pub fn new(settings: Vec<Setting>, items: Vec<Item>, waiting: Vec<Prompt>) -> Self {
         let next_work = 1 + items
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
@@ -118,8 +136,11 @@ impl Session {
             watchers: Vec::new(),
             archived: false,
             conversation: None,
-            queued: Vec::new(),
-            published: 0,
+            waiting,
+            published: Vec::new(),
+            offered: Vec::new(),
+            taken: Vec::new(),
+            cancelled: false,
             next_work,
         }
     }
@@ -136,16 +157,13 @@ impl Session {
     }
 
     pub fn watch(&mut self, watch: &Arc<Watch>) {
-        let queued = (!self.queued.is_empty()).then(|| ResponseBody::Queued {
-            texts: self.queued.clone(),
-        });
         watch.snapshot(
             self.items
                 .iter()
                 .cloned()
                 .enumerate()
                 .map(|(position, item)| ResponseBody::Item { position, item })
-                .chain(queued)
+                .chain((!self.waiting.is_empty()).then(|| queued(&self.waiting)))
                 .collect(),
         );
         self.watchers.retain(|w| w.strong_count() > 0);
@@ -154,14 +172,11 @@ impl Session {
 
     pub fn publish(&mut self) {
         let changed = std::mem::take(&mut self.changed);
-        let requeued =
-            std::mem::replace(&mut self.published, self.queued.len()) != self.queued.len();
+        let requeued = self.published != self.waiting;
+        self.published.clone_from(&self.waiting);
         if changed.is_empty() && !requeued || self.watchers.is_empty() {
             return;
         }
-        let queued = requeued.then(|| ResponseBody::Queued {
-            texts: self.queued.clone(),
-        });
         let rows: Arc<[_]> = changed
             .into_iter()
             .map(|(position, offset)| {
@@ -179,29 +194,57 @@ impl Session {
                     }
                 }
             })
-            .chain(queued)
+            .chain(requeued.then(|| queued(&self.waiting)))
             .collect();
         Watch::publish(&mut self.watchers, &rows);
     }
 
-    pub fn begin(&mut self, prompt: Option<&str>) -> bool {
-        if self.state != State::Ready {
-            return false;
-        }
-        self.state = State::Working(self.next_work);
-        self.next_work += 1;
-        if let Some(prompt) = prompt {
-            self.add(Item::User(prompt.to_owned()));
-        }
-        true
+    /// Replace the prompts waiting with those saved.
+    pub fn wait(&mut self, waiting: Vec<Prompt>) {
+        self.waiting = waiting;
     }
 
-    pub fn steer(&mut self, steer: &str) -> bool {
-        if !matches!(self.state, State::Working(_)) {
-            return false;
+    pub fn waiting(&self) -> &[Prompt] {
+        &self.waiting
+    }
+
+    /// Begin work on the oldest prompt waiting, if the agent is ready.
+    pub fn prompt(&mut self) -> Option<Prompt> {
+        if self.state != State::Ready {
+            return None;
         }
-        self.queued.push(steer.to_owned());
-        true
+        let prompt = self.waiting.first()?.clone();
+        self.begin();
+        self.take(prompt.clone());
+        Some(prompt)
+    }
+
+    /// Offer the working agent the oldest prompt waiting that it does not hold.
+    pub fn steer(&mut self) -> Option<Prompt> {
+        if !matches!(self.state, State::Working(_)) {
+            return None;
+        }
+        let held = |prompt: &&Prompt| !self.offered.iter().any(|steer| steer.id == prompt.id);
+        let steer = self.waiting.iter().find(held)?.clone();
+        self.offered.push(steer.clone());
+        Some(steer)
+    }
+
+    fn take(&mut self, prompt: Prompt) {
+        self.waiting.retain(|waiting| waiting.id != prompt.id);
+        self.taken.push(prompt.id);
+        self.add(Item::User(prompt.text));
+    }
+
+    /// Drop the prompts waiting. The agent may still take those it holds.
+    pub fn cancel(&mut self) {
+        self.waiting.clear();
+        self.cancelled = true;
+    }
+
+    fn begin(&mut self) {
+        self.state = State::Working(self.next_work);
+        self.next_work += 1;
     }
 
     pub fn interrupt(&mut self, work: usize) -> bool {
@@ -209,6 +252,7 @@ impl Session {
             return false;
         }
         self.state = State::Interrupting(work);
+        self.cancel();
         true
     }
 
@@ -232,16 +276,19 @@ impl Session {
                 }
             }
             Change::Begin => {
-                self.begin(None);
+                if self.state == State::Ready {
+                    self.begin();
+                }
             }
             Change::InterruptFailed => {
                 if let State::Interrupting(work) = self.state {
                     self.state = State::Working(work);
                 }
             }
-            Change::Taken => {
-                let steer = self.queued.remove(0);
-                self.add(Item::User(steer));
+            Change::Taken(id) => {
+                let held = self.offered.iter().position(|steer| steer.id == id);
+                let steer = self.offered.remove(held.expect("offered to the agent"));
+                self.take(steer);
             }
             Change::Add(item) => self.add(item),
             Change::Append(index, delta) => {
@@ -343,7 +390,7 @@ impl Session {
     }
 
     fn finish(&mut self, outcome: Outcome) {
-        self.queued.clear();
+        self.offered.clear();
         self.close_items();
         self.add(Item::Outcome(outcome));
         if let State::Stopping { working, .. } = &mut self.state {

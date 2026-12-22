@@ -1,6 +1,6 @@
 //! Claude Code's stream-json commands and the conversation changes reported by its output.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
@@ -74,8 +74,8 @@ pub struct Claude {
     lines: usize,
     blocks: HashMap<usize, usize>,
     calls: HashMap<String, usize>,
-    /// UUIDs of steers Claude has neither taken nor dropped.
-    steers: HashSet<String>,
+    /// IDs of steers Claude has neither taken nor dropped, by their UUIDs.
+    steers: HashMap<String, i64>,
 }
 
 struct Record<'a> {
@@ -233,14 +233,14 @@ impl Claude {
             "message":{"role":"user", "content":prompt}}))
     }
 
-    /// Encode a steer, which Claude takes into the work at its next opportunity, and
+    /// Encode the steer `id`, which Claude takes into the work at its next opportunity, and
     /// remember it until Claude takes or drops it.
-    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
         // The UUID names the message in the conversation, which outlives this process.
         let uuid = uuid::Uuid::new_v4().to_string();
         let command = json!({"type":"user", "session_id":"", "uuid":uuid, "priority":"next",
             "message":{"role":"user", "content":steer}});
-        self.steers.insert(uuid);
+        self.steers.insert(uuid, id);
         write(&command)
     }
 
@@ -310,8 +310,9 @@ impl Claude {
                     .as_str()
                     .context("missing Claude command UUID")?;
                 match record["state"].as_str() {
-                    Some("started") if self.steers.remove(uuid) => {
-                        out.changes.push(Change::Taken);
+                    Some("started") => {
+                        let taken = self.steers.remove(uuid).map(Change::Taken);
+                        out.changes.extend(taken);
                     }
                     Some("cancelled") => {
                         self.steers.remove(uuid);

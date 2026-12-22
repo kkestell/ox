@@ -123,8 +123,8 @@ pub enum Change {
     Begin,
     /// The agent refused the interrupt.
     InterruptFailed,
-    /// The agent took the oldest steer not yet taken into the conversation.
-    Taken,
+    /// The agent took the steer given to it under this ID into the conversation.
+    Taken(i64),
     /// Add an item at the end of the conversation.
     Add(Item),
     /// Extend the text at this position.
@@ -141,7 +141,7 @@ pub enum Change {
     ToolFinished(usize, ToolStatus, Vec<serde_json::Value>),
     /// Close open items while still waiting for the agent to accept new work.
     CloseItems,
-    /// Close open items, drop steers not taken and end the current work.
+    /// Close open items and end the current work. The agent no longer holds steers not taken.
     Finish(Outcome),
     /// The agent saved its conversation under this ID; later launches resume it.
     Saved(String),

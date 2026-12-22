@@ -22,9 +22,6 @@ use super::{Agent, ChildExit, Command, Conversation, Harness, State, Stop};
 use crate::log::Log;
 use crate::server::Watch;
 
-/// The prompt that continues work the previous `urd` stopped.
-const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
-
 /// Bytes of an agent's standard error kept to explain a failed start.
 const STDERR_TAIL: usize = 4096;
 
@@ -48,7 +45,6 @@ struct Summaries {
 }
 
 pub(crate) enum Action {
-    Send(String),
     Configure(String, String),
     Interrupt(usize),
     Stop,
@@ -58,6 +54,8 @@ pub(crate) enum Action {
 enum Input {
     Open(Arc<Watch>, Sender<()>),
     Request(Action, Sender<Result<()>>),
+    /// A prompt was saved for the session.
+    Prompted,
     Output(Vec<u8>),
     Eof(io::Result<()>),
     WriteFailed(io::Error),
@@ -120,7 +118,7 @@ impl Sessions {
         log: Log,
         park_after: Duration,
     ) -> Result<Arc<Self>> {
-        let (store, working) = Store::open(&paths.database()).context("opening ur.db")?;
+        let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
         let name = |id: &str| {
             let harness = harnesses.iter().find(|harness| harness.id() == id);
             harness.map_or(id, Harness::name).to_owned()
@@ -139,8 +137,8 @@ impl Sessions {
             stopped: Mutex::new(HashMap::new()),
             log,
         });
-        for id in working {
-            if let Err(error) = sessions.request(id, Action::Send(CONTINUE.into())) {
+        for id in resume {
+            if let Err(error) = sessions.start_agent(&mut sessions.active.lock().unwrap(), id) {
                 sessions.log.line(&format!("session {id}: {error:#}"));
             }
         }
@@ -248,7 +246,7 @@ impl Sessions {
         list.rows.insert(id, info);
         Watch::publish(&mut list.watchers, &Arc::from([row]));
         drop(list);
-        self.start_agent(&mut active, id, None)?;
+        self.start_agent(&mut active, id)?;
         Ok(id)
     }
 
@@ -266,11 +264,27 @@ impl Sessions {
         self.request(id, Action::Configure(setting, value))
     }
 
-    pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
+    /// Save a prompt for session `id` and have its agent take it, starting one if none runs.
+    pub fn send(self: &Arc<Self>, id: i64, text: &str) -> Result<()> {
         let mut active = self.active.lock().unwrap();
+        // Under the lock, so a session that is ending finds the prompt or is gone.
+        let prompt = self.store.enqueue(id, text)?;
+        if let Some(session) = active.get(&id).cloned() {
+            drop(active);
+            let _ = session.send(Input::Prompted);
+            return Ok(());
+        }
+        let started = self.start_agent(&mut active, id);
+        if started.is_err() {
+            self.store.withdraw(prompt)?;
+        }
+        started
+    }
+
+    pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
+        let active = self.active.lock().unwrap();
         let Some(session) = active.get(&id).cloned() else {
             return match action {
-                Action::Send(text) => self.start_agent(&mut active, id, Some(text)),
                 Action::Configure(setting, value) => {
                     let mut settings = self.summaries.lock().unwrap().rows[&id].settings.clone();
                     let chosen = settings.iter_mut().find(|s| s.id == setting);
@@ -301,7 +315,6 @@ impl Sessions {
         self: &Arc<Self>,
         active: &mut HashMap<i64, SyncSender<Input>>,
         id: i64,
-        text: Option<String>,
     ) -> Result<()> {
         let Stopped {
             directory,
@@ -309,6 +322,7 @@ impl Sessions {
             settings,
             conversation,
             items,
+            waiting,
         } = self.store.load(id)?;
         let harness = self.harness(&harness)?;
         // Each harness keeps its files in a directory of its own.
@@ -328,17 +342,21 @@ impl Sessions {
             agents.insert(id, Pid::from_child(&child));
             child
         };
-        let mut conversation = Conversation::start(agent, settings, items);
+        let mut conversation = Conversation::start(agent, settings, items, waiting);
         let (tx, rx) = mpsc::sync_channel(4);
         active.insert(id, tx.clone());
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
+        conversation.session.publish();
         self.publish(id, |info| conversation.session.summarize(info));
+        // So the next urd starts the agent for the prompts waiting if this one stops first.
+        let saved = self.store.save(id, &mut conversation.session);
         let sessions = Arc::clone(self);
         let name = harness.name().to_owned();
         thread::spawn(move || {
-            let start = (&*name, launch.first, text);
-            let result = conversation.run(&sessions, id, &mut child, start, (tx, &rx));
+            let start = (&*name, launch.first);
+            let result =
+                saved.and_then(|()| conversation.run(&sessions, id, &mut child, start, (tx, &rx)));
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 conversation.session.closed(Stop::Failed(error.to_string()));
@@ -348,13 +366,26 @@ impl Sessions {
                 let _ = child.kill();
                 let _ = sessions.reap(id, &mut child);
             }
-            conversation.session.publish();
             let mut active = sessions.active.lock().unwrap();
             active.remove(&id);
+            // The agent may have stopped before the session heard of the last prompts.
+            match sessions.store.waiting(id) {
+                Ok(waiting) => conversation.session.wait(waiting),
+                Err(error) => sessions.log.line(&format!("session {id}: {error:#}")),
+            }
+            conversation.session.publish();
             let watchers = std::mem::take(&mut conversation.session.watchers);
             sessions.stopped.lock().unwrap().insert(id, watchers);
             sessions.publish(id, |info| conversation.session.summarize(info));
-            drop(active);
+            // Prompts waiting start another agent, but not after a failure, which could
+            // repeat without end.
+            let stop = &conversation.session.state;
+            if matches!(stop, State::Stopped(Stop::Parked | Stop::User))
+                && !conversation.session.waiting().is_empty()
+                && let Err(error) = sessions.start_agent(&mut active, id)
+            {
+                sessions.log.line(&format!("session {id}: {error:#}"));
+            }
         });
         Ok(())
     }
@@ -405,85 +436,102 @@ fn pipes(
 }
 
 impl Conversation {
+    fn act(&mut self, sessions: &Sessions, id: i64, action: Action) -> Result<Command> {
+        let command = match action {
+            Action::Configure(setting, value) => self.configure(&setting, &value),
+            Action::Interrupt(work) => self.interrupt(work),
+            Action::Stop => self.stop(),
+            Action::Archive(true) if self.session.state == State::Ready => {
+                sessions.store.archive(id, true)?;
+                self.session.archived = true;
+                self.stop()
+            }
+            Action::Archive(_) => None,
+        };
+        command.context("action not available for this session and work")
+    }
+
     fn run(
         &mut self,
         sessions: &Sessions,
         id: i64,
         child: &mut Child,
-        (harness, first, text): (&str, Vec<u8>, Option<String>),
+        (harness, first): (&str, Vec<u8>),
         (tx, rx): (SyncSender<Input>, &Receiver<Input>),
     ) -> Result<()> {
         let (write, stderr) = pipes(child, tx)?;
         let mut stderr = Some(stderr);
         let _ = write.send(first);
-        let mut held = text;
         // Answered once the agent applies or refuses the setting.
         let mut configuring = None;
         loop {
             let before = self.session.state.clone();
             let settings = self.session.settings.clone();
             let mut reply = None;
-            let input = match held.take_if(|_| before == State::Ready) {
-                Some(text) => Input::Request(Action::Send(text), mpsc::channel().0),
-                None if before == State::Ready => match rx.recv_timeout(sessions.park_after) {
-                    Err(RecvTimeoutError::Timeout) => Input::Park,
-                    input => input?,
-                },
-                None => rx.recv()?,
-            };
-            let command = match input {
-                Input::Open(watch, reply) => {
-                    self.session.watch(&watch);
-                    let _ = reply.send(());
-                    continue;
-                }
-                Input::Request(action, result) => {
-                    let configure = matches!(action, Action::Configure(..));
-                    let command = match action {
-                        Action::Send(text) => self.send(&text),
-                        Action::Configure(setting, value) => self.configure(&setting, &value),
-                        Action::Interrupt(work) => self.interrupt(work),
-                        Action::Stop => self.stop(),
-                        Action::Archive(true) => self.archive(),
-                        Action::Archive(false) => None,
-                    };
-                    // A steer writes to the agent without changing the state.
-                    if before == self.session.state && command.is_none() {
-                        let _ = result.send(Err(anyhow!(
-                            "action not available for this session and work"
-                        )));
+            let command = if let Some(command) = self.deliver() {
+                Some(command)
+            } else {
+                let input = if before == State::Ready {
+                    match rx.recv_timeout(sessions.park_after) {
+                        Err(RecvTimeoutError::Timeout) => Input::Park,
+                        input => input?,
+                    }
+                } else {
+                    rx.recv()?
+                };
+                match input {
+                    Input::Open(watch, reply) => {
+                        self.session.watch(&watch);
+                        let _ = reply.send(());
                         continue;
                     }
-                    if configure {
-                        configuring = Some(result);
-                    } else {
-                        reply = Some(result);
+                    Input::Request(action, result) => {
+                        let configure = matches!(action, Action::Configure(..));
+                        match self.act(sessions, id, action) {
+                            Ok(command) => {
+                                if configure {
+                                    configuring = Some(result);
+                                } else {
+                                    reply = Some(result);
+                                }
+                                Some(command)
+                            }
+                            Err(error) => {
+                                let _ = result.send(Err(error));
+                                continue;
+                            }
+                        }
                     }
-                    command
-                }
-                Input::Output(bytes) => self.feed(&bytes),
-                Input::WriteFailed(error) => self
-                    .session
-                    .stop(Stop::Failed(format!("writing agent input: {error}")))
-                    .then_some(Command::Stop),
-                Input::Eof(result) => {
-                    result?;
-                    let status = sessions.reap(id, child)?;
-                    let exit = match status.code() {
-                        Some(code) => ChildExit::Code(code),
-                        None => ChildExit::Signal(status.signal().expect("terminated by a signal")),
-                    };
-                    if self.session.state == State::Starting {
-                        let stderr = stderr.take().expect("one end of output").join();
-                        self.session.stop(Stop::Failed(format!(
-                            "{harness} exited during startup: {exit:?} {}",
-                            stderr.unwrap_or_default().trim()
-                        )));
+                    Input::Prompted => {
+                        self.session.wait(sessions.store.waiting(id)?);
+                        self.deliver()
                     }
-                    self.exited(exit);
-                    None
+                    Input::Output(bytes) => self.feed(&bytes),
+                    Input::WriteFailed(error) => self
+                        .session
+                        .stop(Stop::Failed(format!("writing agent input: {error}")))
+                        .then_some(Command::Stop),
+                    Input::Eof(result) => {
+                        result?;
+                        let status = sessions.reap(id, child)?;
+                        let exit = match status.code() {
+                            Some(code) => ChildExit::Code(code),
+                            None => {
+                                ChildExit::Signal(status.signal().expect("terminated by a signal"))
+                            }
+                        };
+                        if self.session.state == State::Starting {
+                            let stderr = stderr.take().expect("one end of output").join();
+                            self.session.stop(Stop::Failed(format!(
+                                "{harness} exited during startup: {exit:?} {}",
+                                stderr.unwrap_or_default().trim()
+                            )));
+                        }
+                        self.exited(exit);
+                        None
+                    }
+                    Input::Park => self.park(),
                 }
-                Input::Park => self.park(),
             };
             let summary = self.session.state != before || self.session.settings != settings;
             if summary || !self.session.dirty.is_empty() {

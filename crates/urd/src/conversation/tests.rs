@@ -1,6 +1,7 @@
 mod pi;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 use ur_harness::{Change, Choice};
@@ -34,13 +35,29 @@ fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation
         [("GOOSE_PATH_ROOT".into(), Some("/goose".into()))]
     );
     (
-        Conversation::start(agent, stored, Vec::new()),
+        Conversation::start(agent, stored, Vec::new(), Vec::new()),
         Command::Write(launch.first),
     )
 }
 
 fn start() -> (Conversation, Command) {
     start_with(None, Vec::new())
+}
+
+/// Save `text` for the agent and return the command that gives it to the agent, if it can take it.
+pub(super) fn send(c: &mut Conversation, text: &str) -> Option<Command> {
+    static ID: AtomicI64 = AtomicI64::new(1);
+    let mut waiting = c.session.waiting().to_vec();
+    waiting.push(Prompt {
+        id: ID.fetch_add(1, Ordering::Relaxed),
+        text: text.into(),
+    });
+    c.session.wait(waiting);
+    c.deliver()
+}
+
+fn queued(c: &Conversation) -> Vec<&str> {
+    c.session.waiting().iter().map(|p| &*p.text).collect()
 }
 
 fn written(command: Command) -> Value {
@@ -114,7 +131,7 @@ fn ready() -> Conversation {
 /// Working on the prompt "hi", which has the ID 3.
 fn working() -> Conversation {
     let mut c = ready();
-    c.send("hi").unwrap();
+    send(&mut c, "hi").unwrap();
     c
 }
 
@@ -160,7 +177,7 @@ fn recorded_reads() {
             let prompt = &message["params"]["prompt"][0]["text"];
             let sent = sent
                 .take()
-                .unwrap_or_else(|| written(c.send(prompt.as_str().unwrap()).unwrap()));
+                .unwrap_or_else(|| written(send(&mut c, prompt.as_str().unwrap()).unwrap()));
             assert_eq!(sent, message);
             continue;
         }
@@ -311,13 +328,14 @@ fn interrupt_cancels_and_leaves_the_answer_incomplete() {
         json!({"jsonrpc":"2.0", "method":"session/cancel", "params":{"sessionId":"s"}})
     );
     assert_eq!(c.session.state, State::Interrupting(1));
-    assert_eq!(c.send("too soon"), None);
+    assert_eq!(send(&mut c, "too soon"), None);
     assert_eq!(end(&mut c, 3, CANCELLED), None);
     assert_eq!(
         c.session.items[1..],
         [text("Partial", false), Item::Outcome(Outcome::Interrupted)]
     );
-    c.send("again").unwrap();
+    c.deliver().unwrap();
+    assert_eq!(c.session.items[3], Item::User("too soon".into()));
     assert_eq!(c.interrupt(1), None);
     assert_eq!(c.session.state, State::Working(2));
 }
@@ -326,9 +344,9 @@ fn interrupt_cancels_and_leaves_the_answer_incomplete() {
 fn steers_follow_the_turn_in_order_and_interrupt_drops_the_rest() {
     let mut c = working();
     for steer in ["left", "right"] {
-        assert_eq!(c.send(steer), Some(Command::Write(Vec::new())));
+        assert_eq!(send(&mut c, steer), Some(Command::Write(Vec::new())));
     }
-    assert_eq!(c.session.queued, ["left", "right"]);
+    assert_eq!(queued(&c), ["left", "right"]);
     chunk(&mut c, "agent_message_chunk", "done");
     let next = written(end(&mut c, 3, END).unwrap());
     assert_eq!(
@@ -336,12 +354,12 @@ fn steers_follow_the_turn_in_order_and_interrupt_drops_the_rest() {
         json!({"jsonrpc":"2.0", "id":4, "method":"session/prompt",
             "params":{"sessionId":"s", "prompt":[{"type":"text", "text":"left"}]}})
     );
-    assert_eq!(c.session.queued, ["right"]);
+    assert_eq!(queued(&c), ["right"]);
     assert_eq!(c.session.state, State::Working(1));
     c.interrupt(1).unwrap();
     // The turn ended before the agent saw the cancellation.
     assert_eq!(end(&mut c, 4, END), None);
-    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(queued(&c), [] as [&str; 0]);
     assert_eq!(
         c.session.items,
         [
@@ -458,7 +476,7 @@ fn failed_or_unresumable_startup_stops_the_agent() {
     ] {
         let (mut c, _) = start_with(conversation, Vec::new());
         assert_eq!(input(&mut c), Some(Command::Stop));
-        assert_eq!(c.send("no"), None);
+        assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.stop(), None);
         c.exited(ChildExit::Code(0));
         assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
@@ -495,11 +513,11 @@ fn stop_is_final_even_if_replies_arrive_before_exit() {
         assert_eq!(c.stop(), Some(Command::Stop));
         assert!(matches!(c.session.state, State::Stopping { .. }));
         assert_eq!(end(&mut c, 3, END), None);
-        assert_eq!(c.send("no"), None);
+        assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.interrupt(1), None);
         c.exited(ChildExit::Code(0));
         assert_eq!(c.session.state, State::Stopped(Stop::User));
-        assert_eq!(c.send("no"), None);
+        assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.stop(), None);
     }
 }
@@ -510,16 +528,21 @@ fn startup() -> Change {
 
 #[test]
 fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
-    let mut s = Session::new(Vec::new(), Vec::new());
-    assert!(!s.begin(None));
+    let [one, two] = [(1, "one"), (2, "two")].map(|(id, text)| Prompt {
+        id,
+        text: text.into(),
+    });
+    let mut s = Session::new(Vec::new(), Vec::new(), vec![one.clone(), two]);
+    assert_eq!(s.prompt(), None);
     s.apply(startup());
-    assert!(s.begin(Some("one")));
-    assert!(!s.begin(Some("two")));
+    assert_eq!(s.prompt(), Some(one));
+    assert_eq!(s.prompt(), None);
     assert_eq!(s.items, [Item::User("one".into())]);
     assert!(s.interrupt(1));
     assert!(!s.interrupt(1));
     s.apply(Change::Finish(Outcome::Interrupted));
-    assert!(s.begin(None));
+    assert_eq!(s.prompt(), None);
+    s.apply(Change::Begin);
     assert_eq!(s.state, State::Working(2));
     assert!(!s.interrupt(1));
     s.apply(Change::Add(text("ans", false)));
@@ -547,23 +570,27 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
 }
 
 #[test]
-fn reopen_keeps_a_requested_call_as_unknown() {
+fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
         let id = store.start("/project", "goose").unwrap();
-        let mut s = Session::new(Vec::new(), Vec::new());
+        for text in ["first", "second", "third"] {
+            store.enqueue(id, text).unwrap();
+        }
+        let mut s = Session::new(Vec::new(), Vec::new(), store.waiting(id).unwrap());
         s.apply(startup());
-        assert!(s.begin(Some("first")));
+        s.prompt().unwrap();
         s.apply(Change::Finish(Outcome::Completed));
-        assert!(s.begin(Some("second")));
+        s.prompt().unwrap();
+        s.steer().unwrap();
         s.apply(Change::Add(read_call(ToolStatus::Pending)));
         store.save(id, &mut s).unwrap();
         id
     };
-    let (store, working) = store::Store::open(&path).unwrap();
-    assert_eq!(working, [id]);
+    let (store, resume) = store::Store::open(&path).unwrap();
+    assert_eq!(resume, [id]);
     let summary = &store.summaries(str::to_uppercase).unwrap()[&id];
     assert_eq!(summary.harness, "GOOSE");
     assert_eq!(
@@ -583,6 +610,12 @@ fn reopen_keeps_a_requested_call_as_unknown() {
             .into_iter()
             .enumerate()
             .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
+            .chain([ur_protocol::ResponseBody::Queued {
+                texts: vec![
+                    "Ur restarted during your work. Continue where you left off.".into(),
+                    "third".into(),
+                ],
+            }])
             .collect::<Vec<_>>()
     );
 }
@@ -744,7 +777,7 @@ fn start_claude() -> (Conversation, Command) {
         &("CLAUDE_CONFIG_DIR".into(), Some("/claude".into()))
     );
     (
-        Conversation::start(agent, Vec::new(), Vec::new()),
+        Conversation::start(agent, Vec::new(), Vec::new(), Vec::new()),
         Command::Write(launch.first),
     )
 }
@@ -769,7 +802,7 @@ fn claude_ready() -> Conversation {
 
 fn claude_working() -> Conversation {
     let mut c = claude_ready();
-    c.send("slow").unwrap();
+    send(&mut c, "slow").unwrap();
     c
 }
 
@@ -798,7 +831,7 @@ fn claude_recorded_read() {
     );
     let prompt: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let message = prompt["message"]["content"].as_str().unwrap();
-    assert_eq!(written(c.send(message).unwrap()), prompt);
+    assert_eq!(written(send(&mut c, message).unwrap()), prompt);
     let mut requested = false;
     let mut fragments = Vec::new();
     for line in lines {
@@ -885,7 +918,7 @@ const CLAUDE_RESULT: &str = r#"{"type":"result","subtype":"success"}"#;
 
 /// Steers Claude and returns the lifecycle record of the steer in `state`.
 fn claude_steer(c: &mut Conversation, steer: &str) -> impl Fn(&str) -> String + use<> {
-    let sent = written(c.send(steer).unwrap());
+    let sent = written(send(c, steer).unwrap());
     let uuid = sent["uuid"].as_str().unwrap().to_owned();
     assert_eq!(
         sent,
@@ -903,13 +936,13 @@ fn claude_takes_a_steer_after_the_running_tool() {
     claude_event(&mut c, CLAUDE_CALL);
     let lifecycle = claude_steer(&mut c, "stop");
     claude_event(&mut c, &lifecycle("queued"));
-    assert_eq!(c.session.queued, ["stop"]);
+    assert_eq!(queued(&c), ["stop"]);
     claude_event(
         &mut c,
         r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"done"}]}}"#,
     );
     claude_event(&mut c, &lifecycle("started"));
-    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(queued(&c), [] as [&str; 0]);
     claude_event(&mut c, CLAUDE_RESULT);
     claude_event(&mut c, CLAUDE_IDLE);
     assert_eq!(
@@ -962,7 +995,7 @@ fn claude_interrupt_drops_steers_not_taken() {
         r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}"#,
     );
     claude_event(&mut c, CLAUDE_IDLE);
-    assert_eq!(c.session.queued, [] as [String; 0]);
+    assert_eq!(queued(&c), [] as [&str; 0]);
     assert_eq!(
         c.session.items,
         [

@@ -1,7 +1,7 @@
 //! Pi's RPC commands and the conversation changes reported by its output.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::ffi::OsString;
 use std::path::Path;
@@ -57,10 +57,11 @@ pub struct Pi {
     prompt: Option<String>,
     /// Whether Pi has yet to echo the prompt as a user message.
     echo: bool,
-    /// IDs of steers Pi has not answered.
+    /// IDs of steer commands Pi has not answered.
     steering: Vec<String>,
-    /// Steers Pi has not taken.
-    steers: usize,
+    /// IDs of steers Pi has not taken, oldest first. Pi takes them in order and doesn't say
+    /// which it took.
+    steers: VecDeque<i64>,
     abort: Abort,
     /// ID of the configuration command Pi has not answered.
     configure: Option<String>,
@@ -240,14 +241,14 @@ impl Pi {
         write(&json!({"id":self.prompt, "type":"prompt", "message":prompt}))
     }
 
-    /// Encode a steer, which Pi queues during a run and which starts a run when Pi is idle.
-    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+    /// Encode the steer `id`, which Pi queues during a run and which starts a run when Pi is idle.
+    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
         self.serial += 1;
-        let id = self.serial.to_string();
-        let command = json!({"id":id, "type":"prompt", "message":steer,
+        let serial = self.serial.to_string();
+        let command = json!({"id":serial, "type":"prompt", "message":steer,
             "streamingBehavior":"steer"});
-        self.steering.push(id);
-        self.steers += 1;
+        self.steering.push(serial);
+        self.steers.push_back(id);
         write(&command)
     }
 
@@ -329,9 +330,9 @@ impl Pi {
             "message_start" => {
                 let message: Value =
                     serde_json::from_str(event.message.context("missing Pi message")?.get())?;
-                if message["role"] == "user" && !std::mem::take(&mut self.echo) && self.steers > 0 {
-                    self.steers -= 1;
-                    out.changes.push(Change::Taken);
+                if message["role"] == "user" && !std::mem::take(&mut self.echo) {
+                    let taken = self.steers.pop_front().map(Change::Taken);
+                    out.changes.extend(taken);
                 }
             }
             "message_update" => self.update(event.update.context("missing Pi update")?, out)?,
@@ -391,7 +392,7 @@ impl Pi {
             self.abort = Abort::None;
             self.run = Run::Idle;
             self.echo = false;
-            self.steers = 0;
+            self.steers.clear();
             self.calls.clear();
             self.blocks.clear();
             self.split.clear();

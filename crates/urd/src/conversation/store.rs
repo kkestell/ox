@@ -2,12 +2,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use anyhow::{Result, ensure};
-use rusqlite::{Connection, params};
+use anyhow::{Context, Result, ensure};
+use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ResponseBody, SessionInfo};
 
-use super::session::{Item, Outcome, Session, Setting, State, Stop};
+use super::session::{Item, Outcome, Prompt, Session, Setting, State, Stop};
 
+/// The prompt that continues work the previous `urd` stopped.
+const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
+
+// AUTOINCREMENT, so no prompt takes the ID of one an agent may still hold.
 const SCHEMA: &str = "
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
@@ -24,7 +28,12 @@ CREATE TABLE items (
     body TEXT NOT NULL,
     PRIMARY KEY(session, position)
 ) STRICT, WITHOUT ROWID;
-PRAGMA user_version = 9;";
+CREATE TABLE inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    text TEXT NOT NULL
+) STRICT;
+PRAGMA user_version = 10;";
 
 pub(super) struct Store(Mutex<Connection>);
 
@@ -34,6 +43,7 @@ pub(super) struct Stopped {
     pub settings: Vec<Setting>,
     pub conversation: Option<String>,
     pub items: Vec<Item>,
+    pub waiting: Vec<Prompt>,
 }
 
 fn needs_schema(db: &Connection) -> Result<bool> {
@@ -42,7 +52,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 9,
+        version == 10,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -57,14 +67,27 @@ fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
     Ok(items)
 }
 
+fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
+    let mut query = db.prepare("SELECT id, text FROM inbox WHERE session=? ORDER BY id")?;
+    let prompts = query.query_map([id], |row| {
+        Ok(Prompt {
+            id: row.get(0)?,
+            text: row.get(1)?,
+        })
+    })?;
+    Ok(prompts.collect::<rusqlite::Result<_>>()?)
+}
+
 impl Store {
+    /// Open the database and mark the sessions the previous `urd` left running interrupted.
+    /// Returns those with prompts waiting, which include one to continue any work it stopped.
     pub fn open(path: &Path) -> Result<(Self, Vec<i64>)> {
         let mut db = Connection::open(path)?;
         let tx = db.transaction()?;
         if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
         }
-        let mut working = Vec::new();
+        let mut resume = Vec::new();
         {
             let mut query = tx.prepare(
                 "SELECT id, state FROM sessions WHERE json_type(state, '$.Stopped') IS NULL",
@@ -77,7 +100,14 @@ impl Store {
             for (id, state) in open {
                 let state = serde_json::from_str::<State>(&state)?;
                 if matches!(state, State::Working(_)) {
-                    working.push(id);
+                    // Ahead of the prompts that were waiting for the agent.
+                    tx.execute(
+                        "INSERT INTO inbox SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
+                        params![id, CONTINUE],
+                    )?;
+                }
+                if !waiting(&tx, id)?.is_empty() {
+                    resume.push(id);
                 }
                 if matches!(
                     state,
@@ -123,7 +153,7 @@ impl Store {
             }
         }
         tx.commit()?;
-        Ok((Self(Mutex::new(db)), working))
+        Ok((Self(Mutex::new(db)), resume))
     }
 
     /// Every session, with the name `name` gives its harness's ID.
@@ -178,6 +208,10 @@ impl Store {
                 item: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });
         }
+        let waiting = waiting(&db, id)?;
+        if !waiting.is_empty() {
+            result.push(super::session::queued(&waiting));
+        }
         Ok(result)
     }
 
@@ -216,7 +250,35 @@ impl Store {
             settings: serde_json::from_str(&settings)?,
             conversation,
             items: items(&db, id)?,
+            waiting: waiting(&db, id)?,
         })
+    }
+
+    /// Save a prompt for session `id` to take, and return the prompt's ID.
+    pub fn enqueue(&self, id: i64, text: &str) -> Result<i64> {
+        self.0
+            .lock()
+            .unwrap()
+            .query_row(
+                "INSERT INTO inbox(session, text) SELECT id, ? FROM sessions
+                    WHERE id=? AND NOT archived RETURNING id",
+                params![text, id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .context("session is archived")
+    }
+
+    /// Delete a prompt no agent has been offered.
+    pub fn withdraw(&self, prompt: i64) -> Result<()> {
+        let db = self.0.lock().unwrap();
+        db.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
+        Ok(())
+    }
+
+    /// The prompts waiting for session `id`'s agent, oldest first.
+    pub fn waiting(&self, id: i64) -> Result<Vec<Prompt>> {
+        waiting(&self.0.lock().unwrap(), id)
     }
 
     /// Store the settings a stopped session applies when its agent next starts.
@@ -229,8 +291,14 @@ impl Store {
         Ok(())
     }
 
+    /// Archive session `id`, unless a prompt is waiting for its agent, or unarchive it.
     pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
-        let changed = self.0.lock().unwrap().execute(
+        let db = self.0.lock().unwrap();
+        ensure!(
+            !archived || waiting(&db, id)?.is_empty(),
+            "a prompt is waiting for this session"
+        );
+        let changed = db.execute(
             "UPDATE sessions SET archived=? WHERE id=?",
             params![archived, id],
         )?;
@@ -244,12 +312,11 @@ impl Store {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, conversation=COALESCE(?, conversation), archived=? WHERE id=?",
+            "UPDATE sessions SET state=?, settings=?, conversation=COALESCE(?, conversation) WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 serde_json::to_string(&session.settings)?,
                 session.conversation,
-                session.archived,
                 id
             ],
         )?;
@@ -263,8 +330,16 @@ impl Store {
                 ],
             )?;
         }
+        for prompt in &session.taken {
+            tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
+        }
+        if session.cancelled {
+            tx.execute("DELETE FROM inbox WHERE session=?", [id])?;
+        }
         tx.commit()?;
         session.dirty.clear();
+        session.taken.clear();
+        session.cancelled = false;
         Ok(())
     }
 }

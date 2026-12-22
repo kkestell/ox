@@ -9,7 +9,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-use session::{Item, Session, Setting, State, Stop};
+use session::{Item, Prompt, Session, Setting, State, Stop};
 use ur_agents::Agent;
 pub(crate) use ur_agents::Harness;
 use ur_harness::Phase;
@@ -27,21 +27,23 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn start(agent: Agent, settings: Vec<Setting>, items: Vec<Item>) -> Self {
+    fn start(agent: Agent, settings: Vec<Setting>, items: Vec<Item>, waiting: Vec<Prompt>) -> Self {
         Self {
-            session: Session::new(settings, items),
+            session: Session::new(settings, items, waiting),
             agent,
         }
     }
 
-    fn send(&mut self, prompt: &str) -> Option<Command> {
-        if self.session.begin(Some(prompt)) {
-            Some(Command::Write(self.agent.prompt(prompt)))
-        } else if self.session.steer(prompt) {
-            Some(Command::Write(self.agent.steer(prompt)))
+    /// Give the agent the oldest prompt waiting that it lacks: to begin work if it is ready,
+    /// or as a steer if it is working.
+    fn deliver(&mut self) -> Option<Command> {
+        let bytes = if let Some(Prompt { text, .. }) = self.session.prompt() {
+            self.agent.prompt(&text)
         } else {
-            None
-        }
+            let Prompt { id, text } = self.session.steer()?;
+            self.agent.steer(id, &text)
+        };
+        Some(Command::Write(bytes))
     }
 
     fn interrupt(&mut self, work: usize) -> Option<Command> {
@@ -62,19 +64,15 @@ impl Conversation {
     }
 
     fn stop(&mut self) -> Option<Command> {
-        self.session.stop(Stop::User).then_some(Command::Stop)
+        if !self.session.stop(Stop::User) {
+            return None;
+        }
+        self.session.cancel();
+        Some(Command::Stop)
     }
 
     fn park(&mut self) -> Option<Command> {
         self.session.stop(Stop::Parked).then_some(Command::Stop)
-    }
-
-    fn archive(&mut self) -> Option<Command> {
-        if self.session.state != State::Ready {
-            return None;
-        }
-        self.session.archived = true;
-        self.stop()
     }
 
     fn feed(&mut self, mut bytes: &[u8]) -> Option<Command> {

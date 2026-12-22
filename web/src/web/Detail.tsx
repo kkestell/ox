@@ -117,12 +117,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
           readOnly={sending}
           sendLabel={phase === "running" ? "Steer" : "Send"}
           sendDisabled={
-            phase === "opening" ||
-            phase === "closing" ||
-            archived ||
-            !linked ||
-            sending ||
-            changing !== undefined
+            archived || !linked || sending || changing !== undefined
           }
           onChange={(text) => store.compose(id, text)}
           onSubmit={() => void store.send(id)}

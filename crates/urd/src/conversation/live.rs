@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::session::{Item, Outcome, State, ToolStatus};
+use super::tests::send;
 use super::{Agent, Command, Conversation, Harness};
 
 #[path = "../../tests/common/loopback.rs"]
@@ -45,7 +46,7 @@ impl Goose {
     }
 
     fn prompt(&self, c: &mut Conversation, prompt: &str) -> (TcpStream, Value) {
-        let sent = self.write(c.send(prompt).unwrap());
+        let sent = self.write(send(c, prompt).unwrap());
         assert_eq!(sent["method"], "session/prompt");
         assert_eq!(
             sent["params"]["prompt"],
@@ -168,7 +169,7 @@ fn read_interrupt_follow_up() {
         output,
         listener,
     };
-    let mut c = Conversation::start(agent, Vec::new(), Vec::new());
+    let mut c = Conversation::start(agent, Vec::new(), Vec::new(), Vec::new());
     goose.write(Command::Write(launch.first));
     goose.ready(&mut c, &[]);
     let model = c.session.settings.iter().find(|s| s.id == "model");

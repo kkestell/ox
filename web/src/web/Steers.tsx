@@ -6,8 +6,8 @@ import { useStore } from "./store";
 const none: readonly string[] = [];
 
 /**
- * The user's steers of the turn running that the agent has not taken,
- * oldest first. Only the watched session's are known.
+ * The user's prompts that the agent has not taken, oldest first. Only the
+ * watched session's are known.
  */
 export function Steers({ session }: { session: SessionId }) {
   const steers = useStore((state) =>

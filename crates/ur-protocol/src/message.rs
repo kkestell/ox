@@ -96,7 +96,7 @@ pub struct SessionInfo {
 pub enum SessionState {
     /// Waiting for the agent.
     Starting,
-    /// Accepts Send.
+    /// Waiting for a prompt.
     Ready,
     /// The agent is working.
     Working {
@@ -158,8 +158,8 @@ pub enum RequestBody {
         /// ID of an agent program from `Harnesses`.
         harness: String,
     },
-    /// Submit a prompt to a ready session, start a stopped one and submit it once its agent is
-    /// ready, or steer a working one.
+    /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
+    /// work on it, a working one is steered, and any other takes it once it can.
     Send {
         /// Session ID.
         session: i64,
@@ -177,19 +177,21 @@ pub enum RequestBody {
         /// One of the setting's choices.
         value: String,
     },
-    /// Interrupt the specified work without ending the session.
+    /// Interrupt the specified work and drop the prompts waiting, without ending the session.
     Interrupt {
         /// Session ID.
         session: i64,
         /// Work ID, so a late interrupt cannot stop the next answer.
         work: usize,
     },
-    /// Stop the agent and keep the conversation; the next Send resumes it.
+    /// Stop the agent, drop the prompts waiting and keep the conversation; the next Send
+    /// resumes it.
     StopSession {
         /// Session ID.
         session: i64,
     },
     /// Archive or unarchive a stopped session; archiving a ready session stops its agent first.
+    /// Archiving is refused while a prompt waits.
     ArchiveSession {
         /// Session ID.
         session: i64,
@@ -245,10 +247,10 @@ pub enum ResponseBody {
         /// Whether the agent finished this block.
         complete: bool,
     },
-    /// Replace the steers the agent has not yet taken, oldest first. The snapshot includes
+    /// Replace the prompts the agent has not yet taken, oldest first. The snapshot includes
     /// them only when there are some.
     Queued {
-        /// Text of each steer.
+        /// Text of each prompt.
         texts: Vec<String>,
     },
     /// A new session was created.

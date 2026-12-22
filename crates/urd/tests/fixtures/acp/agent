@@ -48,6 +48,7 @@ options() {
 
 end() {
     reply "$prompt_id" '{"stopReason":"end_turn"}'
+    prompt_id=
 }
 
 printf '%s\n' "$*" >> launched
@@ -55,8 +56,9 @@ model=fixture
 effort=off
 IFS= read -r line
 case ${PWD##*/} in
-    startup) echo 'fixture startup failed' >&2; exit 1 ;;
+    startup) [ -f start ] || { echo 'fixture startup failed' >&2; exit 1; } ;;
     delayed) await start ;;
+    crash) trap ': > terminated; await release; exit 0' TERM ;;
 esac
 reply "$(field id)" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
 IFS= read -r line
@@ -72,14 +74,13 @@ printf 'fixture%s\n' "${session#*fixture}"
 case ${PWD##*/} in
     broken) exec 0<&- /bin/sleep 600 ;;
     blocked) /bin/dd bs=1 count=1 of=received; exec /bin/sleep 600 ;;
-    crash) trap ': > terminated; await release; exit 0' TERM ;;
 esac
 
 prompt_id=
 while IFS= read -r line; do
     case $line in
         *'"method":"session/cancel"'*)
-            reply "$prompt_id" '{"stopReason":"cancelled"}'
+            [ -z "$prompt_id" ] || reply "$prompt_id" '{"stopReason":"cancelled"}'
             continue ;;
         *'"method":"session/set_config_option"'*)
             if [ "${PWD##*/}" = refuse ]; then

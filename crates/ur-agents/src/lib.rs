@@ -178,14 +178,14 @@ impl Agent {
         }
     }
 
-    /// Encode a steer for the running work. The agent reports [`Change::Taken`] when it
-    /// takes the steer; [`Change::Finish`] drops steers not taken.
-    pub fn steer(&mut self, steer: &str) -> Vec<u8> {
+    /// Encode the steer `id` for the running work. The agent reports [`Change::Taken`] with
+    /// `id` when it takes the steer; [`Change::Finish`] drops steers not taken.
+    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.steer(steer),
-            Self::Claude(claude) => claude.steer(steer),
+            Self::Pi(pi) => pi.steer(id, steer),
+            Self::Claude(claude) => claude.steer(id, steer),
             Self::Acp(acp) => {
-                acp.steer(steer);
+                acp.steer(id, steer);
                 Vec::new()
             }
         }
