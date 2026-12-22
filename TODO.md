@@ -1,5 +1,7 @@
 # TODO: Ur web app
 
+**Draft:** Nothing here is set in stone. No one has spot-checked this list yet.
+
 Ur’s client is a web app. Pairing codes are for future mobile apps and other
 clients. There’s no native macOS or iOS app in scope.
 
