@@ -86,6 +86,30 @@ pub struct Setting {
     pub choices: Vec<Choice>,
 }
 
+impl Setting {
+    /// The effort setting, at `value`, of a model that takes `levels`, if it takes any.
+    #[must_use]
+    pub fn effort(value: String, levels: &[String]) -> Option<Self> {
+        let name = |level: &String| {
+            let mut chars = level.chars();
+            let first = chars.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + chars.as_str()
+        };
+        let choices: Vec<_> = (levels.iter())
+            .map(|level| Choice {
+                value: level.clone(),
+                name: name(level),
+            })
+            .collect();
+        (!choices.is_empty()).then(|| Self {
+            id: "effort".into(),
+            name: "Effort".into(),
+            value,
+            choices,
+        })
+    }
+}
+
 /// Apply in order. Positions count from zero in the session's item list.
 #[derive(Debug)]
 pub enum Change {

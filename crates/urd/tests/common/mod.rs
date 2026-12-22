@@ -95,6 +95,7 @@ impl Daemon {
         Self(
             Command::new(urd())
                 .args(args)
+                .env("HOME", paths.state())
                 .env("UR_STATE_DIR", paths.state())
                 .env("UR_DATA_DIR", paths.data())
                 .spawn()

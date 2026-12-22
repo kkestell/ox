@@ -9,10 +9,15 @@ use serde::Deserialize;
 use ur_acp::Acp;
 use ur_claude::Claude;
 use ur_harness::{Change, Item, Launch, Phase};
+use ur_pi::Pi;
 
 /// An agent program this build runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Harness {
+    /// Pi.
+    Pi,
+    /// Claude Code.
+    Claude,
     /// An agent the configuration lists, which speaks ACP.
     Acp {
         /// Stable ID, also the name of the agent's directory.
@@ -24,8 +29,6 @@ pub enum Harness {
         /// Variables to set for the agent.
         env: BTreeMap<String, String>,
     },
-    /// Claude Code.
-    Claude,
 }
 
 /// The configuration file, which the user writes.
@@ -47,8 +50,8 @@ struct Entry {
 }
 
 impl Harness {
-    /// The ACP agents the configuration at `config` lists, in its order, then Claude Code.
-    /// The first is the default. Without the file there are no ACP agents.
+    /// Pi and Claude Code, then the ACP agents the configuration at `config` lists, in its
+    /// order. The first is the default. Without the file there are no ACP agents.
     ///
     /// # Errors
     /// An unreadable or invalid configuration.
@@ -60,7 +63,7 @@ impl Harness {
         let entries = serde_json::from_str::<Config>(&text)
             .with_context(|| format!("invalid {}", config.display()))?
             .agents;
-        let mut harnesses = Vec::new();
+        let mut harnesses = vec![Self::Pi, Self::Claude];
         for Entry {
             id,
             name,
@@ -74,7 +77,7 @@ impl Harness {
                 "agent ID {id:?} is not letters, digits, - and _"
             );
             ensure!(
-                id != ur_claude::ID && harnesses.iter().all(|h: &Self| h.id() != id),
+                harnesses.iter().all(|h| h.id() != id),
                 "two agents have the ID {id}"
             );
             ensure!(!command.is_empty(), "agent {id} has no command");
@@ -91,7 +94,6 @@ impl Harness {
                 env,
             });
         }
-        harnesses.push(Self::Claude);
         Ok(harnesses)
     }
 
@@ -99,8 +101,9 @@ impl Harness {
     #[must_use]
     pub fn id(&self) -> &str {
         match self {
-            Self::Acp { id, .. } => id,
+            Self::Pi => ur_pi::ID,
             Self::Claude => ur_claude::ID,
+            Self::Acp { id, .. } => id,
         }
     }
 
@@ -108,8 +111,9 @@ impl Harness {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Self::Acp { name, .. } => name,
+            Self::Pi => ur_pi::NAME,
             Self::Claude => ur_claude::NAME,
+            Self::Acp { name, .. } => name,
         }
     }
 }
@@ -117,10 +121,12 @@ impl Harness {
 /// Live protocol state for one agent process.
 #[derive(Debug)]
 pub enum Agent {
-    /// An ACP agent's state.
-    Acp(Acp),
+    /// Pi's state.
+    Pi(Pi),
     /// Claude Code's state.
     Claude(Claude),
+    /// An ACP agent's state.
+    Acp(Acp),
 }
 
 impl Agent {
@@ -136,15 +142,19 @@ impl Agent {
         home: &Path,
     ) -> (Self, Launch) {
         match harness {
+            Harness::Pi => {
+                let (pi, launch) = Pi::start(session, home);
+                (Self::Pi(pi), launch)
+            }
+            Harness::Claude => {
+                let (claude, launch) = Claude::start(session, conversation.is_some(), home);
+                (Self::Claude(claude), launch)
+            }
             Harness::Acp { command, env, .. } => {
                 let (acp, launch) = Acp::start(command, conversation, directory);
                 let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
                 let env = env.iter().map(variable).collect();
                 (Self::Acp(acp), Launch { env, ..launch })
-            }
-            Harness::Claude => {
-                let (claude, launch) = Claude::start(session, conversation.is_some(), home);
-                (Self::Claude(claude), launch)
             }
         }
     }
@@ -153,16 +163,18 @@ impl Agent {
     /// reports [`Change::Configured`] once it applies or refuses it.
     pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
         match self {
-            Self::Acp(acp) => acp.configure(setting, value),
+            Self::Pi(pi) => pi.configure(setting, value),
             Self::Claude(claude) => claude.configure(setting, value),
+            Self::Acp(acp) => acp.configure(setting, value),
         }
     }
 
     /// Encode a prompt.
     pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
         match self {
-            Self::Acp(acp) => acp.prompt(prompt),
+            Self::Pi(pi) => pi.prompt(prompt),
             Self::Claude(claude) => claude.prompt(prompt),
+            Self::Acp(acp) => acp.prompt(prompt),
         }
     }
 
@@ -170,27 +182,30 @@ impl Agent {
     /// takes the steer; [`Change::Finish`] drops steers not taken.
     pub fn steer(&mut self, steer: &str) -> Vec<u8> {
         match self {
+            Self::Pi(pi) => pi.steer(steer),
+            Self::Claude(claude) => claude.steer(steer),
             Self::Acp(acp) => {
                 acp.steer(steer);
                 Vec::new()
             }
-            Self::Claude(claude) => claude.steer(steer),
         }
     }
 
     /// Encode an interrupt.
     pub fn interrupt(&mut self) -> Vec<u8> {
         match self {
-            Self::Acp(acp) => acp.interrupt(),
+            Self::Pi(pi) => pi.interrupt(),
             Self::Claude(claude) => claude.interrupt(),
+            Self::Acp(acp) => acp.interrupt(),
         }
     }
 
     /// Release, after an entire read, what the agent must be sent in answer.
     pub fn deferred(&mut self) -> Vec<u8> {
         match self {
-            Self::Acp(acp) => acp.deferred(),
+            Self::Pi(pi) => pi.deferred(),
             Self::Claude(claude) => claude.deferred(),
+            Self::Acp(acp) => acp.deferred(),
         }
     }
 
@@ -207,8 +222,9 @@ impl Agent {
         changes: &mut Vec<Change>,
     ) -> Result<()> {
         match self {
-            Self::Acp(acp) => acp.feed(bytes, phase, items, changes),
+            Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
             Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
+            Self::Acp(acp) => acp.feed(bytes, phase, items, changes),
         }
     }
 }

@@ -12,6 +12,7 @@ serde_json = { workspace = true, features = ["std"] }
 ur-acp.workspace = true
 ur-claude.workspace = true
 ur-harness.workspace = true
+ur-pi.workspace = true
 
 [lints]
 workspace = true

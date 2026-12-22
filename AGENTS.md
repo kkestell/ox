@@ -17,7 +17,7 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 - Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
 - Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
 - Handle the requested behavior and failures that can affect it in normal use. Propagate other failures with `?` or panic. Don't expand the task to cover speculative edge cases.
-- Until Ur is ready for real use, saved data has no value. A change to the `ur.db` schema bumps its version with no migration or handling for older data, and the old `ur.db` is deleted, with the `claude/projects` directory beside it, whose files are named by session ID.
+- Until Ur is ready for real use, saved data has no value. A change to the `ur.db` schema bumps its version with no migration or handling for older data, and the old `ur.db` is deleted, with the `pi/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
 - Validate input only at the trust boundaries below. Everything past them is valid.
 - Update a comment or document when the change alters a fact it states. Write a new one only when the task asks for it.
 - Before finishing, read the full diff and delete every line the task does not need.
@@ -34,6 +34,7 @@ Every commit that changes code, tests, build files or data the build reads passe
 Also run, when the change touches:
 
 - The ACP adapter or session rules: `make test-goose`. Needs Goose.
+- The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
 - The Claude adapter or session rules: `make test-claude`. Needs Claude Code. If `claude` on the path needs your home directory, set `CLAUDE` to the executable it runs.
 - The window or the streams it reads: `make test-client-window`. Needs a GUI session.
 - Agent processes, `ur.db` or installation: `make test-upgrade` and `make test-goose-upgrade`, one at a time. They replace `~/Applications/Ur.app` and need the signing identity; the Goose one also needs Goose. If one is interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the recovery command it prints.

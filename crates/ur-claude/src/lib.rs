@@ -179,7 +179,8 @@ impl Claude {
     fn settings(&self) -> Vec<Setting> {
         let (model, effort) = self.applied.clone().expect("reported at startup");
         let choices = self.models.iter().flatten();
-        let mut settings = vec![Setting {
+        let efforts = self.efforts(&model);
+        let model = Setting {
             id: "model".into(),
             name: "Model".into(),
             choices: (choices.map(|m| Choice {
@@ -187,28 +188,12 @@ impl Claude {
                 name: m.name.clone(),
             }))
             .collect(),
-            value: model,
-        }];
-        let efforts = self.efforts(&settings[0].value);
-        if !efforts.is_empty() {
-            let name = |effort: &String| {
-                let mut chars = effort.chars();
-                let first = chars.next().map(|c| c.to_uppercase().to_string());
-                first.unwrap_or_default() + chars.as_str()
-            };
-            settings.push(Setting {
-                id: "effort".into(),
-                name: "Effort".into(),
-                value: effort,
-                choices: (efforts.iter())
-                    .map(|e| Choice {
-                        value: e.clone(),
-                        name: name(e),
-                    })
-                    .collect(),
-            });
-        }
-        settings
+            value: model.clone(),
+        };
+        [model]
+            .into_iter()
+            .chain(Setting::effort(effort, efforts))
+            .collect()
     }
 
     /// Encode a change of `setting`, the model or the effort, to `value`. A new model keeps

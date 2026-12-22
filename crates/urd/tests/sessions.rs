@@ -714,7 +714,7 @@ impl<'a> Agent<'a> {
 
     fn stream(&self, stream: &mut TcpStream, answer: &str) {
         match self.harness {
-            "goose" => chunk(stream, &json!({"content":answer}), Some("stop")),
+            "goose" | "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
             _ => anthropic(stream, &json!({"type":"text", "text":answer})),
         }
     }
@@ -853,6 +853,104 @@ fn goose_resumes_its_context() {
     let body = goose.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
     goose.steer("Count to two.", "Skip the comma.");
+}
+
+/// A daemon whose own environment carries an override Ur must keep from Pi.
+fn pi_daemon(root: &Path, paths: &Paths) -> Daemon {
+    let mut daemon = Daemon(
+        Command::new(urd())
+            .env_clear()
+            .env("HOME", root.join("home"))
+            .env("TMPDIR", root.join("tmp"))
+            .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+            .env("PI_CODING_AGENT_DIR", root.join("absent"))
+            .env("UR_STATE_DIR", paths.state())
+            .env("UR_DATA_DIR", paths.data())
+            .spawn()
+            .unwrap(),
+    );
+    daemon.connect(paths);
+    daemon
+}
+
+#[test]
+#[ignore = "requires Pi and Node"]
+fn pi_resumes_its_context() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    loopback::configure(root);
+    // Ur's Pi configuration points at the loopback provider.
+    let home = paths.data().join("pi");
+    let models = json!({"providers":{"loopback":{
+        "baseUrl":format!("http://{}/v1", listener.local_addr().unwrap()),
+        "api":"openai-completions", "apiKey":"fixture-key",
+        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true}]}}});
+    let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
+        "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("models.json"), models.to_string()).unwrap();
+    fs::write(home.join("settings.json"), settings.to_string()).unwrap();
+    let daemon = pi_daemon(root, &paths);
+    let pi = Agent::start(&paths, listener, root, "pi");
+    let session = pi.id;
+    let (path, contents) = loopback::FILES[0];
+    let (mut stream, _) = pi.send(&format!("Read {path}."));
+    let call = json!({"index":0, "id":"call_0", "type":"function",
+        "function":{"name":"read", "arguments":json!({"path":path}).to_string()}});
+    chunk(&mut stream, &json!({"tool_calls":[call]}), None);
+    chunk(&mut stream, &json!({}), Some("tool_calls"));
+    let (mut stream, body) = pi.accept();
+    assert_eq!(body["model"], "fixture");
+    assert!(has(&body, contents), "{body}");
+    pi.answer(&mut stream, "Red maple.");
+    let file = home.join("sessions").join(format!("{session}.jsonl"));
+    assert!(file.exists());
+    let context = |body: &Value, answer| has(body, answer) && has(body, contents);
+    let configure = |setting: &str, value: &str| {
+        let (setting, value) = (setting.into(), value.into());
+        let configure = RequestBody::Configure {
+            session,
+            setting,
+            value,
+        };
+        assert_eq!(request(&paths, configure), ResponseBody::Accepted);
+    };
+    let chosen =
+        |body: &Value, effort| body["model"] == "reflect" && body["reasoning_effort"] == effort;
+    // The running agent takes chosen settings for its next request, and a stopped one
+    // starts with them.
+    configure("model", "loopback/reflect");
+    configure("effort", "low");
+    let body = pi.ask("Think a little.", "Done.");
+    assert!(chosen(&body, "low"), "{body}");
+    let mut list = watch(&paths);
+    let stop = RequestBody::StopSession { session };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    configure("effort", "high");
+    let body = pi.ask("Which tree?", "A maple.");
+    assert!(chosen(&body, "high"), "{body}");
+    assert!(context(&body, "Red maple."), "{body}");
+
+    // Interrupting a held answer leaves Pi ready for the next prompt.
+    let (mut held, _) = pi.send("Continue.");
+    chunk(&mut held, &json!({"content":"Partial"}), None);
+    let interrupt = RequestBody::Interrupt { session, work: 4 };
+    assert_eq!(request(&paths, interrupt), ResponseBody::Accepted);
+    let db = Connection::open(paths.database()).unwrap();
+    until("settling the interrupted work", || {
+        let sql = "SELECT body FROM items WHERE session=? ORDER BY position DESC LIMIT 1";
+        let item: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
+        (item == r#"{"Outcome":"Interrupted"}"#).then_some(())
+    });
+    drop(daemon);
+
+    let _daemon = pi_daemon(root, &paths);
+    let body = pi.ask("Which color?", "Red.");
+    assert!(context(&body, "A maple."), "{body}");
+    pi.steer("Count to two.", "Skip the comma.");
 }
 
 /// Streams one Anthropic message holding `block` and ends the response.

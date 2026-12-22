@@ -927,13 +927,14 @@ async fn start_inspect_interrupt_stop_and_archive(cx: &mut TestAppContext) {
     fs::create_dir(&dir).unwrap();
     let ui = Ui::open(cx, &paths, None).await;
     ui.wait(cx, "list", |_, cx| ui.view.read(cx).online());
-    ui.click(cx, "new");
-    ui.frame(cx, |w, cx| w.within("popup-menu").click(1usize, cx));
+    ui.press(cx, "cmd-n");
     cx.simulate_path_prompt_response(|opts| {
         assert!(opts.directories && !opts.files && !opts.multiple);
         None
     });
-    ui.press(cx, "cmd-n");
+    ui.click(cx, "new");
+    // The scripted agent follows Pi and Claude Code.
+    ui.frame(cx, |w, cx| w.within("popup-menu").click(2usize, cx));
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| Some(vec![dir.clone()]));
     ui.ready(cx, 1);
