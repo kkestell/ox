@@ -7,25 +7,36 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`).
 
 1. From the main workspace, create one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. Independent tasks get separate workspaces.
-2. Check `jj st` and `jj diff` in the task workspace, resolve any conflicts, verify the result and run `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
+2. Check `jj st` and read the full `jj diff` in the task workspace, delete every line the task does not need, resolve any conflicts, verify the result and run `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
 3. From a clean main workspace, use `jj new <change-id>` to advance to a direct successor, or `jj new <change-id-a> <change-id-b>` to combine independent checkpoints. Resolve conflicts in the files, confirm with `jj st` and run the required checks on the combined result before `jj commit -m "Merge <a> and <b>"`.
 4. Once the result is integrated, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace. Push only at the user's request.
 
-## Scope
+## Design rules
 
-- Build all of what the task asks and nothing beyond it.
-- Within the task, choose the design that leaves the code simplest, judged by the code that results and not by the size of the diff. That includes reshaping or deleting existing code the change builds on. Code the change does not build on stays as it is.
-- Add a function, type, trait, parameter, option, or log line only when this change uses it. Code with one caller stays inline.
-- Handle the requested behavior and failures that can affect it in normal use. Propagate other failures with `?` or panic. Don't expand the task to cover speculative edge cases.
-- Until Ur is ready for real use, saved data has no value. A change to the `ur.db` schema bumps its version with no migration or handling for older data, and the old `ur.db` is deleted, with the `pi/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
-- Validate input only at the trust boundaries below. Everything past them is valid.
-- Update a comment or document when the change alters a fact it states. Write a new one only when the task asks for it.
-- Before finishing, read the full diff and delete every line the task does not need.
+Enforce these, and every rule in this file, statically wherever possible: types, lint rules, the import graph, structural tests. A rule written only in prose is a request; a rule that fails `make lint` or `make test` is a guarantee. Never weaken a check to make a change pass; ask. Add the enforcement in the change that creates what it protects, with a test showing it rejects a violation, not before.
+
+1. **Single responsibility.** Every crate, module, type, and function has one clear responsibility, a strong boundary, and a well-defined interface.
+2. **Single ownership.** Each piece of mutable state has exactly one owner. Only that owner may change it.
+3. **Safe concurrency.** Every permitted ordering of concurrent operations preserves the system's invariants. Waiting for one operation does not block independent work.
+4. **Explicit identity.** Every request and result has an unambiguous target. That target's identity is fixed at origin and cannot transfer to a successor or replacement.
+5. **Explicit lifetimes.** Every operation and resource has a defined lifetime and one owner responsible for ending it. Work may outlive its initiator only when its lifetime and ownership are independent of the initiator's.
+6. **One source of truth.** Each fact has one authoritative source. Different views of the same fact cannot independently redefine it.
+7. **Atomic decisions.** A decision takes effect only if its prerequisites still hold. Other operations can observe the whole change or none of it, never a partial change.
+8. **No speculative handling.** Every line serves the problem at hand or addresses an edge case that the requirements name or that was observed in real use. A written requirement is never speculative, even one that is not built: design for it, and leave its code until then. Validation at trust boundaries is never speculative. For unexpected failures, fail the operation and log enough context to diagnose it rather than guessing how to recover.
+9. **Local reasoning.** A reader can understand a module from its code and its dependencies' public contracts alone. No module relies on another's implementation details.
+10. **Correct by construction.** The design rules out invalid states and transitions. Correctness does not depend on every caller remembering a check or a sequence of steps.
+11. **Simplicity.** Choose the simplest design that satisfies the other rules, judged by the code that results and not by the size of the diff.
 
 ## Trust boundaries
 
+Validate input only at these boundaries. Everything past them is valid.
+
 - Untrusted: lines read from the `urd` socket, which any process of the user's, from any build, can send; the schema version of `ur.db`, which another build may have written; harness process output; `~/.config/ur/config.json`; `UR_STATE_DIR` and `UR_DATA_DIR`.
 - Trusted: a `Hello` or `Request` returned by `read_message` after the handshake's protocol check; rows of `ur.db` under the schema version this build writes; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
+
+## Saved data
+
+Until Ur is ready for real use, saved data has no value. A change to the `ur.db` schema bumps its version with no migration or handling for older data, and the old `ur.db` is deleted, with the `pi/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
 
 ## Checks
 
