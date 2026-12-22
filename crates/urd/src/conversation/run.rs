@@ -23,6 +23,7 @@ use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
 };
 use crate::log::Log;
+use crate::mcp;
 use crate::server::Watch;
 
 /// Bytes of an agent's standard error kept to explain a failed start.
@@ -457,9 +458,11 @@ impl Sessions {
         fs::create_dir_all(&home)?;
         let token = uuid::Uuid::new_v4().to_string();
         let socket = self.socket.to_str().context("socket path is not UTF-8")?;
+        let session = id.to_string();
         let tools = ToolServer {
             program: env::current_exe()?,
-            args: vec!["mcp".into(), socket.into(), id.to_string(), token.clone()],
+            instructions: mcp::instructions(&session),
+            args: vec!["mcp".into(), socket.into(), session, token.clone()],
         };
         let (agent, launch) = Agent::start(
             harness,
@@ -469,6 +472,10 @@ impl Sessions {
             &home,
             &tools,
         );
+        if let Some((path, contents)) = &launch.file {
+            fs::create_dir_all(path.parent().context("file has no directory")?)?;
+            fs::write(path, contents)?;
+        }
         let mut command = command(&launch, Path::new(&directory))?;
         let mut child = {
             let mut agents = self.agents.lock().unwrap();

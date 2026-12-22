@@ -187,6 +187,8 @@ pub struct ToolServer {
     pub program: PathBuf,
     /// Arguments.
     pub args: Vec<String>,
+    /// What the model must know to use the tools. The server also gives them to its client.
+    pub instructions: String,
 }
 
 /// How to run one agent.
@@ -198,6 +200,8 @@ pub struct Launch {
     pub args: Vec<OsString>,
     /// Variables to set, or to remove when `None`, in order.
     pub env: Vec<(OsString, Option<OsString>)>,
+    /// A file to write before the agent starts, and its contents.
+    pub file: Option<(PathBuf, String)>,
     /// First input: the queries whose replies continue startup.
     pub first: Vec<u8>,
 }

@@ -144,7 +144,7 @@ impl Agent {
     ) -> (Self, Launch) {
         match harness {
             Harness::Pi => {
-                let (pi, launch) = Pi::start(session, home);
+                let (pi, launch) = Pi::start(session, home, tools);
                 (Self::Pi(pi), launch)
             }
             Harness::Claude => {

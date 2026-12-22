@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolStatus};
+use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
 
 /// Ur's ID for Pi, also the name of its directory.
 pub const ID: &str = "pi";
@@ -20,16 +20,18 @@ pub const NAME: &str = "Pi";
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "pi";
 
-/// Launch arguments over RPC, before those that name the conversation.
+/// Launch arguments over RPC, before those that name Ur's extension and the conversation.
 const ARGS: &[&str] = &[
     "--mode",
     "rpc",
     "--no-extensions",
-    "--no-mcp",
     "--no-skills",
     "--no-prompt-templates",
     "--tools",
-    "read,bash,edit,write",
+    "read,bash,edit,write,mcp__ur__*",
+    "--extension",
+    "builtin:mcp",
+    "--extension",
 ];
 
 // Pi repeats the entire run in one agent_end record.
@@ -152,13 +154,29 @@ fn model(model: &Value) -> Result<Model> {
     })
 }
 
+/// A Pi extension that gives the model the tools of `tools` and its instructions, which Pi
+/// leaves out for a server whose tools it declares to the model.
+fn extension(tools: &ToolServer) -> String {
+    let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct"});
+    let instructions = json!(tools.instructions);
+    format!(
+        r#"export default (pi) => {{
+  pi.registerMcpServer("ur", {server});
+  pi.on("before_agent_start", (event) => {{
+    event.systemPromptOptions.sections.ur = {instructions};
+  }});
+}};
+"#
+    )
+}
+
 impl Pi {
-    /// Start or resume the conversation of `session`.
+    /// Start or resume the conversation of `session`. `tools` is its server of Ur's tools.
     ///
     /// Pi keeps its settings, logins, models and conversations in `home`, a directory of its
     /// own, and ignores the user's Pi configuration and the inherited `PI_*` variables.
     #[must_use]
-    pub fn start(session: i64, home: &Path) -> (Self, Launch) {
+    pub fn start(session: i64, home: &Path, tools: &ToolServer) -> (Self, Launch) {
         let mut first = write(&json!({"id":"1", "type":"get_state"}));
         first.extend(write(
             &json!({"id":"models", "type":"get_available_models"}),
@@ -167,19 +185,22 @@ impl Pi {
             serial: 1,
             ..Self::default()
         };
-        let file = home.join("sessions").join(format!("{session}.jsonl"));
+        let sessions = home.join("sessions");
+        let file = sessions.join(format!("{session}.jsonl"));
+        let ur = sessions.join(format!("{session}.js"));
         let inherited = env::vars_os()
             .map(|(key, _)| key)
             .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")));
         let launch = Launch {
             program: PROGRAM.into(),
             args: (ARGS.iter().map(OsString::from))
-                .chain(["--session".into(), file.into()])
+                .chain([ur.clone().into(), "--session".into(), file.into()])
                 .collect(),
             env: inherited
                 .map(|key| (key, None))
                 .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
                 .collect(),
+            file: Some((ur, extension(tools))),
             first,
         };
         (pi, launch)

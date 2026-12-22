@@ -926,7 +926,7 @@ impl<'a> Agent<'a> {
         // Unique, as a provider's call IDs are.
         let id = format!("call_{tool}");
         let name = self.tool(tool);
-        if self.harness == "goose" {
+        if matches!(self.harness, "goose" | "pi") {
             let call = json!({"index":0, "id":id, "type":"function",
                 "function":{"name":name, "arguments":input.to_string()}});
             chunk(stream, &json!({"tool_calls":[call]}), None);
@@ -1091,15 +1091,11 @@ fn pi_daemon(root: &Path, paths: &Paths) -> Daemon {
     daemon
 }
 
-#[test]
-#[ignore = "requires Pi and Node"]
-fn pi_resumes_its_context() {
-    let (dir, paths) = roots();
-    let root = dir.path();
+/// Points Ur's Pi at a provider, which it returns.
+fn configure_pi(root: &Path, paths: &Paths) -> TcpListener {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
-    // Ur's Pi configuration points at the loopback provider.
     let home = paths.data().join("pi");
     let models = json!({"providers":{"loopback":{
         "baseUrl":format!("http://{}/v1", listener.local_addr().unwrap()),
@@ -1110,6 +1106,15 @@ fn pi_resumes_its_context() {
     fs::create_dir_all(&home).unwrap();
     fs::write(home.join("models.json"), models.to_string()).unwrap();
     fs::write(home.join("settings.json"), settings.to_string()).unwrap();
+    listener
+}
+
+#[test]
+#[ignore = "requires Pi and Node"]
+fn pi_resumes_its_context() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_pi(root, &paths);
     let daemon = pi_daemon(root, &paths);
     let pi = Agent::start(&paths, listener, root, "pi");
     let session = pi.id;
@@ -1123,7 +1128,10 @@ fn pi_resumes_its_context() {
     assert_eq!(body["model"], "fixture");
     assert!(has(&body, contents), "{body}");
     pi.answer(&mut stream, "Red maple.");
-    let file = home.join("sessions").join(format!("{session}.jsonl"));
+    let file = paths
+        .data()
+        .join("pi/sessions")
+        .join(format!("{session}.jsonl"));
     assert!(file.exists());
     let context = |body: &Value, answer| has(body, answer) && has(body, contents);
     let configure = |setting: &str, value: &str| {
@@ -1321,6 +1329,16 @@ fn goose_starts_a_child_and_hears_from_it() {
     loopback::configure(root);
     let _daemon = goose_daemon(root, &paths, &listener, &[]);
     starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "goose"));
+}
+
+#[test]
+#[ignore = "requires Pi and Node"]
+fn pi_starts_a_child_and_hears_from_it() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_pi(root, &paths);
+    let _daemon = pi_daemon(root, &paths);
+    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "pi"));
 }
 
 #[test]

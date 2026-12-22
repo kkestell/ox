@@ -39,7 +39,8 @@ test-goose:
 
 .PHONY: test-pi
 test-pi:
-	scripts/test-named.sh '-p urd --test sessions' pi_resumes_its_context
+	scripts/test-named.sh '-p urd --test sessions' \
+		pi_resumes_its_context pi_starts_a_child_and_hears_from_it
 
 # CLAUDE names the Claude Code executable, which must run with a private HOME.
 CLAUDE ?= $(shell command -v claude)

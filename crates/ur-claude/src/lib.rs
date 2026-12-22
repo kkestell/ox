@@ -168,6 +168,7 @@ impl Claude {
                 .map(|key| (key, None))
                 .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
                 .collect(),
+            file: None,
             first,
         };
         (claude, launch)

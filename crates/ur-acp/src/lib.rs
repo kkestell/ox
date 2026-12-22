@@ -188,6 +188,7 @@ impl Acp {
             program: program.clone(),
             args: args.iter().map(OsString::from).collect(),
             env: Vec::new(),
+            file: None,
             first: line(&json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
                 "params":{"protocolVersion":VERSION, "clientCapabilities":{}}})),
         };

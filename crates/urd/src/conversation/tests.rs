@@ -24,6 +24,7 @@ pub(super) fn tools() -> ToolServer {
         args: ["mcp", "/state/urd.sock", "1", "token"]
             .map(Into::into)
             .into(),
+        instructions: "You are session 1.".into(),
     }
 }
 
