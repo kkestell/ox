@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ur_protocol::{Connection, Request, RequestBody, ResponseBody, SessionInfo};
+use ur_protocol::{ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
 
 use crate::BUILD_ID;
 
@@ -24,7 +24,7 @@ pub fn instructions(session: &str) -> String {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateSession {
-    name: String,
+    name: ChildName,
     message: String,
     directory: Option<String>,
     harness: Option<String>,

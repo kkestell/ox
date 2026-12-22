@@ -130,7 +130,10 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
         |arguments: Value| call(&paths, "parent", "create_session", &arguments).unwrap_err();
     let again = refused(json!({"name":"tests", "message":"three"}));
     assert_eq!(again, "you already have a child named tests");
-    refused(json!({"name":"not a name", "message":"three"}));
+    for name in ["", "not a name"] {
+        let invalid = refused(json!({"name":name, "message":"three"}));
+        assert_eq!(invalid, "a name is letters, digits, - and _");
+    }
     refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
     let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
     assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");

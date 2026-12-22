@@ -55,6 +55,7 @@
 mod connection;
 mod frame;
 mod message;
+mod name;
 mod paths;
 
 #[doc(inline)]
@@ -66,6 +67,8 @@ pub use message::{
     ChildExit, ClientInfo, HarnessInfo, Hello, HelloReply, PROTOCOL, Request, RequestBody,
     Response, ResponseBody, SessionInfo, SessionState, Stop, Welcome,
 };
+#[doc(inline)]
+pub use name::ChildName;
 #[doc(inline)]
 pub use paths::Paths;
 #[doc(inline)]

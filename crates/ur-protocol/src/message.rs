@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ur_harness::{Item, Message, Setting};
 
+use crate::ChildName;
+
 /// The protocol version this build speaks.
 pub const PROTOCOL: u32 = 14;
 
@@ -179,7 +181,7 @@ pub enum RequestBody {
         /// The secret of the agent process that asks.
         token: String,
         /// The child's permanent name.
-        name: String,
+        name: ChildName,
         /// The child's first message.
         message: String,
         /// Working directory, if not the parent's. A relative one starts there.
@@ -468,7 +470,7 @@ mod tests {
                 id: 2,
                 body: RequestBody::StartChild {
                     token: "<token>".into(),
-                    name: "tests".into(),
+                    name: "tests".to_owned().try_into().unwrap(),
                     message: "Run them".into(),
                     directory: None,
                     harness: Some("pi".into()),

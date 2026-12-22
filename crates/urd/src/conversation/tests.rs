@@ -630,6 +630,15 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     );
 }
 
+/// A child of session `parent` called "tests".
+fn child_of(parent: i64) -> store::NewChild {
+    store::NewChild {
+        parent,
+        name: "tests".to_owned().try_into().unwrap(),
+        message: from_session("project-1", "go"),
+    }
+}
+
 fn save(store: &store::Store, id: i64, session: &mut Session) -> Option<i64> {
     session.save(|session| store.save(id, session)).unwrap()
 }
@@ -639,11 +648,7 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store::Store::open(&dir.path().join("ur.db")).unwrap();
     let parent = store.create("/project", "goose", &[], None).unwrap().0;
-    let child = store::NewChild {
-        parent,
-        name: "tests",
-        message: from_session("project-1", "go"),
-    };
+    let child = child_of(parent);
     let child = store.create("/project", "goose", &[], Some(&child));
     let child = child.unwrap().0;
     let waiting = store.waiting(child).unwrap();
@@ -734,11 +739,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
         assert_eq!(resume, [] as [i64; 0]);
     }
     assert_eq!(store.waiting(id).unwrap().len(), 1);
-    let child = store::NewChild {
-        parent: id,
-        name: "tests",
-        message: from_session("project-1", "go"),
-    };
+    let child = child_of(id);
     let child = store.create("/project", "goose", &[], Some(&child));
     let child = child.unwrap().0;
     let mut s = Session::new(
@@ -814,17 +815,10 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
-    let create = |child: Option<&store::NewChild<'_>>| {
-        store.create("/project", "goose", &[], child).unwrap().0
-    };
+    let create =
+        |child: Option<&store::NewChild>| store.create("/project", "goose", &[], child).unwrap().0;
     let [paused, parked] = [create(None), create(None)];
-    let children = [paused, parked].map(|parent| {
-        create(Some(&store::NewChild {
-            parent,
-            name: "tests",
-            message: from_session("project-1", "go"),
-        }))
-    });
+    let children = [paused, parked].map(|parent| create(Some(&child_of(parent))));
     let texts = |store: &store::Store, id| -> Vec<String> {
         let waiting = store.waiting(id).unwrap().into_iter();
         waiting.map(|prompt| prompt.message.text).collect()

@@ -15,10 +15,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use ur_harness::{Launch, ToolServer};
-use ur_protocol::{Paths, ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{ChildName, Paths, ResponseBody, SessionInfo, SessionState};
 
 use super::session::Session;
-use super::store::{NewChild, Stopped, Store};
+use super::store::{NewChild, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
 };
@@ -246,13 +246,13 @@ impl Sessions {
     pub fn start_child(
         self: &Arc<Self>,
         token: &str,
-        name: &str,
+        name: ChildName,
         message: String,
         directory: Option<String>,
         harness: Option<String>,
     ) -> Result<i64> {
         let id = self.holder(token)?;
-        let parent = self.store.load(id)?;
+        let parent = self.store.setup(id)?;
         ensure!(
             parent.parent.is_none(),
             "a child session can’t start sessions"
@@ -303,7 +303,7 @@ impl Sessions {
         directory: &Path,
         harness: &str,
         settings: &[Setting],
-        child: Option<&NewChild<'_>>,
+        child: Option<&NewChild>,
     ) -> Result<i64> {
         let harness = self.harness(harness)?;
         ensure!(directory.is_absolute(), "expected an absolute directory");
@@ -442,14 +442,17 @@ impl Sessions {
         id: i64,
     ) -> Result<()> {
         let Stopped {
-            parent,
-            directory,
-            harness,
-            settings,
+            setup,
             conversation,
             items,
             waiting,
         } = self.store.load(id)?;
+        let Setup {
+            parent,
+            directory,
+            harness,
+            settings,
+        } = setup;
         let harness = self.harness(&harness)?;
         // Each harness keeps its files in a directory of its own.
         let home = self.data.join(harness.id());
