@@ -24,8 +24,8 @@ use crate::log::Log;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Build identifier embedded by the build script.
-const BUILD_ID: &str = env!("UR_BUILD_ID");
+/// Build identifier for the log and the handshake.
+const BUILD_ID: &str = "dev";
 
 /// How long a ready session waits for input before urd parks it.
 const PARK_AFTER: Duration = Duration::from_mins(10);

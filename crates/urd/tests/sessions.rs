@@ -32,7 +32,7 @@ fn serve(paths: &Paths) -> Server<'_> {
 }
 
 fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
-    let daemon = common::scripted(urd(), paths, args);
+    let daemon = common::scripted(paths, args);
     Server {
         paths,
         db: Connection::open(paths.database()).unwrap(),

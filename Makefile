@@ -1,15 +1,6 @@
-.PHONY: dev web-deps lint test format bundle install uninstall
-
-# Match the certificate name rather than its annually changing fingerprint.
-SIGN_IDENTITY ?= Apple Development
+.PHONY: dev web-deps lint test format
 
 CARGO_TARGET_DIR ?= target
-MACOS_DIR := macos
-BUNDLE := $(CARGO_TARGET_DIR)/bundle/Ur.app
-INSTALLED := $(HOME)/Applications/Ur.app
-
-# One identifier for the entire release build, even for two installs in the same second.
-BUILD_ID := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)$(shell test -z "$$(git status --porcelain 2>/dev/null)" || echo -dirty)-$(shell date -u +%Y%m%dT%H%M%S.%NZ)
 
 # Serve the web client on this machine, restarting on changes. It talks to the running urd.
 dev: web-deps
@@ -60,34 +51,3 @@ test-claude:
 format: web-deps
 	cargo fmt --all
 	cd web && bun fmt
-
-# Sign each nested executable before sealing the bundle.
-bundle:
-	UR_BUILD_ID=$(BUILD_ID) cargo build --workspace --release --locked --target-dir "$(CARGO_TARGET_DIR)"
-	rm -rf "$(BUNDLE)"
-	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Library/LaunchAgents"
-	cp "$(MACOS_DIR)/Info.plist" "$(BUNDLE)/Contents/Info.plist"
-	cp "$(MACOS_DIR)/org.kkestell.ur.plist" "$(BUNDLE)/Contents/Library/LaunchAgents/"
-	for exe in ur urd; do \
-		cp "$(CARGO_TARGET_DIR)/release/$$exe" "$(BUNDLE)/Contents/MacOS/" || exit 1; \
-	done
-	codesign --force --sign "$(SIGN_IDENTITY)" --identifier org.kkestell.ur.urd "$(BUNDLE)/Contents/MacOS/urd"
-	codesign --force --sign "$(SIGN_IDENTITY)" "$(BUNDLE)"
-	codesign --verify --strict "$(BUNDLE)"
-
-# Install in ~/Applications and restart urd from the new bundle.
-install: bundle
-	"$(BUNDLE)/Contents/MacOS/ur" install
-	@printf 'Installed Ur build: %s\n' "$(BUILD_ID)"
-
-# Unregister urd and remove the installed bundle.
-uninstall:
-	"$(INSTALLED)/Contents/MacOS/ur" uninstall
-
-# These gates replace the real Ur.app. Keep the ordinary bundle for recovery.
-.PHONY: test-upgrade test-goose-upgrade
-test-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' launchd_restarts_a_killed_urd
-
-test-goose-upgrade: bundle
-	UR_RECOVERY_BUNDLE="$(BUNDLE)" scripts/test-named.sh '-p ur --test upgrade' installed_upgrade_continues_goose_work

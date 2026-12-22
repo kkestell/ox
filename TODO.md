@@ -202,12 +202,12 @@ Those controls don’t affect real agents yet.
 
 ## Mac app, daemon, and recovery
 
-- [x] Install a local Mac daemon, keep sessions running independently of the
-  client, reconnect automatically, and synchronize live sessions across clients.
+- [x] Run a local daemon, keep sessions running independently of the client,
+  reconnect automatically, and synchronize live sessions across clients.
 - [x] Open a session by ID, persist history and settings, park idle agents, and
   resume on the next send. Indicate interrupted work after a daemon restart.
 - [ ] Ship a launchable Mac client that starts or connects to the bundled daemon.
-  Ur’s Mac bundle installs the service; its web client runs separately.
+  Ur’s daemon and web client each run from the checkout.
 - [ ] Quit the daemon and its sessions separately from the menu bar, with a
   second Quit to force exit. Allow replacing the app without interrupting the
   running daemon’s turns; pick up the new daemon on restart.

@@ -17,7 +17,6 @@ for name; do
         exit 1
     fi
 done
-# Stop on the first failure; it may have failed to restore the installed app.
 for name; do
     cargo test $options --locked -- --ignored --exact --nocapture "$name"
 done

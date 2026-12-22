@@ -11,15 +11,12 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 use ur_protocol::{
-    ClientInfo, Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, Welcome, read_message, write_message,
+    Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
+    read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
-    let Some(executable) = option_env!("CARGO_BIN_EXE_urd") else {
-        panic!("only urd integration tests have an implicit daemon binary");
-    };
-    Path::new(executable)
+    Path::new(env!("CARGO_BIN_EXE_urd"))
 }
 
 pub const HANG: Duration = Duration::from_secs(60);
@@ -55,8 +52,8 @@ pub fn pid(raw: u32) -> Pid {
 
 pub struct Daemon(pub Child);
 
-pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../urd/tests/fixtures/acp/agent");
+pub fn scripted(paths: &Paths, args: &[&str]) -> Daemon {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp/agent");
     let config = paths.state().join(".config/ur");
     fs::create_dir_all(&config).unwrap();
     let agent = paths.state().join("agent");
@@ -66,7 +63,7 @@ pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
     let agents = r#"{"agents":[{"id":"fixture","name":"Fixture","command":["agent"]}]}"#;
     fs::write(config.join("config.json"), agents).unwrap();
     let mut daemon = Daemon(
-        Command::new(urd)
+        Command::new(urd())
             .args(args)
             .env_clear()
             .env("HOME", paths.state())
@@ -80,7 +77,7 @@ pub fn scripted(urd: &Path, paths: &Paths, args: &[&str]) -> Daemon {
     daemon
 }
 
-// Stop urd as launchd does, so it stops its agents.
+// Stop urd with SIGTERM, so it stops its agents.
 impl Drop for Daemon {
     fn drop(&mut self) {
         if self.0.try_wait().unwrap().is_none() {
@@ -142,37 +139,28 @@ pub fn raw(paths: &Paths) -> BufReader<UnixStream> {
 }
 
 pub struct Client {
-    pub welcome: Welcome,
     reader: BufReader<UnixStream>,
 }
 
 impl Client {
     pub fn new(paths: &Paths) -> Self {
-        Self::named(paths, "test")
-    }
-
-    pub fn named(paths: &Paths, name: &str) -> Self {
-        Self::hello(paths, name, PROTOCOL)
-    }
-
-    pub fn hello(paths: &Paths, name: &str, protocol: u32) -> Self {
         let mut reader = raw(paths);
         write_message(
             reader.get_ref(),
             &Hello {
-                protocol,
-                name: name.into(),
+                protocol: PROTOCOL,
+                name: "test".into(),
                 build: "dev".into(),
                 pid: std::process::id(),
             },
         )
         .unwrap();
-        let Some(HelloReply::Welcome(welcome)) =
+        let Some(HelloReply::Welcome(_)) =
             read_message(&mut reader).expect("test hung or failed reading welcome")
         else {
             panic!("handshake refused")
         };
-        Self { welcome, reader }
+        Self { reader }
     }
 
     pub fn send(&self, id: u64, body: RequestBody) {
@@ -185,14 +173,6 @@ impl Client {
             .expect("urd closed connection");
         assert_eq!(response.id, id);
         response.body
-    }
-
-    pub fn list_clients(&mut self) -> Vec<ClientInfo> {
-        self.send(4, RequestBody::ListClients);
-        let ResponseBody::Clients { clients } = self.reply(4) else {
-            panic!("expected client list")
-        };
-        clients
     }
 }
 
