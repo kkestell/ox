@@ -152,7 +152,7 @@ impl Agent {
                 (Self::Claude(claude), launch)
             }
             Harness::Acp { command, env, .. } => {
-                let (acp, launch) = Acp::start(command, conversation, directory);
+                let (acp, launch) = Acp::start(command, conversation, directory, tools);
                 let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
                 let env = env.iter().map(variable).collect();
                 (Self::Acp(acp), Launch { env, ..launch })

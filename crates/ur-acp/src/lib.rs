@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolStatus};
+use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
 
 /// The protocol version Ur speaks.
 const VERSION: u64 = 1;
@@ -31,6 +31,8 @@ pub struct Acp {
     line: Vec<u8>,
     serial: u64,
     directory: PathBuf,
+    /// The MCP servers the agent connects to, as ACP lists them.
+    servers: Value,
     /// The conversation to resume, or the one the agent started.
     session: Option<String>,
     pending: HashMap<u64, Pending>,
@@ -160,7 +162,7 @@ fn progress(ix: usize, update: &Value, out: &mut Record<'_>) -> Result<()> {
 
 impl Acp {
     /// Start the conversation of the agent `command` runs in `directory`, or resume
-    /// `conversation`.
+    /// `conversation`. `tools` is its server of Ur's tools.
     ///
     /// # Panics
     /// If `command` is empty.
@@ -169,12 +171,14 @@ impl Acp {
         command: &[String],
         conversation: Option<&str>,
         directory: &Path,
+        tools: &ToolServer,
     ) -> (Self, Launch) {
         let mut pending = HashMap::new();
         pending.insert(1, Pending::Initialize);
         let acp = Self {
             serial: 1,
             directory: directory.into(),
+            servers: json!([{"name":"ur", "command":tools.program, "args":tools.args, "env":[]}]),
             session: conversation.map(Into::into),
             pending,
             ..Self::default()
@@ -323,7 +327,7 @@ impl Acp {
                     *version == VERSION,
                     "the agent speaks ACP version {version}"
                 );
-                let mut params = json!({"cwd":self.directory, "mcpServers":[]});
+                let mut params = json!({"cwd":self.directory, "mcpServers":self.servers});
                 let method = match &self.session {
                     Some(session) => {
                         ensure!(

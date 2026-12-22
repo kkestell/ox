@@ -34,7 +34,8 @@ test: web-deps
 .PHONY: test-goose
 test-goose:
 	scripts/test-named.sh '-p urd --bin urd' conversation::live::read_interrupt_follow_up
-	scripts/test-named.sh '-p urd --test sessions' goose_resumes_its_context
+	scripts/test-named.sh '-p urd --test sessions' \
+		goose_resumes_its_context goose_starts_a_child_and_hears_from_it
 
 .PHONY: test-pi
 test-pi:

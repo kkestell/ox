@@ -913,6 +913,30 @@ impl<'a> Agent<'a> {
         }
     }
 
+    /// What the model knows Ur's `tool` as.
+    fn tool(&self, tool: &str) -> String {
+        match self.harness {
+            "goose" => format!("ur__{tool}"),
+            _ => format!("mcp__ur__{tool}"),
+        }
+    }
+
+    /// Has the model call Ur's `tool`.
+    fn call(&self, stream: &mut TcpStream, tool: &str, input: &Value) {
+        // Unique, as a provider's call IDs are.
+        let id = format!("call_{tool}");
+        let name = self.tool(tool);
+        if self.harness == "goose" {
+            let call = json!({"index":0, "id":id, "type":"function",
+                "function":{"name":name, "arguments":input.to_string()}});
+            chunk(stream, &json!({"tool_calls":[call]}), None);
+            chunk(stream, &json!({}), Some("tool_calls"));
+        } else {
+            let call = json!({"type":"tool_use", "id":id, "name":name, "input":input});
+            anthropic(stream, &call);
+        }
+    }
+
     fn answer(&self, stream: &mut TcpStream, answer: &str) {
         self.stream(stream, answer);
         let db = Connection::open(self.paths.database()).unwrap();
@@ -1222,14 +1246,8 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-#[test]
-#[ignore = "requires Claude Code"]
-fn claude_starts_a_child_and_hears_from_it() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = configure_claude(root, &paths);
-    let _daemon = claude_daemon(root, &paths);
-    let parent = Agent::start(&paths, listener, root, "claude");
+/// Has `parent` start a child on its own harness, hear its answer and send it a message.
+fn starts_a_child_and_hears_from_it(parent: &Agent) {
     // The next requests of the parent and its child, which come in either order.
     let both = || {
         let [a, b] = [parent.accept(), parent.accept()];
@@ -1247,16 +1265,15 @@ fn claude_starts_a_child_and_hears_from_it() {
         "list_sessions",
         "read_session",
     ] {
-        assert!(tools.contains(&format!("mcp__ur__{tool}")), "{tools}");
+        assert!(tools.contains(&parent.tool(tool)), "{tools}");
     }
     assert!(
         body.to_string()
             .contains(&format!("You are session {}.", parent.id)),
         "{body}"
     );
-    let call = json!({"type":"tool_use", "id":"toolu_0", "name":"mcp__ur__create_session",
-        "input":{"name":"tests", "message":"Count the trees."}});
-    anthropic(&mut stream, &call);
+    let input = json!({"name":"tests", "message":"Count the trees."});
+    parent.call(&mut stream, "create_session", &input);
     let ((mut stream, body), (mut child, first)) = both();
     assert!(has(&body, "Started session "), "{body}");
     assert!(
@@ -1279,9 +1296,8 @@ fn claude_starts_a_child_and_hears_from_it() {
         "{body}"
     );
 
-    let call = json!({"type":"tool_use", "id":"toolu_1", "name":"mcp__ur__send_message",
-        "input":{"to":"tests", "message":"Name them."}});
-    anthropic(&mut stream, &call);
+    let input = json!({"to":"tests", "message":"Name them."});
+    parent.call(&mut stream, "send_message", &input);
     let ((mut stream, body), (mut child, second)) = both();
     assert!(has(&body, "Sent."), "{body}");
     assert!(
@@ -1293,6 +1309,28 @@ fn claude_starts_a_child_and_hears_from_it() {
     let (mut stream, body) = parent.accept();
     assert!(has(&body, "Maple and oak."), "{body}");
     parent.answer(&mut stream, "Done.");
+}
+
+#[test]
+#[ignore = "requires Goose"]
+fn goose_starts_a_child_and_hears_from_it() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    loopback::configure(root);
+    let _daemon = goose_daemon(root, &paths, &listener, &[]);
+    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "goose"));
+}
+
+#[test]
+#[ignore = "requires Claude Code"]
+fn claude_starts_a_child_and_hears_from_it() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_claude(root, &paths);
+    let _daemon = claude_daemon(root, &paths);
+    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "claude"));
 }
 
 #[test]

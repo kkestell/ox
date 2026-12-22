@@ -21,8 +21,16 @@ fn goose() -> Harness {
 pub(super) fn tools() -> ToolServer {
     ToolServer {
         program: "/bin/urd".into(),
-        args: vec!["mcp".into(), "/state/urd.sock".into(), "token".into()],
+        args: ["mcp", "/state/urd.sock", "1", "token"]
+            .map(Into::into)
+            .into(),
     }
+}
+
+/// The tool server of `tools`, as ACP lists it.
+fn servers() -> Value {
+    json!([{"name":"ur", "command":"/bin/urd", "env":[],
+        "args":["mcp", "/state/urd.sock", "1", "token"]}])
 }
 
 pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
@@ -199,8 +207,12 @@ fn recorded_reads() {
     let (mut c, start) = start();
     let mut sent = Some(written(start));
     for line in RECORDING.split_inclusive('\n') {
-        let message: Value = serde_json::from_str(line).unwrap();
+        let mut message: Value = serde_json::from_str(line).unwrap();
         if message.get("id").is_some() && message.get("method").is_some() {
+            // The recording predates the tool server.
+            if message["method"] == "session/new" {
+                message["params"]["mcpServers"] = servers();
+            }
             let prompt = &message["params"]["prompt"][0]["text"];
             let sent = sent
                 .take()
@@ -517,7 +529,7 @@ fn resuming_loads_the_conversation_without_replaying_it() {
     assert_eq!(
         load,
         json!({"jsonrpc":"2.0", "id":2, "method":"session/load",
-            "params":{"sessionId":"s", "cwd":"/project", "mcpServers":[]}})
+            "params":{"sessionId":"s", "cwd":"/project", "mcpServers":servers()}})
     );
     chunk(&mut c, "user_message_chunk", "earlier");
     chunk(&mut c, "agent_message_chunk", "reply");
