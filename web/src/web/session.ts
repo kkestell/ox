@@ -186,8 +186,8 @@ export type Command =
   | { type: "session.watch"; session: SessionId | null }
   /**
    * Sends a prompt: it starts a turn, starting the session's process first if
-   * it has none, or steers the turn running. In a session whose process is
-   * starting it waits for that.
+   * it has none, or steers the turn running. Otherwise urd keeps it until the
+   * process can take it.
    */
   | { type: "session.prompt"; session: SessionId; text: string }
   /** Changes one of an idle session's settings. */

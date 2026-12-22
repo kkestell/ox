@@ -235,15 +235,16 @@ test("a working session shows its steers and stops on request", async () => {
   page.stop();
 });
 
-test("an agent that fails to start says why and leaves the prompt to send again", async () => {
+test("an agent that fails to start says why and leaves the prompt waiting", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
   const { id } = await page.start("startup", "Hello");
-  expect(page.model.state.dialog).toMatchObject({ title: "Can’t Send" });
-  expect(page.model.state.composing.get(id)?.text).toBe("Hello");
-  expect(page.model.state.server?.sessions.get(id)?.failure).toContain(
-    "fixture startup failed",
+  await page.until(
+    ({ server }) =>
+      server?.watched?.id === id && server.watched.failure !== null,
   );
+  expect(page.watched?.failure).toContain("fixture startup failed");
+  expect(page.watched?.steers).toEqual(["Hello"]);
   page.stop();
 });
 

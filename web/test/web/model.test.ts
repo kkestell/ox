@@ -344,7 +344,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   expect(page.commands().at(-1)).toEqual(watch("s9"));
 });
 
-test("a draft whose session's agent fails to start leaves its text in that session's composer", async () => {
+test("a draft whose prompt is refused leaves its text in its session's composer", async () => {
   const page = new Page();
   page.connect(snapshot());
   const id = draft(page, "Fix the bug");
@@ -353,7 +353,7 @@ test("a draft whose session's agent fails to start leaves its text in that sessi
   page.last("session.create").resolve({ session: "s9" });
   await Promise.resolve();
   await Promise.resolve();
-  page.last("session.prompt").reject(new Error("exited during startup"));
+  page.last("session.prompt").reject(new Error("agent not found"));
   await submitted;
   expect(page.state.drafts.size).toBe(0);
   expect(page.state.route).toEqual({ kind: "session", id: "s9" });
@@ -361,7 +361,7 @@ test("a draft whose session's agent fails to start leaves its text in that sessi
     text: "Fix the bug",
     pending: false,
   });
-  expect(page.state.dialog).toMatchObject({ message: "exited during startup" });
+  expect(page.state.dialog).toMatchObject({ message: "agent not found" });
 });
 
 test("a draft on the agent's defaults waits for the agent to say what they are", () => {

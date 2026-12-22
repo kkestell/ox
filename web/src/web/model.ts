@@ -423,8 +423,8 @@ export class Model {
   /**
    * Starts a session with the draft as its first prompt, showing the session
    * if the draft is still what the page shows. The draft stays until urd has
-   * a session for it, so a refused one keeps its text. If the session's agent
-   * then fails to start, the text waits in its composer.
+   * a session for it, so a refused one keeps its text. If urd then refuses
+   * the prompt, the text waits in the session's composer.
    */
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);

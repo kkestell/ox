@@ -63,8 +63,6 @@ export class Connection implements Socket {
   private ready = false;
   private nextId = 1;
   private readonly pending = new Map<number, Pending<Response>>();
-  /** Those waiting for any session to change. */
-  private waiting: Pending<void>[] = [];
   private agents: Agent[] = [];
   private readonly sessions = new Map<SessionId, SessionInfo>();
   /** The sample child's parent, if there is a session to be one. */
@@ -132,7 +130,6 @@ export class Connection implements Socket {
         return this.openConversation(command.session);
       case "session.prompt": {
         const session = urdId(command.session);
-        await this.started(command.session);
         await this.request({ type: "send", session, text: command.text });
         return null;
       }
@@ -186,22 +183,6 @@ export class Connection implements Socket {
     this.workspaces = workspaces;
     this.kept.write(JSON.stringify(workspaces));
     this.events.onMessage({ type: "workspaces", workspaces });
-  }
-
-  /** Waits for a session's agent to start, if it is starting, or says why it did not. */
-  private async started(session: SessionId) {
-    let waited = false;
-    for (;;) {
-      const state = this.sessions.get(session)?.state;
-      // urd may answer that a session started before it lists it.
-      if (state !== undefined && state !== "Starting") break;
-      waited = true;
-      await new Promise<void>((resolve, reject) => {
-        this.waiting.push({ resolve, reject });
-      });
-    }
-    const failure = this.summary(session)?.failure;
-    if (waited && failure) throw new Error(failure);
   }
 
   /** Session `session` as the page shows it, if there is one. */
@@ -314,11 +295,9 @@ export class Connection implements Socket {
       this.ready = false;
       const lost: Pick<Pending<never>, "reject">[] = [
         ...this.pending.values(),
-        ...this.waiting,
         ...(this.watch === null ? [] : [this.watch]),
       ];
       this.pending.clear();
-      this.waiting = [];
       this.watch = null;
       this.sessions.clear();
       for (const { reject } of lost) {
@@ -370,9 +349,6 @@ export class Connection implements Socket {
       const id = String(response.session.id);
       this.sessions.set(id, response.session);
       this.publish(id);
-      const waiting = this.waiting;
-      this.waiting = [];
-      for (const { resolve } of waiting) resolve();
     } else if (response.type === "snapshot_end") {
       this.ready = true;
       this.retryMs = firstRetryMs;
