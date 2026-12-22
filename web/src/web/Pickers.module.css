@@ -1,0 +1,59 @@
+@import "./tokens.css";
+
+/* The option's name, then its value, which looks like the draft's workspace
+   picker. */
+.picker {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: var(--space-4);
+  color: var(--color-label-secondary);
+  font-size: var(--text-body);
+}
+
+.name {
+  color: var(--color-label-tertiary);
+}
+
+/* The select fills the cell, and its chevrons sit over its end, letting
+   presses through to it. */
+.control {
+  display: inline-grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.control > * {
+  grid-area: 1 / 1;
+}
+
+.control select {
+  min-width: 0;
+  min-height: var(--row-height);
+  /* The end leaves room for the chevrons. */
+  padding: 0 var(--space-7) 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  appearance: none;
+  field-sizing: content;
+}
+
+.control select:enabled:hover {
+  background: var(--color-fill);
+}
+
+.control select:disabled {
+  opacity: var(--opacity-muted);
+}
+
+.control svg {
+  justify-self: end;
+  width: var(--text-xs);
+  height: var(--text-body);
+  margin-inline-end: var(--space-4);
+  pointer-events: none;
+}

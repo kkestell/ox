@@ -1,0 +1,19 @@
+engine biome(1.0)
+language js
+
+or {
+  JsxAttribute(name=$attribute, initializer=$init) as $style where {
+    $attribute <: r"style",
+    not $init <: JsxAttributeInitializerClause(value=JsxExpressionAttributeValue(expression=JsObjectExpression())),
+    register_diagnostic(span=$style, message="Write explicit style={{ ... }} properties so their names and values can be checked.")
+  },
+  or { JsPropertyObjectMember(name=$name), JsShorthandPropertyObjectMember(name=$name) } as $property where {
+    $property <: within JsxAttribute(name=$attribute) where { $attribute <: r"style" },
+    $name <: r"^[\"']?(?:(?:padding|margin)(?:[A-Z][a-zA-Z]*|-[a-z-]+)?|(?:grid(?:Row|Column)?|row|column)Gap|(?:grid-)?(?:row-|column-)?gap|--(?:space-[0-9]+|safe-(?:top|bottom|left|right)))[\"']?$",
+    register_diagnostic(span=$property, message="Set spacing in CSS using the spacing tokens.")
+  },
+  or { JsSpread(), JsComputedMemberName() } as $key where {
+    $key <: within JsxAttribute(name=$attribute) where { $attribute <: r"style" },
+    register_diagnostic(span=$key, message="Use explicit inline style keys. Spreads and computed keys hide spacing overrides.")
+  }
+}

@@ -1,0 +1,137 @@
+/* Every design value in the client. Each color is light-dark(<light>, <dark>);
+   the rest of the client reads these only through var(--…). */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --color-background: light-dark(#fff, #101010);
+  --color-sidebar: light-dark(#fafafa, #171717);
+  --color-header: var(--color-background);
+  --color-popover: light-dark(#fff, #171717);
+  --color-floating: light-dark(#fff, #3a3a3c);
+  --color-composer: light-dark(#fff, oklch(0.269 0 0));
+  --color-composer-border: light-dark(oklch(0.922 0 0), rgb(255 255 255 / 10%));
+  --color-bubble: light-dark(oklch(0.96 0 0), oklch(0.269 0 0));
+
+  /* Text */
+  --color-label: light-dark(#000, #fff);
+  --color-label-secondary: light-dark(#737373, #a1a1a1);
+  --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
+
+  /* Lines and fills */
+  --color-separator: light-dark(#d5d5d5, #3e3e3e);
+  --color-pane-separator: light-dark(#e5e5e5, #2c2c2c);
+  --color-fill: light-dark(rgb(120 120 128 / 16%), rgb(120 120 128 / 32%));
+  --color-row-selected: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+  --color-overlay: light-dark(rgb(0 0 0 / 30%), rgb(0 0 0 / 55%));
+  /* The current color at full opacity, resolved where it is used. */
+  --color-current-opaque: rgb(from currentColor r g b / 1);
+
+  /* Components */
+  --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
+  --color-menu-label-disabled: light-dark(
+    rgb(0 0 0 / 50%),
+    rgb(255 255 255 / 55%)
+  );
+
+  /* Accents */
+  --color-accent: light-dark(#007aff, #0a84ff);
+  --color-on-accent: #fff;
+  --color-success: light-dark(#34c759, #30d158);
+  --color-idle: light-dark(#aeaeb2, #636366);
+  --color-error: light-dark(#e50000, #ff6467);
+
+  /* Syntax, after Xcode's default themes */
+  --color-syntax-keyword: light-dark(#9b2393, #fc5fa3);
+  --color-syntax-string: light-dark(#c41a16, #fc6a5d);
+  --color-syntax-number: light-dark(#1c00cf, #d0bf69);
+  --color-syntax-title: light-dark(#326d74, #67b7a4);
+  --color-syntax-type: light-dark(#0b4f79, #5dd8ff);
+
+  /* Spacing */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 18px;
+  --radius-full: 9999px;
+
+  /* Type */
+  --font-sans: -apple-system, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 17px;
+  --text-body: var(--text-md);
+  --text-subheading: var(--text-sm);
+  --weight-semibold: 600;
+  --leading-body: 1.5;
+  --leading-code: 1.4;
+
+  /* Border; a 1px border is written in place. */
+  --focus-ring-width: 3px;
+  --quote-rule-width: 3px;
+
+  /* Shadow */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+
+  /* Motion */
+  --duration-loop: 1s;
+
+  /* Masks; a mask reads only alpha, so it has no dark value. */
+  --mask-fade-end: linear-gradient(
+    to right,
+    #000 calc(100% - var(--space-7)),
+    transparent
+  );
+
+  /* Layout */
+  --header-height: 52px;
+  --sidebar-width: 280px;
+  --sidebar-min-width: 220px;
+  --sidebar-max-width: 400px;
+  --processes-width: 280px;
+  --processes-min-width: 200px;
+  --processes-max-width: 480px;
+  --detail-min-width: 320px;
+  --detail-column-width: 832px;
+  --opacity-muted: 0.5;
+
+  /* Controls */
+  --button-color: var(--color-label);
+  /* Set where icon buttons sit among other chrome, as in a header. */
+  --icon-button-color: var(--button-color);
+  --dialog-width: 360px;
+  --empty-state-text-width: 360px;
+  --menu-min-width: 176px;
+  --row-height: 32px;
+  --icon-button-size: 32px;
+  --icon-size: 18px;
+  --icon-sm: 14px;
+  --session-dot-icon-size: 16px;
+  --badge-size: 14px;
+  /* An icon beside text sits in a slot one line of that text tall and
+     centers in it, so it centers on the text's first line. */
+  --icon-slot: 1lh;
+  --empty-state-icon-size: 48px;
+  --tool-detail-max-height: 320px;
+  /* Steers and calls waiting for approval take at most this much together,
+     so the composer and Stop stay in reach. */
+  --waiting-max-height: 50vh;
+  --composer-line: 1.4em;
+  --composer-lines: 8;
+  --composer-action-disc: 24px;
+}

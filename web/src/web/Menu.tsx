@@ -1,0 +1,165 @@
+import { Check, type LucideIcon } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type Ref,
+  type RefObject,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { menuPosition, type Point } from "./geometry";
+import styles from "./Menu.module.css";
+
+type MenuItem = {
+  /** Unique in its menu: what the item acts on, such as a folder's path. */
+  id: string;
+  label: string;
+  icon?: LucideIcon;
+  /** Absent for an item that is shown but cannot be chosen. */
+  onSelect?: (() => void) | undefined;
+  /** Set for one of a set of choices: whether it is the current one. */
+  checked?: boolean;
+};
+
+/** Opens a menu that has no button at a point, as a right-click does. */
+export type MenuHandle = { openAt(point: Point): void };
+
+/** Props that open `menu` at the pointer on right-click. */
+export function menuTrigger(menu: RefObject<MenuHandle | null>) {
+  return {
+    onContextMenu(event: MouseEvent) {
+      event.preventDefault();
+      const point = { x: event.clientX, y: event.clientY };
+      const open = () => menu.current?.openAt(point);
+      if (event.buttons === 0) {
+        open();
+        return;
+      }
+      // Where the menu comes on the press, as on macOS, the release would
+      // close it as a press outside. It opens once the release is handled.
+      addEventListener("pointerup", () => setTimeout(open), {
+        once: true,
+        capture: true,
+      });
+    },
+  };
+}
+
+/**
+ * A menu in a native popover. The browser closes it on a press outside or
+ * Escape, toggles it from a button whose `popoverTarget` is `id`, and returns
+ * focus to where it was. Given `align`, it sits beside that button, lined up
+ * with its start or end edge; without, `ref`'s `openAt` opens it at a point.
+ *
+ * It shows `items` as they were when it opened, as menus do: one is open
+ * for moments, and an action that no longer applies is refused where it
+ * lands.
+ */
+export function Menu({
+  id,
+  label,
+  items,
+  align,
+  ref,
+}: {
+  id?: string;
+  label: string;
+  items: readonly MenuItem[];
+  align?: "start" | "end";
+  ref?: Ref<MenuHandle>;
+}) {
+  const element = useRef<HTMLDivElement>(null);
+  /** The items as they were when it opened, while it is open. */
+  const [frozen, setFrozen] = useState<readonly MenuItem[] | null>(null);
+  useImperativeHandle(ref, () => ({
+    openAt(at) {
+      const menu = element.current;
+      if (!menu) return;
+      // Its items are rendered while it is closed, so it has its size now.
+      menu.showPopover();
+      const { x, y } = menuPosition(at, menu.getBoundingClientRect(), {
+        width: innerWidth,
+        height: innerHeight,
+      });
+      menu.style.left = `${x}px`;
+      menu.style.top = `${y}px`;
+    },
+  }));
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      event.currentTarget.hidePopover();
+      return;
+    }
+    const enabled = [
+      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        "button:enabled",
+      ),
+    ];
+    const index = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    const next = {
+      ArrowDown: enabled[(index + 1) % enabled.length],
+      ArrowUp: enabled[(index + enabled.length - 1) % enabled.length],
+      Home: enabled[0],
+      End: enabled.at(-1),
+    }[event.key];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  };
+  return (
+    <div
+      ref={element}
+      id={id}
+      popover="auto"
+      role="menu"
+      aria-label={label}
+      tabIndex={-1}
+      data-anchor={align}
+      className={styles.menu}
+      onKeyDown={onKeyDown}
+      onBeforeToggle={(event) => {
+        if (event.newState === "open") setFrozen(items);
+      }}
+      // Once shown, when its items can take focus, and once closed, when the
+      // browser has returned focus from them.
+      onToggle={(event) => {
+        const menu = event.currentTarget;
+        if (event.newState === "closed") {
+          setFrozen(null);
+          return;
+        }
+        const first =
+          menu.querySelector<HTMLElement>("[aria-checked=true]") ??
+          menu.querySelector<HTMLElement>("button:enabled") ??
+          menu;
+        first.focus({ preventScroll: true });
+        // Scroll the menu, and not the page behind it, to show the item.
+        const below = first.offsetTop + first.offsetHeight - menu.clientHeight;
+        if (first !== menu && below > menu.scrollTop) menu.scrollTop = below;
+      }}
+    >
+      {(frozen ?? items).map(({ id, label, icon: Icon, onSelect, checked }) => (
+        <button
+          key={id}
+          type="button"
+          role={checked === undefined ? "menuitem" : "menuitemradio"}
+          aria-checked={checked}
+          disabled={!onSelect}
+          onClick={(event) => {
+            event.currentTarget
+              .closest<HTMLElement>("[popover]")
+              ?.hidePopover();
+            onSelect?.();
+          }}
+        >
+          {Icon && <Icon aria-hidden />}
+          <span className={styles.label}>{label}</span>
+          {checked && <Check aria-hidden />}
+        </button>
+      ))}
+    </div>
+  );
+}

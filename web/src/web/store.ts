@@ -1,0 +1,54 @@
+// The page's one model, on the browser's history, storage, and WebSocket.
+// Components read it with `useStore` and call its actions on `store`.
+
+import { useMemo, useSyncExternalStore } from "react";
+import { folderPath, socketPath } from "../shared/api";
+import { Connection } from "./connection";
+import { groups } from "./groups";
+import { Model, type State } from "./model";
+import { stored } from "./storage";
+
+export type { Dialog, State } from "./model";
+
+export const store = new Model({
+  path: () => location.pathname,
+  push: (path) => history.pushState(null, "", path),
+  onNavigate(listener) {
+    addEventListener("popstate", listener);
+    return () => removeEventListener("popstate", listener);
+  },
+  connect: (events) =>
+    new Connection(
+      events,
+      // Relative to the page, in ws: or wss: as the page is in http: or https:.
+      () => new WebSocket(socketPath),
+      (path) => fetch(folderPath, { method: "POST", body: path }),
+      stored("local", "ur.workspaces"),
+    ),
+  layout: stored("local", "ur.layout"),
+  reloadedFor: stored("session", "ur.reloadedFor"),
+  reload: () => location.reload(),
+});
+
+/**
+ * The part of the state `select` picks, re-rendering when it changes. A
+ * selector must return the same value for unchanged state: pick parts of it
+ * rather than build new objects, which would re-render on every change.
+ */
+export function useStore<T>(select: (state: State) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.state));
+}
+
+/** The sidebar's groups, rebuilt only when a part of them changes. */
+export function useGroups() {
+  const workspaces = useStore((state) => state.server?.workspaces);
+  const sessions = useStore((state) => state.server?.sessions);
+  const drafts = useStore((state) => state.drafts);
+  return useMemo(
+    () =>
+      workspaces && sessions
+        ? groups(workspaces, sessions.values(), drafts.values())
+        : null,
+    [workspaces, sessions, drafts],
+  );
+}

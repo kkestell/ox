@@ -1,0 +1,667 @@
+// The page's state and the actions that change it. No DOM here: the browser
+// reaches it through a `Host`, so tests drive it with a fake one.
+//
+// The page keeps no copy of anything it can derive. What it watches follows
+// from the route and the listing; what it sends is what the user sees, which
+// cannot change while it is on its way.
+
+import type {
+  Agent,
+  AgentId,
+  ApprovalMode,
+  Command,
+  Result,
+  SessionEvent,
+  SessionId,
+  Snapshot,
+} from "./session";
+import type { Draft } from "./groups";
+import { type Layout, parseLayout, serializeLayout } from "./layout";
+import { pathOf, type Route, routeKey, routeOf } from "./route";
+import { receive, type ServerState } from "./state";
+import type { Setting } from "./urd";
+
+/**
+ * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
+ * protocol: only reloading the page reconnects.
+ */
+export type Link = "connecting" | "open" | "stopped";
+
+/** Text the user has typed for a session and not yet sent. */
+type Composed = {
+  text: string;
+  /** The session's folder, where the text goes as a draft if it disappears. */
+  cwd: string;
+  /**
+   * Set while it is on its way as a prompt. It cannot change until urd
+   * answers, so what is sent is what is shown.
+   */
+  pending: boolean;
+};
+
+/** One setting on its way to a session. */
+export type Configured = { setting: string; value: string };
+
+export type ConnectionEvents = {
+  onMessage: (message: Snapshot | SessionEvent) => void;
+  onLink: (link: Link) => void;
+  /** urd refuses this page's protocol, for `reason`; the link stops. */
+  onIncompatible: (reason: string) => void;
+};
+
+/** The link to urd, which reopens itself until closed. */
+export type Socket = {
+  /**
+   * Carries out `command` and resolves with its result, or rejects with
+   * urd's error, or at once while the link is not open.
+   */
+  send<T extends Command>(command: T): Promise<Result<T["type"]>>;
+  /** Closes the link for good. */
+  close(): void;
+};
+
+/** A string kept in the browser under one key. */
+export type Stored = {
+  /** The value; null if there is none, undefined if storage refuses. */
+  read(): string | null | undefined;
+  /** Keeps `value`, or removes it for null. Returns whether storage did. */
+  write(value: string | null): boolean;
+};
+
+/** What the page needs of the browser. */
+export type Host = {
+  /** The address bar's path. */
+  path(): string;
+  /** Adds `path` to the browser's history, showing it in the address bar. */
+  push(path: string): void;
+  /** Calls `listener` when the user moves through history. Returns a stop. */
+  onNavigate(listener: () => void): () => void;
+  connect(events: ConnectionEvents): Socket;
+  /** The layout, kept across visits. */
+  layout: Stored;
+  /** The refusal this tab last reloaded to get past. */
+  reloadedFor: Stored;
+  reload(): void;
+};
+
+export type Dialog =
+  /** Asks for a path. A draft that asked gets the workspace once added. */
+  | { kind: "addWorkspace"; draft: string | null }
+  | { kind: "alert"; title: string; message: string };
+
+export type State = Layout & {
+  link: Link;
+  /** Null until the first snapshot. */
+  server: ServerState | null;
+  route: Route;
+  /** The session this page's connection watches, as last asked. */
+  watching: SessionId | null;
+  drafts: ReadonlyMap<string, Draft>;
+  composing: ReadonlyMap<SessionId, Composed>;
+  /**
+   * The setting on its way to each session, which its picker shows until
+   * urd answers. One change at a time, as urd requires.
+   */
+  configuring: ReadonlyMap<SessionId, Configured>;
+  /** The approvals whose answers are on their way, by ID. */
+  answering: ReadonlySet<string>;
+  dialog: Dialog | null;
+};
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function blank(text: string) {
+  return text.trim() === "";
+}
+
+/** The agent `id` among `agents`, if urd runs it. */
+export function agentOf(
+  agents: readonly Agent[] | undefined,
+  id: AgentId,
+): Agent | undefined {
+  return agents?.find((agent) => agent.id === id);
+}
+
+/** The agent `draft` will start on: the one it picked, or the first offered. */
+export function draftAgent(
+  draft: Draft,
+  agents: readonly Agent[] | undefined,
+): Agent | undefined {
+  return draft.agent === null ? agents?.[0] : agentOf(agents, draft.agent);
+}
+
+/**
+ * The settings `draft` will start on, on `agent`: its own, or the agent's
+ * defaults once it is ready, or null until then.
+ */
+export function draftSettings(
+  draft: Draft,
+  agent: Agent | undefined,
+): readonly Setting[] | null {
+  // Picks are the agent's to check: nothing goes while it is not ready.
+  if (agent?.status.state !== "ready") return null;
+  return draft.settings ?? agent.status.settings;
+}
+
+/** Whether a draft can be sent on `agent`: it has text, settings, and nothing on its way. */
+export function sendable(draft: Draft, agent: Agent | undefined) {
+  return (
+    !blank(draft.text) && !draft.pending && draftSettings(draft, agent) !== null
+  );
+}
+
+export class Model {
+  state: State;
+  private readonly listeners = new Set<() => void>();
+  private socket: Socket | null = null;
+  private drafted = 0;
+
+  constructor(private readonly host: Host) {
+    this.state = {
+      link: "connecting",
+      server: null,
+      route: { kind: "none" },
+      watching: null,
+      drafts: new Map(),
+      composing: new Map(),
+      configuring: new Map(),
+      answering: new Set(),
+      dialog: null,
+      ...parseLayout(host.layout.read()),
+    };
+  }
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Connects and follows the address bar. Returns a function that stops. */
+  start(): () => void {
+    this.arrive(routeOf(this.host.path()));
+    const stopNavigating = this.host.onNavigate(() =>
+      this.arrive(routeOf(this.host.path())),
+    );
+    this.socket = this.host.connect({
+      onMessage: (message) => this.onMessage(message),
+      // A watch belongs to a connection: a new one has none yet.
+      onLink: (link) => this.set({ link, watching: null }),
+      onIncompatible: (reason) => this.catchUp(reason),
+    });
+    return () => {
+      stopNavigating();
+      this.socket?.close();
+      this.socket = null;
+    };
+  }
+
+  private onMessage(message: Snapshot | SessionEvent) {
+    // Caught up, so a later refusal may reload again.
+    if (message.type === "snapshot") this.host.reloadedFor.write(null);
+    const server = receive(this.state.server, message, this.state.watching);
+    this.set({ server });
+    // A snapshot lists every session urd has.
+    if (message.type === "snapshot") this.adoptOrphans();
+    this.reconcile();
+  }
+
+  /**
+   * Turns text composed for sessions urd does not list, as after its data
+   * was wiped, into drafts in their folders, so it stays
+   * somewhere the user can find it.
+   */
+  private adoptOrphans() {
+    const { server, composing, route } = this.state;
+    if (server === null) return;
+    const orphans = [...composing].filter(
+      ([session, { text }]) => !server.sessions.has(session) && !blank(text),
+    );
+    if (orphans.length === 0) return;
+    const left = new Map(composing);
+    for (const [session, { text, cwd }] of orphans) {
+      left.delete(session);
+      const draft = this.addDraft(cwd, text);
+      if (route.kind === "session" && route.id === session) {
+        this.navigate({ kind: "draft", id: draft.id });
+      }
+    }
+    this.set({ composing: left });
+  }
+
+  /**
+   * urd refuses this page's protocol. A page holding nothing unsent reloads
+   * to get the current one, once per refusal. A page holding unsent text, or
+   * one that has reloaded for this refusal already or cannot remember doing
+   * so, says so instead, leaving the text to copy.
+   */
+  private catchUp(reason: string) {
+    const unsent = this.unsent();
+    // Only a tab that can read the marker back knows it has not looped.
+    const previous = this.host.reloadedFor.read();
+    if (
+      !unsent &&
+      previous !== undefined &&
+      previous !== reason &&
+      this.host.reloadedFor.write(reason)
+    ) {
+      this.host.reload();
+      return;
+    }
+    this.set({
+      link: "stopped",
+      watching: null,
+      dialog: {
+        kind: "alert",
+        title: "Ur Changed",
+        message: unsent
+          ? "Ur has been updated and this page can no longer reach it. Copy what you haven’t sent, then reload the page."
+          : `This page and urd are from different builds: ${reason}. Reload once they match.`,
+      },
+    });
+  }
+
+  /** Whether a draft or a composer holds text the user has not sent. */
+  private unsent() {
+    const { drafts, composing } = this.state;
+    return (
+      [...drafts.values()].some((draft) => !blank(draft.text)) ||
+      [...composing.values()].some(({ text }) => !blank(text))
+    );
+  }
+
+  // Navigation
+
+  /**
+   * Shows `route`, recording it in the browser's history.
+   */
+  navigate(route: Route) {
+    const path = pathOf(route);
+    if (path !== this.host.path()) this.host.push(path);
+    this.arrive(route);
+  }
+
+  /** Shows `route`, which the address bar already holds. */
+  private arrive(route: Route) {
+    if (routeKey(route) !== routeKey(this.state.route)) this.set({ route });
+    this.reconcile();
+  }
+
+  /**
+   * Brings the connection in line with the page: it watches the session the
+   * route shows while it is listed, and nothing otherwise.
+   */
+  private reconcile() {
+    const { link, server, route, watching } = this.state;
+    if (link !== "open" || server === null) return;
+    const target =
+      route.kind === "session" && server.sessions.has(route.id)
+        ? route.id
+        : null;
+    if (target !== watching) {
+      this.set({ watching: target, server: { ...server, watched: null } });
+      void this.run("Can’t Show Session", {
+        type: "session.watch",
+        session: target,
+      });
+    }
+  }
+
+  // Workspaces
+
+  showAddWorkspace(draft: string | null = null) {
+    this.set({ dialog: { kind: "addWorkspace", draft } });
+  }
+
+  closeDialog = () => {
+    this.set({ dialog: null });
+  };
+
+  /**
+   * Adds the workspace at `path`. A draft that asked for it moves there; one
+   * asked for from the sidebar gets a new draft there, unless the user has
+   * moved on meanwhile.
+   */
+  async addWorkspace(path: string, draft: string | null) {
+    const from = routeKey(this.state.route);
+    if (draft !== null && !this.hold(draft)) return;
+    const result = await this.run("Can’t Add Workspace", {
+      type: "workspace.add",
+      path,
+    });
+    if (draft !== null) {
+      this.release(draft, result?.path);
+    } else if (result && routeKey(this.state.route) === from) {
+      this.newDraft(result.path);
+    }
+  }
+
+  /** Unlists a workspace. Its sessions keep their group while they last. */
+  async removeWorkspace(path: string) {
+    await this.run("Can’t Remove Workspace", {
+      type: "workspace.remove",
+      path,
+    });
+  }
+
+  toggleCollapsed(path: string) {
+    const collapsed = new Set(this.state.collapsed);
+    if (!collapsed.delete(path)) collapsed.add(path);
+    this.setLayout({ collapsed });
+  }
+
+  // Drafts
+
+  /** Shows a draft in `cwd`, reusing an untouched one there. */
+  newDraft(cwd: string) {
+    const unused = [...this.state.drafts.values()].find(
+      (draft) =>
+        draft.cwd === cwd &&
+        blank(draft.text) &&
+        draft.agent === null &&
+        draft.settings === null &&
+        draft.mode === "yolo" &&
+        !draft.pending,
+    );
+    const draft = unused ?? this.addDraft(cwd, "");
+    this.navigate({ kind: "draft", id: draft.id });
+  }
+
+  private addDraft(cwd: string, text: string) {
+    const draft: Draft = {
+      // Drafts live only in this page. (crypto.randomUUID needs a secure
+      // context, which plain HTTP to a LAN address is not.)
+      id: `draft-${++this.drafted}`,
+      cwd,
+      agent: null,
+      text,
+      settings: null,
+      // What urd does: its agents run every call.
+      mode: "yolo",
+      pending: false,
+    };
+    this.putDraft(draft);
+    return draft;
+  }
+
+  /** Changes a draft, unless it is pending. */
+  editDraft(
+    id: string,
+    change: Partial<Pick<Draft, "cwd" | "text" | "settings" | "mode">>,
+  ) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending) return;
+    // Picks belong to the agent they were made on, even if the first changes.
+    const agent =
+      change.settings != null && draft.agent === null
+        ? (draftAgent(draft, this.state.server?.agents)?.id ?? null)
+        : draft.agent;
+    this.putDraft({ ...draft, ...change, agent });
+  }
+
+  /** Moves a draft to `agent`, unless it is pending; its picks were the last agent's. */
+  chooseAgent(id: string, agent: AgentId) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending) return;
+    if (draftAgent(draft, this.state.server?.agents)?.id !== agent) {
+      this.putDraft({ ...draft, agent, settings: null });
+    }
+  }
+
+  /** Discards a draft, unless it is pending. */
+  discardDraft(id: string) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending) return;
+    this.dropDraft(id);
+    const { route } = this.state;
+    if (route.kind === "draft" && route.id === id) {
+      this.navigate({ kind: "none" });
+    }
+  }
+
+  /**
+   * Starts a session with the draft as its first prompt, showing the session
+   * if the draft is still what the page shows. The draft stays until urd has
+   * a session for it, so a refused one keeps its text. If the session's agent
+   * then fails to start, the text waits in its composer.
+   */
+  async submitDraft(id: string) {
+    const draft = this.state.drafts.get(id);
+    const agent = draft && draftAgent(draft, this.state.server?.agents);
+    if (!draft || !agent || !sendable(draft, agent)) return;
+    this.hold(id);
+    const { cwd, text, mode } = draft;
+    const started = await this.run("Can’t Start Session", {
+      type: "session.create",
+      agent: agent.id,
+      cwd,
+      mode,
+    });
+    if (started === undefined) {
+      this.release(id);
+      return;
+    }
+    const { session } = started;
+    const sent = await this.run("Can’t Send", {
+      type: "session.prompt",
+      session,
+      text,
+    });
+    if (sent === undefined) {
+      this.putComposed(session, { text, cwd, pending: false });
+    }
+    this.dropDraft(id);
+    const { route } = this.state;
+    if (route.kind === "draft" && route.id === id) {
+      this.navigate({ kind: "session", id: session });
+    }
+  }
+
+  /** Marks a draft pending. Returns false if it is gone or pending already. */
+  private hold(id: string) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending) return false;
+    this.putDraft({ ...draft, pending: true });
+    return true;
+  }
+
+  /** Ends a draft's pending command, moving it to `cwd` if given. */
+  private release(id: string, cwd?: string) {
+    const draft = this.state.drafts.get(id);
+    if (!draft) return;
+    this.putDraft({ ...draft, cwd: cwd ?? draft.cwd, pending: false });
+  }
+
+  private putDraft(draft: Draft) {
+    this.set({ drafts: new Map(this.state.drafts).set(draft.id, draft) });
+  }
+
+  private dropDraft(id: string) {
+    const drafts = new Map(this.state.drafts);
+    drafts.delete(id);
+    this.set({ drafts });
+  }
+
+  // Sessions
+
+  /**
+   * Changes what is composed for `session`, a listed session, unless it is
+   * being sent.
+   */
+  compose(session: SessionId, text: string) {
+    const listed = this.state.server?.sessions.get(session);
+    if (!listed || this.state.composing.get(session)?.pending) return;
+    this.putComposed(session, { text, cwd: listed.cwd, pending: false });
+  }
+
+  /**
+   * Sends what is composed for `session` as a prompt, which starts a turn
+   * or steers the one running. It clears once urd takes it, and a
+   * refused prompt stays in the composer.
+   */
+  async send(session: SessionId) {
+    const composed = this.state.composing.get(session);
+    if (!composed || blank(composed.text) || composed.pending) return;
+    // Not until a setting change is answered: the turn runs on what it sets.
+    if (this.state.configuring.has(session)) return;
+    this.putComposed(session, { ...composed, pending: true });
+    const sent = await this.run("Can’t Send", {
+      type: "session.prompt",
+      session,
+      text: composed.text,
+    });
+    this.putComposed(session, sent === undefined ? composed : null);
+  }
+
+  /** Keeps what is composed for `session`; nothing for null or no text. */
+  private putComposed(session: SessionId, composed: Composed | null) {
+    const composing = new Map(this.state.composing);
+    if (composed && composed.text !== "") composing.set(session, composed);
+    else composing.delete(session);
+    this.set({ composing });
+  }
+
+  /**
+   * Asks urd to change one of a session's settings, unless a change is on
+   * its way already. A refused change shows an alert, and the picker returns
+   * to the session's value.
+   */
+  async configure(session: SessionId, setting: string, value: string) {
+    const { configuring } = this.state;
+    if (configuring.has(session)) return;
+    this.set({
+      configuring: new Map(configuring).set(session, { setting, value }),
+    });
+    await this.run("Can’t Change Settings", {
+      type: "session.configure",
+      session,
+      setting,
+      value,
+    });
+    const left = new Map(this.state.configuring);
+    left.delete(session);
+    this.set({ configuring: left });
+  }
+
+  async setMode(session: SessionId, mode: ApprovalMode) {
+    await this.run("Can’t Change Approvals", {
+      type: "session.mode",
+      session,
+      mode,
+    });
+  }
+
+  /** Runs a call waiting for approval, unless an answer to it is on its way. */
+  async allow(session: SessionId, approval: string) {
+    await this.answer(approval, "Can’t Allow the Call", {
+      type: "session.allow",
+      session,
+      approval,
+    });
+  }
+
+  /** Refuses a call waiting for approval, unless an answer to it is on its way. */
+  async deny(session: SessionId, approval: string, reason: string) {
+    await this.answer(approval, "Can’t Deny the Call", {
+      type: "session.deny",
+      session,
+      approval,
+      reason,
+    });
+  }
+
+  /** Sends one answer to `approval` at a time. */
+  private async answer(
+    approval: string,
+    title: string,
+    command: Extract<Command, { type: "session.allow" | "session.deny" }>,
+  ) {
+    if (this.state.answering.has(approval)) return;
+    this.set({ answering: new Set(this.state.answering).add(approval) });
+    await this.run(title, command);
+    const answering = new Set(this.state.answering);
+    answering.delete(approval);
+    this.set({ answering });
+  }
+
+  async cancel(session: SessionId) {
+    await this.run("Can’t Stop the Turn", { type: "session.cancel", session });
+  }
+
+  async stop(session: SessionId) {
+    await this.run("Can’t Close Session", { type: "session.stop", session });
+  }
+
+  async archive(session: SessionId) {
+    await this.run("Can’t Archive Session", {
+      type: "session.archive",
+      session,
+    });
+  }
+
+  async unarchive(session: SessionId) {
+    await this.run("Can’t Unarchive Session", {
+      type: "session.unarchive",
+      session,
+    });
+  }
+
+  /** Asks one of `session`'s shell commands to end. */
+  async stopProcess(session: SessionId, process: string) {
+    await this.run("Can’t Stop the Process", {
+      type: "session.stopProcess",
+      session,
+      process,
+    });
+  }
+
+  async restartAgent(agent: AgentId) {
+    await this.run("Can’t Restart the Agent", { type: "agent.restart", agent });
+  }
+
+  // Layout
+
+  toggleSidebar() {
+    this.setLayout({ sidebarShown: !this.state.sidebarShown });
+  }
+
+  setSidebarWidth(sidebarWidth: number) {
+    this.setLayout({ sidebarWidth });
+  }
+
+  toggleProcesses() {
+    this.setLayout({ processesShown: !this.state.processesShown });
+  }
+
+  setProcessesWidth(processesWidth: number) {
+    this.setLayout({ processesWidth });
+  }
+
+  // Plumbing
+
+  /** Sends `command`; on failure shows an alert titled `title` and resolves undefined. */
+  private async run<T extends Command>(
+    title: string,
+    command: T,
+  ): Promise<Result<T["type"]> | undefined> {
+    try {
+      if (!this.socket) throw new Error("Ur is not connected.");
+      return await this.socket.send(command);
+    } catch (error) {
+      this.set({ dialog: { kind: "alert", title, message: messageOf(error) } });
+      return undefined;
+    }
+  }
+
+  private setLayout(change: Partial<Layout>) {
+    this.set(change);
+    // A browser that keeps nothing still lays out this visit.
+    this.host.layout.write(serializeLayout(this.state));
+  }
+
+  private set(change: Partial<State>) {
+    this.state = { ...this.state, ...change };
+    for (const listener of this.listeners) listener();
+  }
+}

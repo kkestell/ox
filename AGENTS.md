@@ -36,7 +36,6 @@ Also run, when the change touches:
 - The ACP adapter or session rules: `make test-goose`. Needs Goose.
 - The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
 - The Claude adapter or session rules: `make test-claude`. Needs Claude Code. If `claude` on the path needs your home directory, set `CLAUDE` to the executable it runs.
-- The window or the streams it reads: `make test-client-window`. Needs a GUI session.
 - Agent processes, `ur.db` or installation: `make test-upgrade` and `make test-goose-upgrade`, one at a time. They replace `~/Applications/Ur.app` and need the signing identity; the Goose one also needs Goose. If one is interrupted, unset `UR_STATE_DIR` and `UR_DATA_DIR` and run the recovery command it prints.
 
 ## Verification

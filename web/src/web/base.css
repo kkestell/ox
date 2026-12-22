@@ -1,0 +1,49 @@
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  color: var(--color-label);
+  background: var(--color-background);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* One focus ring for every control. A control that shows focus another way,
+   such as a row or a menu item, overrides it. */
+:where(:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+}
+
+/* An icon is a block, so the element that holds it alone places it. */
+svg {
+  display: block;
+}
+
+/* An icon in a translucent color paints its strokes opaque and takes the
+   color's alpha once, through a mask, so crossing strokes show no seams. */
+svg.lucide {
+  mask-image: linear-gradient(currentColor, currentColor);
+}
+
+svg.lucide > * {
+  color: var(--color-current-opaque);
+}
+
+/* Activity indicators keep turning, including under reduced motion. */
+.spin {
+  animation: spin var(--duration-loop) steps(8) infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}

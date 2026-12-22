@@ -1,0 +1,323 @@
+// The page's model and connection against the relay and a real urd, which runs
+// the scripted ACP agent of its own tests.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { startServer, urdSocket } from "../src/server";
+import { folderPath, socketPath } from "../src/shared/api";
+import { Connection } from "../src/web/connection";
+import type { Entry } from "../src/web/entries";
+import { type Host, Model, type State, type Stored } from "../src/web/model";
+import { sampleChildId } from "../src/web/samples";
+import page from "./fixtures/css-module/index.html";
+
+const crates = resolve(import.meta.dir, "../../crates");
+const executable = process.env["URD"] ?? resolve(crates, "../target/debug/urd");
+// Short, since a socket's path is.
+const home = realpathSync(mkdtempSync("/tmp/ur-web-"));
+const env = {
+  HOME: home,
+  PATH: home,
+  UR_STATE_DIR: join(home, "state"),
+  UR_DATA_DIR: join(home, "data"),
+};
+
+let urd: ReturnType<typeof start>;
+let server: ReturnType<typeof startServer>;
+
+function start() {
+  return Bun.spawn([executable], {
+    env,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+}
+
+beforeAll(() => {
+  copyFileSync(
+    join(crates, "urd/tests/fixtures/acp/agent"),
+    join(home, "agent"),
+  );
+  mkdirSync(join(home, ".config/ur"), { recursive: true });
+  writeFileSync(
+    join(home, ".config/ur/config.json"),
+    JSON.stringify({
+      agents: [{ id: "fixture", name: "Fixture", command: ["agent"] }],
+    }),
+  );
+  urd = start();
+  server = startServer({ urd: urdSocket(env), page, port: 0 });
+});
+
+afterAll(async () => {
+  await server.stop(true);
+  urd.kill();
+  await urd.exited;
+  rmSync(home, { recursive: true });
+});
+
+function kept(value: string | null = null): Stored {
+  return {
+    read: () => value,
+    write: (next) => {
+      value = next;
+      return true;
+    },
+  };
+}
+
+/** A page on the relay, with everything of a browser's but the screen. */
+class Page {
+  private path = "/";
+  readonly model: Model;
+  readonly stop: () => void;
+
+  constructor() {
+    const host: Host = {
+      path: () => this.path,
+      push: (path) => {
+        this.path = path;
+      },
+      onNavigate: () => () => {},
+      connect: (events) =>
+        new Connection(
+          events,
+          () => socket(server.url.origin),
+          (path) => folder(server.url.origin, path),
+          kept(),
+        ),
+      layout: kept(),
+      reloadedFor: kept(),
+      reload: () => {},
+    };
+    this.model = new Model(host);
+    this.stop = this.model.start();
+  }
+
+  /** Resolves once `ready` holds, which the test's own deadline bounds. */
+  until(ready: (state: State) => boolean) {
+    return new Promise<void>((done) => {
+      const check = () => {
+        if (!ready(this.model.state)) return;
+        unsubscribe();
+        done();
+      };
+      const unsubscribe = this.model.subscribe(check);
+      check();
+    });
+  }
+
+  /** Starts a session in a new folder called `name`, with `prompt`. */
+  async start(name: string, prompt: string) {
+    const folder = join(home, name);
+    mkdirSync(folder);
+    await this.model.addWorkspace(folder, null);
+    const { route } = this.model.state;
+    if (route.kind !== "draft") throw new Error("expected a draft");
+    this.model.chooseAgent(route.id, "fixture");
+    this.model.editDraft(route.id, { text: prompt });
+    await this.model.submitDraft(route.id);
+    const shown = this.model.state.route;
+    if (shown.kind !== "session") throw new Error("expected a session");
+    return { id: shown.id, folder };
+  }
+
+  get watched() {
+    return this.model.state.server?.watched;
+  }
+}
+
+function socket(origin: string) {
+  const url = new URL(socketPath, server.url);
+  url.protocol = "ws:";
+  // Bun's WebSocket takes headers, which the DOM's type does not know.
+  const options = { headers: { Origin: origin } } as unknown as string[];
+  return new WebSocket(url, options);
+}
+
+function folder(origin: string, path: string) {
+  return fetch(new URL(folderPath, server.url), {
+    method: "POST",
+    headers: { Origin: origin },
+    body: path,
+  });
+}
+
+function shown(entries: readonly Entry[] | undefined) {
+  return entries?.map((entry) =>
+    "text" in entry ? [entry.kind, entry.text] : [entry.kind],
+  );
+}
+
+const settled = (id: string) => (state: State) =>
+  state.server?.watched?.id === id &&
+  state.server.watched.phase === "ready" &&
+  state.server.watched.entries.at(-1)?.kind === "end";
+
+test("a draft becomes a session whose conversation, settings, and life the page controls", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  expect(page.model.state.server?.agents.map(({ id }) => id)).toEqual([
+    "pi",
+    "claude",
+    "fixture",
+  ]);
+  const { id, folder } = await page.start("work", "Hello");
+  await page.until(settled(id));
+  expect(page.watched).toMatchObject({
+    agent: "fixture",
+    cwd: folder,
+    title: "Hello",
+  });
+  const turn = [["user", "Hello"], ["agent", "Hello"], ["end"]];
+  expect(shown(page.watched?.entries)).toEqual(turn);
+
+  await page.model.configure(id, "model", "reflect");
+  expect(page.model.state.dialog).toBeNull();
+  expect(page.watched?.settings).toMatchObject([
+    { id: "model", value: "reflect" },
+    { id: "effort", value: "off" },
+  ]);
+
+  // Another page finds it all, and a closed session opens for a prompt.
+  await page.model.stop(id);
+  await page.until((state) => state.server?.watched?.phase === "stored");
+  const other = new Page();
+  await other.until(({ link }) => link === "open");
+  other.model.navigate({ kind: "session", id });
+  await other.until((state) => state.server?.watched?.id === id);
+  expect(shown(other.watched?.entries)).toEqual(turn);
+  other.model.compose(id, "Again");
+  await other.model.send(id);
+  await page.until(
+    (state) =>
+      settled(id)(state) && state.server?.watched?.entries.length === 6,
+  );
+  expect(shown(page.watched?.entries)?.slice(3)).toEqual([
+    ["user", "Again"],
+    ["agent", "Again"],
+    ["end"],
+  ]);
+
+  await page.model.archive(id);
+  await other.until((state) => state.server?.watched?.archived === true);
+  page.stop();
+  other.stop();
+});
+
+test("a working session shows its steers and stops on request", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("steered", "wait");
+  await page.until(
+    (state) => state.server?.watched?.entries.at(-1)?.kind === "agent",
+  );
+  page.model.compose(id, "Skip it");
+  await page.model.send(id);
+  await page.until((state) => state.server?.watched?.steers.length === 1);
+  expect(page.watched?.steers).toEqual(["Skip it"]);
+  await page.model.cancel(id);
+  await page.until((state) => state.server?.watched?.phase === "ready");
+  expect(page.model.state.dialog).toBeNull();
+  expect(shown(page.watched?.entries)).toEqual([
+    ["user", "wait"],
+    ["agent", "wait"],
+    ["notice", "Interrupted"],
+  ]);
+  page.stop();
+});
+
+test("an agent that fails to start says why and leaves the prompt to send again", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("startup", "Hello");
+  expect(page.model.state.dialog).toMatchObject({ title: "Can’t Send" });
+  expect(page.model.state.composing.get(id)?.text).toBe("Hello");
+  expect(page.model.state.server?.sessions.get(id)?.failure).toContain(
+    "fixture startup failed",
+  );
+  page.stop();
+});
+
+test("the page reconnects to a restarted urd and shows its session again", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("restart", "Hello");
+  await page.until(settled(id));
+  urd.kill();
+  await page.until(({ link }) => link === "connecting");
+  await urd.exited;
+  urd = start();
+  await page.until(({ server }) => server?.watched?.id === id);
+  expect(shown(page.watched?.entries)?.[0]).toEqual(["user", "Hello"]);
+  page.stop();
+});
+
+test("samples stand in for what urd lacks and stay in the page", async () => {
+  const first = new Page();
+  await first.until(({ link }) => link === "open");
+  const { id } = await first.start("samples", "Hello");
+  await first.until(settled(id));
+  first.stop();
+
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  page.model.navigate({ kind: "session", id });
+  await page.until(settled(id));
+  expect(page.watched?.processes).toHaveLength(2);
+  expect(page.watched?.processStarts).toHaveLength(1);
+  await page.model.stopProcess(id, "sample-running");
+  expect(page.watched?.processStarts).toEqual([]);
+
+  expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
+  await page.model.setMode(id, "manual");
+  expect(page.watched?.asking).toBeTrue();
+  await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
+  expect(page.watched).toMatchObject({ asking: false, approvals: [] });
+
+  const child = page.model.state.server?.sessions.get(sampleChildId);
+  expect(child?.parent).not.toBeNull();
+  page.model.navigate({ kind: "session", id: sampleChildId });
+  expect(shown(page.watched?.entries)?.[0]?.[0]).toBe("user");
+  page.model.compose(sampleChildId, "Hello");
+  await page.model.send(sampleChildId);
+  expect(page.model.state.dialog).toMatchObject({ title: "Can’t Send" });
+  page.stop();
+});
+
+test("a workspace is the real path of a folder that exists", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const real = join(home, "real");
+  mkdirSync(real);
+  symlinkSync(real, join(home, "link"));
+  await page.model.addWorkspace(`${join(home, "link")}/`, null);
+  await page.model.addWorkspace(real, null);
+  expect(page.model.state.server?.workspaces).toEqual([real]);
+
+  const missing = join(home, "missing");
+  await page.model.addWorkspace(missing, null);
+  expect(page.model.state.dialog).toMatchObject({
+    title: "Can’t Add Workspace",
+    message: `${missing} is not a directory`,
+  });
+  page.stop();
+});
+
+test("another site’s page cannot reach urd", async () => {
+  const refused = socket("http://example.com");
+  const opened = await new Promise<boolean>((done) => {
+    refused.onopen = () => done(true);
+    refused.onclose = () => done(false);
+  });
+  expect(opened).toBeFalse();
+  expect((await folder("http://example.com", home)).status).toBe(403);
+});

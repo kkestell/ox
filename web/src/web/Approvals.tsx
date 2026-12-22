@@ -1,0 +1,74 @@
+import { useState } from "react";
+import type { Approval, SessionId } from "./session";
+import styles from "./Approvals.module.css";
+import { Button } from "./Button";
+import { store, useStore } from "./store";
+
+/** No approvals, so a selector that reads none returns the same each time. */
+const none: readonly Approval[] = [];
+
+/**
+ * The session's tool calls waiting for approval, oldest first, each with
+ * what it would do and where, and Allow and Deny. Only the watched session's
+ * are known.
+ */
+export function Approvals({ session }: { session: SessionId }) {
+  const approvals = useStore((state) =>
+    state.server?.watched?.id === session
+      ? state.server.watched.approvals
+      : none,
+  );
+  if (approvals.length === 0) return null;
+  return (
+    <div className={styles.list}>
+      {approvals.map((approval) => (
+        <Card key={approval.id} session={session} approval={approval} />
+      ))}
+    </div>
+  );
+}
+
+function Card({
+  session,
+  approval,
+}: {
+  session: SessionId;
+  approval: Approval;
+}) {
+  const [reason, setReason] = useState("");
+  const linked = useStore((state) => state.link === "open");
+  const answering = useStore((state) => state.answering.has(approval.id));
+  const disabled = !linked || answering;
+  return (
+    <section className={styles.card} aria-label={`Approve ${approval.tool}`}>
+      <p className={styles.title}>
+        Allow <code>{approval.tool}</code>
+        <span className={styles.directory}> in {approval.directory}</span>
+      </p>
+      <pre className={styles.input}>{approval.input}</pre>
+      <div className={styles.actions}>
+        <input
+          className={styles.reason}
+          aria-label="Reason"
+          placeholder="Why not? (optional)"
+          value={reason}
+          disabled={disabled}
+          onChange={(event) => setReason(event.target.value)}
+        />
+        <Button
+          disabled={disabled}
+          onClick={() => void store.deny(session, approval.id, reason)}
+        >
+          Deny
+        </Button>
+        <Button
+          variant="prominent"
+          disabled={disabled}
+          onClick={() => void store.allow(session, approval.id)}
+        >
+          Allow
+        </Button>
+      </div>
+    </section>
+  );
+}

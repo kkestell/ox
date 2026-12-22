@@ -1,0 +1,16 @@
+engine biome(1.0)
+language css
+
+// Outside overlays, the visual viewport may limit content height but must
+// never place the page. iOS already pans the page with its keyboard animation.
+CssGenericProperty(name=$name) as $property where {
+  // A modal dialog (including a sheet) is an overlay, not a whole-file exemption.
+  not $property <: within CssQualifiedRule(prelude=$selector) where {
+    $selector <: r"^dialog:modal$"
+  },
+  or {
+    $property <: r"(?s).*(?i:var)\(\s*--(?:visible-inset-[a-z-]+|safe-(?:top|bottom|left|right))\b.*",
+    and { $property <: r"(?s).*(?i:var)\(\s*--visible-height\b.*", not $name <: r"(?i)^max-height$" }
+  },
+  register_diagnostic(span=$property, message="Let the browser place the page around the keyboard. Visual viewport geometry can only place overlays or cap content height.")
+}

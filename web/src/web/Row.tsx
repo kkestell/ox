@@ -1,0 +1,56 @@
+import { type ReactNode, type RefObject, useId } from "react";
+import { type MenuHandle, menuTrigger } from "./Menu";
+import styles from "./Row.module.css";
+
+/**
+ * A selectable row: an optional lead in a fixed slot, then a one-line title
+ * that fades over its end when cut short, then an optional trail. Right-click
+ * opens `menu`.
+ */
+export function Row({
+  title,
+  selected,
+  lead,
+  trail,
+  onClick,
+  menu,
+}: {
+  title: string;
+  selected: boolean;
+  /** A status dot or small icon. It describes the row. */
+  lead?: ReactNode;
+  /** Small marks at the row's end, which describe it too. */
+  trail?: ReactNode;
+  onClick: () => void;
+  menu?: RefObject<MenuHandle | null>;
+}) {
+  const titleId = useId();
+  const leadId = useId();
+  const trailId = useId();
+  const described = [lead && leadId, trail && trailId].filter(Boolean);
+  return (
+    <button
+      type="button"
+      className={styles.row}
+      aria-current={selected ? "page" : undefined}
+      aria-labelledby={titleId}
+      aria-describedby={described.length > 0 ? described.join(" ") : undefined}
+      onClick={onClick}
+      {...(menu && menuTrigger(menu))}
+    >
+      {lead && (
+        <span id={leadId} className={styles.lead}>
+          {lead}
+        </span>
+      )}
+      <span id={titleId} className={styles.title}>
+        {title}
+      </span>
+      {trail && (
+        <span id={trailId} className={styles.trail}>
+          {trail}
+        </span>
+      )}
+    </button>
+  );
+}

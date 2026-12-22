@@ -71,7 +71,7 @@ pub struct HarnessInfo {
     pub name: String,
 }
 
-/// One session in the window, including the state that controls its actions.
+/// One session in the list, including the state that controls its actions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
     /// Ur's permanent session ID.

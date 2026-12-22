@@ -1,0 +1,59 @@
+@import "./tokens.css";
+
+.surface {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-composer);
+  box-shadow: var(--shadow-md);
+}
+
+/* The editor grows with its text up to a few lines, then scrolls. */
+.editor {
+  flex: 1;
+  min-width: 0;
+  max-height: calc(var(--composer-lines) * var(--composer-line));
+  margin: 0;
+  padding: var(--space-3) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--composer-line);
+  field-sizing: content;
+  resize: none;
+  outline: none;
+}
+
+.editor::placeholder {
+  color: var(--color-label-tertiary);
+}
+
+/* The action is a disc inside the full button's hit area. */
+.action {
+  --icon-size: var(--icon-sm);
+  color: var(--color-on-accent);
+}
+
+.action::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: var(--composer-action-disc);
+  height: var(--composer-action-disc);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.action svg {
+  grid-area: 1 / 1;
+  z-index: 1;
+}
+
+.action:disabled {
+  color: var(--color-on-accent);
+  opacity: var(--opacity-muted);
+}

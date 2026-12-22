@@ -11,12 +11,12 @@ use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use ur_protocol::{Connection, Paths};
 
-use crate::{BUILD_ID, client, service};
+use crate::{BUILD_ID, service};
 
 /// How long to wait for this build's `urd` to answer a handshake.
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 
-/// Installs this bundle as `~/Applications/Ur.app` and restarts `urd` and the client from it.
+/// Installs this bundle as `~/Applications/Ur.app` and restarts `urd` from it.
 pub fn install() -> Result<()> {
     let source = own_bundle()?;
     let applications = std::env::home_dir()
@@ -35,16 +35,6 @@ pub fn install() -> Result<()> {
     ensure!(
         registered.success(),
         "the installed ur did not register urd"
-    );
-
-    client::quit_running()?;
-    let opened = Command::new("/usr/bin/open")
-        .arg(&installed)
-        .status()
-        .context("running open")?;
-    ensure!(
-        opened.success(),
-        "open could not start the installed client"
     );
 
     if let Some(replaced) = replaced {
@@ -74,10 +64,9 @@ pub fn register() -> Result<()> {
     }
 }
 
-/// Quits the client, unregisters `urd`, and removes this bundle.
+/// Unregisters `urd` and removes this bundle.
 pub fn uninstall() -> Result<()> {
     let bundle = own_bundle()?;
-    client::quit_running()?;
     service::unregister()?;
     fs::remove_dir_all(bundle).context("removing the bundle")
 }
@@ -90,7 +79,7 @@ fn own_bundle() -> Result<PathBuf> {
         .with_context(|| format!("{} is not in an app bundle", executable.display()))
 }
 
-pub(super) fn app_bundle(executable: &Path) -> Option<&Path> {
+fn app_bundle(executable: &Path) -> Option<&Path> {
     executable.ancestors().nth(3).filter(|path| {
         executable.ends_with("Contents/MacOS/ur") && path.join("Contents/Info.plist").is_file()
     })

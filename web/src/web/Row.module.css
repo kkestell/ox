@@ -1,0 +1,58 @@
+@import "./tokens.css";
+
+.row {
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: var(--row-height);
+  padding-inline: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.row[aria-current] {
+  background: var(--color-row-selected);
+}
+
+/* A title is one line, which fades over its end when the row cuts it short:
+   a scroll timeline is active only while the title overflows. */
+.title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cut linear both;
+  animation-timeline: scroll(self inline);
+}
+
+@keyframes cut {
+  from,
+  to {
+    mask-image: var(--mask-fade-end);
+  }
+}
+
+/* The lead slot holds a status dot or small icon, which its owner sizes. */
+.lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+/* Marks at the row's end, after the title however long it is. */
+.trail {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  margin-inline-start: auto;
+}

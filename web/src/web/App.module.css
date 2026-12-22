@@ -1,0 +1,151 @@
+@import "./tokens.css";
+
+.window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: var(--color-background);
+}
+
+.sidebar {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-min-width);
+  max-width: var(--sidebar-max-width);
+  background: var(--color-sidebar);
+}
+
+.sidebar[hidden] {
+  display: none;
+}
+
+.sidebarHeader,
+.header {
+  --icon-button-color: var(--color-label-secondary);
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  align-items: center;
+  height: var(--header-height);
+  padding-inline: var(--space-4);
+}
+
+.sidebarHeader {
+  justify-content: flex-end;
+  /* Match the detail header's box, so their buttons line up. */
+  border-bottom: 1px solid transparent;
+}
+
+/* One sidebar toggle, at the window's corner, over whichever header is
+   there, centered as that header's buttons are. The sidebar's header holds
+   its buttons at its end; the detail's leaves room while it is there. */
+.corner {
+  --icon-button-color: var(--color-label-secondary);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: var(--header-height);
+  padding-inline: var(--space-4);
+  border-bottom: 1px solid transparent;
+}
+
+.sidebar[hidden] + .detail .header::before {
+  flex: none;
+  width: var(--icon-button-size);
+  content: "";
+}
+
+.sessions,
+.processList {
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* A session's shell commands, at the window's end. */
+.processes {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: var(--processes-width);
+  min-width: var(--processes-min-width);
+  max-width: var(--processes-max-width);
+  background: var(--color-sidebar);
+}
+
+/* Fills the column, so an empty one centers its message. */
+.processList {
+  display: flex;
+  flex-direction: column;
+}
+
+.processes .title {
+  padding-inline: var(--space-4);
+}
+
+.detail {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: var(--detail-min-width);
+}
+
+.header {
+  border-bottom: 1px solid var(--color-pane-separator);
+  background: var(--color-header);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  padding-inline: var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A capsule floating over the top of the detail, under its header. */
+.status {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--header-height) + var(--space-5));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-full);
+  background: var(--color-floating);
+  box-shadow: var(--shadow-lg);
+  font-weight: var(--weight-semibold);
+}
+
+/* The agent's absence: its reason can be long, and the button must show. */
+.unavailable {
+  max-width: 90%;
+  padding-inline-end: var(--space-3);
+}
+
+.unavailable span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status > svg {
+  width: var(--icon-slot);
+  height: var(--icon-slot);
+  color: var(--color-label-secondary);
+}

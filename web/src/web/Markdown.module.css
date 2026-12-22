@@ -1,0 +1,145 @@
+@import "./tokens.css";
+
+/* Rendered whole, a reply's blocks are this element's children; streamed,
+   they sit in one wrapper per block. The wrappers lay out as their children,
+   so both read the same. */
+.markdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.block {
+  display: contents;
+}
+
+.markdown :is(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr) {
+  min-width: 0;
+  margin: 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.markdown h1 {
+  font-size: var(--text-xl);
+}
+
+.markdown :is(ul, ol) {
+  padding-inline-start: var(--space-7);
+}
+
+/* The transcript is a list itself, which would make these nested lists. */
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown li > * + *,
+.markdown li + li,
+.markdown blockquote > * + * {
+  margin-block-start: var(--space-2);
+}
+
+.markdown blockquote {
+  padding-inline-start: var(--space-5);
+  border-inline-start: var(--quote-rule-width) solid var(--color-separator);
+  color: var(--color-label-secondary);
+}
+
+.markdown hr {
+  width: 100%;
+  border: none;
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.markdown a {
+  color: var(--color-accent);
+}
+
+.markdown code {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-fill);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.markdown pre {
+  padding: var(--space-5) var(--space-6);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-bubble);
+  line-height: var(--leading-code);
+  overflow-wrap: normal;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+.markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.markdown :is(th, td) {
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-separator);
+}
+
+/* highlight.js's classes, in the client's colors. */
+.markdown :global(:is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in)) {
+  color: var(--color-syntax-keyword);
+}
+
+.markdown :global(:is(.hljs-string, .hljs-regexp, .hljs-addition)) {
+  color: var(--color-syntax-string);
+}
+
+.markdown :global(:is(.hljs-number, .hljs-literal, .hljs-symbol)) {
+  color: var(--color-syntax-number);
+}
+
+.markdown :global(:is(.hljs-title, .hljs-section, .hljs-selector-id)) {
+  color: var(--color-syntax-title);
+}
+
+.markdown
+  :global(
+    :is(
+      .hljs-type,
+      .hljs-attr,
+      .hljs-attribute,
+      .hljs-variable,
+      .hljs-template-variable
+    )
+  ) {
+  color: var(--color-syntax-type);
+}
+
+.markdown :global(:is(.hljs-comment, .hljs-quote, .hljs-meta)) {
+  color: var(--color-label-secondary);
+}
+
+.markdown :global(.hljs-deletion) {
+  color: var(--color-error);
+}
+
+.markdown :global(.hljs-emphasis) {
+  font-style: italic;
+}
+
+.markdown :global(.hljs-strong) {
+  font-weight: var(--weight-semibold);
+}

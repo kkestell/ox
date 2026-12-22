@@ -1,0 +1,153 @@
+@import "./tokens.css";
+
+.groups {
+  padding-inline: var(--space-4);
+  padding-block-end: var(--space-4);
+}
+
+/* A workspace heading fills its row, and its new session button ends it. */
+.headingRow {
+  display: flex;
+  align-items: center;
+  user-select: none;
+}
+
+.heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-semibold);
+}
+
+.heading button {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--row-height);
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heading svg,
+.newSession svg {
+  flex: none;
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+/* The new session button is as small as the heading's chevron. */
+.newSession {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-label-secondary);
+}
+
+.newSession:hover {
+  color: var(--color-label);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Children list beneath their parent, a step in for each generation. */
+.children {
+  padding-inline-start: var(--space-6);
+}
+
+/* The Archived heading is quieter than a workspace's. */
+.archived {
+  margin: 0;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  font-weight: normal;
+}
+
+.archived button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.archived svg {
+  width: var(--text-subheading);
+  height: var(--text-subheading);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-6);
+  color: var(--color-label-secondary);
+  text-align: center;
+}
+
+/* A row's lead: a status dot or a draft's icon. A filled dot keeps its
+   stroke so it matches a hollow dot's size. */
+.draft,
+.dot {
+  display: flex;
+}
+
+.draft {
+  color: var(--color-label-secondary);
+}
+
+.draft svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.dot svg {
+  width: var(--session-dot-icon-size);
+  height: var(--session-dot-icon-size);
+  fill: currentColor;
+}
+
+.running,
+.opening,
+.closing {
+  color: var(--color-success);
+}
+
+.ready,
+.stored {
+  color: var(--color-idle);
+}
+
+/* A call waits for the user. */
+.asking {
+  color: var(--color-accent);
+}
+
+/* Hollow while the agent does not hold it open. */
+.opening svg,
+.closing svg,
+.stored svg {
+  fill: none;
+}

@@ -1,0 +1,99 @@
+@import "./tokens.css";
+
+.detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* The composer, and a new session's picker above it, in the reading column.
+   It may shrink, so in a short window what waits gives up its room before
+   the composer does. */
+.bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: var(--detail-column-width);
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0 var(--space-6) var(--space-6);
+}
+
+/* What waits above the composer, the user's steers and then the calls
+   waiting for approval: they scroll as one past their height, and shrink
+   before the composer does, so the composer and Stop stay in reach with any
+   number of either. */
+.waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: var(--waiting-max-height);
+  overflow-y: auto;
+}
+
+.waiting:not(:empty) {
+  margin-block-end: var(--space-4);
+}
+
+/* The pickers above the composer: a draft's workspace, and the settings. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  background: transparent;
+  color: var(--color-label-secondary);
+}
+
+.picker svg {
+  width: var(--text-body);
+  height: var(--text-body);
+}
+
+.picker svg:last-child {
+  width: var(--text-xs);
+}
+
+/* Over the composer: a session the user stopped, or what a draft needs. */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-4);
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+}
+
+.notice p {
+  flex: 1;
+  margin: 0;
+}
+
+.loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--color-label-secondary);
+}
+
+.loading svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}

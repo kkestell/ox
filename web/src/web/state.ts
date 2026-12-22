@@ -1,0 +1,97 @@
+// What the page knows of urd: kept current from the connection's messages
+// alone, by `receive`. No DOM here, so tests run it under Bun.
+
+import type {
+  Agent,
+  SessionEvent,
+  SessionId,
+  SessionSnapshot,
+  SessionSummary,
+  Snapshot,
+} from "./session";
+import { applyChange } from "./entries";
+
+export type ServerState = {
+  /** The agents urd runs, in its order. */
+  agents: readonly Agent[];
+  workspaces: readonly string[];
+  sessions: ReadonlyMap<SessionId, SessionSummary>;
+  /** The watched session, from its latest reset and the events since. */
+  watched: SessionSnapshot | null;
+  /**
+   * How many resets this page has applied. A transcript shown under one
+   * count is a different history from one under another, never a
+   * continuation of it, as when a session's history replays.
+   */
+  resets: number;
+};
+
+/**
+ * The state after `message`. `watching` is the session this browser last
+ * asked to watch: only its reset applies, so a reset for a watch it has since
+ * moved away from is ignored.
+ */
+export function receive(
+  state: ServerState | null,
+  message: Snapshot | SessionEvent,
+  watching: SessionId | null,
+): ServerState | null {
+  if (message.type === "snapshot") {
+    return {
+      agents: message.agents,
+      workspaces: message.workspaces,
+      sessions: new Map(
+        message.sessions.map((session) => [session.id, session]),
+      ),
+      watched: null,
+      resets: state?.resets ?? 0,
+    };
+  }
+  if (state === null) return null;
+  const { watched } = state;
+  switch (message.type) {
+    case "agent": {
+      const { agent } = message;
+      return {
+        ...state,
+        agents: state.agents.map((each) =>
+          each.id === agent.id ? agent : each,
+        ),
+      };
+    }
+    case "workspaces":
+      return { ...state, workspaces: message.workspaces };
+    case "session": {
+      const { session } = message;
+      return {
+        ...state,
+        sessions: new Map(state.sessions).set(session.id, session),
+        watched:
+          watched?.id === session.id ? { ...watched, ...session } : watched,
+      };
+    }
+    case "session.reset":
+      return message.session.id === watching
+        ? { ...state, watched: message.session, resets: state.resets + 1 }
+        : state;
+    case "session.approvals":
+      return watched?.id === message.session
+        ? { ...state, watched: { ...watched, approvals: message.approvals } }
+        : state;
+    case "session.processes":
+      return watched?.id === message.session
+        ? { ...state, watched: { ...watched, processes: message.processes } }
+        : state;
+    case "session.steers":
+      return watched?.id === message.session
+        ? { ...state, watched: { ...watched, steers: message.steers } }
+        : state;
+    case "transcript": {
+      if (watched?.id !== message.session) return state;
+      const entries = applyChange(watched.entries, message.change);
+      return entries === watched.entries
+        ? state
+        : { ...state, watched: { ...watched, entries } };
+    }
+  }
+}

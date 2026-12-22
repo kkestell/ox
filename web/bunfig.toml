@@ -1,0 +1,9 @@
+[serve.static]
+env = "BUN_PUBLIC_*"
+
+[lint.rules]
+"@typescript-eslint/switch-exhaustiveness-check" = "error"
+"jsx-a11y/alt-text" = "error"
+"jsx-a11y/label-has-associated-control" = "error"
+"jsx-a11y/click-events-have-key-events" = "error"
+"jsx-a11y/interactive-supports-focus" = "error"

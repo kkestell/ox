@@ -1,0 +1,19 @@
+engine biome(1.0)
+language css
+
+or {
+  CssGenericProperty(name=$name) as $property where {
+    $name <: r"(?i)^(?:(?:padding|margin)(?:-[a-z-]+)?|(?:grid-)?(?:(?:row|column)-)?gap)$",
+    not $property <: or {
+      r"^[a-zA-Z-]+\s*:\s*(?:(?:0(?:px)?|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%|var\(\s*--space-[1-8]\s*\))(?:\s+|$))+$",
+      r"^(?i:margin(?:-[a-z-]+)?)\s*:\s*(?:(?:auto|0(?:px)?|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)%|var\(\s*--space-[1-8]\s*\))(?:\s+|$))+$",
+      // Structural exceptions must match the entire declaration.
+      r"^padding-bottom:\s*calc\(var\(--space-6\) \+ env\(safe-area-inset-bottom\)\)$"
+    },
+    register_diagnostic(span=$property, message="Use --space-1 through --space-8, zero, percentages, or auto margins. Do not calculate spacing.")
+  },
+  CssGenericProperty(name=$name) where {
+    $name <: r"^--(?:space-[0-9]+|safe-(?:top|bottom|left|right))$",
+    register_diagnostic(span=$name, message="Define spacing and safe-area tokens only in src/web/tokens.css.")
+  }
+}

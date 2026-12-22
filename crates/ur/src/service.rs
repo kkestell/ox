@@ -51,21 +51,6 @@ pub fn status() -> Status {
     }
 }
 
-/// Registers a missing agent and opens Login Items if the user needs to approve it.
-pub fn ensure_registered() -> Result<()> {
-    let result = match status() {
-        Status::Enabled => return Ok(()),
-        Status::RequiresApproval => Ok(()),
-        Status::NotRegistered | Status::NotFound => register(),
-    };
-    // A denied registration can itself change the status to RequiresApproval.
-    if status() == Status::RequiresApproval {
-        // SAFETY: `openSystemSettingsLoginItems` takes no arguments and runs on our main thread.
-        unsafe { SMAppService::openSystemSettingsLoginItems() };
-    }
-    result
-}
-
 /// Replaces the registration after changing the agent executable.
 pub fn register_again() -> Result<()> {
     unregister()?;

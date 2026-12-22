@@ -1,0 +1,71 @@
+@import "./tokens.css";
+
+/* The calls waiting for approval, below the steers: they scroll with them. */
+.list {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-4);
+}
+
+/* A call waiting for approval. */
+.card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-md);
+  background: var(--color-composer);
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.title code {
+  font-family: var(--font-mono);
+}
+
+.directory {
+  color: var(--color-label-secondary);
+}
+
+/* The arguments scroll past the height a tool's details take in the transcript. */
+.input {
+  max-height: var(--tool-detail-max-height);
+  margin: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--color-bubble);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.reason {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.reason::placeholder {
+  color: var(--color-label-tertiary);
+}

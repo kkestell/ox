@@ -1,0 +1,161 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["src/**"]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "style": {
+        "noCommonJs": "error",
+        "useNodejsImportProtocol": "error"
+      },
+      "nursery": {
+        "noUndeclaredCustomProperties": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/server/**", "src/index.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["react", "react/**", "react-dom", "react-dom/**"],
+                    "message": "Keep React in src/web."
+                  },
+                  {
+                    "group": [
+                      "**/../web",
+                      "**/../web/**",
+                      "./web",
+                      "./web/**",
+                      "!./web/index.html"
+                    ],
+                    "message": "Only the HTML entry point connects the server to the UI."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "node:*",
+                      "node:*/**",
+                      "bun",
+                      "bun:*",
+                      "**/../server",
+                      "**/../server/**",
+                      "**/../index",
+                      "**/../index.ts"
+                    ],
+                    "message": "Browser code cannot import the server, Bun, or Node."
+                  }
+                ]
+              }
+            },
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "localStorage": "Use storage.ts: storage a browser refuses throws.",
+                  "sessionStorage": "Use storage.ts: storage a browser refuses throws."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/storage.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/shared/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "node:*",
+                      "node:*/**",
+                      "bun",
+                      "bun:*",
+                      "react",
+                      "react/**",
+                      "react-dom",
+                      "react-dom/**",
+                      "**/../server",
+                      "**/../server/**",
+                      "**/../web",
+                      "**/../web/**",
+                      "**/../index",
+                      "**/../index.ts"
+                    ],
+                    "message": "Shared modules must be runtime-independent."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "plugins": [
+    {
+      "path": "./lint/raw-css.grit",
+      "includes": ["**/*.css", "!src/web/tokens.css"]
+    },
+    {
+      "path": "./lint/spacing.grit",
+      "includes": ["**/*.css", "!src/web/tokens.css"]
+    },
+    {
+      "path": "./lint/viewport-placement.grit",
+      "includes": ["**/*.css", "!src/web/tokens.css"]
+    },
+    {
+      "path": "./lint/raw-style.grit",
+      "includes": ["**/*.{jsx,tsx}"]
+    },
+    {
+      "path": "./lint/spacing-style.grit",
+      "includes": ["**/*.{jsx,tsx}"]
+    }
+  ]
+}

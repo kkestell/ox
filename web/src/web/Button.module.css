@@ -1,0 +1,50 @@
+@import "./tokens.css";
+
+/* Defaults, under :where() so that a component's own class overrides them
+   without depending on which stylesheet loads first. */
+
+:where(.button, .iconButton) {
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--button-color);
+  font: inherit;
+  background: transparent;
+}
+
+:where(.button) {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-body);
+  background: var(--color-fill);
+}
+
+:where(.iconButton) {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  padding: 0;
+  color: var(--icon-button-color);
+}
+
+:where(.iconButton) svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+:where(.iconButton:is([aria-pressed="true"], [aria-expanded="true"])) {
+  color: var(--button-color);
+}
+
+:where(.prominent) {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+:where(.prominent:disabled) {
+  background: var(--color-fill);
+}
+
+:where(.button:disabled, .iconButton:disabled) {
+  color: var(--color-label-tertiary);
+}

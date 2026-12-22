@@ -5,25 +5,18 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-driver = ["gpui-kit/driver"]
-
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
-async-channel = { workspace = true, features = ["std"] }
 block2 = { workspace = true, features = ["std"] }
-gpui-kit = { workspace = true, features = ["gpui-pre", "component", "assets"] }
-mimalloc.workspace = true
 objc2 = { workspace = true, features = ["std"] }
-objc2-app-kit = { workspace = true, features = ["std", "libc", "NSRunningApplication"] }
 objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString"] }
 objc2-service-management = { workspace = true, features = ["std", "block2", "objc2", "objc2-foundation", "SMAppService"] }
-rustix = { workspace = true, features = ["std", "fs", "process"] }
-serde_json = { workspace = true, features = ["std"] }
+rustix = { workspace = true, features = ["std", "fs"] }
 ur-protocol.workspace = true
 
 [dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
+rustix = { workspace = true, features = ["process"] }
+serde_json = { workspace = true, features = ["std"] }
 tempfile.workspace = true
 
 [lints]

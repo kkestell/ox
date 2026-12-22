@@ -1,0 +1,118 @@
+// urd's sessions and items as the page shows them.
+
+import type { Agent, SessionPhase, SessionSummary } from "./session";
+import type { Entry, ToolStatus } from "./entries";
+import type { Item, SessionInfo, SessionState } from "./urd";
+
+function phaseOf(state: SessionState): SessionPhase {
+  if (state === "Starting") return "opening";
+  if (state === "Ready") return "ready";
+  if (state === "Stopping") return "closing";
+  return "Stopped" in state ? "stored" : "running";
+}
+
+function failureOf(state: SessionState) {
+  if (typeof state === "string" || !("Stopped" in state)) return null;
+  const stop = state.Stopped;
+  if (typeof stop === "string") return null;
+  if ("Failed" in stop) return stop.Failed;
+  return "code" in stop.Exited
+    ? `The agent exited with code ${stop.Exited.code}.`
+    : `The agent was ended by signal ${stop.Exited.signal}.`;
+}
+
+/** What urd knows of a session; `samples.ts` has the rest. */
+export function summaryOf(
+  info: SessionInfo,
+  agents: readonly Agent[],
+): Omit<SessionSummary, "mode" | "asking" | "processStarts"> {
+  return {
+    id: String(info.id),
+    agent: agents.find(({ name }) => name === info.harness)?.id ?? info.harness,
+    cwd: info.directory,
+    title: info.title || null,
+    // urd keeps no times, but its IDs only grow.
+    updatedAt: info.id,
+    phase: phaseOf(info.state),
+    failure: failureOf(info.state),
+    parent: null,
+    label: null,
+    archived: info.archived,
+    stopped: false,
+    settings: info.settings,
+  };
+}
+
+/** The arguments that name what a call is about, in the order tried. */
+const subjects = [
+  "description",
+  "path",
+  "file_path",
+  "pattern",
+  "url",
+  "command",
+];
+
+/** A tool call's title: its tool, and what the call is about. */
+function titleOf(name: string, input: unknown) {
+  if (typeof input !== "object" || input === null) return name;
+  const fields = new Map<string, unknown>(Object.entries(input));
+  for (const key of subjects) {
+    const value = fields.get(key);
+    if (typeof value === "string" && value !== "") return `${name}: ${value}`;
+  }
+  return name;
+}
+
+const toolStatus: Record<
+  Extract<Item, { Tool: unknown }>["Tool"]["status"],
+  ToolStatus
+> = {
+  Pending: "running",
+  Running: "running",
+  Succeeded: "completed",
+  Failed: "failed",
+  NotRun: "cancelled",
+  Unknown: "cancelled",
+};
+
+/** One block of a tool's result: its text, or its JSON if it is something else. */
+function blockText(block: unknown) {
+  return typeof block === "object" &&
+    block !== null &&
+    "text" in block &&
+    typeof block.text === "string"
+    ? block.text
+    : JSON.stringify(block, null, 2);
+}
+
+/** The item at `position` in its session. */
+export function entryOf(position: number, item: Item): Entry {
+  const id = position;
+  if ("User" in item) return { id, kind: "user", text: item.User };
+  if ("Text" in item) {
+    const { text, thinking } = item.Text;
+    return { id, kind: thinking ? "thought" : "agent", text };
+  }
+  if ("Tool" in item) {
+    const { name, arguments: input, status, result } = item.Tool;
+    return {
+      id,
+      kind: "tool",
+      title: titleOf(name, input),
+      status: toolStatus[status],
+      input: input === null ? null : JSON.stringify(input, null, 2),
+      output: result.length === 0 ? null : result.map(blockText).join("\n\n"),
+    };
+  }
+  switch (item.Outcome) {
+    case "Completed":
+      return { id, kind: "end" };
+    case "Interrupted":
+      return { id, kind: "notice", text: "Interrupted" };
+    case "Truncated":
+      return { id, kind: "notice", text: "Output limit reached" };
+    default:
+      return { id, kind: "error", text: item.Outcome.Failed };
+  }
+}

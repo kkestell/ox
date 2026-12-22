@@ -1,0 +1,30 @@
+@import "./tokens.css";
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-5);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-7);
+  color: var(--color-label-secondary);
+  text-align: center;
+}
+
+.icon {
+  width: var(--empty-state-icon-size);
+  height: var(--empty-state-icon-size);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.description {
+  max-width: var(--empty-state-text-width);
+  margin: 0;
+  overflow-wrap: anywhere;
+}

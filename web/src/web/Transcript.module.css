@@ -1,0 +1,155 @@
+@import "./tokens.css";
+
+.frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Laid out from the bottom, so a scroll position of 0 is the end. Following
+   and holding the reader's place are useTranscriptFollow's, not the
+   browser's scroll anchoring, which not every browser has. */
+.transcript {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  min-width: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+  scrollbar-gutter: stable both-edges;
+  line-height: var(--leading-body);
+}
+
+.frame > .jump {
+  position: absolute;
+  bottom: var(--space-6);
+  left: 50%;
+  translate: -50% 0;
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-full);
+  background: var(--color-popover);
+  box-shadow: var(--shadow-sm);
+}
+
+.content {
+  flex: none;
+  width: 100%;
+  max-width: var(--detail-column-width);
+  /* Fills the pane, so a short transcript starts at the top. */
+  min-height: 100%;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.content > * + * {
+  margin-block-start: var(--space-6);
+}
+
+.user {
+  width: fit-content;
+  white-space: pre-wrap;
+  max-width: 85%;
+  margin-inline-start: auto;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-bubble);
+}
+
+.thought {
+  color: var(--color-label-secondary);
+}
+
+.notice,
+.tool,
+.summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  color: var(--color-label-secondary);
+}
+
+.notice svg,
+.tool svg,
+.summary svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-slot);
+}
+
+/* Holds a chevron's place, so a plain tool row lines up with a disclosure. */
+.slot {
+  flex: none;
+  width: var(--icon-sm);
+}
+
+.disclosure {
+  display: grid;
+  grid-template-columns: var(--icon-sm) minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
+.summary {
+  grid-column: 1 / -1;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.summary:hover {
+  color: var(--color-label);
+}
+
+.summary[aria-expanded="true"] .chevron {
+  rotate: 90deg;
+}
+
+.body:not(:empty) {
+  display: flex;
+  grid-column: 2;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+}
+
+.body pre {
+  max-height: var(--tool-detail-max-height);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-bubble);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-code);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.toolTitle {
+  min-width: 0;
+  color: var(--color-label);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.status {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--text-sm);
+}
+
+.status.failed {
+  color: var(--color-error);
+}

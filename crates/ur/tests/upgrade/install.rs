@@ -8,14 +8,13 @@ use std::process::Command;
 
 use rustix::process::{Signal, kill_process};
 use tempfile::TempDir;
-use ur_protocol::{ClientInfo, Paths, Welcome};
+use ur_protocol::{Paths, Welcome};
 
 use super::common::{Client, connect, pid, roots, until};
 use super::{gone, loopback};
 
 pub(super) struct Installation {
     pub urd: Welcome,
-    client: ClientInfo,
 }
 
 pub(super) struct Fixture {
@@ -42,50 +41,38 @@ fn checked(command: &mut Command) {
 }
 
 impl Installation {
-    /// The `urd` serving `paths` and its window.
+    /// The `urd` serving `paths`.
     fn observe(paths: &Paths) -> Self {
-        let mut observer = Client::named(paths, "upgrade");
-        let client = until("waiting for the window", || {
-            let clients = observer.list_clients();
-            clients.into_iter().find(|client| client.name == "ur")
-        });
-        assert_eq!(client.build, observer.welcome.build);
         Self {
-            urd: observer.welcome,
-            client,
+            urd: Client::named(paths, "upgrade").welcome,
         }
     }
 
-    /// Checks that this installation replaced all of `previous`.
+    /// Checks that this installation replaced `previous`.
     pub(super) fn replaces(self, previous: &Self) -> Self {
-        assert!(
-            gone(previous.urd.pid) && gone(previous.client.pid),
-            "old installation still running"
-        );
+        assert!(gone(previous.urd.pid), "old installation still running");
         self
     }
 }
 
-/// Plists that point the window and `urd` at the fixture's state.
+/// Plists that point `urd` at the fixture's state.
 fn test_plists(dir: &Path, paths: &Paths, goose: Option<&(PathBuf, TcpListener)>) {
     fs::create_dir(dir).unwrap();
-    let app = serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
-    let mut agent = app.clone();
+    let source = workspace().join("macos");
+    fs::copy(source.join("Info.plist"), dir.join("Info.plist")).unwrap();
+    let mut agent = serde_json::json!({"UR_STATE_DIR": paths.state(), "UR_DATA_DIR": paths.data()});
     let environment = goose.map(|(root, listener)| loopback::environment(root, listener));
     for (key, value) in environment.into_iter().flatten() {
         agent[key] = value.to_str().unwrap().into();
     }
-    for (name, key, environment) in [
-        ("Info.plist", "LSEnvironment", app),
-        ("org.kkestell.ur.plist", "EnvironmentVariables", agent),
-    ] {
-        checked(
-            Command::new("/usr/bin/plutil")
-                .args(["-insert", key, "-json", &environment.to_string(), "-o"])
-                .arg(dir.join(name))
-                .arg(workspace().join("macos").join(name)),
-        );
-    }
+    let plist = "org.kkestell.ur.plist";
+    checked(
+        Command::new("/usr/bin/plutil")
+            .args(["-insert", "EnvironmentVariables", "-json"])
+            .args([&agent.to_string(), "-o"])
+            .arg(dir.join(plist))
+            .arg(source.join(plist)),
+    );
 }
 
 impl Fixture {
