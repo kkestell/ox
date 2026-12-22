@@ -6,9 +6,7 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ResponseBody, SessionInfo};
 
-use super::session::{
-    Author, Item, Message, Outcome, Pause, Prompt, Session, Setting, State, Stop,
-};
+use super::session::{Author, Item, Message, Outcome, Prompt, Session, Setting, State, Stop};
 
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
@@ -437,9 +435,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn save(&self, id: i64, session: &mut Session) -> Result<()> {
-        session.dirty.sort_unstable();
-        session.dirty.dedup();
+    pub fn save(&self, id: i64, session: &Session) -> Result<()> {
+        let unsaved = session.unsaved();
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
@@ -451,7 +448,7 @@ impl Store {
                 id
             ],
         )?;
-        for &index in &session.dirty {
+        for &index in &unsaved.items {
             tx.execute(
                 "INSERT OR REPLACE INTO items VALUES (?, ?, ?)",
                 params![
@@ -461,26 +458,19 @@ impl Store {
                 ],
             )?;
         }
-        for prompt in &session.taken {
+        for prompt in &unsaved.taken {
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
-        if session.pause == Pause::Unsaved {
+        if unsaved.paused {
             tx.execute(
                 "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from.Session') IS NULL",
                 [id],
             )?;
             tx.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;
         }
-        for text in &session.reports {
+        for text in &unsaved.reports {
             report(&tx, id, text)?;
         }
-        tx.commit()?;
-        session.dirty.clear();
-        session.taken.clear();
-        if session.pause == Pause::Unsaved {
-            session.pause = Pause::Saved;
-        }
-        session.reports.clear();
-        Ok(())
+        Ok(tx.commit()?)
     }
 }

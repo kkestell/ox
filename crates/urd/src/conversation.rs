@@ -73,15 +73,11 @@ impl Conversation {
     }
 
     fn stop(&mut self) -> Option<Command> {
-        if !self.session.stop(Stop::User) {
-            return None;
-        }
-        self.session.cancel();
-        Some(Command::Stop)
+        self.session.stop().then_some(Command::Stop)
     }
 
     fn park(&mut self) -> Option<Command> {
-        self.session.stop(Stop::Parked).then_some(Command::Stop)
+        self.session.park().then_some(Command::Stop)
     }
 
     fn feed(&mut self, mut bytes: &[u8]) -> Option<Command> {
@@ -111,7 +107,7 @@ impl Conversation {
             if let Err(error) = result {
                 return self
                     .session
-                    .stop(Stop::Failed(error.to_string()))
+                    .fail(error.to_string())
                     .then_some(Command::Stop);
             }
         }

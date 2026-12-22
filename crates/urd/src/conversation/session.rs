@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
 pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
@@ -122,13 +123,17 @@ pub(super) struct Prompt {
     pub message: Message,
 }
 
-/// Whether the user stopped the agent or its work and has not prompted it since.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Pause {
-    Off,
-    /// The next save deletes the user's prompts waiting and records the pause.
-    Unsaved,
-    Saved,
+/// What the next save writes besides the state, settings and conversation.
+#[derive(Default)]
+pub(super) struct Unsaved {
+    /// Positions of new and changed items.
+    pub items: BTreeSet<usize>,
+    /// IDs of prompts the agent took, to delete.
+    pub taken: Vec<i64>,
+    /// Whether to delete the user's prompts waiting and record a pause.
+    pub paused: bool,
+    /// Reports of ended turns, to give the parent.
+    pub reports: Vec<String>,
 }
 
 pub(super) struct Session {
@@ -148,12 +153,12 @@ pub(super) struct Session {
     /// The agent's answer to the requested setting, not yet given to the requester.
     pub configured: Option<Result<(), String>>,
     pub items: Vec<Item>,
-    pub dirty: Vec<usize>,
     // First unsent byte for growing text; None replaces the whole item.
-    pub changed: BTreeMap<usize, Option<usize>>,
+    changed: BTreeMap<usize, Option<usize>>,
     pub watchers: Vec<Weak<Watch>>,
-    pub archived: bool,
-    pub pause: Pause,
+    archived: bool,
+    /// Whether the user stopped the agent or its work and has not prompted it since.
+    paused: bool,
     /// The conversation the agent reported it saved, to resume.
     pub conversation: Option<String>,
     /// The saved messages waiting for the agent to take them, oldest first.
@@ -162,10 +167,7 @@ pub(super) struct Session {
     published: Vec<Prompt>,
     /// Steers the agent holds, including any cancelled since.
     offered: Vec<Prompt>,
-    /// IDs of prompts the agent took, to delete with the next save.
-    pub taken: Vec<i64>,
-    /// Reports of ended turns, to give the parent with the next save.
-    pub reports: Vec<String>,
+    unsaved: Unsaved,
     next_work: usize,
 }
 
@@ -192,30 +194,39 @@ impl Session {
             configuring: false,
             configured: None,
             items,
-            dirty: Vec::new(),
             changed: BTreeMap::new(),
             watchers: Vec::new(),
             archived: false,
-            pause: Pause::Off,
+            paused: false,
             conversation: None,
             waiting,
             published: Vec::new(),
             offered: Vec::new(),
-            taken: Vec::new(),
-            reports: Vec::new(),
+            unsaved: Unsaved::default(),
             next_work,
         }
     }
 
     /// What the session's summary shows that can change once it has a title.
-    pub fn shown(&self) -> (State, Vec<Setting>, Pause) {
-        (self.state.clone(), self.settings.clone(), self.pause)
+    pub fn shown(&self) -> (State, Vec<Setting>, bool) {
+        (self.state.clone(), self.settings.clone(), self.paused)
+    }
+
+    pub fn unsaved(&self) -> &Unsaved {
+        &self.unsaved
+    }
+
+    /// Have `write` save the session. Returns the parent if that gave it reports to take.
+    pub fn save(&mut self, write: impl FnOnce(&Self) -> Result<()>) -> Result<Option<i64>> {
+        write(self)?;
+        let saved = std::mem::take(&mut self.unsaved);
+        Ok(self.parent.filter(|_| !saved.reports.is_empty()))
     }
 
     pub fn summarize(&self, info: &mut SessionInfo) {
         info.state = self.state.summary();
         info.archived = self.archived;
-        info.paused = self.pause != Pause::Off;
+        info.paused = self.paused;
         info.settings.clone_from(&self.settings);
         if info.title.is_empty()
             && let Some(Item::Message(Message {
@@ -241,39 +252,42 @@ impl Session {
         self.watchers.push(Arc::downgrade(watch));
     }
 
-    pub fn publish(&mut self) {
-        let changed = std::mem::take(&mut self.changed);
-        let requeued = self.published != self.waiting;
-        self.published.clone_from(&self.waiting);
-        if changed.is_empty() && !requeued || self.watchers.is_empty() {
-            return;
-        }
-        let rows: Arc<[_]> = changed
-            .into_iter()
-            .map(|(position, offset)| {
-                let item = &self.items[position];
-                if let (Item::Text { text, complete, .. }, Some(start)) = (item, offset) {
-                    ResponseBody::Append {
-                        position,
-                        text: text[start..].into(),
-                        complete: *complete,
-                    }
-                } else {
-                    ResponseBody::Item {
-                        position,
-                        item: item.clone(),
-                    }
+    /// What watchers have yet to hear.
+    pub fn updates(&self) -> impl Iterator<Item = ResponseBody> {
+        let changed = self.changed.iter().map(|(&position, &offset)| {
+            let item = &self.items[position];
+            if let (Item::Text { text, complete, .. }, Some(start)) = (item, offset) {
+                ResponseBody::Append {
+                    position,
+                    text: text[start..].into(),
+                    complete: *complete,
                 }
-            })
-            .chain(requeued.then(|| queued(&self.waiting)))
-            .collect();
-        Watch::publish(&mut self.watchers, &rows);
+            } else {
+                ResponseBody::Item {
+                    position,
+                    item: item.clone(),
+                }
+            }
+        });
+        let requeued = self.published != self.waiting;
+        changed.chain(requeued.then(|| queued(&self.waiting)))
+    }
+
+    pub fn publish(&mut self) {
+        if !self.watchers.is_empty() {
+            let rows: Arc<[_]> = self.updates().collect();
+            if !rows.is_empty() {
+                Watch::publish(&mut self.watchers, &rows);
+            }
+        }
+        self.changed.clear();
+        self.published.clone_from(&self.waiting);
     }
 
     /// Replace the messages waiting with those saved, none of which are held by a pause.
     pub fn wait(&mut self, waiting: Vec<Prompt>) {
         if !waiting.is_empty() {
-            self.pause = Pause::Off;
+            self.paused = false;
         }
         self.waiting = waiting;
     }
@@ -306,15 +320,16 @@ impl Session {
 
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
-        self.taken.push(prompt.id);
+        self.unsaved.taken.push(prompt.id);
         self.add(Item::Message(prompt.message));
     }
 
     /// Drop the user's prompts waiting and hold the other messages until the user's next
     /// prompt. The agent may still take those it has.
-    pub fn cancel(&mut self) {
+    fn pause(&mut self) {
         self.waiting.clear();
-        self.pause = Pause::Unsaved;
+        self.paused = true;
+        self.unsaved.paused = true;
     }
 
     fn begin(&mut self) {
@@ -327,7 +342,7 @@ impl Session {
             return false;
         }
         self.state = State::Interrupting(work);
-        self.cancel();
+        self.pause();
         true
     }
 
@@ -388,7 +403,7 @@ impl Session {
                 if let Item::Text { text, complete, .. } = &mut self.items[index] {
                     self.changed.entry(index).or_insert(Some(text.len()));
                     *complete = true;
-                    self.dirty.push(index);
+                    self.unsaved.items.insert(index);
                 }
             }
             Change::ToolStarted(index) => {
@@ -397,7 +412,7 @@ impl Session {
                 };
                 *status = ToolStatus::Running;
                 self.changed.insert(index, None);
-                self.dirty.push(index);
+                self.unsaved.items.insert(index);
             }
             Change::ToolProgress(index, content) => {
                 let Item::Tool { result, .. } = &mut self.items[index] else {
@@ -413,7 +428,7 @@ impl Session {
                 *status = outcome;
                 *result = content;
                 self.changed.insert(index, None);
-                self.dirty.push(index);
+                self.unsaved.items.insert(index);
             }
             Change::CloseItems => self.close_items(),
             Change::Finish(outcome) => self.finish(outcome),
@@ -440,7 +455,7 @@ impl Session {
     fn add(&mut self, item: Item) {
         let index = self.items.len();
         if !matches!(item, Item::Text { .. }) {
-            self.dirty.push(index);
+            self.unsaved.items.insert(index);
         }
         self.changed.insert(index, None);
         self.items.push(item);
@@ -459,7 +474,7 @@ impl Session {
                 if matches!(item, Item::Tool { .. }) {
                     self.changed.insert(index, None);
                 }
-                self.dirty.push(index);
+                self.unsaved.items.insert(index);
             }
         }
     }
@@ -469,7 +484,7 @@ impl Session {
         self.close_items();
         self.add(Item::Outcome(outcome));
         if self.parent.is_some() {
-            self.reports.extend(report(&self.items));
+            self.unsaved.reports.extend(report(&self.items));
         }
         if let State::Stopping { working, .. } = &mut self.state {
             *working = false;
@@ -478,7 +493,35 @@ impl Session {
         }
     }
 
-    pub fn stop(&mut self, reason: Stop) -> bool {
+    /// Stop the agent for the user.
+    pub fn stop(&mut self) -> bool {
+        let stopping = self.end(Stop::User);
+        if stopping {
+            self.pause();
+        }
+        stopping
+    }
+
+    /// Have `write` archive the session, then stop its idle agent, which pauses nothing.
+    pub fn archive(&mut self, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        ensure!(self.state == State::Ready, "the agent is not idle");
+        write()?;
+        self.archived = true;
+        self.end(Stop::User);
+        Ok(())
+    }
+
+    /// Stop the idle agent until a message needs it.
+    pub fn park(&mut self) -> bool {
+        self.end(Stop::Parked)
+    }
+
+    /// Stop the agent because of `error`.
+    pub fn fail(&mut self, error: String) -> bool {
+        self.end(Stop::Failed(error))
+    }
+
+    fn end(&mut self, reason: Stop) -> bool {
         let working = match self.state {
             State::Stopping { .. } | State::Stopped(_) => return false,
             State::Working(_) | State::Interrupting(_) => true,
@@ -489,7 +532,7 @@ impl Session {
     }
 
     pub fn closed(&mut self, stop: Stop) {
-        self.stop(stop);
+        self.end(stop);
         if let State::Stopping {
             reason,
             working: true,
