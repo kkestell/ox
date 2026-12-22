@@ -1,9 +1,10 @@
-# TODO: Ox feature parity
+# TODO: Ur web app
 
-Source comparison: Ox `3a89f35e` and Ur `2634e38a`. Checked items are already
-in Ur. Unchecked items are Ox features Ur still lacks, in whole or in part.
-The list covers the Mac and iPhone apps, configuration, and work users can
-delegate to agents. It excludes proposals from Ox’s backlog.
+Ur’s client is a web app. Pairing codes are for future mobile apps and other
+clients. There’s no native macOS or iOS app in scope.
+
+This checklist adapts Ox’s workflows (`3a89f35e`) and Taikonaut’s approach to
+agent tools for Ur. Checked items are already in Ur (`8013b81f`).
 
 Ur’s web client uses [sample data](web/src/web/samples.ts) for draft model and
 effort choices, permission modes, approvals, processes, and a child session.
@@ -18,9 +19,9 @@ Those controls don’t affect real agents yet.
 - [x] Start drafts from a workspace menu and change or add a workspace before
   sending. Use the first prompt as the session title.
 - [x] Archive idle or stopped sessions, read their history, and unarchive them.
-- [ ] Share registered workspaces across clients. Add folders with the Mac
-  picker, rename or reset their display names, and confirm removal without
-  deleting files. Enforce the empty-workspace rule across clients.
+- [ ] Share registered workspaces across clients. Rename or reset their display
+  names and confirm removal without deleting files. Enforce the empty-workspace
+  rule across clients.
 - [ ] Switch between Workspaces, Active, and Archived. Active includes drafts,
   pinned sessions, and active families.
 - [ ] Pin and unpin top-level sessions. List drafts first, then pinned and
@@ -37,8 +38,9 @@ Those controls don’t affect real agents yet.
   reconnects, and refused sends.
 - [x] Send with Return and insert a line with Shift-Return. Steer a running
   turn, see pending steers, and stop the turn without losing the conversation.
-- [ ] Save nonempty new-session drafts across launches, including text, images,
-  workspace, and settings. Drop untouched drafts when leaving them.
+- [ ] Save nonempty new-session drafts across page reloads and browser restarts,
+  including text, images, workspace, and settings. Drop untouched drafts when
+  leaving them.
 - [ ] Keep unsent images with each session’s text. Allow typing during a send.
   On failure, restore the outgoing prompt ahead of newer edits and show the
   error in that session.
@@ -71,9 +73,7 @@ Those controls don’t affect real agents yet.
 - [ ] Allow model and effort changes during a turn. Show pending changes across
   clients and apply the latest choice when idle, holding input until it settles.
   Apply permission changes immediately.
-- [ ] Support users’ MCP servers and Pi extensions alongside the shared tools.
-  Expose native search and other harness tools beyond read, edit, write, and
-  shell. Make Claude thinking summaries optional rather than always enabled.
+- [ ] Make Claude thinking summaries optional rather than always enabled.
 - [ ] Give agents a shared response style, session identity, workspace, and
   instructions for working with other sessions and showing files to the user.
 - [ ] Run `/clear` for fresh model context without erasing the visible history,
@@ -86,17 +86,43 @@ Those controls don’t affect real agents yet.
   sessions and their children against the request and project rules, send
   findings directly to them, and keep the user informed.
 
+## Ur-owned agent tools
+
+- [ ] Disable every harness’s built-in tools, including its shell, and exclude
+  tools from user extensions and other MCP servers. Expose only Ur’s tools
+  through a session-bound MCP server. Before the first prompt of each run,
+  verify the exact tool list and fail startup if any tool is missing or extra.
+- [ ] Route calls through `urd` for approval, execution, cancellation, and
+  transcript updates. Bind calls to the current session and turn. Resolve
+  relative file and search paths from the same working directory as the shell.
+- [ ] `read`: Return numbered UTF-8 lines with a one-based offset, line limit,
+  and next offset when more text remains. Flag truncated lines.
+- [ ] `write`: Create a file and missing parent directories or replace the
+  entire contents of an existing file.
+- [ ] `edit`: Replace exact text only when it occurs once. Explain missing or
+  ambiguous matches without changing the file.
+- [ ] Serialize writes and edits across sessions. Require the session to have
+  read or written the current version before changing an existing file. Refuse
+  stale changes, ask for a reread, and return a unified diff on success.
+- [ ] `glob`: List files matching a ripgrep glob within an optional search path.
+- [ ] `grep`: Search by regular expression with an optional path and filename
+  glob. Return `path:line:text` matches.
+- [ ] Respect ripgrep’s ignore rules. Bound reads, search results, and diffs
+  to 16 KiB each and indicate truncation. Distinguish no matches from errors.
+
 ## Permissions and questions
 
 - [ ] Provide per-session Manual, Auto, and YOLO modes across harnesses.
   Manual asks about non-exempt actions; YOLO skips permission prompts.
   Explicit user questions still require an answer in every mode.
-- [ ] In Auto, check native file operations and shell commands against the
+- [ ] In Manual, ask before writes and edits, and before reads or searches
+  outside the session directory. Resolve symlinks when deciding what’s outside.
+- [ ] In Auto, check Ur’s file, search, and shell calls against the
   working directory and local rules. Send ambiguous commands with redacted
   recent context to the OpenRouter decision model. Ask the user on risk,
   missing key, timeout, or failure.
-- [ ] Save or remove the OpenRouter key in Mac Settings using Keychain. Show
-  whether a key is present without revealing it.
+- [ ] Save or remove the OpenRouter key from web settings. Store it on the
+  server and show only whether a key is present.
 - [ ] Show pending approvals oldest first, with the tool, subject, full shell
   command or proposed top-level session details. Allow, deny, or deny with a
   reply. Keep the composer usable and queue prompts behind the decision.
@@ -114,26 +140,26 @@ Those controls don’t affect real agents yet.
   reading position when expanding rows or revealing older history.
 - [ ] Render Markdown in user prompts too. Add TOML highlighting.
   Preview the first line of reasoning and expand only multiline thoughts.
-- [ ] Give equivalent tools consistent labels and icons. Show paths relative
+- [ ] Give Ur’s tools consistent labels and icons. Show paths relative
   to the working directory, mark calls awaiting approval, and show elapsed
   turn time while the agent works without an active tool call.
 - [ ] Show pending inputs inline until taken. Display saved prompt and tool
-  images on demand and open them full size in Quick Look.
+  images on demand and open them full size in the browser.
 - [ ] Preserve scroll position and expanded rows when reloading the same
   transcript. Return to live output on send or approval.
 - [ ] Show context used as a percentage and token count versus capacity where
   reported. Show subscription usage by window, elapsed versus consumed share,
-  pace, and reset countdown, including in narrow panes and on iPhone.
+  pace, and reset countdown, including in narrow panes.
 - [ ] Mark completed turns unread across clients until seen in the foreground.
   Distinguish unread, waiting for the user, and background work in the sidebar,
   including accessible status labels and reduced-motion behavior.
-- [ ] Send Mac notifications for approvals outside the viewed session and
-  turn endings while the app is in the background. Include sound and Dock
-  attention, open the right session on click, and clear stale notifications.
+- [ ] Send browser notifications for approvals outside the viewed session and
+  turns ending while the page is in the background. Open the right session
+  on click and clear stale notifications.
 - [ ] Keep successful agent-initiated turns quiet unless the agent requests
   attention with `notify_user`. Route delegated replies to the parent instead.
 
-## Files, Git, and Mac panes
+## Files, Git, and web app navigation
 
 - [ ] Browse a draft’s workspace or a session’s current directory in an
   expandable, folders-first tree. Insert a file’s relative path into the prompt.
@@ -150,30 +176,30 @@ Those controls don’t affect real agents yet.
   horizontally or vertically. Resize nested panes and switch the inspector
   between Files and Processes. Restore each session’s layout on return and
   carry a draft’s tabs into its new session.
-- [ ] Add Mac menus for sidebar, workspace, session, settings, and draft actions.
-  Start a draft in the current workspace (⌘N), step through visible sessions
-  (⇧⌘[ / ⇧⌘]), archive (⌃⌘A), send (⇧⌘D), stop (Escape or ⌘.), stop and send
-  (⇧⌘Return), allow (⌘Return), and deny (⌘D).
-- [ ] Cycle tabs in the active pane with Control-Tab and Control-Shift-Tab.
-  Close the active file with ⌘W and the window with ⇧⌘W when a file is active.
+- [ ] Add keyboard shortcuts for starting a draft in the current workspace,
+  stepping through visible sessions, archiving, stopping, stopping and sending,
+  and allowing or denying a request. Preserve browser shortcuts.
+- [ ] Cycle tabs in the active pane and close the active file without closing
+  the browser tab.
 
 ## Shell commands and background work
 
-- [ ] Give harnesses a shared managed shell. Run labeled commands in the
+- [ ] Run labeled commands with Ur’s `shell` tool in the
   session directory, detach immediately on request or after five seconds,
   and deliver completion, exit status, and output even after the turn ends.
-- [ ] Let the agent list its processes, reread output, send or close stdin,
+- [ ] Use `shell_process` to list processes, reread output, send or close stdin,
   and stop a process group. Keep full output in a file when the inline result
   is shortened. Expand commands, output, and completions in the transcript.
 - [ ] Connect the Processes panel, Stop controls, and running-command badges to
   real session processes. Show running and finished commands, start time,
   elapsed time, and exit code or signal.
-- [ ] Let an agent switch to an existing checkout without restarting its
-  harness. Move shell commands, file browsing, Git status, and Auto checks
-  together. Ask before leaving the current directory in Manual and Auto.
-- [ ] Keep harness background tasks and Claude schedules alive instead of
-  parking prematurely. Let users set the idle timeout or disable auto-parking
-  in configuration; Ur currently has a daemon timeout flag.
+- [ ] Let `set_directory` switch to an existing checkout without restarting the
+  harness. Move file and search tools, shell commands, file browsing, Git status,
+  and permission checks together. Ask before leaving the current directory in
+  Manual and Auto.
+- [ ] Keep Ur’s background commands alive when the harness parks. Let users
+  configure the idle timeout or disable auto-parking; Ur currently has a daemon
+  timeout flag.
 
 ## Delegation and coordination
 
@@ -200,35 +226,25 @@ Those controls don’t affect real agents yet.
   archive while any member is busy, stop processes, keep history and directories,
   and prevent restoring a child under an archived parent.
 
-## Mac app, daemon, and recovery
+## Web app, daemon, and recovery
 
 - [x] Run a local daemon, keep sessions running independently of the client,
   reconnect automatically, and synchronize live sessions across clients.
 - [x] Open a session by ID, persist history and settings, park idle agents, and
   resume on the next send. Indicate interrupted work after a daemon restart.
-- [ ] Ship a launchable Mac client that starts or connects to the bundled daemon.
-  Ur’s daemon and web client each run from the checkout.
-- [ ] Quit the daemon and its sessions separately from the menu bar, with a
-  second Quit to force exit. Allow replacing the app without interrupting the
-  running daemon’s turns; pick up the new daemon on restart.
-- [ ] Connect the Mac client to a specified socket without starting a daemon.
-  Allow individual path overrides for configuration, database, socket, pairing,
-  shell output, and harness integrations. Seed workspaces on first launch.
+- [ ] Update the web app without interrupting the daemon’s running turns.
+- [ ] Connect the web server to a specified daemon socket. Allow individual
+  path overrides for configuration, database, socket, pairing, shell output,
+  and harness integrations. Seed workspaces on first launch.
 - [ ] If a harness loses its saved conversation, warn that context is gone,
   stop retrying the stale conversation, and let the user decide what to send
   next. Preserve the visible transcript.
 
-## iPhone and remote access
+## Pairing for future clients
 
-- [ ] Install a native iPhone client for the Mac’s live sessions. Support
-  workspace management by Mac path, drafts, chat, settings, approvals, queued
-  prompts, session families, files, Git changes, and process controls.
-- [ ] Enable remote access on a configured port. Show the address and pairing
-  QR code in Mac Settings. Authenticate both devices over TLS and let the Mac
-  disconnect and unpair all phones by rotating the code.
-- [ ] Scan or rescan the code on iPhone, save pairing in the device Keychain,
-  and edit host or IP and port for LAN or Tailscale. Suspend in the background,
-  reconnect on return, and keep drafts separate per paired Mac.
-- [ ] Support photo-library attachments and touch navigation from a session
-  to files, previews, and processes. Keep read state and decisions in sync
-  with the Mac.
+- [ ] Enable remote access on a configured port. Show the server address and
+  pairing code in web settings, including a QR code for scanning.
+- [ ] Let future mobile apps and other clients use the code to authenticate
+  both ends over TLS and connect to the same live sessions.
+- [ ] Revoke access from web settings by disconnecting paired clients and
+  rotating the pairing code.
