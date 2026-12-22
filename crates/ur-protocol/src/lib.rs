@@ -51,6 +51,10 @@
 //! applied the setting, or the stopped session stored it. A refusal returns
 //! [`ResponseBody::Error`] with the request ID and a reason; a refused `configure` leaves
 //! the session's settings as they were.
+//!
+//! On one connection, `watch_sessions` and `open_conversation` share a stream that keeps the
+//! order of changes. Nothing comes between the rows of a snapshot, and by the time a
+//! conversation's ends, the last summary of its session has the state the conversation shows.
 
 mod connection;
 mod frame;
