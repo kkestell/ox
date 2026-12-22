@@ -16,6 +16,22 @@
   font-size: var(--text-sm);
 }
 
+/* Ur's own, as the notice it becomes in the transcript. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: var(--space-4);
+  margin: 0;
+  color: var(--color-label-secondary);
+}
+
+.notice svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-slot);
+}
+
 /* A steer reads as the prompt it becomes once taken, dimmed until then. */
 .steer {
   flex-shrink: 0;

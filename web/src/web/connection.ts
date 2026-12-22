@@ -12,13 +12,13 @@ import type {
   SessionId,
   SessionSnapshot,
   SessionSummary,
-  Steer,
 } from "./session";
 import type { Entry } from "./entries";
-import { entryOf, steerOf, summaryOf } from "./translate";
+import { entryOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
+  type Message,
   protocol,
   type RequestBody,
   type Response,
@@ -39,7 +39,7 @@ type Watch = Pending<null> & {
   id: number;
   session: SessionId;
   /** What has arrived of its history, until all of it has. */
-  history: { entries: Entry[]; steers: Steer[] } | null;
+  history: { entries: Entry[]; steers: Message[] } | null;
 };
 
 export class Connection implements Socket {
@@ -191,7 +191,7 @@ export class Connection implements Socket {
   private snapshot(
     summary: SessionSummary,
     entries: readonly Entry[],
-    steers: readonly Steer[],
+    steers: readonly Message[],
   ): SessionSnapshot {
     return {
       ...summary,
@@ -351,7 +351,7 @@ export class Connection implements Socket {
         break;
       }
       case "queued": {
-        const steers = response.messages.map(steerOf);
+        const steers = response.messages;
         if (history !== null) history.steers = steers;
         else this.events.onMessage({ type: "session.steers", session, steers });
         break;

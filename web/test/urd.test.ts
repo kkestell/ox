@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -221,7 +222,7 @@ test("a working session shows its steers and stops on request", async () => {
   page.model.compose(id, "Skip it");
   await page.model.send(id);
   await page.until((state) => state.server?.watched?.steers.length === 1);
-  expect(page.watched?.steers).toEqual([{ from: null, text: "Skip it" }]);
+  expect(page.watched?.steers).toEqual([{ from: "User", text: "Skip it" }]);
   await page.model.cancel(id);
   await page.until((state) => state.server?.watched?.phase === "ready");
   expect(page.model.state.dialog).toBeNull();
@@ -286,7 +287,7 @@ test("an agent that fails to start says why and leaves the prompt waiting", asyn
       server?.watched?.id === id && server.watched.failure !== null,
   );
   expect(page.watched?.failure).toContain("fixture startup failed");
-  expect(page.watched?.steers).toEqual([{ from: null, text: "Hello" }]);
+  expect(page.watched?.steers).toEqual([{ from: "User", text: "Hello" }]);
   page.stop();
 });
 
@@ -301,6 +302,26 @@ test("the page reconnects to a restarted urd and shows its session again", async
   urd = start();
   await page.until(({ server }) => server?.watched?.id === id);
   expect(shown(page.watched?.entries)?.[0]).toEqual(["user", "Hello"]);
+  page.stop();
+});
+
+test("a prompt to continue after a restart waits as Ur’s", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("continued", "wait");
+  await page.until(
+    ({ server }) => server?.watched?.entries.at(-1)?.kind === "agent",
+  );
+  urd.kill();
+  await page.until(({ link }) => link === "connecting");
+  await urd.exited;
+  // The agent can't start, so the prompt stays waiting.
+  renameSync(join(home, "agent"), join(home, "missing-agent"));
+  urd = start();
+  await page.until(({ server }) => server?.watched?.steers.length === 1);
+  renameSync(join(home, "missing-agent"), join(home, "agent"));
+  expect(page.watched?.id).toBe(id);
+  expect(page.watched?.steers[0]?.from).toBe("Ur");
   page.stop();
 });
 

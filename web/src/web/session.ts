@@ -3,7 +3,7 @@
 // urd does not have yet.
 
 import type { Entry, TranscriptChange } from "./entries";
-import type { Setting } from "./urd";
+import type { Message, Setting } from "./urd";
 
 /** urd's session ID in decimal, or a sample's name. */
 export type SessionId = string;
@@ -112,16 +112,13 @@ export type SessionSummary = {
   settings: readonly Setting[];
 };
 
-/** A message waiting for the agent: the user's, unless it is `from` a session. */
-export type Steer = { from: string | null; text: string };
-
 /** Everything the page needs to show one session. */
 export type SessionSnapshot = SessionSummary & {
   entries: readonly Entry[];
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
   /** The messages the agent will take next, oldest first. */
-  steers: readonly Steer[];
+  steers: readonly Message[];
   /** Its shell commands, oldest first; none while it is not open. */
   processes: readonly ProcessRow[];
 };
@@ -156,7 +153,7 @@ export type SessionEvent =
       approvals: readonly Approval[];
     }
   /** The steers waiting changed; this is the whole new list. */
-  | { type: "session.steers"; session: SessionId; steers: readonly Steer[] }
+  | { type: "session.steers"; session: SessionId; steers: readonly Message[] }
   /** The session's shell commands changed; this is the whole new list. */
   | {
       type: "session.processes";

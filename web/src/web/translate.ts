@@ -1,8 +1,8 @@
 // urd's sessions and items as the page shows them.
 
-import type { Agent, SessionPhase, SessionSummary, Steer } from "./session";
+import type { Agent, SessionPhase, SessionSummary } from "./session";
 import type { Entry, ToolStatus } from "./entries";
-import type { Item, Message, SessionInfo, SessionState } from "./urd";
+import type { Item, SessionInfo, SessionState } from "./urd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";
@@ -84,11 +84,6 @@ function blockText(block: unknown) {
     typeof block.text === "string"
     ? block.text
     : JSON.stringify(block, null, 2);
-}
-
-/** A message the agent has not taken. */
-export function steerOf({ from, text }: Message): Steer {
-  return { from: typeof from === "object" ? from.Session : null, text };
 }
 
 /** The item at `position` in its session. */
