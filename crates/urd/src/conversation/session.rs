@@ -81,12 +81,7 @@ pub(super) fn report(items: &[Item]) -> Option<String> {
         return joined
             .then(|| "Turn ended. The user took part, so the answer went to them.".into());
     }
-    let mut report = match outcome {
-        Outcome::Completed => "Turn completed.".to_owned(),
-        Outcome::Interrupted => "Turn interrupted.".to_owned(),
-        Outcome::Truncated => "Turn stopped at the output limit.".to_owned(),
-        Outcome::Failed(error) => format!("Turn failed: {error}"),
-    };
+    let mut report = outcome.to_string();
     for item in turn {
         if let Item::Text {
             text,

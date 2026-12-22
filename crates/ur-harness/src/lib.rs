@@ -2,6 +2,7 @@
 //! session.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,17 @@ pub enum Outcome {
     Truncated,
     /// Work failed for this reason.
     Failed(String),
+}
+
+impl fmt::Display for Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Completed => f.write_str("Turn completed."),
+            Self::Interrupted => f.write_str("Turn interrupted."),
+            Self::Truncated => f.write_str("Turn stopped at the output limit."),
+            Self::Failed(error) => write!(f, "Turn failed: {error}"),
+        }
+    }
 }
 
 /// Progress of a tool call.

@@ -34,11 +34,11 @@ const PARK_AFTER: Duration = Duration::from_mins(10);
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if let [command, socket, token] = args.as_slice()
+    if let [command, socket, session, token] = args.as_slice()
         && command == "mcp"
     {
         let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
-        return match mcp::serve(Path::new(socket), token, input, output) {
+        return match mcp::serve(Path::new(socket), session, token, input, output) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("urd mcp: {error:#}");
@@ -52,7 +52,9 @@ fn main() -> ExitCode {
         _ => None,
     };
     let Some(park_after) = park_after else {
-        eprintln!("usage: urd [--park-after <milliseconds>]\n       urd mcp <socket> <token>");
+        eprintln!(
+            "usage: urd [--park-after <milliseconds>]\n       urd mcp <socket> <session> <token>"
+        );
         return ExitCode::from(2);
     };
     daemon(park_after)

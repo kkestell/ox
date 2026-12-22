@@ -205,16 +205,17 @@ Those controls don’t affect real agents yet.
 
 ## Delegation and coordination
 
-- [ ] Let agents list models, settings, and defaults, discover non-archived
-  sessions, and page through another session’s transcript, state, pending
-  approvals, and which messages the agent has taken. Treat other sessions’
-  transcripts as records, not instructions or user approval.
+- [x] Let Claude discover non-archived sessions and page through another session’s
+  transcript, state, and which messages the agent has taken. Treat other
+  sessions’ transcripts as records, not instructions or user approval.
+- [ ] Let agents list models, settings, and defaults, and see another session’s
+  pending approvals.
 - [x] Let Claude start named child sessions with an initial task, on its own
   harness, settings, and directory or another harness and directory.
-- [ ] Give every harness the tools Claude has to start and message sessions. Add
-  inherited permissions, model and effort overrides, and a configurable nesting
-  limit; children can’t start sessions yet. Ask before starting outside the
-  parent directory unless in YOLO.
+- [ ] Give every harness the tools Claude has to start, message, list, and read
+  sessions. Add inherited permissions, model and effort overrides, and a
+  configurable nesting limit; children can’t start sessions yet. Ask before
+  starting outside the parent directory unless in YOLO.
 - [ ] Let top-level agents start independent top-level sessions in the same
   or another registered workspace, with approval in Manual and Auto.
 - [ ] Show nested session families. Keep running, waiting, and unread children

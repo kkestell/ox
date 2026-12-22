@@ -8,6 +8,8 @@ use ur_protocol::{Response, ResponseBody};
 
 use super::{Client, refusal};
 
+/// A connection's session list and open conversation. Both go through one queue, so the client
+/// gets their snapshots and changes in the order they were made, each snapshot uninterrupted.
 pub(super) struct Streams {
     tx: SyncSender<Delivery>,
     sessions: Option<Arc<Watch>>,

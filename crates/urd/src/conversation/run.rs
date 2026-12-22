@@ -459,7 +459,7 @@ impl Sessions {
         let socket = self.socket.to_str().context("socket path is not UTF-8")?;
         let tools = ToolServer {
             program: env::current_exe()?,
-            args: vec!["mcp".into(), socket.into(), token.clone()],
+            args: vec!["mcp".into(), socket.into(), id.to_string(), token.clone()],
         };
         let (agent, launch) = Agent::start(
             harness,

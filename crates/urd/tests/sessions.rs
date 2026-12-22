@@ -1241,14 +1241,24 @@ fn claude_starts_a_child_and_hears_from_it() {
     };
     let (mut stream, body) = parent.send("Delegate.");
     let tools = body["tools"].to_string();
-    for tool in ["mcp__ur__create_session", "mcp__ur__send_message"] {
-        assert!(tools.contains(tool), "{tools}");
+    for tool in [
+        "create_session",
+        "send_message",
+        "list_sessions",
+        "read_session",
+    ] {
+        assert!(tools.contains(&format!("mcp__ur__{tool}")), "{tools}");
     }
+    assert!(
+        body.to_string()
+            .contains(&format!("You are session {}.", parent.id)),
+        "{body}"
+    );
     let call = json!({"type":"tool_use", "id":"toolu_0", "name":"mcp__ur__create_session",
         "input":{"name":"tests", "message":"Count the trees."}});
     anthropic(&mut stream, &call);
     let ((mut stream, body), (mut child, first)) = both();
-    assert!(has(&body, "Started tests."), "{body}");
+    assert!(has(&body, "Started session "), "{body}");
     assert!(
         has(
             &first,
@@ -1273,7 +1283,7 @@ fn claude_starts_a_child_and_hears_from_it() {
         "input":{"to":"tests", "message":"Name them."}});
     anthropic(&mut stream, &call);
     let ((mut stream, body), (mut child, second)) = both();
-    assert!(has(&body, "Sent to tests."), "{body}");
+    assert!(has(&body, "Sent."), "{body}");
     assert!(
         has(&second, "Two trees.") && has(&second, "Name them."),
         "{second}"

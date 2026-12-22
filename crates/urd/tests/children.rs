@@ -57,12 +57,13 @@ fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<St
     }
 }
 
-/// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`.
-fn child(paths: &Paths, name: &str, message: &str) {
+/// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`, and
+/// returns what it is told.
+fn child(paths: &Paths, name: &str, message: &str) -> String {
     fs::create_dir_all(paths.state().join(name)).unwrap();
     let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
         "harness":"fixture"});
-    call(paths, "parent", "create_session", &arguments).unwrap();
+    call(paths, "parent", "create_session", &arguments).unwrap()
 }
 
 fn message(paths: &Paths, to: &str, text: &str) -> Result<String, String> {
@@ -135,6 +136,54 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");
     message(&paths, "parent-2", "three").unwrap_err();
     assert_eq!(sessions(&paths).len(), 3);
+}
+
+#[test]
+fn an_agent_lists_and_reads_the_other_sessions() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let parent = start(&paths, "parent", "claude");
+    let started = child(&paths, "tests", "one");
+    child(&paths, "slow", "stream");
+    received(&paths, "slow", 1);
+    until("the first child finishing", || {
+        let tests = session(&paths, "tests");
+        (tests.state == SessionState::Ready).then_some(())
+    });
+    message(&paths, "slow", "next").unwrap();
+    let call = |tool, arguments| call(&paths, "parent", tool, &arguments);
+
+    let archived = start(&paths, "old", "fixture");
+    let archive = RequestBody::ArchiveSession {
+        session: archived,
+        archived: true,
+    };
+    until("the session being ready to archive", || {
+        (request(&paths, archive.clone()) == ResponseBody::Accepted).then_some(())
+    });
+    let listed = call("list_sessions", json!({})).unwrap();
+    let listed: Vec<Value> = (listed.lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let names: Vec<_> = listed.iter().map(|s| &s["name"]).collect();
+    assert_eq!(names, ["parent-1", "tests", "slow"]);
+    assert_eq!(listed[0]["parent"], Value::Null);
+    assert_eq!(listed[1]["parent"], parent);
+    let expected = format!("Started session {}.", listed[1]["id"]);
+    assert!(started.starts_with(&expected), "{started}");
+    assert_eq!(listed[2]["state"], "working");
+
+    let read = |session: &Value| call("read_session", json!({"session":session})).unwrap();
+    assert_eq!(
+        read(&listed[1]["id"]),
+        "Message from parent-1: one\n\nAgent: one\n\nTurn completed.\n\nState: idle"
+    );
+    let slow = read(&listed[2]["id"]);
+    assert!(slow.starts_with("Message from parent-1: stream"), "{slow}");
+    let end = "Not yet taken: Message from parent-1: next\n\nState: working";
+    assert!(slow.ends_with(end), "{slow}");
+    let missing = call("read_session", json!({"session":99})).unwrap_err();
+    assert_eq!(missing, "no session 99");
 }
 
 #[test]
