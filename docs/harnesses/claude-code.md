@@ -25,8 +25,13 @@ temporary `HOME` and `CLAUDE_CONFIG_DIR`, except one run with the user's own
 login and settings. The provider scripted every answer, so these runs show the
 order of records, not model behavior.
 
-Unless marked 2.1.348 or 2.1.351, the observations come from 2.1.312 through
-2.1.345 (October–December 2026).
+The 2.1.354 probes used the same loopback setup with an MCP server whose one
+tool answered only when told to. The 2.1.355 turn, interrupt and settings probes
+also used a scripted provider. A probe establishes that an order can occur, not
+that other orders are impossible.
+
+Unless otherwise marked, observations come from 2.1.312 through 2.1.345
+(October–December 2026).
 
 ## Launch
 
@@ -211,7 +216,8 @@ lines arrive interleaved. The table shows request and response fragments.
 | Request                                                                              | Effect                                                                                                                                         |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{"subtype":"initialize"}`                                                           | Handshake; commands and models.                                                                                                                |
-| `{"subtype":"get_settings"}`                                                         | Settings in effect. Answered without `initialize`. See [Startup](#startup).                                                                    |
+| `{"subtype":"get_settings"}`                                                         | Reported settings, not necessarily the [current turn's effort](#models-and-effort). Answered without `initialize`.                             |
+| `{"subtype":"mcp_status"}`                                                           | Server status and tools before the first prompt (2.1.353–2.1.354). See [MCP servers](#mcp-servers).                                             |
 | `{"subtype":"get_context_usage"}`                                                    | Context window use.                                                                                                                            |
 | `{"subtype":"interrupt"}`                                                            | Stops the running turn and its tools. Response: `{"still_queued":[...]}`.                                                                      |
 | `{"subtype":"interrupt","cancel_queued":true}`                                       | Also drops prompts Claude has not taken yet.                                                                                                   |
@@ -321,8 +327,8 @@ first line with no `initialize`, is answered at once, before any turn (2.1.351):
 - `session_state_changed`: `state` is `running`, `requires_action` (just before
   a `can_use_tool` request) or `idle`. Earlier records carried
   `"sdk_host_only":true`; the 2.1.348 permission probes omitted that field.
-  `idle` arrives after the turn's `result` is flushed. `running` comes before
-  the turn's `system init` (2.1.351).
+  In 2.1.351, `running` preceded `system init` and `idle` followed `result`
+  in the probes. See [End of work](#end-of-work) for the SDK's ordering caveat.
 - `commands_changed`: `commands` replaces the slash-command catalog (possibly
   with an empty list).
 - `task_started`: `task_id`, `tool_use_id`, `is_backgrounded`. Foreground tasks
@@ -344,9 +350,23 @@ new ID. `--session-id` requires a UUID.
 
 A resumed process uses its own flags, not the previous process's `--mcp-config`,
 `--settings`, `--plugin-dir`, `--add-dir`, `--fallback-model`,
-`--append-system-prompt`, model, effort or permission mode. Both `system init`'s
-`permissionMode` and approval requests follow the new `--permission-mode`
-(`default` without one), whatever mode the transcript was written in (2.1.327).
+`--append-system-prompt`, model, effort or permission mode (2.1.327). Both
+`system init`'s `permissionMode` and approval requests followed the new
+`--permission-mode` (`default` without one), whatever mode the transcript was
+written in. For 2.1.355 without `--model`, see [Models and effort](#models-and-effort).
+
+After an interrupted MCP call and `idle`, SIGTERM ended Claude in about 5 ms.
+A new process with `--resume` sent its first model request about 90 ms after
+launch, carrying the interrupted prompt and call (2.1.354, 5 of 5). With a new
+process for each of 15 finished turns, ended by closing stdin or by SIGTERM,
+each exited within 17 ms and every request carried all the earlier answers.
+
+In 2.1.355 on a Mac, a fresh process was ready in 90 ms with an empty history,
+95–110 ms with 5 MB sent per request and 117 ms with 2,400 tool calls. The
+longest gap between turns was 120 ms. Each new request began with the previous
+request's content, including thinking. The probe did not measure cache hits.
+In a separate probe, the last answer was already on disk at the end of all
+1,459 uninterrupted turns checked.
 
 A new process can `--resume` a conversation at once after the process running it
 receives SIGTERM, while that process is still exiting; the resumed conversation
@@ -419,9 +439,10 @@ new `session_id`.
   alias's `resolvedModel` (2.1.332).
 - Given `--effort` with a model that takes no effort, such as Haiku 4.5, Claude
   runs without effort and reports none.
-- Claude accepts any model in `--model` or a runtime change and fails only on
-  the next prompt. An unknown `--effort` value produces a stderr warning, and
-  Claude runs at its default effort.
+- In the earlier probes Claude accepted an unknown model in `--model` or a
+  runtime change and failed only on the next prompt. An unknown `--effort`
+  produced a stderr warning and Claude ran at its default effort. See below
+  for `set_model` validation in 2.1.355.
 - Without `--model` (2.1.351), the `initialize` response listed `default`,
   `opus`, `fable`, `sonnet` and `haiku`, with `default` resolving to
   `claude-opus-5-5`. With an API key and no settings, `system init`, the API
@@ -460,6 +481,35 @@ change the model at runtime. Only the latter also sets effort.
 - Launched with `--model=claude-haiku-5-5 --effort=xhigh`, `get_settings`
   reported both. With `--model` alone, the effort was `medium`.
 
+2.1.355, logged out with an API key against a loopback provider:
+
+- One process answered `initialize`, then `get_settings`, within 75 ms of
+  launch. `default` and `opus` resolved to `claude-opus-5-6`, and `sonnet` to
+  `claude-sonnet-5-6`.
+- A conversation begun with `--model=claude-sonnet-5-5 --effort=low` and resumed
+  with neither flag reported the same model at `medium`. Resumed with
+  `--model=claude-haiku-5-5 --effort=xhigh`, `get_settings` reported both and
+  the next turn ran on that model.
+- `claude-haiku-4-5-20251001` with `--effort=high` reported `effort: null`.
+  `bogus` with `--effort=bogus` reported model `bogus` at `high`.
+- `set_model` sent the provider a request of its own to validate the model, and
+  failed if that did. `apply_flag_settings` sent none.
+- **The requested effort took effect the next turn.** While a turn that began on
+  `claude-opus-5-6` at `low` waited on a tool, `apply_flag_settings` with
+  `claude-sonnet-5-6` at `max` made `get_settings` report both, but the turn's
+  next request carried `claude-sonnet-5-6` at `low`. The next turn ran at `max`.
+- Between turns, after the host awaited `apply_flag_settings` with `model` and
+  `effortLevel`, the next request carried both in 120 of 120 trials.
+- With only `model` in `apply_flag_settings` during a turn, `get_settings`
+  reported what the turn's next request carried:
+
+  | Turn began on | Changed to | Next request |
+  | --- | --- | --- |
+  | `claude-opus-5-6` at `low` | `claude-sonnet-5-6` | At `low` |
+  | `claude-opus-5-6` at `xhigh` | `claude-opus-4-6` | At `high` |
+  | `claude-opus-5-6` at `xhigh` | `claude-haiku-4-5-20251001` | No effort |
+  | `claude-haiku-4-5-20251001` | `claude-opus-5-6` | At `medium` |
+
 ## Prompts
 
 `user` record fragment:
@@ -489,8 +539,20 @@ change the model at runtime. Only the latter also sets effort.
   model call. `/model sonnet` and `/effort high` change the process's settings
   with confirmation in reply text, not a structured settings acknowledgement
   (2.1.328). An unknown command reaches the model as ordinary text.
-  `--disable-slash-commands` disables both commands and skills; streamed
-  `client_composed: true` bypasses slash dispatch.
+  In earlier probes `--disable-slash-commands` disabled commands and skills;
+  streamed `client_composed: true` bypassed slash dispatch.
+- In 2.1.355 with `--disable-slash-commands`, `/model now`, `/settings now` and
+  `/clear` still ran as local commands: no model request, no text, and a
+  successful `result`. With `client_composed: true` on the `user` line they
+  reached the model as text. That field also moved a prompt sent during a tool
+  call: its text, `The user sent a new message while you were working: ...`,
+  came in a `system` message after the `tool_result`, not as a block beside it.
+- With `isSynthetic: true` on the `user` line, the text came to the model after
+  `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]` and a newline, and without
+  `The user sent a new message` (2.1.355, 3 runs). During a tool call it came in
+  a `system` message, and as the first prompt in a `user` message. A steer sent
+  beside it kept its own wrapper. `command_lifecycle` reported both the same way.
+  `isMeta: true` and `origin: {"kind":"peer"}` left the user's wrapper.
 
 An idle process reports `session_state_changed running` within milliseconds of
 receiving a prompt, before taking it (2.1.328). Either
@@ -506,6 +568,20 @@ opportunity (steering) or runs as its own turn (2.1.328):
 | A tool is running | `tool_result`, then `command_lifecycle started` for the new prompt. No new `system init`; the turn ends with one `result`. |
 | `can_use_tool` is pending | The prompt waits for the answer, then for its `tool_result`, before Claude takes it. |
 | No more tools run | The turn's `result`, then `started`, a new `system init` and a separate `result` for the new prompt. `idle` follows only the last turn. |
+
+In 2.1.351, two `priority: "next"` prompts sent during a tool call both
+reported `command_lifecycle started` before the next assistant output. When
+no more tools ran, three waiting prompts started together after the current
+`result` and received one response. Of four prompts sent to an idle process,
+the first started alone.
+
+**Writing a steer did not establish that Claude had queued it (2.1.355).**
+With an MCP call held, `queued` followed the write by 1–2 ms. When the tool
+server answered after `queued`, the prompt `started` before the next model
+request. Without that wait, in 1 of 120 runs under load, Claude reported
+`queued` for two earlier writes 8 ms after the `tool_result`. Both missed the
+next request. They `started` together after the `result` and reached the model
+as one `user` text block, joined by a newline and without a wrapper.
 
 ## Output
 
@@ -620,6 +696,10 @@ subagent:
 3. Its `result` is followed by an empty bookkeeping `result`.
 4. `session_state_changed idle` arrives.
 
+- Anthropic's [SDK reference](https://code.claude.com/docs/en/agent-sdk/typescript)
+  allows repeated states and either order of `idle` and `result`. In the probes
+  that saw both, `result` came first. `command_lifecycle` names its prompt;
+  `idle` names nothing.
 - `idle` marks the end of the turn and can arrive directly after a cancellation.
   A background subagent can still be waiting for a permission answer after a
   main-thread `result`.
@@ -631,6 +711,16 @@ subagent:
   `initialize` would declare are not called. `interrupt` before `initialize`
   stops such a turn exactly as after it. A host that writes `initialize` at
   spawn gets the response before any scheduled turn (2.1.331).
+
+**Repeated turns (2.1.355).** Three processes ran 380 turns each, 412 of the
+1,140 interrupted. The probe counted a turn as over after a final
+`command_lifecycle` for each prompt and a `result` for the last prompt started.
+In eight cases that preceded the interrupt reply. No text or call appeared on
+stdout outside a turn, and no uninterrupted turn ended before its answer.
+Of 1,001 MCP calls, 120 reached the server during a later turn when the server
+had been suspended. No call ID repeated. Matching each ID to the turn that
+showed it agreed with the turn label in the arguments in every case. This
+probe used no steers and at most two parallel calls.
 
 **`result` fragment.**
 
@@ -715,14 +805,55 @@ instead of answering. Claude did not create the file. After the model's
 The next prompt in that process returned `READY` with `terminal_reason:"completed"`
 (2.1.348).
 
-For a prompt Claude had received but not taken (2.1.328):
+With an MCP call waiting on its server (2.1.354, stdio and HTTP alike),
+`interrupt` gave the `control_response`, the call's error `tool_result`, the
+synthetic `user` text, `result` with `aborted_tools`, `command_lifecycle
+cancelled` and `idle`. Claude did not wait for the server. It sent
+`notifications/cancelled` with the call's `requestId`, and ignored the
+server's later answer to that call.
+
+**A call can reach its server after its turn has ended (2.1.354).** The server
+process was stopped with SIGSTOP before a call. Claude reported the `tool_use`,
+was interrupted and reported `idle`, then took the next prompt and issued its
+call. When the server resumed, it received the first turn's `tools/call`, its
+`notifications/cancelled`, then the second turn's `tools/call`, over stdio and
+HTTP alike. In 120 interrupts sent within 3 ms of a call, with the server
+running, no call arrived late.
+
+`interrupt` with `cancel_queued` 0–14 ms after a prompt (2.1.354, 60 tries)
+always ended with `command_lifecycle cancelled` for the prompt, then `idle`. In
+4 tries the prompt was never `started` and there was no `result`.
+
+For a prompt Claude had received but not taken (2.1.328 unless marked):
 
 | Request | Order |
 | --- | --- |
 | `interrupt` | Reply `{"still_queued":["<uuid>"]}`, then `command_lifecycle started`, synthetic `user` text `[Request interrupted by user]`, `result` with `terminal_reason:"aborted_streaming"` and no API call, `command_lifecycle cancelled`, `idle`. |
 | `interrupt` with `cancel_queued: true` | `command_lifecycle cancelled`, reply `{"still_queued":[],"cancelled":["<uuid>"]}`, `idle`. No turn or `result`. |
+| Same request while an MCP call is held (2.1.355) | `command_lifecycle cancelled` for a queued prompt and the reply, 6 ms after the request and with the call still unanswered. Then an error `result` with `terminal_reason:"aborted_tools"`. |
 | Same request just as Claude takes the prompt | Claude stops it at once as without `cancel_queued`: `command_lifecycle started`, an error `result`, then `idle`. |
 | Same request with a prompt queued during a running turn | `command_lifecycle cancelled` for the queued prompt, reply `{"still_queued":[],"cancelled":["<uuid>"]}`, then the running tool's error, synthetic interruption text and error `result` as for Bash above. `command_lifecycle cancelled` for the running turn's prompt, then `idle`. |
+
+### What the next request contained (2.1.355)
+
+After `interrupt`, the next request included partial text, finished thinking
+followed by partial text, and a finished call and its result when interrupted
+in the following step. During unfinished thinking it kept only the prompt.
+Each case was tried five times. Continuing the process and resuming in a new
+one gave the same results. This differs from [SIGTERM during output](#conversations).
+
+**A steer already taken could move behind the next prompt.** When interrupted
+after Claude took a steer but before the model answered, Claude could put the
+steer after the new prompt with the wrapper `The user sent a new message while
+you were working`. The steer was not taken a second time. Two probes measured
+order in the request and which prompt the scripted provider answered:
+
+| After interrupt | Steer before new prompt | Script answered old steer |
+| --- | --- | --- |
+| Same process | 1 of 11 | 26 of 44 |
+| New process with `--resume` | 18 of 18 | 0 of 34 |
+
+A [host hook](#host-hooks) showed similar reordering without a steer.
 
 ## Permissions
 
@@ -946,6 +1077,28 @@ question text, answers all the questions at once (fragment):
 - An MCP tool's text result of about 38,000 characters reaches the model whole,
   and the `tool_result` the stream reports carries all of it (2.1.329).
 
+In 2.1.353, a startup probe used `--tools=`, `--strict-mcp-config` and a
+single stdio server with 18 tools. Before any prompt, the `mcp_status`
+control response listed one connected server in `mcpServers`. Its `tools`
+array contained all 18 names without the `mcp__<server>__` prefix. The probe
+did not send a provider request or execute a tool.
+
+In 2.1.354, `mcp_status` sent as the first line, with or without `initialize`,
+was answered only once an `alwaysLoad` server had connected or failed. A failed
+server's entry had `status: "failed"` and an `error`. `${NAME}` in a server's
+`headers` was filled in from Claude's environment.
+
+How long an HTTP MCP server could leave a `tools/call` unanswered (2.1.354):
+
+| Response while waiting | Claude gave up after |
+| --- | --- |
+| No headers yet | 60 seconds, `The operation timed out` |
+| `text/event-stream` headers, then nothing or comments | 300 seconds, `sent no response or progress for 300s` |
+| Either, with `"timeout": 604800000` on the server's `--mcp-config` entry | Not within the 400 seconds tried; both calls succeeded |
+
+Claude also abandoned an HTTP call by closing its connection without sending
+`notifications/cancelled` (2.1.354).
+
 The stdio server `probe` saw this handshake (2.1.348):
 
 1. `server/discover` with protocol version `2026-07-28` in `params._meta`.
@@ -968,6 +1121,33 @@ call's `tool_use.id`; its own `tool_use_id` appended `-heartbeat-0`,
 `-heartbeat-1`, and so on.
 
 ## Instructions and customization
+
+### Host hooks
+
+`initialize` can declare hooks that Claude asks the host to run (2.1.354):
+
+```json
+{"subtype":"initialize","hooks":{"PreToolUse":[{"hookCallbackIds":["pre"]}]}}
+```
+
+- Claude sent each as a `control_request` with `subtype: "hook_callback"`, the
+  `callback_id` and an `input`, and held the prompt or tool call until the
+  host's `control_response`. An interrupt withdrew an unanswered `PreToolUse`
+  with `control_cancel_request`, and the call never reached the MCP server.
+- `PreToolUse` input carried the `tool_use_id` that the MCP request repeats in
+  `claudecode/toolUseId`. It and `UserPromptSubmit` carried `prompt_id`, which
+  Claude makes up: it is not the prompt's `uuid`. A steer kept the `prompt_id`
+  of the turn it joined.
+- With `--settings '{"disableAllHooks":true}'`, a project's own hook did not
+  run and the host's hooks still did.
+
+In 2.1.355 a host `PostToolBatch` hook also ran with `disableAllHooks: true`.
+Its `additionalContext` reached the model as a system message beginning
+`PostToolBatch hook additional context:`. It arrived in the same turn in all
+115 uninterrupted trials. When the host interrupted 0–3 ms later, the context
+came **after** the next prompt in 148 of 156 trials in the same process, but
+before the prompt in all 59 trials with `--resume`. Each message was saved and
+none appeared twice in context.
 
 ### Instruction files
 

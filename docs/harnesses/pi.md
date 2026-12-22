@@ -14,7 +14,8 @@ does_not_belong:
 # Pi
 
 The Pi 1.10.0 probes ran on macOS over stdio against a loopback test provider. Each used a temporary home,
-`PI_CODING_AGENT_DIR` and project.
+`PI_CODING_AGENT_DIR` and project. A probe establishes that an order can occur,
+not that other orders are impossible.
 
 ## Launch
 
@@ -85,7 +86,8 @@ and errors went to stderr. On stdout, `agent_start` occupied 22 bytes and an
 | `agent_start`, `turn_start`, `message_start`, `message_update`, `message_end` | [Message stream](#output) |
 | `tool_execution_start`, `tool_execution_update`, `tool_execution_end` | [Tool activity](#tool-calls) |
 | `turn_end`, `agent_end`, `agent_settled` | [Turn, run and settlement](#end-of-work) |
-| `auto_retry_start`, `entry_appended`, `auto_retry_end` | [Retry and context edit](#end-of-work) |
+| `auto_retry_start`, `entry_appended`, `auto_retry_end` | [Retry and context edit](#end-of-work); `entry_appended` also reports [custom messages](#extensions-over-rpc) |
+| `extension_ui_request` | [Extension status and input](#extensions-over-rpc) |
 | `compaction_start`, `compaction_end` | [Compaction before or after an answer](#interrupt) |
 
 ## Startup
@@ -116,7 +118,24 @@ with `--no-session`. One PID handled all these commands:
 
 Closing stdin ended the process without deleting the saved conversation.
 
+After an aborted MCP call and settlement, SIGTERM ended Pi in about 11 ms. A new
+process with the same `--session` file sent its first provider request about
+230 ms after launch, carrying the aborted prompt and call (5 of 5). With a new
+process for each of 15 finished turns, ended by closing stdin or by SIGTERM,
+each exited within 17 ms and every request carried all the earlier answers.
+
+A fresh process was ready in 200 ms with an empty history, 210 ms with 5 MB
+sent per request and 200 ms with 2,400 tool calls. The longest gap between
+turns was 225 ms. Each new request began with the previous request's content,
+including thinking, except when Pi compacted the conversation. The probe did
+not measure cache hits. In a separate probe, the last answer was already on
+disk at the end of all 3,065 uninterrupted turns checked.
+
 ### Storage
+
+At startup Pi moved session files directly inside `PI_CODING_AGENT_DIR` into
+`sessions/--<cwd>--/`. `--session` with the old path then started a new, empty
+conversation.
 
 `get_state` omitted `sessionFile` with `--no-session`. Otherwise it gave an
 absolute path before the file existed. After the exchanges the file was
@@ -172,9 +191,18 @@ Further 1.10.0 probes:
 - During a run held on a tool call, `set_model` and `set_thinking_level`
   succeeded, `thinking_level_changed` followed, and the run's next provider
   request carried the new model and `reasoning_effort: "low"`.
+- An extension called `pi.setModel(ctx.modelRegistry.find(provider, id))` and
+  then `pi.setThinkingLevel(level)` in a `turn_end` handler. Pi awaited the
+  handler and the run's next provider request carried both changes.
+- Between runs, the host awaited `set_model`, then `set_thinking_level`. The
+  next request carried both choices in 210 of 210 trials.
 - A resumed `--session` restored the model and level its conversation last
   used. `--provider` and `--model` given on resume overrode them. A new session
   started on `reflect` with `--thinking xhigh` ran at `high`.
+- `--thinking` given on resume also overrode the saved level. With
+  `--model plain`, which has no reasoning, `--thinking high` was reported as
+  `off`. A model whose ID has a slash, `team/deep`, was accepted with
+  `--provider local` and reported with that `id`.
 
 ## Prompts
 
@@ -202,6 +230,11 @@ With Pi idle:
 | --- | --- |
 | `prompt` with `streamingBehavior: "steer"` | Reply `started` before `agent_start`, then the user message and a run as for a plain prompt. |
 | `steer` with `message` | `queue_update` with the text in `steering`, then the reply `queued`. No provider request in two seconds. The next plain `prompt` replied `started`; its run had its user message, `queue_update` with nothing pending, then the steer's user message. Both reached the provider in one request. |
+
+A steer sent during automatic threshold or overflow compaction queued and
+ran once afterward. During manual `compact`, the same request failed without
+queuing. `set_steering_mode` saved a global setting. When an extension awaited
+an input dialog in `turn_end`, the step stayed open and prompts queued.
 
 ## Output
 
@@ -252,6 +285,11 @@ The next turn reused `call_1` and `call_2` for writes. A `write` missing
 Both failures had `isError: true`; only the missing-file read had `durationMs`.
 Pi sent both errors back to the provider and continued.
 
+In a separate macOS probe with 300 parallel calls from Pi 1.10.0, the HTTP
+server (Bun 1.5.0) received some requests twice. It rejected the duplicates.
+The repeat was not traced to Pi or to the transport; 24 further runs logging
+arrival ports did not reproduce it.
+
 The `toolResult` message repeats the result. `turn_end` and `agent_end` repeat
 calls, results or whole messages already sent, and can be much larger than
 the records they repeat.
@@ -282,6 +320,20 @@ retries, Pi produced these sequences:
    `agent_end` preceded `auto_retry_end` with `success: false` and `finalError`,
    then `agent_settled`. Both outcomes settled with `aborted: false`.
 
+**Repeated runs with extension tools.** Three processes ran 380 prompts each,
+346 of the 1,140 interrupted. The probe counted work as over after both the
+`prompt` reply and `agent_settled`. In 183 cases that preceded the `abort`
+reply. No text or call appeared outside a run, and no uninterrupted run ended
+before its answer. The probe used no steers and at most two parallel calls.
+
+The scripted provider reused `call_0`. The extension and the RPC reader each
+counted `turn_start` events, including across aborts. Their counts agreed.
+Pairing the step number with the tool call ID matched all 1,169 requests to
+the correct run. None arrived during a later run. The extension waited for the
+server's answer even after an abort: in 120 of 120 trials with the server
+suspended, Pi had not settled 150 ms after the abort, then settled when the
+server resumed. [Pi's own MCP client behaved differently](#interrupt).
+
 ## Interrupt
 
 `abort` had its own `response` with the command ID and `success: true`.
@@ -304,7 +356,41 @@ After the `bash` interruption, the next prompt in the same process ran to
 `clear_queue` emitted `queue_update` with nothing pending, then a reply whose
 `data` listed the removed `steering` and `followUp` texts. Sent before `abort`
 in either steer case above, it left no user message for the steer in the
-aborted run or the next one.
+aborted run or the next one. For a steer queued during text, `clear_queue`
+after settlement also removed it from the next prompt's request.
+
+**An abort can overtake its prompt.** With `abort` sent 0–14 ms after `prompt`,
+4 of 60 aborts got `success: true` before the prompt's reply. Pi then replied
+`started` and ran the prompt as if never aborted. Its MCP call reached the server
+and stayed live for about 150 ms, until the probe's next abort. Sent after the
+`started` reply, `abort` stopped the run in 150 of 150 tries.
+
+**Pi's own MCP client can deliver a call after settlement.** With an MCP call
+waiting on its server, `abort` gave an error `tool_execution_end` (`MCP request
+aborted`), `agent_settled` aborted and the reply, without waiting for the
+server. Pi sent the server `notifications/cancelled`; over HTTP it once arrived
+after the next prompt had been sent. The server was then stopped with SIGSTOP
+before a call. Pi was aborted and settled, then took the next prompt and issued
+its call. When the server resumed, it received the first run's `tools/call`, its
+cancellation, then the second run's `tools/call`, over stdio and HTTP alike. In
+120 aborts sent within 3 ms of a call, with the server running, no call arrived
+late.
+
+**Steers queued by an extension.** The extension used Pi's queue through
+`pi.sendUserMessage(text, { deliverAs: "steer" })`. The host offered one or
+two steers per run. In the aborted runs it sent `abort` 0–3 ms after handing
+them to the extension, then a new prompt as soon as the run was over.
+Pi could read `clear_queue` before the extension queued the steer. The
+`turn_end` handler had returned by `agent_settled`.
+
+| When the host sent `clear_queue` | Aborted runs | Steers taken by the next run |
+| --- | --- | --- |
+| Never | 222 | 134 |
+| Just before `abort` | 666 | 110 |
+| After `agent_settled`, awaiting the reply | 667 | 0 (419 removed) |
+
+At random stop times the leak occurred in 2 of 30 trials. [Entries returned by
+`turn_end`](#extensions-over-rpc) did not pass through this queue.
 
 ## Permissions
 
@@ -334,6 +420,12 @@ an agent. There were no child-agent messages or child permission requests.
 
 ## MCP servers
 
+In a Pi 1.10.0 startup probe, an extension called `pi.registerMcpServer`
+with `exposure: "direct"` for a stdio server with 18 tools. With
+`--tools 'mcp__<server>__*'` scoped to that server, `pi.getActiveTools()`
+returned exactly the 18 prefixed names. Adding `--no-extensions` left no
+active tools. The probe did not send a prompt or execute a tool.
+
 `pi mcp` printed usage. `pi mcp add probe -- python3` followed by the server
 script and log paths wrote `command` and `args` under `mcpServers.probe` in
 the agent directory's `mcp.json`.
@@ -358,7 +450,61 @@ With `exposure: "direct"` and `timeout: 1` on that server:
    with `requestId: 4` and reason `Request timed out`. Pi reported `isError: true`
    and sent `MCP request timed out after 1000ms` back to the provider.
 
+Pi connected to its MCP servers in the background. A prompt waited for them
+for at most 10 seconds, then ran without their tools. Pi's MCP client also
+gave up on a `tools/call` that its HTTP server had not answered after 300
+seconds.
+
 ## Instructions and customization
+
+### Extensions over RPC
+
+`ctx.ui.setStatus(key, text)` emitted an `extension_ui_request` with
+`method: "setStatus"`, `statusKey` and `statusText`. Clearing the entry
+omitted `statusText`. Extensions in the same process shared `pi.events`.
+
+Pi awaited an extension's `async` default function before `session_start` and
+before it answered `get_state`. Tools that function registered with
+`pi.registerTool` were in `pi.getActiveTools()` at `session_start` and in the
+first provider request. If it threw, Pi wrote the reason to stderr and exited 1.
+A tool's `execute` that waited 400 seconds on `node:http` was not cut off.
+
+An extension's `tool_call` handler ran before each MCP call. A field it added to
+`event.input` reached the MCP server in `arguments`, but not `tool_execution_start`
+or the provider's next request.
+
+**Entries from `turn_end`.** Pi awaited the handler before its next step and
+before settling after a last answer. The handler could await `ctx.ui.input`
+and return `{ entries, continue: true }`, where each entry was a
+`{ type: "custom_message", customType, content, display, details }` object.
+The returned list replaced `event.entries`, which included earlier handlers'
+entries.
+
+- After a tool call or a final answer, with or without an immediate abort
+  (40 trials each), Pi saved the entry in all 160 trials. RPC reported
+  `entry_appended` with `details`, not `message_start`. In all 80 uninterrupted
+  trials the same run continued and settled once. Each entry reached the next
+  request as a separate `user` message.
+- In a separate probe, an entry returned after a tool batch reached the model
+  in the same run in all 131 uninterrupted trials. After an abort 0–3 ms later,
+  the entry preceded the new prompt in 146 of 146 trials in the same process
+  and 53 of 53 with a restart. Each was saved and none appeared twice.
+
+**Interrupted answers (Chat Completions).** Pi saved an unfinished answer
+with `stopReason: "aborted"` but left it out of later requests. Whether the
+process continued or restarted, the next request kept only the prompt when
+interrupted during text, unfinished thinking, or text after finished thinking.
+An interrupt in the step after a completed call left both call and result
+(five trials per case). An abort during tool execution left that step's
+complete `toolUse` answer intact.
+
+Pi still ran `turn_end` with `outcome: "aborted"` and the partial answer in
+`event.message`. A handler returned a `custom_message` quoting the text and
+thinking. With aborts 60–180 ms after the prompt, all 180 trials saved the
+entry and the next request contained the partial answer once, before the new
+prompt, even for unfinished thinking. This covered the three interrupted
+answer cases, 30 trials each with and without a restart, not failed answers
+or other provider APIs.
 
 ### Instruction files
 

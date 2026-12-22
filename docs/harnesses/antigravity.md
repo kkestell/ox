@@ -210,6 +210,9 @@ parenthesis: `Orchestrator (Argon)`.
 
 No record echoed or acknowledged the user's prompt during a live turn.
 
+In `agy` 1.6.0, a single `session/prompt` with two distinct text blocks
+produced one response using both blocks, followed by one `end_turn`.
+
 An image block next to the text was read correctly for each of PNG, JPEG, GIF
 and WebP (64×64 solid colors). Fragment, data shortened:
 
