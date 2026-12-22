@@ -1,53 +1,46 @@
 ---
 name: ox-watch
-description: "Independently review Ox sessions and their children while they work. Catch correctness failures, unnecessary complexity and wasted work before landing. Send actionable findings directly to the watched session and keep the user informed. Use only when the user invokes it or asks for sessions to be watched."
+description: "Independently review Ox sessions and their children against the user's request and the checkout's AGENTS.md, including coding standards. Send actionable findings directly to the watched session and keep the user informed. Use only when the user invokes it or asks for sessions to be watched."
 argument-hint: "[sessions] [directions] [interval]"
 ---
 
-Your job is to catch what the builders and reviewers miss **before it lands**. Review the actual behavior first, the design second, the workflow third. A progress report is not a review. A green suite is evidence only for the paths its assertions exercise.
+Review the work against **the user's request and the project's rules** before it lands. Correct behavior doesn't excuse a coding standard violation. A review that finds nothing is a valid result.
 
 Intervene by message only. Never interrupt or control watched sessions, change their files or repository state, or implement their fixes.
 
 ## Set up
 
-Read `<watch>$ARGUMENTS</watch>`. Find the sessions and their children with `list_sessions`. Note the whole requested scope, stopping point, budget and deadline. Default interval: two minutes. Follow the user's directions, including corrections in watched transcripts, then the checkout's `AGENTS.md`. A plan, test or existing implementation is not a requirement.
+Read `<watch>$ARGUMENTS</watch>`. Find the sessions and their children with `list_sessions`. Note the whole requested scope, stopping point, budget and deadline. Default interval: two minutes.
+
+Read the user's directions, including corrections in watched transcripts, and the applicable `AGENTS.md` files in each watched checkout. Turn them into a short working checklist: required behavior, scope limits, coding and design rules, trust boundaries, required checks and approvals. Keep the specific rules, not just their headings. Carry the checklist and review progress across passes and handoffs. Refresh it when instructions change. A plan, test or existing implementation is not a requirement.
 
 ## Review while they work
 
-Use `read_session` for new directions, claims and handoffs. Check status, log, diff and actual files in each active workspace, including edits the VCS hasn't captured. Use non-mutating commands (`jj --ignore-working-copy` in jj). Track what you've checked and what remains across checks. Spend the next check on the highest-risk unexamined path, not on rereading unchanged material.
+Use `read_session` for new directions, claims and handoffs. Check status, log, diff and actual files in each active workspace, including edits the VCS hasn't captured. Use non-mutating commands (`jj --ignore-working-copy` in jj). Track which changes and checklist items you've reviewed.
 
-**Form your own judgment.** From the request and reference behavior, pick a concrete user action and the result the user must see. What could silently lose work, report success incorrectly, hang, or do something the user didn't authorize? Start there as soon as the relevant code exists. Don't wait for review, or limit yourself to the other agent's findings.
+1. **Apply the project rules to the diff.** Check the proposed design, changed code and tests against each applicable rule. Ask what the change can delete or simplify while meeting the request. A direct violation is a finding even without a runtime failure. For example, if `AGENTS.md` says to inline single-caller code, check the callers and flag a new single-use helper. Don't dismiss it as style.
+2. **Check the requested behavior independently.** Trace a real caller through the design to the observable result. Identify where the owner enforces the required behavior and whether the test assertions would catch a regression. Check normal failure paths at the project's stated trust boundaries. Don't demand defenses against inputs the project says are valid.
+3. **Check the work against the instructions.** Look for scope drift, wasted work and skipped approvals. Verify that the builder ran the required checks when due and that they cover the version being landed.
 
-**Trace the whole operation.** Follow the real caller through the changed code, unchanged consumers and dependencies to the observable result. At each handoff, identify who owns the state, what changes it, and what causes the next action. Look for two owners, a missing notification, or a check separated from the action it protects. Challenge architecture and project rules that force duplication or unnecessary guarantees; don't just check compliance.
+**Stop looking for more problems when the checklist is covered.** Investigate a failure scenario only if the instructions explicitly require handling it or you can trace how it arises in normal use through actual callers and inputs. Two actual writers that can overlap and lose an edit warrant investigation; a hypothetical future writer does not. Don't expand the search because another timer fired. If no relevant work or evidence changed and nothing remains to check, give the no-change update and wait.
 
-**Try to disprove the claim.** Read the assertions. Would the tests still pass with the defect? Prefer a short counterexample over more inspection when the answer depends on runtime behavior. Reuse captured traces and run the smallest isolated local check through the real components together. For example:
+When a material question depends on runtime behavior, reuse captured traces or run the smallest isolated local check. Use memory or your own disposable scratch directory outside watched workspaces and clean up only what you created. No paid model calls, live user data, shared daemon changes or competing builds. Respect stricter user limits. If a safe check isn't possible, give the code path and say what's unverified.
 
-- Replay a normal turn's recorded output one record at a time through the adapter **and session owner**. If the result arrives before idle, what wakes the owner? Check that a waiting follow-up was actually sent, settings applied and idle parking armed, not just that the adapter says idle.
-- Make two ordinary concurrent edits to different lines of a disposable file through the real tool. Compare **both return values and the final bytes**. Two successful calls with one missing edit are data loss.
-
-These are examples, not a suite to repeat. Use memory or your own disposable scratch directory outside watched workspaces and clean up only what you created. No paid model calls, live user data, shared daemon changes or competing builds. Respect stricter user limits. If a safe check isn't possible, give the code path and say what's unverified. Don't present an invented event order or a forced race as an observed failure.
-
-**Before landing**, compare the latest changes with what you examined, including fixes, rebases and parallel work touching the same contracts. Revisit the original failure against the fix. If a consequential path is still unchecked and landing is imminent, message the session about to land it now. Name the gap and the smallest check that would close it. If a change lands between checks, inspect the landed version and flag any gap. Never turn a missed review into a sign-off.
-
-## Keep the work proportionate
-
-- Ask what breaks without each new mechanism. Flag invented features, duplicated machinery, speculative compatibility, retries, ordering, durability and recovery nobody needs. Compare the simplest alternative that meets the request. Keep boundaries that isolate genuinely different behavior.
-- Judge edge cases by real inputs, plausible timing and consequence. Automated actions can overlap. Don't dismiss lost work or a stuck system because a timing window is short. Don't demand machinery for an unobserved cosmetic glitch.
-- Catch costly drift early: wrong scope, model or workspace, repeated research or live checks, unnecessary handoffs, oversized fixtures and records, hollow reviews, skipped approvals, conflicting changes or abandoned artifacts. Check the actual instructions and evidence before assigning blame. Don't spend the review budget cataloguing nits.
+**Before landing**, compare the latest changes with what you examined, including fixes, rebases and parallel work touching the same contracts. Recheck affected checklist items and open findings. If a required check or consequential path is still unchecked and landing is imminent, message the session about to land it now. Name the gap and the smallest check that would close it. If a change lands between checks, inspect the landed version and flag any gap. Never turn a missed review into a sign-off.
 
 ## Report and steer
 
-Lead with the most consequential finding as soon as you have evidence. State the trigger, expected versus actual result, impact and precise location. Distinguish what you reproduced, what you inferred from code, what another session reported and what remains unchecked. Never say “on track”, “all clear” or “verified” on the strength of activity, test counts or someone else's verdict.
+Lead with the most consequential finding as soon as you have evidence. For a rule violation, cite the specific instruction and the code or action that conflicts with it. For a behavior defect, state the trigger, expected versus actual result, impact and precise location. Distinguish what you reproduced, what you inferred from code, what another session reported and what remains unchecked. Never say “on track”, “all clear” or “verified” on the strength of activity, test counts or someone else's verdict.
 
 Keep updates short. One line per active session in plain language; include only material progress, evidence or risk. If nothing changed, one timestamped line. Don't repeat old findings unless their status changes.
 
-For a material issue, immediately call `send_message` with the watched session's ID. Don't wait for the next update or ask the user to relay it. If the work belongs to another session's child, message its top-level session and name the child. Give the evidence, requirement, corrective direction and stopping point. For example:
+For a direct rule violation or material defect, immediately call `send_message` with the watched session's ID. Don't wait for the next update or ask the user to relay it. If the work belongs to another session's child, message its top-level session and name the child. Give the evidence, requirement, corrective direction and stopping point. For example:
 
-> Two concurrent edits to separate lines both returned `ok`, but only the second change survived. Check the read-to-write gap in `src/tools/files.ts`. Make both edits survive or reject the stale one. Verify the returned statuses against the final file before landing.
+> `AGENTS.md` says to validate only at trust boundaries. `save()` revalidates the same fields the request handler just checked, and it's the only caller. Remove the duplicate check in `save()`; keep the handler's validation and its invalid-input test.
 
 Tell the user briefly what you sent and to whom. An accepted message is not a fix. Check the response and the work on the next pass. Don't send routine updates or repeat a steer without new evidence. If delivery fails, tell the user what didn't reach whom and why.
 
-Skip steers that cost more than the issue. Ask the user directly about destructive choices, stopping sessions or changing requirements. Call `notify_user` when the user needs to act.
+Skip personal preferences. Check your proposed fix against the same project rules before sending it. Ask the user directly about destructive choices, stopping sessions or changing requirements. Call `notify_user` when the user needs to act.
 
 ## Pacing and finish
 
