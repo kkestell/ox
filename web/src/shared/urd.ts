@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 28;
+export const protocol = 29;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -30,6 +30,12 @@ export type Model = {
   name: string;
   /** The values the setting `effort` takes on it, or none if it takes no effort. */
   efforts: readonly Choice[];
+};
+
+/** A model that child sessions can run on, with only the efforts they can run at. */
+export type ChildModel = Model & {
+  /** The ID of the agent that offers it. */
+  harness: string;
 };
 
 /** A setting as the session's agent reports it. */
@@ -233,6 +239,10 @@ export type Item =
 export type RequestBody =
   | { type: "list_harnesses" }
   | { type: "list_models"; harness: string }
+  /** Asks which models the user allows every child session. */
+  | { type: "read_allowed_models" }
+  /** Replaces them, from the next child started on. */
+  | { type: "allow_models"; models: readonly ChildModel[] }
   | { type: "watch_sessions" }
   | { type: "open_conversation"; session: number }
   | {
@@ -280,6 +290,7 @@ export type RequestBody =
 export type Response = { id: number } & (
   | { type: "harnesses"; harnesses: HarnessInfo[] }
   | { type: "models"; models: Model[] }
+  | { type: "child_models"; models: ChildModel[] }
   | { type: "session"; session: SessionInfo }
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }

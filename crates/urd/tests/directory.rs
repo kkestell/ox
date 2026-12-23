@@ -76,7 +76,8 @@ fn every_tool_moves_and_the_agent_program_stays() {
     assert_eq!(PathBuf::from(info.directory), other);
     agent.work(3);
     assert_eq!(shell(&agent, "pwd").unwrap(), here);
-    let child = json!({"name":"kid", "message":"one", "harness":"pi"});
+    let settings = common::allow_fixture(&paths);
+    let child = json!({"name":"kid", "message":"one", "harness":"pi", "settings":settings});
     agent.call("create_session", &child).unwrap();
     assert_eq!(PathBuf::from(session(&paths, "kid").origin), other);
 }

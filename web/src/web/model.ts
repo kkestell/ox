@@ -19,6 +19,14 @@ import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
 import { lastPicked, type Offer, offerOf, pick, valuesOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
+import {
+  type Offered,
+  opened,
+  type Settings,
+  type Ticked,
+  toggleEffort,
+  toggleModel,
+} from "./settings";
 import { receive, type ServerState } from "./state";
 import {
   type Composed,
@@ -26,7 +34,7 @@ import {
   serializeUnsent,
   type Unsent,
 } from "./unsent";
-import type { ApprovalMode, Prompt } from "../shared/urd";
+import type { ApprovalMode, ChildModel, Prompt } from "../shared/urd";
 
 /**
  * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
@@ -125,6 +133,8 @@ export type State = Layout &
     /** The queued prompt being changed in each session. */
     editing: ReadonlyMap<SessionId, Edit>;
     dialog: Dialog | null;
+    /** The settings while they are open. An alert can show over them. */
+    settings: Settings | null;
   };
 
 function messageOf(error: unknown) {
@@ -155,6 +165,8 @@ export class Model {
   private socket: Socket | null = null;
   /** The `unread` on its way to urd as read. */
   private reading: string | null = null;
+  /** How often the settings have opened. */
+  private openings = 0;
   private readonly notices: Notices;
 
   constructor(private readonly host: Host) {
@@ -167,6 +179,7 @@ export class Model {
       answering: new Set(),
       editing: new Map(),
       dialog: null,
+      settings: null,
       ...parseLayout(host.layout.read()),
       ...parseUnsent(host.unsent.read()),
     };
@@ -331,6 +344,86 @@ export class Model {
       // Still unread, so the next message or focus tries again.
     }
     if (this.reading === unread) this.reading = null;
+  }
+
+  // Settings
+
+  /** Opens the settings, asking urd for them and each agent what it offers. */
+  showSettings() {
+    const agents = this.state.server?.agents.map((agent) => agent.id) ?? [];
+    const settings = opened(++this.openings, agents);
+    this.set({ settings });
+    void this.readSettings(settings.id);
+    for (const agent of agents) void this.askOffered(settings.id, agent);
+  }
+
+  /** Closes the settings, dropping what is not saved. */
+  closeSettings() {
+    this.set({ settings: null });
+  }
+
+  private async readSettings(id: number) {
+    try {
+      const { models: saved } = await this.request({ type: "children.models" });
+      const ticked = saved.reduce(toggleModel, new Map() as Ticked);
+      this.putSettings(id, () => ({ saved, ticked }));
+    } catch (error) {
+      this.putSettings(id, () => ({ error: messageOf(error) }));
+    }
+  }
+
+  private async askOffered(id: number, agent: AgentId) {
+    let offer: Offered;
+    try {
+      const { models } = await this.request({ type: "agent.models", agent });
+      offer = { state: "offered", models };
+    } catch (error) {
+      offer = { state: "failed", message: messageOf(error) };
+    }
+    this.putSettings(id, ({ offers }) => ({
+      offers: new Map(offers).set(agent, offer),
+    }));
+  }
+
+  /** Ticks `model` at every effort it takes, or unticks it. */
+  toggleModel(model: ChildModel) {
+    this.tick((ticked) => toggleModel(ticked, model));
+  }
+
+  /** Ticks or unticks an effort of `model`, which is ticked. */
+  toggleEffort(model: ChildModel, effort: string) {
+    this.tick((ticked) => toggleEffort(ticked, model, effort));
+  }
+
+  private tick(change: (ticked: Ticked) => Ticked) {
+    const { settings } = this.state;
+    if (settings === null || settings.saved === null || settings.saving) return;
+    this.set({ settings: { ...settings, ticked: change(settings.ticked) } });
+  }
+
+  /** Saves the settings and closes them. They stay open if urd refuses. */
+  async saveSettings() {
+    const { settings } = this.state;
+    if (settings === null || settings.saved === null || settings.saving) return;
+    this.set({ settings: { ...settings, saving: true, error: null } });
+    const models = [...settings.ticked.values()];
+    try {
+      await this.request({ type: "children.allow", models });
+      if (this.state.settings?.id === settings.id) this.closeSettings();
+    } catch (error) {
+      const failed = { saving: false, error: messageOf(error) };
+      this.putSettings(settings.id, () => failed);
+    }
+  }
+
+  /** Changes the settings opened as `id`, if they are still open. */
+  private putSettings(
+    id: number,
+    change: (settings: Settings) => Partial<Settings>,
+  ) {
+    const { settings } = this.state;
+    if (settings?.id !== id) return;
+    this.set({ settings: { ...settings, ...change(settings) } });
   }
 
   // Workspaces

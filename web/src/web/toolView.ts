@@ -393,7 +393,7 @@ const tools = new Map<string, Show>([
   ["interrupt_session", onSession("stop", "Interrupt")],
   ["archive_session", onSession("archive", "Archive")],
   ["unarchive_session", onSession("archive", "Unarchive")],
-  ["list_agents", () => ({ icon: "list", verb: "List agents" })],
+  ["list_models", () => ({ icon: "list", verb: "List models" })],
   ["list_sessions", () => ({ icon: "list", verb: "List sessions" })],
   [
     "read_session",

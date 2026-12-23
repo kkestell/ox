@@ -1310,7 +1310,7 @@ const TOOLS: [&str; 17] = [
     "interrupt_session",
     "archive_session",
     "unarchive_session",
-    "list_agents",
+    "list_models",
     "list_sessions",
     "read_session",
     "notify_user",

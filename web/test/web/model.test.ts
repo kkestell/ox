@@ -1065,3 +1065,35 @@ test("the page asks to notify the user when they send a prompt", () => {
   void page.model.send("a");
   expect(page.asks).toBe(1);
 });
+
+test("settings stay open with their ticks if a save is refused, and drop them on Cancel", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  page.model.showSettings();
+  const model = { harness: "test", ...offered("small", "low", "high") };
+  // Until urd says what is saved, a tick could replace it.
+  page.model.toggleModel(model);
+  expect(page.state.settings?.ticked.size).toBe(0);
+  page.last("children.models").resolve({ models: [] });
+  await Bun.sleep(0);
+  page.model.toggleModel(model);
+
+  const saving = page.model.saveSettings();
+  const { command, reject } = page.last("children.allow");
+  expect(command).toEqual({ type: "children.allow", models: [model] });
+  reject(new Error("disk full"));
+  await saving;
+  const { settings } = page.state;
+  expect(settings).toMatchObject({ saving: false, error: "disk full" });
+  expect([...(settings?.ticked.values() ?? [])]).toEqual([model]);
+
+  page.model.closeSettings();
+  page.model.showSettings();
+  expect(page.state.settings?.ticked.size).toBe(0);
+  // An answer to the first opening is not this one's.
+  page.sent
+    .find(({ command }) => command.type === "agent.models")
+    ?.resolve({ models });
+  await Bun.sleep(0);
+  expect(page.state.settings?.offers.get("test")).toEqual({ state: "asking" });
+});

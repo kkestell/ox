@@ -92,6 +92,12 @@ stopping the work.
   - Pi and Claude Code get no other tools but Ur's.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
+- Choose in Settings, from the models and efforts each harness offers, those
+  agents can start child sessions on besides their own. With none ticked, a child
+  runs on its parent's model and effort.
+  - Filter the models by name or ID. Those ticked before come first.
+  - Saving applies to the next child session, in every session. Sessions already
+    started keep their models.
 
 ### Shell commands
 
@@ -143,9 +149,9 @@ Pi and Claude Code have nine Ur session tools:
   - Children run independently. They receive the task, not a copy of the
     parent's conversation.
   - By default, a child inherits the parent's harness, settings, and working
-    directory. The parent can choose another harness, directory, model, effort,
-    or other setting. A child whose harness doesn't offer the choice stops and
-    tells its parent what it does offer.
+    directory. The parent can choose another directory, or another harness,
+    model, and effort among those you allow in Settings. Any other is refused
+    with a list of those allowed.
 - `send_message` — exchange messages between a parent and its children.
   - Messages identify their sender and wake idle or parked recipients.
   - A user-stopped session refuses new messages and holds waiting messages
@@ -155,8 +161,8 @@ Pi and Claude Code have nine Ur session tools:
   - Your own waiting prompts stay, and a session you stopped refuses it.
 - `archive_session` and `unarchive_session` — put away a finished child, or
   bring it back. A session you stopped stays stopped.
-- `list_agents` — discover the harnesses a child can run, with the models and
-  efforts each one offers, or why one can't run.
+- `list_models` — list the models and efforts a child can run on: the agent's
+  own, then those you allow in Settings.
 - `list_sessions` — discover non-archived sessions, their parent relationships,
   directories, harnesses, settings, and current states.
 - `read_session` — page through another session's messages, answers, and tool

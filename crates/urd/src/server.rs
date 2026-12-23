@@ -12,9 +12,9 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, Model,
-    Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
-    write_message,
+    Attachments, Author, ChildModel, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData,
+    Message, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome,
+    read_message, write_message,
 };
 
 use crate::{
@@ -182,6 +182,10 @@ fn models(result: anyhow::Result<Vec<Model>>) -> anyhow::Result<ResponseBody> {
     result.map(|models| ResponseBody::Models { models })
 }
 
+fn child_models(result: anyhow::Result<Vec<ChildModel>>) -> anyhow::Result<ResponseBody> {
+    result.map(|models| ResponseBody::ChildModels { models })
+}
+
 fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|data| ResponseBody::Image { data })
 }
@@ -190,20 +194,23 @@ fn did(result: anyhow::Result<Output>) -> anyhow::Result<ResponseBody> {
     result.map(|output| ResponseBody::ToolResult { output })
 }
 
+/// The outcome of a request, or nothing if its replies come later.
+type Outcome = Option<anyhow::Result<ResponseBody>>;
+
 /// Answer request `id` with the outcome of `work` on `sessions`, which delays no other request.
 fn later(
     sessions: &Arc<Sessions>,
     replies: Replies,
     id: u64,
     work: impl FnOnce(&Arc<Sessions>) -> Result<ResponseBody> + Send + 'static,
-) -> io::Result<()> {
+) -> io::Result<Outcome> {
     let sessions = Arc::clone(sessions);
     thread::Builder::new().spawn(move || {
         let body = work(&sessions).unwrap_or_else(|error| refusal(&error));
         // Fails only once the client is gone.
         let _ = replies.send(id, body);
     })?;
-    Ok(())
+    Ok(None)
 }
 
 /// Have request `id` watch `session`, or the list without one, on the client's `streams`, which
@@ -213,12 +220,13 @@ fn subscribe(
     streams: &mut Option<Streams>,
     id: u64,
     session: Option<i64>,
-) -> io::Result<()> {
+) -> io::Result<Outcome> {
     let streams = match streams {
         Some(streams) => streams,
         none => none.insert(Streams::new(client)?),
     };
-    streams.subscribe(client, id, session)
+    streams.subscribe(client, id, session)?;
+    Ok(None)
 }
 
 /// The user's prompt of `text` and `images`.
@@ -245,34 +253,32 @@ fn requests(
     Ok(())
 }
 
-/// Carry out request `id` and return its outcome, or nothing if its replies come later.
+/// Carry out request `id`.
 fn carry_out(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
     streams: &mut Option<Streams>,
     id: u64,
     body: RequestBody,
-) -> io::Result<Option<anyhow::Result<ResponseBody>>> {
+) -> io::Result<Outcome> {
     let sessions = &client.sessions;
     let replies = Replies::new(client, streams.as_ref());
     let act = |session, action| accepted(sessions.request(session, action));
     let result = match body {
         RequestBody::ListClients => Ok(connected(clients)),
-        RequestBody::WatchSessions => {
-            subscribe(client, streams, id, None)?;
-            return Ok(None);
-        }
+        RequestBody::WatchSessions => return subscribe(client, streams, id, None),
         RequestBody::OpenConversation { session } => {
-            subscribe(client, streams, id, Some(session))?;
-            return Ok(None);
+            return subscribe(client, streams, id, Some(session));
         }
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
-            later(sessions, replies, id, move |sessions| {
+            return later(sessions, replies, id, move |sessions| {
                 models(sessions.list_models(&harness))
-            })?;
-            return Ok(None);
+            });
         }
+        RequestBody::ReadAllowedModels => child_models(sessions.allowed_models()),
+        RequestBody::AllowModels { models } => accepted(sessions.allow_models(&models)),
+        RequestBody::ListChildModels { token } => child_models(sessions.child_models(&token)),
         RequestBody::Configure {
             session,
             setting,
@@ -286,11 +292,10 @@ fn carry_out(
             text,
             images,
         } => {
-            later(sessions, replies, id, move |sessions| {
+            return later(sessions, replies, id, move |sessions| {
                 let message = prompt(text, images);
                 started(sessions.start(&directory, &harness, settings, mode, &message))
-            })?;
-            return Ok(None);
+            });
         }
         RequestBody::Send {
             session,

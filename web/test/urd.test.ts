@@ -20,6 +20,7 @@ import { encode } from "../src/web/encode";
 import { callKeys, type Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
 import { imagesLimit } from "../src/shared/urd";
+import { rowsOf } from "../src/web/settings";
 import { toolNames } from "../src/web/toolView";
 import page from "./fixtures/css-module/index.html";
 
@@ -515,7 +516,31 @@ test("a child nests under its parent, and each shows the other’s messages", as
   // A turn that ends with its answer to the child's report.
   const { id, folder } = await page.start("family", "wait", "claude");
   await page.until((state) => state.server?.watched?.phase === "running");
-  const child = { name: "tests", message: "Run", harness: "pi" };
+  // The user allows its model in the settings first.
+  page.model.showSettings();
+  const offered = ({ settings }: State) =>
+    settings?.saved
+      ? rowsOf(settings, "pi").find(({ model }) => model.id === "test/reflect")
+      : undefined;
+  await page.until((state) => offered(state) !== undefined);
+  const model = offered(page.model.state)?.model;
+  if (model === undefined) throw new Error("Pi offers no test/reflect");
+  page.model.toggleModel(model);
+  for (const { value } of model.efforts)
+    if (value !== "low") page.model.toggleEffort(model, value);
+  await page.model.saveSettings();
+  expect(page.model.state.settings).toBeNull();
+  page.model.showSettings();
+  await page.until(({ settings }) => !!settings?.saved);
+  const low = { ...model, efforts: [{ value: "low", name: "Low" }] };
+  expect(page.model.state.settings?.saved).toEqual([low]);
+  page.model.closeSettings();
+  const child = {
+    name: "tests",
+    message: "Run",
+    harness: "pi",
+    settings: { model: "test/reflect", effort: "low" },
+  };
   await callTool(folder, "create_session", child);
 
   await page.until(settled(id));

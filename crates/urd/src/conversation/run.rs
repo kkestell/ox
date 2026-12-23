@@ -18,11 +18,12 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
-    Approval, ApprovalMode, Caller, ChildName, Decision, Output, Paths, ResponseBody, SessionInfo,
-    ToolCall,
+    Approval, ApprovalMode, Caller, ChildModel, ChildName, Decision, Output, Paths, ResponseBody,
+    SessionInfo, ToolCall,
 };
 use ur_tools::{Plan, Tools};
 
+use super::children;
 use super::pending::Pending;
 use super::session::{Permit, Session, undelivered};
 use super::store::{NewSession, Setup, Stopped, Store};
@@ -176,7 +177,7 @@ fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
 }
 
 /// `chosen` as settings an agent must start with, which ones without choices are.
-fn required(chosen: BTreeMap<String, String>) -> impl Iterator<Item = Setting> {
+pub(super) fn required(chosen: BTreeMap<String, String>) -> impl Iterator<Item = Setting> {
     chosen.into_iter().map(|(id, value)| Setting {
         name: id.clone(),
         id,
@@ -466,9 +467,27 @@ impl Sessions {
         bail!("{name} exited during startup: {exit:?} {}", stderr.trim())
     }
 
+    /// The models the user allows every child session.
+    pub fn allowed_models(&self) -> Result<Vec<ChildModel>> {
+        self.store.allowed_models()
+    }
+
+    /// Replace the models the user allows every child session, from the next one started on.
+    pub fn allow_models(&self, models: &[ChildModel]) -> Result<()> {
+        self.store.allow_models(models)
+    }
+
+    /// The models a child of the session whose agent holds `token` can run on.
+    pub fn child_models(&self, token: &str) -> Result<Vec<ChildModel>> {
+        let (id, _) = self.holder(token)?;
+        let parent = self.store.setup(id)?;
+        Ok(children::models(&parent, self.store.allowed_models()?))
+    }
+
     /// Create a child of the session whose agent is `caller`, in `directory` and on
     /// `harness` if not on its parent's, and start its agent with `chosen` settings on
     /// `message`. In Manual, the user must allow a directory outside the parent's.
+    /// Refused unless the child can run on the model and effort that leaves it with.
     pub fn start_child(
         self: &Arc<Self>,
         caller: &Caller,
@@ -485,24 +504,14 @@ impl Sessions {
             "a child session can’t start sessions"
         );
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
-        let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
+        let harness = self::harness(&harness)?;
+        let arguments = json!({"name":name.as_str(), "message":message, "harness":harness.id(),
             "settings":chosen});
+        let allowed = self.store.allowed_models()?;
+        let settings = children::settings(&parent, harness.id(), chosen, allowed)?;
         let call = (&*caller.call, "create_session", arguments);
         let path = directory.unwrap_or_default();
         let (directory, turn) = self.reach((id, &input), &parent.directory, &path, call)?;
-        let mut settings = if harness == parent.harness {
-            parent.settings
-        } else {
-            Vec::new()
-        };
-        for setting in &mut settings {
-            if let Some(value) = parent.pending.get(&setting.id) {
-                setting.value.clone_from(value);
-            }
-        }
-        settings.retain(|setting| !chosen.contains_key(&setting.id));
-        settings.extend(required(chosen));
-        let harness = self::harness(&harness)?;
         let slot = Arc::<Slot>::default();
         // Until the agent starts, so nothing else can reach the session first.
         let mut agent = slot.lock().unwrap();

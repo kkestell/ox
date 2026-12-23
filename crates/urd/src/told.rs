@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
 use serde_json::json;
-use ur_protocol::{ChildExit, Output, ProcessInfo, ProcessState};
+use ur_protocol::{ChildExit, ChildModel, Output, ProcessInfo, ProcessState};
 
 /// Milliseconds since the Unix epoch.
 pub(crate) fn now() -> u64 {
@@ -50,6 +50,20 @@ fn listed(process: &ProcessInfo) -> String {
     let line = json!({"process_id":process.id, "description":process.description,
         "command":process.command, "state":state(&process.state), "seconds":ran.as_secs()});
     line.to_string()
+}
+
+/// The models a child session can run on, one to a line.
+pub(crate) fn models(models: &[ChildModel]) -> String {
+    if models.is_empty() {
+        return "Only your own, at your own effort: leave out harness and settings.".into();
+    }
+    let lines = models.iter().map(|ChildModel { harness, model }| {
+        let efforts: Vec<_> = model.efforts.iter().map(|effort| &effort.value).collect();
+        let line = json!({"harness":harness, "model":model.id, "name":model.name,
+            "efforts":efforts});
+        line.to_string()
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// `rows` of a search, one to a line, and what it left out.

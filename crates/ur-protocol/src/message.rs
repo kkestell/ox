@@ -7,7 +7,7 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 28;
+pub const PROTOCOL: u32 = 29;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +64,16 @@ pub struct HarnessInfo {
     pub id: String,
     /// Name to show.
     pub name: String,
+}
+
+/// A model that child sessions can run on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildModel {
+    /// ID of the agent program that offers it.
+    pub harness: String,
+    /// The model, with only the efforts a child can run at.
+    #[serde(flatten)]
+    pub model: Model,
 }
 
 /// When a session's agent needs the user's approval to use Ur's tools.
@@ -472,6 +482,19 @@ pub enum RequestBody {
         /// ID of an agent program from `Harnesses`.
         harness: String,
     },
+    /// Read which models the user allows every child session, besides its parent's own.
+    ReadAllowedModels,
+    /// Replace the models the user allows every child session, from the next one started on.
+    AllowModels {
+        /// Each model, once.
+        models: Vec<ChildModel>,
+    },
+    /// List the models a child of the session whose agent holds `token` can run on: the session's
+    /// own, if its agent offers a choice, then the others the user allows.
+    ListChildModels {
+        /// The secret of the agent process that asks.
+        token: String,
+    },
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -546,8 +569,9 @@ pub enum RequestBody {
         directory: Option<String>,
         /// ID of an agent program from `Harnesses`, if not the parent's.
         harness: Option<String>,
-        /// Values by setting ID, over the parent's on the same agent program. The child stops
-        /// without taking its message if its agent doesn't apply them all.
+        /// Values by setting ID, over the parent's on the same agent program. Refused unless
+        /// they leave the child on its parent's own model and effort or on ones the user allows.
+        /// The child stops without taking its message if its agent doesn't apply them all.
         settings: BTreeMap<String, String>,
     },
     /// Send a message from the session whose agent holds `token`, as `Send` does. Refused
@@ -718,6 +742,11 @@ pub enum ResponseBody {
         /// One entry per model.
         models: Vec<Model>,
     },
+    /// The models child sessions can run on.
+    ChildModels {
+        /// One entry per model.
+        models: Vec<ChildModel>,
+    },
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -781,7 +810,8 @@ pub enum ResponseBody {
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, Stop, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
-    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure.
+    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `urd` saved
+    /// `AllowModels`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -821,13 +851,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":28,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":29,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":28,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":29,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 28,
+                protocol: 29,
                 ..hello
             }
         );
@@ -837,7 +867,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":28,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":29,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -873,6 +903,34 @@ mod tests {
                 },
             },
             r#"{"id":4,"type":"error","message":"<text>"}"#,
+        );
+    }
+
+    #[test]
+    fn the_models_allowed_children_have_their_wire_form() {
+        let model = ChildModel {
+            harness: "pi".into(),
+            model: Model {
+                id: "<id>".into(),
+                name: "<name>".into(),
+                efforts: vec![Choice::effort("low")],
+            },
+        };
+        let models = vec![model];
+        let list = r#"[{"harness":"pi","id":"<id>","name":"<name>","efforts":[{"value":"low","name":"Low"}]}]"#;
+        wire(
+            &RequestBody::ReadAllowedModels,
+            r#"{"type":"read_allowed_models"}"#,
+        );
+        wire(
+            &RequestBody::AllowModels {
+                models: models.clone(),
+            },
+            &format!(r#"{{"type":"allow_models","models":{list}}}"#),
+        );
+        wire(
+            &ResponseBody::ChildModels { models },
+            &format!(r#"{{"type":"child_models","models":{list}}}"#),
         );
     }
 

@@ -98,7 +98,9 @@ fn an_agent_notifies_the_user_only_during_a_turn() {
     let answer = json!({"type":"message_update",
         "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":"now wait"}});
     fs::write(folder.join("answer"), format!("{answer}\n")).unwrap();
-    let kid = json!({"name":"kid", "message":"inspect", "harness":"pi", "directory":"../kid"});
+    let settings = common::allow_fixture(&paths);
+    let kid = json!({"name":"kid", "message":"inspect", "harness":"pi", "directory":"../kid",
+        "settings":settings});
     agent.call("create_session", &kid).unwrap();
     send(&paths, agent.id, "two");
     let first = unread(&paths, "project-1", None);

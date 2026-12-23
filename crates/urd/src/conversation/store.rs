@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ApprovalMode, ChildName, Output, ResponseBody, SessionInfo};
+use ur_protocol::{ApprovalMode, ChildModel, ChildName, Output, ResponseBody, SessionInfo};
 
 use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
@@ -69,8 +69,11 @@ CREATE TABLE images (
     data TEXT NOT NULL
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
+-- One row: the models the user allows every child session, in the order they are listed.
+CREATE TABLE allowed_models (models TEXT NOT NULL) STRICT;
+INSERT INTO allowed_models VALUES ('[]');
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 23;";
+PRAGMA user_version = 24;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -124,7 +127,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 23,
+        version == 24,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -518,6 +521,23 @@ impl Store {
         let first = add(&tx, new.id, new.message, false)?;
         tx.commit()?;
         Ok((name, first))
+    }
+
+    /// The models the user allows every child session.
+    pub fn allowed_models(&self) -> Result<Vec<ChildModel>> {
+        let db = self.db.lock().unwrap();
+        let query = "SELECT models FROM allowed_models";
+        let models: String = db.query_row(query, [], |row| row.get(0))?;
+        Ok(serde_json::from_str(&models)?)
+    }
+
+    /// Replace the models the user allows every child session.
+    pub fn allow_models(&self, models: &[ChildModel]) -> Result<()> {
+        self.db.lock().unwrap().execute(
+            "UPDATE allowed_models SET models = ?",
+            [serde_json::to_string(models)?],
+        )?;
+        Ok(())
     }
 
     /// The setup of session `id`, unless it is archived.

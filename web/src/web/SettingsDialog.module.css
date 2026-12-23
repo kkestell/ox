@@ -1,0 +1,148 @@
+@import "./tokens.css";
+
+.modal {
+  margin: auto;
+  width: var(--settings-width);
+  max-width: calc(100% - var(--space-7));
+  height: var(--settings-height);
+  padding: var(--space-7);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-lg);
+  background: var(--color-popover);
+  color: var(--color-label);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Only while open, as a closed dialog shows nothing. */
+.modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal::backdrop {
+  background: var(--color-overlay);
+}
+
+.modal h2 {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.modal h3,
+.modal h4 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.description {
+  margin: var(--space-2) 0 var(--space-5);
+  color: var(--color-label-secondary);
+}
+
+.filter {
+  flex: none;
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+/* Takes the height the rest leaves, so Save stays in reach. */
+.models {
+  flex: 1;
+  min-height: 0;
+  margin-block: var(--space-5);
+  overflow-y: auto;
+}
+
+.models section + section {
+  margin-block-start: var(--space-6);
+}
+
+.models ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  padding-block: var(--space-2);
+}
+
+.model,
+.effort {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.model input,
+.effort input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.name {
+  flex: none;
+}
+
+.id {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.efforts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-block-start: var(--space-3);
+  padding-inline-start: var(--space-7);
+}
+
+.effort {
+  gap: var(--space-2);
+  color: var(--color-label-secondary);
+}
+
+.note,
+.error {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-3) 0 0;
+  color: var(--color-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.note svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.error {
+  color: var(--color-error);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* Beside the list, since what is ticked can be out of view. */
+.count {
+  flex: 1;
+  color: var(--color-label-secondary);
+}

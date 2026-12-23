@@ -1,3 +1,4 @@
+mod children;
 mod pending;
 mod run;
 mod session;

@@ -8,6 +8,7 @@ import {
   PanelLeft,
   Power,
   SearchX,
+  Settings,
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useId } from "react";
@@ -21,6 +22,7 @@ import { draftTitle, folderName, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { ResizeHandle } from "./ResizeHandle";
+import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { type State, store, useStore } from "./store";
 
@@ -173,6 +175,8 @@ export function App() {
   const link = useStore((state) => state.link);
   const title = useStore(titleOf);
   const dialog = useStore((state) => state.dialog);
+  const settings = useStore((state) => state.settings);
+  const agents = useStore((state) => state.server?.agents);
   const shown = useStore((state) => state.sidebarShown);
   const width = useStore((state) => state.sidebarWidth);
   const processesShown = useStore((state) => state.processesShown);
@@ -207,6 +211,12 @@ export function App() {
         style={{ width: width ?? undefined }}
       >
         <header className={styles.sidebarHeader}>
+          <IconButton
+            icon={Settings}
+            label="Settings"
+            disabled={link !== "open"}
+            onClick={() => store.showSettings()}
+          />
           <IconButton
             icon={FolderPlus}
             label="Add Workspace"
@@ -274,6 +284,9 @@ export function App() {
             </div>
           </aside>
         </>
+      )}
+      {settings && agents && (
+        <SettingsDialog settings={settings} agents={agents} />
       )}
       {dialog && <AppDialog key={dialog.kind} dialog={dialog} />}
     </div>

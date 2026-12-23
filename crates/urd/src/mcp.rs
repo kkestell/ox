@@ -221,14 +221,15 @@ fn family_tools() -> Vec<Value> {
                 "directory":text("The existing directory it works in, absolute or relative \
                     to yours. Yours if omitted."),
                 "harness":text("ID of the agent program it runs, such as claude or pi. \
-                    Yours, with your settings, if omitted."),
+                    Yours, with your settings, if omitted. Another needs a model, and an effort \
+                    if the model takes one."),
                 "settings":{
                     "type":"object",
                     "additionalProperties":{"type":"string"},
-                    "description":"Values by setting ID, such as model or effort, to use \
-                        instead of yours or the agent program’s own. Only when the user asks; \
-                        list_agents has the choices. If the program doesn’t apply one, the \
-                        child stops and you hear why.",
+                    "description":"Values by setting ID, model and effort, to use instead \
+                        of yours. Only when the user asks; list_models has the choices, and any \
+                        other is refused. If the program doesn’t apply one, the child stops and \
+                        you hear why.",
                 },
             }),
             &["name", "message"],
@@ -281,10 +282,11 @@ fn session_tools() -> Vec<Value> {
     let number = |description: &str| json!({"type":"integer", "description":description});
     vec![
         tool(
-            "list_agents",
-            "List the agent programs a child session can run: each one’s ID and name, and its \
-                models with the efforts each takes, or why it can’t list them. A model’s ID and \
-                an effort are values for the settings model and effort of create_session.",
+            "list_models",
+            "List the models a child session can run on: your own at your effort, then the others \
+                the user allows. Each has the harness that runs it, its ID and name, and the \
+                efforts it can run at, if it takes any. They are values for the harness of \
+                create_session and for its settings model and effort.",
             &json!({}),
             &[],
         ),
@@ -348,43 +350,6 @@ fn sessions(urd: &mut Connection) -> Result<Vec<SessionInfo>> {
         _ => None,
     });
     Ok(sessions.collect())
-}
-
-fn agents(urd: &mut Connection) -> Result<String> {
-    let body = RequestBody::ListHarnesses;
-    urd.send(&Request { id: 0, body })?;
-    let ResponseBody::Harnesses { harnesses } = urd.receive()?.context("Ur stopped")?.body else {
-        bail!("Ur didn’t list its agent programs")
-    };
-    for (id, harness) in (0..).zip(&harnesses) {
-        let harness = harness.id.clone();
-        let body = RequestBody::ListModels { harness };
-        urd.send(&Request { id, body })?;
-    }
-    let mut answers = BTreeMap::new();
-    while answers.len() < harnesses.len() {
-        let answer = urd.receive()?.context("Ur stopped")?;
-        answers.insert(answer.id, answer.body);
-    }
-    let lines = harnesses
-        .iter()
-        .zip(answers.values())
-        .map(|(harness, answer)| {
-            let mut line = json!({"id":harness.id, "name":harness.name});
-            match answer {
-                ResponseBody::Models { models } => {
-                    let models = models.iter().map(|model| {
-                        let efforts: Vec<_> = model.efforts.iter().map(|e| &e.value).collect();
-                        json!({"id":model.id, "name":model.name, "efforts":efforts})
-                    });
-                    line["models"] = models.collect();
-                }
-                ResponseBody::Error { message } => line["error"] = json!(message),
-                _ => bail!("Ur didn’t list the models of {}", harness.name),
-            }
-            Ok(line.to_string())
-        });
-    Ok(lines.collect::<Result<Vec<_>>>()?.join("\n"))
 }
 
 fn list(urd: &mut Connection) -> Result<String> {
@@ -475,7 +440,9 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
                 archived: tool == "archive_session",
             }
         }
-        Some("list_agents") => return agents(&mut urd),
+        Some("list_models") => RequestBody::ListChildModels {
+            token: caller.token,
+        },
         Some("list_sessions") => return list(&mut urd),
         Some("read_session") => {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
@@ -505,6 +472,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
     match urd.receive()?.context("Ur stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
         ResponseBody::ToolResult { output } => told::output(&output),
+        ResponseBody::ChildModels { models } => Ok(told::models(&models)),
         _ => Ok("Done.".into()),
     }
 }
@@ -620,7 +588,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "interrupt_session",
         "archive_session",
         "unarchive_session",
-        "list_agents",
+        "list_models",
         "list_sessions",
         "read_session",
         "notify_user",

@@ -61,8 +61,9 @@ fn working<T>(paths: &Paths, calls: impl FnOnce() -> T) -> T {
 /// returns what it is told.
 fn child(paths: &Paths, name: &str, message: &str) -> String {
     fs::create_dir_all(paths.state().join(name)).unwrap();
+    let settings = common::allow_fixture(paths);
     let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
-        "harness":"pi"});
+        "harness":"pi", "settings":settings});
     working(paths, || {
         call(paths, "parent", "create_session", &arguments).unwrap()
     })
@@ -120,46 +121,63 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
 }
 
 #[test]
-fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
+fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
     let (_dir, paths) = roots();
-    let _daemon = scripted(&paths, &[]);
+    let daemon = scripted(&paths, &[]);
     start(&paths, "parent", "claude");
     let create = |name: &str, settings: Value| {
-        fs::create_dir(paths.state().join(name)).unwrap();
+        fs::create_dir_all(paths.state().join(name)).unwrap();
         let arguments = json!({"name":name, "message":"one", "directory":format!("../{name}"),
             "harness":"pi", "settings":settings});
         working(&paths, || {
-            call(&paths, "parent", "create_session", &arguments).unwrap()
-        });
+            call(&paths, "parent", "create_session", &arguments)
+        })
     };
-    // Only Reflect takes a high effort.
-    create("chosen", json!({"effort":"high", "model":"test/reflect"}));
+    let listed = || call(&paths, "parent", "list_models", &json!({})).unwrap();
+    let own = r#"{"efforts":[],"harness":"claude","model":"fixture","name":"fixture"}"#;
+    assert_eq!(listed(), own);
+    let high = || json!({"effort":"high", "model":"test/reflect"});
+    let refusal = "the user doesn’t allow a child on that model and effort. These are allowed:\n";
+    assert_eq!(create("chosen", high()), Err(format!("{refusal}{own}")));
+
+    // At once, for an agent already at work.
+    let reflect = common::child_model("test/reflect", "Reflect", &["low", "high"]);
+    common::allow(&paths, vec![reflect]);
+    let line =
+        r#"{"efforts":["low","high"],"harness":"pi","model":"test/reflect","name":"Reflect"}"#;
+    let both = format!("{own}\n{line}");
+    assert_eq!(listed(), both);
+    for refused in [
+        json!({}),
+        json!({"model":"test/fixture"}),
+        json!({"model":"test/reflect"}),
+        json!({"model":"test/reflect", "effort":"medium"}),
+    ] {
+        assert_eq!(create("chosen", refused), Err(format!("{refusal}{both}")));
+    }
+    create("chosen", high()).unwrap();
     let completed = report("chosen", "Turn completed.\\n\\none");
     assert_eq!(told(&paths, 1), [completed]);
     let listed = call(&paths, "parent", "list_sessions", &json!({})).unwrap();
     let chosen = r#""settings":{"effort":"high","model":"test/reflect"}"#;
     assert!(listed.contains(chosen), "{listed}");
-    let agents = || -> Vec<Value> {
-        let agents = call(&paths, "parent", "list_agents", &json!({})).unwrap();
-        let agents = agents.lines().map(serde_json::from_str);
-        agents.collect::<Result<_, _>>().unwrap()
-    };
-    let model = json!({"id":"test/reflect", "name":"Reflect",
-        "efforts":["off", "minimal", "low", "medium", "high"]});
-    assert_eq!(agents()[0]["models"][1], model);
-    // One that can't run hides no other.
-    fs::write(paths.data().join("pi/fail"), "broken").unwrap();
-    let failed = "Pi exited during startup: Code(1) broken";
-    let claude = json!({"id":"claude", "name":"Claude Code", "models":[]});
-    let pi = json!({"id":"pi", "name":"Pi", "error":failed});
-    assert_eq!(agents(), [pi, claude]);
 
-    create("wrong", json!({"effort":"high"}));
-    let refused = "Stopped before its next turn: the agent has no setting effort";
-    assert_eq!(told(&paths, 2)[1], report("wrong", refused));
+    // The model can be gone since the user allowed it.
+    let gone = common::child_model("test/gone", "Gone", &[]);
+    common::allow(&paths, vec![gone.clone()]);
+    create("wrong", json!({"model":"test/gone"})).unwrap();
+    let failed = told(&paths, 2).remove(1);
+    let stopped = report("wrong", "Stopped before its next turn:");
+    assert!(failed.starts_with(&stopped), "{failed}");
     // It runs as its agent started once it gets another message.
     message(&paths, "wrong", "two").unwrap();
     received(&paths, "wrong", 2);
+
+    drop(daemon);
+    let _daemon = scripted(&paths, &[]);
+    let models = vec![gone];
+    let kept = ResponseBody::ChildModels { models };
+    assert_eq!(request(&paths, RequestBody::ReadAllowedModels), kept);
 }
 
 #[test]

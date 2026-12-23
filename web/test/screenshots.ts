@@ -224,6 +224,15 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("17-models-error", button("Retry"));
   await rm(fail);
 
+  await button("Settings").click();
+  const settings = tab.getByRole("dialog", { name: "Settings" });
+  const tick = (name: string) => settings.getByRole("checkbox", { name });
+  await tick("Fixture test/fixture").check();
+  await tick("Reflect test/reflect").check();
+  await tick("Minimal").uncheck();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await settings.waitFor({ state: "detached" });
+
   const family = await draft("checks", "Review the test plan", "claude");
   await button("Send").click();
   await transcript.getByText("ok", { exact: true }).waitFor();
@@ -234,6 +243,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     name: "test-review",
     message: "Check that the build runs the test suite.",
     harness: "pi",
+    settings: { model: "test/fixture" },
   });
   await capture(
     "18-child-report",
@@ -298,6 +308,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     name: "lint-review",
     message: "Check that the build runs the linter.",
     harness: "pi",
+    settings: { model: "test/fixture" },
   });
   await capture("22-unread", parent.getByRole("img", { name: "Unread" }));
   await button("Hide Sidebar").click();
@@ -357,6 +368,9 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Remove Queued Prompt 2").waitFor();
   await Bun.write(join(limited, "finish"), "");
   await capture("30-held-queue", tab.getByText("the queue is held"));
+
+  await button("Settings").click();
+  await capture("31-settings", tick("High"));
 }
 
 /**
@@ -411,6 +425,7 @@ async function showTools(directory: string, wait: () => Promise<void>) {
         name: "lamp-review",
         message: "Review `src/lamp.ts` for **unused** exports.",
         harness: "pi",
+        settings: { model: "test/fixture" },
       },
     ],
     ["notify_user", {}],

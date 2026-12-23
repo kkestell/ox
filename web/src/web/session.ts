@@ -4,6 +4,7 @@
 import type { Entry, TranscriptChange } from "./entries";
 import type {
   ApprovalMode,
+  ChildModel,
   Model,
   Output,
   Prompt,
@@ -168,6 +169,10 @@ export type Command =
   | { type: "workspace.remove"; path: string }
   /** Asks an agent which models it offers. */
   | { type: "agent.models"; agent: AgentId }
+  /** Asks which models child sessions can run on besides their parent's own. */
+  | { type: "children.models" }
+  /** Replaces those models, from the next child session started on. */
+  | { type: "children.allow"; models: readonly ChildModel[] }
   /**
    * Creates a session on `agent` in `cwd`, an absolute path, with `text` and
    * `images` as its first prompt, once its agent runs on `settings`, values by
@@ -245,6 +250,7 @@ type Values = {
   /** The path as listed. */
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
+  "children.models": { models: readonly ChildModel[] };
   "session.create": { session: SessionId };
 };
 

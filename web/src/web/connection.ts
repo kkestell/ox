@@ -107,6 +107,14 @@ export class Connection implements Socket {
         if (reply.type !== "models") throw new Error(reply.type);
         return { models: reply.models };
       }
+      case "children.models": {
+        const reply = await this.request({ type: "read_allowed_models" });
+        if (reply.type !== "child_models") throw new Error(reply.type);
+        return { models: reply.models };
+      }
+      case "children.allow":
+        await this.request({ type: "allow_models", models: command.models });
+        return null;
       case "session.create": {
         const reply = await this.request({
           type: "start_session",
@@ -411,6 +419,7 @@ export class Connection implements Socket {
         break;
       case "harnesses":
       case "models":
+      case "child_models":
       case "image":
       case "session":
       case "session_started":

@@ -14,9 +14,9 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, Connection, Decision, Hello, HelloReply, Output, PROTOCOL,
-    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message,
-    write_message,
+    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Hello,
+    HelloReply, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
+    SessionInfo, SessionState, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -240,6 +240,31 @@ pub fn chosen(settings: &[(&str, &str)]) -> BTreeMap<String, String> {
     (settings.iter())
         .map(|&(id, value)| (id.into(), value.into()))
         .collect()
+}
+
+/// `model` of Pi's at `efforts`, for child sessions.
+pub fn child_model(model: &str, name: &str, efforts: &[&str]) -> ChildModel {
+    ChildModel {
+        harness: "pi".into(),
+        model: Model {
+            id: model.into(),
+            name: name.into(),
+            efforts: efforts.iter().map(|level| Choice::effort(level)).collect(),
+        },
+    }
+}
+
+/// Has the user allow child sessions `models` and no others.
+pub fn allow(paths: &Paths, models: Vec<ChildModel>) {
+    let allow = RequestBody::AllowModels { models };
+    assert_eq!(request(paths, allow), ResponseBody::Accepted);
+}
+
+/// Has the user allow child sessions the scripted Pi's first model, and returns the settings that
+/// choose it.
+pub fn allow_fixture(paths: &Paths) -> Value {
+    allow(paths, vec![child_model("test/fixture", "Fixture", &[])]);
+    json!({"model":"test/fixture"})
 }
 
 /// The session that `reply` says started.
