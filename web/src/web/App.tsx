@@ -19,7 +19,6 @@ import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
 import { draftTitle, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
-import { agentOf, draftAgent } from "./model";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { ResizeHandle } from "./ResizeHandle";
 import { Sidebar } from "./Sidebar";
@@ -42,33 +41,18 @@ function titleOf({ route, server, drafts }: State) {
 function Main() {
   const route = useStore((state) => state.route);
   // Not the whole server state, which changes with every streamed chunk.
-  const agents = useStore((state) => state.server?.agents);
   const sessions = useStore((state) => state.server?.sessions);
   const workspaces = useStore((state) => state.server?.workspaces);
   const draft = useStore((state) =>
     state.route.kind === "draft" ? state.drafts.get(state.route.id) : undefined,
   );
-  if (!agents || !sessions || !workspaces) return null;
+  if (!sessions || !workspaces) return null;
   if (route.kind === "draft" && draft) {
     // Keyed, so a menu open on one draft never acts on the next.
     return <DraftDetail key={draft.id} draft={draft} />;
   }
   if (route.kind === "session" && sessions.has(route.id)) {
     return <SessionDetail id={route.id} />;
-  }
-  const down = agents.find(({ status }) => status.state === "unavailable");
-  if (down?.status.state === "unavailable") {
-    return (
-      <EmptyState
-        icon={TriangleAlert}
-        title={`${down.name} Unavailable`}
-        description={down.status.message}
-      >
-        <Button onClick={() => void store.restartAgent(down.id)}>
-          Restart
-        </Button>
-      </EmptyState>
-    );
   }
   if (route.kind === "session") {
     return (
@@ -101,38 +85,16 @@ function Main() {
   );
 }
 
-/**
- * Over a session or draft, which would otherwise hide it: why its agent is
- * unavailable, and the way to start it again, or why its process ended.
- * Elsewhere the detail says so itself.
- */
-function AgentStatus() {
-  const agent = useStore(({ route, server, drafts }) => {
-    if (route.kind === "session") {
-      const session = server?.sessions.get(route.id);
-      return session && agentOf(server?.agents, session.agent);
-    }
-    const draft = route.kind === "draft" ? drafts.get(route.id) : undefined;
-    return draft && draftAgent(draft, server?.agents);
-  });
+/** Over a session: why its agent ended, if it ended badly. */
+function Failure() {
   const failure = useStore(({ route, server }) =>
     route.kind === "session" ? server?.sessions.get(route.id)?.failure : null,
   );
-  if (failure) {
-    return (
-      <p role="status" className={`${styles.status} ${styles.unavailable}`}>
-        <TriangleAlert aria-hidden />
-        <span title={failure}>{failure}</span>
-      </p>
-    );
-  }
-  if (agent?.status.state !== "unavailable") return null;
-  const { message } = agent.status;
+  if (!failure) return null;
   return (
     <p role="status" className={`${styles.status} ${styles.unavailable}`}>
       <TriangleAlert aria-hidden />
-      <span title={message}>{message}</span>
-      <Button onClick={() => void store.restartAgent(agent.id)}>Restart</Button>
+      <span title={failure}>{failure}</span>
     </p>
   );
 }
@@ -264,7 +226,7 @@ export function App() {
             Ur was updated. Reload to continue.
           </p>
         ) : link === "open" ? (
-          <AgentStatus />
+          <Failure />
         ) : (
           <p role="status" className={styles.status}>
             <LoaderCircle aria-hidden className="spin" />

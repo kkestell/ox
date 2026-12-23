@@ -27,9 +27,7 @@ const summary = (id: string, cwd = "/work/a"): SessionSummary => ({
 
 const snapshot: Snapshot = {
   type: "snapshot",
-  agents: [
-    { id: "claude", name: "Claude Code", status: { state: "starting" } },
-  ],
+  agents: [{ id: "claude", name: "Claude Code" }],
   workspaces: ["/work/a"],
   sessions: [summary("s1"), summary("s2")],
 };

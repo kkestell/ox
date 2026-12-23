@@ -20,6 +20,15 @@ export type HarnessInfo = { id: string; name: string };
 
 export type Choice = { value: string; name: string };
 
+/** A model an agent offers. */
+export type Model = {
+  /** The value of the setting `model` that picks it. */
+  id: string;
+  name: string;
+  /** The values the setting `effort` takes on it, or none if it takes no effort. */
+  efforts: readonly Choice[];
+};
+
 /** A setting as the session's agent reports it. */
 export type Setting = {
   id: string;
@@ -128,6 +137,7 @@ export type Item =
 
 export type RequestBody =
   | { type: "list_harnesses" }
+  | { type: "list_models"; harness: string }
   | { type: "watch_sessions" }
   | { type: "open_conversation"; session: number }
   | {
@@ -156,6 +166,7 @@ export type RequestBody =
 /** Every response carries the ID of the request it answers. */
 export type Response = { id: number } & (
   | { type: "harnesses"; harnesses: HarnessInfo[] }
+  | { type: "models"; models: Model[] }
   | { type: "session"; session: SessionInfo }
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }

@@ -45,6 +45,8 @@ beforeAll(() => {
   const fixtures = join(crates, "urd/tests/fixtures");
   copyFileSync(join(fixtures, "acp/agent"), join(home, "agent"));
   copyFileSync(join(fixtures, "claude/agent"), join(home, "claude"));
+  // Before one installed here, which urd would find.
+  writeFileSync(join(home, "pi"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   mkdirSync(join(home, ".config/ur"), { recursive: true });
   writeFileSync(
     join(home, ".config/ur/config.json"),
@@ -114,8 +116,16 @@ class Page {
     });
   }
 
-  /** Sends a draft in a new folder called `name`, with `prompt`. */
-  async draft(name: string, prompt: string, agent: string) {
+  /**
+   * Sends a draft in a new folder called `name`, with `prompt`, on `settings`
+   * by ID over what its agent offers first.
+   */
+  async draft(
+    name: string,
+    prompt: string,
+    agent: string,
+    settings: Record<string, string> = {},
+  ) {
     const folder = join(home, name);
     mkdirSync(folder);
     await this.model.addWorkspace(folder, null);
@@ -123,13 +133,24 @@ class Page {
     if (route.kind !== "draft") throw new Error("expected a draft");
     this.model.chooseAgent(route.id, agent);
     this.model.editDraft(route.id, { text: prompt });
+    await this.until(
+      ({ drafts }) => drafts.get(route.id)?.offer.state === "offered",
+    );
+    for (const [setting, value] of Object.entries(settings)) {
+      this.model.pickSetting(route.id, setting, value);
+    }
     await this.model.submitDraft(route.id);
     return folder;
   }
 
   /** Starts a session as `draft` does, and returns it with its folder. */
-  async start(name: string, prompt: string, agent = "fixture") {
-    const folder = await this.draft(name, prompt, agent);
+  async start(
+    name: string,
+    prompt: string,
+    agent = "fixture",
+    settings: Record<string, string> = {},
+  ) {
+    const folder = await this.draft(name, prompt, agent, settings);
     const shown = this.model.state.route;
     if (shown.kind !== "session") throw new Error("expected a session");
     return { id: shown.id, folder };
@@ -175,7 +196,8 @@ test("a draft becomes a session whose conversation, settings, and life the page 
     "claude",
     "fixture",
   ]);
-  const { id, folder } = await page.start("work", "Hello");
+  const picked = { model: "reflect", effort: "high" };
+  const { id, folder } = await page.start("work", "Hello", "fixture", picked);
   await page.until(settled(id));
   expect(page.watched).toMatchObject({
     agent: "fixture",
@@ -184,11 +206,15 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   });
   const turn = [["user", "Hello"], ["agent", "Hello"], ["end"]];
   expect(shown(page.watched?.entries)).toEqual(turn);
-
-  await page.model.configure(id, "model", "reflect");
-  expect(page.model.state.dialog).toBeNull();
   expect(page.watched?.settings).toMatchObject([
     { id: "model", value: "reflect" },
+    { id: "effort", value: "high" },
+  ]);
+
+  await page.model.configure(id, "model", "fixture");
+  expect(page.model.state.dialog).toBeNull();
+  expect(page.watched?.settings).toMatchObject([
+    { id: "model", value: "fixture" },
     { id: "effort", value: "off" },
   ]);
 

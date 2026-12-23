@@ -1,30 +1,20 @@
 // What the page shows, and the commands it sends. `connection.ts` keeps the one
-// current from urd and carries out the other; `samples.ts` stands in for what
-// urd does not have yet.
+// current from urd and carries out the other.
 
 import type { Entry, TranscriptChange } from "./entries";
-import type { ApprovalMode, Message, Setting } from "./urd";
+import type { ApprovalMode, Message, Model, Setting } from "./urd";
 
-/** urd's session ID in decimal, or a sample's name. */
+/** urd's session ID in decimal. */
 export type SessionId = string;
 
 /** The ID of an agent urd runs, such as `claude`. */
 export type AgentId = string;
-
-export type AgentStatus =
-  /** urd is asking the agent what it offers. */
-  | { state: "starting" }
-  /** `settings` are those a new session starts on unless the user picks others. */
-  | { state: "ready"; settings: readonly Setting[] }
-  /** The agent could not be reached, or is not configured. */
-  | { state: "unavailable"; message: string };
 
 /** An agent urd runs. */
 export type Agent = {
   id: AgentId;
   /** Its display name, such as `Claude Code`. */
   name: string;
-  status: AgentStatus;
 };
 
 export type SessionPhase =
@@ -128,8 +118,6 @@ export type Snapshot = {
 };
 
 export type SessionEvent =
-  /** An agent's status changed; this is the agent whole. */
-  | { type: "agent"; agent: Agent }
   /** The workspace list changed; this is the whole new list. */
   | { type: "workspaces"; workspaces: readonly string[] }
   /** A session was added or its summary changed. */
@@ -161,16 +149,18 @@ export type Command =
    * the page still groups them by their folder.
    */
   | { type: "workspace.remove"; path: string }
-  /** Asks an agent again what it offers, once it is unavailable. */
-  | { type: "agent.restart"; agent: AgentId }
+  /** Asks an agent which models it offers. */
+  | { type: "agent.models"; agent: AgentId }
   /**
    * Creates a session on `agent` in `cwd`, an absolute path, with `text` as
-   * its first prompt, once its agent runs. If it can't, there is no session.
+   * its first prompt, once its agent runs on `settings`, values by setting ID.
+   * If it can't, there is no session.
    */
   | {
       type: "session.create";
       agent: AgentId;
       cwd: string;
+      settings: Record<string, string>;
       mode: ApprovalMode;
       text: string;
     }
@@ -217,6 +207,7 @@ export type Command =
 type Values = {
   /** The path as listed. */
   "workspace.add": { path: string };
+  "agent.models": { models: readonly Model[] };
   "session.create": { session: SessionId };
 };
 

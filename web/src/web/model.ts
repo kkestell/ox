@@ -16,9 +16,10 @@ import type {
 } from "./session";
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
+import { lastPicked, type Offer, offerOf, pick, settingsOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
-import type { ApprovalMode, Setting } from "./urd";
+import type { ApprovalMode } from "./urd";
 
 /**
  * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
@@ -115,39 +116,16 @@ function blank(text: string) {
   return text.trim() === "";
 }
 
-/** The agent `id` among `agents`, if urd runs it. */
-export function agentOf(
-  agents: readonly Agent[] | undefined,
-  id: AgentId,
-): Agent | undefined {
-  return agents?.find((agent) => agent.id === id);
-}
-
-/** The agent `draft` will start on: the one it picked, or the first offered. */
-export function draftAgent(
-  draft: Draft,
-  agents: readonly Agent[] | undefined,
-): Agent | undefined {
-  return draft.agent === null ? agents?.[0] : agentOf(agents, draft.agent);
-}
-
 /**
- * The settings `draft` will start on, on `agent`: its own, or the agent's
- * defaults once it is ready, or null until then.
+ * Whether a draft can be sent: it has text, its agent is one of `agents` and
+ * has said what it offers, and nothing of it is on its way.
  */
-export function draftSettings(
-  draft: Draft,
-  agent: Agent | undefined,
-): readonly Setting[] | null {
-  // Picks are the agent's to check: nothing goes while it is not ready.
-  if (agent?.status.state !== "ready") return null;
-  return draft.settings ?? agent.status.settings;
-}
-
-/** Whether a draft can be sent on `agent`: it has text, settings, and nothing on its way. */
-export function sendable(draft: Draft, agent: Agent | undefined) {
+export function sendable(draft: Draft, agents: readonly Agent[] | undefined) {
   return (
-    !blank(draft.text) && !draft.pending && draftSettings(draft, agent) !== null
+    !blank(draft.text) &&
+    !draft.pending &&
+    draft.offer.state === "offered" &&
+    agents?.some(({ id }) => id === draft.agent) === true
   );
 }
 
@@ -201,8 +179,14 @@ export class Model {
     if (message.type === "snapshot") this.host.reloadedFor.write(null);
     const server = receive(this.state.server, message, this.state.watching);
     this.set({ server });
-    // A snapshot lists every session urd has.
-    if (message.type === "snapshot") this.adoptOrphans();
+    if (message.type === "snapshot") {
+      // What the last connection left unanswered.
+      for (const draft of this.state.drafts.values()) {
+        if (draft.offer.state !== "offered") void this.askModels(draft);
+      }
+      // A snapshot lists every session urd has.
+      this.adoptOrphans();
+    }
     this.reconcile();
   }
 
@@ -358,9 +342,7 @@ export class Model {
       (draft) =>
         draft.cwd === cwd &&
         blank(draft.text) &&
-        draft.agent === null &&
-        draft.settings === null &&
-        draft.mode === "yolo" &&
+        !draft.customized &&
         !draft.pending,
     );
     const draft = unused ?? this.addDraft(cwd, "");
@@ -368,43 +350,73 @@ export class Model {
   }
 
   private addDraft(cwd: string, text: string) {
+    const agent = this.state.server?.agents[0];
+    if (agent === undefined) throw new Error("urd runs no agents");
     const draft: Draft = {
       // Drafts live only in this page. (crypto.randomUUID needs a secure
       // context, which plain HTTP to a LAN address is not.)
       id: `draft-${++this.drafted}`,
       cwd,
-      agent: null,
+      agent: agent.id,
+      offer: { state: "asking" },
       text,
-      settings: null,
       mode: "yolo",
+      customized: false,
       pending: false,
     };
-    this.putDraft(draft);
+    void this.askModels(draft);
     return draft;
   }
 
-  /** Changes a draft, unless it is pending. */
-  editDraft(
-    id: string,
-    change: Partial<Pick<Draft, "cwd" | "text" | "settings" | "mode">>,
-  ) {
-    const draft = this.state.drafts.get(id);
-    if (!draft || draft.pending) return;
-    // Picks belong to the agent they were made on, even if the first changes.
-    const agent =
-      change.settings != null && draft.agent === null
-        ? (draftAgent(draft, this.state.server?.agents)?.id ?? null)
-        : draft.agent;
-    this.putDraft({ ...draft, ...change, agent });
+  /**
+   * Keeps `draft`, asking its agent what it offers. The answer applies only
+   * while the draft waits for it, not once it has moved to another agent or
+   * asked again. The draft starts on what the user last ran the agent on.
+   */
+  private async askModels(draft: Draft) {
+    const { id, agent } = draft;
+    const asking: Offer = { state: "asking" };
+    this.putDraft({ ...draft, offer: asking });
+    let offer: Offer;
+    try {
+      const { models } = await this.request({ type: "agent.models", agent });
+      const sessions = this.state.server?.sessions.values() ?? [];
+      const last = lastPicked(sessions, agent);
+      offer = offerOf(models, last["model"], last["effort"]);
+    } catch (error) {
+      offer = { state: "failed", message: messageOf(error) };
+    }
+    const waiting = this.state.drafts.get(id);
+    if (waiting?.offer === asking) this.putDraft({ ...waiting, offer });
   }
 
-  /** Moves a draft to `agent`, unless it is pending; its picks were the last agent's. */
-  chooseAgent(id: string, agent: AgentId) {
+  /** Changes a draft, unless it is pending. */
+  editDraft(id: string, change: Partial<Pick<Draft, "cwd" | "text" | "mode">>) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
-    if (draftAgent(draft, this.state.server?.agents)?.id !== agent) {
-      this.putDraft({ ...draft, agent, settings: null });
-    }
+    const customized = draft.customized || change.mode !== undefined;
+    this.putDraft({ ...draft, ...change, customized });
+  }
+
+  /** Moves a draft to `agent`, unless it is pending or on it already. */
+  chooseAgent(id: string, agent: AgentId) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending || draft.agent === agent) return;
+    void this.askModels({ ...draft, agent, customized: true });
+  }
+
+  /** Picks `value` for a draft's `setting`, one its agent offers, unless it is pending. */
+  pickSetting(id: string, setting: string, value: string) {
+    const draft = this.state.drafts.get(id);
+    if (!draft || draft.pending) return;
+    const offer = pick(draft.offer, setting, value);
+    this.putDraft({ ...draft, offer, customized: true });
+  }
+
+  /** Asks a draft's agent again what it offers, once it has failed to say. */
+  retryModels(id: string) {
+    const draft = this.state.drafts.get(id);
+    if (draft?.offer.state === "failed") void this.askModels(draft);
   }
 
   /** Discards a draft, unless it is pending. */
@@ -425,14 +437,15 @@ export class Model {
    */
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);
-    const agent = draft && draftAgent(draft, this.state.server?.agents);
-    if (!draft || !agent || !sendable(draft, agent)) return;
+    if (!draft || !sendable(draft, this.state.server?.agents)) return;
     this.hold(id, "starting");
-    const { cwd, text, mode } = draft;
+    const { agent, cwd, text, mode } = draft;
+    const picked = settingsOf(draft.offer).map(({ id, value }) => [id, value]);
     const started = await this.run("Can’t Start Session", {
       type: "session.create",
-      agent: agent.id,
+      agent,
       cwd,
+      settings: Object.fromEntries(picked) as Record<string, string>,
       mode,
       text,
     });
@@ -605,10 +618,6 @@ export class Model {
     });
   }
 
-  async restartAgent(agent: AgentId) {
-    await this.run("Can’t Restart the Agent", { type: "agent.restart", agent });
-  }
-
   // Layout
 
   toggleSidebar() {
@@ -629,14 +638,18 @@ export class Model {
 
   // Plumbing
 
+  private async request<T extends Command>(command: T) {
+    if (!this.socket) throw new Error("Ur is not connected.");
+    return this.socket.send(command);
+  }
+
   /** Sends `command`; on failure shows an alert titled `title` and resolves undefined. */
   private async run<T extends Command>(
     title: string,
     command: T,
   ): Promise<Result<T["type"]> | undefined> {
     try {
-      if (!this.socket) throw new Error("Ur is not connected.");
-      return await this.socket.send(command);
+      return await this.request(command);
     } catch (error) {
       this.set({ dialog: { kind: "alert", title, message: messageOf(error) } });
       return undefined;

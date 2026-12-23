@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer, urdSocket } from "../src/server";
@@ -97,6 +97,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     await mkdir(directory);
     await add.click();
     await addPath(directory);
+    // Not the draft shown before it.
+    await button("Workspace").filter({ hasText: folder }).waitFor();
     await tab.getByRole("combobox", { name: "Agent" }).selectOption(agent);
     await prompt.fill(text);
     return directory;
@@ -119,6 +121,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const title = "inspect the build configuration";
   const workspace = await draft("switchyard", title);
   await prepareTranscript(workspace);
+  await tab.getByRole("combobox", { name: "Model" }).selectOption("reflect");
+  await tab.getByRole("combobox", { name: "Effort" }).selectOption("high");
   await capture("05-draft", heading(title));
   await button("Send").click();
   await capture(
@@ -181,6 +185,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Send").click();
   await capture("15-agent-failure", tab.getByRole("alertdialog"));
   await button("OK").click();
+  await draft("unlisted", "Check the model list", "pi");
+  await capture("16-models-error", button("Retry"));
 
   const family = await draft("checks", "Review the test plan", "claude");
   await button("Send").click();
@@ -192,7 +198,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     harness: "fixture",
   });
   await capture(
-    "16-child-report",
+    "17-child-report",
     transcript.getByRole("region", { name: "Message from test-review" }),
   );
   await ready.waitFor();
@@ -207,7 +213,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const processes = tab.getByRole("button", { name: /^Processes\b/ });
   await processes.click();
   await button("Serve the test report").click();
-  await capture("17-processes", tab.getByText(command, { exact: true }));
+  await capture("18-processes", tab.getByText(command, { exact: true }));
   await processes.click();
   await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
   const written = callTool(family, "write", {
@@ -215,7 +221,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
   });
   const approval = tab.getByRole("region", { name: "Approve write" });
-  await capture("18-approval", approval);
+  await capture("19-approval", approval);
   await approval.getByRole("button", { name: "Allow" }).click();
   await written;
   await button("Stop").click();
@@ -223,11 +229,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("test-review").click();
   await ready.waitFor();
   await capture(
-    "19-child-session",
+    "20-child-session",
     transcript.getByRole("region", { name: /^Message from checks-/ }),
   );
   await button("Hide Sidebar").click();
-  await capture("20-sidebar-hidden", button("Show Sidebar"));
+  await capture("21-sidebar-hidden", button("Show Sidebar"));
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */
@@ -256,6 +262,9 @@ async function captureTheme(
     );
     await copyFile(join(fixtures, "acp/agent"), join(root, "agent"));
     await copyFile(join(fixtures, "claude/agent"), join(root, "claude"));
+    // Before one installed here, which urd would find.
+    const pi = "#!/bin/sh\necho Not logged in >&2\nexit 1\n";
+    await writeFile(join(root, "pi"), pi, { mode: 0o755 });
     const server = startServer({ urd: urdSocket(env), page, port: 0 });
     try {
       await using tab = await browser.newPage({

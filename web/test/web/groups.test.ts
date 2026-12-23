@@ -33,10 +33,11 @@ const session = (
 const draft = (cwd: string, text = ""): Draft => ({
   id: `d:${cwd}`,
   cwd,
-  agent: null,
+  agent: "test",
+  offer: { state: "asking" },
   text,
-  settings: null,
   mode: "manual",
+  customized: false,
   pending: false,
 });
 

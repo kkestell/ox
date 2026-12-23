@@ -5,7 +5,6 @@ sessions at once, delegate tasks to other agents, and close the browser without
 stopping the work.
 
 - [Implemented](#implemented) — available now.
-- [UI prototypes](#ui-prototypes) — visible controls backed by sample data.
 - [Planned](#planned) — proposals from the [draft roadmap](TODO.md).
 
 ## Implemented
@@ -26,7 +25,7 @@ stopping the work.
 ### Drafts and prompts
 
 - Keep multiple text drafts. Each takes its label from its first line.
-  - Choose or add a workspace and select an agent before sending.
+  - Choose or add a workspace before sending.
   - Discard a draft or send it to create a session.
 - Keep unsent session text across switches, reconnects, and refused sends.
 - Press Return to send or Shift-Return to insert a line break.
@@ -39,7 +38,11 @@ stopping the work.
 
 ### Agents and settings
 
-- Choose a harness for each session.
+- Choose a harness for each session, and the model, reasoning effort, and
+  approval mode it starts on.
+  - Ur asks the harness which models it offers and which efforts each takes.
+    It suggests what you last used with that harness.
+  - A session that can't start as chosen says why and leaves its draft.
   - Pi and Claude Code are built in.
   - Add Agent Client Protocol (ACP) agents in `~/.config/ur/config.json` by
     specifying a name, ID, command, arguments, and environment variables.
@@ -107,7 +110,7 @@ Pi, Claude Code, and configured ACP agents have eight Ur session tools:
 - `archive_session` and `unarchive_session` — put away a finished child, or
   bring it back. A session you stopped stays stopped.
 - `list_agents` — discover the harnesses a child can run, with the models and
-  other settings each one's latest session offered.
+  efforts each one offers, or why one can't run.
 - `list_sessions` — discover non-archived sessions, their parent relationships,
   directories, harnesses, settings, and current states.
 - `read_session` — page through another session's messages, answers, and tool
@@ -151,14 +154,6 @@ cannot message each other.
   preserves completed tool results, and asks agents to continue without
   replaying prompts they already took.
 
-## UI prototypes
-
-These web controls use [sample data](web/src/web/samples.ts). They do not
-control real agents:
-
-- Model and effort pickers for **new drafts**. The harness picker and settings
-  for existing sessions are live.
-
 ## Planned
 
 These are proposals, not commitments. See [TODO.md](TODO.md) for the detailed
@@ -193,7 +188,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
   levels, shared tools, skills, and quotas.
 - Create an editable default configuration on first run.
   - Configure built-in executables, available models, effort labels, and defaults.
-  - Populate drafts from the real model catalog and apply choices on first send.
 - Accept setting changes during a turn. Show pending changes across clients,
   apply model and effort changes when idle, and apply permissions immediately.
 - Make Claude thinking summaries optional and share agent instructions across

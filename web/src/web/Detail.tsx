@@ -7,7 +7,8 @@ import { Composer } from "./Composer";
 import styles from "./Detail.module.css";
 import type { Draft } from "./groups";
 import { Menu } from "./Menu";
-import { draftAgent, draftSettings, sendable } from "./model";
+import { sendable } from "./model";
+import { settingsOf } from "./offer";
 import { AgentPicker, ModePicker, SettingsPickers } from "./Pickers";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
@@ -139,13 +140,23 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const agents = useStore((state) => state.server?.agents);
   const menu = useId();
   const current = places.find((place) => place.path === draft.cwd);
-  const agent = draftAgent(draft, agents);
-  const settings = draftSettings(draft, agent);
+  const { offer } = draft;
   const pending = draft.pending !== false;
   return (
     <div className={styles.detail}>
       <div className={styles.spacer} />
       <div className={styles.bottom}>
+        {offer.state === "failed" && (
+          <div role="status" className={styles.notice}>
+            <p>{offer.message}</p>
+            <Button
+              disabled={pending || !linked}
+              onClick={() => store.retryModels(draft.id)}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
         <div className={styles.toolbar}>
           <Button
             className={styles.picker}
@@ -182,34 +193,27 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           {/* Alone, an agent needs no picker, unless the draft's is gone. */}
           {agents !== undefined &&
             (agents.length > 1 ||
-              (draft.agent !== null && agent === undefined)) && (
+              !agents.some(({ id }) => id === draft.agent)) && (
               <AgentPicker
                 agents={agents}
-                agent={draft.agent ?? agents[0]?.id ?? ""}
+                agent={draft.agent}
                 disabled={pending}
                 onPick={(picked) => store.chooseAgent(draft.id, picked)}
               />
             )}
-          {agent?.status.state === "ready" && settings !== null ? (
-            <SettingsPickers
-              settings={settings}
-              disabled={pending}
-              onPick={(setting, value) =>
-                store.editDraft(draft.id, {
-                  settings: settings.map((each) =>
-                    each.id === setting ? { ...each, value } : each,
-                  ),
-                })
-              }
-            />
-          ) : (
-            agent?.status.state === "starting" && (
-              <span role="status" className={styles.picker}>
-                <LoaderCircle aria-hidden className="spin" />
-                Starting {agent.name}…
-              </span>
-            )
+          {offer.state === "asking" && (
+            <span role="status" className={styles.picker}>
+              <LoaderCircle aria-hidden className="spin" />
+              Loading models…
+            </span>
           )}
+          <SettingsPickers
+            settings={settingsOf(offer)}
+            disabled={pending}
+            onPick={(setting, value) =>
+              store.pickSetting(draft.id, setting, value)
+            }
+          />
           <ModePicker
             mode={draft.mode}
             disabled={pending}
@@ -226,7 +230,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           text={draft.text}
           placeholder="What should this session do?"
           readOnly={pending}
-          sendDisabled={!sendable(draft, agent) || !linked}
+          sendDisabled={!sendable(draft, agents) || !linked}
           onChange={(text) => store.editDraft(draft.id, { text })}
           onSubmit={() => void store.submitDraft(draft.id)}
         />

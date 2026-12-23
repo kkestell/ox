@@ -25,10 +25,6 @@ compared, not necessarily the latest versions.
 | Ur MCP | `~/github/taikonaut-old` | `f943eec7` | Earlier Ur CLI: `README.md` covers skills, tools and subagents |
 | Ox Harness | `~/src/ox-harness` | `8f491681` | Standalone ACP agent, not the Ox daemon: `internal/tools/` |
 
-Ur’s web client uses [sample data](web/src/web/samples.ts) for draft model and
-effort choices.
-Those controls don’t affect real agents yet.
-
 ## Workspaces and sessions
 
 - [x] Run concurrent sessions and switch between them by title and activity.
@@ -146,12 +142,13 @@ Those controls don’t affect real agents yet.
   - **Ox** `internal/config/` embeds and writes `default.json`. Compare
     Taikonaut `catalog.ts` and `served.ts` for checking discovered capabilities
     and keeping one unavailable harness from hiding the others.
-- [ ] Populate draft settings from the real model catalog grouped by harness.
-  Keep a compatible effort when changing models. Apply model, effort, and
-  permission mode to the first prompt and identify the harness in each session.
+- [x] Populate draft settings from the models the chosen harness offers. Keep a
+  compatible effort when changing models. Apply model, effort, and permission
+  mode to the first prompt.
   - **Taikonaut** `Pickers.tsx` and `sessions.ts` create on the selected
     settings or leave the draft intact. Ox Web `settings.ts` handles compatible
     efforts; Taikonaut clears choices when switching agents.
+- [ ] Identify the harness in each session.
 - [ ] Allow model and effort changes during a turn. Show pending changes across
   clients and apply the latest choice when idle, holding input until it settles.
   Apply permission changes immediately.

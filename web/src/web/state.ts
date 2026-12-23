@@ -50,15 +50,6 @@ export function receive(
   if (state === null) return null;
   const { watched } = state;
   switch (message.type) {
-    case "agent": {
-      const { agent } = message;
-      return {
-        ...state,
-        agents: state.agents.map((each) =>
-          each.id === agent.id ? agent : each,
-        ),
-      };
-    }
     case "workspaces":
       return { ...state, workspaces: message.workspaces };
     case "session": {

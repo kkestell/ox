@@ -3,7 +3,6 @@
 // urd's requests.
 
 import type { ConnectionEvents, Socket, Stored } from "./model";
-import { sampleSettings } from "./samples";
 import type {
   Agent,
   Approval,
@@ -100,14 +99,18 @@ export class Connection implements Socket {
       case "workspace.remove":
         this.setWorkspaces(this.workspaces.filter((p) => p !== command.path));
         return null;
-      case "agent.restart":
-        throw new Error("urd can’t restart an agent by itself yet.");
+      case "agent.models": {
+        const harness = command.agent;
+        const reply = await this.request({ type: "list_models", harness });
+        if (reply.type !== "models") throw new Error(reply.type);
+        return { models: reply.models };
+      }
       case "session.create": {
         const reply = await this.request({
           type: "start_session",
           directory: command.cwd,
           harness: command.agent,
-          settings: {},
+          settings: command.settings,
           mode: command.mode,
           text: command.text,
         });
@@ -263,10 +266,7 @@ export class Connection implements Socket {
   private onResponse(response: Response) {
     const { id } = response;
     if (response.type === "harnesses") {
-      this.agents = response.harnesses.map((harness) => ({
-        ...harness,
-        status: { state: "ready", settings: sampleSettings },
-      }));
+      this.agents = response.harnesses;
     } else if (id === this.list) {
       this.onList(response);
     } else if (id === this.watch?.id) {
@@ -362,6 +362,7 @@ export class Connection implements Socket {
         watch.reject(new Error(response.message));
         break;
       case "harnesses":
+      case "models":
       case "session":
       case "session_started":
       case "accepted":

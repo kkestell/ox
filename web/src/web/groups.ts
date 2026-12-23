@@ -1,20 +1,23 @@
 // How the sidebar lays out sessions: grouped by workspace. No DOM here.
 
+import type { Offer } from "./offer";
 import type { AgentId, SessionPhase, SessionSummary } from "./session";
-import type { ApprovalMode, Setting } from "./urd";
+import type { ApprovalMode } from "./urd";
 
 /** A session this browser is composing, not yet started. */
 export type Draft = {
   id: string;
   /** The workspace it will start in. */
   cwd: string;
-  /** The agent it will start on, or null for the first urd runs. */
-  agent: AgentId | null;
+  /** The agent it will start on. */
+  agent: AgentId;
+  /** What that agent offers, and what of it the session will start on. */
+  offer: Offer;
   text: string;
-  /** The settings it will start on, or null for its agent's defaults. */
-  settings: readonly Setting[] | null;
   /** The approval mode the session will start in. */
   mode: ApprovalMode;
+  /** Whether the user picked its agent, a model, an effort, or its mode. */
+  customized: boolean;
   /**
    * Set while a command for it is in flight: adding the workspace it chose,
    * or starting its session. It cannot change or be sent meanwhile, so what
