@@ -16,7 +16,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use serde_json::{Value, json};
-use ur_harness::{Launch, ToolServer};
+use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
     Approval, ApprovalMode, Caller, ChildModel, ChildName, Decision, Output, Paths, ResponseBody,
     SessionInfo, ToolCall,
@@ -86,6 +86,8 @@ struct Holder {
 
 struct Summaries {
     rows: BTreeMap<i64, SessionInfo>,
+    /// The latest usage of each subscription, by its agent program and models. Sessions share it.
+    usage: BTreeMap<(String, String), Usage>,
     watchers: Vec<Weak<Watch>>,
 }
 
@@ -106,6 +108,14 @@ impl Summaries {
         let row = ResponseBody::Session {
             session: info.clone(),
         };
+        Watch::publish(&mut self.watchers, &Arc::from([row]));
+    }
+
+    /// Replace what is known of a subscription, and tell the watchers.
+    fn set_usage(&mut self, usage: Usage) {
+        let subscription = (usage.harness.clone(), usage.models.clone());
+        self.usage.insert(subscription, usage.clone());
+        let row = ResponseBody::Usage { usage };
         Watch::publish(&mut self.watchers, &Arc::from([row]));
     }
 }
@@ -237,6 +247,7 @@ impl Sessions {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
                 rows,
+                usage: BTreeMap::new(),
                 watchers: Vec::new(),
             }),
             store,
@@ -342,14 +353,13 @@ impl Sessions {
 
     pub fn watch(&self, watch: &Arc<Watch>) {
         let mut list = self.summaries.lock().unwrap();
-        watch.snapshot(
-            list.rows
-                .values()
-                .map(|row| ResponseBody::Session {
-                    session: row.clone(),
-                })
-                .collect(),
-        );
+        let sessions = list.rows.values().map(|row| ResponseBody::Session {
+            session: row.clone(),
+        });
+        let usage = (list.usage.values()).map(|usage| ResponseBody::Usage {
+            usage: usage.clone(),
+        });
+        watch.snapshot(sessions.chain(usage).collect());
         list.watchers.retain(|w| w.strong_count() > 0);
         list.watchers.push(Arc::downgrade(watch));
     }
@@ -1254,6 +1264,12 @@ impl Conversation {
             self.session.publish();
             if summary {
                 sessions.publish(id, |info| self.session.summarize(info));
+            }
+            for usage in self.session.usage.drain(..) {
+                match usage {
+                    Ok(usage) => sessions.summaries.lock().unwrap().set_usage(usage),
+                    Err(error) => (sessions.log).line(&format!("session {id}: usage: {error}")),
+                }
             }
             match command {
                 Some(Command::Write(bytes)) => {

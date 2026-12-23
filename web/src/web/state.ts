@@ -9,6 +9,7 @@ import type {
   SessionSummary,
   Snapshot,
 } from "./session";
+import type { Usage } from "../shared/urd";
 import { applyChange } from "./entries";
 
 export type ServerState = {
@@ -16,6 +17,8 @@ export type ServerState = {
   agents: readonly Agent[];
   workspaces: readonly string[];
   sessions: ReadonlyMap<SessionId, SessionSummary>;
+  /** How much of each subscription is used, where an agent has told. */
+  usage: readonly Usage[];
   /** The watched session, from its latest reset and the events since. */
   watched: SessionSnapshot | null;
   /**
@@ -43,6 +46,7 @@ export function receive(
       sessions: new Map(
         message.sessions.map((session) => [session.id, session]),
       ),
+      usage: message.usage,
       watched: null,
       resets: state?.resets ?? 0,
     };
@@ -52,6 +56,8 @@ export function receive(
   switch (message.type) {
     case "workspaces":
       return { ...state, workspaces: message.workspaces };
+    case "usage":
+      return { ...state, usage: message.usage };
     case "session": {
       const { session } = message;
       return {

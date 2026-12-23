@@ -33,6 +33,7 @@ const snapshot: Snapshot = {
   agents: [{ id: "claude", name: "Claude Code" }],
   workspaces: ["/work/a"],
   sessions: [summary("s1"), summary("s2")],
+  usage: [],
 };
 
 const watched: SessionSnapshot = {
@@ -68,6 +69,14 @@ test("a snapshot replaces everything, including the watched session", () => {
   expect(state?.workspaces).toEqual([]);
   expect([...(state?.sessions.keys() ?? [])]).toEqual(["s1", "s2"]);
   expect(state?.watched).toBeNull();
+});
+
+test("usage replaces what the page knew of it", () => {
+  const limits = [{ seconds: 3600, used: 5, resets: 0 }];
+  const usage = [{ harness: "claude", models: "", limits }];
+  const event: SessionEvent = { type: "usage", usage };
+  expect(after([snapshot, event])?.usage).toEqual(usage);
+  expect(after([snapshot, event, snapshot])?.usage).toEqual([]);
 });
 
 test("only the watched session's reset applies", () => {

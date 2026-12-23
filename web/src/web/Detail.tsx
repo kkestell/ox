@@ -14,6 +14,8 @@ import { Queue } from "./Queue";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
 import { Transcript } from "./Transcript";
+import { limitsOf } from "./usage";
+import { UsageBars } from "./UsageBars";
 
 const placeholders: Record<SessionPhase, string> = {
   stored: "Ask anything",
@@ -87,6 +89,12 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const refused = useStore(
     (state) => state.server?.sessions.get(id)?.refused ?? null,
   );
+  const limits = useStore((state) => {
+    const session = state.server?.sessions.get(id);
+    if (!state.server || !session || session.archived) return undefined;
+    const { agent, settings, pending } = session;
+    return limitsOf(state.server.usage, agent, settings, pending);
+  });
   if (phase === null || settings === undefined || pending === undefined) {
     return null;
   }
@@ -170,6 +178,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
           }
           onStop={running && linked ? () => void store.cancel(id) : undefined}
         />
+        {limits && <UsageBars limits={limits} />}
       </div>
     </div>
   );
@@ -183,6 +192,11 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const menu = useId();
   const current = places.find((place) => place.path === draft.cwd);
   const { offer } = draft;
+  const settings = settingsOf(offer);
+  const limits = useStore(
+    (state) =>
+      state.server && limitsOf(state.server.usage, draft.agent, settings),
+  );
   const pending = draft.pending !== false;
   const drop = dropTarget(
     pending
@@ -256,7 +270,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
             </span>
           )}
           <SettingsPickers
-            settings={settingsOf(offer)}
+            settings={settings}
             disabled={pending}
             onPick={(setting, value) =>
               store.pickSetting(draft.id, setting, value)
@@ -283,6 +297,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           onChange={(change) => store.editDraft(draft.id, change)}
           onSubmit={() => void store.submitDraft(draft.id)}
         />
+        {limits && <UsageBars limits={limits} />}
       </div>
     </div>
   );

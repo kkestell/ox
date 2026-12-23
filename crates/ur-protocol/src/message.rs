@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_harness::{ChildExit, Item, Message, Model, Setting};
+use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 29;
+pub const PROTOCOL: u32 = 30;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -495,7 +495,7 @@ pub enum RequestBody {
         /// The secret of the agent process that asks.
         token: String,
     },
-    /// List sessions, then report new and changed summaries.
+    /// List sessions and the usage of subscriptions, then report new and changed ones.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
     OpenConversation {
@@ -752,6 +752,12 @@ pub enum ResponseBody {
         /// Current session details.
         session: SessionInfo,
     },
+    /// How much of a subscription is used, in place of what was said of the same `harness` and
+    /// `models`. Nothing is until an agent tells `urd`, which forgets it when it exits.
+    Usage {
+        /// The latest reading.
+        usage: Usage,
+    },
     /// End of the initial list or conversation; updates follow under the same ID.
     SnapshotEnd,
     /// Insert or replace one item.
@@ -825,7 +831,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::{Author, Choice, Image, ImageType};
+    use ur_harness::{Author, Choice, Image, ImageType, UsageLimit};
 
     use super::*;
 
@@ -851,13 +857,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":29,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":30,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":29,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":30,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 29,
+                protocol: 30,
                 ..hello
             }
         );
@@ -867,7 +873,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":29,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":30,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -1481,6 +1487,20 @@ mod tests {
                 complete: true,
             },
             r#"{"id":1,"type":"append","position":1,"text":"end","complete":true}"#,
+        );
+        response(
+            ResponseBody::Usage {
+                usage: Usage {
+                    harness: "pi".into(),
+                    models: "openai/".into(),
+                    limits: vec![UsageLimit {
+                        seconds: 604_800,
+                        used: 65,
+                        resets: 1_798_323_588_000,
+                    }],
+                },
+            },
+            r#"{"id":1,"type":"usage","usage":{"harness":"pi","models":"openai/","limits":[{"seconds":604800,"used":65,"resets":1798323588000}]}}"#,
         );
         response(
             ResponseBody::Waiting {

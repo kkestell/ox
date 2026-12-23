@@ -6,6 +6,9 @@ import page from "../src/web/index.html";
 
 const fixtures = resolve(import.meta.dir, "../../crates/urd/tests/fixtures");
 
+/** When the page thinks it is. */
+const now = new Date("2026-01-01T12:00:00Z");
+
 type Capture = (name: string, ready: Locator) => Promise<void>;
 
 /** Feed the scripted Pi a transcript with a gate before its last chunk. */
@@ -17,7 +20,24 @@ async function prepareTranscript(directory: string) {
   const thinking =
     "Check which targets the project requires before suggesting a command.";
   const toolCallId = "makefile";
+  const hour = 60 * 60;
+  const limit = (hours: number, used: number, left: number) => ({
+    seconds: hours * hour,
+    used,
+    resets: now.getTime() + left * hour * 1000,
+  });
+  const usage = {
+    models: "test/",
+    limits: [limit(5, 22, 1.75), limit(168, 64, 80), limit(720, 48, 700)],
+  };
   const events = [
+    {
+      type: "extension_ui_request",
+      id: "usage",
+      method: "setStatus",
+      statusKey: "ur:usage",
+      statusText: JSON.stringify(usage),
+    },
     delta("thinking_delta", thinking),
     {
       type: "message_end",
@@ -488,7 +508,7 @@ async function captureTheme(
         timezoneId: "UTC",
       });
       // The Processes panel displays elapsed time, which is none before a start.
-      await tab.clock.setFixedTime(new Date("2026-01-01T12:00:00Z"));
+      await tab.clock.setFixedTime(now);
       tab.setDefaultTimeout(10_000);
       const capture: Capture = async (name, ready) => {
         await ready.waitFor({ state: "visible" });

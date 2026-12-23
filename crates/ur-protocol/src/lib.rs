@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 29, one JSON line per message:
+//! Session requests and successful replies in protocol 30, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -94,5 +94,5 @@ pub use paths::Paths;
 #[doc(inline)]
 pub use ur_harness::{
     Author, ChildExit, Choice, EFFORT, Image, ImageData, ImageType, Item, MODEL, Message, Model,
-    Outcome, Setting, ToolStatus,
+    Outcome, Setting, ToolStatus, Usage, UsageLimit,
 };

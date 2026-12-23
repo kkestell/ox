@@ -9,6 +9,7 @@ import type {
   Output,
   Prompt,
   Setting,
+  Usage,
 } from "../shared/urd";
 
 /** urd's session ID in decimal. */
@@ -131,6 +132,8 @@ export type Snapshot = {
    */
   workspaces: readonly string[];
   sessions: SessionSummary[];
+  /** How much of each subscription is used, where an agent has told. */
+  usage: readonly Usage[];
 };
 
 export type SessionEvent =
@@ -138,6 +141,8 @@ export type SessionEvent =
   | { type: "workspaces"; workspaces: readonly string[] }
   /** A session was added or its summary changed. */
   | { type: "session"; session: SessionSummary }
+  /** The usage of a subscription changed; this is the whole new list. */
+  | { type: "usage"; usage: readonly Usage[] }
   // The rest come only for the session the connection watches.
   /** Replaces the session's whole state. */
   | { type: "session.reset"; session: SessionSnapshot }

@@ -313,9 +313,10 @@ compared, not necessarily the latest versions.
   - **Ox** `TranscriptView.swift` keeps one view across a same-session reload.
     Ox Web `Transcript.tsx` stores expanded row keys in React state, so a
     remount loses them. Keep the session identity stable across reconnects.
+- [x] Show subscription usage by window, elapsed versus consumed share, pace, and
+  reset countdown, including in narrow panes.
 - [ ] Show context used as a percentage and token count versus capacity where
-  reported. Show subscription usage by window, elapsed versus consumed share,
-  pace, and reset countdown, including in narrow panes.
+  reported.
   - **Ox Web** `usage.ts`, `Meter.tsx` and `controls.spec.ts` handle missing
     readings and narrow chat widths. Hypercube `docs/interface.md` describes
     a more compact display that reserves reset times for wide panes.

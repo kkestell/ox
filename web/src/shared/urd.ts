@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 29;
+export const protocol = 30;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -132,6 +132,26 @@ export type SessionInfo = {
   /** In the order they started. */
   processes: readonly ProcessInfo[];
   state: SessionState;
+};
+
+/** One limit of a subscription. */
+export type UsageLimit = {
+  /** How long it counts use before it resets. */
+  seconds: number;
+  /** The percentage of it used. */
+  used: number;
+  /** When it resets, in milliseconds since the Unix epoch. */
+  resets: number;
+};
+
+/** How much of a subscription is used, as its provider last told an agent. */
+export type Usage = {
+  /** The ID of the agent that runs on the subscription. */
+  harness: string;
+  /** What the IDs of the models it pays for begin with. */
+  models: string;
+  /** The shortest first. */
+  limits: readonly UsageLimit[];
 };
 
 /** An image of a message, whose contents `read_image` gets. */
@@ -292,6 +312,8 @@ export type Response = { id: number } & (
   | { type: "models"; models: Model[] }
   | { type: "child_models"; models: ChildModel[] }
   | { type: "session"; session: SessionInfo }
+  /** Replaces what was said of the same `harness` and `models`. */
+  | { type: "usage"; usage: Usage }
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }

@@ -74,6 +74,7 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
     agents: [agent],
     workspaces: [work],
     sessions,
+    usage: [],
   };
 }
 

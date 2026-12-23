@@ -546,6 +546,22 @@ of 60,000 (`percent: 0.2`), not the session total. `get_commands` listed no
 quota command. The simulated rate limit surfaced as an HTTP 429
 [error](#errors-and-exit) or [retry](#end-of-work).
 
+**Subscriptions (1.10.0).** Pi told nothing of a subscription's limits, and
+neither did the headers or events of an `openai` answer. The providers did:
+
+- `GET https://opencode.ai/zen/go/v1/usage` with the `opencode-go` key gave
+  `usage.rolling`, `usage.weekly` and `usage.monthly`, each with `percent` and an
+  ISO 8601 `resetsAt`.
+- `GET https://chatgpt.com/backend-api/wham/usage` gave
+  `rate_limit.primary_window` and `secondary_window`, each null or with
+  `used_percent`, `limit_window_seconds` and `reset_at` in Unix seconds. It
+  answered an `openai-codex` login, but an `openai` login of the same account
+  with 401 `rejected_by_access_enforcement`.
+
+`ModelRuntime.create({ authPath })`, which `@earendil-works/pi-coding-agent`
+exports to extensions, reads the logins of another Pi's `auth.json`. Its
+`getAuth` renewed one that had run out and saved it there, leaving the others.
+
 ## Errors and exit
 
 | Condition | Observed result |

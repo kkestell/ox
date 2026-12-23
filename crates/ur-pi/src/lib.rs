@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use ur_harness::{
     Change, Choice, ImageData, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer,
-    ToolStatus, tool_name,
+    ToolStatus, Usage, UsageLimit, tool_name,
 };
 
 /// Ur's ID for Pi, also the name of its directory.
@@ -195,15 +195,20 @@ const TOOL_TIMEOUT: u32 = 7 * 24 * 60 * 60;
 /// conversation gets it.
 const CALL_ID: &str = "ur_call_id";
 
+/// The part of Ur's extension that reports [`UsageStatus`].
+const USAGE: &str = include_str!("usage.js");
+
 /// A Pi extension that gives the model the tools of `tools` and its instructions, which Pi
-/// leaves out for a server whose tools it declares to the model, and gives the server the ID of
-/// each call.
+/// leaves out for a server whose tools it declares to the model, gives the server the ID of
+/// each call, and reports how much of the model's subscription is used.
 fn extension(tools: &ToolServer) -> String {
     let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct",
         "timeout":TOOL_TIMEOUT});
     let instructions = json!(tools.instructions);
     format!(
-        r#"export default (pi) => {{
+        r#"{USAGE}
+export default (pi) => {{
+  reportUsage(pi);
   pi.registerMcpServer("ur", {server});
   pi.on("before_agent_start", (event) => {{
     event.systemPromptOptions.sections.ur = {instructions};
@@ -267,6 +272,19 @@ pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
     let models = models(&reply.data)?;
     ensure!(!models.is_empty(), NO_MODEL);
     Ok(Some(models))
+}
+
+/// The usage in a status of Ur's extension, or why it has none.
+fn usage(status: &str) -> Result<Usage, String> {
+    match serde_json::from_str(status) {
+        Ok(UsageStatus::Read { models, limits }) => Ok(Usage {
+            harness: ID.into(),
+            models,
+            limits,
+        }),
+        Ok(UsageStatus::Failed { error }) => Err(error),
+        Err(_) => Err(format!("invalid Pi usage {status}")),
+    }
 }
 
 impl Pi {
@@ -468,6 +486,13 @@ impl Pi {
                         };
                         out.changes.push(Change::ToolFinished(ix, status, content));
                     }
+                }
+            }
+            "extension_ui_request" => {
+                let request: UiRequest = serde_json::from_str(line)?;
+                if request.status_key.as_deref() == Some("ur:usage") {
+                    let status = request.status_text.unwrap_or_default();
+                    out.changes.push(Change::Usage(usage(&status)));
                 }
             }
             "agent_settled" => {
@@ -757,6 +782,26 @@ struct Update<'a> {
     content: Option<String>,
     #[serde(default)]
     tool_call: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UiRequest {
+    status_key: Option<String>,
+    status_text: Option<String>,
+}
+
+/// What Ur's extension tells of the subscription of the model's provider.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum UsageStatus {
+    Read {
+        models: String,
+        limits: Vec<UsageLimit>,
+    },
+    Failed {
+        error: String,
+    },
 }
 
 #[derive(Deserialize)]

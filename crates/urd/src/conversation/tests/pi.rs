@@ -584,3 +584,24 @@ fn refusing_a_model_keeps_the_settings() {
     assert_eq!(pending(&c), (vec![], Some("Model not found: a/shared")));
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 }
+
+#[test]
+fn an_unreadable_usage_leaves_the_work_going() {
+    let mut c = working();
+    let status = |text: &str| {
+        json!({"type":"extension_ui_request", "id":"1", "method":"setStatus",
+            "statusKey":"ur:usage", "statusText":text})
+        .to_string()
+    };
+    event(&mut c, &status(r#"{"error":"openai: refused"}"#));
+    event(
+        &mut c,
+        &status(r#"{"models":"openai/","limits":[{"used":null}]}"#),
+    );
+    let [Err(told), Err(_)] = &*c.session.usage else {
+        panic!("{:?}", c.session.usage)
+    };
+    assert_eq!(told, "openai: refused");
+    finish(&mut c);
+    assert_eq!(c.session.state, State::Ready);
+}

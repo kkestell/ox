@@ -22,6 +22,7 @@ import {
   type RequestBody,
   type Response,
   type SessionInfo,
+  type Usage,
 } from "../shared/urd";
 
 const firstRetryMs = 500;
@@ -57,6 +58,8 @@ export class Connection implements Socket {
   private readonly pending = new Map<number, Pending<Response>>();
   private agents: Agent[] = [];
   private readonly sessions = new Map<SessionId, SessionInfo>();
+  /** The latest usage of each subscription. */
+  private usage: readonly Usage[] = [];
   private workspaces: string[];
   /** The ID of the request that watches the sessions. */
   private list = 0;
@@ -284,6 +287,7 @@ export class Connection implements Socket {
       this.pending.clear();
       this.watch = null;
       this.sessions.clear();
+      this.usage = [];
       for (const { reject } of lost) {
         reject(new Error("The connection to urd closed."));
       }
@@ -337,6 +341,15 @@ export class Connection implements Socket {
         { type: "session.processes", session: id, processes },
       ];
       for (const event of events) this.events.onMessage(event);
+    } else if (response.type === "usage") {
+      const { usage } = response;
+      const others = this.usage.filter(
+        ({ harness, models }) =>
+          harness !== usage.harness || models !== usage.models,
+      );
+      this.usage = [...others, usage];
+      if (!this.ready) return;
+      this.events.onMessage({ type: "usage", usage: this.usage });
     } else if (response.type === "snapshot_end") {
       this.ready = true;
       this.retryMs = firstRetryMs;
@@ -346,6 +359,7 @@ export class Connection implements Socket {
         agents: this.agents,
         workspaces: this.workspaces,
         sessions: [...this.sessions.values()].map(summaryOf),
+        usage: this.usage,
       });
     }
   }
@@ -422,6 +436,7 @@ export class Connection implements Socket {
       case "child_models":
       case "image":
       case "session":
+      case "usage":
       case "session_started":
       case "accepted":
         // Never about a conversation.

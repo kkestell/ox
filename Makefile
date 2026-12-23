@@ -40,7 +40,7 @@ test: web-deps
 .PHONY: test-pi
 test-pi:
 	scripts/test-named.sh '-p urd --test sessions' \
-		pi_resumes_its_context pi_starts_a_child_and_hears_from_it
+		pi_resumes_its_context pi_tells_the_usage_of_the_models_subscription pi_starts_a_child_and_hears_from_it
 
 .PHONY: test-claude
 test-claude:

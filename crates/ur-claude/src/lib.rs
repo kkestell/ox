@@ -6,10 +6,11 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use ur_harness::{
     Change, Choice, ImageData, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer,
-    ToolStatus, tool_name,
+    ToolStatus, Usage, UsageLimit, tool_name,
 };
 
 /// Ur's ID for Claude Code, also the name of its directory.
@@ -162,6 +163,41 @@ fn models(reply: &Value) -> Result<Vec<Model>> {
         }
     }
     Ok(models)
+}
+
+/// The subscription's limits in the `windows` of a `rate_limit_event`.
+fn limits(windows: &Value) -> Result<Vec<UsageLimit>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Window {
+        /// A fraction.
+        utilization: f64,
+        /// Seconds since the Unix epoch.
+        resets_at: u64,
+    }
+    let mut limits = Vec::new();
+    for (name, hours) in [("five_hour", 5), ("seven_day", 7 * 24)] {
+        if let Some(window) = windows.get(name) {
+            let window = Window::deserialize(window).context("invalid Claude usage")?;
+            limits.push(UsageLimit {
+                seconds: hours * 60 * 60,
+                used: percent(window.utilization),
+                resets: window.resets_at.saturating_mul(1000),
+            });
+        }
+    }
+    ensure!(!limits.is_empty(), "Claude told no usage");
+    Ok(limits)
+}
+
+/// `fraction` as a whole percentage.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a cast takes any number to the nearest percentage there is"
+)]
+fn percent(fraction: f64) -> u32 {
+    (fraction * 100.0).round() as u32
 }
 
 /// The variables to launch Claude with, so it keeps its settings and conversations in `home` and
@@ -415,6 +451,16 @@ impl Claude {
             // Once a conversation has a turn, Claude replays each settings change as the
             // output of a local command, whether a turn is running or not.
             "user" if record.get("local_command_run").is_some() => {}
+            "rate_limit_event" => {
+                let limits = limits(&record["rate_limit_info"]["unifiedWindows"]);
+                let usage = limits.map(|limits| Usage {
+                    harness: ID.into(),
+                    models: String::new(),
+                    limits,
+                });
+                out.changes
+                    .push(Change::Usage(usage.map_err(|error| format!("{error:#}"))));
+            }
             "stream_event" | "assistant" | "user" if phase != Phase::Busy => {
                 bail!("Claude sent work outside a run")
             }

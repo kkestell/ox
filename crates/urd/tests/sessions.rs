@@ -18,7 +18,7 @@ use rustix::process::{Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
     ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Output, Paths,
-    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop,
+    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop, Usage, UsageLimit,
 };
 
 use common::{Client, Daemon, HANG, called, pid, prompt, request, roots, until, urd};
@@ -466,6 +466,48 @@ fn summary_when(
             return info;
         }
     }
+}
+
+fn next_usage(list: &mut Client) -> Usage {
+    loop {
+        if let ResponseBody::Usage { usage } = list.reply(9) {
+            return usage;
+        }
+    }
+}
+
+#[test]
+fn usage_reaches_watchers_and_outlasts_a_failed_reading() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let id = server.begin("project");
+    let folder = paths.state().join("project");
+    let limits = vec![UsageLimit {
+        seconds: 18_000,
+        used: 22,
+        resets: 1_793_767_800_000,
+    }];
+    let status = |text: Value| {
+        let status = json!({"type":"extension_ui_request", "id":"1", "method":"setStatus",
+            "statusKey":"ur:usage", "statusText":text.to_string()});
+        format!("{status}\n")
+    };
+    let told = status(json!({"models":"openai/", "limits":limits}));
+    fs::write(folder.join("events"), told).unwrap();
+    fs::write(folder.join("answer"), status(json!({"error":"refused"}))).unwrap();
+    let mut list = watch(&paths);
+    server.send(id, "inspect");
+    let usage = Usage {
+        harness: "pi".into(),
+        models: "openai/".into(),
+        limits,
+    };
+    assert_eq!(next_usage(&mut list), usage);
+    fs::write(folder.join("finish"), "").unwrap();
+    server.ready(id);
+    let mut late = Client::new(&paths);
+    late.send(9, RequestBody::WatchSessions);
+    assert_eq!(next_usage(&mut late), usage);
 }
 
 fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
@@ -1116,6 +1158,11 @@ impl<'a> Agent<'a> {
 
 /// A daemon whose own environment carries an override Ur must keep from Pi.
 fn pi_daemon(root: &Path, paths: &Paths) -> Daemon {
+    pi_daemon_with(root, paths, "")
+}
+
+/// [`pi_daemon`], whose Pis run Node with `options`.
+fn pi_daemon_with(root: &Path, paths: &Paths, options: &str) -> Daemon {
     let mut daemon = Daemon(
         Command::new(urd())
             .env_clear()
@@ -1123,6 +1170,7 @@ fn pi_daemon(root: &Path, paths: &Paths) -> Daemon {
             .env("TMPDIR", root.join("tmp"))
             .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
             .env("PI_CODING_AGENT_DIR", root.join("absent"))
+            .env("NODE_OPTIONS", options)
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
             .spawn()
@@ -1149,6 +1197,73 @@ fn configure_pi(root: &Path, paths: &Paths) -> TcpListener {
     fs::write(home.join("models.json"), models.to_string()).unwrap();
     fs::write(home.join("settings.json"), settings.to_string()).unwrap();
     listener
+}
+
+#[test]
+#[ignore = "requires Pi and Node"]
+fn pi_tells_the_usage_of_the_models_subscription() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_pi(root, &paths);
+    let login = |access: &str, expires: u64| {
+        json!({"type":"oauth", "access":access, "refresh":"old", "expires":expires,
+            "accountId":"fixture"})
+    };
+    let logins = json!({"opencode-go":{"type":"api_key", "key":"go"},
+        "openai":login("models", 4_102_444_800_000)});
+    fs::write(paths.data().join("pi/auth.json"), logins.to_string()).unwrap();
+    // The user's own Pi, whose login has run out.
+    let own = root.join("home/.pi/agent/auth.json");
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let kept = json!({"type":"api_key", "key":"kept"});
+    let logins = json!({"openai-codex":login("old", 0), "openrouter":kept});
+    fs::write(&own, logins.to_string()).unwrap();
+    let providers = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi/providers.mjs");
+    let options = format!("--import={}", providers.display());
+    let _daemon = pi_daemon_with(root, &paths, &options);
+    let harness = "pi".into();
+    let ResponseBody::Models { models } = request(&paths, RequestBody::ListModels { harness })
+    else {
+        panic!("no models")
+    };
+    let (pi, _) = Agent::start(&paths, listener, root, "pi", &[]);
+    let mut list = watch(&paths);
+    let limit = |seconds, used, resets| UsageLimit {
+        seconds,
+        used,
+        resets,
+    };
+    let go = |month, resets| {
+        vec![
+            limit(18_000, 0, 1_798_063_200_000),
+            limit(604_800, 64, 1_798_416_000_000),
+            limit(month, 48, resets),
+        ]
+    };
+    let week = vec![limit(604_800, 65, 1_798_323_588_000)];
+    for (provider, limits) in [
+        // From December 9 to January 9, then from January 31 to February 28.
+        ("opencode-go/", go(2_678_400, 1_799_452_800_000)),
+        ("openai/", week),
+        ("opencode-go/", go(2_419_200, 1_803_819_600_000)),
+    ] {
+        let model = models.iter().find(|m| m.id.starts_with(provider)).unwrap();
+        let choose = RequestBody::Configure {
+            session: pi.id,
+            setting: "model".into(),
+            value: model.id.clone(),
+        };
+        assert_eq!(request(&paths, choose), ResponseBody::Accepted);
+        let usage = Usage {
+            harness: "pi".into(),
+            models: provider.into(),
+            limits,
+        };
+        assert_eq!(next_usage(&mut list), usage);
+    }
+    let logins: Value = serde_json::from_slice(&fs::read(own).unwrap()).unwrap();
+    assert_eq!(logins["openai-codex"]["refresh"], "new");
+    assert_eq!(logins["openrouter"], kept);
 }
 
 #[test]

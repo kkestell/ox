@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 ur-harness.workspace = true
 uuid = { workspace = true, features = ["v4"] }

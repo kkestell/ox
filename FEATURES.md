@@ -195,6 +195,13 @@ cannot message each other.
 - Follow live output automatically.
   - Scroll up to pause following, then jump back to the latest entry.
   - Keep your reading position when expanding entries or revealing older history.
+- See under the composer how much of the subscription behind the session's model
+  is used: Claude Code's, and in Pi OpenCode Go's and ChatGPT's.
+  - Each limit shows the share used, how that compares with the time gone, and
+    how long until it resets. Sessions on one subscription share the latest
+    reading.
+  - ChatGPT's comes through the `openai-codex` login of your own Pi, in
+    `~/.pi/agent`, because OpenAI doesn't tell the login Ur's Pi runs on.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
 
@@ -272,7 +279,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
   display tool images on demand.
 - Show elapsed turn time and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.
-- Show context usage, token counts, subscription quotas, pace, and reset times.
+- Show context usage and token counts.
 
 ### Files, Git, and navigation
 

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
-use ur_harness::{Change, ImageType, ToolServer};
+use ur_harness::{Change, ImageType, ToolServer, Usage, UsageLimit};
 use ur_protocol::ApprovalMode;
 
 use pi::{begin, finish, ready, refuse, start_with, took, working};
@@ -1351,4 +1351,37 @@ fn claude_replays_a_model_change_as_command_output_outside_a_run() {
     assert_eq!(claude_reply(&mut c, &replay), None);
     assert_eq!(c.session.state, State::Ready);
     assert_eq!(c.session.items, []);
+}
+
+#[test]
+fn claude_tells_the_usage_of_its_subscription() {
+    let mut c = claude_working();
+    claude_event(
+        &mut c,
+        r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.29,"resetsAt":1793767800,"status":"allowed"},"seven_day":{"utilization":1.02,"resetsAt":1794193200,"status":"rejected"}}}}"#,
+    );
+    let limit = |seconds, used, resets| UsageLimit {
+        seconds,
+        used,
+        resets,
+    };
+    let limits = vec![
+        limit(18_000, 29, 1_793_767_800_000),
+        limit(604_800, 102, 1_794_193_200_000),
+    ];
+    let usage = Usage {
+        harness: "claude".into(),
+        models: String::new(),
+        limits,
+    };
+    assert_eq!(c.session.usage, [Ok(usage)]);
+
+    // Without a reading the work goes on.
+    c.session.usage.clear();
+    claude_event(
+        &mut c,
+        r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
+    );
+    assert!(matches!(c.session.usage[..], [Err(_)]));
+    assert_eq!(c.session.state, State::Working(1));
 }

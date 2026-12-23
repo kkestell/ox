@@ -41,6 +41,8 @@
   --color-success: light-dark(#34c759, #30d158);
   --color-idle: light-dark(#aeaeb2, #636366);
   --color-error: light-dark(#e50000, #ff6467);
+  --color-under-pace: light-dark(#0e8fb8, #64d2ff);
+  --color-over-pace: light-dark(#c96a00, #ff9f0a);
   --color-removed: light-dark(rgb(255 59 48 / 14%), rgb(255 69 58 / 22%));
   --color-added: light-dark(rgb(52 199 89 / 18%), rgb(48 209 88 / 20%));
 
@@ -141,6 +143,8 @@
   /* Steers and calls waiting for approval take at most this much together,
      so the composer and Stop stay in reach. */
   --waiting-max-height: 50vh;
+  --usage-bar-width: 48px;
+  --usage-bar-height: 4px;
   --composer-line: 1.4em;
   --composer-lines: 8;
   --composer-action-disc: 24px;

@@ -242,6 +242,28 @@ impl Setting {
     }
 }
 
+/// One limit of a subscription.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsageLimit {
+    /// How long it counts use before it resets.
+    pub seconds: u64,
+    /// The percentage of it used.
+    pub used: u32,
+    /// When it resets, in milliseconds since the Unix epoch.
+    pub resets: u64,
+}
+
+/// How much of a subscription is used, as its provider last told an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    /// ID of the agent program that runs on the subscription.
+    pub harness: String,
+    /// What the IDs of the models it pays for begin with.
+    pub models: String,
+    /// Its limits, the shortest first.
+    pub limits: Vec<UsageLimit>,
+}
+
 /// Apply in order. Positions count from zero in the session's item list.
 #[derive(Debug)]
 pub enum Change {
@@ -277,6 +299,8 @@ pub enum Change {
     Finish(Outcome),
     /// The agent saved its conversation under this ID; later launches resume it.
     Saved(String),
+    /// How much of the subscription the agent runs on is used, or why the agent couldn't tell.
+    Usage(Result<Usage, String>),
 }
 
 /// The MCP server, on its standard streams, that gives one agent Ur's tools.

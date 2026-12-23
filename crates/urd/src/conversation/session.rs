@@ -4,10 +4,10 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
-use ur_harness::Change;
 pub(super) use ur_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
+use ur_harness::{Change, Usage};
 use ur_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState};
 pub(super) use ur_protocol::{Prompt, Stop};
 
@@ -280,6 +280,8 @@ pub(super) struct Session {
     offered: Vec<Prompt>,
     unsaved: Unsaved,
     next_work: usize,
+    /// What the agent told of its subscription, or why it couldn't, that `urd` has yet to take.
+    pub usage: Vec<Result<Usage, String>>,
 }
 
 impl Session {
@@ -326,6 +328,7 @@ impl Session {
             offered: Vec::new(),
             unsaved: Unsaved::default(),
             next_work,
+            usage: Vec::new(),
         }
     }
 
@@ -641,6 +644,7 @@ impl Session {
                 self.apply_stored()?;
             }
             Change::Configured(result) => self.pending.answered(&self.settings, result),
+            Change::Usage(usage) => self.usage.push(usage),
             Change::Begin => {
                 if self.state == State::Ready {
                     self.begin();
