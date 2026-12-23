@@ -2,6 +2,7 @@ import {
   ArchiveRestore,
   ChevronDown,
   ChevronRight,
+  CircleAlert,
   CircleSmall,
   File,
   FolderMinus,
@@ -25,8 +26,9 @@ import { Row } from "./Row";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, useStore } from "./store";
 
-/** A session row's lead: a dot colored for its phase, or for a call waiting for approval. */
+/** A session row's lead: a dot colored for its phase, or an alert for a call waiting for approval. */
 function StatusDot({ session }: { session: SessionSummary }) {
+  const Icon = session.asking ? CircleAlert : CircleSmall;
   return (
     <span
       role="img"
@@ -38,7 +40,7 @@ function StatusDot({ session }: { session: SessionSummary }) {
         session.asking ? styles.asking : styles[session.phase],
       )}
     >
-      <CircleSmall aria-hidden />
+      <Icon aria-hidden />
     </span>
   );
 }
@@ -157,9 +159,21 @@ function SessionItem({
         title={sessionTitle(session)}
         selected={session.id === selected}
         lead={<StatusDot session={session} />}
+        strong={session.unread !== null}
         trail={
-          session.processStarts.length > 0 && (
-            <ProcessesMark starts={session.processStarts} />
+          (session.processStarts.length > 0 || session.unread !== null) && (
+            <>
+              {session.processStarts.length > 0 && (
+                <ProcessesMark starts={session.processStarts} />
+              )}
+              {session.unread !== null && (
+                <span
+                  role="img"
+                  aria-label="Unread"
+                  className={styles.unread}
+                />
+              )}
+            </>
           )
         }
         onClick={() => store.navigate({ kind: "session", id: session.id })}

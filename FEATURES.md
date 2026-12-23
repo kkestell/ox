@@ -22,6 +22,22 @@ stopping the work.
 - Archive an idle or stopped session with its children, read its history, and
   unarchive them together.
 
+### Unread sessions and notifications
+
+- A session is unread once a turn of yours ends, until you see it in a focused
+  window. Every page agrees, and urd remembers across restarts.
+  - A turn that follows up a shell command from yours counts as yours.
+  - A turn started by a child's report ends quietly, unless it fails or its
+    agent calls `notify_user`. A child's turns are its parent's unless you join.
+  - A turn you stopped leaves nothing unread. A failure that kept your prompt
+    from the agent does.
+- The sidebar marks unread sessions, those waiting for approval, and those with
+  shell commands running, each with its own icon and label.
+- Get a browser notification when a call waits for approval in a session you
+  aren't viewing, or a turn ends while the page is in the background. Click it
+  to open the session. It goes away once it no longer applies.
+  - The browser asks for permission when you first send a prompt.
+
 ### Drafts and prompts
 
 - Keep multiple text drafts. Each takes its label from its first line.
@@ -93,7 +109,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Pi and Claude Code have eight Ur session tools:
+Pi and Claude Code have nine Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -118,6 +134,8 @@ Pi and Claude Code have eight Ur session tools:
 - `read_session` — page through another session's messages, answers, and tool
   calls, then inspect pending messages and the session's state. This view
   excludes tool results, including the output of shell commands.
+- `notify_user` — notify the user when the turn ends, if it would end quietly.
+  Refused in a child's turn that answers its parent.
 
 Children report each turn's answers, failures, or interruptions to their parent.
 If you join a delegated turn, you get the reply and the parent gets a completion
@@ -223,10 +241,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
   turn time, and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage, token counts, subscription quotas, pace, and reset times.
-- Distinguish unread, waiting, and background activity across clients.
-  - Send browser notifications for approvals and completed turns.
-  - Open the relevant session on click and clear stale notifications.
-  - Let agents request attention with `notify_user`.
 
 ### Files, Git, and navigation
 

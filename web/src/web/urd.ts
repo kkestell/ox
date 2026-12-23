@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 22;
+export const protocol = 23;
 
 export type Hello = {
   protocol: number;
@@ -111,6 +111,11 @@ export type SessionInfo = {
   mode: ApprovalMode;
   /** Whether one of its tool calls waits for approval. */
   asking: boolean;
+  /**
+   * The ID of what the user has yet to see, if anything: the end of a turn, or
+   * a failure that kept a message from its agent.
+   */
+  unread: string | null;
   /** In the order they started. */
   processes: readonly ProcessInfo[];
   state: SessionState;
@@ -170,6 +175,7 @@ export type RequestBody =
       decision: "allow" | { deny: { reason: string } };
     }
   | { type: "set_approval_mode"; session: number; mode: ApprovalMode }
+  | { type: "mark_read"; session: number; unread: string }
   | { type: "stop_process"; session: number; process: string }
   | { type: "interrupt"; session: number; work: number }
   | { type: "stop_session"; session: number }

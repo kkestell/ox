@@ -26,7 +26,14 @@ pub(super) fn tools() -> ToolServer {
 
 pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
     Conversation {
-        session: Session::new(None, settings, Pending::default(), Vec::new(), Vec::new()),
+        session: Session::new(
+            None,
+            settings,
+            Pending::default(),
+            None,
+            Vec::new(),
+            Vec::new(),
+        ),
         agent,
     }
 }
@@ -128,6 +135,7 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
         None,
         Vec::new(),
         Pending::default(),
+        None,
         Vec::new(),
         vec![one.clone(), two],
     );
@@ -204,6 +212,7 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
         Some(parent),
         Vec::new(),
         Pending::default(),
+        None,
         Vec::new(),
         waiting,
     );
@@ -240,6 +249,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
             None,
             Vec::new(),
             Pending::default(),
+            None,
             Vec::new(),
             store.waiting(id).unwrap(),
         );
@@ -298,7 +308,14 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
         Stop::Exited(ChildExit::Code(1)),
     ] {
         let waiting = store.waiting(id).unwrap();
-        let mut s = Session::new(None, Vec::new(), Pending::default(), Vec::new(), waiting);
+        let mut s = Session::new(
+            None,
+            Vec::new(),
+            Pending::default(),
+            None,
+            Vec::new(),
+            waiting,
+        );
         s.closed(stop);
         save(&store, id, &mut s);
         let (_, resume) = store::Store::open(&path).unwrap();
@@ -310,6 +327,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
         Some(id),
         Vec::new(),
         Pending::default(),
+        None,
         Vec::new(),
         store.waiting(child).unwrap(),
     );
@@ -413,6 +431,44 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
 }
 
 #[test]
+fn a_turn_is_unread_if_it_answers_the_user_fails_them_or_its_agent_says_so() {
+    // Whether a turn on `message` that `during` acts in leaves the session unread.
+    let turn = |parent, message, during: fn(&mut Session), outcome| {
+        let waiting = vec![Prompt { id: 1, message }];
+        let settings = Vec::new();
+        let items = Vec::new();
+        let mut s = Session::new(parent, settings, Pending::default(), None, items, waiting);
+        s.apply(startup()).unwrap();
+        s.notify().unwrap_err();
+        s.prompt().unwrap();
+        during(&mut s);
+        s.apply(Change::Finish(outcome)).unwrap();
+        s.unread().is_some()
+    };
+    let nothing: fn(&mut Session) = |_| ();
+    let notify: fn(&mut Session) = |s| s.notify().unwrap();
+    let failed = || Outcome::Failed("overloaded".into());
+    let child = || from_session("tests", "Turn completed.");
+    assert!(turn(None, from_user("go"), nothing, Outcome::Completed));
+    assert!(!turn(None, child(), nothing, Outcome::Completed));
+    assert!(turn(None, child(), notify, Outcome::Completed));
+    assert!(turn(None, child(), nothing, failed()));
+    // The user knows of a turn they stopped.
+    let interrupt: fn(&mut Session) = |s| assert!(s.interrupt(1));
+    let interrupted = Outcome::Interrupted;
+    assert!(!turn(None, from_user("go"), interrupt, interrupted));
+
+    // A child's turn is its parent's, unless the user takes part.
+    let parent = || from_session("project-1", "go");
+    let refused: fn(&mut Session) = |s| {
+        s.notify().unwrap_err();
+    };
+    assert!(!turn(Some(1), parent(), refused, Outcome::Completed));
+    assert!(!turn(Some(1), parent(), nothing, failed()));
+    assert!(turn(Some(1), from_user("go"), notify, Outcome::Completed));
+}
+
+#[test]
 fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
@@ -429,6 +485,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
             parent,
             Vec::new(),
             Pending::default(),
+            None,
             Vec::new(),
             store.waiting(id).unwrap(),
         );

@@ -1200,7 +1200,7 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-const TOOLS: [&str; 15] = [
+const TOOLS: [&str; 16] = [
     "read",
     "write",
     "edit",
@@ -1216,6 +1216,7 @@ const TOOLS: [&str; 15] = [
     "list_agents",
     "list_sessions",
     "read_session",
+    "notify_user",
 ];
 
 /// Checks that a request of Claude's or Pi's offers the model Ur's tools and no others.

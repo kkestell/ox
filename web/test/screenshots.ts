@@ -248,8 +248,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "21-child-session",
     transcript.getByRole("region", { name: /^Message from checks-/ }),
   );
+  // The parent's turn ends with the report of another child, out of view.
+  const parent = sidebar.getByRole("button", { name: "Review the test plan" });
+  await parent.click();
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  await button("test-review").click();
+  await callTool(family, "create_session", {
+    name: "lint-review",
+    message: "Check that the build runs the linter.",
+    harness: "pi",
+  });
+  await capture("22-unread", parent.getByRole("img", { name: "Unread" }));
   await button("Hide Sidebar").click();
-  await capture("22-sidebar-hidden", button("Show Sidebar"));
+  await capture("23-sidebar-hidden", button("Show Sidebar"));
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */

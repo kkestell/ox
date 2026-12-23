@@ -216,6 +216,7 @@ fn requests(
     while let Some(Request { id, body }) = read_message(&mut reader)? {
         let sessions = &client.sessions;
         let replies = Replies::new(client, streams.as_ref());
+        let act = |session, action| accepted(sessions.request(session, action));
         let result = match body {
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients.lock().unwrap().list(),
@@ -241,7 +242,7 @@ fn requests(
                 session,
                 setting,
                 value,
-            } => accepted(sessions.request(session, Action::Configure(setting, value))),
+            } => act(session, Action::Configure(setting, value)),
             RequestBody::StartSession {
                 directory,
                 harness,
@@ -287,6 +288,8 @@ fn requests(
             RequestBody::ManageProcess { token, call } => {
                 told(sessions.manage_process(&token, &call))
             }
+            RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
+            RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),
             RequestBody::StopProcess { session, process } => {
                 accepted(sessions.stop_process(session, &process))
             }
@@ -294,16 +297,12 @@ fn requests(
                 session,
                 approval,
                 decision,
-            } => accepted(sessions.request(session, Action::Answer(approval, decision))),
+            } => act(session, Action::Answer(approval, decision)),
             RequestBody::SetApprovalMode { session, mode } => {
                 accepted(sessions.set_mode(session, mode))
             }
-            RequestBody::Interrupt { session, work } => {
-                accepted(sessions.request(session, Action::Interrupt(work)))
-            }
-            RequestBody::StopSession { session } => {
-                accepted(sessions.request(session, Action::Stop))
-            }
+            RequestBody::Interrupt { session, work } => act(session, Action::Interrupt(work)),
+            RequestBody::StopSession { session } => act(session, Action::Stop),
             RequestBody::ArchiveSession { session, archived } => {
                 accepted(sessions.archive(session, archived))
             }

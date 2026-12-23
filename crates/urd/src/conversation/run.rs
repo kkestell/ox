@@ -125,6 +125,8 @@ pub(crate) enum Action {
     Stop,
     /// Allow or deny the tool call waiting for the approval with this ID.
     Answer(String, Decision),
+    /// Mark what has this ID read.
+    Read(String),
 }
 
 enum Input {
@@ -132,6 +134,8 @@ enum Input {
     Request(Action, Sender<Result<()>>),
     /// The agent wants to run a tool call, if the user allows any approval it needs.
     Call(Option<Approval>, Sender<Result<Permit>>),
+    /// The agent wants the user to hear of its turn's end.
+    Notify(Sender<Result<()>>),
     /// A message was saved for the session.
     Prompted,
     Output(Vec<u8>),
@@ -394,7 +398,14 @@ impl Sessions {
         let (agent, launch, token) = self.agent(harness, id, None)?;
         let settings = required(chosen).collect();
         let mut conversation = Conversation {
-            session: Session::new(None, settings, Pending::default(), Vec::new(), Vec::new()),
+            session: Session::new(
+                None,
+                settings,
+                Pending::default(),
+                None,
+                Vec::new(),
+                Vec::new(),
+            ),
             agent,
         };
         let (tx, rx) = mpsc::sync_channel(4);
@@ -552,6 +563,14 @@ impl Sessions {
         self.tools.run(&plan, || turn.ended())
     }
 
+    /// Mark the session whose agent holds `token` unread once its turn ends.
+    pub fn notify_user(&self, token: &str) -> Result<()> {
+        let (_, input) = self.holder(token)?;
+        let (reply, answer) = mpsc::channel();
+        let _ = input.send(Input::Notify(reply));
+        answer.recv().context("the agent stopped")?
+    }
+
     fn directory(&self, id: i64) -> String {
         self.summaries.lock().unwrap().rows[&id].directory.clone()
     }
@@ -679,6 +698,7 @@ impl Sessions {
             paused: false,
             mode: new.mode,
             asking: false,
+            unread: None,
             processes: Vec::new(),
             state: new.state.summary(),
         });
@@ -756,6 +776,14 @@ impl Sessions {
                     Ok(())
                 }
                 Action::Cancel => self.store.recall(id),
+                Action::Read(unread) => {
+                    let mut list = self.summaries.lock().unwrap();
+                    if list.rows[&id].unread.as_ref() == Some(&unread) {
+                        self.store.set_unread(id, None)?;
+                        list.update(id, |info| info.unread = None);
+                    }
+                    Ok(())
+                }
                 Action::Stop => self.stop_parked(id),
                 Action::Interrupt(_) | Action::Answer(..) => bail!(NOT_RUNNING),
             };
@@ -814,6 +842,7 @@ impl Sessions {
             harness,
             settings,
             pending,
+            unread,
         } = setup;
         let harness = self::harness(&harness)?;
         let directory = Path::new(&directory);
@@ -826,7 +855,14 @@ impl Sessions {
         };
         let mut child = self.spawn(&launch, directory, Some(holder))?;
         let mut conversation = Conversation {
-            session: Session::new(parent, settings, Pending::new(pending), items, waiting),
+            session: Session::new(
+                parent,
+                settings,
+                Pending::new(pending),
+                unread,
+                items,
+                waiting,
+            ),
             agent,
         };
         *slot = Some(tx.clone());
@@ -899,13 +935,25 @@ impl Sessions {
         self.undelivered(id, &failure)
     }
 
-    /// Tell session `id`'s parent, if it has one, that `failure` kept the session's agent from
-    /// a message Ur accepted.
+    /// Tell those whose messages Ur accepted for session `id`, which has no agent and whose slot
+    /// is locked, that `failure` kept its agent from them: its parent by a report, and the user,
+    /// who also hears for a session without a parent, by marking it unread.
     fn undelivered(self: &Arc<Self>, id: i64, failure: &str) -> Result<()> {
-        let parent = self.summaries.lock().unwrap().rows[&id].parent;
-        let mut waiting = self.store.waiting(id)?.into_iter();
+        let waiting = self.store.waiting(id)?;
+        let from = |author: fn(&Author) -> bool| waiting.iter().any(|p| author(&p.message.from));
+        let mut list = self.summaries.lock().unwrap();
+        let SessionInfo { parent, unread, .. } = &list.rows[&id];
+        let parent = *parent;
+        // The end of a turn that failed may have marked it already.
+        let concerns_user = parent.is_none() || from(|author| *author == Author::User);
+        if unread.is_none() && concerns_user && !waiting.is_empty() {
+            let unread = uuid::Uuid::new_v4().to_string();
+            self.store.set_unread(id, Some(&unread))?;
+            list.update(id, |info| info.unread = Some(unread));
+        }
+        drop(list);
         if let Some(parent) = parent
-            && waiting.any(|prompt| matches!(prompt.message.from, Author::Ur | Author::Session(_)))
+            && from(|author| matches!(author, Author::Ur | Author::Session(_)))
         {
             let report = format!("Stopped before taking your message: {failure}");
             self.store.report(id, &report)?;
@@ -1001,6 +1049,10 @@ impl Conversation {
                 ensure!(answered, "the call no longer waits for approval");
                 return Ok(None);
             }
+            Action::Read(unread) => {
+                self.session.read(unread);
+                return Ok(None);
+            }
             Action::Configure(setting, value) => {
                 ensure!(!sessions.archived(id), "session is archived");
                 self.session.choose(setting.clone(), value.clone())?;
@@ -1089,6 +1141,10 @@ impl Conversation {
                     Input::Call(approval, caller) => {
                         self.session.call(approval, caller);
                         None
+                    }
+                    Input::Notify(reply) => {
+                        let _ = reply.send(self.session.notify());
+                        continue;
                     }
                     Input::Prompted => {
                         self.session.wait(sessions.store.waiting(id)?);

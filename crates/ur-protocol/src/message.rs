@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Model, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 22;
+pub const PROTOCOL: u32 = 23;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +284,10 @@ pub struct SessionInfo {
     pub mode: ApprovalMode,
     /// Whether one of its tool calls waits for approval.
     pub asking: bool,
+    /// What the user has yet to see, if anything: the end of the latest turn that concerned
+    /// them, or a failure that kept a message from its agent. An ID for `MarkRead`, never used
+    /// for another.
+    pub unread: Option<String>,
     /// Its shell commands, in the order they started. They run on without an agent, and only
     /// the latest are kept.
     pub processes: Vec<ProcessInfo>,
@@ -454,6 +458,20 @@ pub enum RequestBody {
         /// What to do.
         call: ProcessCall,
     },
+    /// Mark the session whose agent holds `token` unread when its turn ends, as a turn the user
+    /// took part in does anyway. Refused unless the agent is working, and for a turn that
+    /// answers the session's parent.
+    NotifyUser {
+        /// The secret of the agent process that asks.
+        token: String,
+    },
+    /// Mark what the user has seen of a session read. What came since stays unread.
+    MarkRead {
+        /// Session ID.
+        session: i64,
+        /// The session's `unread` as the user saw it.
+        unread: String,
+    },
     /// Stop a shell command for the user.
     StopProcess {
         /// Session ID.
@@ -589,8 +607,8 @@ pub enum ResponseBody {
         session: i64,
     },
     /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
-    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode`, `StopProcess` or
-    /// Configure.
+    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode`, `StopProcess`,
+    /// `NotifyUser`, `MarkRead` or Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -623,13 +641,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":22,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":23,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":22,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":23,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 22,
+                protocol: 23,
                 ..hello
             }
         );
@@ -639,7 +657,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":22,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":23,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -857,6 +875,19 @@ mod tests {
             },
             r#"{"id":3,"type":"set_approval_mode","session":42,"mode":"manual"}"#,
         );
+        request(
+            RequestBody::NotifyUser {
+                token: "<token>".into(),
+            },
+            r#"{"id":3,"type":"notify_user","token":"<token>"}"#,
+        );
+        request(
+            RequestBody::MarkRead {
+                session: 42,
+                unread: "<id>".into(),
+            },
+            r#"{"id":3,"type":"mark_read","session":42,"unread":"<id>"}"#,
+        );
         let response = |body, json: &str| wire(&Response { id: 3, body }, json);
         response(
             ResponseBody::Approvals {
@@ -941,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn watch_messages_have_their_wire_form() {
+    fn listing_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
         request(
@@ -973,6 +1004,12 @@ mod tests {
             },
             r#"{"id":1,"type":"models","models":[{"id":"gpt","name":"GPT","efforts":[{"value":"high","name":"High"}]}]}"#,
         );
+    }
+
+    #[test]
+    fn watch_messages_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 1, body }, json);
+        let response = |body, json: &str| wire(&Response { id: 1, body }, json);
         request(
             RequestBody::WatchSessions,
             r#"{"id":1,"type":"watch_sessions"}"#,
@@ -1001,11 +1038,12 @@ mod tests {
                     paused: false,
                     mode: ApprovalMode::Yolo,
                     asking: false,
+                    unread: Some("<id>".into()),
                     processes: Vec::new(),
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

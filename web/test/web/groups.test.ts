@@ -25,6 +25,7 @@ const session = (
   archived: false,
   mode: "manual",
   asking: false,
+  unread: null,
   processStarts: [],
   settings: [],
   pending: {},

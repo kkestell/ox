@@ -122,6 +122,7 @@
   --icon-size: 18px;
   --icon-sm: 14px;
   --session-dot-icon-size: 16px;
+  --unread-dot-size: 8px;
   --badge-size: 14px;
   /* An icon beside text sits in a slot one line of that text tall and
      centers in it, so it centers on the text's first line. */

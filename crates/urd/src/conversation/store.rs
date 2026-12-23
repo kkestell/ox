@@ -29,7 +29,8 @@ CREATE TABLE sessions (
     conversation TEXT,
     archived INTEGER NOT NULL DEFAULT 0,
     paused INTEGER NOT NULL DEFAULT 0,
-    mode TEXT NOT NULL
+    mode TEXT NOT NULL,
+    unread TEXT
 ) STRICT;
 CREATE UNIQUE INDEX names ON sessions(COALESCE(parent, 0), name);
 CREATE TABLE items (
@@ -44,7 +45,7 @@ CREATE TABLE inbox (
     message TEXT NOT NULL
 ) STRICT;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 15;";
+PRAGMA user_version = 16;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -59,6 +60,8 @@ pub(super) struct Setup {
     pub settings: Vec<Setting>,
     /// The values the user chose since for the settings with these IDs.
     pub pending: BTreeMap<String, String>,
+    /// The ID of what the user has yet to see, if anything.
+    pub unread: Option<String>,
 }
 
 pub(super) struct Stopped {
@@ -94,7 +97,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 15,
+        version == 16,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -127,8 +130,9 @@ fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
 
 /// The setup of session `id`, unless it is archived.
 fn setup(db: &Connection, id: i64) -> Result<Setup> {
-    let (parent, directory, harness, settings, pending, archived) = db.query_row(
-        "SELECT parent, directory, harness, settings, pending, archived FROM sessions WHERE id=?",
+    let (parent, directory, harness, settings, pending, archived, unread) = db.query_row(
+        "SELECT parent, directory, harness, settings, pending, archived, unread FROM sessions
+            WHERE id=?",
         [id],
         |row| {
             Ok((
@@ -138,6 +142,7 @@ fn setup(db: &Connection, id: i64) -> Result<Setup> {
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, bool>(5)?,
+                row.get(6)?,
             ))
         },
     )?;
@@ -148,6 +153,7 @@ fn setup(db: &Connection, id: i64) -> Result<Setup> {
         harness,
         settings: serde_json::from_str(&settings)?,
         pending: serde_json::from_str(&pending)?,
+        unread,
     })
 }
 
@@ -316,7 +322,8 @@ impl Store {
             "SELECT id, directory, harness, state, settings,
                 (SELECT json_extract(body,'$.Message.text') FROM items
                  WHERE session=id AND json_extract(body,'$.Message.from')='User'
-                 ORDER BY position LIMIT 1), archived, parent, name, paused, mode, pending
+                 ORDER BY position LIMIT 1), archived, parent, name, paused, mode, pending,
+                unread
                 FROM sessions",
         )?;
         let mut rows = query.query([])?;
@@ -340,6 +347,7 @@ impl Store {
                 paused: row.get(9)?,
                 mode: serde_json::from_str(&row.get::<_, String>(10)?)?,
                 asking: false,
+                unread: row.get(12)?,
                 processes: Vec::new(),
                 state: state.summary(),
             };
@@ -518,6 +526,13 @@ impl Store {
         Ok(())
     }
 
+    /// Store the ID of what the user has yet to see of a stopped session, if anything.
+    pub fn set_unread(&self, id: i64, unread: Option<&str>) -> Result<()> {
+        let sql = "UPDATE sessions SET unread=? WHERE id=?";
+        (self.db.lock().unwrap()).execute(sql, params![unread, id])?;
+        Ok(())
+    }
+
     pub fn set_mode(&self, id: i64, mode: ApprovalMode) -> Result<()> {
         let changed = self.db.lock().unwrap().execute(
             "UPDATE sessions SET mode=? WHERE id=? AND NOT archived",
@@ -563,12 +578,13 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, pending=?,
+            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?,
                 conversation=COALESCE(?, conversation) WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 serde_json::to_string(&session.settings)?,
                 serde_json::to_string(session.pending.values())?,
+                session.unread(),
                 session.conversation,
                 id
             ],

@@ -20,6 +20,7 @@ const summary = (id: string, cwd = "/work/a"): SessionSummary => ({
   archived: false,
   mode: "manual",
   asking: false,
+  unread: null,
   processStarts: [],
   settings: [],
   pending: {},

@@ -292,6 +292,20 @@ fn session_tools() -> Vec<Value> {
     ]
 }
 
+/// The tool that reaches the user.
+fn user_tool() -> Value {
+    tool(
+        "notify_user",
+        "Have the user notified when your turn ends. They are anyway if they prompted it, if it \
+            follows up a shell command you started in a turn they prompted, or if it fails. Any \
+            other, such as one that takes a child’s report, ends without their notice, so call \
+            this in one that finishes their work or needs their answer or decision. Refused if \
+            your turn answers the session that started you.",
+        &json!({}),
+        &[],
+    )
+}
+
 /// The snapshot that `urd` answers `body` with, after any updates to an earlier one.
 fn snapshot(urd: &mut Connection, body: RequestBody) -> Result<Vec<ResponseBody>> {
     urd.send(&Request { id: 1, body })?;
@@ -434,6 +448,7 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
             return read(&mut urd, session, before);
         }
+        Some("notify_user") => RequestBody::NotifyUser { token },
         Some("shell") => RequestBody::RunShell {
             token,
             call: serde_json::from_value(arguments)?,
@@ -491,8 +506,14 @@ pub fn serve(
                     answer(&id, "result", &result)?;
                 }
                 Some("tools/list") => {
-                    let tools =
-                        [file_tools(), shell_tools(), family_tools(), session_tools()].concat();
+                    let tools = [
+                        file_tools(),
+                        shell_tools(),
+                        family_tools(),
+                        session_tools(),
+                        vec![user_tool()],
+                    ]
+                    .concat();
                     answer(&id, "result", &json!({"tools":tools}))?;
                 }
                 Some("tools/call") => {
@@ -564,6 +585,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "list_agents",
         "list_sessions",
         "read_session",
+        "notify_user",
     ];
     assert_eq!(names, expected);
 }
@@ -597,6 +619,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             paused: false,
             mode: ApprovalMode::Yolo,
             asking: false,
+            unread: None,
             processes: Vec::new(),
             state,
         },

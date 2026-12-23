@@ -173,6 +173,13 @@ export class Connection implements Socket {
               : { deny: { reason: command.reason.trim() } },
         });
         return null;
+      case "session.read":
+        await this.request({
+          type: "mark_read",
+          session: Number(command.session),
+          unread: command.unread,
+        });
+        return null;
       case "session.stopProcess":
         await this.request({
           type: "stop_process",

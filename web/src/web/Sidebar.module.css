@@ -145,6 +145,20 @@
   color: var(--color-accent);
 }
 
+/* An outline, so the mark in it shows. */
+.asking svg {
+  fill: none;
+}
+
+/* A row's mark: the user has yet to see how its last turn ended. */
+.unread {
+  flex: none;
+  width: var(--unread-dot-size);
+  height: var(--unread-dot-size);
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
 /* Hollow while the agent does not hold it open. */
 .opening svg,
 .closing svg,

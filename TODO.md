@@ -323,19 +323,19 @@ compared, not necessarily the latest versions.
   - **Ox Web** `usage.ts`, `Meter.tsx` and `controls.spec.ts` handle missing
     readings and narrow chat widths. Hypercube `docs/interface.md` describes
     a more compact display that reserves reset times for wide panes.
-- [ ] Mark completed turns unread across clients until seen in the foreground.
+- [x] Mark completed turns unread across clients until seen in the foreground.
   Distinguish unread, waiting for the user, and background work in the sidebar,
   including accessible status labels and reduced-motion behavior.
   - **Ox Web** `attention.ts` and `unread.spec.ts` require a focused, visible
     page and a loaded session before marking read. Taikonaut’s sidebar flags
     approvals and long commands, which are independent of unread replies.
-- [ ] Send browser notifications for approvals outside the viewed session and
+- [x] Send browser notifications for approvals outside the viewed session and
   turns ending while the page is in the background. Open the right session
   on click and clear stale notifications.
   - **Ox Web** `notices.ts` replaces and withdraws notices per session and
     kind, but only posts while hidden. See Ox `Store.swift` → `notify` for the
     case of an approval in another session while the app is visible.
-- [ ] Keep successful agent-initiated turns quiet unless the agent requests
+- [x] Keep successful agent-initiated turns quiet unless the agent requests
   attention with `notify_user`. Route delegated replies to the parent instead.
   - **Ox** `mcp.go` and `report.go` separate explicit attention from the
     reply’s recipient. Ur JS `family.ts` routes a child’s answer but that

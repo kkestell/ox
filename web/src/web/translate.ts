@@ -47,6 +47,7 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     archived: info.archived,
     mode: info.mode,
     asking: info.asking,
+    unread: info.unread,
     processStarts: info.processes
       .filter(({ state }) => typeof state === "string")
       .map(({ started }) => started),

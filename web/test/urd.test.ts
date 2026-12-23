@@ -69,6 +69,10 @@ function kept(value: string | null = null): Stored {
 /** A page on the relay, with everything of a browser's but the screen. */
 class Page {
   private path = "/";
+  private focused = true;
+  private onFocus = () => {};
+  /** The body of each notice shown, by tag. */
+  readonly notices = new Map<string, string>();
   readonly model: Model;
   readonly stop: () => void;
 
@@ -79,6 +83,16 @@ class Page {
         this.path = path;
       },
       onNavigate: () => () => {},
+      focused: () => this.focused,
+      onFocus: (listener) => {
+        this.onFocus = listener;
+        return () => {};
+      },
+      askToNotify: () => {},
+      notify: ({ tag, body }) => {
+        this.notices.set(tag, body);
+        return () => this.notices.delete(tag);
+      },
       connect: (events) =>
         new Connection(
           events,
@@ -92,6 +106,11 @@ class Page {
     };
     this.model = new Model(host);
     this.stop = this.model.start();
+  }
+
+  focus(focused: boolean) {
+    this.focused = focused;
+    this.onFocus();
   }
 
   /** Resolves once `ready` holds, which the test's own deadline bounds. */
@@ -339,6 +358,31 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
   await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
   await allowed;
   expect(await Bun.file(file).text()).toBe("one\ntwo");
+  page.stop();
+  other.stop();
+});
+
+test("a turn's end is unread on every page until the user sees it on one", async () => {
+  const [page, other] = [new Page(), new Page()];
+  await page.until(({ link }) => link === "open");
+  other.focus(false);
+  await other.until(({ link }) => link === "open");
+  const { id } = await page.start("unread", "Hello", "claude");
+  await page.until(settled(id));
+  const unread = ({ server }: State) => server?.sessions.get(id)?.unread;
+  await page.until((state) => unread(state) === null);
+
+  page.focus(false);
+  page.model.compose(id, "Again");
+  await page.model.send(id);
+  await page.until((state) => unread(state) !== null);
+  const ended = unread(page.model.state);
+  await other.until((state) => unread(state) === ended);
+  expect([...other.notices]).toEqual([[`unread:${ended}`, "Turn ended"]]);
+  expect([...page.notices]).toEqual([...other.notices]);
+  page.focus(true);
+  await other.until((state) => unread(state) === null);
+  expect(other.notices.size).toBe(0);
   page.stop();
   other.stop();
 });

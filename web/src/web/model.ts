@@ -16,6 +16,7 @@ import type {
 } from "./session";
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
+import { type Notice, Notices } from "./notices";
 import { lastPicked, type Offer, offerOf, pick, settingsOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
@@ -75,6 +76,20 @@ export type Host = {
   push(path: string): void;
   /** Calls `listener` when the user moves through history. Returns a stop. */
   onNavigate(listener: () => void): () => void;
+  /** Whether the page is what the user's keys go to. */
+  focused(): boolean;
+  /** Calls `listener` when that changes. Returns a stop. */
+  onFocus(listener: () => void): () => void;
+  /**
+   * Asks the user to let the page notify them, unless they have answered.
+   * Browsers allow it only in answer to a click or key.
+   */
+  askToNotify(): void;
+  /**
+   * Shows `notice` outside the page if the user lets it, calling `open` once
+   * they click it. Returns what withdraws it.
+   */
+  notify(notice: Notice, open: () => void): () => void;
   connect(events: ConnectionEvents): Socket;
   /** The layout, kept across visits. */
   layout: Stored;
@@ -93,6 +108,8 @@ export type State = Layout & {
   /** Null until the first snapshot. */
   server: ServerState | null;
   route: Route;
+  /** Whether the page is what the user's keys go to. */
+  focused: boolean;
   /** The session this page's connection watches, as last asked. */
   watching: SessionId | null;
   drafts: ReadonlyMap<string, Draft>;
@@ -128,12 +145,16 @@ export class Model {
   private readonly listeners = new Set<() => void>();
   private socket: Socket | null = null;
   private drafted = 0;
+  /** The `unread` on its way to urd as read. */
+  private reading: string | null = null;
+  private readonly notices: Notices;
 
   constructor(private readonly host: Host) {
     this.state = {
       link: "connecting",
       server: null,
       route: { kind: "none" },
+      focused: host.focused(),
       watching: null,
       drafts: new Map(),
       composing: new Map(),
@@ -141,6 +162,9 @@ export class Model {
       dialog: null,
       ...parseLayout(host.layout.read()),
     };
+    this.notices = new Notices((notice, id) =>
+      host.notify(notice, () => this.navigate({ kind: "session", id })),
+    );
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -154,6 +178,10 @@ export class Model {
     const stopNavigating = this.host.onNavigate(() =>
       this.arrive(routeOf(this.host.path())),
     );
+    const stopFocusing = this.host.onFocus(() => {
+      this.set({ focused: this.host.focused() });
+      this.reconcile();
+    });
     this.socket = this.host.connect({
       onMessage: (message) => this.onMessage(message),
       // A watch belongs to a connection: a new one has none yet.
@@ -162,6 +190,7 @@ export class Model {
     });
     return () => {
       stopNavigating();
+      stopFocusing();
       this.socket?.close();
       this.socket = null;
     };
@@ -266,7 +295,8 @@ export class Model {
 
   /**
    * Brings the connection in line with the page: it watches the session the
-   * route shows while it is listed, and nothing otherwise.
+   * route shows while it is listed, and nothing otherwise. What the user sees
+   * of that session is read.
    */
   private reconcile() {
     const { link, server, route, watching } = this.state;
@@ -281,7 +311,23 @@ export class Model {
         type: "session.watch",
         session: target,
       });
+      return;
     }
+    const { watched } = server;
+    if (this.state.focused && watched !== null && watched.unread !== null) {
+      void this.markRead(watched.id, watched.unread);
+    }
+  }
+
+  private async markRead(session: SessionId, unread: string) {
+    if (this.reading === unread) return;
+    this.reading = unread;
+    try {
+      await this.request({ type: "session.read", session, unread });
+    } catch {
+      // Still unread, so the next message or focus tries again.
+    }
+    if (this.reading === unread) this.reading = null;
   }
 
   // Workspaces
@@ -431,6 +477,7 @@ export class Model {
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);
     if (!draft || !sendable(draft, this.state.server?.agents)) return;
+    this.host.askToNotify();
     this.hold(id, "starting");
     const { agent, cwd, text, mode } = draft;
     const picked = settingsOf(draft.offer).map(({ id, value }) => [id, value]);
@@ -498,6 +545,7 @@ export class Model {
   async send(session: SessionId) {
     const composed = this.state.composing.get(session);
     if (!composed || blank(composed.text) || composed.pending) return;
+    this.host.askToNotify();
     this.putComposed(session, { ...composed, pending: true });
     const sent = await this.run("Can’t Send", {
       type: "session.prompt",
@@ -642,7 +690,9 @@ export class Model {
   }
 
   private set(change: Partial<State>) {
-    this.state = { ...this.state, ...change };
+    const before = this.state;
+    this.state = { ...before, ...change };
+    this.notices.follow(before, this.state);
     for (const listener of this.listeners) listener();
   }
 }

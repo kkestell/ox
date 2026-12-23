@@ -59,6 +59,7 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     archived: false,
     mode: "manual",
     asking: false,
+    unread: null,
     processStarts: [],
     settings: defaults,
     pending: {},
@@ -109,6 +110,11 @@ class Page {
   readonly model: Model;
   private events: ConnectionEvents | undefined;
   private onNavigate = () => {};
+  private onFocus = () => {};
+  private focused = true;
+  /** The notices the page shows, by tag, with what a click on each does. */
+  readonly notices = new Map<string, { text: string; open: () => void }>();
+  asks = 0;
 
   constructor(
     path = "/",
@@ -124,6 +130,18 @@ class Page {
       onNavigate: (listener) => {
         this.onNavigate = listener;
         return () => {};
+      },
+      focused: () => this.focused,
+      onFocus: (listener) => {
+        this.onFocus = listener;
+        return () => {};
+      },
+      askToNotify: () => {
+        this.asks += 1;
+      },
+      notify: ({ tag, title, body }, open) => {
+        this.notices.set(tag, { text: `${title}: ${body}`, open });
+        return () => this.notices.delete(tag);
       },
       connect: (events) => {
         this.events = events;
@@ -175,6 +193,17 @@ class Page {
   back(path: string) {
     this.path = path;
     this.onNavigate();
+  }
+
+  /** Gives the page the user's keys, or takes them away. */
+  focus(focused: boolean) {
+    this.focused = focused;
+    this.onFocus();
+  }
+
+  /** The text of each notice shown. */
+  told() {
+    return [...this.notices.values()].map(({ text }) => text);
   }
 
   /** The commands sent so far, oldest first. */
@@ -783,4 +812,119 @@ test("a draft keeps its agent, and waits for another pick if a restarted server 
   await answer(page);
   void page.model.submitDraft(id);
   expect(creates(page)).toMatchObject([{ agent: "pi", text: "Go" }]);
+});
+
+/** Session `id`, called after it, with what `change` says. */
+const listed = (id: string, change: Partial<SessionSummary> = {}) => ({
+  ...summary(id, "ready"),
+  title: id,
+  ...change,
+});
+
+const changed = (
+  id: string,
+  change: Partial<SessionSummary>,
+): SessionEvent => ({
+  type: "session",
+  session: listed(id, change),
+});
+
+const reset = (session: SessionSummary): SessionEvent => ({
+  type: "session.reset",
+  session: {
+    ...session,
+    entries: [],
+    approvals: [],
+    steers: [],
+    processes: [],
+  },
+});
+
+test("a session is read once the user sees its transcript, one read at a time", async () => {
+  const page = new Page("/session/a");
+  const read = (unread: string): Command => ({
+    type: "session.read",
+    session: "a",
+    unread,
+  });
+  const reads = () =>
+    page.commands().filter(({ type }) => type === "session.read");
+  const unread = listed("a", { unread: "one" });
+  page.focus(false);
+  page.connect(snapshot(unread, listed("b", { unread: "other" })));
+  page.emit(reset(unread));
+  expect(reads()).toEqual([]);
+  page.focus(true);
+  page.emit(changed("b", { unread: "other" }));
+  expect(reads()).toEqual([read("one")]);
+
+  // Refused, it waits for the next message or focus.
+  page.last("session.read").reject(new Error("the agent stopped"));
+  await Bun.sleep(0);
+  expect(page.state.dialog).toBeNull();
+  page.focus(true);
+  expect(reads()).toEqual([read("one"), read("one")]);
+  page.emit(changed("a", { unread: "two" }));
+  expect(reads()).toEqual([read("one"), read("one"), read("two")]);
+});
+
+test("a session not yet shown stays unread", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a", { unread: "one" })));
+  expect(page.commands()).toEqual([watch("a")]);
+});
+
+test("a turn that ends while the page is in the background shows a notice until it is read", () => {
+  const page = new Page("/session/a");
+  // What was unread before the page opened is no news.
+  page.focus(false);
+  page.connect(snapshot(listed("a"), listed("b", { unread: "old" })));
+  expect(page.told()).toEqual([]);
+  page.emit(changed("a", { unread: "one" }));
+  page.emit(changed("a", { unread: "one", phase: "running" }));
+  expect(page.told()).toEqual(["a: Turn ended"]);
+  page.emit(changed("a", { unread: "two", failure: "Not logged in" }));
+  expect(page.told()).toEqual(["a: Not logged in"]);
+
+  // What ends while the page is away from urd is.
+  page.disconnect();
+  page.connect(snapshot(listed("a"), listed("b", { unread: "new" })));
+  expect(page.told()).toEqual(["b: Turn ended"]);
+  page.notices.get("unread:new")?.open();
+  expect(page.path).toBe("/session/b");
+  page.emit(changed("b", {}));
+  expect(page.told()).toEqual([]);
+
+  // Nor does leaving the page make news of what the sidebar shows.
+  page.focus(true);
+  page.emit(changed("a", { unread: "three" }));
+  page.focus(false);
+  expect(page.told()).toEqual([]);
+});
+
+test("a call waiting for approval shows a notice unless the user views its session", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a"), listed("b")));
+  page.emit(changed("a", { asking: true }));
+  expect(page.told()).toEqual([]);
+  page.emit(changed("b", { asking: true }));
+  expect(page.told()).toEqual(["b: Waiting for approval"]);
+  page.model.navigate({ kind: "session", id: "b" });
+  expect(page.told()).toEqual([]);
+
+  page.emit(changed("b", {}));
+  page.focus(false);
+  page.emit(changed("b", { asking: true }));
+  expect(page.told()).toEqual(["b: Waiting for approval"]);
+  page.emit(changed("b", {}));
+  expect(page.told()).toEqual([]);
+});
+
+test("the page asks to notify the user when they send a prompt", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a")));
+  expect(page.asks).toBe(0);
+  page.model.compose("a", "Go");
+  void page.model.send("a");
+  expect(page.asks).toBe(1);
 });

@@ -1,4 +1,5 @@
-// The page's one model, on the browser's history, storage, and WebSocket.
+// The page's one model, on the browser's history, storage, notifications, and
+// WebSocket.
 // Components read it with `useStore` and call its actions on `store`.
 
 import { useMemo, useSyncExternalStore } from "react";
@@ -16,6 +17,29 @@ export const store = new Model({
   onNavigate(listener) {
     addEventListener("popstate", listener);
     return () => removeEventListener("popstate", listener);
+  },
+  focused: () => document.hasFocus(),
+  onFocus(listener) {
+    addEventListener("focus", listener);
+    addEventListener("blur", listener);
+    return () => {
+      removeEventListener("focus", listener);
+      removeEventListener("blur", listener);
+    };
+  },
+  askToNotify() {
+    if (Notification.permission === "default") {
+      void Notification.requestPermission();
+    }
+  },
+  notify({ tag, title, body }, open) {
+    const notification = new Notification(title, { tag, body });
+    notification.onclick = () => {
+      window.focus();
+      notification.close();
+      open();
+    };
+    return () => notification.close();
   },
   connect: (events) =>
     new Connection(

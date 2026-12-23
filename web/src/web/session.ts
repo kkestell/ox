@@ -79,6 +79,8 @@ export type SessionSummary = {
   mode: ApprovalMode;
   /** Whether a tool call of its waits for the user's approval. */
   asking: boolean;
+  /** The ID of what the user has yet to see of it, if anything. */
+  unread: string | null;
   /**
    * When each of its shell commands still running started, in milliseconds
    * since the Unix epoch, so the page can tell long ones from short.
@@ -202,6 +204,8 @@ export type Command =
       approval: string;
       reason: string;
     }
+  /** Marks a session's `unread` read, unless it has changed since. */
+  | { type: "session.read"; session: SessionId; unread: string }
   /** Stops one of a session's shell commands. */
   | { type: "session.stopProcess"; session: SessionId; process: string };
 

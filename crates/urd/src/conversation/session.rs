@@ -90,6 +90,13 @@ fn parts(turns: &[&[Item]]) -> Vec<Part> {
     parts
 }
 
+/// The turns of `items`, the last of which is under way or without its outcome.
+fn turns(items: &[Item]) -> Vec<&[Item]> {
+    items
+        .split(|item| matches!(item, Item::Outcome(_)))
+        .collect()
+}
+
 /// What a child tells its parent of the turn that ends `items`: how it ended and its answers.
 /// Once the user takes part those are the user's, and the parent learns only that it ended. A
 /// turn only the user took part in is none of the parent's. The end of a shell command is for
@@ -98,9 +105,7 @@ pub(super) fn report(items: &[Item]) -> Option<String> {
     let (Item::Outcome(outcome), items) = items.split_last()? else {
         return None;
     };
-    let turns: Vec<_> = items
-        .split(|item| matches!(item, Item::Outcome(_)))
-        .collect();
+    let turns = turns(items);
     let part = parts(&turns).pop().unwrap_or_default();
     if part.user {
         return part
@@ -184,6 +189,8 @@ struct Turn {
     /// Calls waiting for the user's approval, oldest first. Ending the turn drops them, which
     /// tells their callers.
     asking: Vec<(Approval, Sender<Result<Permit>>)>,
+    /// Whether the agent asked to notify the user of its end.
+    notify: bool,
 }
 
 impl Turn {
@@ -216,6 +223,8 @@ pub(super) struct Session {
     pub next: Option<(String, String)>,
     /// Why the starting agent last refused a stored value.
     refused: Option<String>,
+    /// The ID of what the user has yet to see, if anything.
+    unread: Option<String>,
     pub items: Vec<Item>,
     // First unsent byte for growing text; None replaces the whole item.
     changed: BTreeMap<usize, Option<usize>>,
@@ -239,6 +248,7 @@ impl Session {
         parent: Option<i64>,
         settings: Vec<Setting>,
         pending: Pending,
+        unread: Option<String>,
         items: Vec<Item>,
         waiting: Vec<Prompt>,
     ) -> Self {
@@ -259,6 +269,7 @@ impl Session {
             reported: Vec::new(),
             next: None,
             refused: None,
+            unread,
             items,
             changed: BTreeMap::new(),
             watchers: Vec::new(),
@@ -273,13 +284,14 @@ impl Session {
     }
 
     /// What the session's summary shows that can change once it has a title.
-    pub fn shown(&self) -> (State, Vec<Setting>, Pending, bool, bool) {
+    pub fn shown(&self) -> (State, Vec<Setting>, Pending, bool, bool, Option<String>) {
         (
             self.state.clone(),
             self.settings.clone(),
             self.pending.clone(),
             self.paused,
             self.asking(),
+            self.unread.clone(),
         )
     }
 
@@ -298,6 +310,7 @@ impl Session {
         info.state = self.state.summary();
         info.paused = self.paused;
         info.asking = self.asking();
+        info.unread.clone_from(&self.unread);
         info.settings.clone_from(&self.settings);
         self.pending.summarize(info);
         if info.title.is_empty()
@@ -388,6 +401,33 @@ impl Session {
         }
     }
 
+    pub fn unread(&self) -> Option<&str> {
+        self.unread.as_deref()
+    }
+
+    /// Mark `unread` read, unless something came since.
+    pub fn read(&mut self, unread: &str) {
+        self.unread.take_if(|current| current == unread);
+    }
+
+    /// Have the end of the turn under way marked unread. Fails if there is none or its
+    /// answers go to the parent.
+    pub fn notify(&mut self) -> Result<()> {
+        let answers_user = self.parent.is_none() || self.part().user;
+        let turn = (self.turn.as_mut()).context("tools only run during your turn")?;
+        ensure!(
+            answers_user,
+            "this turn answers the session that started you, not the user"
+        );
+        turn.notify = true;
+        Ok(())
+    }
+
+    /// Who takes part in the turn under way.
+    fn part(&self) -> Part {
+        parts(&turns(&self.items)).pop().unwrap_or_default()
+    }
+
     /// Allow or deny the call waiting for `approval`, if it still does.
     pub fn answer(&mut self, approval: &str, decision: &Decision) -> bool {
         let Some(turn) = &mut self.turn else {
@@ -417,6 +457,7 @@ impl Session {
                 work,
                 alive: Arc::default(),
                 asking: Vec::new(),
+                notify: false,
             })
         } else {
             None
@@ -666,6 +707,12 @@ impl Session {
     fn finish(&mut self, outcome: Outcome) {
         self.offered.clear();
         self.close_items();
+        let notify = self.turn.as_ref().is_some_and(|turn| turn.notify);
+        let failed = self.parent.is_none() && matches!(outcome, Outcome::Failed(_));
+        // The user knows of a turn they stopped.
+        if !self.paused && (notify || failed || self.part().user) {
+            self.unread = Some(uuid::Uuid::new_v4().to_string());
+        }
         self.add(Item::Outcome(outcome));
         if self.parent.is_some() {
             self.unsaved.reports.extend(report(&self.items));

@@ -31,6 +31,10 @@
   animation-timeline: scroll(self inline);
 }
 
+.strong {
+  font-weight: var(--weight-semibold);
+}
+
 @keyframes cut {
   from,
   to {

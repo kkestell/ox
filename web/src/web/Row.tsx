@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useId } from "react";
+import { classNames } from "./classNames";
 import { type MenuHandle, menuTrigger } from "./Menu";
 import styles from "./Row.module.css";
 
@@ -10,6 +11,7 @@ import styles from "./Row.module.css";
 export function Row({
   title,
   selected,
+  strong = false,
   lead,
   trail,
   onClick,
@@ -17,6 +19,8 @@ export function Row({
 }: {
   title: string;
   selected: boolean;
+  /** Whether the title stands out. */
+  strong?: boolean;
   /** A status dot or small icon. It describes the row. */
   lead?: ReactNode;
   /** Small marks at the row's end, which describe it too. */
@@ -43,7 +47,10 @@ export function Row({
           {lead}
         </span>
       )}
-      <span id={titleId} className={styles.title}>
+      <span
+        id={titleId}
+        className={classNames(styles.title, strong && styles.strong)}
+      >
         {title}
       </span>
       {trail && (
