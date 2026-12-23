@@ -23,8 +23,9 @@ const GRACE: Duration = Duration::from_secs(2);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How often to look for what nothing announces.
 const POLL: Duration = Duration::from_millis(10);
-/// Bytes shown of each end of a long output.
-const SHOWN: usize = 8 * 1024;
+/// Bytes shown of each end of a long output. The whole stays under the 50,000 characters past
+/// which Claude Code saves an MCP result to a file instead of showing it.
+pub const SHOWN: usize = 16 * 1024;
 
 /// The file that holds all of a command's output, removed when dropped.
 #[derive(Debug)]

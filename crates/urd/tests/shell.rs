@@ -139,6 +139,32 @@ fn manual_asks_before_a_command_and_before_changing_one() {
 }
 
 #[test]
+fn manual_lets_a_session_read_only_its_own_commands_output() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let mut agent = Agent::working(&paths, ApprovalMode::Manual);
+    let print = json!({"command":"seq 10000", "description":"Count"});
+    let told = agent.decide(("shell", &print), Decision::Allow, |_| ());
+    let told = told.unwrap();
+    assert!(!told.contains("\n5000\n"));
+    let (_, rest) = told.split_once("All of it is in ").unwrap();
+    let (log, _) = rest.split_once("]\n").unwrap();
+    let read = json!({"path":log, "offset":5000, "limit":1});
+    let read = agent.call("read", &read).unwrap();
+    assert!(read.starts_with("5000\t5000\n"), "{read}");
+    agent
+        .call("grep", &json!({"pattern":"^5000$", "path":log}))
+        .unwrap();
+
+    let write = json!({"path":log, "content":""});
+    agent.decide(("write", &write), no(""), |_| ()).unwrap_err();
+    let other = paths.shell().join("other.log");
+    fs::write(&other, "secret").unwrap();
+    let other = json!({"path":other});
+    agent.decide(("read", &other), no(""), |_| ()).unwrap_err();
+}
+
+#[test]
 fn a_command_runs_on_after_five_seconds_and_its_end_wakes_a_parked_agent() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &["--park-after", "1"]);

@@ -106,8 +106,9 @@ stopping the work.
   the agent of its end, waking an idle or parked one.
 - `shell_process` lists a session's latest 16 commands, reads their output,
   writes to or closes their stdin, and stops them.
-- The middle of a long output is left out, with a note naming the file that has
-  it all until 16 later commands or a restart of urd replace it.
+- Of an output over 32 KiB the agent gets the first and last 16 KiB, around a
+  note naming the file that has it all until 16 later commands or a restart of
+  urd replace it.
 - A command's whole process group ends with it. Interrupting a turn stops the
   commands it started. Stop and Archive stop all of the session's, even if its
   agent is parked.
@@ -134,7 +135,8 @@ stopping the work.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
   write to or stop a shell command, and before they read, search, move, or start
   a child session outside the session's current directory. It resolves symlinks
-  to decide what is outside.
+  to decide what is outside. Reading the full output of the session's own
+  commands never asks.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.

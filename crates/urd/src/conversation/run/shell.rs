@@ -7,8 +7,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use ur_protocol::{Caller, ChildExit, Output, ProcessCall, ProcessInfo, ProcessState, ShellCall};
+use ur_protocol::{
+    Caller, ChildExit, Output, ProcessCall, ProcessInfo, ProcessState, ShellCall, ToolCall,
+};
 use ur_shell::Shell;
+use ur_tools::Plan;
 
 use super::{Author, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit, record};
 use crate::told::now;
@@ -88,6 +91,21 @@ impl Sessions {
         self.publish(id, |info| info.processes = processes);
     }
 
+    /// The file that holds all of the output of `process`.
+    fn output_file(&self, process: &str) -> PathBuf {
+        self.shells.join(format!("{process}.log"))
+    }
+
+    /// Whether `plan` only reads the output of one of session `id`'s own commands.
+    pub(super) fn reads_output(&self, id: i64, plan: &Plan) -> bool {
+        let processes = self.processes(id);
+        let list = processes.list.lock().unwrap();
+        matches!(plan.call(), ToolCall::Read { .. } | ToolCall::Grep { .. })
+            && list
+                .iter()
+                .any(|process| self.output_file(&process.info.id) == plan.target())
+    }
+
     /// Run a shell command for the agent that is `caller`, once the user allows it in Manual.
     pub fn run_shell(self: &Arc<Self>, caller: &Caller, call: ShellCall) -> Result<Output> {
         ensure!(!call.description.trim().is_empty(), "description is blank");
@@ -134,7 +152,7 @@ impl Sessions {
         let process = uuid::Uuid::new_v4().to_string();
         let mut bash = self.program("bash", directory)?;
         bash.args(["-c", "--", &call.command]);
-        let log = self.shells.join(format!("{process}.log"));
+        let log = self.output_file(&process);
         let (sessions, ended) = (Arc::clone(self), process.clone());
         let shell = Shell::start(bash, call.stdin, &log, move |status| {
             sessions.process_ended(id, &ended, exit(status));

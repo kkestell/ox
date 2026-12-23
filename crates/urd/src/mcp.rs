@@ -146,18 +146,24 @@ fn file_tools() -> Vec<Value> {
 fn shell_tools() -> Vec<Value> {
     let text = |description: &str| json!({"type":"string", "description":description});
     let flag = |description: &str| json!({"type":"boolean", "description":description});
+    let shown = ur_shell::SHOWN / 1024;
     vec![
         tool(
             "shell",
-            "Run a command with a fresh bash -c in your working directory. Returns its output, \
-                both streams together, and how it ended. The middle of a long output is left \
-                out, with a note naming the file that has all of it. After five seconds the \
-                command runs on in the background and you get its process ID. A message then \
-                tells you when it ends, even after your turn. Do other work or end your turn: \
-                don’t poll, and don’t run a command only to wait, such as sleep 30. Started \
-                doesn’t mean ready. Whatever the command leaves running, such as a job started \
-                with &, ends when it does. If the user stops your turn, the commands you \
-                started in it stop too.",
+            &format!(
+                "Run a command with a fresh bash -c in your working directory. Returns its \
+                    output, both streams together, and how it ended. Of an output over {} KiB \
+                    you get the first and last {shown} KiB, around a note naming the file that \
+                    has all of it: narrow or split up a command that would print more, and use \
+                    read for files. After five seconds the command runs on in the background \
+                    and you get its process ID. A message then tells you when it ends, even \
+                    after your turn. Do other work or end your turn: don’t poll, and don’t run \
+                    a command only to wait, such as sleep 30. Started doesn’t mean ready. \
+                    Whatever the command leaves running, such as a job started with &, ends \
+                    when it does. If the user stops your turn, the commands you started in it \
+                    stop too.",
+                2 * shown
+            ),
             &json!({
                 "command":text("What bash runs."),
                 "description":text("A short label the user sees, naming the action and its \

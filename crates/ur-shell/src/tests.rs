@@ -55,17 +55,17 @@ fn output_is_both_streams_and_a_long_one_names_its_file() {
     assert_eq!(short.status().code(), Some(3));
     assert_eq!(short.shell.output(), "out\nerr\n");
 
-    let cut = run("echo first; head -c 20000 /dev/zero; echo last", false);
+    let cut = run("echo first; head -c 40000 /dev/zero; echo last", false);
     assert!(cut.status().success());
     let output = cut.shell.output();
     let log = cut.dir.path().join("log");
     let note = format!(
-        "\n[3627 bytes left out. All of it is in {}]\n",
+        "\n[7243 bytes left out. All of it is in {}]\n",
         log.display()
     );
     assert!(output.starts_with("first\n") && output.ends_with("last\n"));
     assert!(output.contains(&note));
-    assert_eq!(fs::metadata(&log).unwrap().len(), 20_011);
+    assert_eq!(fs::metadata(&log).unwrap().len(), 40_011);
     drop(cut.shell);
     assert!(!log.exists());
 }

@@ -65,7 +65,7 @@ pub(crate) struct Sessions {
     tools: Tools,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
-    /// Where the commands' output goes.
+    /// Where the commands' output goes, with symlinks resolved.
     shells: PathBuf,
     log: Log,
 }
@@ -232,6 +232,7 @@ impl Sessions {
             return Err(error).context("removing old shell output");
         }
         fs::create_dir(&shells)?;
+        let shells = shells.canonicalize()?;
         let sessions = Arc::new(Self {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
@@ -585,7 +586,8 @@ impl Sessions {
     pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let plan = Plan::new(call, Path::new(&self.directory(id)))?;
-        let approval = if self.manual(id) && plan.needs_approval() {
+        let asks = plan.needs_approval() && !self.reads_output(id, &plan);
+        let approval = if self.manual(id) && asks {
             let mut call = serde_json::to_value(plan.call())?;
             let arguments = call["arguments"].take();
             let tool = call["name"].as_str().expect("a call has a name");
