@@ -291,13 +291,13 @@ fn carry_out(
         } => accepted(sessions.send(session, &prompt(text, images))),
         RequestBody::ReadImage { image } => contents(sessions.image(&image)),
         RequestBody::StartChild {
-            token,
+            caller,
             name,
             message,
             directory,
             harness,
             settings,
-        } => started(sessions.start_child(&token, &name, message, directory, harness, settings)),
+        } => started(sessions.start_child(&caller, &name, message, directory, harness, settings)),
         RequestBody::SendMessage { token, to, text } => {
             accepted(sessions.send_from(&token, &to, text))
         }
@@ -311,11 +311,13 @@ fn carry_out(
             name,
             archived,
         } => accepted(sessions.archive_child(&token, &name, archived)),
-        RequestBody::CallTool { token, call } => told(sessions.call_tool(&token, call)),
-        RequestBody::RunShell { token, call } => told(sessions.run_shell(&token, call)),
-        RequestBody::ManageProcess { token, call } => told(sessions.manage_process(&token, &call)),
-        RequestBody::SetDirectory { token, directory } => {
-            told(sessions.set_directory(&token, &directory))
+        RequestBody::CallTool { caller, call } => told(sessions.call_tool(&caller, call)),
+        RequestBody::RunShell { caller, call } => told(sessions.run_shell(&caller, call)),
+        RequestBody::ManageProcess { caller, call } => {
+            told(sessions.manage_process(&caller, &call))
+        }
+        RequestBody::SetDirectory { caller, directory } => {
+            told(sessions.set_directory(&caller, &directory))
         }
         RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
         RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),

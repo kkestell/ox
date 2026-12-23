@@ -32,6 +32,8 @@ export type SessionPhase =
 /** A tool call waiting for the user's approval. */
 export type Approval = {
   id: string;
+  /** The `call` of its entry in the turn under way, which can come later. */
+  call: string;
   /** The tool's name, such as `write`. */
   tool: string;
   /** The file or directory the call would use. */

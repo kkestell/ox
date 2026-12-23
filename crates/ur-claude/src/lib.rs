@@ -210,6 +210,13 @@ pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
     models(reply).map(Some)
 }
 
+/// The ID of the call that Claude makes with the MCP request `params`, if Claude made them.
+#[must_use]
+pub fn call_id(params: &Value) -> Option<String> {
+    let id = params["_meta"]["claudecode/toolUseId"].as_str();
+    id.map(Into::into)
+}
+
 fn record(line: &str) -> Result<Value> {
     // Claude can report a failure as plain text.
     serde_json::from_str(line).map_err(|_invalid| anyhow!("Claude: {}", line.trim()))
@@ -578,6 +585,7 @@ impl Claude {
                     // Permissions are bypassed, so the call may start at once.
                     let name = block["name"].as_str();
                     let ix = out.add(Item::Tool {
+                        id: id.into(),
                         name: tool_name(name.context("missing Claude tool name")?).into(),
                         arguments: block["input"].clone(),
                         status: ToolStatus::Running,

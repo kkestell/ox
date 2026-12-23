@@ -131,6 +131,9 @@ pub enum Item {
     },
     /// One call, updated in place as it runs.
     Tool {
+        /// The agent program's ID for the call, unique within the turn. Ur's tool server gets it
+        /// with the call.
+        id: String,
         /// Tool name.
         name: String,
         /// Call arguments.

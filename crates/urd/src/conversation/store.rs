@@ -56,7 +56,7 @@ CREATE TABLE images (
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 20;";
+PRAGMA user_version = 21;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -109,7 +109,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 20,
+        version == 21,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)

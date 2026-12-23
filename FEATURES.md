@@ -165,8 +165,8 @@ cannot message each other.
 - Expand reasoning and thinking summaries where the agent provides them.
 - See the images of your prompts, and open one full size in its own tab.
 - Inspect tool calls.
-  - See the tool, its subject, and whether it is running, completed, failed,
-    or cancelled.
+  - See the tool, its subject, and whether it is running, waiting for your
+    approval, completed, failed, or cancelled.
   - Expand a call to see its arguments and results.
 - See messages from other agents, interruptions, output limits, failures,
   and agent exits.

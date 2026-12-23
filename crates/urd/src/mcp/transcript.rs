@@ -147,6 +147,7 @@ mod tests {
             message(Author::Session("tests".into())),
             text("hm", true),
             Item::Tool {
+                id: "t".into(),
                 name: "Bash".into(),
                 arguments: json!({"command":"é".repeat(SUMMARY)}),
                 status: ToolStatus::Failed,

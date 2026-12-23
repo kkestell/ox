@@ -18,7 +18,7 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
-    Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
+    Approval, ApprovalMode, Caller, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
 };
 use ur_tools::{Plan, Tools};
 
@@ -197,9 +197,10 @@ fn existing(path: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn approval(tool: &str, path: &Path, arguments: Value) -> Approval {
+fn approval(call: &str, tool: &str, path: &Path, arguments: Value) -> Approval {
     Approval {
         id: uuid::Uuid::new_v4().to_string(),
+        call: call.into(),
         tool: tool.into(),
         path: path.display().to_string(),
         arguments,
@@ -458,19 +459,19 @@ impl Sessions {
         bail!("{name} exited during startup: {exit:?} {}", stderr.trim())
     }
 
-    /// Create a child of the session whose agent holds `token`, in `directory` and on
+    /// Create a child of the session whose agent is `caller`, in `directory` and on
     /// `harness` if not on its parent's, and start its agent with `chosen` settings on
     /// `message`. In Manual, the user must allow a directory outside the parent's.
     pub fn start_child(
         self: &Arc<Self>,
-        token: &str,
+        caller: &Caller,
         name: &ChildName,
         message: String,
         directory: Option<String>,
         harness: Option<String>,
         chosen: BTreeMap<String, String>,
     ) -> Result<i64> {
-        let (id, input) = self.holder(token)?;
+        let (id, input) = self.holder(&caller.token)?;
         let parent = self.store.setup(id)?;
         ensure!(
             parent.parent.is_none(),
@@ -479,7 +480,7 @@ impl Sessions {
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
         let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
             "settings":chosen});
-        let call = ("create_session", arguments);
+        let call = (&*caller.call, "create_session", arguments);
         let path = directory.unwrap_or_default();
         let (directory, turn) = self.reach((id, &input), &parent.directory, &path, call)?;
         let mut settings = if harness == parent.harness {
@@ -525,28 +526,32 @@ impl Sessions {
     }
 
     /// The existing directory at `path` from `current`, the directory of session `id`, once the
-    /// user allows `tool` with these `arguments` to use it, if in Manual it is outside `current`.
+    /// user allows `call`, of `tool` with these `arguments`, to use it, if in Manual it is outside
+    /// `current`.
     /// Also returns the leave to go on, from the session, which `input` reaches.
     fn reach(
         &self,
         (id, input): (i64, &SyncSender<Input>),
         current: &str,
         path: &str,
-        (tool, arguments): (&str, Value),
+        (call, tool, arguments): (&str, &str, Value),
     ) -> Result<(String, Permit)> {
         let directory = existing(&Path::new(current).join(path))?;
         let asks = self.manual(id) && !directory.starts_with(current);
-        let turn = permit(input, asks.then(|| approval(tool, &directory, arguments)))?;
+        let turn = permit(
+            input,
+            asks.then(|| approval(call, tool, &directory, arguments)),
+        )?;
         let directory = directory.to_str().context("directory is not UTF-8")?;
         Ok((directory.into(), turn))
     }
 
-    /// Move the session whose agent holds `token` to the directory at `path`, for the calls it
+    /// Move the session whose agent is `caller` to the directory at `path`, for the calls it
     /// makes from then on. In Manual, the user must allow one outside its current directory.
-    pub fn set_directory(&self, token: &str, path: &str) -> Result<String> {
-        let (id, input) = self.holder(token)?;
+    pub fn set_directory(&self, caller: &Caller, path: &str) -> Result<String> {
+        let (id, input) = self.holder(&caller.token)?;
         let current = self.directory(id);
-        let call = ("set_directory", json!({}));
+        let call = (&*caller.call, "set_directory", json!({}));
         let (directory, turn) = self.reach((id, &input), &current, path, call)?;
         let mut list = self.summaries.lock().unwrap();
         ensure!(!turn.ended(), ENDED);
@@ -557,16 +562,16 @@ impl Sessions {
         Ok(told)
     }
 
-    /// Carry out `call` for the agent that holds `token`, once the user allows it if its
+    /// Carry out `call` for the agent that is `caller`, once the user allows it if its
     /// session's mode requires that.
-    pub fn call_tool(&self, token: &str, call: ToolCall) -> Result<String> {
-        let (id, input) = self.holder(token)?;
+    pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<String> {
+        let (id, input) = self.holder(&caller.token)?;
         let plan = Plan::new(call, Path::new(&self.directory(id)))?;
         let approval = if self.manual(id) && plan.needs_approval() {
             let mut call = serde_json::to_value(plan.call())?;
             let arguments = call["arguments"].take();
             let tool = call["name"].as_str().expect("a call has a name");
-            Some(approval(tool, plan.target(), arguments))
+            Some(approval(&caller.call, tool, plan.target(), arguments))
         } else {
             None
         };

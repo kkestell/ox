@@ -239,7 +239,8 @@ pub fn started(reply: ResponseBody) -> i64 {
     }
 }
 
-/// Runs the tool server that the Claude in `folder` was last given and calls `tool`.
+/// Runs the tool server that the Claude in `folder` was last given and calls `tool`, as the call
+/// `call_<tool>`.
 pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<String, String> {
     let file = paths.state().join(folder).join("tools");
     let servers: Value = until("the agent recording its tools", || {
@@ -254,7 +255,8 @@ pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Resul
         .spawn()
         .unwrap();
     let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
-        "params":{"name":tool, "arguments":arguments}});
+        "params":{"name":tool, "arguments":arguments,
+            "_meta":{"claudecode/toolUseId":format!("call_{tool}")}}});
     writeln!(urd.stdin.take().unwrap(), "{call}").unwrap();
     let output = urd.wait_with_output().unwrap();
     assert!(output.status.success());
@@ -374,6 +376,7 @@ impl<'a> Agent<'a> {
             panic!("expected one approval")
         };
         assert_eq!(approval.tool, tool);
+        assert_eq!(approval.call, format!("call_{tool}"));
         check(approval);
         assert_eq!(self.answer(approval, decision), ResponseBody::Accepted);
         assert_eq!(self.asked(), []);

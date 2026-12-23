@@ -65,14 +65,28 @@ function Disclosure({
 }
 
 function ToolSummary({ entry }: { entry: ToolEntry }) {
-  const active = entry.status === "running";
-  const Icon = active ? LoaderCircle : Wrench;
+  const running = entry.status === "running";
+  // Only a call of the turn under way runs, and an ID is unique within one.
+  const asking = useStore(
+    (state) =>
+      running &&
+      state.server?.watched?.approvals.some(
+        ({ call }) => call === entry.call,
+      ) === true,
+  );
+  const active = running && !asking;
+  const Icon = asking ? CircleAlert : active ? LoaderCircle : Wrench;
   return (
     <>
       <Icon aria-hidden className={classNames(active && "spin")} />
       <span className={styles.toolTitle}>{entry.title}</span>
-      <span className={classNames(styles.status, styles[entry.status])}>
-        {toolStatus[entry.status]}
+      <span
+        className={classNames(
+          styles.status,
+          asking ? styles.asking : styles[entry.status],
+        )}
+      >
+        {asking ? "Waiting for approval" : toolStatus[entry.status]}
       </span>
     </>
   );

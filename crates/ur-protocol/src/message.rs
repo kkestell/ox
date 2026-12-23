@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Model, Setting};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 25;
+pub const PROTOCOL: u32 = 26;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,11 +226,22 @@ pub enum ProcessState {
     },
 }
 
+/// The tool call that a request of an agent's carries out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Caller {
+    /// The secret of the agent process that asks.
+    pub token: String,
+    /// The ID of the call's `Item::Tool`.
+    pub call: String,
+}
+
 /// A tool call waiting for the user's approval.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Approval {
     /// ID to answer it by, never used for another.
     pub id: String,
+    /// The ID of the call's `Item::Tool` in the turn under way, which can come later than this.
+    pub call: String,
     /// The tool's name.
     pub tool: String,
     /// The file or directory it would use, with symlinks resolved.
@@ -395,12 +406,12 @@ pub enum RequestBody {
         /// The image's ID.
         image: String,
     },
-    /// Start a child of the session whose agent holds `token` and send it its first message.
+    /// Start a child of the session whose agent is `caller` and send it its first message.
     /// Each of the child's turns reports to its parent, whose approval mode it starts in. In
     /// `Manual` the user must first approve a directory outside the parent's.
     StartChild {
-        /// The secret of the agent process that asks.
-        token: String,
+        /// The agent that asks, and its call.
+        caller: Caller,
         /// The child's permanent name.
         name: ChildName,
         /// The child's first message.
@@ -444,37 +455,37 @@ pub enum RequestBody {
         /// Whether the child becomes archived.
         archived: bool,
     },
-    /// Call a file or search tool for the session whose agent holds `token`, once the user
+    /// Call a file or search tool for the session whose agent is `caller`, once the user
     /// approves it if the session's mode requires that. Refused unless the agent is working, and
     /// if its work ends before the user answers.
     CallTool {
-        /// The secret of the agent process that asks.
-        token: String,
+        /// The agent that asks, and its call.
+        caller: Caller,
         /// What to do.
         call: ToolCall,
     },
-    /// Run a shell command for the session whose agent holds `token`, as `CallTool` does. The
+    /// Run a shell command for the session whose agent is `caller`, as `CallTool` does. The
     /// response comes once it ends, or with its ID once it runs on. Then a message tells the
     /// agent of its end.
     RunShell {
-        /// The secret of the agent process that asks.
-        token: String,
+        /// The agent that asks, and its call.
+        caller: Caller,
         /// The command.
         call: ShellCall,
     },
-    /// Manage the shell commands of the session whose agent holds `token`, as `CallTool` does.
+    /// Manage the shell commands of the session whose agent is `caller`, as `CallTool` does.
     ManageProcess {
-        /// The secret of the agent process that asks.
-        token: String,
+        /// The agent that asks, and its call.
+        caller: Caller,
         /// What to do.
         call: ProcessCall,
     },
-    /// Move the session whose agent holds `token` to another directory, as `CallTool` does. In
+    /// Move the session whose agent is `caller` to another directory, as `CallTool` does. In
     /// `Manual` the user must first approve one outside its current directory. Calls already made
     /// keep the directory they were made in, and so do shell commands.
     SetDirectory {
-        /// The secret of the agent process that asks.
-        token: String,
+        /// The agent that asks, and its call.
+        caller: Caller,
         /// The existing directory to work in. A relative one starts at the current one.
         directory: String,
     },
@@ -656,6 +667,13 @@ mod tests {
         assert_eq!(serde_json::from_str::<T>(json).unwrap(), *value);
     }
 
+    fn caller() -> Caller {
+        Caller {
+            token: "<token>".into(),
+            call: "<call>".into(),
+        }
+    }
+
     #[test]
     fn messages_have_their_wire_form() {
         let hello = Hello {
@@ -666,13 +684,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":25,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":26,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":25,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":26,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 25,
+                protocol: 26,
                 ..hello
             }
         );
@@ -682,7 +700,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":25,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":26,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -838,7 +856,7 @@ mod tests {
             &Request {
                 id: 2,
                 body: RequestBody::StartChild {
-                    token: "<token>".into(),
+                    caller: caller(),
                     name: "tests".to_owned().try_into().unwrap(),
                     message: "Run them".into(),
                     directory: None,
@@ -846,7 +864,7 @@ mod tests {
                     settings: [("effort".into(), "high".into())].into(),
                 },
             },
-            r#"{"id":2,"type":"start_child","token":"<token>","name":"tests","message":"Run them","directory":null,"harness":"pi","settings":{"effort":"high"}}"#,
+            r#"{"id":2,"type":"start_child","caller":{"token":"<token>","call":"<call>"},"name":"tests","message":"Run them","directory":null,"harness":"pi","settings":{"effort":"high"}}"#,
         );
         wire(
             &Request {
@@ -888,14 +906,14 @@ mod tests {
         let request = |body, json: &str| wire(&Request { id: 3, body }, json);
         request(
             RequestBody::CallTool {
-                token: "<token>".into(),
+                caller: caller(),
                 call: ToolCall::Read {
                     path: "a.txt".into(),
                     offset: Some(2),
                     limit: None,
                 },
             },
-            r#"{"id":3,"type":"call_tool","token":"<token>","call":{"name":"read","arguments":{"path":"a.txt","offset":2}}}"#,
+            r#"{"id":3,"type":"call_tool","caller":{"token":"<token>","call":"<call>"},"call":{"name":"read","arguments":{"path":"a.txt","offset":2}}}"#,
         );
         let unknown = r#"{"name":"read","arguments":{"path":"a.txt","lines":2}}"#;
         serde_json::from_str::<ToolCall>(unknown).unwrap_err();
@@ -926,10 +944,10 @@ mod tests {
         );
         request(
             RequestBody::SetDirectory {
-                token: "<token>".into(),
+                caller: caller(),
                 directory: "../checkout".into(),
             },
-            r#"{"id":3,"type":"set_directory","token":"<token>","directory":"../checkout"}"#,
+            r#"{"id":3,"type":"set_directory","caller":{"token":"<token>","call":"<call>"},"directory":"../checkout"}"#,
         );
         request(
             RequestBody::NotifyUser {
@@ -949,12 +967,13 @@ mod tests {
             ResponseBody::Approvals {
                 approvals: vec![Approval {
                     id: "<id>".into(),
+                    call: "<call>".into(),
                     tool: "write".into(),
                     path: "/tmp/a.txt".into(),
                     arguments: serde_json::json!({"content":"", "path":"a.txt"}),
                 }],
             },
-            r#"{"id":3,"type":"approvals","approvals":[{"id":"<id>","tool":"write","path":"/tmp/a.txt","arguments":{"content":"","path":"a.txt"}}]}"#,
+            r#"{"id":3,"type":"approvals","approvals":[{"id":"<id>","call":"<call>","tool":"write","path":"/tmp/a.txt","arguments":{"content":"","path":"a.txt"}}]}"#,
         );
         response(
             ResponseBody::ToolResult { text: "red".into() },
@@ -967,7 +986,7 @@ mod tests {
         let request = |body, json: &str| wire(&Request { id: 3, body }, json);
         request(
             RequestBody::RunShell {
-                token: "<token>".into(),
+                caller: caller(),
                 call: ShellCall {
                     command: "make".into(),
                     description: "Build".into(),
@@ -975,18 +994,18 @@ mod tests {
                     stdin: false,
                 },
             },
-            r#"{"id":3,"type":"run_shell","token":"<token>","call":{"command":"make","description":"Build","background":true,"stdin":false}}"#,
+            r#"{"id":3,"type":"run_shell","caller":{"token":"<token>","call":"<call>"},"call":{"command":"make","description":"Build","background":true,"stdin":false}}"#,
         );
         request(
             RequestBody::ManageProcess {
-                token: "<token>".into(),
+                caller: caller(),
                 call: ProcessCall::Write {
                     process_id: "<id>".into(),
                     text: "y".into(),
                     close_stdin: true,
                 },
             },
-            r#"{"id":3,"type":"manage_process","token":"<token>","call":{"action":"write","process_id":"<id>","text":"y","close_stdin":true}}"#,
+            r#"{"id":3,"type":"manage_process","caller":{"token":"<token>","call":"<call>"},"call":{"action":"write","process_id":"<id>","text":"y","close_stdin":true}}"#,
         );
         wire(&ProcessCall::List, r#"{"action":"list"}"#);
         let unknown = r#"{"action":"stop","process_id":"<id>","text":"y"}"#;

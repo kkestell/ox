@@ -58,7 +58,10 @@ async function prepareTranscript(directory: string) {
   await Bun.write(join(directory, "answer"), lines([last]));
 }
 
-/** Have the scripted Claude in `directory` call `name` through the tool server an agent uses. */
+/**
+ * Have the scripted Claude in `directory` call `name` through the tool server
+ * an agent uses, as the call `call_<name>`.
+ */
 async function callTool(directory: string, name: string, input: object) {
   const config = (await Bun.file(join(directory, "tools")).json()) as {
     mcpServers: { ur: { command: string; args: string[] } };
@@ -67,7 +70,11 @@ async function callTool(directory: string, name: string, input: object) {
   const request = {
     id: 1,
     method: "tools/call",
-    params: { name, arguments: input },
+    params: {
+      name,
+      arguments: input,
+      _meta: { "claudecode/toolUseId": `call_${name}` },
+    },
   };
   const tool = Bun.spawn([command, ...args], {
     stdin: new Blob([`${JSON.stringify(request)}\n`]),
@@ -245,15 +252,29 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Serve the test report").click();
   await capture("19-processes", tab.getByText(command, { exact: true }));
   await processes.click();
+  await button("Stop").click();
+  await ready.waitFor();
   await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
-  const written = callTool(family, "write", {
+  const input = {
     path: "docs/test-plan.md",
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
-  });
+  };
+  const name = "mcp__ur__write";
+  const use = { type: "tool_use", id: "call_write", name, input };
+  const message = { id: "write", content: [use] };
+  const events = join(family, "events");
+  await Bun.write(
+    events,
+    `${JSON.stringify({ type: "assistant", message })}\n`,
+  );
+  await send("wait");
+  await transcript.getByText("Running", { exact: true }).waitFor();
+  const written = callTool(family, "write", input);
+  await capture("20-approval", transcript.getByText("Waiting for approval"));
   const approval = tab.getByRole("region", { name: "Approve write" });
-  await capture("20-approval", approval);
   await approval.getByRole("button", { name: "Allow" }).click();
   await written;
+  await rm(events);
   await button("Stop").click();
   await ready.waitFor();
   await button("test-review").click();

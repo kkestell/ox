@@ -191,8 +191,13 @@ fn model(model: &Value) -> Result<Model> {
 /// Seconds Pi waits for a tool: a week, as a call can wait for the user.
 const TOOL_TIMEOUT: u32 = 7 * 24 * 60 * 60;
 
+/// The argument that carries a call's ID to Ur's tool server. Neither the model nor the
+/// conversation gets it.
+const CALL_ID: &str = "ur_call_id";
+
 /// A Pi extension that gives the model the tools of `tools` and its instructions, which Pi
-/// leaves out for a server whose tools it declares to the model.
+/// leaves out for a server whose tools it declares to the model, and gives the server the ID of
+/// each call.
 fn extension(tools: &ToolServer) -> String {
     let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct",
         "timeout":TOOL_TIMEOUT});
@@ -203,9 +208,22 @@ fn extension(tools: &ToolServer) -> String {
   pi.on("before_agent_start", (event) => {{
     event.systemPromptOptions.sections.ur = {instructions};
   }});
+  pi.on("tool_call", (event) => {{
+    event.input.{CALL_ID} = event.toolCallId;
+  }});
 }};
 "#
     )
+}
+
+/// Take the ID of the call that Pi makes with the MCP request `params` out of its arguments, if
+/// Pi made them.
+pub fn take_call_id(params: &mut Value) -> Option<String> {
+    let arguments = params.get_mut("arguments")?.as_object_mut()?;
+    match arguments.remove(CALL_ID)? {
+        Value::String(id) => Some(id),
+        _ => None,
+    }
 }
 
 /// The variables to launch Pi with, so it keeps its files in `home` and ignores the user's Pi
@@ -621,6 +639,7 @@ impl Pi {
         }
         ensure!(!self.calls.contains_key(id), "duplicate Pi tool ID");
         let ix = out.add(Item::Tool {
+            id: id.into(),
             name: name.into(),
             arguments: arguments.clone(),
             status: if call.get("argumentsError").is_some() {

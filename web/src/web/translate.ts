@@ -80,6 +80,7 @@ export function processOf(info: ProcessInfo): ProcessRow {
 
 export function approvalOf({
   id,
+  call,
   tool,
   path,
   arguments: input,
@@ -88,7 +89,7 @@ export function approvalOf({
     name,
     value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
   }));
-  return { id, tool, path, fields };
+  return { id, call, tool, path, fields };
 }
 
 /** The arguments that name what a call is about, in the order tried. */
@@ -148,6 +149,7 @@ export function entryOf(position: number, item: Item): Entry {
     return {
       id,
       kind: "tool",
+      call: null,
       title: `shell ended: ${description}`,
       status: succeeded ? "completed" : "failed",
       input: null,
@@ -159,10 +161,11 @@ export function entryOf(position: number, item: Item): Entry {
     return { id, kind: thinking ? "thought" : "agent", text };
   }
   if ("Tool" in item) {
-    const { name, arguments: input, status, result } = item.Tool;
+    const { id: call, name, arguments: input, status, result } = item.Tool;
     return {
       id,
       kind: "tool",
+      call,
       title: titleOf(name, input),
       status: toolStatus[status],
       input: input === null ? null : JSON.stringify(input, null, 2),

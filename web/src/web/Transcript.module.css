@@ -174,3 +174,7 @@
 .status.failed {
   color: var(--color-error);
 }
+
+.status.asking {
+  color: var(--color-accent);
+}

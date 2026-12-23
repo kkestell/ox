@@ -9,6 +9,7 @@ import {
 const tool = (change: Partial<ToolEntry> = {}): ToolEntry => ({
   id: 0,
   kind: "tool",
+  call: "a",
   title: "Run tests",
   status: "running",
   input: null,

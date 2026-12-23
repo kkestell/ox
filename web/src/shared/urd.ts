@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 25;
+export const protocol = 26;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -61,6 +61,8 @@ export type ApprovalMode = "manual" | "yolo";
 /** A tool call waiting for the user's approval. */
 export type Approval = {
   id: string;
+  /** The ID of its `Tool` item in the turn under way, which can come later. */
+  call: string;
   tool: string;
   /** The file or directory it would use, with symlinks resolved. */
   path: string;
@@ -151,6 +153,8 @@ export type Item =
   | { Text: { text: string; thinking: boolean; complete: boolean } }
   | {
       Tool: {
+        /** The agent's ID for the call, unique within the turn. */
+        id: string;
         name: string;
         arguments: unknown;
         status:

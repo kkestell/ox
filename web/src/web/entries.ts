@@ -37,6 +37,8 @@ export type MessageEntry = {
 export type ToolEntry = {
   id: EntryId;
   kind: "tool";
+  /** The agent's ID for the call, or null for the end of a shell command. */
+  call: string | null;
   title: string;
   status: ToolStatus;
   /** The call's input as the agent sent it, as formatted JSON. */

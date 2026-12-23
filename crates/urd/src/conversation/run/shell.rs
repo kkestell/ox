@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use serde_json::{Value, json};
-use ur_protocol::{ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
+use ur_protocol::{Caller, ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
 use ur_shell::Shell;
 
 use super::{Author, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit};
@@ -109,16 +109,16 @@ impl Sessions {
         self.publish(id, |info| info.processes = processes);
     }
 
-    /// Run a shell command for the agent that holds `token`, once the user allows it in Manual.
+    /// Run a shell command for the agent that is `caller`, once the user allows it in Manual.
     /// Returns its result, or its process ID if it runs on.
-    pub fn run_shell(self: &Arc<Self>, token: &str, call: ShellCall) -> Result<String> {
+    pub fn run_shell(self: &Arc<Self>, caller: &Caller, call: ShellCall) -> Result<String> {
         ensure!(!call.description.trim().is_empty(), "description is blank");
-        let (id, input) = self.holder(token)?;
+        let (id, input) = self.holder(&caller.token)?;
         let directory = self.directory(id);
         let directory = Path::new(&directory);
         let approval = if self.manual(id) {
             let arguments = serde_json::to_value(&call)?;
-            Some(approval("shell", directory, arguments))
+            Some(approval(&caller.call, "shell", directory, arguments))
         } else {
             None
         };
@@ -243,10 +243,10 @@ impl Sessions {
         }
     }
 
-    /// List, read, write to or stop the commands of the session whose agent holds `token`. In
+    /// List, read, write to or stop the commands of the session whose agent is `caller`. In
     /// Manual, the user must allow a write or a stop.
-    pub fn manage_process(&self, token: &str, call: &ProcessCall) -> Result<String> {
-        let (id, input) = self.holder(token)?;
+    pub fn manage_process(&self, caller: &Caller, call: &ProcessCall) -> Result<String> {
+        let (id, input) = self.holder(&caller.token)?;
         let processes = self.processes(id);
         let changed = match call {
             ProcessCall::List | ProcessCall::Read { .. } => None,
@@ -272,7 +272,13 @@ impl Sessions {
             let mut list = processes.list.lock().unwrap();
             let process = find(&mut list, process)?;
             arguments["command"] = Value::from(&*process.info.command);
-            Some(approval("shell_process", &process.directory, arguments))
+            let directory = &process.directory;
+            Some(approval(
+                &caller.call,
+                "shell_process",
+                directory,
+                arguments,
+            ))
         } else {
             None
         };

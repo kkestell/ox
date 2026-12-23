@@ -1261,11 +1261,20 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
     let (mut stream, _) = agent.send("Write it down.");
     let input = json!({"path":"new.txt", "content":"red"});
     agent.call(&mut stream, "write", &input);
-    let approval = loop {
-        if let ResponseBody::Approvals { mut approvals } = watch.reply(1) {
-            break approvals.remove(0);
+    // The approval and the item of its call come in either order.
+    let (mut approval, mut item) = (None, None);
+    while approval.is_none() || item.is_none() {
+        match watch.reply(1) {
+            ResponseBody::Approvals { mut approvals } => approval = approvals.pop(),
+            ResponseBody::Item {
+                item: Item::Tool { id, name, .. },
+                ..
+            } if name == "write" => item = Some(id),
+            _ => (),
         }
-    };
+    }
+    let approval = approval.unwrap();
+    assert_eq!(item.unwrap(), approval.call);
     let file = root.join("project/new.txt");
     assert!(!file.exists());
     let answer = RequestBody::AnswerApproval {

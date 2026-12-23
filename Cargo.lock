@@ -510,6 +510,7 @@ name = "ur-agents"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde_json",
  "ur-claude",
  "ur-harness",
  "ur-pi",

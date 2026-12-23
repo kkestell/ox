@@ -98,6 +98,7 @@ fn text(text: &str, complete: bool) -> Item {
 
 fn read_call(status: ToolStatus) -> Item {
     Item::Tool {
+        id: "a".into(),
         name: "read".into(),
         arguments: json!({"path":"file.txt"}),
         status,
@@ -977,6 +978,7 @@ fn claude_recorded_read() {
             },
             text("Reading it.", true),
             Item::Tool {
+                id: "toolu_fixture".into(),
                 name: "Read".into(),
                 arguments: json!({"file_path":"/project/file.txt"}),
                 status: ToolStatus::Succeeded,
@@ -1020,6 +1022,7 @@ fn claude_interrupt_leaves_a_stopped_call_unknown() {
         c.session.items[1..],
         [
             Item::Tool {
+                id: "t".into(),
                 name: "Bash".into(),
                 arguments: json!({"command":"sleep 30"}),
                 status: ToolStatus::Unknown,
@@ -1066,6 +1069,7 @@ fn claude_takes_a_steer_after_the_running_tool() {
         [
             user("slow"),
             Item::Tool {
+                id: "t".into(),
                 name: "Bash".into(),
                 arguments: json!({"command":"sleep 30"}),
                 status: ToolStatus::Succeeded,

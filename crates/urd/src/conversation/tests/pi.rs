@@ -143,7 +143,8 @@ fn recorded_reads() {
         }
     }
     assert_eq!(fragments, 2);
-    let read = |path: &str, result: &str| Item::Tool {
+    let read = |id: &str, path: &str, result: &str| Item::Tool {
+        id: id.into(),
         name: "read".into(),
         arguments: json!({"path":path}),
         status: ToolStatus::Succeeded,
@@ -153,8 +154,8 @@ fn recorded_reads() {
         c.session.items,
         [
             user(message),
-            read("first.txt", "part"),
-            read("second.txt", "two"),
+            read("call_1", "first.txt", "part"),
+            read("call_2", "second.txt", "two"),
             text("part two", true),
             Item::Outcome(Outcome::Completed)
         ]

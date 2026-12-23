@@ -2,10 +2,22 @@
 
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use serde_json::Value;
 use ur_claude::Claude;
 use ur_harness::{Change, ImageData, Item, Launch, Model, Phase, ToolServer};
 use ur_pi::Pi;
+
+/// Take the ID of the tool call that an agent program makes with the MCP request `params`, which
+/// the call's [`Item::Tool`] has too. What is left is what the model asked for.
+///
+/// # Errors
+/// If no harness gave the ID.
+pub fn take_call_id(params: &mut Value) -> Result<String> {
+    ur_pi::take_call_id(params)
+        .or_else(|| ur_claude::call_id(params))
+        .context("the agent program didn’t say which call this is")
+}
 
 /// An agent program this build runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

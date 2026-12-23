@@ -327,13 +327,17 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   other.stop();
 });
 
-/** Calls one of the tools urd gave the scripted Claude in `folder`, and returns its result. */
+/**
+ * Calls one of the tools urd gave the scripted Claude in `folder`, as the call
+ * `call_<name>`, and returns its result.
+ */
 async function callTool(folder: string, name: string, input: object) {
   const tools = (await Bun.file(join(folder, "tools")).json()) as {
     mcpServers: { ur: { command: string; args: string[] } };
   };
   const { command, args } = tools.mcpServers.ur;
-  const params = { name, arguments: input };
+  const _meta = { "claudecode/toolUseId": `call_${name}` };
+  const params = { name, arguments: input, _meta };
   const call = { id: 1, method: "tools/call", params };
   const tool = Bun.spawn([command, ...args], {
     stdin: new Blob([`${JSON.stringify(call)}\n`]),
@@ -349,17 +353,31 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
   expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
   await page.model.setMode(id, "manual");
   expect(page.watched?.mode).toBe("manual");
-  page.model.compose(id, { text: "wait" });
-  await page.model.send(id);
-  await page.until((state) => state.server?.watched?.phase === "running");
-
   const file = join(folder, "new.txt");
   const write = { path: "new.txt", content: "one\ntwo" };
+  const use = {
+    type: "tool_use",
+    id: "call_write",
+    name: "mcp__ur__write",
+    input: write,
+  };
+  await Bun.write(
+    join(folder, "events"),
+    `${JSON.stringify({ type: "assistant", message: { id: "w", content: [use] } })}\n`,
+  );
+  page.model.compose(id, { text: "wait" });
+  await page.model.send(id);
+  const calls = ({ server }: State) =>
+    server?.watched?.entries.filter((entry) => entry.kind === "tool") ?? [];
+  await page.until((state) => calls(state).length === 1);
+
   const asked = (state: State) => state.server?.watched?.asking === true;
   const denied = callTool(folder, "write", write);
   await page.until(asked);
   const [approval] = page.watched?.approvals ?? [];
+  expect(calls(page.model.state)[0]?.call).toBe("call_write");
   expect(approval).toMatchObject({
+    call: "call_write",
     tool: "write",
     path: file,
     fields: [

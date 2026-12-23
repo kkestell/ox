@@ -11,7 +11,7 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ur_protocol::{ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
+use ur_protocol::{Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
 
 use crate::BUILD_ID;
 
@@ -422,9 +422,12 @@ fn read(urd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
 }
 
 /// Have `urd` carry out one tool call for the agent that holds `token`, and describe the result.
-fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
-    let arguments = params["arguments"].clone();
-    let token = token.to_owned();
+fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
+    let caller = Caller {
+        token: token.into(),
+        call: ur_agents::take_call_id(&mut params)?,
+    };
+    let arguments = params["arguments"].take();
     let mut urd = Connection::connect(socket, "ur-mcp", BUILD_ID).context("connecting to Ur")?;
     let body = match params["name"].as_str() {
         Some("create_session") => {
@@ -436,7 +439,7 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
                 settings,
             } = serde_json::from_value(arguments)?;
             RequestBody::StartChild {
-                token,
+                caller,
                 name,
                 message,
                 directory,
@@ -446,12 +449,16 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
         }
         Some("send_message") => {
             let SendMessage { to, message: text } = serde_json::from_value(arguments)?;
-            RequestBody::SendMessage { token, to, text }
+            RequestBody::SendMessage {
+                token: caller.token,
+                to,
+                text,
+            }
         }
         Some("interrupt_session") => {
             let InterruptSession { name, message } = serde_json::from_value(arguments)?;
             RequestBody::InterruptChild {
-                token,
+                token: caller.token,
                 name,
                 message,
             }
@@ -459,7 +466,7 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
         Some(tool @ ("archive_session" | "unarchive_session")) => {
             let ArchiveSession { name } = serde_json::from_value(arguments)?;
             RequestBody::ArchiveChild {
-                token,
+                token: caller.token,
                 name,
                 archived: tool == "archive_session",
             }
@@ -472,19 +479,21 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
         }
         Some("set_directory") => {
             let SetDirectory { directory } = serde_json::from_value(arguments)?;
-            RequestBody::SetDirectory { token, directory }
+            RequestBody::SetDirectory { caller, directory }
         }
-        Some("notify_user") => RequestBody::NotifyUser { token },
+        Some("notify_user") => RequestBody::NotifyUser {
+            token: caller.token,
+        },
         Some("shell") => RequestBody::RunShell {
-            token,
+            caller,
             call: serde_json::from_value(arguments)?,
         },
         Some("shell_process") => RequestBody::ManageProcess {
-            token,
+            caller,
             call: serde_json::from_value(arguments)?,
         },
         _ => RequestBody::CallTool {
-            token,
+            caller,
             call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
         },
     };
@@ -545,7 +554,7 @@ pub fn serve(
                 }
                 Some("tools/call") => {
                     scope.spawn(move || {
-                        let (text, failed) = match call(socket, token, &params) {
+                        let (text, failed) = match call(socket, token, params) {
                             Ok(text) => (text, false),
                             Err(error) => (format!("{error:#}"), true),
                         };
@@ -681,8 +690,9 @@ fn a_transcript_comes_with_the_state_it_shows() {
                 }
             }
         });
-        let params = json!({"name":"read_session", "arguments":{"session":7}});
-        let read = call(&socket, "", &params).unwrap();
+        let params = json!({"name":"read_session", "arguments":{"session":7},
+            "_meta":{"claudecode/toolUseId":"t"}});
+        let read = call(&socket, "", params).unwrap();
         assert_eq!(read, "Turn completed.\n\nState: idle");
     });
 }

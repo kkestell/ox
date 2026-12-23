@@ -80,9 +80,9 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, ChildExit, ClientInfo, Decision, HarnessInfo, Hello, HelloReply,
-    PROTOCOL, ProcessCall, ProcessInfo, ProcessState, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, ShellCall, Stop, ToolCall, Welcome,
+    Approval, ApprovalMode, Caller, ChildExit, ClientInfo, Decision, HarnessInfo, Hello,
+    HelloReply, PROTOCOL, ProcessCall, ProcessInfo, ProcessState, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, SessionState, ShellCall, Stop, ToolCall, Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;
