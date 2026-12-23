@@ -15,16 +15,9 @@ export function Steers({ session }: { session: SessionId }) {
   const steers = useStore((state) =>
     state.server?.watched?.id === session ? state.server.watched.steers : none,
   );
-  const held = useStore((state) => {
-    const pending = state.server?.sessions.get(session)?.pending ?? {};
-    return Object.keys(pending).length > 0;
-  });
   if (steers.length === 0) return null;
   return (
     <section className={styles.list} aria-label="Steers waiting">
-      <p className={styles.caption}>
-        {held ? "Waiting for the agent" : "Waiting for the agent’s next step"}
-      </p>
       {steers.map(({ from, text }, index) =>
         from === "User" || (from !== "Ur" && "Session" in from) ? (
           <p key={index} className={styles.steer}>

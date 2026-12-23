@@ -23,7 +23,6 @@ const session = (
   parent: null,
   label: null,
   archived: false,
-  stopped: false,
   mode: "manual",
   asking: false,
   processStarts: [],

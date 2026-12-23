@@ -372,7 +372,7 @@ test("a child nests under its parent, and each shows the other’s messages", as
   });
   const sessions = [...(page.model.state.server?.sessions.values() ?? [])];
   const started = sessions.find(({ parent }) => parent === id);
-  expect(started).toMatchObject({ label: "tests", stopped: false });
+  expect(started).toMatchObject({ label: "tests" });
   page.model.navigate({ kind: "session", id: started?.id ?? "" });
   await page.until(settled(started?.id ?? ""));
   expect(page.watched?.entries[0]).toEqual({

@@ -86,7 +86,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const sidebar = tab.getByRole("complementary", { name: "Sidebar" });
   const add = sidebar.getByRole("button", { name: "Add Workspace" });
   const prompt = tab.getByRole("textbox", { name: "Prompt" });
-  const ready = tab.getByPlaceholder("Ask anything");
+  const ready = tab.getByPlaceholder("Ask anything", { exact: true });
   const transcript = tab.getByRole("region", { name: "Transcript" });
   const addPath = async (path: string) => {
     await tab.getByRole("textbox", { name: "Absolute path" }).fill(path);
@@ -152,13 +152,13 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByText("Focus on startup failures."),
   );
   await tab.getByRole("combobox", { name: "Model" }).selectOption("fixture");
-  await capture("10-settings-pending", tab.getByText(/after this turn/));
+  await capture(
+    "10-settings-pending",
+    tab.getByPlaceholder("Ask anything after this turn"),
+  );
   await button("Stop").click();
   await transcript.getByText("Interrupted", { exact: true }).waitFor();
-  await capture(
-    "11-interrupted",
-    tab.getByText(/^Stopped\. It takes no messages/),
-  );
+  await capture("11-interrupted", ready);
 
   await button("Session").click();
   await capture("12-session-menu", menuItem("Archive"));

@@ -70,7 +70,7 @@
   width: var(--text-xs);
 }
 
-/* Over the composer: a session the user stopped, or what a draft needs. */
+/* Over the composer: why settings can't change, or what a draft needs. */
 .notice {
   display: flex;
   align-items: center;

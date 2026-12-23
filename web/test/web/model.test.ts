@@ -57,7 +57,6 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     parent: null,
     label: null,
     archived: false,
-    stopped: false,
     mode: "manual",
     asking: false,
     processStarts: [],

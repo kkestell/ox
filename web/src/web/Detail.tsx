@@ -42,9 +42,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const phase = useStore(
     (state) => state.server?.sessions.get(id)?.phase ?? null,
   );
-  const stopped = useStore(
-    (state) => state.server?.sessions.get(id)?.stopped ?? false,
-  );
   const archived = useStore(
     (state) => state.server?.sessions.get(id)?.archived ?? false,
   );
@@ -91,20 +88,9 @@ export function SessionDetail({ id }: { id: SessionId }) {
           <Steers session={id} />
           <Approvals session={id} />
         </div>
-        {held && (
-          <p role="status" className={styles.notice}>
-            The new settings apply after this turn. Messages wait for them.
-          </p>
-        )}
         {refused !== null && (
           <p role="status" className={styles.notice}>
             Can’t change settings: {refused}
-          </p>
-        )}
-        {stopped && !running && (
-          <p role="status" className={styles.notice}>
-            Stopped. It takes no messages, and its reports wait, until you send
-            a prompt.
           </p>
         )}
         <div className={styles.toolbar}>

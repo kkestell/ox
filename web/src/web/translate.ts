@@ -45,7 +45,6 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     parent: info.parent === null ? null : String(info.parent),
     label: info.parent === null ? null : info.name,
     archived: info.archived,
-    stopped: info.paused,
     mode: info.mode,
     asking: info.asking,
     processStarts: info.processes

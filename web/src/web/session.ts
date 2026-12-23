@@ -76,11 +76,6 @@ export type SessionSummary = {
   label: string | null;
   /** Archived sessions refuse messages and leave the session lists. */
   archived: boolean;
-  /**
-   * The user stopped its turn and has not prompted it since: it takes no
-   * messages or reports until the user does.
-   */
-  stopped: boolean;
   mode: ApprovalMode;
   /** Whether a tool call of its waits for the user's approval. */
   asking: boolean;
