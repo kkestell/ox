@@ -13,7 +13,7 @@ import type {
   ProcessInfo,
   SessionInfo,
   SessionState,
-} from "./urd";
+} from "../shared/urd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";

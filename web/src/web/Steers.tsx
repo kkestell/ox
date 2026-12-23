@@ -3,7 +3,7 @@ import type { SessionId } from "./session";
 import { SentImages } from "./Images";
 import styles from "./Steers.module.css";
 import { useStore } from "./store";
-import type { Message } from "./urd";
+import type { Message } from "../shared/urd";
 
 /** No steers, so a selector that reads none returns the same each time. */
 const none: readonly Message[] = [];

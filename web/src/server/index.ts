@@ -1,13 +1,22 @@
 // Serves the page and relays each of its WebSockets to a urd connection of its
-// own. The page speaks urd's protocol; this only moves lines, and looks up the
-// folders a browser cannot see.
+// own. The page speaks urd's protocol there; this only moves lines. It also
+// looks up the folders a browser cannot see, and serves the images of messages,
+// each over another urd connection, so none holds up a page's.
 
 import { realpath, stat } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { type HTMLBundle, type Server, serve } from "bun";
-import { folderPath, socketPath } from "../shared/api";
+import { text } from "node:stream/consumers";
+import { type BunRequest, type HTMLBundle, type Server, serve } from "bun";
+import { folderPath, imagePath, socketPath } from "../shared/api";
+import { mediaType } from "../shared/images";
+import {
+  type Hello,
+  protocol,
+  type RequestBody,
+  type Response as Reply,
+} from "../shared/urd";
 
 /** The socket urd serves, as `Paths::from_env` in `crates/ur-protocol` finds it. */
 export function urdSocket(env: NodeJS.ProcessEnv) {
@@ -17,17 +26,35 @@ export function urdSocket(env: NodeJS.ProcessEnv) {
   );
 }
 
+/** Whether `request` reached this server by its own name, not a rebound DNS name. */
+function acceptsHost(request: Request, { host, port }: URL) {
+  const asked = request.headers.get("host");
+  return asked === host || asked === `localhost:${port}`;
+}
+
 /**
  * Whether the page this server serves sent `request`. Any site can reach a
  * local port, and urd runs what it is told.
  */
-function acceptsOrigin(request: Request, { host, port }: URL) {
-  const asked = request.headers.get("host");
+function acceptsOrigin(request: Request, url: URL) {
   // A matching Origin and Host alone would also accept a rebound DNS name.
-  return (
-    (asked === host || asked === `localhost:${port}`) &&
-    request.headers.get("origin") === `http://${asked}`
-  );
+  const origin = `http://${request.headers.get("host")}`;
+  return acceptsHost(request, url) && request.headers.get("origin") === origin;
+}
+
+/** The one reply of the urd at `path` to `body`, or nothing if it refuses this build. */
+async function ask(path: string, body: RequestBody) {
+  const urd = connect(path);
+  const hello: Hello = {
+    protocol,
+    name: "ur-web",
+    build: "dev",
+    pid: process.pid,
+  };
+  // urd closes a connection once it has answered all it was sent.
+  urd.end(`${JSON.stringify(hello)}\n${JSON.stringify({ id: 1, ...body })}\n`);
+  const [, reply] = (await text(urd)).split("\n");
+  return reply ? (JSON.parse(reply) as Reply) : undefined;
 }
 
 type Relay = { urd: Socket | null };
@@ -67,6 +94,27 @@ export function startServer({
             ? new Response(await realpath(path))
             : new Response(`${path} is not a directory`, { status: 404 });
         },
+      },
+      // An image element's request has no Origin. Another site's page can guess
+      // no image's ID, nor read what it shows.
+      [`${imagePath}/:id`]: async (
+        request: BunRequest<`${typeof imagePath}/:id`>,
+        server: Server<Relay>,
+      ) => {
+        if (!acceptsHost(request, server.url)) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const image = request.params.id;
+        const reply = await ask(path, { type: "read_image", image });
+        if (reply?.type !== "image") {
+          return new Response("No such image", { status: 404 });
+        }
+        const bytes = Uint8Array.fromBase64(reply.data);
+        return new Response(bytes, {
+          headers: {
+            "Content-Type": mediaType(bytes) ?? "application/octet-stream",
+          },
+        });
       },
     },
     websocket: {

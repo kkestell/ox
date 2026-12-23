@@ -423,6 +423,10 @@ new `session_id`.
 - Titles: `{"type":"custom-title","customTitle":...}` from `/rename` and
   `{"type":"ai-title","aiTitle":...}`, repeated through the file; the last of
   each wins, custom over generated.
+- Images of prompts: a copy of each in
+  `/private/tmp/claude-<uid>/<encoded-cwd>/<uuid>/images/<n>.png`, readable only
+  by the user, wherever `CLAUDE_CONFIG_DIR` and `TMPDIR` point. It stays after
+  Claude exits (2.1.356).
 - Slash commands appear in transcripts and replayed prompts as
   `<command-message>…</command-message><command-name>/…</command-name><command-args>…</command-args>`,
   without the rendered skill body.

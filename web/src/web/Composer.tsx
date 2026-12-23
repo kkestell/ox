@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { IconButton } from "./Button";
 import styles from "./Composer.module.css";
 import { Previews } from "./Images";
+import { blank } from "./model";
 
 /**
  * The files a paste brings, unless it is of rich text, which some apps copy
@@ -43,7 +44,7 @@ export function Composer({
   onStop?: (() => void) | undefined;
 }) {
   const picker = useRef<HTMLInputElement>(null);
-  const sendable = !sendDisabled && (text.trim() !== "" || images.length > 0);
+  const sendable = !sendDisabled && !blank({ text, images });
   const attach = (files: readonly File[]) =>
     onChange({ images: [...images, ...files] });
   return (

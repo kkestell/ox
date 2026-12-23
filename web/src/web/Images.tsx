@@ -1,42 +1,14 @@
 import { ImageOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { imagePath } from "../shared/api";
+import type { Image } from "../shared/urd";
 import { IconButton } from "./Button";
 import styles from "./Images.module.css";
-import { store } from "./store";
-import type { Image } from "./urd";
 
-/** A URL for `blob` while it is shown. */
-function useUrl(blob: Blob | null) {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    if (blob === null) return;
-    const made = URL.createObjectURL(blob);
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [blob]);
-  return url;
-}
-
-/** One image of a message, fetched once shown. It opens full size in a tab of its own. */
-function SentImage({ image: { id, media_type: type } }: { image: Image }) {
-  const [blob, setBlob] = useState<Blob | null>(null);
+/** One image of a message. It opens full size in a tab of its own. */
+function SentImage({ image }: { image: Image }) {
+  // As when the link closes. The history that follows shows it anew.
   const [failed, setFailed] = useState(false);
-  const url = useUrl(blob);
-  useEffect(() => {
-    let shown = true;
-    store.image(id).then(
-      (data) => {
-        if (shown) setBlob(new Blob([Uint8Array.fromBase64(data)], { type }));
-      },
-      // As when the link closes. The history that follows shows it anew.
-      () => {
-        if (shown) setFailed(true);
-      },
-    );
-    return () => {
-      shown = false;
-    };
-  }, [id, type]);
   if (failed) {
     return (
       <span className={styles.sent}>
@@ -44,6 +16,7 @@ function SentImage({ image: { id, media_type: type } }: { image: Image }) {
       </span>
     );
   }
+  const url = `${imagePath}/${image.id}`;
   return (
     <a
       className={styles.sent}
@@ -52,7 +25,11 @@ function SentImage({ image: { id, media_type: type } }: { image: Image }) {
       rel="noreferrer"
       title="Open Image"
     >
-      {url !== undefined && <img src={url} alt="Attached to the prompt" />}
+      <img
+        src={url}
+        alt="Attached to the prompt"
+        onError={() => setFailed(true)}
+      />
     </a>
   );
 }
@@ -77,7 +54,12 @@ function Preview({
   /** Absent while it cannot be removed. */
   onRemove: (() => void) | undefined;
 }) {
-  const url = useUrl(file);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
   return (
     <li className={styles.preview} title={file.name}>
       {/* A file this browser cannot show shows its name. */}

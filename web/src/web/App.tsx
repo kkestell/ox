@@ -52,7 +52,8 @@ function Main() {
     return <DraftDetail key={draft.id} draft={draft} />;
   }
   if (route.kind === "session" && sessions.has(route.id)) {
-    return <SessionDetail id={route.id} />;
+    // Keyed, so files picked for one session never go to the next.
+    return <SessionDetail key={route.id} id={route.id} />;
   }
   if (route.kind === "session") {
     return (

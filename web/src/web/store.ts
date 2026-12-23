@@ -69,9 +69,9 @@ export const store = new Model({
       // Relative to the page, in ws: or wss: as the page is in http: or https:.
       () => new WebSocket(socketPath),
       (path) => fetch(folderPath, { method: "POST", body: path }),
-      encode,
       stored("local", "ur.workspaces"),
     ),
+  encode,
   layout: stored("local", "ur.layout"),
   reloadedFor: stored("session", "ur.reloadedFor"),
   reload: () => location.reload(),

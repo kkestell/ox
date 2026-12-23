@@ -2,7 +2,7 @@
 // here.
 
 import type { AgentId, SessionSummary } from "./session";
-import type { Model, Setting } from "./urd";
+import type { Model, Setting } from "../shared/urd";
 
 /** A model, and one of the efforts it takes, or null if it takes none. */
 type Picked = { model: Model; effort: string | null };

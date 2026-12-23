@@ -2,7 +2,7 @@
 // current from urd and carries out the other.
 
 import type { Entry, TranscriptChange } from "./entries";
-import type { ApprovalMode, Message, Model, Setting } from "./urd";
+import type { ApprovalMode, Message, Model, Setting } from "../shared/urd";
 
 /** urd's session ID in decimal. */
 export type SessionId = string;
@@ -169,7 +169,8 @@ export type Command =
       settings: Record<string, string>;
       mode: ApprovalMode;
       text: string;
-      images: readonly File[];
+      /** Files in base64. */
+      images: readonly string[];
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a
@@ -185,10 +186,8 @@ export type Command =
       type: "session.prompt";
       session: SessionId;
       text: string;
-      images: readonly File[];
+      images: readonly string[];
     }
-  /** Asks for the contents of a message's image. */
-  | { type: "session.image"; image: string }
   /** Changes one of an idle session's settings. */
   | {
       type: "session.configure";
@@ -225,8 +224,6 @@ type Values = {
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
   "session.create": { session: SessionId };
-  /** The image's file in base64. */
-  "session.image": { data: string };
 };
 
 export type Result<T extends Command["type"]> = T extends keyof Values

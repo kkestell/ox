@@ -1,18 +1,7 @@
 // The files a user attaches to a prompt, as the images urd takes.
 
-import { imagesLimit } from "./urd";
-
-/** Whether `bytes` start as a file of a format urd takes: PNG, JPEG, GIF, or WebP. */
-function accepted(bytes: Uint8Array) {
-  const start = String.fromCharCode(...bytes.subarray(0, 12));
-  return (
-    start.startsWith("\x89PNG\r\n\x1a\n") ||
-    start.startsWith("\xff\xd8\xff") ||
-    start.startsWith("GIF87a") ||
-    start.startsWith("GIF89a") ||
-    (start.startsWith("RIFF") && start.endsWith("WEBP"))
-  );
-}
+import { mediaType } from "../shared/images";
+import { imagesLimit } from "../shared/urd";
 
 /** `file`, an image in a format this browser reads, as a JPEG. */
 async function convert(file: File) {
@@ -46,14 +35,14 @@ async function convert(file: File) {
 }
 
 /**
- * `files` in base64, those in other formats converted. Rejects if one is not
- * an image, or if they are too large together.
+ * `files` in base64, those in other formats converted. Rejects if one neither
+ * starts as urd's formats do nor converts, or if they are too large together.
  */
 export async function encode(files: readonly File[]) {
   const images = await Promise.all(
     files.map(async (file) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      return accepted(bytes) ? bytes : convert(file);
+      return mediaType(bytes) === null ? convert(file) : bytes;
     }),
   );
   const size = images.reduce((sum, { length }) => sum + length, 0);

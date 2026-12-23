@@ -14,6 +14,8 @@ use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
 use super::pending::Pending;
 use crate::server::Watch;
 
+/// The title a session gets from the first of its user's prompts to give one. A blank `text`, as
+/// with only images, gives none.
 pub(super) fn title(text: &str) -> String {
     text.trim_start()
         .lines()
@@ -22,6 +24,14 @@ pub(super) fn title(text: &str) -> String {
         .chars()
         .take(80)
         .collect()
+}
+
+/// The title `item` gives its session, or none.
+fn titled(item: &Item) -> String {
+    match item {
+        Item::Message(message) if message.from == Author::User => title(&message.text),
+        _ => String::new(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -191,6 +201,8 @@ pub(super) struct Unsaved {
     pub items: BTreeSet<usize>,
     /// IDs of prompts the agent took, to delete.
     pub taken: Vec<i64>,
+    /// IDs of steers the agent held as its work ended, which it never takes.
+    pub left: Vec<i64>,
     /// Whether to delete the user's prompts waiting and record a pause.
     pub paused: bool,
     /// Reports of ended turns, to give the parent.
@@ -253,6 +265,8 @@ pub(super) struct Session {
     refused: Option<String>,
     /// The ID of what the user has yet to see, if anything.
     unread: Option<String>,
+    /// Empty before the user's first prompt with text.
+    title: String,
     pub items: Vec<Item>,
     // First unsent byte for growing text; None replaces the whole item.
     changed: BTreeMap<usize, Option<usize>>,
@@ -286,6 +300,9 @@ impl Session {
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
             .count();
+        let title = (items.iter().map(titled))
+            .find(|title| !title.is_empty())
+            .unwrap_or_default();
         Self {
             parent,
             state: State::Starting,
@@ -300,6 +317,7 @@ impl Session {
             next: None,
             refused: None,
             unread,
+            title,
             items,
             changed: BTreeMap::new(),
             watchers: Vec::new(),
@@ -314,9 +332,10 @@ impl Session {
         }
     }
 
-    /// What the session's summary shows that can change once it has a title.
-    pub fn shown(&self) -> (State, Vec<Setting>, Pending, bool, bool, Option<String>) {
+    /// What the session's summary shows that can change.
+    pub fn shown(&self) -> impl PartialEq + use<> {
         (
+            self.title.clone(),
             self.state.clone(),
             self.settings.clone(),
             self.pending.clone(),
@@ -344,15 +363,7 @@ impl Session {
         info.unread.clone_from(&self.unread);
         info.settings.clone_from(&self.settings);
         self.pending.summarize(info);
-        if info.title.is_empty()
-            && let Some(Item::Message(Message {
-                from: Author::User,
-                text,
-                ..
-            })) = self.items.last()
-        {
-            info.title = title(text);
-        }
+        info.title.clone_from(&self.title);
     }
 
     pub fn watch(&mut self, watch: &Arc<Watch>) {
@@ -549,6 +560,11 @@ impl Session {
         Some(steer)
     }
 
+    /// The steers the agent holds, including any cancelled since.
+    pub fn offered(&self) -> &[Prompt] {
+        &self.offered
+    }
+
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.unsaved.taken.push(prompt.id);
@@ -722,6 +738,9 @@ impl Session {
             self.unsaved.items.insert(index);
         }
         self.changed.insert(index, None);
+        if self.title.is_empty() {
+            self.title = titled(&item);
+        }
         self.items.push(item);
     }
 
@@ -744,7 +763,8 @@ impl Session {
     }
 
     fn finish(&mut self, outcome: Outcome) {
-        self.offered.clear();
+        let left = self.offered.drain(..).map(|steer| steer.id);
+        self.unsaved.left.extend(left);
         self.close_items();
         let notify = self.turn.as_ref().is_some_and(|turn| turn.notify);
         let failed = self.parent.is_none() && matches!(outcome, Outcome::Failed(_));

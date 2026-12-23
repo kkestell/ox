@@ -164,8 +164,9 @@ fn models(reply: &Value) -> Result<Vec<Model>> {
     Ok(models)
 }
 
-/// The variables to launch Claude with, so it keeps its files in `home` and ignores the user's
-/// Claude settings and the inherited `ANTHROPIC_*` and `CLAUDE*` variables.
+/// The variables to launch Claude with, so it keeps its settings and conversations in `home` and
+/// ignores the user's Claude settings and the inherited `ANTHROPIC_*` and `CLAUDE*` variables. It
+/// still leaves a copy of each image of a prompt in a temporary directory of its own.
 fn environment(home: &Path) -> Vec<(OsString, Option<OsString>)> {
     env::vars_os()
         .map(|(key, _)| key)

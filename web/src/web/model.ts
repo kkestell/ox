@@ -21,7 +21,7 @@ import { type View, viewOf } from "./pages";
 import { lastPicked, type Offer, offerOf, pick, settingsOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
-import type { ApprovalMode } from "./urd";
+import type { ApprovalMode } from "../shared/urd";
 
 /**
  * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
@@ -36,10 +36,11 @@ type Composed = {
   /** The session's folder, where it goes as a draft if the session disappears. */
   cwd: string;
   /**
-   * Set while it is on its way as a prompt. It cannot change until urd
-   * answers, so what is sent is what is shown.
+   * Set while it is on its way as a prompt: "encoding" until its images are
+   * ready, when it can still be given back, then "sending" until urd answers.
+   * It cannot change meanwhile, so what is sent is what is shown.
    */
-  pending: boolean;
+  pending: false | "encoding" | "sending";
 };
 
 /** One setting on its way to a session. */
@@ -102,6 +103,8 @@ export type Host = {
     leave(): void;
   };
   connect(events: ConnectionEvents): Socket;
+  /** `files` in base64, as urd takes images. Rejects if it wouldn't take them. */
+  encode(files: readonly File[]): Promise<readonly string[]>;
   /** The layout, kept across visits. */
   layout: Stored;
   /** The refusal this tab last reloaded to get past. */
@@ -137,7 +140,7 @@ function messageOf(error: unknown) {
 }
 
 /** Whether there is nothing in a prompt to send. */
-function blank({ text, images }: Pick<Composed, "text" | "images">) {
+export function blank({ text, images }: Pick<Composed, "text" | "images">) {
   return text.trim() === "" && images.length === 0;
 }
 
@@ -505,15 +508,17 @@ export class Model {
     this.hold(id, "starting");
     const { agent, cwd, text, images, mode } = draft;
     const picked = settingsOf(draft.offer).map(({ id, value }) => [id, value]);
-    const started = await this.run("Can’t Start Session", {
-      type: "session.create",
-      agent,
-      cwd,
-      settings: Object.fromEntries(picked) as Record<string, string>,
-      mode,
-      text,
-      images,
-    });
+    const started = await this.attempt("Can’t Start Session", async () =>
+      this.request({
+        type: "session.create",
+        agent,
+        cwd,
+        settings: Object.fromEntries(picked) as Record<string, string>,
+        mode,
+        text,
+        images: await this.host.encode(images),
+      }),
+    );
     if (started === undefined) {
       this.release(id);
       return;
@@ -575,21 +580,39 @@ export class Model {
 
   /**
    * Sends what is composed for `session` as a prompt, which starts a turn
-   * or steers the one running. It clears once urd takes it, and a
-   * refused prompt stays in the composer.
+   * or steers the one running. It clears once urd takes it, and one refused,
+   * or given back before it went to urd, stays in the composer.
    */
   async send(session: SessionId) {
     const composed = this.state.composing.get(session);
     if (!composed || blank(composed) || composed.pending) return;
     this.host.askToNotify();
-    this.putComposed(session, { ...composed, pending: true });
+    const encoding: Composed = { ...composed, pending: "encoding" };
+    this.putComposed(session, encoding);
+    const images = await this.attempt("Can’t Send", () =>
+      this.host.encode(composed.images),
+    );
+    // It was given back meanwhile.
+    if (this.state.composing.get(session) !== encoding) return;
+    if (images === undefined) {
+      this.giveBack(session);
+      return;
+    }
+    this.putComposed(session, { ...composed, pending: "sending" });
     const sent = await this.run("Can’t Send", {
       type: "session.prompt",
       session,
       text: composed.text,
-      images: composed.images,
+      images,
     });
     this.putComposed(session, sent === undefined ? composed : null);
+  }
+
+  /** Gives back the prompt for `session` if it has yet to go to urd. */
+  private giveBack(session: SessionId) {
+    const composed = this.state.composing.get(session);
+    if (composed?.pending !== "encoding") return;
+    this.putComposed(session, { ...composed, pending: false });
   }
 
   /** Keeps what is composed for `session`; nothing for null or an empty prompt. */
@@ -599,12 +622,6 @@ export class Model {
     if (composed && !empty) composing.set(session, composed);
     else composing.delete(session);
     this.set({ composing });
-  }
-
-  /** The contents of a message's `image`, in base64. */
-  async image(image: string) {
-    const { data } = await this.request({ type: "session.image", image });
-    return data;
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */
@@ -658,11 +675,15 @@ export class Model {
     this.set({ answering });
   }
 
+  /** Ends the turn, and gives back a prompt that would follow it. */
   async cancel(session: SessionId) {
+    this.giveBack(session);
     await this.run("Can’t Stop the Turn", { type: "session.cancel", session });
   }
 
+  /** Closes the session, and gives back a prompt that would open it again. */
   async stop(session: SessionId) {
+    this.giveBack(session);
     await this.run("Can’t Close Session", { type: "session.stop", session });
   }
 
@@ -714,13 +735,15 @@ export class Model {
     return this.socket.send(command);
   }
 
-  /** Sends `command`; on failure shows an alert titled `title` and resolves undefined. */
-  private async run<T extends Command>(
-    title: string,
-    command: T,
-  ): Promise<Result<T["type"]> | undefined> {
+  /** Sends `command`, as `attempt` does. */
+  private run<T extends Command>(title: string, command: T) {
+    return this.attempt(title, () => this.request(command));
+  }
+
+  /** Does `work`; on failure shows an alert titled `title` and resolves undefined. */
+  private async attempt<T>(title: string, work: () => Promise<T>) {
     try {
-      return await this.request(command);
+      return await work();
     } catch (error) {
       this.set({ dialog: { kind: "alert", title, message: messageOf(error) } });
       return undefined;

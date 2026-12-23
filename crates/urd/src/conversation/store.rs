@@ -47,16 +47,19 @@ CREATE TABLE inbox (
     session INTEGER NOT NULL REFERENCES sessions(id),
     message TEXT NOT NULL
 ) STRICT;
--- The contents of messages' images. An inbox row takes its images with it unless the agent took
--- the message, which leaves them to the conversation.
+-- The contents of messages' images. An inbox row takes its images with it, except those of a
+-- message the agent took, which are the conversation's, and of a dropped one it may still take,
+-- which are held, by the ID the row had, until the agent no longer can.
 CREATE TABLE images (
     id TEXT PRIMARY KEY,
     inbox INTEGER REFERENCES inbox(id) ON DELETE CASCADE,
+    held INTEGER,
     data TEXT NOT NULL
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
+CREATE INDEX held ON images(held);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 18;";
+PRAGMA user_version = 19;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -111,7 +114,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 18,
+        version == 19,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -209,7 +212,7 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>) -> Result<Prompt>
     let prompt = db.last_insert_rowid();
     for (image, contents) in saved.images.iter().zip(&message.images) {
         db.execute(
-            "INSERT INTO images VALUES (?, ?, ?)",
+            "INSERT INTO images(id, inbox, data) VALUES (?, ?, ?)",
             params![image.id, prompt, contents.base64],
         )?;
     }
@@ -242,6 +245,22 @@ fn pause(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The title of session `id`, empty before its first prompt with text.
+fn title(db: &Connection, id: i64) -> Result<String> {
+    let mut query = db.prepare(
+        "SELECT json_extract(body,'$.Message.text') FROM items
+            WHERE session=? AND json_extract(body,'$.Message.from')='User' ORDER BY position",
+    )?;
+    let mut rows = query.query([id])?;
+    while let Some(row) = rows.next()? {
+        let title = super::session::title(&row.get::<_, String>(0)?);
+        if !title.is_empty() {
+            return Ok(title);
+        }
+    }
+    Ok(String::new())
+}
+
 /// Whether `parent`, or no session, has a child called `name`.
 fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
     let mut query = db.prepare("SELECT 1 FROM sessions WHERE parent IS ? AND name=?")?;
@@ -260,6 +279,8 @@ impl Store {
         if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
         }
+        // No agent is left to take their messages.
+        tx.execute("DELETE FROM images WHERE held IS NOT NULL", [])?;
         {
             let mut query = tx.prepare(
                 "SELECT id, state FROM sessions WHERE json_type(state, '$.Stopped') IS NULL",
@@ -357,13 +378,8 @@ impl Store {
     pub fn summaries(&self) -> Result<BTreeMap<i64, SessionInfo>> {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare(
-            "SELECT id, directory, harness, state, settings,
-                (SELECT json_extract(body,'$.Message.text') FROM items
-                 WHERE session=id AND json_extract(body,'$.Message.from')='User'
-                 AND trim(json_extract(body,'$.Message.text'), char(9,10,13,32))<>''
-                 ORDER BY position LIMIT 1), archived, parent, name, paused, mode, pending,
-                unread, origin
-                FROM sessions",
+            "SELECT id, directory, harness, state, settings, origin, archived, parent, name, paused,
+                mode, pending, unread FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -371,15 +387,14 @@ impl Store {
             let id = row.get(0)?;
             let state = serde_json::from_str::<State>(&row.get::<_, String>(3)?)?;
             let settings = serde_json::from_str(&row.get::<_, String>(4)?)?;
-            let prompt: Option<String> = row.get(5)?;
             let info = SessionInfo {
                 id,
                 parent: row.get(7)?,
                 name: row.get(8)?,
-                origin: row.get(13)?,
+                origin: row.get(5)?,
                 directory: row.get(1)?,
                 harness: row.get(2)?,
-                title: super::session::title(&prompt.unwrap_or_default()),
+                title: title(&db, id)?,
                 settings,
                 pending: serde_json::from_str(&row.get::<_, String>(11)?)?,
                 refused: None,
@@ -653,11 +668,21 @@ impl Store {
             )?;
         }
         for prompt in &unsaved.taken {
-            tx.execute("UPDATE images SET inbox=NULL WHERE inbox=?", [prompt])?;
+            tx.execute(
+                "UPDATE images SET inbox=NULL, held=NULL WHERE inbox=?1 OR held=?1",
+                [prompt],
+            )?;
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
         if unsaved.paused {
+            for steer in session.offered() {
+                let sql = "UPDATE images SET inbox=NULL, held=?1 WHERE inbox=?1";
+                tx.execute(sql, [steer.id])?;
+            }
             pause(&tx, id)?;
+        }
+        for prompt in &unsaved.left {
+            tx.execute("DELETE FROM images WHERE held=?", [prompt])?;
         }
         for text in &unsaved.reports {
             report(&tx, id, text)?;

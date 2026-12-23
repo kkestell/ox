@@ -870,6 +870,12 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert_eq!(items[7..], continued());
 }
 
+/// PNG files of one pixel, in base64.
+const BLACK: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+const WHITE: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==";
+
 struct Agent<'a> {
     paths: &'a Paths,
     listener: TcpListener,
@@ -964,21 +970,25 @@ impl<'a> Agent<'a> {
         body
     }
 
-    /// Sends an image without text, which the model gets.
-    fn look(&self) {
-        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+    /// Sends `text` with the PNG file `image`, in base64.
+    fn show(&self, text: &str, image: &str) {
         let send = RequestBody::Send {
             session: self.id,
-            text: String::new(),
-            images: Attachments::try_from(vec![png.to_owned()]).unwrap(),
+            text: text.into(),
+            images: Attachments::try_from(vec![image.to_owned()]).unwrap(),
         };
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+    }
+
+    /// Sends an image without text, which the model gets.
+    fn look(&self) {
+        self.show("", BLACK);
         let (mut stream, body) = self.accept();
-        assert!(has(&body, "image/png"), "{body}");
+        assert!(has(&body, BLACK), "{body}");
         self.answer(&mut stream, "A dot.");
     }
 
-    /// Steers work whose answer is held, after choosing a low effort in place of a high one.
+    /// Steers work whose answer is held with an image and `steer`, after choosing a low effort in place of a high one.
     /// Whether the agent reads the steer before or after that answer ends its turn, it answers
     /// the steer in the same work, and the effort changes after it.
     fn steer(&self, text: &str, steer: &str) {
@@ -990,11 +1000,10 @@ impl<'a> Agent<'a> {
         assert_eq!(effort(&body), "high", "{body}");
         let accepted = ResponseBody::Accepted;
         assert_eq!(configure(self.paths, self.id, "effort", "low"), accepted);
-        let send = prompt(self.id, steer);
-        assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        self.show(steer, WHITE);
         self.stream(&mut stream, "One.");
         let (mut stream, body) = self.accept();
-        assert!(body["messages"].to_string().contains(steer), "{body}");
+        assert!(has(&body, steer) && has(&body, WHITE), "{body}");
         assert_eq!(effort(&body), "high", "{body}");
         self.answer(&mut stream, "Two.");
         let db = Connection::open(self.paths.database()).unwrap();
@@ -1006,6 +1015,9 @@ impl<'a> Agent<'a> {
             .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
             .collect();
         items.reverse();
+        let images = items[2]["Message"]["images"].take();
+        assert_eq!(images.as_array().unwrap().len(), 1, "{images}");
+        items[2]["Message"]["images"] = json!([]);
         let answer = |text| json!({"Text":{"text":text, "thinking":false, "complete":true}});
         assert_eq!(
             items,

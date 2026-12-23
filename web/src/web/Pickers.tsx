@@ -1,7 +1,7 @@
 import { ChevronsUpDown } from "lucide-react";
 import type { Agent, AgentId } from "./session";
 import styles from "./Pickers.module.css";
-import type { ApprovalMode, Setting } from "./urd";
+import type { ApprovalMode, Setting } from "../shared/urd";
 
 type Choice = { value: string; name: string; disabled?: boolean };
 

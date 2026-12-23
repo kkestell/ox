@@ -1,5 +1,5 @@
 // urd's wire types, as `crates/ur-protocol` defines them. Its tests pin their
-// JSON. Those the page does not use are left out.
+// JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
 export const protocol = 25;
@@ -128,7 +128,7 @@ export type SessionInfo = {
 };
 
 /** An image of a message, whose contents `read_image` gets. */
-export type Image = { id: string; media_type: string };
+export type Image = { id: string };
 
 export type Message = {
   /**
@@ -176,9 +176,14 @@ export type RequestBody =
       mode: ApprovalMode;
       text: string;
       /** Files in base64. */
-      images: string[];
+      images: readonly string[];
     }
-  | { type: "send"; session: number; text: string; images: string[] }
+  | {
+      type: "send";
+      session: number;
+      text: string;
+      images: readonly string[];
+    }
   | { type: "read_image"; image: string }
   | { type: "configure"; session: number; setting: string; value: string }
   | {

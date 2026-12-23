@@ -6,3 +6,6 @@ export const socketPath = "/api/ws";
  * urd names a session's directory, or answers with why it cannot be one.
  */
 export const folderPath = "/api/folder";
+
+/** Has the file of each image of a message, at its ID. */
+export const imagePath = "/api/image";

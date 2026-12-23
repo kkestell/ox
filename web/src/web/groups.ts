@@ -2,7 +2,7 @@
 
 import type { Offer } from "./offer";
 import type { AgentId, SessionPhase, SessionSummary } from "./session";
-import type { ApprovalMode } from "./urd";
+import type { ApprovalMode } from "../shared/urd";
 
 /** A session this browser is composing, not yet started. */
 export type Draft = {

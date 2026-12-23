@@ -16,7 +16,7 @@ import {
 } from "../../src/web/model";
 import { offerOf, settingsOf } from "../../src/web/offer";
 import { Pages } from "../../src/web/pages";
-import type { Model as Offered, Setting } from "../../src/web/urd";
+import type { Model as Offered, Setting } from "../../src/shared/urd";
 
 const work = "/work/app";
 
@@ -117,6 +117,8 @@ class Page {
   /** The notices the page shows, by tag, with what a click on each does. */
   readonly notices = new Map<string, { text: string; open: () => void }>();
   asks = 0;
+  /** Holds each prompt back until it resolves. */
+  encoding = Promise.resolve();
 
   constructor(
     path = "/",
@@ -175,6 +177,10 @@ class Page {
             }),
           close: () => {},
         };
+      },
+      encode: async (files) => {
+        await this.encoding;
+        return files.map(({ name }) => name);
       },
       layout,
       reloadedFor,
@@ -305,11 +311,12 @@ test("an image alone is a prompt, and is kept like text", async () => {
   page.connect(snapshot(summary("a", "ready")));
   page.model.compose("a", { images: [image] });
   const refused = page.model.send("a");
+  await settled();
   expect(page.last("session.prompt").command).toEqual({
     type: "session.prompt",
     session: "a",
     text: "",
-    images: [image],
+    images: ["image.png"],
   });
   page.last("session.prompt").reject(new Error("Too large"));
   await refused;
@@ -327,14 +334,57 @@ test("an image alone is a prompt, and is kept like text", async () => {
   page.model.newDraft(work);
   expect(page.state.route).not.toEqual(route);
   void page.model.submitDraft(route.id);
+  await settled();
   expect(page.last("session.create").command).toMatchObject({
     text: "",
-    images: [image],
+    images: ["image.png"],
   });
 
   page.disconnect();
   page.incompatible();
   expect(page.reloads).toBe(0);
+});
+
+/** A page on running session a, sending `image` and holding it as it is encoded. */
+async function encoding() {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a", "running")));
+  const held = Promise.withResolvers<void>();
+  page.encoding = held.promise;
+  page.model.compose("a", { images: [image] });
+  void page.model.send("a");
+  await settled();
+  const prompts = () =>
+    page.commands().filter(({ type }) => type === "session.prompt");
+  return { page, prompts, encode: held.resolve };
+}
+
+test("stopping a turn or closing a session gives back a prompt whose images are not ready", async () => {
+  for (const [stop, type] of [
+    [(page: Page) => page.model.cancel("a"), "session.cancel"],
+    [(page: Page) => page.model.stop("a"), "session.stop"],
+  ] as const) {
+    const { page, prompts, encode } = await encoding();
+    void stop(page);
+    expect(page.commands().at(-1)?.type).toBe(type);
+    const back = { images: [image], pending: false };
+    expect(page.state.composing.get("a")).toMatchObject(back);
+    page.model.compose("a", { text: "Look" });
+    encode();
+    await settled();
+    expect(prompts()).toEqual([]);
+    expect(page.state.composing.get("a")).toMatchObject({
+      ...back,
+      text: "Look",
+    });
+
+    void page.model.send("a");
+    await settled();
+    expect(prompts()).toHaveLength(1);
+    // What urd may have taken is not given back.
+    void stop(page);
+    expect(page.state.composing.get("a")?.pending).toBe("sending");
+  }
 });
 
 test("a session listed again keeps its unsent text", () => {
@@ -378,11 +428,13 @@ function asking(page: Page, text: string) {
   return route.id;
 }
 
+/** Waits until every reaction to what has happened is over, as to encoded images. */
+const settled = () => Bun.sleep(0);
+
 /** Has the agent last asked offer `models`. */
 async function answer(page: Page) {
   page.last("agent.models").resolve({ models });
-  // Past every reaction to it.
-  await Bun.sleep(0);
+  await settled();
 }
 
 /** Shows a new draft saying `text`, whose agent has answered, and returns its id. */
@@ -413,6 +465,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   page.connect(snapshot());
   const id = await draft(page, "Fix the bug");
   const refused = page.model.submitDraft(id);
+  await settled();
   expect(page.last("session.create").command).toEqual({
     type: "session.create",
     agent: "test",
@@ -427,6 +480,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   page.model.editDraft(id, { text: "Something else" });
   page.model.discardDraft(id);
   void page.model.submitDraft(id);
+  await settled();
   expect(creates(page)).toHaveLength(1);
 
   page.last("session.create").reject(new Error("The agent is busy"));
@@ -438,6 +492,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   expect(page.state.dialog).toMatchObject({ message: "The agent is busy" });
 
   const accepted = page.model.submitDraft(id);
+  await settled();
   page.emit({ type: "session", session: summary("s9", "opening") });
   // The draft shows until urd says which session is its own.
   expect(page.state.route).toEqual({ kind: "draft", id });
@@ -466,6 +521,7 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   expect(shown(page, id).offer).toEqual({ state: "asking" });
   expect(ready()).toBeFalse();
   void page.model.submitDraft(id);
+  await settled();
   expect(creates(page)).toEqual([]);
 
   page.last("agent.models").reject(new Error("Pi has no model"));
@@ -520,6 +576,7 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
   // One that takes no effort is sent none.
   page.model.pickSetting(id, "model", "plain");
   void page.model.submitDraft(id);
+  await settled();
   expect(page.last("session.create").command).toMatchObject({
     settings: { model: "plain" },
   });
@@ -600,6 +657,7 @@ test("a draft's mode is what it sends, and New Session reuses only an untouched 
 
   page.model.editDraft(id, { text: "Go" });
   void page.model.submitDraft(id);
+  await settled();
   expect(page.last("session.create").command).toMatchObject({ mode: "yolo" });
   // What is on its way cannot change.
   page.model.editDraft(id, { mode: "manual" });
@@ -645,6 +703,7 @@ test("a draft waits for the workspace it asked for, and keeps its own if refused
     pending: false,
   });
   void page.model.submitDraft(id);
+  await settled();
   expect(page.last("session.create").command).toMatchObject({
     cwd: "/other",
   });
@@ -657,6 +716,7 @@ test("replies in reverse order settle each draft, and only the shown one routes"
   const second = await draft(page, "Second");
   const firstDone = page.model.submitDraft(first);
   const secondDone = page.model.submitDraft(second);
+  await settled();
   const [one, two] = page.sent.filter(
     ({ command }) => command.type === "session.create",
   );
@@ -684,6 +744,7 @@ test("a prompt can follow a setting change at once, and a change the server refu
   const refused = page.model.configure("a", "model", "plain");
   page.model.compose("a", { text: "Next" });
   void page.model.send("a");
+  await settled();
   // In order, so the server holds the prompt until the change applies.
   expect(page.commands().slice(-2)).toEqual([
     {
@@ -709,6 +770,7 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
   const refused = page.model.send("s1");
   page.model.compose("s1", { text: "Changed" });
   void page.model.send("s1");
+  await settled();
   expect(page.last("session.prompt").command).toEqual({
     type: "session.prompt",
     session: "s1",
@@ -725,6 +787,7 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
   });
 
   const accepted = page.model.send("s1");
+  await settled();
   page.last("session.prompt").resolve(null);
   await accepted;
   expect(page.state.composing.get("s1")).toBeUndefined();
@@ -867,11 +930,13 @@ test("a draft keeps its agent, and waits for another pick if a restarted server 
   page.connect({ ...snapshot(), agents: [pi] });
   expect(shown(page, id).agent).toBe("test");
   void page.model.submitDraft(id);
+  await settled();
   expect(creates(page)).toEqual([]);
 
   page.model.chooseAgent(id, "pi");
   await answer(page);
   void page.model.submitDraft(id);
+  await settled();
   expect(creates(page)).toMatchObject([{ agent: "pi", text: "Go" }]);
 });
 

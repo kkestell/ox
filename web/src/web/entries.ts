@@ -1,7 +1,7 @@
 // A session's conversation: an ordered list of entries, one for each of urd's
 // items, and the changes that keep it current.
 
-import type { Image } from "./urd";
+import type { Image } from "../shared/urd";
 
 /** The entry's position in its transcript, which only grows. */
 export type EntryId = number;

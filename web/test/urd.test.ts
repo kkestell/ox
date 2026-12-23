@@ -14,12 +14,12 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { startServer, urdSocket } from "../src/server";
-import { folderPath, socketPath } from "../src/shared/api";
+import { folderPath, imagePath, socketPath } from "../src/shared/api";
 import { Connection } from "../src/web/connection";
 import { encode } from "../src/web/encode";
 import type { Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
-import { imagesLimit } from "../src/web/urd";
+import { imagesLimit } from "../src/shared/urd";
 import page from "./fixtures/css-module/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
@@ -113,9 +113,9 @@ class Page {
           events,
           () => socket(server.url.origin),
           (path) => folder(server.url.origin, path),
-          encode,
           kept(),
         ),
+      encode,
       layout: kept(),
       reloadedFor: kept(),
       reload: () => {},
@@ -201,6 +201,11 @@ function folder(origin: string, path: string) {
     headers: { Origin: origin },
     body: path,
   });
+}
+
+function image(id: string, host = server.url.host) {
+  const url = new URL(`${imagePath}/${id}`, server.url);
+  return fetch(url, { headers: { Host: host } });
 }
 
 function shown(entries: readonly Entry[] | undefined) {
@@ -505,14 +510,12 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   await other.until(({ server }) => server?.watched?.steers.length === 1);
   mendPi();
   const sent = other.watched?.steers[0]?.images ?? [];
-  expect(sent.map(({ media_type }) => media_type)).toEqual([
-    "image/png",
-    "image/png",
-  ]);
-  const read = await Promise.all(
-    sent.map((image) => other.model.image(image.id)),
-  );
-  expect(read).toEqual(await encode(images));
+  const read = await Promise.all(sent.map(({ id }) => image(id)));
+  for (const [index, file] of images.entries()) {
+    expect(read[index]?.headers.get("Content-Type")).toBe("image/png");
+    expect(await read[index]?.bytes()).toEqual(await file.bytes());
+  }
+  expect((await image("unknown")).status).toBe(404);
 
   page.model.compose(id, { images: [...images, png(8)] });
   await page.model.send(id);
@@ -610,4 +613,5 @@ test("another site’s page cannot reach urd", async () => {
   });
   expect(opened).toBeFalse();
   expect((await folder("http://example.com", home)).status).toBe(403);
+  expect((await image("any", "example.com")).status).toBe(403);
 });

@@ -332,8 +332,99 @@ fn an_image_lasts_as_long_as_its_message() {
     assert_eq!(store.image(&images[0]).unwrap(), png().base64);
     store.image(&images[1]).unwrap_err();
     store.image(&images[2]).unwrap_err();
-    // A prompt with only an image gives no title.
+}
+
+#[test]
+fn a_dropped_steers_image_lasts_until_the_agent_can_no_longer_take_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let look = Message {
+        images: vec![png()],
+        ..from_user("look")
+    };
+    // Interrupts work whose agent holds two steers, each with an image.
+    let interrupted = || {
+        let id = create(&store, None, &from_user("one"));
+        let first = store.waiting(id).unwrap();
+        let mut s = Session::new(
+            None,
+            Vec::new(),
+            Pending::default(),
+            None,
+            Vec::new(),
+            first,
+        );
+        s.apply(startup()).unwrap();
+        s.prompt().unwrap();
+        save(&store, id, &mut s);
+        store.enqueue(id, &look).unwrap();
+        store.enqueue(id, &look).unwrap();
+        s.wait(store.waiting(id).unwrap());
+        let steers = [(); 2].map(|()| s.steer().unwrap());
+        assert!(s.interrupt(1));
+        save(&store, id, &mut s);
+        assert_eq!(store.waiting(id).unwrap(), []);
+        (id, s, steers)
+    };
+    let image = |store: &store::Store, steer: &Prompt| store.image(&steer.message.images[0].id);
+
+    let (id, mut s, [taken, left]) = interrupted();
+    s.apply(Change::Taken(taken.id)).unwrap();
+    save(&store, id, &mut s);
+    assert_eq!(image(&store, &left).unwrap(), png().base64);
+    s.apply(Change::Finish(Outcome::Interrupted)).unwrap();
+    save(&store, id, &mut s);
+    image(&store, &left).unwrap_err();
+
+    // This urd stops before the other work ends.
+    let (_, _, [lost, _]) = interrupted();
+    image(&store, &lost).unwrap();
+    drop(store);
+    let (store, _) = store::Store::open(&path).unwrap();
+    image(&store, &lost).unwrap_err();
+    assert_eq!(image(&store, &taken).unwrap(), png().base64);
+}
+
+#[test]
+fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let look = Message {
+        images: vec![png()],
+        ..from_user("")
+    };
+    let id = create(&store, None, &look);
+    let mut s = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        None,
+        Vec::new(),
+        store.waiting(id).unwrap(),
+    );
+    s.apply(startup()).unwrap();
+    s.prompt().unwrap();
+    save(&store, id, &mut s);
     assert_eq!(store.summaries().unwrap()[&id].title, "");
+
+    for text in ["Look closer", "And again"] {
+        store.enqueue(id, &from_user(text)).unwrap();
+    }
+    s.wait(store.waiting(id).unwrap());
+    let before = s.shown();
+    let [first, second] = [(); 2].map(|()| s.steer().unwrap());
+    s.apply(Change::Taken(first.id)).unwrap();
+    // So the change is published.
+    assert!(s.shown() != before);
+    s.apply(Change::Taken(second.id)).unwrap();
+    save(&store, id, &mut s);
+    let mut info = store.summaries().unwrap().remove(&id).unwrap();
+    assert_eq!(info.title, "Look closer");
+    info.title.clear();
+    s.summarize(&mut info);
+    assert_eq!(info.title, "Look closer");
 }
 
 #[test]

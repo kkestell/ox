@@ -12,8 +12,10 @@
 }
 
 .previews {
+  max-height: var(--previews-max-height);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 
