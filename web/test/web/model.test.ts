@@ -477,6 +477,22 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   expect(ready()).toBeTrue();
 });
 
+test("a session's agent is asked for its efforts once, and again after a failure", async () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a", "ready")));
+  const ask = () => void page.model.askEfforts("test");
+  ask();
+  ask();
+  expect(asked(page)).toEqual(["test"]);
+  page.last("agent.models").reject(new Error("Not logged in"));
+  await settled();
+  ask();
+  await answer(page);
+  ask();
+  expect(asked(page)).toEqual(["test", "test"]);
+  expect(page.state.offers.get("test")).toEqual({ state: "offered", models });
+});
+
 /** A session last run with `model` and `effort`. */
 function ran(
   id: string,

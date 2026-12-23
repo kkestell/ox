@@ -3,8 +3,8 @@
 /* The option's name, then its value. */
 .picker {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  min-width: 0;
   padding-inline-start: var(--space-4);
   color: var(--color-label-secondary);
   font-size: var(--text-body);

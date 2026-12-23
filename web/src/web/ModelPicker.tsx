@@ -31,18 +31,16 @@ const nameOf = ({ value, choices }: Setting) =>
 
 /**
  * What a session runs on, its agent, model and effort, as a button that opens
- * a picker of them. It shows `settings`, those `pending` as they will be.
+ * a picker of them.
  */
 export function ModelPicker({
   settings,
-  pending = {},
   busy,
   disabled,
   onOpen,
   ...picking
 }: Omit<Picking, "model" | "effort"> & {
   settings: readonly Setting[];
-  pending?: Readonly<Record<string, string>>;
   /** What it waits for, if anything. */
   busy: string | false;
   disabled: boolean;
@@ -50,28 +48,24 @@ export function ModelPicker({
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const setting = (id: string) => {
-    const found = settings.find((each) => each.id === id);
-    return found && { ...found, value: pending[id] ?? found.value };
-  };
-  const model = setting("model");
-  const effort = setting("effort");
+  const model = settings.find((setting) => setting.id === "model");
+  const effort = settings.find((setting) => setting.id === "effort");
   const { agent } = picking;
-  const names = [model, effort].flatMap((each) => (each ? nameOf(each) : []));
+  const modelName = model && nameOf(model);
+  const effortName = effort && nameOf(effort);
+  const names = [agent.name, modelName, effortName].filter(Boolean);
   return (
     <>
       <Button
         className={styles.trigger}
-        aria-label={`Model: ${[agent.name, ...names].join(", ")}`}
+        aria-label={`Model: ${names.join(", ")}`}
         aria-haspopup="dialog"
         popoverTarget={id}
         disabled={disabled}
       >
         <HarnessIcon agent={agent.id} />
-        <span className={styles.model}>
-          {model ? nameOf(model) : agent.name}
-        </span>
-        {effort && <span>{nameOf(effort)}</span>}
+        <span className={styles.model}>{modelName ?? agent.name}</span>
+        {effortName && <span>{effortName}</span>}
         {busy ? (
           <LoaderCircle role="img" aria-label={busy} className="spin" />
         ) : (
@@ -134,11 +128,13 @@ function Picker({ agent, groups, model, effort, onModel, onEffort }: Picking) {
     const next = options.at((from + step) % options.length);
     if (next) setMoved(next.key);
   };
+  const slider = effort !== undefined && effort.choices.length > 1;
+  // Whatever moves the active model or resizes the list can hide it.
   useEffect(() => {
     list.current
       ?.querySelector("[data-active=true]")
       ?.scrollIntoView({ block: "nearest" });
-  }, [active?.key]);
+  }, [active?.key, options.length, slider]);
   return (
     <>
       <div className={styles.search}>
@@ -221,7 +217,7 @@ function Picker({ agent, groups, model, effort, onModel, onEffort }: Picking) {
           No models match.
         </p>
       )}
-      {effort && effort.choices.length > 1 && (
+      {slider && (
         // Keyed by model, so a drag on one doesn't carry to another.
         <Effort key={picked} setting={effort} onPick={onEffort} />
       )}
@@ -260,7 +256,7 @@ function Effort({
         min={0}
         max={last}
         value={position}
-        aria-valuetext={choices[position]?.name}
+        aria-valuetext={choices[moved ?? picked]?.name}
         style={{ "--along": position / last }}
         onChange={(event) => setMoved(event.currentTarget.valueAsNumber)}
         onPointerUp={end}

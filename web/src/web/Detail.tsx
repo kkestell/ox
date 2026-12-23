@@ -10,7 +10,7 @@ import { Menu } from "./Menu";
 import { sendable } from "./model";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
-import { modelGroups, settingsOf } from "./offer";
+import { modelGroups, settingsAfter, settingsOf } from "./offer";
 import { Queue } from "./Queue";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
@@ -94,6 +94,9 @@ export function SessionDetail({ id }: { id: SessionId }) {
   );
   const on = useStore((state) => state.server?.sessions.get(id)?.agent);
   const agents = useStore((state) => state.server?.agents) ?? [];
+  const offer = useStore((state) =>
+    on === undefined ? undefined : state.offers.get(on),
+  );
   if (
     phase === null ||
     settings === undefined ||
@@ -173,10 +176,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
           <ModelPicker
             agent={agent}
             groups={[{ agent, models, note: null }]}
-            settings={settings}
-            pending={pending}
+            settings={settingsAfter(settings, pending, offer)}
             busy={Object.keys(pending).length > 0 && "Settings pending"}
             disabled={archived || !linked}
+            onOpen={() => void store.askEfforts(on)}
             onModel={(_, model) => void store.configure(id, "model", model)}
             onEffort={(effort) => void store.configure(id, "effort", effort)}
           />

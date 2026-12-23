@@ -129,6 +129,8 @@ export type State = Layout &
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
     answering: ReadonlySet<string>;
+    /** What agents offer their sessions, once asked. */
+    offers: ReadonlyMap<AgentId, Offered>;
     /** The queued prompt being changed in each session. */
     editing: ReadonlyMap<SessionId, Edit>;
     dialog: Dialog | null;
@@ -176,6 +178,7 @@ export class Model {
       focused: host.focused(),
       watching: null,
       answering: new Set(),
+      offers: new Map(),
       editing: new Map(),
       dialog: null,
       settings: null,
@@ -370,13 +373,7 @@ export class Model {
   }
 
   private async askOffered(id: number, agent: AgentId) {
-    let offer: Offered;
-    try {
-      const { models } = await this.request({ type: "agent.models", agent });
-      offer = { state: "offered", models };
-    } catch (error) {
-      offer = { state: "failed", message: messageOf(error) };
-    }
+    const offer = await this.offerOf(agent);
     this.putSettings(id, ({ offers }) => ({
       offers: new Map(offers).set(agent, offer),
     }));
@@ -522,11 +519,16 @@ export class Model {
    */
   private async askAgent(id: string, agent: AgentId) {
     this.putOffer(id, agent, { state: "asking" });
+    this.putOffer(id, agent, await this.offerOf(agent));
+  }
+
+  /** Asks `agent` what it offers. */
+  private async offerOf(agent: AgentId): Promise<Offered> {
     try {
       const { models } = await this.request({ type: "agent.models", agent });
-      this.putOffer(id, agent, { state: "offered", models });
+      return { state: "offered", models };
     } catch (error) {
-      this.putOffer(id, agent, { state: "failed", message: messageOf(error) });
+      return { state: "failed", message: messageOf(error) };
     }
   }
 
@@ -762,6 +764,19 @@ export class Model {
       session,
       prompt,
     });
+  }
+
+  /**
+   * Asks `agent` what it offers its sessions, unless it has said or is being
+   * asked. A session lists only the efforts of the model it is on.
+   */
+  async askEfforts(agent: AgentId) {
+    const state = this.state.offers.get(agent)?.state;
+    if (state === "asking" || state === "offered") return;
+    const put = (offer: Offered) =>
+      this.set({ offers: new Map(this.state.offers).set(agent, offer) });
+    put({ state: "asking" });
+    put(await this.offerOf(agent));
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */

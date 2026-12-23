@@ -63,6 +63,36 @@ export function settingsOf(offer: Offered | undefined, picks: Picks) {
   return settings;
 }
 
+/**
+ * A session's `settings` as `pending` will leave them. The efforts of a
+ * pending model are in `offer`, its agent's, so none show until that arrives.
+ * The model keeps the session's effort if it takes it. If not, the agent will
+ * choose, and the value is empty.
+ */
+export function settingsAfter(
+  settings: readonly Setting[],
+  pending: Picks,
+  offer: Offered | undefined,
+): Setting[] {
+  const next = settings.map((setting) => ({
+    ...setting,
+    value: pending[setting.id] ?? setting.value,
+  }));
+  if (pending["model"] === undefined) return next;
+  const models = offer?.state === "offered" ? offer.models : [];
+  const choices =
+    models.find(({ id }) => id === pending["model"])?.efforts ?? [];
+  const wanted =
+    pending["effort"] ?? settings.find(({ id }) => id === "effort")?.value;
+  const value = choices.find((effort) => effort.value === wanted)?.value ?? "";
+  return [
+    ...next.filter(({ id }) => id !== "effort"),
+    ...(choices.length > 0
+      ? [{ id: "effort", name: "Effort", value, choices }]
+      : []),
+  ];
+}
+
 /** An agent's models as a picker lists them. */
 export type ModelGroup = {
   agent: Agent;
