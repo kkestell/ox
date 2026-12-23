@@ -443,6 +443,16 @@ export function viewOf(
   return { ...blank, icon: "other", verb: name, bodies: plain(given) };
 }
 
+/** Why a call failed, from `message`, without the `subject` its row names. */
+function reasonOf(message: string, subject: string) {
+  if (subject === "") return message;
+  if (message.startsWith(`${subject} `)) {
+    return message.slice(subject.length + 1);
+  }
+  const named = message.indexOf(`${subject}: `);
+  return named === -1 ? message : message.slice(named + subject.length + 2);
+}
+
 /** How to show `entry`, which did `output`, if that is known. */
 export function callView(
   entry: ToolEntry,
@@ -454,7 +464,8 @@ export function callView(
   if (output !== null) return view;
   if (entry.status === "failed") {
     const [first = ""] = told.trim().split("\n", 1);
-    const detail = first.replaceAll(`${directory}/`, "");
+    const message = first.replaceAll(`${directory}/`, "");
+    const detail = reasonOf(message, view.subject);
     return { ...view, detail, bodies: [...view.bodies, ...plain(told)] };
   }
   if (confirmed.has(entry.name)) return view;

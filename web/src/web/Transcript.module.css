@@ -107,9 +107,10 @@
   width: var(--icon-sm);
 }
 
+/* The chevron, the icon, then the title, which what opens lines up with. */
 .disclosure {
   display: grid;
-  grid-template-columns: var(--icon-sm) minmax(0, 1fr);
+  grid-template-columns: var(--icon-sm) var(--icon-sm) minmax(0, 1fr);
   column-gap: var(--space-4);
 }
 
@@ -134,7 +135,7 @@
 
 .body:not(:empty) {
   display: flex;
-  grid-column: 2;
+  grid-column: 3;
   flex-direction: column;
   gap: var(--space-4);
   margin-block-start: var(--space-4);
@@ -145,6 +146,7 @@
 }
 
 .toolTitle {
+  align-self: baseline;
   min-width: 0;
   color: var(--color-label);
 }
@@ -160,7 +162,7 @@
 
 .status {
   flex: none;
-  margin-inline-start: auto;
+  align-self: baseline;
   font-size: var(--text-sm);
 }
 
@@ -170,7 +172,6 @@
   min-width: 25%;
   overflow: hidden;
   color: var(--color-error);
-  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
