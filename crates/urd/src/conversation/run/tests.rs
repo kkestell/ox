@@ -168,6 +168,7 @@ fn an_archive_under_way_leaves_what_begins_once_it_is_undone() {
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
+        pending: &BTreeMap::new(),
         conversation: None,
         message: &Message {
             from: Author::Session("parent-1".into()),
@@ -252,4 +253,31 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     drop(held);
     urd.takes("ending", &["begin", "late"]);
     assert_eq!(urd.launches("ending"), 2);
+}
+
+#[test]
+fn a_child_starts_on_choices_its_parents_model_has_no_setting_for() {
+    let root = tempfile::tempdir().unwrap();
+    let urd = Urd::open(&root);
+    let parent = urd.start("plain");
+    let sessions = &urd.sessions;
+    sessions.send(parent, &from_user("wait")).unwrap();
+    urd.takes("plain", &["begin", "wait"]);
+    for (setting, value) in [("model", "reflect"), ("effort", "high")] {
+        let configure = Action::Configure(setting.into(), value.into());
+        sessions.request(parent, configure).unwrap();
+    }
+    let token = {
+        let agents = sessions.agents.lock().unwrap();
+        let mut holders = agents.values().flatten();
+        let holder = holders.find(|holder| holder.session == parent);
+        holder.unwrap().token.clone()
+    };
+    let name = serde_json::from_value("child".into()).unwrap();
+    let chosen = BTreeMap::new();
+    let child = sessions.start_child(&token, &name, "one".into(), None, None, chosen);
+    urd.takes("plain", &["begin", "wait", "one"]);
+    let settings = sessions.store.load(child.unwrap()).unwrap().setup.settings;
+    let values: Vec<_> = settings.iter().map(|s| (&*s.id, &*s.value)).collect();
+    assert_eq!(values, [("model", "reflect"), ("effort", "high")]);
 }

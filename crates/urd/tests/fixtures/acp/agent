@@ -35,7 +35,8 @@ result() {
     update "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"$1\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"$2\"}}]}"
 }
 
-# The configuration options, with Reflect's efforts once it is the model.
+# The configuration options, with Reflect's efforts once it is the model. In `plain`, the other
+# model has no effort option.
 options() {
     efforts='{"value":"off","name":"off"}'
     if [ "$model" = reflect ]; then
@@ -43,7 +44,9 @@ options() {
             efforts="$efforts,{\"value\":\"$level\",\"name\":\"$level\"}"
         done
     fi
-    printf '"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"%s","options":[{"value":"fixture","name":"fixture"},{"value":"reflect","name":"Reflect"}]},{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"%s","options":[%s]}]' "$model" "$effort" "$efforts"
+    efforts=",{\"id\":\"effort\",\"name\":\"Effort\",\"category\":\"thought_level\",\"type\":\"select\",\"currentValue\":\"$effort\",\"options\":[$efforts]}"
+    case ${PWD##*/}/$model in plain/fixture) efforts= ;; esac
+    printf '"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"%s","options":[{"value":"fixture","name":"fixture"},{"value":"reflect","name":"Reflect"}]}%s]' "$model" "$efforts"
 }
 
 end() {

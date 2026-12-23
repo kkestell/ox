@@ -273,7 +273,8 @@ pub struct SessionInfo {
     /// The values the user chose since for the settings with these IDs, which the agent has yet
     /// to apply. It takes no message until it has.
     pub pending: BTreeMap<String, String>,
-    /// Why the agent didn't apply a choice, until the user's next one or the agent's next start.
+    /// Why the agent didn't apply a choice, until the user's next one, the agent's next start or
+    /// `urd`'s.
     pub refused: Option<String>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,

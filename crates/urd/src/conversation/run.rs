@@ -423,6 +423,7 @@ impl Sessions {
                 mode,
                 state: session.state.clone(),
                 settings: &session.settings,
+                pending: session.pending.values(),
                 conversation: session.conversation.as_deref(),
                 message: &Message {
                     from: Author::User,
@@ -501,17 +502,19 @@ impl Sessions {
         });
         permit(&input, approval)?;
         folder.check()?;
-        let mut settings = if harness == parent.harness {
-            parent.settings
+        let (mut settings, mut pending) = if harness == parent.harness {
+            (parent.settings, parent.pending)
         } else {
-            Vec::new()
+            (Vec::new(), BTreeMap::new())
         };
+        // What stays pending is for settings that only the model pending can have.
         for setting in &mut settings {
-            if let Some(value) = parent.pending.get(&setting.id) {
-                setting.value.clone_from(value);
+            if let Some(value) = pending.remove(&setting.id) {
+                setting.value = value;
             }
         }
         settings.retain(|setting| !chosen.contains_key(&setting.id));
+        pending.retain(|id, _| !chosen.contains_key(id));
         settings.extend(required(chosen));
         let harness = self.harness(&harness)?;
         let slot = Arc::<Slot>::default();
@@ -527,6 +530,7 @@ impl Sessions {
             mode: list.rows[&id].mode,
             state: State::Stopped(Stop::Parked),
             settings: &settings,
+            pending: &pending,
             conversation: None,
             message: &Message {
                 from: Author::Session(list.rows[&id].name.clone()),
@@ -678,7 +682,7 @@ impl Sessions {
             harness: new.harness.into(),
             title: String::new(),
             settings: new.settings.to_vec(),
-            pending: BTreeMap::new(),
+            pending: new.pending.clone(),
             refused: None,
             archived: false,
             paused: false,
@@ -1008,6 +1012,7 @@ impl Conversation {
                 return Ok(None);
             }
             Action::Configure(setting, value) => {
+                ensure!(!sessions.archived(id), "session is archived");
                 self.session.choose(setting.clone(), value.clone())?;
                 return Ok(None);
             }

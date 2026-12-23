@@ -1,5 +1,6 @@
 mod pi;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -641,6 +642,7 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message) -> i64 {
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
+        pending: &BTreeMap::new(),
         conversation: None,
         message,
     };
@@ -1157,6 +1159,38 @@ fn the_latest_choice_wins_even_over_one_the_agent_is_applying() {
     let reflect = json!({"configOptions":options("reflect", &["low", "high"])});
     reply(&mut c, 3, &reflect);
     assert_eq!(asked(c.deliver()), (json!("model"), json!("fixture")));
+}
+
+#[test]
+fn an_answer_for_the_last_model_leaves_the_effort_chosen_for_the_next() {
+    let on = |model: &str, effort: &str| {
+        let mut on = options(model, &["low", "high"]);
+        on[1]["currentValue"] = effort.into();
+        json!({"configOptions":on})
+    };
+    let mut c = ready();
+    choose(&mut c, "model", "reflect").unwrap();
+    reply(&mut c, 3, &on("reflect", "low"));
+    let high = (json!("effort"), json!("high"));
+    assert_eq!(asked(choose(&mut c, "effort", "high")), high);
+    assert_eq!(choose(&mut c, "model", "fixture"), None);
+    assert_eq!(choose(&mut c, "effort", "high"), None);
+    c.session.wait(vec![next()]);
+
+    reply(&mut c, 4, &on("reflect", "high"));
+    assert_eq!(asked(c.deliver()), (json!("model"), json!("fixture")));
+    reply(&mut c, 5, &on("fixture", "low"));
+    assert_eq!(asked(c.deliver()), high);
+}
+
+#[test]
+fn a_choice_the_agent_accepts_without_applying_is_refused() {
+    let mut c = ready();
+    choose(&mut c, "model", "reflect").unwrap();
+    let kept = json!({"configOptions":options("fixture", &["off"])});
+    reply(&mut c, 3, &kept);
+    let refused = "the agent accepted reflect for model but didn’t apply it";
+    assert_eq!(pending(&c), (vec![], Some(refused)));
 }
 
 #[test]

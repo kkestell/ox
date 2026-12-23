@@ -80,6 +80,8 @@ pub(super) struct NewSession<'a> {
     pub mode: ApprovalMode,
     pub state: State,
     pub settings: &'a [Setting],
+    /// The values chosen for the settings with these IDs, for its agent to apply once started.
+    pub pending: &'a BTreeMap<String, String>,
     /// The conversation its agent reported it saved, to resume.
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
@@ -403,7 +405,7 @@ impl Store {
         };
         tx.execute(
             "INSERT INTO sessions(id, parent, name, directory, harness, state, settings,
-                conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                pending, conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 new.id,
                 new.child.map(|(parent, _)| parent),
@@ -412,6 +414,7 @@ impl Store {
                 new.harness,
                 serde_json::to_string(&new.state)?,
                 serde_json::to_string(new.settings)?,
+                serde_json::to_string(new.pending)?,
                 new.conversation,
                 serde_json::to_string(&new.mode)?
             ],
@@ -610,6 +613,7 @@ fn a_session_saves_while_another_loads() {
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
+        pending: &BTreeMap::new(),
         conversation: None,
         message: &message,
     };

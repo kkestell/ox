@@ -17,6 +17,10 @@ pub(super) struct Pending {
     pub refused: Option<String>,
 }
 
+fn on(settings: &[Setting], id: &str, value: &str) -> bool {
+    settings.iter().any(|s| s.id == id && s.value == value)
+}
+
 fn offers(settings: &[Setting], id: &str, value: &str) -> bool {
     let mut settings = settings.iter();
     settings.any(|s| s.id == id && s.choices.iter().any(|c| c.value == value))
@@ -43,12 +47,17 @@ impl Pending {
         info.refused.clone_from(&self.refused);
     }
 
+    /// Whether the agent's model now is the one a choice for `id` is for. While another is
+    /// pending, only that one can tell whether it takes the value.
+    fn judged(&self, id: &str) -> bool {
+        id == MODEL || !self.values.contains_key(MODEL)
+    }
+
     /// Choose `value` for the setting `id` of a session on `settings`, in place of any earlier
-    /// choice. While a model is pending, only that model can tell whether it takes the value.
+    /// choice.
     pub fn choose(&mut self, settings: &[Setting], id: String, value: String) -> Result<()> {
-        let judged = id == MODEL || !self.values.contains_key(MODEL);
         ensure!(
-            !judged || offers(settings, &id, &value),
+            !self.judged(&id) || offers(settings, &id, &value),
             "the agent doesn’t offer {value} for {id}"
         );
         self.refused = None;
@@ -65,7 +74,7 @@ impl Pending {
         }
         let refused = &mut self.refused;
         let mut waits = |id: &String, value: &mut String| {
-            if settings.iter().any(|s| s.id == *id && s.value == *value) {
+            if on(settings, id, value) {
                 return false;
             }
             let offered = offers(settings, id, value);
@@ -96,12 +105,14 @@ impl Pending {
     }
 
     /// The agent, now on `settings`, applied what it was asked for or refused it. A choice made
-    /// since stays.
+    /// since stays, as does one for a model chosen since.
     pub fn answered(&mut self, settings: &[Setting], result: Result<(), String>) {
         let (id, value) = self.asked.take().expect("the agent was asked");
-        if self.values.get(&id) == Some(&value) {
+        if self.judged(&id) && self.values.get(&id) == Some(&value) {
             self.values.remove(&id);
-            self.refused = self.refused.take().or(result.err());
+            let ignored = || format!("the agent accepted {value} for {id} but didn’t apply it");
+            let refused = (result.err()).or_else(|| (!on(settings, &id, &value)).then(ignored));
+            self.refused = self.refused.take().or(refused);
         }
         self.settle(settings);
     }

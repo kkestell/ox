@@ -100,7 +100,10 @@ export type SessionInfo = {
    * applies them once idle, and takes no message until it has.
    */
   pending: Readonly<Record<string, string>>;
-  /** Why its agent didn't apply a choice, until the user's next. */
+  /**
+   * Why its agent didn't apply a choice, until the user's next one, the agent's
+   * next start or urd's.
+   */
   refused: string | null;
   archived: boolean;
   /** Whether the user stopped it and has not prompted it since. */
