@@ -116,6 +116,12 @@ fn a_search_waits_its_turn_and_returns_the_pages() {
 }
 
 #[test]
+fn a_search_can_find_nothing() {
+    let (output, _) = search(vec![exa(r#"{"requestId":"1", "searchTime":39.7}"#)], &[]);
+    assert_eq!(output.unwrap(), Output::Pages { pages: Vec::new() });
+}
+
+#[test]
 fn a_search_that_cannot_go_on_says_why() {
     let spent = answer("429 Too Many Requests", "Retry-After: 3600", "{}");
     let (spent, _) = search(vec![spent], &[]);
@@ -141,6 +147,20 @@ fn html_becomes_markdown_without_its_furniture() {
         text(output),
         ("# Red\n\nSee [maple](/b).\n\n```\nlet a;\n```".into(), None)
     );
+}
+
+#[test]
+fn a_page_keeps_the_section_asked_for() {
+    let (site, _) = site(vec![page("text/plain", "red")]);
+    let asked = format!("{site}a#maple");
+    let call = WebCall::WebFetch {
+        url: asked.clone(),
+        offset: None,
+    };
+    let Output::Fetched { url, .. } = Web::default().run(&call, || false).unwrap() else {
+        panic!("not a page");
+    };
+    assert_eq!(url, asked);
 }
 
 #[test]

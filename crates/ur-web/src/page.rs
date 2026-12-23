@@ -47,7 +47,11 @@ pub(crate) fn fetch(agent: &Agent, url: &str, offset: usize) -> Result<Output> {
         .header("Accept", "text/markdown, text/html;q=0.9, */*;q=0.8")
         .call()
         .with_context(|| url.to_owned())?;
-    let found = response.get_uri().to_string();
+    let mut found = response.get_uri().to_string();
+    // A request leaves out the section its URL names.
+    if let Some((_, section)) = url.split_once('#') {
+        found = format!("{found}#{section}");
+    }
     let body = response.body_mut();
     let kind = body.mime_type().unwrap_or("of no stated type").to_owned();
     let bytes = body.with_config().limit(LIMIT).read_to_vec();

@@ -20,6 +20,8 @@ const TURN: Duration = Duration::from_secs(20);
 
 #[derive(Deserialize)]
 struct Found {
+    /// Left out if there are none.
+    #[serde(default)]
     results: Vec<Hit>,
 }
 
