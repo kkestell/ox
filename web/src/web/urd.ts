@@ -90,7 +90,7 @@ export type SessionInfo = {
   /** Permanent, and unique among its parent's children. */
   name: string;
   directory: string;
-  /** The name of its agent, not its ID. */
+  /** The ID of its agent. */
   harness: string;
   /** Empty before the first prompt. */
   title: string;

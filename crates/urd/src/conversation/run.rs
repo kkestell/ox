@@ -225,11 +225,7 @@ impl Sessions {
         park_after: Duration,
     ) -> Result<Arc<Self>> {
         let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
-        let name = |id: &str| {
-            let harness = harnesses.iter().find(|harness| harness.id() == id);
-            harness.map_or(id, Harness::name).to_owned()
-        };
-        let rows = store.summaries(name)?;
+        let rows = store.summaries()?;
         // No command outlives its urd, so neither does any output.
         let shells = paths.shell();
         if let Err(error) = fs::remove_dir_all(&shells)
@@ -416,7 +412,7 @@ impl Sessions {
                 },
             };
             let slot = Arc::new(Mutex::new(Some(input.clone())));
-            let first = self.create(&mut self.summaries.lock().unwrap(), &new, name, &slot)?;
+            let first = self.create(&mut self.summaries.lock().unwrap(), &new, &slot)?;
             session.wait(vec![first]);
             let holder = Holder {
                 session: id,
@@ -513,7 +509,7 @@ impl Sessions {
                 text: message,
             },
         };
-        self.create(&mut list, &new, harness.name(), &slot)?;
+        self.create(&mut list, &new, &slot)?;
         drop(list);
         self.start_agent(&mut agent, child)
             .context("the session exists, but its agent did not start")?;
@@ -641,15 +637,8 @@ impl Sessions {
         Ok((holder.session, holder.input.clone()))
     }
 
-    /// Save session `new`, whose harness is named `harness`, and add it to `list`, reached through
-    /// `slot`. Returns its first message.
-    fn create(
-        &self,
-        list: &mut Summaries,
-        new: &NewSession,
-        harness: &str,
-        slot: &Arc<Slot>,
-    ) -> Result<Prompt> {
+    /// Save session `new` and add it to `list`, reached through `slot`. Returns its first message.
+    fn create(&self, list: &mut Summaries, new: &NewSession, slot: &Arc<Slot>) -> Result<Prompt> {
         let (name, first) = self.store.create(new)?;
         self.slots.lock().unwrap().insert(new.id, Arc::clone(slot));
         list.add(SessionInfo {
@@ -657,7 +646,7 @@ impl Sessions {
             parent: new.child.map(|(parent, _)| parent),
             name,
             directory: new.directory.into(),
-            harness: harness.into(),
+            harness: new.harness.into(),
             title: String::new(),
             settings: new.settings.to_vec(),
             archived: false,

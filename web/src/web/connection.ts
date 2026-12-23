@@ -291,7 +291,7 @@ export class Connection implements Socket {
       if (!this.ready) return;
       const processes = info.processes.map(processOf);
       const events: SessionEvent[] = [
-        { type: "session", session: summaryOf(info, this.agents) },
+        { type: "session", session: summaryOf(info) },
         { type: "session.processes", session: id, processes },
       ];
       for (const event of events) this.events.onMessage(event);
@@ -303,9 +303,7 @@ export class Connection implements Socket {
         type: "snapshot",
         agents: this.agents,
         workspaces: this.workspaces,
-        sessions: [...this.sessions.values()].map((info) =>
-          summaryOf(info, this.agents),
-        ),
+        sessions: [...this.sessions.values()].map(summaryOf),
       });
     }
   }
@@ -351,7 +349,7 @@ export class Connection implements Socket {
         if (history === null || info === undefined) break;
         watch.history = null;
         const processes = info.processes.map(processOf);
-        const summary = summaryOf(info, this.agents);
+        const summary = summaryOf(info);
         const snapshot = { ...summary, ...history, processes };
         this.events.onMessage({ type: "session.reset", session: snapshot });
         watch.resolve(null);

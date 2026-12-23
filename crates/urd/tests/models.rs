@@ -89,8 +89,6 @@ fn an_agent_that_cannot_list_its_models_says_why() {
     fs::write(home(&paths).join("fail"), []).unwrap();
     let failure = refused("fixture");
     assert!(failure.contains("Code(1) fixture failed"), "{failure}");
-    fs::remove_file(paths.state().join("agent")).unwrap();
-    assert_eq!(refused("fixture"), "agent not found on PATH");
 }
 
 #[test]

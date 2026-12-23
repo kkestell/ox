@@ -621,13 +621,38 @@ impl Listing {
             }
             Asked::Model(position) => {
                 let (settings, _) = settings(&result["configOptions"])?;
+                let model = &mut self.models[position];
+                let chosen = (settings.iter()).any(|s| s.id == MODEL && s.value == model.id);
+                ensure!(chosen, "the agent didn't change its model to {}", model.id);
                 let effort = settings.into_iter().find(|setting| setting.id == EFFORT);
-                self.models[position].efforts = effort.map_or_else(Vec::new, |s| s.choices);
+                model.efforts = effort.map_or_else(Vec::new, |s| s.choices);
                 self.choose(position + 1)
             }
             Asked::Delete => Listed::Models(std::mem::take(&mut self.models)),
         }))
     }
+}
+
+#[test]
+fn a_model_gets_only_the_efforts_reported_on_it() {
+    let options = |model: &str| {
+        json!([{"id":"m", "name":"Model", "category":"model", "type":"select",
+            "currentValue":model, "options":[{"value":"a", "name":"A"}, {"value":"b", "name":"B"}]}])
+    };
+    let (mut listing, _) = Listing::start(&["agent".into()], Path::new("/home"));
+    let mut read = |id: u64, result: Value| {
+        listing.read(&json!({"jsonrpc":"2.0", "id":id, "result":result}).to_string())
+    };
+    read(
+        1,
+        json!({"protocolVersion":VERSION, "agentCapabilities":{}}),
+    )
+    .unwrap();
+    read(2, json!({"sessionId":"s", "configOptions":options("a")})).unwrap();
+    read(3, json!({"configOptions":options("a")})).unwrap();
+    // It stays on A when asked for B.
+    let error = read(4, json!({"configOptions":options("a")})).unwrap_err();
+    assert_eq!(error.to_string(), "the agent didn't change its model to b");
 }
 
 #[test]

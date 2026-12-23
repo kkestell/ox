@@ -695,8 +695,8 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     };
     let (store, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
-    let summary = &store.summaries(str::to_uppercase).unwrap()[&id];
-    assert_eq!(summary.harness, "GOOSE");
+    let summary = &store.summaries().unwrap()[&id];
+    assert_eq!(summary.harness, "goose");
     assert_eq!(
         summary.state,
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
@@ -884,7 +884,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     let (store, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [parked]);
     assert_eq!(texts(&store, parked), ["Turn completed."]);
-    assert!(store.summaries(str::to_owned).unwrap()[&paused].paused);
+    assert!(store.summaries().unwrap()[&paused].paused);
     store.enqueue(paused, &from_user("three")).unwrap();
     assert_eq!(texts(&store, paused), ["held", "Turn completed.", "three"]);
 }
@@ -986,6 +986,59 @@ fn startup_applies_the_stored_values_the_agent_offers_in_order() {
         values(&c.session.settings),
         [("model", "fixture"), ("effort", "off")]
     );
+}
+
+#[test]
+fn startup_applies_the_model_before_the_effort_whatever_the_agents_order() {
+    let effort_first = |model, efforts: &[&str]| {
+        let mut options = options(model, efforts);
+        options.as_array_mut().unwrap().reverse();
+        options
+    };
+    let mut c = choosing("reflect", "high");
+    let new = json!({"sessionId":"s", "configOptions":effort_first("fixture", &["off"])});
+    let model = written(reply(&mut c, 2, &new).unwrap());
+    assert_eq!(model["params"]["value"], "reflect");
+    let selected = json!({"configOptions":effort_first("reflect", &["low", "high"])});
+    let effort = written(reply(&mut c, 3, &selected).unwrap());
+    assert_eq!(effort["params"]["value"], "high");
+}
+
+#[test]
+fn an_agent_that_drops_a_chosen_setting_fails_to_start() {
+    let mut c = choosing("reflect", "off");
+    let offered = options("fixture", &["off"]);
+    let effort = [&offered[1]];
+    // In one read, it offers the model and takes it back.
+    let new = json!({"jsonrpc":"2.0", "id":2,
+        "result":{"sessionId":"s", "configOptions":offered}});
+    let dropped = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"s",
+        "update":{"sessionUpdate":"config_option_update", "configOptions":effort}}});
+    c.feed(format!("{new}\n{dropped}\n").as_bytes());
+    let State::Stopping { reason, .. } = &c.session.state else {
+        panic!("{:?}", c.session.state)
+    };
+    let missing = "the agent has no setting model";
+    assert_eq!(*reason, Stop::Failed(missing.into()));
+
+    let mut c = ready();
+    let dropped = json!({"sessionUpdate":"config_option_update", "configOptions":[]});
+    update(&mut c, &dropped);
+    assert_eq!(c.configure("model", "reflect"), None);
+}
+
+/// An initialized agent that must start on `model` and `effort`.
+fn choosing(model: &str, effort: &str) -> Conversation {
+    let chosen = |(id, value): (&str, &str)| Setting {
+        id: id.into(),
+        name: id.into(),
+        value: value.into(),
+        choices: Vec::new(),
+    };
+    let stored = [("effort", effort), ("model", model)].map(chosen);
+    let (mut c, _) = start_with(None, stored.into());
+    reply(&mut c, 1, &initialized()).unwrap();
+    c
 }
 
 #[test]

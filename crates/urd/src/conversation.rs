@@ -75,9 +75,11 @@ impl Conversation {
     }
 
     /// Ask a running agent that is not applying another setting to change `setting` to
-    /// `value`, which it offers. The session reports the outcome in `configured`.
+    /// `value`, unless it has dropped the setting since it offered that. The session reports
+    /// the outcome in `configured`.
     fn configure(&mut self, setting: &str, value: &str) -> Option<Command> {
-        if !self.session.state.running() || self.session.configuring {
+        let has = self.session.settings.iter().any(|s| s.id == setting);
+        if !has || !self.session.state.running() || self.session.configuring {
             return None;
         }
         self.session.configuring = true;

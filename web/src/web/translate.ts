@@ -1,7 +1,6 @@
 // urd's sessions and items as the page shows them.
 
 import type {
-  Agent,
   Approval,
   ProcessRow,
   SessionPhase,
@@ -33,13 +32,10 @@ function failureOf(state: SessionState) {
     : `The agent was ended by signal ${stop.Exited.signal}.`;
 }
 
-export function summaryOf(
-  info: SessionInfo,
-  agents: readonly Agent[],
-): SessionSummary {
+export function summaryOf(info: SessionInfo): SessionSummary {
   return {
     id: String(info.id),
-    agent: agents.find(({ name }) => name === info.harness)?.id ?? info.harness,
+    agent: info.harness,
     cwd: info.directory,
     title: info.title || null,
     // urd keeps no times, but its IDs only grow.

@@ -4,8 +4,8 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
-use ur_harness::Change;
 pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
+use ur_harness::{Change, MODEL};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
 
@@ -475,6 +475,12 @@ impl Session {
             }
             Change::Settings(settings) if self.state == State::Starting => {
                 self.reported = settings;
+                // Not asked for yet, and perhaps no longer offered.
+                if let Some(next) = self.next.take() {
+                    self.configuring = false;
+                    self.unapplied.push(next);
+                    self.apply_stored()?;
+                }
             }
             Change::Settings(settings) => self.settings = settings,
             // A stored value the agent refuses at startup is dropped, unless it was chosen.
@@ -561,10 +567,12 @@ impl Session {
 
     /// Ask the started agent for the next stored value it offers and lacks, or end startup.
     fn apply_stored(&mut self) -> Result<()> {
-        // In the agent's order, as one setting's choices can depend on those before it.
+        // The model first, as it decides the efforts, and then in the agent's order, as one
+        // setting's choices can depend on those before it.
         let next = |session: &Self| {
-            let mut reported = session.reported.iter();
-            reported.find_map(|s| session.unapplied.iter().position(|(id, _)| *id == s.id))
+            let reported = session.reported.iter().map(|s| &*s.id);
+            let mut ids = [MODEL].into_iter().chain(reported);
+            ids.find_map(|next| session.unapplied.iter().position(|(id, _)| id == next))
         };
         while let Some(index) = next(self) {
             let (id, value) = self.unapplied.remove(index);

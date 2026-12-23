@@ -264,7 +264,7 @@ pub struct SessionInfo {
     pub name: String,
     /// Canonical working directory.
     pub directory: String,
-    /// Name of its agent program.
+    /// ID of its agent program.
     pub harness: String,
     /// Short title from the user's first prompt, empty before one arrives.
     pub title: String,
@@ -979,7 +979,7 @@ mod tests {
                     parent: Some(7),
                     name: "tests".into(),
                     directory: "/tmp".into(),
-                    harness: "Goose".into(),
+                    harness: "goose".into(),
                     title: "Read".into(),
                     settings: vec![Setting {
                         id: "model".into(),
@@ -998,7 +998,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

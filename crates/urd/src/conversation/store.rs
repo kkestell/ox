@@ -289,8 +289,8 @@ impl Store {
         Ok((store, resume))
     }
 
-    /// Every session, with the name `name` gives its harness's ID.
-    pub fn summaries(&self, name: impl Fn(&str) -> String) -> Result<BTreeMap<i64, SessionInfo>> {
+    /// Every session.
+    pub fn summaries(&self) -> Result<BTreeMap<i64, SessionInfo>> {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings,
@@ -310,7 +310,7 @@ impl Store {
                 parent: row.get(7)?,
                 name: row.get(8)?,
                 directory: row.get(1)?,
-                harness: name(&row.get::<_, String>(2)?),
+                harness: row.get(2)?,
                 title: super::session::title(&prompt.unwrap_or_default()),
                 settings,
                 archived: row.get(6)?,

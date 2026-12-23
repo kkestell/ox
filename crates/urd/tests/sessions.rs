@@ -1423,6 +1423,28 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     parent.answer(&mut stream, "Done.");
 }
 
+/// The models `harness` lists.
+fn models(paths: &Paths, harness: &str) -> Vec<Model> {
+    let harness = harness.into();
+    match request(paths, RequestBody::ListModels { harness }) {
+        ResponseBody::Models { models } => models,
+        reply => panic!("expected models: {reply:?}"),
+    }
+}
+
+/// `model` and `effort` as settings, once `harness` lists them.
+fn listed<'a>(
+    paths: &Paths,
+    harness: &str,
+    model: &'a str,
+    effort: &'a str,
+) -> [(&'static str, &'a str); 2] {
+    let models = models(paths, harness);
+    let takes = |m: &Model| m.id == model && m.efforts.iter().any(|e| e.value == effort);
+    assert!(models.iter().any(takes), "{models:?}");
+    [("model", model), ("effort", effort)]
+}
+
 #[test]
 #[ignore = "requires Goose"]
 fn goose_starts_a_child_and_hears_from_it() {
@@ -1432,11 +1454,7 @@ fn goose_starts_a_child_and_hears_from_it() {
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
     let _daemon = goose_daemon(root, &paths, &listener, &[]);
-    let harness = "goose".into();
-    let ResponseBody::Models { models } = request(&paths, RequestBody::ListModels { harness })
-    else {
-        panic!("expected models")
-    };
+    let models = models(&paths, "goose");
     // Goose asks a model that takes effort through an API the loopback provider doesn't speak.
     let plain = |model: &&Model| model.efforts.iter().all(|effort| effort.value == "off");
     let model = &*models.iter().rfind(plain).unwrap().id;
@@ -1455,7 +1473,7 @@ fn pi_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_pi(root, &paths);
     let _daemon = pi_daemon(root, &paths);
-    let settings = [("model", "loopback/reflect"), ("effort", "high")];
+    let settings = listed(&paths, "pi", "loopback/reflect", "high");
     let (agent, body) = Agent::start(&paths, listener, root, "pi", &settings);
     assert_eq!(body["model"], "reflect", "{body}");
     assert_eq!(body["reasoning_effort"], "high", "{body}");
@@ -1470,7 +1488,7 @@ fn claude_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let _daemon = claude_daemon(root, &paths);
-    let settings = [("model", "claude-haiku-5-5"), ("effort", "high")];
+    let settings = listed(&paths, "claude", "claude-haiku-5-5", "high");
     let (agent, body) = Agent::start(&paths, listener, root, "claude", &settings);
     assert_eq!(body["model"], "claude-haiku-5-5", "{body}");
     assert_eq!(body["output_config"]["effort"], "high", "{body}");

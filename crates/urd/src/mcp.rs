@@ -588,7 +588,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             parent: None,
             name: "project-1".into(),
             directory: "/project".into(),
-            harness: "Claude".into(),
+            harness: "claude".into(),
             title: String::new(),
             settings: Vec::new(),
             archived: false,
