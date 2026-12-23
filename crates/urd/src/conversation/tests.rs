@@ -595,29 +595,31 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     });
     let mut s = Session::new(None, Vec::new(), Vec::new(), vec![one.clone(), two]);
     assert_eq!(s.prompt(), None);
-    s.apply(startup());
+    s.apply(startup()).unwrap();
     assert_eq!(s.prompt(), Some(one));
     assert_eq!(s.prompt(), None);
     assert_eq!(s.items, [user("one")]);
     assert!(s.interrupt(1));
     assert!(!s.interrupt(1));
-    s.apply(Change::Finish(Outcome::Interrupted));
+    s.apply(Change::Finish(Outcome::Interrupted)).unwrap();
     assert_eq!(s.prompt(), None);
-    s.apply(Change::Begin);
+    s.apply(Change::Begin).unwrap();
     assert_eq!(s.state, State::Working(2));
     assert!(!s.interrupt(1));
-    s.apply(Change::Add(text("ans", false)));
-    s.apply(Change::Append(2, "wer".into()));
-    s.apply(Change::CompleteText(2));
-    s.apply(Change::Add(read_call(ToolStatus::Pending)));
-    s.apply(Change::Finish(Outcome::Completed));
+    s.apply(Change::Add(text("ans", false))).unwrap();
+    s.apply(Change::Append(2, "wer".into())).unwrap();
+    s.apply(Change::CompleteText(2)).unwrap();
+    s.apply(Change::Add(read_call(ToolStatus::Pending)))
+        .unwrap();
+    s.apply(Change::Finish(Outcome::Completed)).unwrap();
     assert_eq!(s.items[2], text("answer", true));
     assert_eq!(s.items[3], read_call(ToolStatus::NotRun));
     assert_eq!(s.state, State::Ready);
-    s.apply(Change::Begin);
+    s.apply(Change::Begin).unwrap();
     assert_eq!(s.state, State::Working(3));
     assert_eq!(s.items.len(), 5);
-    s.apply(Change::Add(read_call(ToolStatus::Pending)));
+    s.apply(Change::Add(read_call(ToolStatus::Pending)))
+        .unwrap();
     let failed = Stop::Failed("broken pipe".into());
     s.closed(failed.clone());
     assert_eq!(s.state, State::Stopped(failed));
@@ -653,9 +655,9 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     let child = child.unwrap().0;
     let waiting = store.waiting(child).unwrap();
     let mut s = Session::new(Some(parent), Vec::new(), Vec::new(), waiting);
-    s.apply(startup());
+    s.apply(startup()).unwrap();
     s.prompt().unwrap();
-    s.apply(Change::Finish(Outcome::Completed));
+    s.apply(Change::Finish(Outcome::Completed)).unwrap();
     s.save(|_| anyhow::bail!("disk full")).unwrap_err();
     assert_eq!(save(&store, child, &mut s), Some(parent));
     assert_eq!(save(&store, child, &mut s), None);
@@ -677,12 +679,13 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
             store.enqueue(id, &from_user(text)).unwrap();
         }
         let mut s = Session::new(None, Vec::new(), Vec::new(), store.waiting(id).unwrap());
-        s.apply(startup());
+        s.apply(startup()).unwrap();
         s.prompt().unwrap();
-        s.apply(Change::Finish(Outcome::Completed));
+        s.apply(Change::Finish(Outcome::Completed)).unwrap();
         s.prompt().unwrap();
         s.steer().unwrap();
-        s.apply(Change::Add(read_call(ToolStatus::Pending)));
+        s.apply(Change::Add(read_call(ToolStatus::Pending)))
+            .unwrap();
         save(&store, id, &mut s);
         id
     };
@@ -825,7 +828,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     };
     let start = |id, parent| {
         let mut s = Session::new(parent, Vec::new(), Vec::new(), store.waiting(id).unwrap());
-        s.apply(startup());
+        s.apply(startup()).unwrap();
         s
     };
     store.enqueue(paused, &from_user("one")).unwrap();
@@ -848,7 +851,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     for (id, parent) in children.into_iter().zip([paused, parked]) {
         let mut s = start(id, Some(parent));
         s.prompt().unwrap();
-        s.apply(Change::Finish(Outcome::Completed));
+        s.apply(Change::Finish(Outcome::Completed)).unwrap();
         s.closed(Stop::Parked);
         save(&store, id, &mut s);
     }

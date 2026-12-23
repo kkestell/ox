@@ -52,13 +52,15 @@ stopping the work.
 
 ### Delegation and coordination
 
-Pi, Claude Code, and configured ACP agents have five Ur session tools:
+Pi, Claude Code, and configured ACP agents have six Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
     parent's conversation.
   - By default, a child inherits the parent's harness, settings, and working
-    directory. The parent can choose another harness or directory.
+    directory. The parent can choose another harness, directory, model, effort,
+    or other setting. A child whose harness doesn't offer the choice stops and
+    tells its parent what it does offer.
 - `send_message` — exchange messages between a parent and its children.
   - Messages identify their sender and wake idle or parked recipients.
   - A user-stopped session refuses new messages and holds waiting messages
@@ -66,8 +68,10 @@ Pi, Claude Code, and configured ACP agents have five Ur session tools:
 - `interrupt_session` — end a child's current turn and drop the parent's untaken
   messages, with an optional replacement instruction.
   - Your own waiting prompts stay, and a session you stopped refuses it.
+- `list_agents` — discover the harnesses a child can run, with the models and
+  other settings each one's latest session offered.
 - `list_sessions` — discover non-archived sessions, their parent relationships,
-  directories, harnesses, and current states.
+  directories, harnesses, settings, and current states.
 - `read_session` — page through another session's messages, answers, and tool
   calls, then inspect pending messages and the session's state. This view
   excludes tool results.
@@ -237,9 +241,9 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Agent coordination
 
-- Let agents inspect available models, settings, defaults, and pending approvals.
+- Let agents inspect pending approvals.
 - Extend delegation with configurable nesting depth, inherited permissions,
-  model and effort overrides, and approval for outside directories.
+  and approval for outside directories.
 - Let top-level agents start independent sessions and message one another.
 - Show child activity through collapsed families and distinguish held, queued,
   and taken messages.

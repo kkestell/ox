@@ -106,10 +106,8 @@ impl Conversation {
             };
             let items = &self.session.items;
             let result = self.agent.feed(&mut bytes, phase, items, &mut changes);
-            for change in changes.drain(..) {
-                self.session.apply(change);
-            }
-            if let Err(error) = result {
+            let applied = changes.drain(..).try_for_each(|c| self.session.apply(c));
+            if let Err(error) = applied.and(result) {
                 return self
                     .session
                     .fail(error.to_string())

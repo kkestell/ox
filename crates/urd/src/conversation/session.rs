@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
 pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
@@ -144,8 +144,8 @@ pub(super) struct Session {
     pub settings: Vec<Setting>,
     /// Settings the agent reported during startup.
     reported: Vec<Setting>,
-    /// Stored values to apply, in order, once the agent starts.
-    unapplied: VecDeque<(String, String)>,
+    /// Stored values to apply once the agent starts.
+    unapplied: Vec<(String, String)>,
     /// The stored value to ask the starting agent for next.
     pub next: Option<(String, String)>,
     /// Whether the agent has yet to apply or refuse a setting.
@@ -355,11 +355,12 @@ impl Session {
         true
     }
 
-    pub fn apply(&mut self, change: Change) {
+    /// Apply `change`. Fails if the agent started without a setting another session chose.
+    pub fn apply(&mut self, change: Change) -> Result<()> {
         match change {
             Change::Ready(settings) => {
                 self.reported = settings;
-                self.apply_stored();
+                self.apply_stored()?;
             }
             Change::Settings(settings) if self.state == State::Starting => {
                 self.reported = settings;
@@ -369,7 +370,7 @@ impl Session {
             Change::Configured(result) => {
                 self.configuring = false;
                 if self.state == State::Starting {
-                    self.apply_stored();
+                    self.apply_stored()?;
                 } else {
                     self.configured = Some(result);
                 }
@@ -443,22 +444,42 @@ impl Session {
             Change::Finish(outcome) => self.finish(outcome),
             Change::Saved(conversation) => self.conversation = Some(conversation),
         }
+        Ok(())
     }
 
     /// Ask the started agent for the next stored value it offers and lacks, or end startup.
-    fn apply_stored(&mut self) {
-        while let Some((id, value)) = self.unapplied.pop_front() {
+    fn apply_stored(&mut self) -> Result<()> {
+        // In the agent's order, as one setting's choices can depend on those before it.
+        let next = |session: &Self| {
+            let mut reported = session.reported.iter();
+            reported.find_map(|s| session.unapplied.iter().position(|(id, _)| *id == s.id))
+        };
+        while let Some(index) = next(self) {
+            let (id, value) = self.unapplied.remove(index);
             let offered = self.reported.iter().any(|s| {
                 s.id == id && s.value != value && s.choices.iter().any(|c| c.value == value)
             });
             if offered {
                 self.next = Some((id, value));
                 self.configuring = true;
-                return;
+                return Ok(());
             }
         }
-        self.settings = std::mem::take(&mut self.reported);
+        let reported = std::mem::take(&mut self.reported);
+        let stored = std::mem::replace(&mut self.settings, reported);
+        for Setting { id, value, .. } in stored.iter().filter(|s| s.choices.is_empty()) {
+            let actual = self.settings.iter().find(|s| s.id == *id);
+            let actual = actual.with_context(|| format!("the agent has no setting {id}"))?;
+            let offered: Vec<_> = actual.choices.iter().map(|c| c.value.as_str()).collect();
+            ensure!(
+                actual.value == *value,
+                "the agent set {id} to {}, not {value}. It offers {}",
+                actual.value,
+                offered.join(", ")
+            );
+        }
         self.state = State::Ready;
+        Ok(())
     }
 
     fn add(&mut self, item: Item) {

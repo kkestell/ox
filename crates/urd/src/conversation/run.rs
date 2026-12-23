@@ -265,7 +265,7 @@ impl Sessions {
     }
 
     /// Create a child of the session whose agent holds `token`, in `directory` and on
-    /// `harness` if not on its parent's, and start its agent on `message`.
+    /// `harness` if not on its parent's, and start its agent with `chosen` settings on `message`.
     pub fn start_child(
         self: &Arc<Self>,
         token: &str,
@@ -273,6 +273,7 @@ impl Sessions {
         message: String,
         directory: Option<String>,
         harness: Option<String>,
+        chosen: BTreeMap<String, String>,
     ) -> Result<i64> {
         let id = self.holder(token)?;
         let parent = self.store.setup(id)?;
@@ -282,11 +283,18 @@ impl Sessions {
         );
         let directory = Path::new(&parent.directory).join(directory.unwrap_or_default());
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
-        let settings = if harness == parent.harness {
+        let mut settings = if harness == parent.harness {
             parent.settings
         } else {
             Vec::new()
         };
+        settings.retain(|setting| !chosen.contains_key(&setting.id));
+        settings.extend(chosen.into_iter().map(|(id, value)| Setting {
+            name: id.clone(),
+            id,
+            value,
+            choices: Vec::new(),
+        }));
         let from = Author::Session(self.summaries.lock().unwrap().rows[&id].name.clone());
         let child = NewChild {
             parent: id,

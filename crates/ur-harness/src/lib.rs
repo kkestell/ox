@@ -115,7 +115,8 @@ pub struct Setting {
     pub name: String,
     /// The current value.
     pub value: String,
-    /// The values it takes, in the agent's order.
+    /// The values it takes, in the agent's order. None yet if another session chose the value
+    /// and the agent has not started.
     pub choices: Vec<Choice>,
 }
 

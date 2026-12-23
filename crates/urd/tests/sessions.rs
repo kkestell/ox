@@ -1319,6 +1319,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
         "create_session",
         "send_message",
         "interrupt_session",
+        "list_agents",
         "list_sessions",
         "read_session",
     ] {

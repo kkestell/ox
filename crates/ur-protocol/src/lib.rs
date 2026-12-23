@@ -23,7 +23,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 15, one JSON line per message:
+//! Session requests and successful replies in protocol 16, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}

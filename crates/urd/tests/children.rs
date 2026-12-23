@@ -142,6 +142,41 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
 }
 
 #[test]
+fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    start(&paths, "parent", "claude");
+    let create = |name: &str, settings: Value| {
+        fs::create_dir(paths.state().join(name)).unwrap();
+        let arguments = json!({"name":name, "message":"one", "directory":format!("../{name}"),
+            "harness":"fixture", "settings":settings});
+        call(&paths, "parent", "create_session", &arguments).unwrap();
+    };
+    // Only Reflect takes a high effort.
+    create("chosen", json!({"effort":"high", "model":"reflect"}));
+    let completed = report("chosen", "Turn completed.\\n\\none");
+    assert_eq!(received(&paths, "parent", 1), [completed]);
+    let listed = call(&paths, "parent", "list_sessions", &json!({})).unwrap();
+    let chosen = r#""settings":{"effort":"high","model":"reflect"}"#;
+    assert!(listed.contains(chosen), "{listed}");
+    let agents = call(&paths, "parent", "list_agents", &json!({})).unwrap();
+    let agents: Vec<Value> = (agents.lines())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(agents[0], json!({"id":"pi", "name":"Pi", "settings":[]}));
+    let model = json!({"id":"model", "value":"reflect", "choices":["fixture", "reflect"]});
+    assert_eq!(agents[2]["settings"][0], model);
+
+    create("wrong", json!({"effort":"high"}));
+    let refused = "Stopped before taking your message: the agent set effort to off, not high. \
+        It offers off";
+    assert_eq!(received(&paths, "parent", 2)[1], report("wrong", refused));
+    // It runs as its agent started once it gets another message.
+    message(&paths, "wrong", "two").unwrap();
+    received(&paths, "wrong", 2);
+}
+
+#[test]
 fn an_agent_lists_and_reads_the_other_sessions() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);

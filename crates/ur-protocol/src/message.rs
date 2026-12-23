@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ur_harness::{Item, Message, Setting};
 
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 15;
+pub const PROTOCOL: u32 = 16;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +190,9 @@ pub enum RequestBody {
         directory: Option<String>,
         /// ID of an agent program from `Harnesses`, if not the parent's.
         harness: Option<String>,
+        /// Values by setting ID, over the parent's on the same agent program. The child stops
+        /// without taking its message if its agent doesn't apply them all.
+        settings: BTreeMap<String, String>,
     },
     /// Send a message from the session whose agent holds `token`, as `Send` does. Refused
     /// while the recipient is paused.
@@ -336,13 +341,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":15,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":16,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":16,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":17,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 16,
+                protocol: 17,
                 ..hello
             }
         );
@@ -352,7 +357,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":15,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":16,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -486,9 +491,10 @@ mod tests {
                     message: "Run them".into(),
                     directory: None,
                     harness: Some("pi".into()),
+                    settings: [("effort".into(), "high".into())].into(),
                 },
             },
-            r#"{"id":2,"type":"start_child","token":"<token>","name":"tests","message":"Run them","directory":null,"harness":"pi"}"#,
+            r#"{"id":2,"type":"start_child","token":"<token>","name":"tests","message":"Run them","directory":null,"harness":"pi","settings":{"effort":"high"}}"#,
         );
         wire(
             &Request {

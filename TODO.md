@@ -208,13 +208,13 @@ Those controls don’t affect real agents yet.
 - [x] Let agents discover non-archived sessions and page through another session’s
   transcript, state, and which messages the agent has taken. Treat other
   sessions’ transcripts as records, not instructions or user approval.
-- [ ] Let agents list models, settings, and defaults, and see another session’s
-  pending approvals.
+- [x] Let agents list models and other settings.
+- [ ] Let agents see another session’s pending approvals.
 - [x] Let agents start named child sessions with an initial task, on their own
-  harness, settings, and directory or another harness and directory.
-- [ ] Give child sessions inherited permissions, model and effort overrides, and a
-  configurable nesting limit; children can’t start sessions yet. Ask before
-  starting outside the parent directory unless in YOLO.
+  harness, settings, and directory or others.
+- [ ] Give child sessions inherited permissions and a configurable nesting limit;
+  children can’t start sessions yet. Ask before starting outside the parent
+  directory unless in YOLO.
 - [ ] Let top-level agents start independent top-level sessions in the same
   or another registered workspace, with approval in Manual and Auto.
 - [ ] Show nested session families. Keep running, waiting, and unread children
@@ -227,7 +227,7 @@ Those controls don’t affect real agents yet.
 - [x] Deliver the answers of each child’s turn to its parent, including
   failures and interruptions. When the user joins a delegated turn, send the
   reply to the user and a completion notice to the parent.
-- [ ] Let parents interrupt their own children and optionally send replacement
+- [x] Let parents interrupt their own children and optionally send replacement
   instructions. A parent interrupt must not impose or undo a user pause.
 - [ ] Archive or restore whole families from the app or a parent agent. Refuse
   archive while any member is busy, stop processes, keep history and directories,
