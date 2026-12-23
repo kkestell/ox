@@ -107,14 +107,26 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     await tab.getByRole("textbox", { name: "Absolute path" }).fill(path);
     await button("Add").click();
   };
-  const draft = async (folder: string, text: string, agent = "pi") => {
+  const model = tab.getByRole("button", { name: /^Model:/ });
+  const picker = tab.getByRole("dialog", { name: "Model" });
+  const pick = async (agent: string, name: string) => {
+    await model.click();
+    await picker
+      .getByRole("group", { name: agent })
+      .getByRole("option", { name })
+      .click();
+  };
+  const draft = async (folder: string, text: string, agent = "Pi") => {
     const directory = join(root, folder);
     await mkdir(directory);
     await add.click();
     await addPath(directory);
     // Not the draft shown before it.
     await button("Workspace").filter({ hasText: folder }).waitFor();
-    await tab.getByRole("combobox", { name: "Agent" }).selectOption(agent);
+    if (agent !== "Pi") {
+      await pick(agent, "Fixture");
+      await model.click();
+    }
     await prompt.fill(text);
     return directory;
   };
@@ -136,10 +148,9 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const title = "inspect the build configuration";
   const workspace = await draft("switchyard", title);
   await prepareTranscript(workspace);
-  await tab
-    .getByRole("combobox", { name: "Model" })
-    .selectOption("test/reflect");
-  await tab.getByRole("combobox", { name: "Effort" }).selectOption("high");
+  await pick("Pi", "Reflect");
+  await picker.getByRole("slider", { name: "Effort" }).press("End");
+  await model.filter({ hasText: "High" }).click();
   const chart = await tab.screenshot();
   await tab.getByLabel("Images", { exact: true }).setInputFiles([
     { name: "before.png", mimeType: "image/png", buffer: chart },
@@ -178,14 +189,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByRole("region", { name: "Steers waiting" })
       .getByText("Focus on startup failures."),
   );
-  await tab
-    .getByRole("combobox", { name: "Model" })
-    .selectOption("test/fixture");
+  await pick("Pi", "Fixture");
+  await model.click();
   await capture(
     "10-settings-pending",
-    tab.locator('select[aria-label="Model"]', {
-      has: tab.locator('option[value="test/fixture"]:checked'),
-    }),
+    model.getByRole("img", { name: "Settings pending" }),
   );
   await button("Stop").click();
   await transcript.getByText("Interrupted", { exact: true }).waitFor();
@@ -233,7 +241,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await settings.getByRole("button", { name: "Save" }).click();
   await settings.waitFor({ state: "detached" });
 
-  const family = await draft("checks", "Review the test plan", "claude");
+  const family = await draft("checks", "Review the test plan", "Claude Code");
   await button("Send").click();
   await transcript.getByText("ok", { exact: true }).waitFor();
   await ready.waitFor();
@@ -315,7 +323,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("23-sidebar-hidden", button("Show Sidebar"));
 
   await button("Show Sidebar").click();
-  const tools = await draft("signals", "Fix the signal test", "claude");
+  const tools = await draft("signals", "Fix the signal test", "Claude Code");
   await button("Send").click();
   await transcript.getByText("ok", { exact: true }).waitFor();
   await ready.waitFor();
@@ -371,6 +379,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Settings").click();
   await capture("31-settings", tick("High"));
+  await button("Cancel").click();
+
+  await draft("signage", "Redraw the platform signs");
+  await pick("Pi", "Reflect");
+  await capture("32-model-picker", picker.getByRole("slider"));
 }
 
 /**

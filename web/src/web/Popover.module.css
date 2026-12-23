@@ -1,0 +1,43 @@
+@import "./tokens.css";
+
+/* What floats over the page: a menu, or a picker. */
+.popover {
+  position: fixed;
+  inset: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-menu-border);
+  border-radius: var(--radius-md);
+  background: var(--color-popover);
+  color: var(--color-label);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+/* One from a button opens above or below it, wherever there is more room,
+   lined up with one of its edges and kept inside the window. */
+.popover[data-anchor] {
+  position-anchor: auto;
+  position-area: top span-all;
+  position-try-order: most-height;
+  position-try-fallbacks: flip-block;
+  align-self: end;
+}
+
+.popover[data-anchor="start"] {
+  right: 0;
+  left: anchor(left);
+  justify-self: start;
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-block flip-inline;
+}
+
+.popover[data-anchor="end"] {
+  right: max(0%, anchor(right));
+  left: 0;
+  justify-self: safe end;
+}

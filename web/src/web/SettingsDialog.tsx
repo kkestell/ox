@@ -1,11 +1,10 @@
 import { LoaderCircle } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button";
+import { matches, type Offered } from "./offer";
 import type { Agent } from "./session";
 import {
   keyOf,
-  matches,
-  type Offered,
   type Row,
   rowsOf,
   type Settings,
@@ -138,7 +137,7 @@ export function SettingsDialog({
       <div className={styles.models}>
         {agents.map(({ id, name }) => {
           const rows = rowsOf(settings, id).filter(({ model }) =>
-            matches(model, filter),
+            matches(`${model.name} ${model.id}`, filter),
           );
           return (
             <section key={id} aria-label={name}>

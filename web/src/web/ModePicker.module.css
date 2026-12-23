@@ -1,7 +1,6 @@
 @import "./tokens.css";
 
-/* The option's name, then its value, which looks like the draft's workspace
-   picker. */
+/* The option's name, then its value. */
 .picker {
   display: inline-flex;
   align-items: center;

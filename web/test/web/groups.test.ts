@@ -37,7 +37,7 @@ const draft = (cwd: string, text = ""): Draft => ({
   id: `d:${cwd}`,
   cwd,
   agent: "test",
-  offer: { state: "asking" },
+  offers: new Map(),
   picks: {},
   images: [],
   text,

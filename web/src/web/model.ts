@@ -17,10 +17,9 @@ import type {
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
-import { lastPicked, type Offer, offerOf, pick, valuesOf } from "./offer";
+import { lastPicked, type Offered, picksOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import {
-  type Offered,
   opened,
   type Settings,
   type Ticked,
@@ -154,7 +153,7 @@ export function sendable(draft: Draft, agents: readonly Agent[] | undefined) {
   return (
     !blank(draft) &&
     !draft.pending &&
-    draft.offer.state === "offered" &&
+    draft.offers.get(draft.agent)?.state === "offered" &&
     agents?.some(({ id }) => id === draft.agent) === true
   );
 }
@@ -224,9 +223,7 @@ export class Model {
     this.set({ server });
     if (message.type === "snapshot") {
       // What the last connection left unanswered.
-      for (const draft of this.state.drafts.values()) {
-        if (draft.offer.state !== "offered") void this.askModels(draft);
-      }
+      for (const id of this.state.drafts.keys()) this.askModels(id);
       // A snapshot lists every session urd has.
       this.adoptOrphans();
     }
@@ -491,7 +488,7 @@ export class Model {
       id: crypto.randomUUID(),
       cwd,
       agent: agent.id,
-      offer: { state: "asking" },
+      offers: new Map(),
       picks: {},
       text,
       images,
@@ -499,33 +496,53 @@ export class Model {
       customized: false,
       pending: false,
     };
-    void this.askModels(draft);
+    this.putDraft(draft);
+    this.askModels(draft.id);
     return draft;
   }
 
   /**
-   * Keeps `draft`, asking its agent what it offers. The answer applies only
-   * while the draft waits for it, not once it has moved to another agent or
-   * asked again. The draft starts on what it showed before, or else on what the
-   * user last ran the agent on.
+   * Asks each agent what it offers a draft, but those that have said or are
+   * being asked.
    */
-  private async askModels(draft: Draft) {
-    const { id, agent } = draft;
-    let { picks } = draft;
-    const asking: Offer = { state: "asking" };
-    this.putDraft({ ...draft, offer: asking });
-    let offer: Offer;
+  askModels(id: string) {
+    const offers = this.state.drafts.get(id)?.offers;
+    for (const { id: agent } of this.state.server?.agents ?? []) {
+      const state = offers?.get(agent)?.state;
+      if (state === undefined || state === "failed") {
+        void this.askAgent(id, agent);
+      }
+    }
+  }
+
+  /**
+   * Asks `agent` what it offers a draft. If the draft is on it, the draft
+   * settles on what it showed before, or else on what the user last ran the
+   * agent on.
+   */
+  private async askAgent(id: string, agent: AgentId) {
+    this.putOffer(id, agent, { state: "asking" });
     try {
       const { models } = await this.request({ type: "agent.models", agent });
-      const sessions = this.state.server?.sessions.values() ?? [];
-      const wanted = { ...lastPicked(sessions, agent), ...picks };
-      offer = offerOf(models, wanted["model"], wanted["effort"]);
-      picks = valuesOf(offer);
+      this.putOffer(id, agent, { state: "offered", models });
     } catch (error) {
-      offer = { state: "failed", message: messageOf(error) };
+      this.putOffer(id, agent, { state: "failed", message: messageOf(error) });
     }
-    const waiting = this.state.drafts.get(id);
-    if (waiting?.offer === asking) this.putDraft({ ...waiting, offer, picks });
+  }
+
+  private putOffer(id: string, agent: AgentId, offer: Offered) {
+    const draft = this.state.drafts.get(id);
+    if (!draft) return;
+    const offers = new Map(draft.offers).set(agent, offer);
+    const picks =
+      offer.state === "offered" && draft.agent === agent
+        ? picksOf(offer.models, { ...this.lastPicked(agent), ...draft.picks })
+        : draft.picks;
+    this.putDraft({ ...draft, offers, picks });
+  }
+
+  private lastPicked(agent: AgentId) {
+    return lastPicked(this.state.server?.sessions.values() ?? [], agent);
   }
 
   /** Changes a draft, unless it is pending. */
@@ -539,26 +556,26 @@ export class Model {
     this.putDraft({ ...draft, ...change, customized });
   }
 
-  /** Moves a draft to `agent`, unless it is pending or on it already. */
-  chooseAgent(id: string, agent: AgentId) {
+  /**
+   * Picks `model`, one `agent` offers, for a draft, unless it is pending. It
+   * keeps its effort on another model of its agent, and takes the one the user
+   * last ran another agent on, where the model takes it.
+   */
+  chooseModel(id: string, agent: AgentId, model: string) {
     const draft = this.state.drafts.get(id);
-    if (!draft || draft.pending || draft.agent === agent) return;
-    void this.askModels({ ...draft, agent, picks: {}, customized: true });
+    const offer = draft?.offers.get(agent);
+    if (!draft || draft.pending || offer?.state !== "offered") return;
+    const kept = agent === draft.agent ? draft.picks : this.lastPicked(agent);
+    const picks = picksOf(offer.models, { ...kept, model });
+    this.putDraft({ ...draft, agent, picks, customized: true });
   }
 
-  /** Picks `value` for a draft's `setting`, one its agent offers, unless it is pending. */
-  pickSetting(id: string, setting: string, value: string) {
+  /** Picks `effort`, one its model takes, for a draft, unless it is pending. */
+  chooseEffort(id: string, effort: string) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
-    const offer = pick(draft.offer, setting, value);
-    const picks = valuesOf(offer);
-    this.putDraft({ ...draft, offer, picks, customized: true });
-  }
-
-  /** Asks a draft's agent again what it offers, once it has failed to say. */
-  retryModels(id: string) {
-    const draft = this.state.drafts.get(id);
-    if (draft?.offer.state === "failed") void this.askModels(draft);
+    const picks = { ...draft.picks, effort };
+    this.putDraft({ ...draft, picks, customized: true });
   }
 
   /** Discards a draft, unless it is pending. */
@@ -582,13 +599,13 @@ export class Model {
     if (!draft || !sendable(draft, this.state.server?.agents)) return;
     this.host.askToNotify();
     this.hold(id, "starting");
-    const { agent, cwd, text, images, mode } = draft;
+    const { agent, cwd, picks, text, images, mode } = draft;
     const started = await this.attempt("Can’t Start Session", async () =>
       this.request({
         type: "session.create",
         agent,
         cwd,
-        settings: valuesOf(draft.offer),
+        settings: picks,
         mode,
         text,
         images: await this.host.encode(images),

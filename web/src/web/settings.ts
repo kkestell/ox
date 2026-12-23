@@ -1,14 +1,9 @@
 // The settings the user is changing: which models and efforts child sessions
 // can run on besides their parent's own. No DOM here.
 
+import type { Offered } from "./offer";
 import type { AgentId } from "./session";
-import type { ChildModel, Model } from "../shared/urd";
-
-/** What an agent answers when asked which models it offers. */
-export type Offered =
-  | { state: "asking" }
-  | { state: "offered"; models: readonly Model[] }
-  | { state: "failed"; message: string };
+import type { ChildModel } from "../shared/urd";
 
 /** The models ticked, by `keyOf`, each with the efforts ticked. */
 export type Ticked = ReadonlyMap<string, ChildModel>;
@@ -67,15 +62,6 @@ export function rowsOf({ saved, offers }: Settings, agent: AgentId): Row[] {
     });
   const rest = [...offered.values()].map((model) => ({ model, gone: false }));
   return [...first, ...rest];
-}
-
-/** Whether the name or ID of `model` has every word of `filter`. */
-export function matches({ name, id }: ChildModel, filter: string) {
-  const text = `${name} ${id}`.toLowerCase();
-  return filter
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
 }
 
 /** `ticked` with `model` ticked at all its efforts, or no longer ticked. */

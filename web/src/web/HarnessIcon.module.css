@@ -1,0 +1,5 @@
+@import "./tokens.css";
+
+.claude {
+  color: var(--color-claude);
+}

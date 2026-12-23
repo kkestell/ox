@@ -73,12 +73,14 @@ stopping the work.
 ### Agents and settings
 
 - Choose a harness, Pi or Claude Code, for each session, and the model,
-  reasoning effort, and approval mode it starts on.
-  - Ur asks the harness which models it offers and which efforts each takes.
-    It suggests what you last used with that harness.
+  reasoning effort, and approval mode it starts on, under the composer.
+  - One picker lists the models of every harness, with a slider for the efforts
+    the model takes. Search it by model name, ID, or harness.
+  - Ur asks each harness which models it offers and which efforts each takes.
+    One that can't answer says why, and you can still pick another's.
+  - It suggests what you last used with the harness.
   - A session that can't start as chosen says why and leaves its draft.
-- Change the model, reasoning effort, or other settings the harness offers at
-  any time.
+- Change the model or reasoning effort at any time.
   - During a turn, a change waits for the turn to end, and you can still steer
     the turn. The next turn waits for the change. Every client shows what is
     pending, and the latest choice wins.

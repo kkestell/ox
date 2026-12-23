@@ -14,7 +14,7 @@ import {
   sendable,
   type Stored,
 } from "../../src/web/model";
-import { offerOf, settingsOf } from "../../src/web/offer";
+import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Model as Offered, Setting } from "../../src/shared/urd";
 
 const work = "/work/app";
@@ -216,9 +216,14 @@ class Page {
     return this.sent.map(({ command }) => command);
   }
 
-  /** The latest command of `type`. */
-  last(type: Command["type"]) {
-    const sent = this.sent.findLast(({ command }) => command.type === type);
+  /** The latest command of `type`, to `agent` if given. */
+  last(type: Command["type"], agent?: string) {
+    const sent = this.sent.findLast(
+      ({ command }) =>
+        command.type === type &&
+        (agent === undefined ||
+          ("agent" in command && command.agent === agent)),
+    );
     if (!sent) throw new Error(`No ${type} was sent`);
     return sent;
   }
@@ -346,7 +351,7 @@ test("the page watches the session its address shows once listed, and again on a
   expect(page.commands()).toEqual([watch("s1"), watch("s1")]);
 });
 
-/** Shows a new draft saying `text`, and returns its id. Its agent has yet to answer. */
+/** Shows a new draft saying `text`, and returns its id. The agents have yet to answer. */
 function asking(page: Page, text: string) {
   page.model.newDraft(work);
   const { route } = page.state;
@@ -358,13 +363,15 @@ function asking(page: Page, text: string) {
 /** Waits until every reaction to what has happened is over, as to encoded images. */
 const settled = () => Bun.sleep(0);
 
-/** Has the agent last asked offer `models`. */
+/** Has each agent asked offer `models`. */
 async function answer(page: Page) {
-  page.last("agent.models").resolve({ models });
+  for (const { command, resolve } of page.sent) {
+    if (command.type === "agent.models") resolve({ models });
+  }
   await settled();
 }
 
-/** Shows a new draft saying `text`, whose agent has answered, and returns its id. */
+/** Shows a new draft saying `text`, which the agents have answered, and returns its id. */
 async function draft(page: Page, text: string) {
   const id = asking(page, text);
   await answer(page);
@@ -379,7 +386,8 @@ function shown(page: Page, id: string) {
 
 /** The value of each setting draft `id` will start on. */
 function picks(page: Page, id: string) {
-  return settingsOf(shown(page, id).offer).map(({ value }) => value);
+  const { agent, offers, picks } = shown(page, id);
+  return settingsOf(offers.get(agent), picks).map(({ value }) => value);
 }
 
 /** The session.create commands sent so far. */
@@ -445,7 +453,8 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   page.connect(snapshot());
   const id = asking(page, "Go");
   const ready = () => sendable(shown(page, id), page.state.server?.agents);
-  expect(shown(page, id).offer).toEqual({ state: "asking" });
+  const offer = () => shown(page, id).offers.get("test");
+  expect(offer()).toEqual({ state: "asking" });
   expect(ready()).toBeFalse();
   void page.model.submitDraft(id);
   await settled();
@@ -454,12 +463,12 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   page.last("agent.models").reject(new Error("Pi has no model"));
   await Bun.sleep(0);
   const failed = { state: "failed", message: "Pi has no model" } as const;
-  expect(shown(page, id).offer).toEqual(failed);
+  expect(offer()).toEqual(failed);
   expect(page.state.dialog).toBeNull();
   expect(ready()).toBeFalse();
 
-  page.model.retryModels(id);
-  page.model.retryModels(id);
+  page.model.askModels(id);
+  page.model.askModels(id);
   expect(asked(page)).toEqual(["test", "test"]);
   page.model.editDraft(id, { text: "Go on" });
   await answer(page);
@@ -495,13 +504,13 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
   );
   const id = await draft(page, "Go");
   expect(picks(page, id)).toEqual(["deep", "high"]);
-  page.model.pickSetting(id, "model", "small");
+  page.model.chooseModel(id, "test", "small");
   expect(picks(page, id)).toEqual(["small", "high"]);
-  page.model.pickSetting(id, "effort", "low");
-  page.model.pickSetting(id, "model", "deep");
+  page.model.chooseEffort(id, "low");
+  page.model.chooseModel(id, "test", "deep");
   expect(picks(page, id)).toEqual(["deep", "medium"]);
   // One that takes no effort is sent none.
-  page.model.pickSetting(id, "model", "plain");
+  page.model.chooseModel(id, "test", "plain");
   void page.model.submitDraft(id);
   await settled();
   expect(page.last("session.create").command).toMatchObject({
@@ -519,31 +528,39 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
   expect(picks(page, await draft(page, "Next"))).toEqual(["small", "high"]);
 });
 
-test("a draft takes only the answer of the agent it is on", async () => {
+test("a draft can take a model of any agent that has answered, on the effort last used there", async () => {
   const page = new Page();
-  page.connect({ ...snapshot(), agents: [agent, pi] });
-  const id = asking(page, "Go");
-  const late = page.last("agent.models");
-  page.model.chooseAgent(id, "pi");
-  expect(asked(page)).toEqual(["test", "pi"]);
-  late.resolve({ models });
-  await Bun.sleep(0);
-  expect(shown(page, id)).toMatchObject({
-    agent: "pi",
-    offer: { state: "asking" },
+  page.connect({
+    ...snapshot(ran("a", 1, "pi/two", "high", { agent: "pi" })),
+    agents: [agent, pi],
   });
-  page.last("agent.models").resolve({ models: [offered("pi/one", "off")] });
-  await Bun.sleep(0);
-  expect(picks(page, id)).toEqual(["pi/one", "off"]);
+  const id = asking(page, "Go");
+  expect(asked(page)).toEqual(["test", "pi"]);
+  page.model.chooseModel(id, "pi", "pi/one");
+  expect(shown(page, id).agent).toBe("test");
 
-  // Picking the agent it is on changes nothing, and going back asks again.
-  page.model.chooseAgent(id, "pi");
-  expect(picks(page, id)).toEqual(["pi/one", "off"]);
-  page.model.chooseAgent(id, "test");
-  expect(asked(page)).toEqual(["test", "pi", "test"]);
-  page.model.discardDraft(id);
-  await answer(page);
-  expect(page.state.drafts.size).toBe(0);
+  // Another agent's answer leaves what the draft is on alone.
+  const own = page.last("agent.models", "test");
+  const ofPi = [offered("pi/one", "low", "high"), offered("pi/two", "high")];
+  page.last("agent.models", "pi").resolve({ models: ofPi });
+  await settled();
+  expect(shown(page, id).picks).toEqual({});
+  expect(sendable(shown(page, id), page.state.server?.agents)).toBeFalse();
+  page.model.chooseModel(id, "pi", "pi/one");
+  expect(picks(page, id)).toEqual(["pi/one", "high"]);
+  own.resolve({ models });
+  await settled();
+  expect(shown(page, id).agent).toBe("pi");
+  expect(picks(page, id)).toEqual(["pi/one", "high"]);
+
+  page.model.chooseModel(id, "test", "deep");
+  expect(picks(page, id)).toEqual(["deep", "medium"]);
+  void page.model.submitDraft(id);
+  await settled();
+  expect(creates(page)).toMatchObject([
+    { agent: "test", settings: { model: "deep", effort: "medium" } },
+  ]);
+  expect(asked(page)).toEqual(["test", "pi"]);
 });
 
 test("a new connection asks what the last one left unanswered", async () => {
@@ -561,9 +578,9 @@ test("a new connection asks what the last one left unanswered", async () => {
 });
 
 test("an agent that offers no choice of model starts on its own", () => {
-  const none = offerOf([], "small", "low");
-  expect(none).toEqual({ state: "offered", models: [], picked: null });
-  expect(settingsOf(none)).toEqual([]);
+  const none = picksOf([], { model: "small", effort: "low" });
+  expect(none).toEqual({});
+  expect(settingsOf({ state: "offered", models: [] }, none)).toEqual([]);
 });
 
 test("a draft's mode is what it sends, and New Session reuses only an untouched draft", async () => {
@@ -573,7 +590,7 @@ test("a draft's mode is what it sends, and New Session reuses only an untouched 
   page.model.newDraft(work);
   expect(page.state.route).toEqual({ kind: "draft", id });
 
-  page.model.pickSetting(id, "model", "plain");
+  page.model.chooseModel(id, "test", "plain");
   page.model.newDraft(work);
   expect(page.state.route).not.toEqual({ kind: "draft", id });
   const manual = await draft(page, "");
@@ -588,9 +605,8 @@ test("a draft's mode is what it sends, and New Session reuses only an untouched 
   expect(page.last("session.create").command).toMatchObject({ mode: "yolo" });
   // What is on its way cannot change.
   page.model.editDraft(id, { mode: "manual" });
-  page.model.pickSetting(id, "model", "small");
-  page.model.chooseAgent(id, "pi");
-  expect(shown(page, id)).toMatchObject({ mode: "yolo", agent: "test" });
+  page.model.chooseModel(id, "test", "small");
+  expect(shown(page, id).mode).toBe("yolo");
   expect(picks(page, id)).toEqual(["plain"]);
 });
 
@@ -793,15 +809,14 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   page.connect(listing);
   page.model.compose("a", { text: "Half a thought", images: [image] });
   const id = asking(page, "Fix the bug");
-  page.model.chooseAgent(id, "pi");
   await answer(page);
-  page.model.pickSetting(id, "model", "deep");
-  page.model.pickSetting(id, "effort", "high");
+  page.model.chooseModel(id, "pi", "deep");
+  page.model.chooseEffort(id, "high");
   page.model.editDraft(id, { cwd: "/other", mode: "manual" });
 
   const again = new Page(page.path, new Kept(), new Kept(), page.unsent);
   again.connect(listing);
-  expect(asked(again)).toEqual(["pi"]);
+  expect(asked(again)).toEqual(["test", "pi"]);
   await answer(again);
   expect(again.state.route).toEqual({ kind: "draft", id });
   expect(again.state.drafts).toEqual(page.state.drafts);
@@ -943,8 +958,7 @@ test("a draft keeps its agent, and waits for another pick if a restarted server 
   await settled();
   expect(creates(page)).toEqual([]);
 
-  page.model.chooseAgent(id, "pi");
-  await answer(page);
+  page.model.chooseModel(id, "pi", "small");
   void page.model.submitDraft(id);
   await settled();
   expect(creates(page)).toMatchObject([{ agent: "pi", text: "Go" }]);
