@@ -3,6 +3,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::mem;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -171,9 +172,9 @@ impl Sessions {
     }
 
     /// Stops every agent and waits for it to exit, so none still writes a conversation
-    /// the next urd resumes. While the guards live, no agent starts and no exit is
+    /// the next urd resumes. From then until this urd exits, no agent starts and no exit is
     /// recorded, so the next urd finds their sessions running and marks them interrupted.
-    pub fn stop_agents(&self) -> impl Sized {
+    pub fn stop_agents(&self) {
         let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
         for agent in agents.values() {
@@ -186,7 +187,8 @@ impl Sessions {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
-        (spawning, agents)
+        // Released, they would let the exits be recorded before the process ends.
+        mem::forget((spawning, agents));
     }
 
     fn slot(&self, id: i64) -> Result<Arc<Slot>> {
@@ -616,7 +618,7 @@ impl Sessions {
         // The agent may have stopped before the session heard of the last messages.
         let waiting = self.store.waiting(id).map(|waiting| session.wait(waiting));
         session.publish();
-        let watchers = std::mem::take(&mut session.watchers);
+        let watchers = mem::take(&mut session.watchers);
         self.stopped.lock().unwrap().insert(id, watchers);
         self.publish(id, |info| session.summarize(info));
         waiting?;
