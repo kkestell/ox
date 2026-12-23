@@ -104,7 +104,7 @@ fn serve(paths: &Paths, log: &Log, park_after: Duration) -> Result<()> {
 
     // Process exit closes the listener and all clients, including idle connections.
     let (failed, stop) = mpsc::channel();
-    let signalled = failed.clone();
+    let signaled = failed.clone();
     let server_log = log.clone();
     let server = Arc::clone(&sessions);
     thread::Builder::new().spawn(move || {
@@ -114,7 +114,7 @@ fn serve(paths: &Paths, log: &Log, park_after: Duration) -> Result<()> {
     })?;
     thread::Builder::new().spawn(move || {
         if let Some(signal) = signals.forever().next() {
-            let _ = signalled.send(Ok(signal));
+            let _ = signaled.send(Ok(signal));
         }
     })?;
     let stopped = stop.recv()?;

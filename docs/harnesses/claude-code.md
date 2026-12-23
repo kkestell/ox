@@ -545,7 +545,7 @@ change the model at runtime. Only the latter also sets effort.
 - Slash commands and user-invocable skills are plain prompt text: `/review
   src/main.rs`. Local commands such as `/model` and `/clear` complete without a
   model call. `/model sonnet` and `/effort high` change the process's settings
-  with confirmation in reply text, not a structured settings acknowledgement
+  with confirmation in reply text, not a structured settings acknowledgment
   (2.1.328). An unknown command reaches the model as ordinary text.
   In earlier probes `--disable-slash-commands` disabled commands and skills;
   streamed `client_composed: true` bypassed slash dispatch.
