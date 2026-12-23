@@ -591,6 +591,8 @@ fn a_transcript_comes_with_the_state_it_shows() {
             harness: "claude".into(),
             title: String::new(),
             settings: Vec::new(),
+            pending: BTreeMap::new(),
+            refused: None,
             archived: false,
             paused: false,
             mode: ApprovalMode::Yolo,

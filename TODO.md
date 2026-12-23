@@ -149,7 +149,7 @@ compared, not necessarily the latest versions.
     settings or leave the draft intact. Ox Web `settings.ts` handles compatible
     efforts; Taikonaut clears choices when switching agents.
 - [ ] Identify the harness in each session.
-- [ ] Allow model and effort changes during a turn. Show pending changes across
+- [x] Allow model and effort changes during a turn. Show pending changes across
   clients and apply the latest choice when idle, holding input until it settles.
   Apply permission changes immediately.
   - **Ur JS** `session.ts` and `store.ts` persist requested and applied values

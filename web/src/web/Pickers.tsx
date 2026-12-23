@@ -1,6 +1,5 @@
 import { ChevronsUpDown } from "lucide-react";
 import type { Agent, AgentId } from "./session";
-import type { Configured } from "./model";
 import styles from "./Pickers.module.css";
 import type { ApprovalMode, Setting } from "./urd";
 
@@ -50,23 +49,22 @@ function Picker({
 }
 
 /**
- * A picker for each of `settings`, showing the one `changing` as it will be. A
- * value the agent no longer offers shows, disabled, rather than one the
- * session is not on.
+ * A picker for each of `settings`, showing those `pending` as they will be. A
+ * value the agent doesn't offer now shows, disabled, rather than another.
  */
 export function SettingsPickers({
   settings,
-  changing,
+  pending = {},
   disabled,
   onPick,
 }: {
   settings: readonly Setting[];
-  changing?: Configured | undefined;
+  pending?: Readonly<Record<string, string>>;
   disabled: boolean;
   onPick: (setting: string, value: string) => void;
 }) {
   return settings.map(({ id, name, value, choices }) => {
-    const shown = changing?.setting === id ? changing.value : value;
+    const shown = pending[id] ?? value;
     return (
       <Picker
         key={id}

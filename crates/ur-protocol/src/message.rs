@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Model, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,9 +268,13 @@ pub struct SessionInfo {
     pub harness: String,
     /// Short title from the user's first prompt, empty before one arrives.
     pub title: String,
-    /// Settings as the agent last reported them, with the values the user chose since, in
-    /// the agent's order. Empty before the agent first starts.
+    /// Settings as the agent last reported them, in its order. Empty before it first starts.
     pub settings: Vec<Setting>,
+    /// The values the user chose since for the settings with these IDs, which the agent has yet
+    /// to apply. It takes no message until it has.
+    pub pending: BTreeMap<String, String>,
+    /// Why the agent didn't apply a choice, until the user's next one or the agent's next start.
+    pub refused: Option<String>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
     /// The user stopped its agent or work and has not prompted it since: it refuses other
@@ -473,15 +477,15 @@ pub enum RequestBody {
         /// The new mode.
         mode: ApprovalMode,
     },
-    /// Change a setting of a session that is not starting or stopping: a stopped one applies
-    /// it when its agent next starts, if the agent still offers it, and a running one passes
-    /// it to its agent at once.
+    /// Choose a value for a setting, in place of any choice still pending. The agent applies it
+    /// once it is idle, before it takes another message; a stopped session's, once it next
+    /// starts.
     Configure {
         /// Session ID.
         session: i64,
         /// ID of one of the session's settings.
         setting: String,
-        /// One of the setting's choices.
+        /// One of the setting's choices, or while a model is pending, of its choices on that.
         value: String,
     },
     /// Interrupt the specified work, stop the shell commands it started, drop the user's prompts
@@ -585,8 +589,8 @@ pub enum ResponseBody {
         session: i64,
     },
     /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
-    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode` or `StopProcess`,
-    /// or applied Configure.
+    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode`, `StopProcess` or
+    /// Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -619,7 +623,7 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":21,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":22,"name":"ur","build":"<id>","pid":123}"#,
         );
         let future = r#"{"protocol":22,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
@@ -635,7 +639,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":21,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":22,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -991,6 +995,8 @@ mod tests {
                             name: "Fixture".into(),
                         }],
                     }],
+                    pending: BTreeMap::from([("model".into(), "reflect".into())]),
+                    refused: Some("no".into()),
                     archived: false,
                     paused: false,
                     mode: ApprovalMode::Yolo,
@@ -999,7 +1005,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

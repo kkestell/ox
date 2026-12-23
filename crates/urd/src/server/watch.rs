@@ -20,7 +20,7 @@ pub(super) struct Streams {
 enum Delivery {
     Snapshot(Weak<Watch>),
     Changes(Weak<Watch>, Arc<[ResponseBody]>),
-    Reply(Response),
+    Reply(Box<Response>),
 }
 
 pub(crate) struct Watch {
@@ -138,7 +138,7 @@ impl Replies {
         let Some(tx) = &self.streams else {
             return self.client.send(id, body);
         };
-        let sent = tx.try_send(Delivery::Reply(Response { id, body }));
+        let sent = tx.try_send(Delivery::Reply(Box::new(Response { id, body })));
         if sent.is_err() {
             let _ = self.client.stream.shutdown(Shutdown::Both);
         }

@@ -40,7 +40,6 @@ type Composed = {
 };
 
 /** One setting on its way to a session. */
-export type Configured = { setting: string; value: string };
 
 export type ConnectionEvents = {
   onMessage: (message: Snapshot | SessionEvent) => void;
@@ -98,11 +97,6 @@ export type State = Layout & {
   watching: SessionId | null;
   drafts: ReadonlyMap<string, Draft>;
   composing: ReadonlyMap<SessionId, Composed>;
-  /**
-   * The setting on its way to each session, which its picker shows until
-   * urd answers. One change at a time, as urd requires.
-   */
-  configuring: ReadonlyMap<SessionId, Configured>;
   /** The approvals whose answers are on their way, by ID. */
   answering: ReadonlySet<string>;
   dialog: Dialog | null;
@@ -143,7 +137,6 @@ export class Model {
       watching: null,
       drafts: new Map(),
       composing: new Map(),
-      configuring: new Map(),
       answering: new Set(),
       dialog: null,
       ...parseLayout(host.layout.read()),
@@ -505,8 +498,6 @@ export class Model {
   async send(session: SessionId) {
     const composed = this.state.composing.get(session);
     if (!composed || blank(composed.text) || composed.pending) return;
-    // Not until a setting change is answered: the turn runs on what it sets.
-    if (this.state.configuring.has(session)) return;
     this.putComposed(session, { ...composed, pending: true });
     const sent = await this.run("Can’t Send", {
       type: "session.prompt",
@@ -524,26 +515,14 @@ export class Model {
     this.set({ composing });
   }
 
-  /**
-   * Asks urd to change one of a session's settings, unless a change is on
-   * its way already. A refused change shows an alert, and the picker returns
-   * to the session's value.
-   */
+  /** Chooses `value` for a session's `setting`, which its agent applies once idle. */
   async configure(session: SessionId, setting: string, value: string) {
-    const { configuring } = this.state;
-    if (configuring.has(session)) return;
-    this.set({
-      configuring: new Map(configuring).set(session, { setting, value }),
-    });
     await this.run("Can’t Change Settings", {
       type: "session.configure",
       session,
       setting,
       value,
     });
-    const left = new Map(this.state.configuring);
-    left.delete(session);
-    this.set({ configuring: left });
   }
 
   async setMode(session: SessionId, mode: ApprovalMode) {

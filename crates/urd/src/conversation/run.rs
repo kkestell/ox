@@ -22,6 +22,7 @@ use ur_protocol::{
 };
 use ur_tools::{Folder, Plan, Tools};
 
+use super::pending::Pending;
 use super::session::{Permit, Session, queued};
 use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
@@ -116,6 +117,7 @@ struct Pipes {
 }
 
 pub(crate) enum Action {
+    /// Choose a value for the setting with this ID, to apply once the agent is ready.
     Configure(String, String),
     Interrupt(usize),
     /// Interrupt any work and drop the messages waiting, for the session's parent.
@@ -401,7 +403,7 @@ impl Sessions {
         let (agent, launch, token) = self.agent(harness, id, None, &directory)?;
         let settings = required(chosen).collect();
         let mut conversation = Conversation {
-            session: Session::new(None, settings, Vec::new(), Vec::new()),
+            session: Session::new(None, settings, Pending::default(), Vec::new(), Vec::new()),
             agent,
         };
         let (tx, rx) = mpsc::sync_channel(4);
@@ -504,6 +506,11 @@ impl Sessions {
         } else {
             Vec::new()
         };
+        for setting in &mut settings {
+            if let Some(value) = parent.pending.get(&setting.id) {
+                setting.value.clone_from(value);
+            }
+        }
         settings.retain(|setting| !chosen.contains_key(&setting.id));
         settings.extend(required(chosen));
         let harness = self.harness(&harness)?;
@@ -671,6 +678,8 @@ impl Sessions {
             harness: new.harness.into(),
             title: String::new(),
             settings: new.settings.to_vec(),
+            pending: BTreeMap::new(),
+            refused: None,
             archived: false,
             paused: false,
             mode: new.mode,
@@ -679,20 +688,6 @@ impl Sessions {
             state: new.state.summary(),
         });
         Ok(first)
-    }
-
-    /// Change `setting` of session `id` to `value`, one of its choices.
-    pub fn configure(self: &Arc<Self>, id: i64, setting: String, value: String) -> Result<()> {
-        let list = self.summaries.lock().unwrap();
-        let info = list
-            .rows
-            .get(&id)
-            .with_context(|| format!("no session {id}"))?;
-        let offered = (info.settings.iter())
-            .any(|s| s.id == setting && s.choices.iter().any(|c| c.value == value));
-        ensure!(offered, "the agent doesn’t offer {value} for {setting}");
-        drop(list);
-        self.request(id, Action::Configure(setting, value))
     }
 
     /// Save a message for session `id` and have its agent take it, starting one if none runs.
@@ -757,13 +752,12 @@ impl Sessions {
         let Some(session) = agent.clone() else {
             return match action {
                 Action::Configure(setting, value) => {
-                    let mut settings = self.summaries.lock().unwrap().rows[&id].settings.clone();
-                    let chosen = settings.iter_mut().find(|s| s.id == setting);
-                    chosen
-                        .context("the agent no longer has this setting")?
-                        .value = value;
-                    self.store.configure(id, &settings)?;
-                    self.publish(id, |info| info.settings = settings);
+                    let mut list = self.summaries.lock().unwrap();
+                    let info = &list.rows[&id];
+                    let mut pending = Pending::new(info.pending.clone());
+                    pending.choose(&info.settings, setting, value)?;
+                    self.store.configure(id, pending.values())?;
+                    list.update(id, |info| pending.summarize(info));
                     Ok(())
                 }
                 Action::Cancel => self.store.recall(id),
@@ -825,6 +819,7 @@ impl Sessions {
             directory,
             harness,
             settings,
+            pending,
         } = setup;
         let harness = self.harness(&harness)?;
         let directory = Path::new(&directory);
@@ -837,7 +832,7 @@ impl Sessions {
         };
         let mut child = self.spawn(&launch, directory, Some(holder))?;
         let mut conversation = Conversation {
-            session: Session::new(parent, settings, items, waiting),
+            session: Session::new(parent, settings, Pending::new(pending), items, waiting),
             agent,
         };
         *slot = Some(tx.clone());
@@ -1012,7 +1007,10 @@ impl Conversation {
                 ensure!(answered, "the call no longer waits for approval");
                 return Ok(None);
             }
-            Action::Configure(setting, value) => self.configure(setting, value),
+            Action::Configure(setting, value) => {
+                self.session.choose(setting.clone(), value.clone())?;
+                return Ok(None);
+            }
             Action::Interrupt(work) => self.interrupt(*work),
             Action::Stop => self.stop(),
         };
@@ -1063,8 +1061,6 @@ impl Conversation {
         Pipes { write, rx, stderr }: Pipes,
     ) -> Result<()> {
         let mut stderr = Some(stderr);
-        // Answered once the agent applies or refuses the setting.
-        let mut configuring = None;
         loop {
             let before = self.session.shown();
             let mut reply = None;
@@ -1085,23 +1081,16 @@ impl Conversation {
                         let _ = reply.send(());
                         continue;
                     }
-                    Input::Request(action, result) => {
-                        let configure = matches!(action, Action::Configure(..));
-                        match self.act(sessions, id, &action) {
-                            Ok(command) => {
-                                if configure {
-                                    configuring = Some(result);
-                                } else {
-                                    reply = Some(result);
-                                }
-                                command
-                            }
-                            Err(error) => {
-                                let _ = result.send(Err(error));
-                                continue;
-                            }
+                    Input::Request(action, result) => match self.act(sessions, id, &action) {
+                        Ok(command) => {
+                            reply = Some(result);
+                            command
                         }
-                    }
+                        Err(error) => {
+                            let _ = result.send(Err(error));
+                            continue;
+                        }
+                    },
                     Input::Call(approval, caller) => {
                         self.session.call(approval, caller);
                         None
@@ -1142,11 +1131,6 @@ impl Conversation {
                     return Ok(());
                 }
                 sessions.publish(id, |info| self.session.summarize(info));
-            }
-            // After the summary, so the requester sees the settings it is told were applied.
-            if let Some(outcome) = self.session.configured.take() {
-                let reply: Sender<Result<()>> = configuring.take().expect("requested settings");
-                let _ = reply.send(outcome.map_err(|error| anyhow!(error)));
             }
             match command {
                 Some(Command::Write(bytes)) => {

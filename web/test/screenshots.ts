@@ -151,18 +151,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByRole("region", { name: "Steers waiting" })
       .getByText("Focus on startup failures."),
   );
+  await tab.getByRole("combobox", { name: "Model" }).selectOption("fixture");
+  await capture("10-settings-pending", tab.getByText(/after this turn/));
   await button("Stop").click();
   await transcript.getByText("Interrupted", { exact: true }).waitFor();
   await capture(
-    "10-interrupted",
+    "11-interrupted",
     tab.getByText(/^Stopped\. It takes no messages/),
   );
 
   await button("Session").click();
-  await capture("11-session-menu", menuItem("Archive"));
+  await capture("12-session-menu", menuItem("Archive"));
   await menuItem("Close Session").click();
   await capture(
-    "12-closed",
+    "13-closed",
     sidebar
       .getByRole("button", { name: title })
       .getByRole("img", { name: "Closed" }),
@@ -171,22 +173,22 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture(
-    "13-archived",
+    "14-archived",
     tab.getByPlaceholder("This session is archived."),
   );
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
-  await capture("14-starting-session", tab.getByText("Starting…"));
+  await capture("15-starting-session", tab.getByText("Starting…"));
   await Bun.write(join(delayed, "start"), "");
   await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
-  await capture("15-agent-failure", tab.getByRole("alertdialog"));
+  await capture("16-agent-failure", tab.getByRole("alertdialog"));
   await button("OK").click();
   await draft("unlisted", "Check the model list", "pi");
-  await capture("16-models-error", button("Retry"));
+  await capture("17-models-error", button("Retry"));
 
   const family = await draft("checks", "Review the test plan", "claude");
   await button("Send").click();
@@ -200,7 +202,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     harness: "fixture",
   });
   await capture(
-    "17-child-report",
+    "18-child-report",
     transcript.getByRole("region", { name: "Message from test-review" }),
   );
   await ready.waitFor();
@@ -215,7 +217,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const processes = tab.getByRole("button", { name: /^Processes\b/ });
   await processes.click();
   await button("Serve the test report").click();
-  await capture("18-processes", tab.getByText(command, { exact: true }));
+  await capture("19-processes", tab.getByText(command, { exact: true }));
   await processes.click();
   await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
   const written = callTool(family, "write", {
@@ -223,7 +225,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
   });
   const approval = tab.getByRole("region", { name: "Approve write" });
-  await capture("19-approval", approval);
+  await capture("20-approval", approval);
   await approval.getByRole("button", { name: "Allow" }).click();
   await written;
   await button("Stop").click();
@@ -231,11 +233,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("test-review").click();
   await ready.waitFor();
   await capture(
-    "20-child-session",
+    "21-child-session",
     transcript.getByRole("region", { name: /^Message from checks-/ }),
   );
   await button("Hide Sidebar").click();
-  await capture("21-sidebar-hidden", button("Show Sidebar"));
+  await capture("22-sidebar-hidden", button("Show Sidebar"));
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */

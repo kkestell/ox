@@ -62,6 +62,8 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     asking: false,
     processStarts: [],
     settings: defaults,
+    pending: {},
+    refused: null,
   };
 }
 
@@ -434,8 +436,14 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
     settings: { model: "plain" },
   });
 
+  // What the user chose since counts, applied or not.
+  const pending = { model: "deep" };
+  const chosen = ran("f", 5, "small", "high", { pending });
+  page.emit({ type: "session", session: chosen });
+  expect(picks(page, await draft(page, "More"))).toEqual(["deep", "high"]);
+
   // A model its agent no longer offers gives way to the first.
-  page.emit({ type: "session", session: ran("e", 5, "gone", "high") });
+  page.emit({ type: "session", session: ran("e", 6, "gone", "high") });
   expect(picks(page, await draft(page, "Next"))).toEqual(["small", "high"]);
 });
 
@@ -582,27 +590,24 @@ test("replies in reverse order settle each draft, and only the shown one routes"
   expect(page.state.drafts.size).toBe(0);
 });
 
-test("a setting change shows until the server answers, one at a time, and a refused one returns", async () => {
+test("a prompt can follow a setting change at once, and a change the server refuses shows why", async () => {
   const page = new Page("/session/a");
-  page.connect(snapshot(summary("a", "ready")));
+  page.connect(snapshot(summary("a", "running")));
   const refused = page.model.configure("a", "model", "plain");
-  const change = { setting: "model", value: "plain" };
-  expect(page.state.configuring.get("a")).toEqual(change);
-  void page.model.configure("a", "model", "small");
-  expect(
-    page.commands().filter(({ type }) => type === "session.configure"),
-  ).toEqual([{ type: "session.configure", session: "a", ...change }]);
-  // No prompt until the change is answered; the text stays and can change.
   page.model.compose("a", "Next");
   void page.model.send("a");
-  expect(page.commands().some(({ type }) => type === "session.prompt")).toBe(
-    false,
-  );
-  page.model.compose("a", "Next, then");
+  // In order, so the server holds the prompt until the change applies.
+  expect(page.commands().slice(-2)).toEqual([
+    {
+      type: "session.configure",
+      session: "a",
+      setting: "model",
+      value: "plain",
+    },
+    { type: "session.prompt", session: "a", text: "Next" },
+  ]);
   page.last("session.configure").reject(new Error("Plain is gone"));
   await refused;
-  expect(page.state.composing.get("a")?.text).toBe("Next, then");
-  expect(page.state.configuring.size).toBe(0);
   expect(page.state.dialog).toMatchObject({
     title: "Can’t Change Settings",
     message: "Plain is gone",

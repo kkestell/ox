@@ -1,3 +1,4 @@
+mod pending;
 mod run;
 mod session;
 mod store;
@@ -27,10 +28,12 @@ struct Conversation {
 }
 
 impl Conversation {
-    /// Give the agent the oldest message waiting that it lacks: to begin work if it is ready,
-    /// or as a steer if it is working.
+    /// Give the agent what it can take now: a setting to apply, or else the oldest message
+    /// waiting that it lacks, to begin work if it is ready or as a steer if it is working.
     fn deliver(&mut self) -> Option<Command> {
-        let bytes = if let Some(Prompt { message, .. }) = self.session.prompt() {
+        let bytes = if let Some((setting, value)) = self.session.ask() {
+            self.agent.configure(&setting, &value)
+        } else if let Some(Prompt { message, .. }) = self.session.prompt() {
             self.agent.prompt(&self.addressed(message))
         } else {
             let Prompt { id, message } = self.session.steer()?;
@@ -72,18 +75,6 @@ impl Conversation {
     fn cancel(&mut self) -> Option<Command> {
         let cancelled = self.session.cancel();
         cancelled.then(|| Command::Write(self.agent.interrupt()))
-    }
-
-    /// Ask a running agent that is not applying another setting to change `setting` to
-    /// `value`, unless it has dropped the setting since it offered that. The session reports
-    /// the outcome in `configured`.
-    fn configure(&mut self, setting: &str, value: &str) -> Option<Command> {
-        let has = self.session.settings.iter().any(|s| s.id == setting);
-        if !has || !self.session.state.running() || self.session.configuring {
-            return None;
-        }
-        self.session.configuring = true;
-        Some(Command::Write(self.agent.configure(setting, value)))
     }
 
     fn stop(&mut self) -> Option<Command> {

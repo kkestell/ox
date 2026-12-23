@@ -4,6 +4,7 @@ mod common;
 #[path = "common/loopback.rs"]
 mod loopback;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -18,7 +19,7 @@ use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
     ApprovalMode, Author, Decision, Item, Message, Model, Outcome, Paths, RequestBody,
-    ResponseBody, SessionState, Setting, Stop,
+    ResponseBody, SessionInfo, SessionState, Setting, Stop,
 };
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
@@ -458,6 +459,22 @@ fn watch(paths: &Paths) -> Client {
     list.send(9, RequestBody::WatchSessions);
     while list.reply(9) != ResponseBody::SnapshotEnd {}
     list
+}
+
+/// The next summary of `session` that `shows` what is awaited.
+fn summary_when(
+    list: &mut Client,
+    session: i64,
+    shows: impl Fn(&SessionInfo) -> bool,
+) -> SessionInfo {
+    loop {
+        if let ResponseBody::Session { session: info } = list.reply(9)
+            && info.id == session
+            && shows(&info)
+        {
+            return info;
+        }
+    }
 }
 
 fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
@@ -1554,69 +1571,108 @@ fn claude_resumes_its_context() {
     writes_once_allowed(&claude, root);
 }
 
+fn configure(paths: &Paths, session: i64, setting: &str, value: &str) -> ResponseBody {
+    let (setting, value) = (setting.into(), value.into());
+    let configure = RequestBody::Configure {
+        session,
+        setting,
+        value,
+    };
+    request(paths, configure)
+}
+
+fn pairs<const N: usize>(pairs: [(&str, &str); N]) -> [(String, String); N] {
+    pairs.map(|(id, value)| (id.into(), value.into()))
+}
+
+/// The setting and value of each change the scripted agent in `checkout` applied.
+fn configured(paths: &Paths, checkout: &str) -> Vec<(String, String)> {
+    let configured = fs::read_to_string(paths.state().join(checkout).join("configured")).unwrap();
+    let changes = configured.lines().map(|line| {
+        let line: Value = serde_json::from_str(line).unwrap();
+        let param = |name: &str| line["params"][name].as_str().unwrap().to_owned();
+        (param("configId"), param("value"))
+    });
+    changes.collect()
+}
+
 #[test]
-fn settings_apply_to_running_agents_and_when_stopped_ones_start() {
+fn settings_chosen_during_a_turn_show_to_every_client_and_hold_messages_until_it_ends() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let configure = |session, setting: &str, value: &str| {
-        let (setting, value) = (setting.into(), value.into());
-        request(
-            &paths,
-            RequestBody::Configure {
-                session,
-                setting,
-                value,
-            },
-        )
-    };
-    let pair = |id: &str, value: &str| (id.to_owned(), value.to_owned());
     let id = server.begin("chosen");
+    server.send(id, "stream");
+    let checkout = paths.state().join("chosen");
+    let mut other = watch(&paths);
+    let accepted = ResponseBody::Accepted;
+    // The agent answers nothing until its turn ends, and only Reflect takes these efforts.
+    assert_eq!(configure(&paths, id, "model", "reflect"), accepted);
+    assert_eq!(configure(&paths, id, "effort", "low"), accepted);
+    assert_eq!(configure(&paths, id, "effort", "high"), accepted);
+    accept(&paths, id, "next");
+    let chosen = BTreeMap::from(pairs([("model", "reflect"), ("effort", "high")]));
+    let shown = summary_when(&mut other, id, |s| s.pending == chosen);
+    assert_eq!(shown.state, SessionState::Working { work: 2 });
+    let before = [("model", "fixture"), ("effort", "off")];
+    assert_eq!(values(&shown.settings), before);
+
+    fs::write(checkout.join("finish"), []).unwrap();
+    server.takes(id, "next");
+    server.ready(id);
+    let after = pairs([("model", "reflect"), ("effort", "high")]);
+    assert_eq!(configured(&paths, "chosen"), after);
+    assert_eq!(server.stored(id), after);
+    assert_eq!(server.field(id, "pending"), "{}");
+    assert_eq!(received(&paths, "chosen"), ["begin", "stream", "next"]);
+}
+
+#[test]
+fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let id = server.begin("chosen");
+    server.stop(id);
     assert!(matches!(
-        configure(id, "effort", "high"),
+        configure(&paths, id, "effort", "high"),
         ResponseBody::Error { .. }
     ));
-    server.stop(id);
-    assert_eq!(configure(id, "model", "reflect"), ResponseBody::Accepted);
+    let accepted = ResponseBody::Accepted;
+    assert_eq!(configure(&paths, id, "model", "reflect"), accepted);
     assert_eq!(
         server.stored(id),
-        [pair("model", "reflect"), pair("effort", "off")]
+        pairs([("model", "fixture"), ("effort", "off")])
     );
-    // The agent starts with the stored model, then takes an effort during the run.
     server.send(id, "wait");
-    assert_eq!(configure(id, "effort", "medium"), ResponseBody::Accepted);
-    assert_eq!(
-        server.stored(id),
-        [pair("model", "reflect"), pair("effort", "medium")]
-    );
-    let checkout = paths.state().join("chosen");
-    let configured = fs::read_to_string(checkout.join("configured")).unwrap();
-    let selected: Vec<_> = configured
-        .lines()
-        .map(|l| {
-            let params = serde_json::from_str::<Value>(l).unwrap()["params"].take();
-            (params["configId"].clone(), params["value"].clone())
-        })
-        .collect();
-    assert_eq!(
-        selected,
-        [
-            (json!("model"), json!("reflect")),
-            (json!("effort"), json!("medium")),
-        ]
-    );
-    server.stop(id);
+    let reflect = pairs([("model", "reflect"), ("effort", "off")]);
+    assert_eq!(server.stored(id), reflect);
+    assert_eq!(configure(&paths, id, "effort", "medium"), accepted);
+    drop(server);
 
-    let refused = server.begin("refuse");
+    let server = serve(&paths);
+    assert!(common::received(&paths, "chosen", 3)[2].ends_with(CONTINUE));
+    let medium = pairs([("model", "reflect"), ("effort", "medium")]);
+    assert_eq!(server.stored(id), medium);
+    let [first, second] = medium;
+    // The second agent starts on what the first ran on, then takes the choice it missed.
+    assert_eq!(configured(&paths, "chosen"), [first.clone(), first, second]);
+}
+
+#[test]
+fn a_refused_setting_says_why_to_every_client() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let id = server.begin("refuse");
+    let mut other = watch(&paths);
     assert_eq!(
-        configure(refused, "model", "reflect"),
-        ResponseBody::Error {
-            message: "Model refused".into()
-        }
+        configure(&paths, id, "model", "reflect"),
+        ResponseBody::Accepted
     );
-    assert_eq!(
-        server.stored(refused),
-        [pair("model", "fixture"), pair("effort", "off")]
-    );
+    let session = summary_when(&mut other, id, |s| s.refused.is_some());
+    assert_eq!(session.refused.as_deref(), Some("Model refused"));
+    assert_eq!(session.pending, BTreeMap::new());
+    let kept = [("model", "fixture"), ("effort", "off")];
+    assert_eq!(values(&session.settings), kept);
+    server.send(id, "next");
 }
 
 #[test]

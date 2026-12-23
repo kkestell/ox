@@ -213,10 +213,13 @@ test("a draft becomes a session whose conversation, settings, and life the page 
 
   await page.model.configure(id, "model", "fixture");
   expect(page.model.state.dialog).toBeNull();
-  expect(page.watched?.settings).toMatchObject([
-    { id: "model", value: "fixture" },
-    { id: "effort", value: "off" },
-  ]);
+  await page.until(
+    ({ server }) => server?.watched?.settings[0]?.value === "fixture",
+  );
+  expect(page.watched?.settings[1]).toMatchObject({
+    id: "effort",
+    value: "off",
+  });
 
   // Another page finds it all, and a closed session opens for a prompt.
   await page.model.stop(id);
@@ -264,6 +267,34 @@ test("a working session shows its steers and stops on request", async () => {
     ["notice", "Interrupted"],
   ]);
   page.stop();
+});
+
+test("a setting chosen during a turn shows on every page and applies after it", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("changed", "wait");
+  await page.until((state) => state.server?.watched?.phase === "running");
+  const other = new Page();
+  await other.until(({ link }) => link === "open");
+  other.model.navigate({ kind: "session", id });
+  await other.until((state) => state.server?.watched?.id === id);
+
+  await page.model.configure(id, "model", "reflect");
+  page.model.compose(id, "Next");
+  await page.model.send(id);
+  await other.until((state) => state.server?.watched?.steers.length === 1);
+  expect(other.watched).toMatchObject({
+    phase: "running",
+    settings: [{ value: "fixture" }, { value: "off" }],
+    pending: { model: "reflect" },
+  });
+  await other.model.cancel(id);
+  await page.until(
+    ({ server }) => server?.watched?.settings[0]?.value === "reflect",
+  );
+  expect(page.watched).toMatchObject({ pending: {}, refused: null });
+  page.stop();
+  other.stop();
 });
 
 /** Calls one of the tools urd gave the scripted Claude in `folder`, and returns its result. */

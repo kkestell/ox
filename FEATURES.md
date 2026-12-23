@@ -47,8 +47,14 @@ stopping the work.
   - Add Agent Client Protocol (ACP) agents in `~/.config/ur/config.json` by
     specifying a name, ID, command, arguments, and environment variables.
     Ur has integration tests for Goose.
-- Change the model, reasoning effort, or other settings the harness offers
-  while an existing session is idle or stopped.
+- Change the model, reasoning effort, or other settings the harness offers at
+  any time.
+  - During a turn, a change waits for the turn to end, and messages sent after
+    it wait for the change. Every client shows what is pending, and the latest
+    choice wins.
+  - If the harness refuses a change, the session keeps its settings and shows
+    why.
+  - Changes to approvals take effect at once.
   - Ur saves your choices across parking and restarts.
   - Agents resume saved conversations where the harness supports it.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
@@ -192,8 +198,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
   levels, shared tools, skills, and quotas.
 - Create an editable default configuration on first run.
   - Configure built-in executables, available models, effort labels, and defaults.
-- Accept setting changes during a turn. Show pending changes across clients,
-  apply model and effort changes when idle, and apply permissions immediately.
 - Make Claude thinking summaries optional and share agent instructions across
   harnesses.
 - Add `/clear` and `/compact` where supported.

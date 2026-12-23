@@ -9,6 +9,7 @@ use ur_harness::{Change, MODEL};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
 
+use super::pending::Pending;
 use crate::server::Watch;
 
 pub(super) fn title(text: &str) -> String {
@@ -32,11 +33,6 @@ pub(super) enum State {
 }
 
 impl State {
-    /// Whether the agent takes commands, neither starting nor stopping.
-    pub fn running(&self) -> bool {
-        matches!(self, Self::Ready | Self::Working(_) | Self::Interrupting(_))
-    }
-
     pub fn summary(&self) -> SessionState {
         match self {
             Self::Starting => SessionState::Starting,
@@ -209,6 +205,8 @@ pub(super) struct Session {
     asked: bool,
     /// Stored settings until startup ends, then those the agent reports.
     pub settings: Vec<Setting>,
+    /// The settings the user chose since. While there are any, the agent is given no message.
+    pub pending: Pending,
     /// Settings the agent reported during startup.
     reported: Vec<Setting>,
     /// Stored values to apply once the agent starts.
@@ -217,10 +215,6 @@ pub(super) struct Session {
     pub next: Option<(String, String)>,
     /// Why the starting agent last refused a stored value.
     refused: Option<String>,
-    /// Whether the agent has yet to apply or refuse a setting.
-    pub configuring: bool,
-    /// The agent's answer to the requested setting, not yet given to the requester.
-    pub configured: Option<Result<(), String>>,
     pub items: Vec<Item>,
     // First unsent byte for growing text; None replaces the whole item.
     changed: BTreeMap<usize, Option<usize>>,
@@ -243,6 +237,7 @@ impl Session {
     pub fn new(
         parent: Option<i64>,
         settings: Vec<Setting>,
+        pending: Pending,
         items: Vec<Item>,
         waiting: Vec<Prompt>,
     ) -> Self {
@@ -259,11 +254,10 @@ impl Session {
                 .map(|s| (s.id.clone(), s.value.clone()))
                 .collect(),
             settings,
+            pending,
             reported: Vec::new(),
             next: None,
             refused: None,
-            configuring: false,
-            configured: None,
             items,
             changed: BTreeMap::new(),
             watchers: Vec::new(),
@@ -278,9 +272,14 @@ impl Session {
     }
 
     /// What the session's summary shows that can change once it has a title.
-    pub fn shown(&self) -> (State, Vec<Setting>, bool, bool) {
-        let settings = self.settings.clone();
-        (self.state.clone(), settings, self.paused, self.asking())
+    pub fn shown(&self) -> (State, Vec<Setting>, Pending, bool, bool) {
+        (
+            self.state.clone(),
+            self.settings.clone(),
+            self.pending.clone(),
+            self.paused,
+            self.asking(),
+        )
     }
 
     pub fn unsaved(&self) -> &Unsaved {
@@ -299,6 +298,7 @@ impl Session {
         info.paused = self.paused;
         info.asking = self.asking();
         info.settings.clone_from(&self.settings);
+        self.pending.summarize(info);
         if info.title.is_empty()
             && let Some(Item::Message(Message {
                 from: Author::User,
@@ -435,9 +435,22 @@ impl Session {
         &self.waiting
     }
 
-    /// Begin work on the oldest prompt waiting, if the agent is ready.
-    pub fn prompt(&mut self) -> Option<Prompt> {
+    /// Choose `value` for the setting `id`, for the agent to apply once it is ready.
+    pub fn choose(&mut self, id: String, value: String) -> Result<()> {
+        self.pending.choose(&self.settings, id, value)
+    }
+
+    /// The setting and value to ask the agent for, if it is ready and one is pending.
+    pub fn ask(&mut self) -> Option<(String, String)> {
         if self.state != State::Ready {
+            return None;
+        }
+        self.pending.ask(&self.settings)
+    }
+
+    /// Begin work on the oldest prompt waiting, if the agent is ready and on the settings chosen.
+    pub fn prompt(&mut self) -> Option<Prompt> {
+        if self.state != State::Ready || !self.pending.is_empty() {
             return None;
         }
         let prompt = self.waiting.first()?.clone();
@@ -446,9 +459,10 @@ impl Session {
         Some(prompt)
     }
 
-    /// Offer the working agent the oldest prompt waiting that it does not hold.
+    /// Offer the working agent the oldest prompt waiting that it does not hold, unless that is to
+    /// run on settings the agent has yet to apply.
     pub fn steer(&mut self) -> Option<Prompt> {
-        if !matches!(self.state, State::Working(_)) {
+        if !matches!(self.state, State::Working(_)) || !self.pending.is_empty() {
             return None;
         }
         let held = |prompt: &&Prompt| !self.offered.iter().any(|steer| steer.id == prompt.id);
@@ -505,22 +519,20 @@ impl Session {
                 self.reported = settings;
                 // Not asked for yet, and perhaps no longer offered.
                 if let Some(next) = self.next.take() {
-                    self.configuring = false;
                     self.unapplied.push(next);
                     self.apply_stored()?;
                 }
             }
-            Change::Settings(settings) => self.settings = settings,
-            // A stored value the agent refuses at startup is dropped, unless it was chosen.
-            Change::Configured(result) => {
-                self.configuring = false;
-                if self.state == State::Starting {
-                    self.refused = result.err().or(self.refused.take());
-                    self.apply_stored()?;
-                } else {
-                    self.configured = Some(result);
-                }
+            Change::Settings(settings) => {
+                self.settings = settings;
+                self.pending.settle(&self.settings);
             }
+            // A stored value the agent refuses at startup is dropped, unless it was chosen.
+            Change::Configured(result) if self.state == State::Starting => {
+                self.refused = result.err().or(self.refused.take());
+                self.apply_stored()?;
+            }
+            Change::Configured(result) => self.pending.answered(&self.settings, result),
             Change::Begin => {
                 if self.state == State::Ready {
                     self.begin();
@@ -609,7 +621,6 @@ impl Session {
             });
             if offered {
                 self.next = Some((id, value));
-                self.configuring = true;
                 return Ok(());
             }
         }
@@ -629,6 +640,7 @@ impl Session {
             );
         }
         self.state = State::Ready;
+        self.pending.settle(&self.settings);
         Ok(())
     }
 

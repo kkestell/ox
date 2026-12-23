@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use ur_harness::{Change, Choice, ToolServer};
 use ur_protocol::ApprovalMode;
 
+use super::pending::Pending;
 use super::session::{Item, Outcome, ToolStatus};
 use super::*;
 
@@ -37,7 +38,7 @@ fn servers() -> Value {
 
 pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
     Conversation {
-        session: Session::new(None, settings, Vec::new(), Vec::new()),
+        session: Session::new(None, settings, Pending::default(), Vec::new(), Vec::new()),
         agent,
     }
 }
@@ -583,7 +584,13 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
         id,
         message: from_user(text),
     });
-    let mut s = Session::new(None, Vec::new(), Vec::new(), vec![one.clone(), two]);
+    let mut s = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        Vec::new(),
+        vec![one.clone(), two],
+    );
     assert_eq!(s.prompt(), None);
     s.apply(startup()).unwrap();
     assert_eq!(s.prompt(), Some(one));
@@ -652,7 +659,13 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     let parent = create(&store, None, &from_user("delegate"));
     let child = create(&store, Some(parent), &from_session("project-1", "go"));
     let waiting = store.waiting(child).unwrap();
-    let mut s = Session::new(Some(parent), Vec::new(), Vec::new(), waiting);
+    let mut s = Session::new(
+        Some(parent),
+        Vec::new(),
+        Pending::default(),
+        Vec::new(),
+        waiting,
+    );
     s.apply(startup()).unwrap();
     s.prompt().unwrap();
     s.apply(Change::Finish(Outcome::Completed)).unwrap();
@@ -682,7 +695,13 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         for text in ["second", "third"] {
             store.enqueue(id, &from_user(text)).unwrap();
         }
-        let mut s = Session::new(None, Vec::new(), Vec::new(), store.waiting(id).unwrap());
+        let mut s = Session::new(
+            None,
+            Vec::new(),
+            Pending::default(),
+            Vec::new(),
+            store.waiting(id).unwrap(),
+        );
         s.apply(startup()).unwrap();
         s.prompt().unwrap();
         s.apply(Change::Finish(Outcome::Completed)).unwrap();
@@ -738,7 +757,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
         Stop::Exited(ChildExit::Code(1)),
     ] {
         let waiting = store.waiting(id).unwrap();
-        let mut s = Session::new(None, Vec::new(), Vec::new(), waiting);
+        let mut s = Session::new(None, Vec::new(), Pending::default(), Vec::new(), waiting);
         s.closed(stop);
         save(&store, id, &mut s);
         let (_, resume) = store::Store::open(&path).unwrap();
@@ -749,6 +768,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
     let mut s = Session::new(
         Some(id),
         Vec::new(),
+        Pending::default(),
         Vec::new(),
         store.waiting(child).unwrap(),
     );
@@ -864,7 +884,13 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
         waiting.map(|prompt| prompt.message.text).collect()
     };
     let start = |id, parent| {
-        let mut s = Session::new(parent, Vec::new(), Vec::new(), store.waiting(id).unwrap());
+        let mut s = Session::new(
+            parent,
+            Vec::new(),
+            Pending::default(),
+            Vec::new(),
+            store.waiting(id).unwrap(),
+        );
         s.apply(startup()).unwrap();
         s
     };
@@ -1037,11 +1063,6 @@ fn an_agent_that_drops_a_chosen_setting_fails_to_start() {
     };
     let missing = "the agent has no setting model";
     assert_eq!(*reason, Stop::Failed(missing.into()));
-
-    let mut c = ready();
-    let dropped = json!({"sessionUpdate":"config_option_update", "configOptions":[]});
-    update(&mut c, &dropped);
-    assert_eq!(c.configure("model", "reflect"), None);
 }
 
 /// An initialized agent that must start on `model` and `effort`.
@@ -1058,43 +1079,136 @@ fn choosing(model: &str, effort: &str) -> Conversation {
     c
 }
 
-#[test]
-fn running_agents_apply_one_setting_at_a_time() {
-    let mut c = working();
-    let model = written(c.configure("model", "reflect").unwrap());
-    assert_eq!(
-        model,
-        json!({"jsonrpc":"2.0", "id":4, "method":"session/set_config_option",
-            "params":{"sessionId":"s", "configId":"model", "value":"reflect"}})
-    );
-    assert_eq!(c.configure("effort", "off"), None, "one change at a time");
-    let selected = json!({"configOptions":options("reflect", &["low", "high"])});
-    assert_eq!(reply(&mut c, 4, &selected), None);
-    assert_eq!(c.session.configured, Some(Ok(())));
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "reflect"), ("effort", "low")]
-    );
-    assert_eq!(c.session.state, State::Working(1));
+/// Choose `value` for `setting` and return what the agent is then sent.
+pub(super) fn choose(c: &mut Conversation, setting: &str, value: &str) -> Option<Command> {
+    c.session.choose(setting.into(), value.into()).unwrap();
+    c.deliver()
+}
 
-    let mut c = ready();
-    c.configure("model", "reflect").unwrap();
-    assert_eq!(refuse(&mut c, 3, "Invalid params"), None);
-    assert_eq!(c.session.configured, Some(Err("Invalid params".into())));
+/// The settings pending, and why one was refused.
+pub(super) fn pending(c: &Conversation) -> (Vec<(&str, &str)>, Option<&str>) {
+    let values = c.session.pending.values().iter();
+    let values = values.map(|(id, value)| (&**id, &**value)).collect();
+    (values, c.session.pending.refused.as_deref())
+}
+
+fn next() -> Prompt {
+    Prompt {
+        id: 7,
+        message: from_user("next"),
+    }
+}
+
+/// The setting and value `command` asks the agent for.
+fn asked(command: Option<Command>) -> (Value, Value) {
+    let mut request = written(command.unwrap());
+    assert_eq!(request["method"], "session/set_config_option");
+    let params = &mut request["params"];
+    (params["configId"].take(), params["value"].take())
+}
+
+#[test]
+fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
+    let mut c = working();
+    // The effort is one only Reflect takes.
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    assert_eq!(choose(&mut c, "effort", "low"), None);
+    assert_eq!(choose(&mut c, "effort", "high"), None);
+    c.session.wait(vec![next()]);
+    assert_eq!(c.deliver(), None, "a message for the new settings steers");
     assert_eq!(
         values(&c.session.settings),
         [("model", "fixture"), ("effort", "off")]
     );
-    c.configure("model", "reflect").unwrap();
+
+    reply(&mut c, 3, &json!({"stopReason":"end_turn"}));
+    assert_eq!(asked(c.deliver()), (json!("model"), json!("reflect")));
+    assert_eq!(c.deliver(), None, "one change at a time");
+    let on = |effort: &str| {
+        let mut on = options("reflect", &["low", "high"]);
+        on[1]["currentValue"] = effort.into();
+        json!({"configOptions":on})
+    };
+    reply(&mut c, 4, &on("low"));
+    assert_eq!(asked(c.deliver()), (json!("effort"), json!("high")));
+    assert_eq!(c.deliver(), None);
+    reply(&mut c, 5, &on("high"));
+    assert_eq!(pending(&c), (vec![], None));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "reflect"), ("effort", "high")]
+    );
+    let next = written(c.deliver().unwrap());
+    assert_eq!(next["method"], "session/prompt");
 }
 
 #[test]
-fn starting_or_stopping_agents_refuse_settings() {
-    let (mut starting, _) = start();
-    assert_eq!(starting.configure("model", "reflect"), None);
-    let mut stopping = ready();
-    stopping.stop().unwrap();
-    assert_eq!(stopping.configure("model", "reflect"), None);
+fn the_latest_choice_wins_even_over_one_the_agent_is_applying() {
+    let mut c = working();
+    choose(&mut c, "model", "reflect");
+    choose(&mut c, "model", "fixture");
+    assert_eq!(pending(&c), (vec![], None), "the agent is on it");
+
+    let mut c = ready();
+    let first = choose(&mut c, "model", "reflect");
+    assert_eq!(asked(first), (json!("model"), json!("reflect")));
+    assert_eq!(choose(&mut c, "model", "fixture"), None);
+    assert_eq!(pending(&c), (vec![("model", "fixture")], None));
+    let reflect = json!({"configOptions":options("reflect", &["low", "high"])});
+    reply(&mut c, 3, &reflect);
+    assert_eq!(asked(c.deliver()), (json!("model"), json!("fixture")));
+}
+
+#[test]
+fn a_refused_choice_leaves_the_settings_and_says_why_until_the_next() {
+    let mut c = working();
+    choose(&mut c, "model", "reflect");
+    choose(&mut c, "effort", "high");
+    reply(&mut c, 3, &json!({"stopReason":"end_turn"}));
+    c.deliver().unwrap();
+    refuse(&mut c, 4, "Invalid params");
+    // The effort was for the model refused.
+    assert_eq!(pending(&c), (vec![], Some("Invalid params")));
+    assert_eq!(
+        values(&c.session.settings),
+        [("model", "fixture"), ("effort", "off")]
+    );
+    c.session.wait(vec![next()]);
+    let next = written(c.deliver().unwrap());
+    assert_eq!(next["method"], "session/prompt");
+
+    choose(&mut c, "model", "reflect");
+    assert_eq!(pending(&c), (vec![("model", "reflect")], None));
+    let unknown = c.session.choose("model".into(), "other".into());
+    let unknown = unknown.unwrap_err().to_string();
+    assert_eq!(unknown, "the agent doesn’t offer other for model");
+    assert_eq!(pending(&c), (vec![("model", "reflect")], None));
+}
+
+#[test]
+fn a_choice_the_agent_withdraws_is_dropped() {
+    let mut c = working();
+    choose(&mut c, "model", "reflect");
+    let withdrawn = json!({"sessionUpdate":"config_option_update", "configOptions":[]});
+    update(&mut c, &withdrawn);
+    let refused = "the agent doesn’t offer reflect for model";
+    assert_eq!(pending(&c), (vec![], Some(refused)));
+}
+
+#[test]
+fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
+    let stored = reported(&options("fixture", &["off"]));
+    let (mut c, _) = start_with(None, stored);
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    reply(&mut c, 1, &initialized()).unwrap();
+    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
+    assert_eq!(reply(&mut c, 2, &new), None);
+    assert_eq!(asked(c.deliver()), (json!("model"), json!("reflect")));
+
+    c.stop().unwrap();
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    c.exited(ChildExit::Code(0));
+    assert_eq!(pending(&c).0, [("model", "reflect")]);
 }
 
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
@@ -1400,15 +1514,15 @@ fn claude_lists_models_once_with_aliases_named_for_the_last() {
 
 #[test]
 fn claude_applies_a_setting_and_reports_what_it_left() {
-    for (response, outcome) in [
-        (json!({"subtype":"success"}), Ok(())),
+    for (response, refused) in [
+        (json!({"subtype":"success"}), None),
         (
             json!({"subtype":"error", "error":"no such model"}),
-            Err("no such model".to_owned()),
+            Some("no such model"),
         ),
     ] {
-        let mut c = claude_working();
-        let request = written(c.configure("model", "claude-haiku-5-5").unwrap());
+        let mut c = claude_ready();
+        let request = written(choose(&mut c, "model", "claude-haiku-5-5").unwrap());
         assert_eq!(request["request_id"], "3");
         // Haiku takes no effort, so Claude chooses.
         assert_eq!(
@@ -1419,15 +1533,14 @@ fn claude_applies_a_setting_and_reports_what_it_left() {
         let mut response = response;
         response["request_id"] = "3".into();
         let record = json!({"type":"control_response", "response":response});
-        let applied = outcome.is_ok();
-        if applied {
+        if refused.is_none() {
             let reread = written(claude_reply(&mut c, &record).unwrap());
             assert_eq!(
                 reread,
                 json!({"type":"control_request", "request_id":"4",
                     "request":{"subtype":"get_settings"}})
             );
-            assert_eq!(c.session.configured, None);
+            assert_eq!(pending(&c).0, [("model", "claude-haiku-5-5")]);
             let settings = json!({"type":"control_response", "response":{"subtype":"success",
                 "request_id":"4", "response":{"applied":{"model":"claude-haiku-5-5"}}}});
             assert_eq!(claude_reply(&mut c, &settings), None);
@@ -1439,10 +1552,10 @@ fn claude_applies_a_setting_and_reports_what_it_left() {
                 [("model", "claude-opus-5-5"), ("effort", "medium")]
             );
         }
-        assert_eq!(c.session.configured, Some(outcome));
+        assert_eq!(pending(&c), (vec![], refused));
     }
     let mut c = claude_ready();
-    let request = written(c.configure("effort", "high").unwrap());
+    let request = written(choose(&mut c, "effort", "high").unwrap());
     assert_eq!(
         request["request"]["settings"],
         json!({"model":"claude-opus-5-5", "effortLevel":"high"})

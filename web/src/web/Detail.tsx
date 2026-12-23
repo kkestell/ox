@@ -62,8 +62,16 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const settings = useStore(
     (state) => state.server?.sessions.get(id)?.settings,
   );
-  const changing = useStore((state) => state.configuring.get(id));
-  if (phase === null || settings === undefined) return null;
+  const pending = useStore((state) => state.server?.sessions.get(id)?.pending);
+  const refused = useStore(
+    (state) => state.server?.sessions.get(id)?.refused ?? null,
+  );
+  if (phase === null || settings === undefined || pending === undefined) {
+    return null;
+  }
+  const running = phase === "running";
+  /** Whether what is sent now waits for the turn to end and settings to change. */
+  const held = running && Object.keys(pending).length > 0;
   return (
     <div className={styles.detail}>
       {history === null ? (
@@ -83,7 +91,17 @@ export function SessionDetail({ id }: { id: SessionId }) {
           <Steers session={id} />
           <Approvals session={id} />
         </div>
-        {stopped && phase !== "running" && (
+        {held && (
+          <p role="status" className={styles.notice}>
+            The new settings apply after this turn. Messages wait for them.
+          </p>
+        )}
+        {refused !== null && (
+          <p role="status" className={styles.notice}>
+            Can’t change settings: {refused}
+          </p>
+        )}
+        {stopped && !running && (
           <p role="status" className={styles.notice}>
             Stopped. It takes no messages, and its reports wait, until you send
             a prompt.
@@ -92,13 +110,8 @@ export function SessionDetail({ id }: { id: SessionId }) {
         <div className={styles.toolbar}>
           <SettingsPickers
             settings={settings}
-            changing={changing}
-            disabled={
-              (phase !== "ready" && phase !== "stored") ||
-              archived ||
-              !linked ||
-              changing !== undefined
-            }
+            pending={pending}
+            disabled={archived || !linked}
             onPick={(setting, value) =>
               void store.configure(id, setting, value)
             }
@@ -113,20 +126,18 @@ export function SessionDetail({ id }: { id: SessionId }) {
         <Composer
           text={composed?.text ?? ""}
           placeholder={
-            archived ? "This session is archived." : placeholders[phase]
+            archived
+              ? "This session is archived."
+              : held
+                ? "Ask anything after this turn"
+                : placeholders[phase]
           }
           readOnly={sending}
-          sendLabel={phase === "running" ? "Steer" : "Send"}
-          sendDisabled={
-            archived || !linked || sending || changing !== undefined
-          }
+          sendLabel={running && !held ? "Steer" : "Send"}
+          sendDisabled={archived || !linked || sending}
           onChange={(text) => store.compose(id, text)}
           onSubmit={() => void store.send(id)}
-          onStop={
-            phase === "running" && linked
-              ? () => void store.cancel(id)
-              : undefined
-          }
+          onStop={running && linked ? () => void store.cancel(id) : undefined}
         />
       </div>
     </div>

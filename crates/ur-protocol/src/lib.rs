@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 21, one JSON line per message:
+//! Session requests and successful replies in protocol 22, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -42,7 +42,7 @@
 //! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
 //! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md"}}}
@@ -51,10 +51,12 @@
 //! ```
 //!
 //! `session_started` means that the agent runs on the settings asked for and the prompt is saved
-//! for it. `accepted` does not mean the operation has finished, except for `configure`: the agent
-//! applied the setting, or the stopped session stored it. A refusal returns
-//! [`ResponseBody::Error`] with the request ID and a reason; a refused `configure` leaves
-//! the session's settings as they were.
+//! for it. `accepted` does not mean the operation has finished. A refusal returns
+//! [`ResponseBody::Error`] with the request ID and a reason.
+//!
+//! `configure` is `accepted` once the choice is saved. Every client sees it in the session's
+//! `pending` until the agent applies it, which moves it to `settings`, or refuses it, which leaves
+//! `settings` as they were and the reason in `refused`.
 //!
 //! On one connection, `watch_sessions` and `open_conversation` share a stream that keeps the
 //! order of changes. Nothing comes between the rows of a snapshot, and by the time a

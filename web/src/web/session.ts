@@ -91,6 +91,13 @@ export type SessionSummary = {
   processStarts: number[];
   /** The settings it runs on, or last ran on; none before its agent first starts. */
   settings: readonly Setting[];
+  /**
+   * The values the user chose since for the settings with these IDs. The
+   * agent applies them once it is idle, before it takes another message.
+   */
+  pending: Readonly<Record<string, string>>;
+  /** Why its agent didn't apply a choice, until the user's next. */
+  refused: string | null;
 };
 
 /** Everything the page needs to show one session. */

@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 21;
+export const protocol = 22;
 
 export type Hello = {
   protocol: number;
@@ -95,6 +95,13 @@ export type SessionInfo = {
   /** Empty before the first prompt. */
   title: string;
   settings: readonly Setting[];
+  /**
+   * The values the user chose since for the settings with these IDs. Its agent
+   * applies them once idle, and takes no message until it has.
+   */
+  pending: Readonly<Record<string, string>>;
+  /** Why its agent didn't apply a choice, until the user's next. */
+  refused: string | null;
   archived: boolean;
   /** Whether the user stopped it and has not prompted it since. */
   paused: boolean;

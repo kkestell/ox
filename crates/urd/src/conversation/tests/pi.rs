@@ -5,7 +5,9 @@ use ur_protocol::ResponseBody;
 
 use super::super::session::{Item, Outcome, ToolStatus};
 use super::super::*;
-use super::{holding, queued, read_call, send, text, tools, user, values, written};
+use super::{
+    choose, holding, pending, queued, read_call, send, text, tools, user, values, written,
+};
 
 fn start() -> (Conversation, Command) {
     let (agent, launch) = Agent::start(
@@ -502,24 +504,23 @@ fn settings_name_shared_models_by_provider_and_list_levels_of_reasoning_ones() {
         ["fixture", "Reflect", "Shared · a", "Shared · b"]
     );
     // Pi chooses a level with the model, so the settings follow from what it reports.
-    let set_model = written(c.configure("model", "loopback/reflect").unwrap());
+    let set_model = written(choose(&mut c, "model", "loopback/reflect").unwrap());
     assert_eq!(
         set_model,
         json!({"id":"2", "type":"set_model", "provider":"loopback", "modelId":"reflect"})
     );
-    assert_eq!(c.configure("effort", "low"), None, "one change at a time");
     let done = json!({"type":"response", "id":"2", "command":"set_model", "success":true});
     assert_eq!(
         written(reply(&mut c, &done).unwrap()),
         json!({"id":"3", "type":"get_state"})
     );
-    assert_eq!(c.session.configured, None);
+    assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);
     let state = |id: &str, level: &str| {
         json!({"type":"response", "id":id, "command":"get_state", "success":true,
             "data":{"model":{"provider":"loopback", "id":"reflect"}, "thinkingLevel":level}})
     };
     assert_eq!(reply(&mut c, &state("3", "medium")), None);
-    assert_eq!(c.session.configured.take(), Some(Ok(())));
+    assert_eq!(pending(&c), (vec![], None));
     assert_eq!(
         values(&c.session.settings),
         [("model", "loopback/reflect"), ("effort", "medium")]
@@ -529,7 +530,7 @@ fn settings_name_shared_models_by_provider_and_list_levels_of_reasoning_ones() {
         ["Off", "Low", "Medium", "High", "Xhigh"]
     );
 
-    let level = written(c.configure("effort", "high").unwrap());
+    let level = written(choose(&mut c, "effort", "high").unwrap());
     assert_eq!(
         level,
         json!({"id":"4", "type":"set_thinking_level", "level":"high"})
@@ -537,7 +538,7 @@ fn settings_name_shared_models_by_provider_and_list_levels_of_reasoning_ones() {
     let done = json!({"type":"response", "id":"4", "command":"set_thinking_level", "success":true});
     reply(&mut c, &done).unwrap();
     assert_eq!(reply(&mut c, &state("5", "high")), None);
-    assert_eq!(c.session.configured, Some(Ok(())));
+    assert_eq!(pending(&c), (vec![], None));
     assert_eq!(
         values(&c.session.settings),
         [("model", "loopback/reflect"), ("effort", "high")]
@@ -547,13 +548,10 @@ fn settings_name_shared_models_by_provider_and_list_levels_of_reasoning_ones() {
 #[test]
 fn refusing_a_model_keeps_the_settings() {
     let mut c = ready();
-    c.configure("model", "a/shared").unwrap();
+    choose(&mut c, "model", "a/shared").unwrap();
     let refused = json!({"type":"response", "id":"2", "command":"set_model", "success":false,
         "error":"Model not found: a/shared"});
     assert_eq!(reply(&mut c, &refused), None);
-    assert_eq!(
-        c.session.configured,
-        Some(Err("Model not found: a/shared".into()))
-    );
+    assert_eq!(pending(&c), (vec![], Some("Model not found: a/shared")));
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 }

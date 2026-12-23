@@ -23,6 +23,8 @@ const summary = (id: string, cwd = "/work/a"): SessionSummary => ({
   asking: false,
   processStarts: [],
   settings: [],
+  pending: {},
+  refused: null,
 });
 
 const snapshot: Snapshot = {

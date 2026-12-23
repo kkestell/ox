@@ -241,7 +241,7 @@ fn requests(
                 session,
                 setting,
                 value,
-            } => accepted(sessions.configure(session, setting, value)),
+            } => accepted(sessions.request(session, Action::Configure(setting, value))),
             RequestBody::StartSession {
                 directory,
                 harness,

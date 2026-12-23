@@ -52,6 +52,8 @@ export function summaryOf(info: SessionInfo): SessionSummary {
       .filter(({ state }) => typeof state === "string")
       .map(({ started }) => started),
     settings: info.settings,
+    pending: info.pending,
+    refused: info.refused,
   };
 }
 

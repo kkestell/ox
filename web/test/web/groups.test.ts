@@ -28,6 +28,8 @@ const session = (
   asking: false,
   processStarts: [],
   settings: [],
+  pending: {},
+  refused: null,
 });
 
 const draft = (cwd: string, text = ""): Draft => ({

@@ -31,7 +31,7 @@ export function offerOf(
   return { state: "offered", models, picked };
 }
 
-/** The value of each setting `agent` last ran a session of the user's on. */
+/** The value of each setting last chosen for a session of the user's with `agent`. */
 export function lastPicked(
   sessions: Iterable<SessionSummary>,
   agent: AgentId,
@@ -42,9 +42,10 @@ export function lastPicked(
       (a, b) => (a !== null && a.updatedAt > b.updatedAt ? a : b),
       null,
     );
-  return Object.fromEntries(
+  const settings: Record<string, string> = Object.fromEntries(
     (last?.settings ?? []).map(({ id, value }) => [id, value]),
   );
+  return { ...settings, ...last?.pending };
 }
 
 /** What `offer` has to pick from, as settings. */
