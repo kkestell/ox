@@ -2,6 +2,10 @@
 
 The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
 
+## How it's used
+
+Ur is an app for running coding agents. One person uses it all day in a browser on their own machine, with many agents at once in several projects.
+
 ## Task workspaces
 
 Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`).
@@ -54,3 +58,7 @@ Also run, when the change touches:
 - Use real resources only for properties that depend on them. Isolate them and clean up.
 - Fix a flaky test by correcting its false assumption, never by retrying.
 - Verify in the intended environment and report what you didn't check.
+
+## Code reviews
+
+Start a review as a Pi child session. Begin its message with `[CODE_REVIEW]`, then give the change, what it does for the user in two or three plain sentences, and what the user decided along the way, including what they said not to bother with. Add no review instructions of your own. Show the user the report, and fix only what they choose.
