@@ -219,6 +219,13 @@ fn requests(
             } => sessions
                 .interrupt_child(&token, &name, message)
                 .map(|()| ResponseBody::Accepted),
+            RequestBody::ArchiveChild {
+                token,
+                name,
+                archived,
+            } => sessions
+                .archive_child(&token, &name, archived)
+                .map(|()| ResponseBody::Accepted),
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))
                 .map(|()| ResponseBody::Accepted),
@@ -226,7 +233,7 @@ fn requests(
                 .request(session, Action::Stop)
                 .map(|()| ResponseBody::Accepted),
             RequestBody::ArchiveSession { session, archived } => sessions
-                .request(session, Action::Archive(archived))
+                .archive(session, archived)
                 .map(|()| ResponseBody::Accepted),
         };
         let body = result.unwrap_or_else(|error| refusal(&error));

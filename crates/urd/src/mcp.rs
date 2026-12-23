@@ -49,6 +49,12 @@ struct InterruptSession {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ArchiveSession {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReadSession {
     session: i64,
     before: Option<usize>,
@@ -60,10 +66,10 @@ fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) ->
         "properties":properties, "required":required, "additionalProperties":false}})
 }
 
-fn tools() -> Value {
+/// The tools that act on the agent's parent and children.
+fn family_tools() -> Vec<Value> {
     let text = |description: &str| json!({"type":"string", "description":description});
-    let number = |description: &str| json!({"type":"integer", "description":description});
-    Value::Array(vec![
+    vec![
         tool(
             "create_session",
             "Start a child session: another agent that works on its own and reports \
@@ -118,6 +124,27 @@ fn tools() -> Value {
             &["name"],
         ),
         tool(
+            "archive_session",
+            "Archive a child session you will send nothing more: its agent stops, its transcript \
+                stays, and it takes no messages. Refused while the child works or has a message \
+                waiting.",
+            &json!({"name":text("The child’s name.")}),
+            &["name"],
+        ),
+        tool(
+            "unarchive_session",
+            "Unarchive a child session, so it takes messages again.",
+            &json!({"name":text("The child’s name.")}),
+            &["name"],
+        ),
+    ]
+}
+
+/// The tools that only read.
+fn reading_tools() -> Vec<Value> {
+    let number = |description: &str| json!({"type":"integer", "description":description});
+    vec![
+        tool(
             "list_agents",
             "List the agent programs a child session can run: each one’s ID, name \
                 and settings, with the values and choices its newest session has. It has no \
@@ -149,7 +176,7 @@ fn tools() -> Value {
             }),
             &["session"],
         ),
-    ])
+    ]
 }
 
 /// The snapshot that `urd` answers `body` with, after any updates to an earlier one.
@@ -266,6 +293,14 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
                 message,
             }
         }
+        Some(tool @ ("archive_session" | "unarchive_session")) => {
+            let ArchiveSession { name } = serde_json::from_value(arguments)?;
+            RequestBody::ArchiveChild {
+                token,
+                name,
+                archived: tool == "archive_session",
+            }
+        }
         Some("list_agents") => return agents(&mut urd),
         Some("list_sessions") => return list(&mut urd),
         Some("read_session") => {
@@ -280,7 +315,7 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
         ResponseBody::SessionStarted { session } => Ok(format!(
             "Started session {session}. Its answers will arrive as a message."
         )),
-        _ => Ok("Sent.".into()),
+        _ => Ok("Done.".into()),
     }
 }
 
@@ -307,7 +342,7 @@ pub fn serve(
                 "serverInfo":{"name":"ur", "version":BUILD_ID},
                 "instructions":instructions(session),
             }),
-            Some("tools/list") => json!({"tools":tools()}),
+            Some("tools/list") => json!({"tools":([family_tools(), reading_tools()].concat())}),
             Some("tools/call") => {
                 let (text, failed) = match call(socket, token, params) {
                     Ok(text) => (text, false),
@@ -369,6 +404,8 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "create_session",
         "send_message",
         "interrupt_session",
+        "archive_session",
+        "unarchive_session",
         "list_agents",
         "list_sessions",
         "read_session",

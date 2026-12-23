@@ -229,7 +229,7 @@ Those controls don’t affect real agents yet.
   reply to the user and a completion notice to the parent.
 - [x] Let parents interrupt their own children and optionally send replacement
   instructions. A parent interrupt must not impose or undo a user pause.
-- [ ] Archive or restore whole families from the app or a parent agent. Refuse
+- [x] Archive or restore whole families from the app or a parent agent. Refuse
   archive while any member is busy, stop processes, keep history and directories,
   and prevent restoring a child under an archived parent.
 

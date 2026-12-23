@@ -6,7 +6,7 @@ use ur_harness::{Item, Message, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 16;
+pub const PROTOCOL: u32 = 17;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,9 +125,9 @@ pub enum SessionState {
 /// Why a session has no agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stop {
-    /// Created, or idle for the park period.
+    /// Created, archived, or idle for the park period.
     Parked,
-    /// The user chose Stop or archived the session.
+    /// The user chose Stop.
     User,
     /// The daemon stopped while the agent ran.
     Interrupted,
@@ -215,6 +215,16 @@ pub enum RequestBody {
         /// What to do instead, if anything.
         message: Option<String>,
     },
+    /// Archive or unarchive a child of the session whose agent holds `token`, as
+    /// `ArchiveSession` does.
+    ArchiveChild {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The child's name.
+        name: String,
+        /// Whether the child becomes archived.
+        archived: bool,
+    },
     /// Change a setting of a session that is not starting or stopping: a stopped one applies
     /// it when its agent next starts, if the agent still offers it, and a running one passes
     /// it to its agent at once.
@@ -239,8 +249,9 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
-    /// Archive or unarchive a stopped session; archiving a ready session stops its agent first.
-    /// Archiving is refused while a prompt of the user's waits.
+    /// Archive or unarchive a session and its children, stopping the agents of those archived.
+    /// Archiving is refused while one of them works or has a message to take, and unarchiving
+    /// while the session's parent is archived.
     ArchiveSession {
         /// Session ID.
         session: i64,
@@ -307,8 +318,8 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop or Archive, or
-    /// applied Configure.
+    /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
+    /// `ArchiveSession` or `ArchiveChild`, or applied Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -341,13 +352,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":16,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":17,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":17,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":18,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 17,
+                protocol: 18,
                 ..hello
             }
         );
@@ -357,7 +368,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":16,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":17,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -517,6 +528,17 @@ mod tests {
                 },
             },
             r#"{"id":2,"type":"interrupt_child","token":"<token>","name":"tests","message":"Start over"}"#,
+        );
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::ArchiveChild {
+                    token: "<token>".into(),
+                    name: "tests".into(),
+                    archived: true,
+                },
+            },
+            r#"{"id":2,"type":"archive_child","token":"<token>","name":"tests","archived":true}"#,
         );
     }
 

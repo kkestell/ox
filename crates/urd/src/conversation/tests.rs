@@ -567,20 +567,9 @@ fn only_the_users_stop_pauses_a_session() {
     let mut stopped = ready().session;
     assert!(stopped.stop());
     assert!(stopped.unsaved().paused);
-    let mut archived = ready().session;
-    archived.archive(|| Ok(())).unwrap();
-    assert_eq!(archived.state, stopped.state);
-    assert!(!archived.unsaved().paused);
-}
-
-#[test]
-fn a_session_is_archived_only_when_idle_and_once_saved() {
-    let mut busy = working().session;
-    busy.archive(|| panic!("saved")).unwrap_err();
-    assert_eq!(busy.state, State::Working(1));
-    let mut unsaved = ready().session;
-    unsaved.archive(|| anyhow::bail!("disk full")).unwrap_err();
-    assert_eq!(unsaved.state, State::Ready);
+    let mut parked = ready().session;
+    assert!(parked.park());
+    assert!(!parked.unsaved().paused);
 }
 
 fn startup() -> Change {

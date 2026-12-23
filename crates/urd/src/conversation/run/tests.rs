@@ -119,7 +119,7 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
             urd.takes("other", &["text"]);
             urd.reaches(other, &SessionState::Ready);
             urd.stop(other);
-            sessions.request(other, Action::Archive(true)).unwrap();
+            sessions.archive(other, true).unwrap();
             done.send(()).unwrap();
         });
         let result = finished.recv_timeout(HANG);

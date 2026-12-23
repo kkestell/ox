@@ -73,7 +73,6 @@ pub(crate) enum Action {
     /// Interrupt any work and drop the messages waiting, for the session's parent.
     Cancel,
     Stop,
-    Archive(bool),
 }
 
 enum Input {
@@ -330,20 +329,56 @@ impl Sessions {
         name: &str,
         text: Option<String>,
     ) -> Result<()> {
-        let id = self.holder(token)?;
-        let (child, from) = {
-            let list = self.summaries.lock().unwrap();
-            let mut rows = list.rows.values();
-            let child = rows
-                .find(|s| s.name == name && s.parent == Some(id))
-                .with_context(|| format!("you have no child named {name}"))?;
-            (child.id, Author::Session(list.rows[&id].name.clone()))
-        };
+        let (child, from) = self.child(token, name)?;
         self.request(child, Action::Cancel)?;
         if let Some(text) = text {
             self.send(child, &Message { from, text })?;
         }
         Ok(())
+    }
+
+    /// Archive or unarchive the child `name` of the session whose agent holds `token`.
+    pub fn archive_child(&self, token: &str, name: &str, archived: bool) -> Result<()> {
+        let (child, _) = self.child(token, name)?;
+        self.archive(child, archived)
+    }
+
+    /// Archive session `id` and its children, stopping their idle agents, or unarchive them.
+    pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
+        let family = {
+            let mut list = self.summaries.lock().unwrap();
+            // Under the lock, so changes are published in the order they are saved.
+            let family = self.store.archive(id, archived)?;
+            let rows = family.iter().map(|id| {
+                let info = list.rows.get_mut(id).expect("every session has a row");
+                info.archived = archived;
+                ResponseBody::Session {
+                    session: info.clone(),
+                }
+            });
+            let rows: Arc<[_]> = rows.collect();
+            Watch::publish(&mut list.watchers, &rows);
+            family
+        };
+        for id in family.into_iter().filter(|_| archived) {
+            let slot = self.slot(id)?;
+            let agent = slot.lock().unwrap().clone();
+            if let Some(agent) = agent {
+                let _ = agent.send(Input::Park);
+            }
+        }
+        Ok(())
+    }
+
+    /// The child `name` of the session whose agent holds `token`, and that session as an author.
+    fn child(&self, token: &str, name: &str) -> Result<(i64, Author)> {
+        let id = self.holder(token)?;
+        let list = self.summaries.lock().unwrap();
+        let mut rows = list.rows.values();
+        let child = rows
+            .find(|s| s.name == name && s.parent == Some(id))
+            .with_context(|| format!("you have no child named {name}"))?;
+        Ok((child.id, Author::Session(list.rows[&id].name.clone())))
     }
 
     /// The session whose running agent holds `token`.
@@ -478,11 +513,6 @@ impl Sessions {
                         .value = value;
                     self.store.configure(id, &settings)?;
                     self.publish(id, |info| info.settings = settings);
-                    Ok(())
-                }
-                Action::Archive(archived) => {
-                    self.store.archive(id, archived)?;
-                    self.publish(id, |info| info.archived = archived);
                     Ok(())
                 }
                 Action::Cancel => self.store.recall(id),
@@ -677,11 +707,6 @@ impl Conversation {
             Action::Configure(setting, value) => self.configure(&setting, &value),
             Action::Interrupt(work) => self.interrupt(work),
             Action::Stop => self.stop(),
-            Action::Archive(true) => {
-                (self.session).archive(|| sessions.store.archive(id, true))?;
-                Some(Command::Stop)
-            }
-            Action::Archive(false) => None,
         };
         let command = command.context("action not available for this session and work")?;
         Ok(Some(command))

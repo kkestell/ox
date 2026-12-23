@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ChildName, ResponseBody, SessionInfo};
 
@@ -462,22 +462,35 @@ impl Store {
         Ok(())
     }
 
-    /// Archive session `id`, unless a prompt of the user's is waiting, or unarchive it.
-    pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
-        let db = self.db.lock().unwrap();
-        let mut prompts = db.prepare(
-            "SELECT 1 FROM inbox WHERE session=? AND json_extract(message,'$.from')='User'",
-        )?;
-        ensure!(
-            !archived || !prompts.exists([id])?,
-            "a prompt is waiting for this session"
-        );
-        let changed = db.execute(
-            "UPDATE sessions SET archived=? WHERE id=?",
-            params![archived, id],
-        )?;
-        ensure!(changed == 1, "no session {id}");
-        Ok(())
+    /// Archive session `id` and its children, unless one is busy, or unarchive them, unless
+    /// its parent is archived. Returns their IDs.
+    pub fn archive(&self, id: i64, archived: bool) -> Result<Vec<i64>> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        // An idle agent is about to take any message. Without an agent, the user's prompts
+        // still wait for one, and other sessions' stay for the next.
+        let refusal = if archived {
+            "SELECT name || ' is busy or has a message waiting' FROM sessions
+                WHERE (id=?1 OR parent=?1) AND NOT archived
+                AND (state<>'\"Ready\"' AND json_type(state, '$.Stopped') IS NULL
+                    OR NOT paused AND EXISTS (SELECT 1 FROM inbox WHERE session=sessions.id
+                        AND (state='\"Ready\"' OR json_extract(message, '$.from')='User')))"
+        } else {
+            "SELECT 'its parent, ' || parent.name || ', is archived' FROM sessions
+                JOIN sessions parent ON parent.id=sessions.parent
+                WHERE sessions.id=?1 AND parent.archived"
+        };
+        let refusal: Option<String> = tx.query_row(refusal, [id], |row| row.get(0)).optional()?;
+        if let Some(refusal) = refusal {
+            bail!(refusal);
+        }
+        let changed = tx
+            .prepare("UPDATE sessions SET archived=?2 WHERE id=?1 OR parent=?1 RETURNING id")?
+            .query_map(params![id, archived], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        ensure!(!changed.is_empty(), "no session {id}");
+        tx.commit()?;
+        Ok(changed)
     }
 
     pub fn save(&self, id: i64, session: &Session) -> Result<()> {

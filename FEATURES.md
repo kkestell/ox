@@ -20,7 +20,8 @@ stopping the work.
   - See named child sessions beneath their parents.
   - Open a session directly by URL. The browser tab shows its title.
 - Close a session and resume it later with a prompt.
-- Archive an idle or stopped session, read its history, and unarchive it.
+- Archive an idle or stopped session with its children, read its history, and
+  unarchive them together.
 
 ### Drafts and prompts
 
@@ -52,7 +53,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Pi, Claude Code, and configured ACP agents have six Ur session tools:
+Pi, Claude Code, and configured ACP agents have eight Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -68,6 +69,8 @@ Pi, Claude Code, and configured ACP agents have six Ur session tools:
 - `interrupt_session` — end a child's current turn and drop the parent's untaken
   messages, with an optional replacement instruction.
   - Your own waiting prompts stay, and a session you stopped refuses it.
+- `archive_session` and `unarchive_session` — put away a finished child, or
+  bring it back. A session you stopped stays stopped.
 - `list_agents` — discover the harnesses a child can run, with the models and
   other settings each one's latest session offered.
 - `list_sessions` — discover non-archived sessions, their parent relationships,
@@ -140,7 +143,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
   - Pin sessions, sort by recent activity, and show session age.
 - Generate short titles in the background or rename sessions manually.
 - Delete sessions permanently after confirmation.
-- Archive and restore entire session families together.
 
 ### Drafts and follow-ups
 
@@ -247,7 +249,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
 - Let top-level agents start independent sessions and message one another.
 - Show child activity through collapsed families and distinguish held, queued,
   and taken messages.
-- Let parents archive or restore families without overriding a user pause.
 
 ### Deployment and remote access
 

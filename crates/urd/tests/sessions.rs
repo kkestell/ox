@@ -471,7 +471,7 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     server.ready(session);
     let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
     assert_eq!(archive(true), ResponseBody::Accepted);
-    assert_eq!(next_stop(&mut list, session), (Stop::User, true));
+    assert_eq!(next_stop(&mut list, session), (Stop::Parked, true));
     let archived: i64 = server
         .db
         .query_row("SELECT archived FROM sessions WHERE id=?", [session], |r| {
@@ -1319,6 +1319,8 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
         "create_session",
         "send_message",
         "interrupt_session",
+        "archive_session",
+        "unarchive_session",
         "list_agents",
         "list_sessions",
         "read_session",
@@ -1357,7 +1359,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     let input = json!({"to":"tests", "message":"Name them."});
     parent.call(&mut stream, "send_message", &input);
     let ((mut stream, body), (mut child, second)) = both();
-    assert!(has(&body, "Sent."), "{body}");
+    assert!(has(&body, "Done."), "{body}");
     assert!(
         has(&second, "Two trees.") && has(&second, "Name them."),
         "{second}"

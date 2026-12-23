@@ -156,7 +156,6 @@ pub(super) struct Session {
     // First unsent byte for growing text; None replaces the whole item.
     changed: BTreeMap<usize, Option<usize>>,
     pub watchers: Vec<Weak<Watch>>,
-    archived: bool,
     /// Whether the user stopped the agent or its work and has not prompted it since.
     paused: bool,
     /// The conversation the agent reported it saved, to resume.
@@ -196,7 +195,6 @@ impl Session {
             items,
             changed: BTreeMap::new(),
             watchers: Vec::new(),
-            archived: false,
             paused: false,
             conversation: None,
             waiting,
@@ -225,7 +223,6 @@ impl Session {
 
     pub fn summarize(&self, info: &mut SessionInfo) {
         info.state = self.state.summary();
-        info.archived = self.archived;
         info.paused = self.paused;
         info.settings.clone_from(&self.settings);
         if info.title.is_empty()
@@ -530,15 +527,6 @@ impl Session {
             self.pause();
         }
         stopping
-    }
-
-    /// Have `write` archive the session, then stop its idle agent, which pauses nothing.
-    pub fn archive(&mut self, write: impl FnOnce() -> Result<()>) -> Result<()> {
-        ensure!(self.state == State::Ready, "the agent is not idle");
-        write()?;
-        self.archived = true;
-        self.end(Stop::User);
-        Ok(())
     }
 
     /// Stop the idle agent until a message needs it.

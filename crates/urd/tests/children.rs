@@ -390,3 +390,63 @@ fn a_parent_interrupts_its_child_and_gives_it_other_work() {
     let unknown = interrupt(json!({"name":"parent-1"})).unwrap_err();
     assert_eq!(unknown, "you have no child named parent-1");
 }
+
+#[test]
+fn a_family_is_archived_and_restored_together() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let parent = start(&paths, "parent", "claude");
+    child(&paths, "tests", "wait one");
+    received(&paths, "tests", 1);
+    let tests = session(&paths, "tests").id;
+    let archive =
+        |session, archived| request(&paths, RequestBody::ArchiveSession { session, archived });
+    let archived = || ["parent-1", "tests"].map(|name| session(&paths, name).archived);
+    let ResponseBody::Error { message: busy } = archive(parent, true) else {
+        panic!("archived a working child")
+    };
+    assert_eq!(busy, "tests is busy or has a message waiting");
+    assert_eq!(archived(), [false, false]);
+
+    call(
+        &paths,
+        "parent",
+        "interrupt_session",
+        &json!({"name":"tests"}),
+    )
+    .unwrap();
+    received(&paths, "parent", 1);
+    until("the family being idle", || {
+        (archive(parent, true) == ResponseBody::Accepted).then_some(())
+    });
+    assert_eq!(archived(), [true, true]);
+    until("the agents stopping", || {
+        let parked = SessionState::Stopped(Stop::Parked);
+        let mut sessions = sessions(&paths).into_iter();
+        sessions.all(|s| s.state == parked).then_some(())
+    });
+    let ResponseBody::Error { message: orphan } = archive(tests, false) else {
+        panic!("restored a child without its parent")
+    };
+    assert_eq!(orphan, "its parent, parent-1, is archived");
+    assert_eq!(archive(parent, false), ResponseBody::Accepted);
+    assert_eq!(archived(), [false, false]);
+
+    // A parent archives its child alone, which keeps the user's pause.
+    assert_eq!(send(&paths, tests, "wait two"), ResponseBody::Accepted);
+    received(&paths, "tests", 2);
+    let stop = RequestBody::StopSession { session: tests };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
+    received(&paths, "parent", 2);
+    let name = json!({"name":"tests"});
+    until("the child stopping", || {
+        call(&paths, "parent", "archive_session", &name).ok()
+    });
+    assert_eq!(archived(), [false, true]);
+    let refused = message(&paths, "tests", "more").unwrap_err();
+    assert_eq!(refused, "session is archived");
+    call(&paths, "parent", "unarchive_session", &name).unwrap();
+    let refused = message(&paths, "tests", "more").unwrap_err();
+    assert!(refused.contains("the user stopped"), "{refused}");
+}
