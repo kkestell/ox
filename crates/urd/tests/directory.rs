@@ -116,6 +116,7 @@ fn manual_asks_before_leaving_the_current_directory() {
     agent.decide(("read", &read), no(""), |_| ()).unwrap_err();
     let up = to("..");
     let denied = agent.decide(("set_directory", &up), no(""), |approval| {
+        assert_eq!(approval.arguments, up);
         assert_eq!(approval.path, project.display().to_string());
     });
     denied.unwrap_err();

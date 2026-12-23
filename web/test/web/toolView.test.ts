@@ -126,11 +126,11 @@ test("a command is named by its description, and only a bad exit is told", () =>
 });
 
 test("a call that did nothing shows what the agent was told", () => {
-  const result = "No such file\nTry another";
+  const result = "/work/a.ts: No such file\nTry another";
   const failed = call("read", { status: "failed", result });
   const body = { kind: "text", text: result } as const;
   expect(callView(failed, null, "/work")).toMatchObject({
-    detail: "No such file",
+    detail: "a.ts: No such file",
     bodies: [body],
   });
   const unknown = call("fetch", { input: null, result });

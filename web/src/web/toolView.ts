@@ -453,7 +453,8 @@ export function callView(
   const told = entry.result ?? "";
   if (output !== null) return view;
   if (entry.status === "failed") {
-    const detail = told.trim().split("\n", 1)[0] ?? "";
+    const [first = ""] = told.trim().split("\n", 1);
+    const detail = first.replaceAll(`${directory}/`, "");
     return { ...view, detail, bodies: [...view.bodies, ...plain(told)] };
   }
   if (confirmed.has(entry.name)) return view;

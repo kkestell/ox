@@ -158,20 +158,21 @@
   color: var(--color-label-secondary);
 }
 
-/* An error's first line gives way to the title and ends where the row does. */
 .status {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 50%;
+  flex: none;
   margin-inline-start: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-sm);
 }
 
+/* An error's first line takes the room the title leaves, or a quarter of the row. */
 .status.failed {
+  flex: 1 1 0;
+  min-width: 25%;
+  overflow: hidden;
   color: var(--color-error);
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status.asking {

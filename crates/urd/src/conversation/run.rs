@@ -556,7 +556,7 @@ impl Sessions {
     pub fn set_directory(&self, caller: &Caller, path: &str) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let current = self.directory(id);
-        let call = (&*caller.call, "set_directory", json!({}));
+        let call = (&*caller.call, "set_directory", json!({"directory":path}));
         let (directory, turn) = self.reach((id, &input), &current, path, call)?;
         let mut list = self.summaries.lock().unwrap();
         ensure!(!turn.ended(), ENDED);

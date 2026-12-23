@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer, urdSocket } from "../src/server";
@@ -377,7 +377,11 @@ async function showTools(directory: string, wait: () => Promise<void>) {
       },
     ],
     ["notify_user", {}],
-    ["read", { path: "src/missing.ts" }, "No such file: src/missing.ts"],
+    [
+      "read",
+      { path: "src/missing.ts" },
+      `${await realpath(directory)}/src/missing.ts: No such file or directory (os error 2)`,
+    ],
   ];
   const id = (index: number) => `call_${index}`;
   const uses = calls.map(([name, input], index) => ({
