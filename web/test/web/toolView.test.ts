@@ -38,7 +38,28 @@ test("a read shows which lines it got, by their numbers", () => {
   expect(whole.detail).toBe("2 lines");
   const part = show("read", input, { ...read, first: 9, next: 11 });
   expect(part.detail).toBe("lines 9–10");
-  expect(part.bodies).toEqual([code("a\nb", "ts", 9)]);
+  expect(part.bodies).toEqual([code("a\nb\n", "ts", 9)]);
+  // A blank last line counts too.
+  const lines = ["a", ""];
+  const blank = show("read", input, { ...read, lines, first: 1, next: 3 });
+  expect(blank.bodies).toEqual([code("a\n\n", "ts", 1)]);
+});
+
+test("a finished write or edit names the file it changed", () => {
+  const input = {
+    path: "a.ts",
+    content: "a",
+    old_string: "a",
+    new_string: "b",
+  };
+  const edited = { type: "edited", line: 1, before: "a", after: "b" } as const;
+  const written = { type: "written", created: true } as const;
+  const subjects = (path: string) => [
+    show("write", input, { ...written, path }).subject,
+    show("edit", input, { ...edited, path }).subject,
+  ];
+  expect(subjects("/work/a.ts")).toEqual(["a.ts", "a.ts"]);
+  expect(subjects("/other/a.ts")).toEqual(["/other/a.ts", "/other/a.ts"]);
 });
 
 test("a diff keeps the lines alike at both ends and numbers the rest", () => {
@@ -49,6 +70,15 @@ test("a diff keeps the lines alike at both ends and numbers the rest", () => {
     { kind: "added", number: 6, text: "new" },
     { kind: "added", number: 7, text: "more" },
     { kind: "same", number: 8, text: "z" },
+  ]);
+  // A blank line added after "a", and the last line made blank.
+  expect(diffOf("a", "a\n", 1)).toEqual([
+    { kind: "same", number: 1, text: "a" },
+    { kind: "added", number: 2, text: "" },
+  ]);
+  expect(diffOf("a", "", 1)).toEqual([
+    { kind: "removed", number: 1, text: "a" },
+    { kind: "added", number: 1, text: "" },
   ]);
   // A line that is alike counts for one end only.
   expect(diffOf("a", "a\na", null).map(({ kind }) => kind)).toEqual([
@@ -118,6 +148,14 @@ test("input that isn't what the tool takes still shows", () => {
     expect(viewOf("edit", input, null, "/work").verb).toBe("Edit");
     expect(viewOf("create_session", input, null, "/work").verb).toBe("Start");
   }
+});
+
+test("a newline sent to a command shows, unlike only closing its input", () => {
+  const input = { action: "write", process_id: "p" };
+  const bodies = (text: string) =>
+    show("shell_process", { ...input, text }).bodies;
+  expect(bodies("\n")).toEqual([{ kind: "text", text: "↵\n" }]);
+  expect(bodies("")).toEqual([]);
 });
 
 test("an approval names each argument its view leaves out", () => {

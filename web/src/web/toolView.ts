@@ -108,14 +108,18 @@ function markdown(content: string): Body[] {
 /**
  * What one replacement changed: the lines `before` and `after` start and end
  * with alike stay, and the rest of one gave way to the rest of the other.
- * `line` is the number of the first, if known.
+ * `line` is the number of the first, if known. A final newline that only one
+ * of them has shows as a blank line.
  */
 export function diffOf(
   before: string,
   after: string,
   line: number | null,
 ): DiffLine[] {
-  const [old, now] = [linesOf(before), linesOf(after)];
+  const ended = before.endsWith("\n") && after.endsWith("\n");
+  const split = (side: string) =>
+    (ended ? side.slice(0, -1) : side).split("\n");
+  const [old, now] = [split(before), split(after)];
   const most = Math.min(old.length, now.length);
   let start = 0;
   while (start < most && old[start] === now[start]) start += 1;
@@ -174,36 +178,38 @@ const read: Show = (input, output, short) => {
       : whole
         ? count(lines.length, "line")
         : part,
-    bodies: [codeOf(path, lines.join("\n"), first)],
+    bodies: [codeOf(path, lines.map((line) => `${line}\n`).join(""), first)],
   };
 };
 
 const write: Show = (input, output, short) => {
-  const path = text(input, "path");
+  const written = output?.type === "written" ? output : null;
+  // The agent's own path can be relative to a directory it has since left.
+  const path = written?.path ?? text(input, "path");
   const content = text(input, "content");
   const lines = count(linesOf(content).length, "line");
-  const created = output?.type === "written" && output.created;
   return {
     icon: "write",
     verb: "Write",
     subject: short(path),
     code: true,
-    detail: created ? `new, ${lines}` : lines,
+    detail: written?.created === true ? `new, ${lines}` : lines,
     bodies: content === "" ? [] : [codeOf(path, content, 1)],
   };
 };
 
 const edit: Show = (input, output, short) => {
+  const edited = output?.type === "edited" ? output : null;
   const lines =
-    output?.type === "edited"
-      ? diffOf(output.before, output.after, output.line)
+    edited !== null
+      ? diffOf(edited.before, edited.after, edited.line)
       : diffOf(text(input, "old_string"), text(input, "new_string"), null);
   const changed = (kind: DiffLine["kind"]) =>
     lines.filter((line) => line.kind === kind).length;
   return {
     icon: "edit",
     verb: "Edit",
-    subject: short(text(input, "path")),
+    subject: short(edited?.path ?? text(input, "path")),
     code: true,
     detail: `+${changed("added")} −${changed("removed")}`,
     bodies: [{ kind: "diff", lines }],
@@ -303,14 +309,17 @@ const shellProcess: Show = (input, output) => {
         bodies: plain(printed),
       };
     }
-    case "write":
+    case "write": {
+      // Shows each newline, as sending one alone answers a prompt.
+      const sent = text(input, "text").replaceAll("\n", "↵\n");
       return {
         icon: "shell",
         verb: "Send input to",
         subject: output?.type === "sent" ? output.description : unnamed,
         detail: input.get("close_stdin") === true ? "closes input" : "",
-        bodies: plain(text(input, "text")),
+        bodies: sent === "" ? [] : [{ kind: "text", text: sent }],
       };
+    }
     case "stop":
       return {
         icon: "stop",
