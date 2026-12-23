@@ -116,6 +116,7 @@ class Page {
         ),
       encode,
       layout: kept(),
+      unsent: kept(),
       reloadedFor: kept(),
       reload: () => {},
     };

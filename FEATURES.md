@@ -49,6 +49,8 @@ stopping the work.
     browser reads becomes a JPEG: Safari reads HEIC and TIFF, and Chrome
     doesn't.
 - Keep unsent text and images across switches, reconnects, and refused sends.
+  - Unsent text also outlasts reloads and browser restarts, with a draft's
+    workspace, agent, settings, and approval mode. Images don't.
 - Press Return to send or Shift-Return to insert a line break.
 - Send while the agent starts, or steer it during a running turn.
   - See pending inputs and distinguish your prompts from messages sent by Ur
@@ -206,8 +208,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Drafts and follow-ups
 
-- Save drafts across reloads and browser restarts, including workspace,
-  settings, text, and images.
+- Save unsent images across reloads and browser restarts.
 - Keep typing during a send and recover failed sends alongside newer edits.
 - Separate **Steer now** from **Queue for after this turn**.
   - Deliver queued prompts in order, one per turn.

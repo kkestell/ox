@@ -121,6 +121,7 @@ class Page {
     path = "/",
     readonly reloadedFor = new Kept(),
     readonly layout = new Kept(),
+    readonly unsent = new Kept(),
   ) {
     this.path = path;
     const host: Host = {
@@ -160,6 +161,7 @@ class Page {
       },
       encode: (files) => Promise.resolve(files.map(({ name }) => name)),
       layout,
+      unsent,
       reloadedFor,
       reload: () => {
         this.reloads += 1;
@@ -330,18 +332,6 @@ test("a session listed again keeps its unsent text", () => {
   page.connect(snapshot(summary("a", "ready")));
   expect(page.state.drafts.size).toBe(0);
   expect(page.state.composing.get("a")?.text).toBe("Keep");
-});
-
-test("a mismatch leaves unsent text where it was, to copy", () => {
-  const page = new Page("/session/a");
-  page.connect(snapshot(summary("a", "ready")));
-  page.model.compose("a", { text: "Mine" });
-  page.disconnect();
-  page.incompatible();
-  expect(page.reloads).toBe(0);
-  expect(page.state.link).toBe("stopped");
-  expect(page.state.dialog).toMatchObject({ title: "Ur Changed" });
-  expect(page.state.composing.get("a")?.text).toBe("Mine");
 });
 
 test("the page watches the session its address shows once listed, and again on a reconnect", () => {
@@ -752,22 +742,50 @@ test("a clean page reloads once for a refusal, and says so after that", () => {
   expect(reloadedFor.value).toBeNull();
 });
 
-test("a page holding unsent text never reloads by itself", async () => {
-  const drafting = new Page();
-  drafting.connect(snapshot());
-  const id = await draft(drafting, "Half a thought");
-  drafting.disconnect();
-  drafting.incompatible();
-  expect(drafting.reloads).toBe(0);
-  expect(drafting.state.dialog).toMatchObject({ title: "Ur Changed" });
-  expect(drafting.state.drafts.get(id)?.text).toBe("Half a thought");
+test("what is unsent outlasts a reload, but for its images", async () => {
+  const listing = { ...snapshot(listed("a")), agents: [agent, pi] };
+  const page = new Page("/session/a");
+  page.connect(listing);
+  page.model.compose("a", { text: "Half a thought", images: [image] });
+  const id = asking(page, "Fix the bug");
+  page.model.chooseAgent(id, "pi");
+  await answer(page);
+  page.model.pickSetting(id, "model", "deep");
+  page.model.pickSetting(id, "effort", "high");
+  page.model.editDraft(id, { cwd: "/other", mode: "manual" });
 
-  const composing = new Page("/session/s1");
-  composing.connect(snapshot(summary("s1", "ready")));
-  composing.model.compose("s1", { text: "Unsent" });
-  composing.incompatible();
-  expect(composing.reloads).toBe(0);
-  expect(composing.state.composing.get("s1")?.text).toBe("Unsent");
+  const again = new Page(page.path, new Kept(), new Kept(), page.unsent);
+  again.connect(listing);
+  expect(asked(again)).toEqual(["pi"]);
+  await answer(again);
+  expect(again.state.route).toEqual({ kind: "draft", id });
+  expect(again.state.drafts).toEqual(page.state.drafts);
+  expect(again.state.composing.get("a")).toMatchObject({
+    text: "Half a thought",
+    images: [],
+  });
+
+  // Once sent, neither comes back.
+  const started = again.model.submitDraft(id);
+  const sent = again.model.send("a");
+  await settled();
+  again.last("session.create").resolve({ session: "b" });
+  again.last("session.prompt").resolve(null);
+  await Promise.all([started, sent]);
+  const last = new Page("/", new Kept(), new Kept(), page.unsent);
+  expect(last.state.drafts.size + last.state.composing.size).toBe(0);
+});
+
+test("a page holding unsent text reloads for a refusal, but not one holding images", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a")));
+  page.model.compose("a", { text: "Unsent", images: [image] });
+  page.incompatible("9");
+  expect(page.reloads).toBe(0);
+  expect(page.state.dialog).toMatchObject({ title: "Ur Changed" });
+  page.model.compose("a", { images: [] });
+  page.incompatible("9");
+  expect(page.reloads).toBe(1);
 });
 
 test("storage that refuses still connects, and never lets the page reload", () => {

@@ -17,9 +17,15 @@ import type {
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
-import { lastPicked, type Offer, offerOf, pick, settingsOf } from "./offer";
+import { lastPicked, type Offer, offerOf, pick, valuesOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
+import {
+  type Composed,
+  parseUnsent,
+  serializeUnsent,
+  type Unsent,
+} from "./unsent";
 import type { ApprovalMode } from "../shared/urd";
 
 /**
@@ -27,21 +33,6 @@ import type { ApprovalMode } from "../shared/urd";
  * protocol: only reloading the page reconnects.
  */
 export type Link = "connecting" | "open" | "stopped";
-
-/** What the user has composed for a session and not yet sent. */
-type Composed = {
-  text: string;
-  images: readonly File[];
-  /** The session's folder, where it goes as a draft if the session disappears. */
-  cwd: string;
-  /**
-   * Set while it is on its way as a prompt. It cannot change meanwhile, so
-   * what is sent is what is shown.
-   */
-  pending: boolean;
-};
-
-/** One setting on its way to a session. */
 
 export type ConnectionEvents = {
   onMessage: (message: Snapshot | SessionEvent) => void;
@@ -96,6 +87,8 @@ export type Host = {
   encode(files: readonly File[]): Promise<readonly string[]>;
   /** The layout, kept across visits. */
   layout: Stored;
+  /** What the user has not sent, kept across visits. */
+  unsent: Stored;
   /** The refusal this tab last reloaded to get past. */
   reloadedFor: Stored;
   reload(): void;
@@ -106,21 +99,20 @@ export type Dialog =
   | { kind: "addWorkspace"; draft: string | null }
   | { kind: "alert"; title: string; message: string };
 
-export type State = Layout & {
-  link: Link;
-  /** Null until the first snapshot. */
-  server: ServerState | null;
-  route: Route;
-  /** Whether the page is what the user's keys go to. */
-  focused: boolean;
-  /** The session this page's connection watches, as last asked. */
-  watching: SessionId | null;
-  drafts: ReadonlyMap<string, Draft>;
-  composing: ReadonlyMap<SessionId, Composed>;
-  /** The approvals whose answers are on their way, by ID. */
-  answering: ReadonlySet<string>;
-  dialog: Dialog | null;
-};
+export type State = Layout &
+  Unsent & {
+    link: Link;
+    /** Null until the first snapshot. */
+    server: ServerState | null;
+    route: Route;
+    /** Whether the page is what the user's keys go to. */
+    focused: boolean;
+    /** The session this page's connection watches, as last asked. */
+    watching: SessionId | null;
+    /** The approvals whose answers are on their way, by ID. */
+    answering: ReadonlySet<string>;
+    dialog: Dialog | null;
+  };
 
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -148,7 +140,6 @@ export class Model {
   state: State;
   private readonly listeners = new Set<() => void>();
   private socket: Socket | null = null;
-  private drafted = 0;
   /** The `unread` on its way to urd as read. */
   private reading: string | null = null;
   private readonly notices: Notices;
@@ -160,11 +151,10 @@ export class Model {
       route: { kind: "none" },
       focused: host.focused(),
       watching: null,
-      drafts: new Map(),
-      composing: new Map(),
       answering: new Set(),
       dialog: null,
       ...parseLayout(host.layout.read()),
+      ...parseUnsent(host.unsent.read()),
     };
     this.notices = new Notices((notice, id) =>
       host.notify(notice, () => this.navigate({ kind: "session", id })),
@@ -241,17 +231,20 @@ export class Model {
   }
 
   /**
-   * urd refuses this page's protocol. A page holding nothing unsent reloads
-   * to get the current one, once per refusal. A page holding unsent text, or
-   * one that has reloaded for this refusal already or cannot remember doing
-   * so, says so instead, leaving the text to copy.
+   * urd refuses this page's protocol. The page reloads to get the current
+   * one, once per refusal. One holding unsent images, which a reload would
+   * lose, or one that has reloaded for this refusal already or cannot
+   * remember doing so, says so instead.
    */
   private catchUp(reason: string) {
-    const unsent = this.unsent();
+    const { drafts, composing } = this.state;
+    const images = [...drafts.values(), ...composing.values()].some(
+      (prompt) => prompt.images.length > 0,
+    );
     // Only a tab that can read the marker back knows it has not looped.
     const previous = this.host.reloadedFor.read();
     if (
-      !unsent &&
+      !images &&
       previous !== undefined &&
       previous !== reason &&
       this.host.reloadedFor.write(reason)
@@ -265,19 +258,11 @@ export class Model {
       dialog: {
         kind: "alert",
         title: "Ur Changed",
-        message: unsent
-          ? "Ur has been updated and this page can no longer reach it. Copy what you haven’t sent, then reload the page."
+        message: images
+          ? "Ur has been updated and this page can no longer reach it. Reload the page to continue. It keeps the text you haven’t sent, but you’ll have to attach the images again."
           : `This page and urd are from different builds: ${reason}. Reload once they match.`,
       },
     });
-  }
-
-  /** Whether a draft or a composer holds anything the user has not sent. */
-  private unsent() {
-    const { drafts, composing } = this.state;
-    return [...drafts.values(), ...composing.values()].some(
-      (prompt) => !blank(prompt),
-    );
   }
 
   // Navigation
@@ -396,12 +381,11 @@ export class Model {
     const agent = this.state.server?.agents[0];
     if (agent === undefined) throw new Error("urd runs no agents");
     const draft: Draft = {
-      // Drafts live only in this page. (crypto.randomUUID needs a secure
-      // context, which plain HTTP to a LAN address is not.)
-      id: `draft-${++this.drafted}`,
+      id: crypto.randomUUID(),
       cwd,
       agent: agent.id,
       offer: { state: "asking" },
+      picks: {},
       text,
       images,
       mode: "yolo",
@@ -415,18 +399,19 @@ export class Model {
   /**
    * Keeps `draft`, asking its agent what it offers. The answer applies only
    * while the draft waits for it, not once it has moved to another agent or
-   * asked again. The draft starts on what the user last ran the agent on.
+   * asked again. The draft starts on what the user picked for it, or else last
+   * ran the agent on.
    */
   private async askModels(draft: Draft) {
-    const { id, agent } = draft;
+    const { id, agent, picks } = draft;
     const asking: Offer = { state: "asking" };
     this.putDraft({ ...draft, offer: asking });
     let offer: Offer;
     try {
       const { models } = await this.request({ type: "agent.models", agent });
       const sessions = this.state.server?.sessions.values() ?? [];
-      const last = lastPicked(sessions, agent);
-      offer = offerOf(models, last["model"], last["effort"]);
+      const wanted = { ...lastPicked(sessions, agent), ...picks };
+      offer = offerOf(models, wanted["model"], wanted["effort"]);
     } catch (error) {
       offer = { state: "failed", message: messageOf(error) };
     }
@@ -449,7 +434,7 @@ export class Model {
   chooseAgent(id: string, agent: AgentId) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending || draft.agent === agent) return;
-    void this.askModels({ ...draft, agent, customized: true });
+    void this.askModels({ ...draft, agent, picks: {}, customized: true });
   }
 
   /** Picks `value` for a draft's `setting`, one its agent offers, unless it is pending. */
@@ -457,7 +442,8 @@ export class Model {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
     const offer = pick(draft.offer, setting, value);
-    this.putDraft({ ...draft, offer, customized: true });
+    const picks = valuesOf(offer);
+    this.putDraft({ ...draft, offer, picks, customized: true });
   }
 
   /** Asks a draft's agent again what it offers, once it has failed to say. */
@@ -488,13 +474,12 @@ export class Model {
     this.host.askToNotify();
     this.hold(id, "starting");
     const { agent, cwd, text, images, mode } = draft;
-    const picked = settingsOf(draft.offer).map(({ id, value }) => [id, value]);
     const started = await this.attempt("Can’t Start Session", async () =>
       this.request({
         type: "session.create",
         agent,
         cwd,
-        settings: Object.fromEntries(picked) as Record<string, string>,
+        settings: valuesOf(draft.offer),
         mode,
         text,
         images: await this.host.encode(images),
@@ -723,6 +708,9 @@ export class Model {
   private set(change: Partial<State>) {
     const before = this.state;
     this.state = { ...before, ...change };
+    if (change.drafts || change.composing) {
+      this.host.unsent.write(serializeUnsent(this.state));
+    }
     this.notices.follow(before, this.state);
     for (const listener of this.listeners) listener();
   }

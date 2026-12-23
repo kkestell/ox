@@ -86,9 +86,9 @@ compared, not necessarily the latest versions.
   - **Taikonaut** `Steers.tsx` and `open.ts` distinguish sending from uptake.
     Ur JS `agents/pi-extension.ts` delivers steers at step boundaries rather
     than leaving them in Pi’s own queue after Stop.
-- [ ] Save nonempty new-session drafts across page reloads and browser restarts,
-  including text, images, workspace, and settings. Drop untouched drafts when
-  leaving them.
+- [x] Save unsent text across page reloads and browser restarts, with the
+  workspace and settings of new-session drafts.
+- [ ] Save unsent images too. Drop untouched drafts when leaving them.
   - **Ox Web** `promptStorage.ts` saves text and ordered image keys in
     localStorage, bytes in IndexedDB. Taikonaut’s drafts survive a server
     restart only while the tab stays open.

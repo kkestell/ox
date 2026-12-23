@@ -61,6 +61,13 @@ export function settingsOf(offer: Offer): Setting[] {
   return settings;
 }
 
+/** The value of each setting `offer` has picked. */
+export function valuesOf(offer: Offer): Record<string, string> {
+  return Object.fromEntries(
+    settingsOf(offer).map(({ id, value }) => [id, value]),
+  );
+}
+
 /** `offer` with `value` picked for `setting`, both from `settingsOf`. */
 export function pick(offer: Offer, setting: string, value: string): Offer {
   if (offer.state !== "offered" || offer.picked === null) return offer;

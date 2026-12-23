@@ -52,6 +52,7 @@ export const store = new Model({
     ),
   encode,
   layout: stored("local", "ur.layout"),
+  unsent: stored("local", "ur.unsent"),
   reloadedFor: stored("session", "ur.reloadedFor"),
   reload: () => location.reload(),
 });
