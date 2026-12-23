@@ -4,7 +4,7 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 ## How it's used
 
-Ur is an app for running coding agents. One person uses it all day in a browser on their own machine, with many agents at once in several projects.
+Ur is an app for running coding agents. One person uses it all day in one browser tab on their own machine, with many agents at once in several projects.
 
 ## Task workspaces
 
