@@ -150,26 +150,13 @@ This uses the installed Mac client, not Swift code from the checkout.
 
 ## Installing and restarting Ox
 
-The Ox the user runs is `/Applications/Ox.app`. Opening it starts its `oxd`, in
-`Contents/Helpers/oxd.app`, unless one already answers at
-`~/.local/state/ox/oxd.sock`. That `oxd` runs every session, including yours,
-and outlives the app: quitting or reinstalling the app leaves the old one
-running, and an open app never starts another. To put a change into use:
-
-1. `make install` builds and replaces the app and reopens it. The old `oxd`
-   still runs, so changes to Go code are not in use yet.
-2. `make restart` returns at once. A process outside `oxd` then waits up to ten
-   minutes for every session to finish its turn, quits the app and `oxd`, and
-   opens the app, which starts the new `oxd`.
-
-From an Ox session, make `make restart` your last command, tell the user it is
-coming, and end your turn: it waits for you. The restart parks every session and
-kills its background commands. Nothing resumes by itself, so check the result
-when the user next prompts you: `~/.local/state/ox/restart.log` ends with
-`restarted`. If `oxd` did not start, the end of `~/.local/state/ox/oxd.log` says
-why, such as a model in `~/.config/ox/config.json` it does not know.
-
-Never kill `oxd` yourself: that ends your session before you can start another.
+The Ox the user runs is `/Applications/Ox.app`. Its `oxd` runs every session,
+including yours, and keeps running when the app quits or is replaced. To put a
+change into use, run `make install`, then `make restart` as your last command,
+and end your turn. The restart waits until no session is working, then quits and
+reopens both. Never kill `oxd` yourself: that ends your session before you can
+start another. If `oxd` does not come back, `~/.local/state/ox/oxd.log` says
+why.
 
 ## Verification
 
