@@ -93,11 +93,11 @@ stopping the work.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 - Choose in Settings, from the models and efforts each harness offers, those
-  agents can start child sessions on besides their own. With none ticked, a child
+  agents can start child sessions on besides their own. With none on, a child
   runs on its parent's model and effort.
-  - Filter the models by name or ID. Those ticked before come first.
-  - Saving applies to the next child session, in every session. Sessions already
-    started keep their models.
+  - Filter the models by name or ID. Those already on come first.
+  - Each change saves at once and applies to the next child session, in every
+    session. Sessions already started keep their models.
 
 ### Shell commands
 

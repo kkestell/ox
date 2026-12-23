@@ -18,10 +18,11 @@ export type Settings = {
   id: number;
   /** The models urd had when the settings opened, or null until it says. */
   saved: readonly ChildModel[] | null;
+  /** The models allowed, with the change on its way to urd if `saving`. */
   ticked: Ticked;
   offers: ReadonlyMap<AgentId, Offered>;
   saving: boolean;
-  /** Why the settings can't be read or were not saved. */
+  /** Why the settings can't be read or the last change was not saved. */
   error: string | null;
 };
 

@@ -226,11 +226,12 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Settings").click();
   const settings = tab.getByRole("dialog", { name: "Settings" });
-  const tick = (name: string) => settings.getByRole("checkbox", { name });
-  await tick("Fixture test/fixture").check();
-  await tick("Reflect test/reflect").check();
-  await tick("Minimal").uncheck();
-  await settings.getByRole("button", { name: "Save" }).click();
+  const allow = (name: string) => settings.getByRole("switch", { name });
+  const effort = (name: string) => settings.getByRole("checkbox", { name });
+  await allow("Fixture test/fixture").check();
+  await allow("Reflect test/reflect").check();
+  await effort("Minimal").uncheck();
+  await settings.getByRole("button", { name: "Close" }).click();
   await settings.waitFor({ state: "detached" });
 
   const family = await draft("checks", "Review the test plan", "claude");
@@ -370,7 +371,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("30-held-queue", tab.getByText("the queue is held"));
 
   await button("Settings").click();
-  await capture("31-settings", tick("High"));
+  await capture("31-settings", effort("High"));
 }
 
 /**

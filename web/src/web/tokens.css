@@ -117,8 +117,11 @@
   /* Set where icon buttons sit among other chrome, as in a header. */
   --icon-button-color: var(--button-color);
   --dialog-width: 360px;
-  --settings-width: 640px;
+  --settings-width: 860px;
   --settings-height: 80vh;
+  --settings-pages-width: 200px;
+  --switch-width: 32px;
+  --switch-height: 18px;
   --empty-state-text-width: 360px;
   --menu-min-width: 176px;
   --row-height: 32px;
