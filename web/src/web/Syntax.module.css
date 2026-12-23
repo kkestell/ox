@@ -1,0 +1,47 @@
+@import "./tokens.css";
+
+/* highlight.js's classes, in the client's colors. */
+.syntax :global(:is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in)) {
+  color: var(--color-syntax-keyword);
+}
+
+.syntax :global(:is(.hljs-string, .hljs-regexp, .hljs-addition)) {
+  color: var(--color-syntax-string);
+}
+
+.syntax :global(:is(.hljs-number, .hljs-literal, .hljs-symbol)) {
+  color: var(--color-syntax-number);
+}
+
+.syntax :global(:is(.hljs-title, .hljs-section, .hljs-selector-id)) {
+  color: var(--color-syntax-title);
+}
+
+.syntax
+  :global(
+    :is(
+      .hljs-type,
+      .hljs-attr,
+      .hljs-attribute,
+      .hljs-variable,
+      .hljs-template-variable
+    )
+  ) {
+  color: var(--color-syntax-type);
+}
+
+.syntax :global(:is(.hljs-comment, .hljs-quote, .hljs-meta)) {
+  color: var(--color-label-secondary);
+}
+
+.syntax :global(.hljs-deletion) {
+  color: var(--color-error);
+}
+
+.syntax :global(.hljs-emphasis) {
+  font-style: italic;
+}
+
+.syntax :global(.hljs-strong) {
+  font-weight: var(--weight-semibold);
+}

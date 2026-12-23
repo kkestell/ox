@@ -1,0 +1,62 @@
+@import "./tokens.css";
+
+.box {
+  display: flex;
+  max-height: var(--tool-detail-max-height);
+  padding: var(--space-4) var(--space-5);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-bubble);
+}
+
+.box pre {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-code);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.box .numbers {
+  flex: none;
+  margin-inline-end: var(--space-5);
+  color: var(--color-label-tertiary);
+  text-align: end;
+  user-select: none;
+}
+
+.path {
+  margin: 0 0 var(--space-2);
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.diff > span {
+  display: block;
+  width: fit-content;
+  min-width: 100%;
+}
+
+.number {
+  display: inline-block;
+  min-width: var(--space-8);
+  margin-inline-end: var(--space-4);
+  color: var(--color-label-tertiary);
+  text-align: end;
+  user-select: none;
+}
+
+.same {
+  color: var(--color-label-secondary);
+}
+
+.removed {
+  background: var(--color-removed);
+}
+
+.added {
+  background: var(--color-added);
+}

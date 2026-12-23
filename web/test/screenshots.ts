@@ -60,9 +60,14 @@ async function prepareTranscript(directory: string) {
 
 /**
  * Have the scripted Claude in `directory` call `name` through the tool server
- * an agent uses, as the call `call_<name>`.
+ * an agent uses, as the call `id`.
  */
-async function callTool(directory: string, name: string, input: object) {
+async function callTool(
+  directory: string,
+  name: string,
+  input: object,
+  id = `call_${name}`,
+) {
   const config = (await Bun.file(join(directory, "tools")).json()) as {
     mcpServers: { ur: { command: string; args: string[] } };
   };
@@ -73,7 +78,7 @@ async function callTool(directory: string, name: string, input: object) {
     params: {
       name,
       arguments: input,
-      _meta: { "claudecode/toolUseId": `call_${name}` },
+      _meta: { "claudecode/toolUseId": id },
     },
   };
   const tool = Bun.spawn([command, ...args], {
@@ -152,7 +157,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     transcript.getByRole("heading", { name: "Build checks" }),
   );
   await button("Thinking").click();
-  await transcript.getByRole("button", { name: /read: Makefile/ }).click();
+  await transcript.getByRole("button", { name: "Read Makefile" }).click();
   await capture(
     "07-transcript-details",
     transcript.getByText("Targets: lint, test"),
@@ -297,6 +302,107 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("22-unread", parent.getByRole("img", { name: "Unread" }));
   await button("Hide Sidebar").click();
   await capture("23-sidebar-hidden", button("Show Sidebar"));
+
+  await button("Show Sidebar").click();
+  const tools = await draft("signals", "Fix the signal test", "claude");
+  await button("Send").click();
+  await transcript.getByText("ok", { exact: true }).waitFor();
+  await ready.waitFor();
+  await showTools(tools, () => send("wait"));
+  const row = (name: string) => transcript.getByRole("button", { name });
+  await row("List commands").waitFor();
+  await row("Serve the signals").first().waitFor();
+  await capture("24-tool-calls", row("Read src/missing.ts"));
+  await row("Write src/signal.ts").click();
+  await row("Edit src/signal.ts").click();
+  await row("Search green").click();
+  await capture("25-tool-details", transcript.getByText("src/lamp.ts").last());
+  await row("Run the tests").click();
+  await row("Start lamp-review").click();
+  await capture("26-more-tool-details", button("Open Session"));
+}
+
+/**
+ * Have the scripted Claude in `directory` make a turn's worth of calls, which
+ * `wait` starts.
+ */
+async function showTools(directory: string, wait: () => Promise<void>) {
+  const signal = [
+    "/** What a train may do. */",
+    'export type Aspect = "red" | "green";',
+    "",
+    "export function next(clear: boolean): Aspect {",
+    '  return clear ? "red" : "green";',
+    "}",
+    "",
+  ].join("\n");
+  await Bun.write(
+    join(directory, "src/lamp.ts"),
+    'export const lit = "green";\nexport const unlit = "red";\n',
+  );
+  const path = "src/signal.ts";
+  // Each tool, its arguments, and the error it answers with, if any.
+  const calls: [string, object, string?][] = [
+    ["glob", { pattern: "**/*.ts" }],
+    ["read", { path: "src/lamp.ts" }],
+    ["write", { path, content: signal }],
+    [
+      "edit",
+      { path, old_string: '"red" : "green"', new_string: '"green" : "red"' },
+    ],
+    ["grep", { pattern: "green", path: "src" }],
+    [
+      "shell",
+      {
+        command: "echo '1 failed: next(true)' && exit 1",
+        description: "Run the tests",
+      },
+      "1 failed: next(true)\n[exit code 1]",
+    ],
+    [
+      "shell",
+      {
+        command: "sleep 1000",
+        description: "Serve the signals",
+        background: true,
+      },
+    ],
+    ["shell_process", { action: "list" }],
+    [
+      "create_session",
+      {
+        name: "lamp-review",
+        message: "Review `src/lamp.ts` for **unused** exports.",
+        harness: "pi",
+      },
+    ],
+    ["notify_user", {}],
+    ["read", { path: "src/missing.ts" }, "No such file: src/missing.ts"],
+  ];
+  const id = (index: number) => `call_${index}`;
+  const uses = calls.map(([name, input], index) => ({
+    type: "tool_use",
+    id: id(index),
+    name: `mcp__ur__${name}`,
+    input,
+  }));
+  const results = calls.map(([, , error], index) => ({
+    type: "tool_result",
+    tool_use_id: id(index),
+    content: error ?? "Done",
+    is_error: error !== undefined,
+  }));
+  const records = [
+    { type: "assistant", message: { id: "tools", content: uses } },
+    { type: "user", message: { role: "user", content: results } },
+  ];
+  await Bun.write(
+    join(directory, "events"),
+    records.map((record) => `${JSON.stringify(record)}\n`).join(""),
+  );
+  await wait();
+  for (const [index, [name, input]] of calls.entries())
+    await callTool(directory, name, input, id(index));
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */

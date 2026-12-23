@@ -11,12 +11,13 @@ import type {
   SessionEvent,
   SessionId,
 } from "./session";
-import type { Entry } from "./entries";
+import { callKey, type Entry } from "./entries";
 import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
   type Message,
+  type Output,
   protocol,
   type RequestBody,
   type Response,
@@ -33,6 +34,7 @@ type Pending<T> = {
 
 type History = {
   entries: Entry[];
+  outputs: Map<string, Output>;
   steers: readonly Message[];
   approvals: readonly Approval[];
 };
@@ -208,7 +210,12 @@ export class Connection implements Socket {
         type: "open_conversation",
         session: Number(session),
       });
-      const history = { entries: [], steers: [], approvals: [] };
+      const history = {
+        entries: [],
+        outputs: new Map(),
+        steers: [],
+        approvals: [],
+      };
       this.watch = { id, session, history, resolve, reject };
     });
   }
@@ -333,6 +340,20 @@ export class Connection implements Socket {
         const { position: id, text } = response;
         const change = { type: "append", id, text } as const;
         this.events.onMessage({ type: "transcript", session, change });
+        break;
+      }
+      case "called": {
+        const { work, call, output } = response;
+        const key = callKey(work, call);
+        if (history !== null) history.outputs.set(key, output);
+        else {
+          this.events.onMessage({
+            type: "session.output",
+            session,
+            key,
+            output,
+          });
+        }
         break;
       }
       case "queued": {

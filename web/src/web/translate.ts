@@ -85,32 +85,7 @@ export function approvalOf({
   path,
   arguments: input,
 }: Asked): Approval {
-  const fields = Object.entries(input).map(([name, value]) => ({
-    name,
-    value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
-  }));
-  return { id, call, tool, path, fields };
-}
-
-/** The arguments that name what a call is about, in the order tried. */
-const subjects = [
-  "description",
-  "path",
-  "file_path",
-  "pattern",
-  "url",
-  "command",
-];
-
-/** A tool call's title: its tool, and what the call is about. */
-function titleOf(name: string, input: unknown) {
-  if (typeof input !== "object" || input === null) return name;
-  const fields = new Map<string, unknown>(Object.entries(input));
-  for (const key of subjects) {
-    const value = fields.get(key);
-    if (typeof value === "string" && value !== "") return `${name}: ${value}`;
-  }
-  return name;
+  return { id, call, tool, path, input };
 }
 
 const toolStatus: Record<
@@ -146,16 +121,7 @@ export function entryOf(position: number, item: Item): Entry {
       return { id, kind: "message", from: from.Session, text };
     }
     const { description, exit, stopped } = from.Command;
-    const succeeded = stopped || ("code" in exit && exit.code === 0);
-    return {
-      id,
-      kind: "tool",
-      call: null,
-      title: `shell ended: ${description}`,
-      status: succeeded ? "completed" : "failed",
-      input: null,
-      output: text,
-    };
+    return { id, kind: "ended", description, exit, stopped, text };
   }
   if ("Text" in item) {
     const { text, thinking } = item.Text;
@@ -167,20 +133,20 @@ export function entryOf(position: number, item: Item): Entry {
       id,
       kind: "tool",
       call,
-      title: titleOf(name, input),
+      name,
       status: toolStatus[status],
-      input: input === null ? null : JSON.stringify(input, null, 2),
-      output: result.length === 0 ? null : result.map(blockText).join("\n\n"),
+      input,
+      result: result.length === 0 ? null : result.map(blockText).join("\n\n"),
     };
   }
   switch (item.Outcome) {
     case "Completed":
       return { id, kind: "end" };
     case "Interrupted":
-      return { id, kind: "notice", text: "Interrupted" };
+      return { id, kind: "notice", text: "Interrupted", ends: true };
     case "Truncated":
-      return { id, kind: "notice", text: "Output limit reached" };
+      return { id, kind: "notice", text: "Output limit reached", ends: true };
     default:
-      return { id, kind: "error", text: item.Outcome.Failed };
+      return { id, kind: "error", text: item.Outcome.Failed, ends: true };
   }
 }

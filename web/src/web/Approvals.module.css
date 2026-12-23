@@ -30,7 +30,10 @@
 }
 
 .path {
+  margin: 0;
   color: var(--color-label-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 /* The arguments scroll past the height a tool's details take in the transcript. */

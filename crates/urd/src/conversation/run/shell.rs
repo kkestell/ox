@@ -244,6 +244,7 @@ impl Sessions {
             let mut list = processes.list.lock().unwrap();
             let process = find(&mut list, process)?;
             arguments["command"] = Value::from(&*process.info.command);
+            arguments["description"] = Value::from(&*process.info.description);
             let directory = &process.directory;
             Some(approval(
                 &caller.call,

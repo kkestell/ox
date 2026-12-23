@@ -165,9 +165,12 @@ cannot message each other.
 - Expand reasoning and thinking summaries where the agent provides them.
 - See the images of your prompts, and open one full size in its own tab.
 - Inspect tool calls.
-  - See the tool, its subject, and whether it is running, waiting for your
-    approval, completed, failed, or cancelled.
-  - Expand a call to see its arguments and results.
+  - See what each call does and to what, such as “Edit src/main.rs +2 −1”, and
+    whether it is running, waiting for your approval, failed, or cancelled.
+    Paths in the session's directory are relative to it.
+  - Expand a call to see the code it read or wrote, the diff of an edit, a
+    search's matches by file, a command and its output, or a message.
+  - Open a child session from the call that started it.
 - See messages from other agents, interruptions, output limits, failures,
   and agent exits.
 - Follow live output automatically.
@@ -251,8 +254,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 - Render Markdown in user prompts, highlight TOML, preview reasoning, and
   display tool images on demand.
-- Show consistent tool labels, icons, relative paths, approval state, elapsed
-  turn time, and inline pending inputs.
+- Show elapsed turn time and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage, token counts, subscription quotas, pace, and reset times.
 

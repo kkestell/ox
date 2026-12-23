@@ -2,7 +2,13 @@
 // current from urd and carries out the other.
 
 import type { Entry, TranscriptChange } from "./entries";
-import type { ApprovalMode, Message, Model, Setting } from "../shared/urd";
+import type {
+  ApprovalMode,
+  Message,
+  Model,
+  Output,
+  Setting,
+} from "../shared/urd";
 
 /** urd's session ID in decimal. */
 export type SessionId = string;
@@ -38,8 +44,7 @@ export type Approval = {
   tool: string;
   /** The file or directory the call would use. */
   path: string;
-  /** Its arguments, each value as text. */
-  fields: readonly { name: string; value: string }[];
+  input: Readonly<Record<string, unknown>>;
 };
 
 /**
@@ -104,6 +109,8 @@ export type SessionSummary = {
 /** Everything the page needs to show one session. */
 export type SessionSnapshot = SessionSummary & {
   entries: readonly Entry[];
+  /** What its tool calls did, by `callKey`. A call's can come before its entry. */
+  outputs: ReadonlyMap<string, Output>;
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
   /** The messages the agent will take next, oldest first. */
@@ -147,6 +154,8 @@ export type SessionEvent =
       session: SessionId;
       processes: readonly ProcessRow[];
     }
+  /** A tool call did something. */
+  | { type: "session.output"; session: SessionId; key: string; output: Output }
   | { type: "transcript"; session: SessionId; change: TranscriptChange };
 
 export type Command =

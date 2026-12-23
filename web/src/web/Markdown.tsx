@@ -7,6 +7,7 @@ import {
   renderMarkdown,
 } from "./markdownPreview";
 import styles from "./Markdown.module.css";
+import syntax from "./Syntax.module.css";
 
 /**
  * A finished block never changes, so React compares its HTML by identity and
@@ -52,7 +53,7 @@ export const Markdown = memo(function Markdown({
     finished = [renderMarkdown(text)];
   }
   return (
-    <div className={classNames(styles.markdown, className)}>
+    <div className={classNames(styles.markdown, syntax.syntax, className)}>
       <Blocks blocks={finished} />
       <Blocks blocks={open} />
     </div>

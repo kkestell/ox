@@ -1,30 +1,44 @@
 import {
+  Archive,
   ArrowDown,
+  Bell,
+  Bot,
   Brain,
   ChevronRight,
   CircleAlert,
+  FilePen,
+  FilePlus,
+  FileText,
+  FolderInput,
+  FolderSearch,
   Info,
+  List,
   LoaderCircle,
+  type LucideIcon,
+  MessageSquare,
+  OctagonX,
+  Search,
+  SquareTerminal,
   Wrench,
 } from "lucide-react";
 import { memo, type ReactNode, useId, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { SessionId } from "./session";
-import type { Entry, ToolEntry, ToolStatus } from "./entries";
+import {
+  callKeys,
+  type Entry,
+  type ToolEntry,
+  type ToolStatus,
+} from "./entries";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { SentImages } from "./Images";
 import { Markdown } from "./Markdown";
 import { useStore } from "./store";
+import { ToolBodies } from "./ToolBodies";
+import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
 import styles from "./Transcript.module.css";
 import { useTranscriptFollow } from "./useTranscriptFollow";
-
-const toolStatus: Record<ToolStatus, string> = {
-  running: "Running",
-  completed: "Done",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
 
 /**
  * A row the reader opens for more, closed at first. Closed, it renders none
@@ -64,31 +78,120 @@ function Disclosure({
   );
 }
 
-function ToolSummary({ entry }: { entry: ToolEntry }) {
+const toolIcons: Record<ToolIcon, LucideIcon> = {
+  read: FileText,
+  write: FilePlus,
+  edit: FilePen,
+  files: FolderSearch,
+  search: Search,
+  shell: SquareTerminal,
+  directory: FolderInput,
+  session: Bot,
+  message: MessageSquare,
+  stop: OctagonX,
+  archive: Archive,
+  list: List,
+  notify: Bell,
+  other: Wrench,
+};
+
+/** A row for `view`, which opens if there is more to show. */
+function ToolRow({
+  view,
+  status,
+  asking = false,
+  onToggle,
+}: {
+  view: ToolView;
+  status: ToolStatus;
+  /** Whether it waits for the user's approval. */
+  asking?: boolean;
+  onToggle: () => void;
+}) {
+  const active = status === "running" && !asking;
+  const Icon = asking
+    ? CircleAlert
+    : active
+      ? LoaderCircle
+      : toolIcons[view.icon];
+  const detail = asking
+    ? "Waiting for approval"
+    : status === "running"
+      ? "Running"
+      : status === "cancelled"
+        ? "Cancelled"
+        : view.detail || (status === "failed" ? "Failed" : "");
+  const summary = (
+    <>
+      <Icon aria-hidden className={classNames(active && "spin")} />
+      <span className={styles.toolTitle}>
+        {view.verb}
+        {view.subject !== "" && (
+          <> {view.code ? <code>{view.subject}</code> : view.subject}</>
+        )}
+        {view.note !== "" && (
+          <span className={styles.toolNote}> {view.note}</span>
+        )}
+      </span>
+      <span
+        className={classNames(
+          styles.status,
+          asking ? styles.asking : styles[status],
+        )}
+      >
+        {detail}
+      </span>
+    </>
+  );
+  if (view.bodies.length === 0) {
+    return (
+      <div className={styles.tool}>
+        <span className={styles.slot} />
+        {summary}
+      </div>
+    );
+  }
+  return (
+    <Disclosure summary={summary} onToggle={onToggle}>
+      <ToolBodies bodies={view.bodies} />
+    </Disclosure>
+  );
+}
+
+/** A tool call, whose output is listed under `call`. */
+function Call({
+  entry,
+  call,
+  onToggle,
+}: {
+  entry: ToolEntry;
+  call: string;
+  onToggle: () => void;
+}) {
   const running = entry.status === "running";
   // Only a call of the turn under way runs, and an ID is unique within one.
   const asking = useStore(
     (state) =>
       running &&
       state.server?.watched?.approvals.some(
-        ({ call }) => call === entry.call,
+        (approval) => approval.call === entry.call,
       ) === true,
   );
-  const active = running && !asking;
-  const Icon = asking ? CircleAlert : active ? LoaderCircle : Wrench;
+  const output = useStore(
+    (state) => state.server?.watched?.outputs.get(call) ?? null,
+  );
+  const directory = useStore((state) => state.server?.watched?.cwd ?? "");
+  const view = useMemo(
+    () => callView(entry, output, directory),
+    [entry, output, directory],
+  );
   return (
-    <>
-      <Icon aria-hidden className={classNames(active && "spin")} />
-      <span className={styles.toolTitle}>{entry.title}</span>
-      <span
-        className={classNames(
-          styles.status,
-          asking ? styles.asking : styles[entry.status],
-        )}
-      >
-        {asking ? "Waiting for approval" : toolStatus[entry.status]}
-      </span>
-    </>
+    <ToolRow
+      view={view}
+      status={entry.status}
+      asking={asking}
+      onToggle={onToggle}
+    />
   );
 }
 
@@ -99,10 +202,13 @@ function ToolSummary({ entry }: { entry: ToolEntry }) {
  */
 const Row = memo(function Row({
   entry,
+  call,
   streaming,
   onDisclosure,
 }: {
   entry: Entry;
+  /** The `callKey` of a tool call, else empty. */
+  call: string;
   streaming: boolean;
   onDisclosure: () => void;
 }) {
@@ -164,31 +270,18 @@ const Row = memo(function Row({
     case "end":
       return null;
     case "tool":
-      if (entry.input === null && entry.output === null) {
-        return (
-          <div className={styles.tool}>
-            <span className={styles.slot} />
-            <ToolSummary entry={entry} />
-          </div>
-        );
-      }
+      return <Call entry={entry} call={call} onToggle={onDisclosure} />;
+    case "ended": {
+      const { exit, stopped } = entry;
+      const good = stopped || ("code" in exit && exit.code === 0);
       return (
-        <Disclosure
-          summary={<ToolSummary entry={entry} />}
+        <ToolRow
+          view={endedView(entry)}
+          status={good ? "completed" : "failed"}
           onToggle={onDisclosure}
-        >
-          {entry.input !== null && (
-            <section aria-label="Input">
-              <pre>{entry.input}</pre>
-            </section>
-          )}
-          {entry.output !== null && (
-            <section aria-label="Output">
-              <pre>{entry.output}</pre>
-            </section>
-          )}
-        </Disclosure>
+        />
       );
+    }
   }
 });
 
@@ -197,6 +290,7 @@ const noEntries: readonly Entry[] = [];
 /** Whether an entry has anything to show: agents can leave a block empty. */
 function visible(entry: Entry) {
   if (entry.kind === "user" && entry.images.length > 0) return true;
+  if (entry.kind === "ended") return true;
   return "text" in entry ? entry.text.trim() !== "" : entry.kind !== "end";
 }
 
@@ -213,6 +307,7 @@ export function Transcript({ session }: { session: SessionId }) {
       : noEntries,
   );
   const entries = useMemo(() => all.filter(visible), [all]);
+  const calls = useMemo(() => callKeys(all), [all]);
   const running = useStore(
     (state) =>
       state.server?.watched?.id === session &&
@@ -234,6 +329,7 @@ export function Transcript({ session }: { session: SessionId }) {
             <li key={entry.id}>
               <Row
                 entry={entry}
+                call={calls.get(entry.id) ?? ""}
                 streaming={running && entry === last}
                 onDisclosure={follow.disclosed}
               />

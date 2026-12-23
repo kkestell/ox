@@ -38,6 +38,7 @@ const snapshot: Snapshot = {
 const watched: SessionSnapshot = {
   ...summary("s1"),
   entries: [],
+  outputs: new Map(),
   approvals: [],
   steers: [],
   processes: [],

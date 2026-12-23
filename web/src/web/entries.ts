@@ -1,7 +1,7 @@
 // A session's conversation: an ordered list of entries, one for each of urd's
 // items, and the changes that keep it current.
 
-import type { Image } from "../shared/urd";
+import type { Exit, Image } from "../shared/urd";
 
 /** The entry's position in its transcript, which only grows. */
 export type EntryId = number;
@@ -22,6 +22,8 @@ export type TextEntry = {
   /** `agent` and `thought` text is Markdown; the rest is plain text. */
   kind: "agent" | "thought" | "notice" | "error";
   text: string;
+  /** Present on one that ends a turn. */
+  ends?: true;
 };
 
 /** What another session said to this one. */
@@ -37,20 +39,50 @@ export type MessageEntry = {
 export type ToolEntry = {
   id: EntryId;
   kind: "tool";
-  /** The agent's ID for the call, or null for the end of a shell command. */
-  call: string | null;
-  title: string;
+  /** The agent's ID for the call, unique within the turn. */
+  call: string;
+  /** The tool's name, such as `write`. */
+  name: string;
   status: ToolStatus;
-  /** The call's input as the agent sent it, as formatted JSON. */
-  input: string | null;
-  /** The text the call produced. */
-  output: string | null;
+  /** The call's input as the agent sent it. */
+  input: unknown;
+  /** The text the agent got for it. */
+  result: string | null;
+};
+
+/** The end of a shell command that outlived its call. */
+export type EndedEntry = {
+  id: EntryId;
+  kind: "ended";
+  description: string;
+  exit: Exit;
+  /** Whether it was asked to stop. */
+  stopped: boolean;
+  /** What it printed. */
+  text: string;
 };
 
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
 
-export type Entry = UserEntry | TextEntry | MessageEntry | ToolEntry | EndEntry;
+export type Entry =
+  UserEntry | TextEntry | MessageEntry | ToolEntry | EndedEntry | EndEntry;
+
+/** What names a call in its session: its turn, the first being 1, and its ID. */
+export function callKey(work: number, call: string) {
+  return `${work}:${call}`;
+}
+
+/** The key of each tool call in `entries`, a transcript from its start. */
+export function callKeys(entries: readonly Entry[]) {
+  const keys = new Map<EntryId, string>();
+  let work = 1;
+  for (const entry of entries) {
+    if (entry.kind === "tool") keys.set(entry.id, callKey(work, entry.call));
+    else if (entry.kind === "end" || ("ends" in entry && entry.ends)) work += 1;
+  }
+  return keys;
+}
 
 export type TranscriptChange =
   /** An entry whole: a new one at the end of the transcript, or one's new state. */

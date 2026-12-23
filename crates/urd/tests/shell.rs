@@ -129,6 +129,7 @@ fn manual_asks_before_a_command_and_before_changing_one() {
     let stop = act("stop");
     let denied = agent.decide(("shell_process", &stop), no(""), |approval| {
         assert_eq!(approval.arguments["command"], wait["command"]);
+        assert_eq!(approval.arguments["description"], wait["description"]);
     });
     denied.unwrap_err();
     assert_eq!(processes(&paths)[0].state, ProcessState::Background);

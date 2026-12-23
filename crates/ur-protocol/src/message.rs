@@ -339,7 +339,7 @@ pub struct Approval {
     pub tool: String,
     /// The file or directory it would use, with symlinks resolved.
     pub path: String,
-    /// The call's arguments, with the command if they only name a process.
+    /// The call's arguments, with the command and its description if they only name a process.
     pub arguments: Value,
 }
 

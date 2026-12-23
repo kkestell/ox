@@ -1,0 +1,102 @@
+import { Button } from "./Button";
+import { classNames } from "./classNames";
+import { Markdown } from "./Markdown";
+import { renderCode } from "./markdownPreview";
+import { store } from "./store";
+import syntax from "./Syntax.module.css";
+import styles from "./ToolBodies.module.css";
+import type { Body, DiffLine } from "./toolView";
+
+/** What opening a tool call shows. */
+export function ToolBodies({ bodies }: { bodies: readonly Body[] }) {
+  // A call's parts keep their order.
+  return bodies.map((body, index) => <Part key={index} body={body} />);
+}
+
+function Part({ body }: { body: Body }) {
+  switch (body.kind) {
+    case "code":
+      return <Code {...body} />;
+    case "diff":
+      return <Diff lines={body.lines} />;
+    case "matches":
+      return (
+        <section aria-label={body.path}>
+          <p className={styles.path}>{body.path}</p>
+          <div className={styles.box}>
+            <pre className={styles.numbers} aria-hidden>
+              {body.matches.map(({ line }) => line).join("\n")}
+            </pre>
+            <pre>{body.matches.map((match) => match.text).join("\n")}</pre>
+          </div>
+        </section>
+      );
+    case "text":
+      return (
+        <div className={styles.box}>
+          <pre>{body.text}</pre>
+        </div>
+      );
+    case "markdown":
+      return <Markdown text={body.text} streaming={false} />;
+    case "session":
+      return (
+        <div>
+          <Button
+            onClick={() => store.navigate({ kind: "session", id: body.id })}
+          >
+            Open Session
+          </Button>
+        </div>
+      );
+  }
+}
+
+function Code({
+  text,
+  language,
+  first,
+}: {
+  text: string;
+  language: string;
+  first: number | null;
+}) {
+  const html = renderCode(text, language);
+  return (
+    <div className={classNames(styles.box, syntax.syntax)}>
+      {first !== null && (
+        <pre className={styles.numbers} aria-hidden>
+          {text
+            .replace(/\n$/, "")
+            .split("\n")
+            .map((_, index) => first + index)
+            .join("\n")}
+        </pre>
+      )}
+      {html === null ? (
+        <pre>{text}</pre>
+      ) : (
+        // markdownPreview.ts escapes the code.
+        <pre dangerouslySetInnerHTML={html} />
+      )}
+    </div>
+  );
+}
+
+const marks = { same: " ", removed: "−", added: "+" };
+
+function Diff({ lines }: { lines: readonly DiffLine[] }) {
+  return (
+    <div className={styles.box}>
+      <pre className={styles.diff}>
+        {lines.map(({ kind, number, text }, index) => (
+          <span key={index} className={styles[kind]}>
+            {number !== null && <span className={styles.number}>{number}</span>}
+            {marks[kind]} {text}
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+    </div>
+  );
+}

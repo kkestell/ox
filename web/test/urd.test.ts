@@ -17,9 +17,10 @@ import { startServer, urdSocket } from "../src/server";
 import { folderPath, imagePath, socketPath } from "../src/shared/api";
 import { Connection } from "../src/web/connection";
 import { encode } from "../src/web/encode";
-import type { Entry } from "../src/web/entries";
+import { callKeys, type Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
 import { imagesLimit } from "../src/shared/urd";
+import { toolNames } from "../src/web/toolView";
 import page from "./fixtures/css-module/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
@@ -327,23 +328,36 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   other.stop();
 });
 
-/**
- * Calls one of the tools urd gave the scripted Claude in `folder`, as the call
- * `call_<name>`, and returns its result.
- */
-async function callTool(folder: string, name: string, input: object) {
+/** Asks the tool server urd gave the scripted Claude in `folder`. */
+async function askTools(folder: string, method: string, params: object) {
   const tools = (await Bun.file(join(folder, "tools")).json()) as {
     mcpServers: { ur: { command: string; args: string[] } };
   };
   const { command, args } = tools.mcpServers.ur;
-  const _meta = { "claudecode/toolUseId": `call_${name}` };
-  const params = { name, arguments: input, _meta };
-  const call = { id: 1, method: "tools/call", params };
-  const tool = Bun.spawn([command, ...args], {
-    stdin: new Blob([`${JSON.stringify(call)}\n`]),
+  const request = { id: 1, method, params };
+  const server = Bun.spawn([command, ...args], {
+    stdin: new Blob([`${JSON.stringify(request)}\n`]),
   });
-  return (await new globalThis.Response(tool.stdout).json()) as unknown;
+  return (await new globalThis.Response(server.stdout).json()) as unknown;
 }
+
+/** Calls the tool `name`, as the call `call_<name>`, and returns its result. */
+function callTool(folder: string, name: string, input: object) {
+  const _meta = { "claudecode/toolUseId": `call_${name}` };
+  return askTools(folder, "tools/call", { name, arguments: input, _meta });
+}
+
+test("the page knows how to show every tool agents have, and no other", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("tools", "Hello", "claude");
+  await page.until(settled(id));
+  const { result } = (await askTools(folder, "tools/list", {})) as {
+    result: { tools: { name: string }[] };
+  };
+  expect(result.tools.map(({ name }) => name)).toEqual(toolNames);
+  page.stop();
+});
 
 test("in Manual a call waits for an answer, which every page sees", async () => {
   const page = new Page();
@@ -380,10 +394,7 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
     call: "call_write",
     tool: "write",
     path: file,
-    fields: [
-      { name: "content", value: "one\ntwo" },
-      { name: "path", value: "new.txt" },
-    ],
+    input: write,
   });
   const other = new Page();
   await other.until(({ link }) => link === "open");
@@ -400,6 +411,21 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
   await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
   await allowed;
   expect(await Bun.file(file).text()).toBe("one\ntwo");
+  const key =
+    callKeys(page.watched?.entries ?? [])
+      .values()
+      .next().value ?? "";
+  const written = { type: "written", path: file, created: true } as const;
+  const did = ({ server }: State) => server?.watched?.outputs.get(key);
+  await page.until((state) => did(state) !== undefined);
+  expect(did(page.model.state)).toEqual(written);
+  // A page that comes later gets it with the history.
+  const late = new Page();
+  await late.until(({ link }) => link === "open");
+  late.model.navigate({ kind: "session", id });
+  await late.until((state) => state.server?.watched?.id === id);
+  expect(did(late.model.state)).toEqual(written);
+  late.stop();
   page.stop();
   other.stop();
 });
@@ -591,14 +617,13 @@ test("a page shows a session's commands, stops one and shows its end", async () 
     stopped: true,
   });
   expect(page.watched?.processStarts).toEqual([]);
-  const title = "shell ended: Serve";
   await page.until(
     ({ server }) =>
       server?.watched?.entries.some(
         (entry) =>
-          entry.kind === "tool" &&
-          entry.title === title &&
-          entry.status === "completed",
+          entry.kind === "ended" &&
+          entry.description === "Serve" &&
+          entry.stopped,
       ) === true,
   );
   page.stop();

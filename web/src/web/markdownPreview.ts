@@ -44,6 +44,12 @@ export function renderMarkdown(text: string): Block {
   return { start: 0, html: { __html: md.render(text) } };
 }
 
+/** `code` highlighted, or null if `language` is unknown. */
+export function renderCode(code: string, language: string): Html | null {
+  const html = highlight(code, language);
+  return html === "" ? null : { __html: html };
+}
+
 /**
  * Whether the fence `token` ends with a complete closing line. Nothing after
  * it can change it, so it can finish before the next block starts.

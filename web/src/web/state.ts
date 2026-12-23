@@ -77,6 +77,11 @@ export function receive(
       return watched?.id === message.session
         ? { ...state, watched: { ...watched, steers: message.steers } }
         : state;
+    case "session.output": {
+      if (watched?.id !== message.session) return state;
+      const outputs = new Map(watched.outputs).set(message.key, message.output);
+      return { ...state, watched: { ...watched, outputs } };
+    }
     case "transcript": {
       if (watched?.id !== message.session) return state;
       const entries = applyChange(watched.entries, message.change);

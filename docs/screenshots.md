@@ -20,10 +20,10 @@ PNGs to `target/screenshots/light/` and `target/screenshots/dark/`. Set
 images with the same names.
 
 The gallery covers connection and workspace states, errors, drafts, transcripts,
-interruption and pending steers, the Processes panel, approvals, moved, unread
-and archived sessions, and parent/child conversations. It captures selected desktop
-states, not every combination of menus and panels. It does not compare the
-images to golden files.
+tool calls, interruption and pending steers, the Processes panel, approvals,
+moved, unread and archived sessions, and parent/child conversations. It captures
+selected desktop states, not every combination of menus and panels. It does not
+compare the images to golden files.
 
 The driver launches a private daemon and an actual browser with temporary
 workspaces and the scripted Pi and Claude Code fixtures from the daemon tests.

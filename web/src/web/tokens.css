@@ -41,6 +41,8 @@
   --color-success: light-dark(#34c759, #30d158);
   --color-idle: light-dark(#aeaeb2, #636366);
   --color-error: light-dark(#e50000, #ff6467);
+  --color-removed: light-dark(rgb(255 59 48 / 14%), rgb(255 69 58 / 22%));
+  --color-added: light-dark(rgb(52 199 89 / 18%), rgb(48 209 88 / 20%));
 
   /* Syntax, after Xcode's default themes */
   --color-syntax-keyword: light-dark(#9b2393, #fc5fa3);

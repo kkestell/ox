@@ -153,6 +153,53 @@ export type Message = {
   images: readonly Image[];
 };
 
+/** A line that a search found. */
+export type Match = { path: string; line: number; text: string };
+
+/** What a tool call did. */
+export type Output =
+  | {
+      type: "read";
+      /** The number of the first line, from 1. */
+      first: number;
+      lines: readonly string[];
+      /** Whether the only line is too long and its end is left out. */
+      cut: boolean;
+      /** The number of the next line, if there are more. */
+      next: number | null;
+    }
+  | { type: "written"; path: string; created: boolean }
+  | {
+      type: "edited";
+      path: string;
+      /** The number of the first line `before` and `after` show, from 1. */
+      line: number;
+      /** The whole lines around the text replaced, as they were and are now. */
+      before: string;
+      after: string;
+    }
+  | {
+      type: "files";
+      paths: readonly string[];
+      more: boolean;
+      /** Why part was not searched, if any was not. */
+      skipped: string | null;
+    }
+  | {
+      type: "matches";
+      matches: readonly Match[];
+      more: boolean;
+      skipped: string | null;
+    }
+  /** A shell command as its call returned, and what it had printed. */
+  | { type: "ran"; process: ProcessInfo; printed: string }
+  | { type: "checked"; process: ProcessInfo; printed: string }
+  | { type: "commands"; processes: readonly ProcessInfo[] }
+  | { type: "sent"; description: string }
+  | { type: "stopping"; description: string }
+  | { type: "moved"; directory: string }
+  | { type: "started"; session: number };
+
 export type Item =
   | { Message: Message }
   | { Text: { text: string; thinking: boolean; complete: boolean } }
@@ -220,6 +267,11 @@ export type Response = { id: number } & (
   /** An image's file in base64. */
   | { type: "image"; data: string }
   | { type: "approvals"; approvals: Approval[] }
+  /**
+   * What the call with the ID `call` did in `work`, the session's first being
+   * 1. It can come before the call's item.
+   */
+  | { type: "called"; work: number; call: string; output: Output }
   | { type: "session_started"; session: number }
   | { type: "accepted" }
   | { type: "error"; message: string }

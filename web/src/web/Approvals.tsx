@@ -3,6 +3,8 @@ import type { Approval, SessionId } from "./session";
 import styles from "./Approvals.module.css";
 import { Button } from "./Button";
 import { store, useStore } from "./store";
+import { ToolBodies } from "./ToolBodies";
+import { otherArguments, viewOf } from "./toolView";
 
 /** No approvals, so a selector that reads none returns the same each time. */
 const none: readonly Approval[] = [];
@@ -39,20 +41,28 @@ function Card({
   const linked = useStore((state) => state.link === "open");
   const answering = useStore((state) => state.answering.has(approval.id));
   const disabled = !linked || answering;
+  const directory = useStore((state) => state.server?.watched?.cwd ?? "");
+  const { tool, input, path } = approval;
+  const view = viewOf(tool, input, null, directory);
+  const others = otherArguments(tool, input);
   return (
     <section className={styles.card} aria-label={`Approve ${approval.tool}`}>
       <p className={styles.title}>
-        Allow <code>{approval.tool}</code>
-        <span className={styles.path}> {approval.path}</span>
+        {view.verb} {view.code ? <code>{view.subject}</code> : view.subject}
+        {view.note !== "" && ` ${view.note}`}
       </p>
-      <dl className={styles.fields}>
-        {approval.fields.map(({ name, value }) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <p className={styles.path}>{path}</p>
+      <ToolBodies bodies={view.bodies} />
+      {others.length > 0 && (
+        <dl className={styles.fields}>
+          {others.map(({ name, value }) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <div className={styles.actions}>
         <input
           className={styles.reason}

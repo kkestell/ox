@@ -303,12 +303,8 @@ compared, not necessarily the latest versions.
   - **Ox Web** `Transcript.tsx` renders prompts as Markdown, unlike Taikonaut.
     Its `ReasoningRow.tsx` also expands a single line that wraps. See Ox
     `Syntax.swift` for TOML rather than copying that expansion rule.
-- [ ] Give Ur’s tools consistent labels and icons. Show paths relative
-  to the working directory, mark calls awaiting approval, and show elapsed
-  turn time while the agent works without an active tool call.
-  - **Ox Web** `toolInput.ts`, `ToolRow.tsx` and `Transcript.tsx` separate
-    path formatting, call state and the working timer. Taikonaut shows raw
-    JSON arguments; Ur’s fixed tool set allows a label per operation.
+- [ ] Show elapsed turn time while the agent works without an active tool call.
+  - **Ox Web** `Transcript.tsx` has a working timer.
 - [ ] Show pending inputs inline until taken. Display saved prompt and tool
   images on demand and open them full size in the browser.
   - **Ox Web** `transcript.ts` tracks queued inputs and `TranscriptImages.tsx`

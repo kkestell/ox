@@ -834,12 +834,13 @@ test("the layout persists through storage", () => {
 test("a call waiting for approval shows until answered, takes one answer at a time, and a refused answer says why", async () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "running")));
-  const waiting = { id: "x", call: "a", tool: "write", path: work, fields: [] };
+  const waiting = { id: "x", call: "a", tool: "write", path: work, input: {} };
   page.emit({
     type: "session.reset",
     session: {
       ...summary("a", "running"),
       entries: [],
+      outputs: new Map(),
       approvals: [],
       steers: [],
       processes: [],
@@ -924,6 +925,7 @@ const reset = (session: SessionSummary): SessionEvent => ({
   session: {
     ...session,
     entries: [],
+    outputs: new Map(),
     approvals: [],
     steers: [],
     processes: [],
