@@ -93,11 +93,11 @@ stopping the work.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 - Choose in Settings, from the models and efforts each harness offers, those
-  agents can start child sessions on besides their own. With none ticked, a child
+  agents can start child sessions on besides their own. With none on, a child
   runs on its parent's model and effort.
-  - Filter the models by name or ID. Those ticked before come first.
-  - Saving applies to the next child session, in every session. Sessions already
-    started keep their models.
+  - Filter the models by name or ID. Those already on come first.
+  - Each change saves at once and applies to the next child session, in every
+    session. Sessions already started keep their models.
 
 ### Shell commands
 
@@ -212,6 +212,15 @@ cannot message each other.
   - The daemon checks client protocol versions and serves multiple clients.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.
+- Pair devices on the local network from Settings, once `urd` runs with
+  `--remote-port 17841`. Without it, `urd` listens for none.
+  - A device scans one code. Both ends prove they hold its secret, over TLS 1.3
+    with a post-quantum key exchange.
+  - A paired device can do all that the web page can, except read or replace the
+    code.
+  - Unpair All Devices disconnects every device and replaces the code.
+  - The iOS app lists sessions with their states as they change. `make
+    install-ios` installs it on an iPhone paired with this Mac.
 - Keep conversation history, session settings, and pending inputs in SQLite.
   Override the state and data directories with `UR_STATE_DIR` and `UR_DATA_DIR`.
 - Park idle agents to release resources and restart them on the next input.
@@ -315,6 +324,3 @@ checklist. Native macOS and iOS apps are outside the current scope.
   on first launch.
 - Warn when a harness loses saved context, preserve visible history, and let
   the user decide how to continue.
-- Offer remote access on a configured port for future clients.
-  - Pair with a code or QR scan and authenticate both ends over TLS.
-  - Revoke access by disconnecting paired clients and rotating the code.

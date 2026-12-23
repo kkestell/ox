@@ -15,6 +15,11 @@ screenshots: web-deps
 	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun run test/screenshots.ts "$(abspath $(CARGO_TARGET_DIR))/debug/urd" "$(abspath $(SCREENSHOTS_DIR))"
 
+# Install the iOS app on the iPhone paired with this Mac. Needs Xcode.
+.PHONY: install-ios
+install-ios:
+	python3 scripts/install-ios.py
+
 # lint checks formatting and runs the compiler and Clippy lints configured in
 # Cargo.toml, failing on any warning. Also check the protocol, harnesses and daemon for Linux.
 # Only ur-agents may depend on a harness crate, so harness details stay out of the rest.
@@ -26,7 +31,7 @@ lint: web-deps
 		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-claude -p ur-pi -p ur-agents -p ur-shell -p ur-tools -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-claude -p ur-pi -p ur-agents -p ur-pairing -p ur-shell -p ur-tools -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 	cd web && bun fmt --check
 	cd web && bun lint --type-aware --max-warnings=0
 	cd web && bun run biome lint src

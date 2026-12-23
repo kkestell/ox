@@ -1,0 +1,139 @@
+@import "./tokens.css";
+
+.description {
+  margin: 0 0 var(--space-5);
+  color: var(--color-label-secondary);
+}
+
+.filter {
+  flex: none;
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.models {
+  flex: 1;
+  min-height: 0;
+  margin-block-start: var(--space-6);
+  padding-block-end: var(--space-6);
+  overflow-y: auto;
+}
+
+.models section + section {
+  margin-block-start: var(--space-7);
+}
+
+.models h3 {
+  margin: 0;
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-pane-separator);
+  color: var(--color-label-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-subheading);
+  font-weight: inherit;
+}
+
+.models ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  padding-block: var(--space-5);
+}
+
+.row + .row {
+  border-block-start: 1px solid var(--color-pane-separator);
+}
+
+.model {
+  display: flex;
+  gap: var(--space-6);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.text {
+  min-width: 0;
+}
+
+.id {
+  display: block;
+  overflow: hidden;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switch {
+  display: flex;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  margin: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-fill);
+  appearance: none;
+}
+
+.switch::before {
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  background: var(--color-on-accent);
+  box-shadow: var(--shadow-sm);
+  content: "";
+}
+
+.switch:checked {
+  justify-content: flex-end;
+  background: var(--color-accent);
+}
+
+.efforts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-block-start: var(--space-4);
+}
+
+.effort {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-label-secondary);
+}
+
+.effort input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.note,
+.error {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-4) 0 0;
+  color: var(--color-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.note svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.error {
+  color: var(--color-error);
+}

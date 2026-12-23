@@ -178,6 +178,10 @@ export type Command =
   | { type: "children.models" }
   /** Replaces those models, from the next child session started on. */
   | { type: "children.allow"; models: readonly ChildModel[] }
+  /** Reads the code that pairs a device. */
+  | { type: "devices.pairing" }
+  /** Disconnects every device and replaces the code. */
+  | { type: "devices.unpair" }
   /**
    * Creates a session on `agent` in `cwd`, an absolute path, with `text` and
    * `images` as its first prompt, once its agent runs on `settings`, values by
@@ -256,6 +260,9 @@ type Values = {
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
   "children.models": { models: readonly ChildModel[] };
+  /** Null if urd has no port for devices. */
+  "devices.pairing": { code: string | null };
+  "devices.unpair": { code: string | null };
   "session.create": { session: SessionId };
 };
 

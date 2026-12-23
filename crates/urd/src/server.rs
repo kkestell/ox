@@ -3,14 +3,14 @@ mod watch;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader};
-use std::net::Shutdown;
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 pub(crate) use watch::Watch;
 use watch::{Replies, Streams};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use ur_protocol::{
     Attachments, Author, ChildModel, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData,
     Message, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome,
@@ -21,6 +21,7 @@ use crate::{
     BUILD_ID,
     conversation::{Action, Harness, Sessions},
     log::Log,
+    remote::Remote,
 };
 
 /// Publish a listening socket in one rename, replacing even a dead daemon's socket.
@@ -36,28 +37,107 @@ pub fn bind(paths: &Paths) -> Result<UnixListener> {
     Ok(listener)
 }
 
-pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io::Error {
-    let clients = Arc::new(Mutex::new(Clients::default()));
-    loop {
-        let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
-            Err(error) => return error,
-        };
-        let clients = Arc::clone(&clients);
-        let log = log.clone();
+/// What urd's clients share.
+pub struct Server {
+    log: Log,
+    sessions: Arc<Sessions>,
+    remote: Option<Arc<Remote>>,
+    clients: Mutex<Clients>,
+}
+
+impl Server {
+    pub fn new(log: Log, sessions: Arc<Sessions>, remote: Option<Arc<Remote>>) -> Arc<Self> {
+        Arc::new(Self {
+            log,
+            sessions,
+            remote,
+            clients: Mutex::default(),
+        })
+    }
+
+    /// Serves the clients on this machine until accepting one fails.
+    pub fn serve(self: &Arc<Self>, listener: &UnixListener) -> io::Error {
+        loop {
+            let result = listener.accept().and_then(|(stream, _)| {
+                let pairing = PairingAccess::Local(self.remote.clone());
+                self.attach(stream, pairing)
+            });
+            if let Err(error) = result {
+                return error;
+            }
+        }
+    }
+
+    /// Serves paired devices on the port of `remote` until accepting a connection fails.
+    pub fn serve_devices(self: &Arc<Self>, remote: &Arc<Remote>) -> io::Error {
+        loop {
+            let (server, admitting) = (Arc::clone(self), Arc::clone(remote));
+            let result = remote.accept().and_then(|stream| {
+                thread::Builder::new().spawn(move || {
+                    if let Err(error) = server.serve_device(&admitting, stream) {
+                        server.log.line(&format!("dropping a device: {error:#}"));
+                    }
+                })
+            });
+            if let Err(error) = result {
+                return error;
+            }
+        }
+    }
+
+    /// Serves the device behind `stream`, if it is paired, as a client of its own.
+    fn serve_device(self: &Arc<Self>, remote: &Remote, stream: TcpStream) -> Result<()> {
+        let (device, _admission) = remote.admit(stream)?;
+        let (near, far) = UnixStream::pair()?;
+        self.attach(near, PairingAccess::Device)?;
+        device.relay(&far);
+        Ok(())
+    }
+
+    /// Handles the client on `stream` on a thread of its own.
+    fn attach(self: &Arc<Self>, stream: UnixStream, pairing: PairingAccess) -> io::Result<()> {
+        let server = Arc::clone(self);
         let client = Arc::new(Client {
             stream,
             writer: Mutex::new(()),
-            sessions: Arc::clone(sessions),
+            sessions: Arc::clone(&self.sessions),
+            pairing,
         });
-        if let Err(error) = thread::Builder::new().spawn(move || {
-            if let Err(error) = handle(&client, &clients) {
-                log.line(&format!("dropping a client: {error}"));
+        thread::Builder::new().spawn(move || {
+            if let Err(error) = handle(&client, &server.clients) {
+                server.log.line(&format!("dropping a client: {error}"));
             }
             let _ = client.stream.shutdown(Shutdown::Both);
-        }) {
-            return error;
-        }
+        })?;
+        Ok(())
+    }
+}
+
+/// Which clients can see and replace the code that pairs devices.
+enum PairingAccess {
+    /// One on this machine, if urd has a port for devices.
+    Local(Option<Arc<Remote>>),
+    /// None that the code let in: one unpaired could learn the code that replaces its own.
+    Device,
+}
+
+impl PairingAccess {
+    fn read(&self) -> Result<ResponseBody> {
+        let code = match self {
+            Self::Local(Some(remote)) => Some(remote.code()?),
+            Self::Local(None) => None,
+            Self::Device => bail!("a device can't see the pairing"),
+        };
+        Ok(ResponseBody::Pairing { code })
+    }
+
+    fn unpair(&self) -> Result<ResponseBody> {
+        let code = match self {
+            Self::Local(Some(remote)) => Some(remote.unpair()?),
+            Self::Local(None) => bail!("urd has no port for devices"),
+            Self::Device => bail!("a device can't replace the pairing"),
+        };
+        Ok(ResponseBody::Pairing { code })
     }
 }
 
@@ -107,6 +187,7 @@ struct Client {
     // Serialize lines, not shutdown: a blocked write must be interruptible.
     writer: Mutex<()>,
     sessions: Arc<Sessions>,
+    pairing: PairingAccess,
 }
 
 impl Client {
@@ -278,6 +359,8 @@ fn carry_out(
         }
         RequestBody::ReadAllowedModels => child_models(sessions.allowed_models()),
         RequestBody::AllowModels { models } => accepted(sessions.allow_models(&models)),
+        RequestBody::ReadPairing => client.pairing.read(),
+        RequestBody::UnpairDevices => client.pairing.unpair(),
         RequestBody::ListChildModels { token } => child_models(sessions.child_models(&token)),
         RequestBody::Configure {
             session,

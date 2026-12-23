@@ -1067,34 +1067,66 @@ test("the page asks to notify the user when they send a prompt", () => {
   expect(page.asks).toBe(1);
 });
 
-test("settings stay open with their ticks if a save is refused, and drop them on Cancel", async () => {
+test("unpairing devices shows the new code, and a refused one keeps the old", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  page.model.showSettings();
+  page.last("devices.pairing").resolve({ code: "old" });
+  await settled();
+  const code = (value: string) => ({
+    pairing: { state: "read", code: value },
+  });
+  expect(page.state.settings).toMatchObject(code("old"));
+  const refused = page.model.unpairDevices();
+  page.last("devices.unpair").reject(new Error("disk full"));
+  await refused;
+  expect(page.state.settings).toMatchObject(code("old"));
+  expect(page.state.dialog).toMatchObject({ message: "disk full" });
+  const unpaired = page.model.unpairDevices();
+  page.last("devices.unpair").resolve({ code: "new" });
+  await unpaired;
+  expect(page.state.settings).toMatchObject(code("new"));
+});
+
+test("a tick in the settings saves at once, one at a time, and is undone if refused", async () => {
   const page = new Page();
   page.connect(snapshot());
   page.model.showSettings();
   const model = { harness: "test", ...offered("small", "low", "high") };
+  const saves = () =>
+    page.commands().filter(({ type }) => type === "children.allow");
   // Until urd says what is saved, a tick could replace it.
-  page.model.toggleModel(model);
+  void page.model.toggleModel(model);
   expect(page.state.settings?.ticked.size).toBe(0);
   page.last("children.models").resolve({ models: [] });
-  await Bun.sleep(0);
-  page.model.toggleModel(model);
+  await settled();
 
-  const saving = page.model.saveSettings();
-  const { command, reject } = page.last("children.allow");
-  expect(command).toEqual({ type: "children.allow", models: [model] });
-  reject(new Error("disk full"));
-  await saving;
-  const { settings } = page.state;
-  expect(settings).toMatchObject({ saving: false, error: "disk full" });
-  expect([...(settings?.ticked.values() ?? [])]).toEqual([model]);
+  const refused = page.model.toggleModel(model);
+  expect(page.state.settings?.ticked.size).toBe(1);
+  void page.model.toggleModel(model);
+  expect(saves()).toEqual([{ type: "children.allow", models: [model] }]);
+  page.last("children.allow").reject(new Error("disk full"));
+  await refused;
+  expect(page.state.settings).toMatchObject({
+    ticked: new Map(),
+    error: "disk full",
+  });
+
+  const saved = page.model.toggleModel(model);
+  page.last("children.allow").resolve(null);
+  await saved;
+  expect(page.state.settings?.error).toBeNull();
+  void page.model.toggleEffort(model, "low");
+  expect(saves().at(-1)).toMatchObject({
+    models: [{ id: "small", efforts: [{ value: "high" }] }],
+  });
 
   page.model.closeSettings();
   page.model.showSettings();
-  expect(page.state.settings?.ticked.size).toBe(0);
   // An answer to the first opening is not this one's.
   page.sent
     .find(({ command }) => command.type === "agent.models")
     ?.resolve({ models });
-  await Bun.sleep(0);
+  await settled();
   expect(page.state.settings?.offers.get("test")).toEqual({ state: "asking" });
 });

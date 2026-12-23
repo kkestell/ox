@@ -118,6 +118,17 @@ export class Connection implements Socket {
       case "children.allow":
         await this.request({ type: "allow_models", models: command.models });
         return null;
+      case "devices.pairing":
+      case "devices.unpair": {
+        const reply = await this.request({
+          type:
+            command.type === "devices.unpair"
+              ? "unpair_devices"
+              : "read_pairing",
+        });
+        if (reply.type !== "pairing") throw new Error(reply.type);
+        return { code: reply.code };
+      }
       case "session.create": {
         const reply = await this.request({
           type: "start_session",
@@ -434,6 +445,7 @@ export class Connection implements Socket {
       case "harnesses":
       case "models":
       case "child_models":
+      case "pairing":
       case "image":
       case "session":
       case "usage":

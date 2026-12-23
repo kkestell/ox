@@ -7,7 +7,7 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 30;
+pub const PROTOCOL: u32 = 31;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -495,6 +495,11 @@ pub enum RequestBody {
         /// The secret of the agent process that asks.
         token: String,
     },
+    /// Read the code that pairs a device. A device's own connection is refused this and
+    /// `UnpairDevices`, since one that is unpaired could otherwise learn the next code.
+    ReadPairing,
+    /// Disconnect every device and replace the code, so that none can return without the new one.
+    UnpairDevices,
     /// List sessions and the usage of subscriptions, then report new and changed ones.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -747,6 +752,11 @@ pub enum ResponseBody {
         /// One entry per model.
         models: Vec<ChildModel>,
     },
+    /// How to pair a device, in answer to `ReadPairing` or `UnpairDevices`.
+    Pairing {
+        /// The code for the device to read, if `urd` has a port for devices.
+        code: Option<String>,
+    },
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -848,6 +858,12 @@ mod tests {
     }
 
     #[test]
+    fn the_app_speaks_this_protocol() {
+        let app = include_str!("../../../apple/Sources/Connection.swift");
+        assert!(app.contains(&format!("let protocolVersion = {PROTOCOL}\n")));
+    }
+
+    #[test]
     fn messages_have_their_wire_form() {
         let hello = Hello {
             protocol: PROTOCOL,
@@ -857,13 +873,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":30,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":31,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":30,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":31,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 30,
+                protocol: 31,
                 ..hello
             }
         );
@@ -873,7 +889,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":30,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":31,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -937,6 +953,16 @@ mod tests {
         wire(
             &ResponseBody::ChildModels { models },
             &format!(r#"{{"type":"child_models","models":{list}}}"#),
+        );
+    }
+
+    #[test]
+    fn pairing_has_its_wire_form() {
+        wire(&RequestBody::ReadPairing, r#"{"type":"read_pairing"}"#);
+        wire(&RequestBody::UnpairDevices, r#"{"type":"unpair_devices"}"#);
+        wire(
+            &ResponseBody::Pairing { code: None },
+            r#"{"type":"pairing","code":null}"#,
         );
     }
 

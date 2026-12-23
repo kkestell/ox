@@ -246,11 +246,12 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Settings").click();
   const settings = tab.getByRole("dialog", { name: "Settings" });
-  const tick = (name: string) => settings.getByRole("checkbox", { name });
-  await tick("Fixture test/fixture").check();
-  await tick("Reflect test/reflect").check();
-  await tick("Minimal").uncheck();
-  await settings.getByRole("button", { name: "Save" }).click();
+  const allow = (name: string) => settings.getByRole("switch", { name });
+  const effort = (name: string) => settings.getByRole("checkbox", { name });
+  await allow("Fixture test/fixture").check();
+  await allow("Reflect test/reflect").check();
+  await effort("Minimal").uncheck();
+  await settings.getByRole("button", { name: "Close" }).click();
   await settings.waitFor({ state: "detached" });
 
   const family = await draft("checks", "Review the test plan", "claude");
@@ -390,7 +391,17 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("30-held-queue", tab.getByText("the queue is held"));
 
   await button("Settings").click();
-  await capture("31-settings", tick("High"));
+  await capture("31-settings", effort("High"));
+  await settings.getByRole("button", { name: "Devices" }).click();
+  await capture("32-devices", settings.getByRole("img"));
+  const unpair = settings.getByRole("button", { name: "Unpair…" });
+  await tab.setViewportSize({ width: 640, height: 360 });
+  await settings.getByText("Pairing Code").hover();
+  await tab.mouse.wheel(0, 900);
+  await capture("33-devices-scrolled", unpair);
+  await tab.setViewportSize({ width: 1440, height: 900 });
+  await unpair.click();
+  await capture("34-unpair", tab.getByRole("button", { name: "Cancel" }));
 }
 
 /**
@@ -521,7 +532,7 @@ async function captureTheme(
         "01-connecting",
         tab.getByText("Connecting…", { exact: true }),
       );
-      const daemon = Bun.spawn([executable], {
+      const daemon = Bun.spawn([executable, "--remote-port", "0"], {
         env,
         stdout: "inherit",
         stderr: "inherit",

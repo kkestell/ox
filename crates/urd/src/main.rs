@@ -4,6 +4,7 @@ mod conversation;
 mod lock;
 mod log;
 mod mcp;
+mod remote;
 mod server;
 mod told;
 
@@ -22,6 +23,8 @@ use ur_protocol::Paths;
 
 use crate::conversation::{Sessions, search_path};
 use crate::log::Log;
+use crate::remote::Remote;
+use crate::server::Server;
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
@@ -30,8 +33,33 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// Build identifier for the log and the handshake.
 const BUILD_ID: &str = "dev";
 
-/// How long a ready session waits for input before urd parks it.
-const PARK_AFTER: Duration = Duration::from_mins(10);
+/// How urd was asked to run.
+struct Options {
+    /// How long a ready session waits for input before urd parks it.
+    park_after: Duration,
+    /// The port for paired devices, if they can connect.
+    remote_port: Option<u16>,
+}
+
+impl Options {
+    fn parse(args: &[String]) -> Option<Self> {
+        let mut options = Self {
+            park_after: Duration::from_mins(10),
+            remote_port: None,
+        };
+        let (flags, []) = args.as_chunks() else {
+            return None;
+        };
+        for [flag, value] in flags {
+            match flag.as_str() {
+                "--park-after" => options.park_after = Duration::from_millis(value.parse().ok()?),
+                "--remote-port" => options.remote_port = Some(value.parse().ok()?),
+                _ => return None,
+            }
+        }
+        Some(options)
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -47,18 +75,13 @@ fn main() -> ExitCode {
             }
         };
     }
-    let park_after = match args.as_slice() {
-        [] => Some(PARK_AFTER),
-        [flag, ms] if flag == "--park-after" => ms.parse().ok().map(Duration::from_millis),
-        _ => None,
-    };
-    let Some(park_after) = park_after else {
+    let Some(options) = Options::parse(&args) else {
         eprintln!(
-            "usage: urd [--park-after <milliseconds>]\n       urd mcp <socket> <session> <token>"
+            "usage: urd [--park-after <milliseconds>] [--remote-port <port>]\n       urd mcp <socket> <session> <token>"
         );
         return ExitCode::from(2);
     };
-    daemon(park_after)
+    daemon(&options)
 }
 
 fn prepare() -> Result<(Paths, Log)> {
@@ -76,7 +99,7 @@ fn prepare() -> Result<(Paths, Log)> {
     Ok((paths, log))
 }
 
-fn daemon(park_after: Duration) -> ExitCode {
+fn daemon(options: &Options) -> ExitCode {
     let (paths, log) = match prepare() {
         Ok(pair) => pair,
         Err(error) => {
@@ -84,33 +107,42 @@ fn daemon(park_after: Duration) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(error) = serve(&paths, &log, park_after) {
+    if let Err(error) = serve(&paths, &log, options) {
         log.line(&format!("{error:#}"));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-fn serve(paths: &Paths, log: &Log, park_after: Duration) -> Result<()> {
+fn serve(paths: &Paths, log: &Log, options: &Options) -> Result<()> {
     let lock = lock::take(&paths.lock(), || {
         log.line("waiting for the daemon lock");
     })?;
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = search_path(&path, std::env::home_dir().as_deref())?;
-    let sessions = Sessions::open(paths, path, log.clone(), park_after)?;
+    let sessions = Sessions::open(paths, path, log.clone(), options.park_after)?;
+    let remote = match options.remote_port {
+        Some(port) => Some(Arc::new(Remote::open(port, paths.pairing())?)),
+        None => None,
+    };
     let listener = server::bind(paths)?;
     log.line("serving");
 
     // Process exit closes the listener and all clients, including idle connections.
     let (failed, stop) = mpsc::channel();
     let signaled = failed.clone();
-    let server_log = log.clone();
-    let server = Arc::clone(&sessions);
+    let server = Server::new(log.clone(), Arc::clone(&sessions), remote.clone());
+    if let Some(remote) = remote {
+        let (server, failed) = (Arc::clone(&server), failed.clone());
+        thread::Builder::new().spawn(move || {
+            let _ = failed.send(Err(server.serve_devices(&remote)));
+        })?;
+    }
     thread::Builder::new().spawn(move || {
         // Keep the lock while this thread can accept, even as main returns on a signal.
         let _lock = lock;
-        let _ = failed.send(Err(server::serve(&listener, &server_log, &server)));
+        let _ = failed.send(Err(server.serve(&listener)));
     })?;
     thread::Builder::new().spawn(move || {
         if let Some(signal) = signals.forever().next() {
