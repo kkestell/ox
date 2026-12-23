@@ -1,0 +1,300 @@
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { startServer, urdSocket } from "../src/server";
+import page from "../src/web/index.html";
+
+const fixtures = resolve(import.meta.dir, "../../crates/urd/tests/fixtures");
+
+type Capture = (name: string, ready: Locator) => Promise<void>;
+
+/** Feed the scripted ACP agent a transcript with a gate before its last chunk. */
+async function prepareTranscript(directory: string) {
+  const text = (sessionUpdate: string, text: string) => ({
+    sessionUpdate,
+    content: { type: "text", text },
+  });
+  const update = (update: object) =>
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: "s", update },
+    })}\n`;
+  const events = [
+    text(
+      "agent_thought_chunk",
+      "Check which targets the project requires before suggesting a command.",
+    ),
+    {
+      sessionUpdate: "tool_call",
+      toolCallId: "makefile",
+      title: "read",
+      rawInput: { path: "Makefile" },
+    },
+    {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "makefile",
+      status: "completed",
+      content: [
+        {
+          type: "content",
+          content: { type: "text", text: "Targets: lint, test" },
+        },
+      ],
+    },
+    text(
+      "agent_message_chunk",
+      "### Build checks\n\nRun the two checks from the workspace root.\n\n```sh\nmake lint\nmake test\n```\n\n",
+    ),
+  ];
+  const last = text(
+    "agent_message_chunk",
+    "[Ur's project rules](https://example.com/project-rules) call for both checks.",
+  );
+  await Bun.write(join(directory, "events"), events.map(update).join(""));
+  await Bun.write(join(directory, "answer"), update(last));
+}
+
+/** Ask the scripted Claude parent to delegate through the same MCP tool an agent uses. */
+async function delegate(directory: string) {
+  const config = (await Bun.file(join(directory, "tools")).json()) as {
+    mcpServers: { ur: { command: string; args: string[] } };
+  };
+  const { command, args } = config.mcpServers.ur;
+  const request = {
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "create_session",
+      arguments: {
+        name: "test-review",
+        message: "Check that the build runs the test suite.",
+        harness: "fixture",
+      },
+    },
+  };
+  const tool = Bun.spawn([command, ...args], {
+    stdin: new Blob([`${JSON.stringify(request)}\n`]),
+    stdout: "inherit",
+    stderr: "inherit",
+    timeout: 10_000,
+  });
+  if ((await tool.exited) !== 0)
+    throw new Error("Couldn't invoke create_session");
+}
+
+/** Drive the real page; wait for rendered states rather than elapsed time. */
+async function captureStates(tab: Page, root: string, capture: Capture) {
+  const button = (name: string) =>
+    tab.getByRole("button", { name, exact: true });
+  const heading = (name: string) =>
+    tab.getByRole("heading", { name, exact: true });
+  const menuItem = (name: string) =>
+    tab.getByRole("menuitem", { name, exact: true });
+  const sidebar = tab.getByRole("complementary", { name: "Sidebar" });
+  const add = sidebar.getByRole("button", { name: "Add Workspace" });
+  const prompt = tab.getByRole("textbox", { name: "Prompt" });
+  const ready = tab.getByPlaceholder("Ask anything");
+  const transcript = tab.getByRole("region", { name: "Transcript" });
+  const addPath = async (path: string) => {
+    await tab.getByRole("textbox", { name: "Absolute path" }).fill(path);
+    await button("Add").click();
+  };
+  const draft = async (folder: string, text: string, agent = "fixture") => {
+    const directory = join(root, folder);
+    await mkdir(directory);
+    await add.click();
+    await addPath(directory);
+    await tab.getByRole("combobox", { name: "Agent" }).selectOption(agent);
+    await prompt.fill(text);
+    return directory;
+  };
+  const send = async (text: string, action = "Send") => {
+    await prompt.fill(text);
+    await button(action).click();
+  };
+
+  await capture("02-empty-workspaces", heading("Add a Workspace"));
+  await add.click();
+  await capture(
+    "03-add-workspace",
+    tab.getByRole("dialog", { name: "Add Workspace" }),
+  );
+  await addPath(join(root, "missing"));
+  await capture("04-workspace-error", tab.getByRole("alertdialog"));
+  await button("OK").click();
+
+  const title = "inspect the build configuration";
+  const workspace = await draft("switchyard", title);
+  await prepareTranscript(workspace);
+  await capture("05-draft", heading(title));
+  await button("Send").click();
+  await capture(
+    "06-streaming",
+    transcript.getByRole("heading", { name: "Build checks" }),
+  );
+  await button("Thinking").click();
+  await transcript.getByRole("button", { name: /read: Makefile/ }).click();
+  await capture(
+    "07-transcript-details",
+    transcript.getByText("Targets: lint, test"),
+  );
+  await Bun.write(join(workspace, "finish"), "");
+  await transcript.getByRole("link", { name: "Ur's project rules" }).waitFor();
+  await capture("08-ready", ready);
+
+  await send("wait for review");
+  await transcript
+    .getByText("wait for review", { exact: true })
+    .nth(1)
+    .waitFor();
+  await send("Focus on startup failures.", "Steer");
+  await capture(
+    "09-pending-steer",
+    tab
+      .getByRole("region", { name: "Steers waiting" })
+      .getByText("Focus on startup failures."),
+  );
+  await button("Stop").click();
+  await transcript.getByText("Interrupted", { exact: true }).waitFor();
+  await capture(
+    "10-interrupted",
+    tab.getByText(/^Stopped\. It takes no messages/),
+  );
+
+  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
+  const approval = tab.getByRole("region", { name: "Approve sample" });
+  await capture("11-approval-sample", approval);
+  await approval.getByRole("button", { name: "Allow" }).click();
+  const processes = tab.getByRole("button", { name: /^Processes\b/ });
+  await processes.click();
+  await button("Sample: running command").click();
+  await capture(
+    "12-processes-sample",
+    tab.getByText("sleep 86400 # sample data", { exact: true }),
+  );
+  await processes.click();
+
+  await button("Session").click();
+  await capture("13-session-menu", menuItem("Archive"));
+  await menuItem("Close Session").click();
+  await capture(
+    "14-closed",
+    sidebar
+      .getByRole("button", { name: title })
+      .getByRole("img", { name: "Closed" }),
+  );
+  await button("Session").click();
+  await menuItem("Archive").click();
+  await button("Archived").click();
+  await capture(
+    "15-archived",
+    tab.getByPlaceholder("This session is archived."),
+  );
+
+  const delayed = await draft("delayed", "Check startup");
+  await button("Send").click();
+  await capture("16-opening-session", tab.getByPlaceholder("Opening…"));
+  await Bun.write(join(delayed, "start"), "");
+  await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
+  await ready.waitFor();
+  await draft("startup", "Check startup errors");
+  await button("Send").click();
+  await capture(
+    "17-agent-failure",
+    tab.getByRole("status").filter({ hasText: "fixture startup failed" }),
+  );
+
+  const family = await draft("checks", "Review the test plan", "claude");
+  await button("Send").click();
+  await transcript.getByText("ok", { exact: true }).waitFor();
+  await ready.waitFor();
+  await delegate(family);
+  await capture(
+    "18-child-report",
+    transcript.getByRole("region", { name: "Message from test-review" }),
+  );
+  await button("test-review").click();
+  await ready.waitFor();
+  await capture(
+    "19-child-session",
+    transcript.getByRole("region", { name: /^Message from checks-/ }),
+  );
+  await button("Hide Sidebar").click();
+  await capture("20-sidebar-hidden", button("Show Sidebar"));
+}
+
+/** Use a fresh daemon, browser context, and workspaces for each theme. */
+async function captureTheme(
+  browser: Browser,
+  executable: string,
+  output: string,
+  colorScheme: "light" | "dark",
+) {
+  // Short enough for the daemon's Unix socket path on macOS.
+  const root = await mkdtemp("/tmp/ur-shots-");
+  const env = {
+    HOME: root,
+    PATH: root,
+    UR_STATE_DIR: join(root, "state"),
+    UR_DATA_DIR: join(root, "data"),
+  };
+  try {
+    const config = join(root, ".config", "ur");
+    await mkdir(config, { recursive: true });
+    await Bun.write(
+      join(config, "config.json"),
+      JSON.stringify({
+        agents: [{ id: "fixture", name: "Fixture", command: ["agent"] }],
+      }),
+    );
+    await copyFile(join(fixtures, "acp/agent"), join(root, "agent"));
+    await copyFile(join(fixtures, "claude/agent"), join(root, "claude"));
+    const server = startServer({ urd: urdSocket(env), page, port: 0 });
+    try {
+      await using tab = await browser.newPage({
+        colorScheme,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: "reduce",
+        timezoneId: "UTC",
+      });
+      // The sample Processes panel displays elapsed time, not just a state.
+      await tab.clock.setFixedTime(new Date("2026-01-01T12:00:00Z"));
+      tab.setDefaultTimeout(10_000);
+      const capture: Capture = async (name, ready) => {
+        await ready.waitFor({ state: "visible" });
+        const path = join(output, colorScheme, `${name}.png`);
+        await tab.screenshot({ path, animations: "disabled" });
+        console.log(path);
+      };
+      await tab.goto(server.url.href);
+      await capture(
+        "01-connecting",
+        tab.getByText("Connecting…", { exact: true }),
+      );
+      const daemon = Bun.spawn([executable], {
+        env,
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      try {
+        await captureStates(tab, root, capture);
+      } finally {
+        daemon.kill();
+        await daemon.exited;
+      }
+    } finally {
+      await server.stop(true);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+const [, , executable, output] = process.argv;
+if (!executable || !output)
+  throw new Error("Usage: screenshots.ts <urd> <output directory>");
+await using browser = await chromium.launch({ timeout: 10_000 });
+for (const theme of ["light", "dark"] as const) {
+  await captureTheme(browser, executable, output, theme);
+}

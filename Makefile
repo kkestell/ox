@@ -1,6 +1,7 @@
-.PHONY: dev web-deps lint test format
+.PHONY: dev web-deps lint test format screenshots
 
 CARGO_TARGET_DIR ?= target
+SCREENSHOTS_DIR ?= target/screenshots
 
 # Serve the web client on this machine, restarting on changes. It talks to the running urd.
 dev: web-deps
@@ -8,6 +9,11 @@ dev: web-deps
 
 web-deps:
 	cd web && bun install --frozen-lockfile
+
+# See docs/screenshots.md for the one-time Chromium setup.
+screenshots: web-deps
+	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
+	cd web && bun run test/screenshots.ts "$(abspath $(CARGO_TARGET_DIR))/debug/urd" "$(abspath $(SCREENSHOTS_DIR))"
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
 # Cargo.toml, failing on any warning. Also check the protocol, harnesses and daemon for Linux.
