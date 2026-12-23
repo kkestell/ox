@@ -973,10 +973,18 @@ impl<'a> Agent<'a> {
         body
     }
 
-    /// Steers work whose answer is held. Whether the agent reads the steer before or
-    /// after that answer ends its turn, it answers the steer in the same work.
+    /// Steers work whose answer is held, after choosing a low effort in place of a high one.
+    /// Whether the agent reads the steer before or after that answer ends its turn, it answers
+    /// the steer in the same work, and the effort changes after it.
     fn steer(&self, text: &str, steer: &str) {
-        let (mut stream, _) = self.send(text);
+        let effort = |body: &Value| match self.harness {
+            "pi" => body["reasoning_effort"].clone(),
+            _ => body["output_config"]["effort"].clone(),
+        };
+        let (mut stream, body) = self.send(text);
+        assert_eq!(effort(&body), "high", "{body}");
+        let accepted = ResponseBody::Accepted;
+        assert_eq!(configure(self.paths, self.id, "effort", "low"), accepted);
         let send = RequestBody::Send {
             session: self.id,
             text: steer.into(),
@@ -985,6 +993,7 @@ impl<'a> Agent<'a> {
         self.stream(&mut stream, "One.");
         let (mut stream, body) = self.accept();
         assert!(body["messages"].to_string().contains(steer), "{body}");
+        assert_eq!(effort(&body), "high", "{body}");
         self.answer(&mut stream, "Two.");
         let db = Connection::open(self.paths.database()).unwrap();
         let mut items: Vec<Value> = db
@@ -1006,6 +1015,8 @@ impl<'a> Agent<'a> {
                 json!({"Outcome":"Completed"})
             ]
         );
+        let body = self.ask("Count again.", "One, two.");
+        assert_eq!(effort(&body), "low", "{body}");
     }
 }
 
@@ -1455,7 +1466,7 @@ fn configured(paths: &Paths, checkout: &str) -> Vec<(String, String)> {
 }
 
 #[test]
-fn settings_chosen_during_a_turn_show_to_every_client_and_hold_messages_until_it_ends() {
+fn settings_chosen_during_a_turn_show_to_every_client_and_apply_when_it_ends() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
     let id = server.begin("chosen");
@@ -1467,7 +1478,6 @@ fn settings_chosen_during_a_turn_show_to_every_client_and_hold_messages_until_it
     assert_eq!(configure(&paths, id, "model", "test/reflect"), accepted);
     assert_eq!(configure(&paths, id, "effort", "low"), accepted);
     assert_eq!(configure(&paths, id, "effort", "high"), accepted);
-    accept(&paths, id, "next");
     let chosen = BTreeMap::from(pairs([("model", "test/reflect"), ("effort", "high")]));
     let shown = summary_when(&mut other, id, |s| s.pending == chosen);
     assert_eq!(shown.state, SessionState::Working { work: 2 });
@@ -1475,13 +1485,12 @@ fn settings_chosen_during_a_turn_show_to_every_client_and_hold_messages_until_it
     assert_eq!(values(&shown.settings), before);
 
     fs::write(checkout.join("finish"), []).unwrap();
-    server.takes(id, "next");
-    server.ready(id);
+    let applied = summary_when(&mut other, id, |s| s.pending.is_empty());
+    assert_eq!(applied.state, SessionState::Ready);
     let after = pairs([("model", "test/reflect"), ("effort", "high")]);
     assert_eq!(configured(&paths, "chosen"), after);
     assert_eq!(server.stored(id), after);
     assert_eq!(server.field(id, "pending"), "{}");
-    assert_eq!(received(&paths, "chosen"), ["begin", "stream", "next"]);
 }
 
 #[test]

@@ -270,7 +270,7 @@ pub struct SessionInfo {
     /// Settings as the agent last reported them, in its order. Empty before it first starts.
     pub settings: Vec<Setting>,
     /// The values the user chose since for the settings with these IDs, which the agent has yet
-    /// to apply. It takes no message until it has.
+    /// to apply. It does once idle, before it begins work on another message.
     pub pending: BTreeMap<String, String>,
     /// Why the agent didn't apply a choice, until the user's next one, the agent's next start or
     /// `urd`'s.
@@ -478,7 +478,7 @@ pub enum RequestBody {
         mode: ApprovalMode,
     },
     /// Choose a value for a setting, in place of any choice still pending. The agent applies it
-    /// once it is idle, before it takes another message; a stopped session's, once it next
+    /// once it is idle, before it begins work on another message; a stopped session's, once it next
     /// starts.
     Configure {
         /// Session ID.

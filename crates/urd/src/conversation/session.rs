@@ -205,7 +205,8 @@ pub(super) struct Session {
     asked: bool,
     /// Stored settings until startup ends, then those the agent reports.
     pub settings: Vec<Setting>,
-    /// The settings the user chose since. While there are any, the agent is given no message.
+    /// The settings the user chose since. While there are any, the agent begins no work on
+    /// a message.
     pub pending: Pending,
     /// Settings the agent reported during startup.
     reported: Vec<Setting>,
@@ -459,10 +460,9 @@ impl Session {
         Some(prompt)
     }
 
-    /// Offer the working agent the oldest prompt waiting that it does not hold, unless that is to
-    /// run on settings the agent has yet to apply.
+    /// Offer the working agent the oldest prompt waiting that it does not hold.
     pub fn steer(&mut self) -> Option<Prompt> {
-        if !matches!(self.state, State::Working(_)) || !self.pending.is_empty() {
+        if !matches!(self.state, State::Working(_)) {
             return None;
         }
         let held = |prompt: &&Prompt| !self.offered.iter().any(|steer| steer.id == prompt.id);

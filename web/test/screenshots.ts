@@ -161,7 +161,9 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     .selectOption("test/fixture");
   await capture(
     "10-settings-pending",
-    tab.getByPlaceholder("Ask anything after this turn"),
+    tab.locator('select[aria-label="Model"]', {
+      has: tab.locator('option[value="test/fixture"]:checked'),
+    }),
   );
   await button("Stop").click();
   await transcript.getByText("Interrupted", { exact: true }).waitFor();

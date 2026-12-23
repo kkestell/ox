@@ -562,11 +562,10 @@ fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
     assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
     assert_eq!(choose(&mut c, "effort", "low"), None);
     assert_eq!(choose(&mut c, "effort", "high"), None);
-    c.session.wait(vec![next()]);
-    assert_eq!(c.deliver(), None, "a message for the new settings steers");
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 
     finish(&mut c);
+    c.session.wait(vec![next()]);
     let model = ("model", "loopback/reflect".into());
     assert_eq!(asked(c.deliver()), model);
     assert_eq!(c.deliver(), None, "one change at a time");
@@ -581,6 +580,15 @@ fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
     );
     let next = written(c.deliver().unwrap());
     assert_eq!(next["type"], "prompt");
+}
+
+#[test]
+fn a_message_steers_the_turn_a_setting_was_chosen_in() {
+    let mut c = working();
+    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
+    let steer = written(send(&mut c, "now").unwrap());
+    assert_eq!(steer["streamingBehavior"], "steer");
+    assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);
 }
 
 #[test]

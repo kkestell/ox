@@ -45,9 +45,9 @@ stopping the work.
   - A session that can't start as chosen says why and leaves its draft.
 - Change the model, reasoning effort, or other settings the harness offers at
   any time.
-  - During a turn, a change waits for the turn to end, and messages sent after
-    it wait for the change. Every client shows what is pending, and the latest
-    choice wins.
+  - During a turn, a change waits for the turn to end, and you can still steer
+    the turn. The next turn waits for the change. Every client shows what is
+    pending, and the latest choice wins.
   - If the harness refuses a change, the session keeps its settings and shows
     why.
   - Changes to approvals take effect at once.

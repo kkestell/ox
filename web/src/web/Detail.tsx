@@ -67,8 +67,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
     return null;
   }
   const running = phase === "running";
-  /** Whether what is sent now waits for the turn to end and settings to change. */
-  const held = running && Object.keys(pending).length > 0;
   return (
     <div className={styles.detail}>
       {history === null ? (
@@ -112,14 +110,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
         <Composer
           text={composed?.text ?? ""}
           placeholder={
-            archived
-              ? "This session is archived."
-              : held
-                ? "Ask anything after this turn"
-                : placeholders[phase]
+            archived ? "This session is archived." : placeholders[phase]
           }
           readOnly={sending}
-          sendLabel={running && !held ? "Steer" : "Send"}
+          sendLabel={running ? "Steer" : "Send"}
           sendDisabled={archived || !linked || sending}
           onChange={(text) => store.compose(id, text)}
           onSubmit={() => void store.send(id)}

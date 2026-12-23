@@ -97,7 +97,7 @@ export type SessionInfo = {
   settings: readonly Setting[];
   /**
    * The values the user chose since for the settings with these IDs. Its agent
-   * applies them once idle, and takes no message until it has.
+   * applies them once idle, before it begins work on another message.
    */
   pending: Readonly<Record<string, string>>;
   /**

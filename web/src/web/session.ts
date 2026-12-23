@@ -88,7 +88,7 @@ export type SessionSummary = {
   settings: readonly Setting[];
   /**
    * The values the user chose since for the settings with these IDs. The
-   * agent applies them once it is idle, before it takes another message.
+   * agent applies them once idle, before it begins work on another message.
    */
   pending: Readonly<Record<string, string>>;
   /** Why its agent didn't apply a choice, until the user's next. */
