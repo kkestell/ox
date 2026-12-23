@@ -107,7 +107,6 @@ fn manual_asks_before_leaving_the_current_directory() {
     let mut agent = Agent::working(&paths, ApprovalMode::Manual);
     let project = folder(&paths, "project");
     let sub = folder(&paths, "project/sub");
-    let other = folder(&paths, "other");
     fs::write(project.join("a.txt"), "red").unwrap();
     let read = json!({"path":project.join("a.txt")});
 
@@ -124,16 +123,6 @@ fn manual_asks_before_leaving_the_current_directory() {
     let moved = agent.decide(("set_directory", &up), Decision::Allow, |_| ());
     moved.unwrap();
     assert_eq!(directory(&paths), project);
-
-    // A move the user allows from one directory never leaves another.
-    let calling = agent.calling("set_directory", &to("../other"));
-    let asked = agent.asked().remove(0);
-    assert_eq!(asked.path, other.display().to_string());
-    agent.call("set_directory", &to("sub")).unwrap();
-    agent.answer(&asked, Decision::Allow);
-    let stale = calling.join().unwrap().unwrap_err();
-    assert_eq!(stale, "another call moved you while this one waited");
-    assert_eq!(directory(&paths), sub);
 }
 
 #[test]

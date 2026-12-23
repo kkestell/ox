@@ -3,7 +3,7 @@ mod run;
 mod session;
 mod store;
 
-pub(crate) use run::{Action, Interest, Sessions, search_path};
+pub(crate) use run::{Action, Sessions, search_path};
 
 #[cfg(test)]
 mod tests;

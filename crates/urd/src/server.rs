@@ -1,6 +1,6 @@
 mod watch;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader};
 use std::net::Shutdown;
@@ -18,7 +18,7 @@ use ur_protocol::{
 
 use crate::{
     BUILD_ID,
-    conversation::{Action, Harness, Interest, Sessions},
+    conversation::{Action, Harness, Sessions},
     log::Log,
 };
 
@@ -47,7 +47,6 @@ pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io
         let client = Arc::new(Client {
             stream,
             writer: Mutex::new(()),
-            interests: Mutex::new(Some(HashMap::new())),
             sessions: Arc::clone(sessions),
         });
         if let Err(error) = thread::Builder::new().spawn(move || {
@@ -55,8 +54,6 @@ pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io
                 log.line(&format!("dropping a client: {error}"));
             }
             let _ = client.stream.shutdown(Shutdown::Both);
-            let interests = client.interests.lock().unwrap().take();
-            drop(interests);
         }) {
             return error;
         }
@@ -108,25 +105,10 @@ struct Client {
     stream: UnixStream,
     // Serialize lines, not shutdown: a blocked write must be interruptible.
     writer: Mutex<()>,
-    /// The lists of models the client waits for, by request. None once it is gone.
-    interests: Mutex<Option<HashMap<u64, Interest>>>,
     sessions: Arc<Sessions>,
 }
 
 impl Client {
-    /// The models of `harness`, for request `id`.
-    fn models(&self, id: u64, harness: &str) -> Result<ResponseBody> {
-        let models = self.sessions.list_models(harness, |interest| {
-            if let Some(interests) = &mut *self.interests.lock().unwrap() {
-                interests.insert(id, interest);
-            }
-        });
-        if let Some(interests) = &mut *self.interests.lock().unwrap() {
-            interests.remove(&id);
-        }
-        models.map(|models| ResponseBody::Models { models })
-    }
-
     fn send(&self, id: u64, body: ResponseBody) -> io::Result<()> {
         let _writer = self.writer.lock().unwrap();
         let result = write_message(&self.stream, &Response { id, body });
@@ -275,8 +257,11 @@ fn carry_out(
         }
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
-            let client = Arc::clone(client);
-            later(replies, id, move || client.models(id, &harness))?;
+            let sessions = Arc::clone(&client.sessions);
+            later(replies, id, move || {
+                let models = sessions.list_models(&harness)?;
+                Ok(ResponseBody::Models { models })
+            })?;
             return Ok(None);
         }
         RequestBody::Configure {

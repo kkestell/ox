@@ -122,19 +122,6 @@ fn changes_and_paths_that_lead_outside_need_approval() {
 }
 
 #[test]
-fn a_path_redirected_after_planning_is_refused() {
-    let place = place();
-    let link = place.project.join("link");
-    fs::create_dir(&link).unwrap();
-    let plan = place.plan(write("link/a.txt", "a"));
-    fs::remove_dir(&link).unwrap();
-    symlink(&place.other, &link).unwrap();
-    let error = Tools::default().run(&plan, || false).unwrap_err();
-    assert!(error.to_string().contains("lead elsewhere"), "{error}");
-    assert!(!place.other.join("a.txt").exists());
-}
-
-#[test]
 fn a_change_cancelled_as_it_waits_for_another_never_happens() {
     let place = place();
     place.put("a.txt", "old");

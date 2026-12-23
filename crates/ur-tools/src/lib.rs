@@ -101,25 +101,17 @@ impl Tools {
     /// ends early.
     ///
     /// # Errors
-    /// If the call fails or was cancelled, or its path now leads elsewhere than planned.
+    /// If the call fails or was cancelled.
     ///
     /// # Panics
     /// If an earlier change panicked.
     pub fn run(&self, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<String> {
-        let Plan {
-            call,
-            directory,
-            target,
-        } = plan;
+        let Plan { call, target, .. } = plan;
         let given = path(call);
         let changes = matches!(call, ToolCall::Write { .. } | ToolCall::Edit { .. });
         let _changing = changes.then(|| self.changing.lock().unwrap());
-        // Only now, as the wait for another change can outlast the turn and the path.
+        // Only now, as the wait for another change can outlast the turn.
         ensure!(!cancelled(), "your turn ended before this call could run");
-        ensure!(
-            resolve(directory, given)? == *target,
-            "{given} came to lead elsewhere while this call waited"
-        );
         match call {
             ToolCall::Read { offset, limit, .. } => files::read(target, *offset, *limit),
             ToolCall::Write { content, .. } => files::write(target, content),

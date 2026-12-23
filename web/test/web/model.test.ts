@@ -116,8 +116,6 @@ class Page {
   /** The notices the page shows, by tag, with what a click on each does. */
   readonly notices = new Map<string, { text: string; open: () => void }>();
   asks = 0;
-  /** Holds each prompt back until it resolves. */
-  encoding = Promise.resolve();
 
   constructor(
     path = "/",
@@ -160,10 +158,7 @@ class Page {
           close: () => {},
         };
       },
-      encode: async (files) => {
-        await this.encoding;
-        return files.map(({ name }) => name);
-      },
+      encode: (files) => Promise.resolve(files.map(({ name }) => name)),
       layout,
       reloadedFor,
       reload: () => {
@@ -325,48 +320,6 @@ test("an image alone is a prompt, and is kept like text", async () => {
   page.disconnect();
   page.incompatible();
   expect(page.reloads).toBe(0);
-});
-
-/** A page on running session a, sending `image` and holding it as it is encoded. */
-async function encoding() {
-  const page = new Page("/session/a");
-  page.connect(snapshot(summary("a", "running")));
-  const held = Promise.withResolvers<void>();
-  page.encoding = held.promise;
-  page.model.compose("a", { images: [image] });
-  void page.model.send("a");
-  await settled();
-  const prompts = () =>
-    page.commands().filter(({ type }) => type === "session.prompt");
-  return { page, prompts, encode: held.resolve };
-}
-
-test("stopping a turn or closing a session gives back a prompt whose images are not ready", async () => {
-  for (const [stop, type] of [
-    [(page: Page) => page.model.cancel("a"), "session.cancel"],
-    [(page: Page) => page.model.stop("a"), "session.stop"],
-  ] as const) {
-    const { page, prompts, encode } = await encoding();
-    void stop(page);
-    expect(page.commands().at(-1)?.type).toBe(type);
-    const back = { images: [image], pending: false };
-    expect(page.state.composing.get("a")).toMatchObject(back);
-    page.model.compose("a", { text: "Look" });
-    encode();
-    await settled();
-    expect(prompts()).toEqual([]);
-    expect(page.state.composing.get("a")).toMatchObject({
-      ...back,
-      text: "Look",
-    });
-
-    void page.model.send("a");
-    await settled();
-    expect(prompts()).toHaveLength(1);
-    // What urd may have taken is not given back.
-    void stop(page);
-    expect(page.state.composing.get("a")?.pending).toBe("sending");
-  }
 });
 
 test("a session listed again keeps its unsent text", () => {

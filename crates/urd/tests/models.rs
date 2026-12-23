@@ -39,12 +39,6 @@ fn unanswered(paths: &Paths) -> (Client, u32) {
     (client, agent)
 }
 
-fn gone(agent: u32) {
-    until("the agent ending", || {
-        test_kill_process(pid(agent)).is_err().then_some(())
-    });
-}
-
 #[test]
 fn an_agent_lists_its_models_with_the_efforts_of_each() {
     let (_dir, paths) = roots();
@@ -83,15 +77,12 @@ fn an_agent_that_cannot_list_its_models_says_why() {
 }
 
 #[test]
-fn an_unanswered_list_delays_no_other_request_and_ends_with_its_client() {
+fn an_unanswered_list_delays_no_other_request() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let (mut client, agent) = unanswered(&paths);
+    let (mut client, _) = unanswered(&paths);
     client.send(2, RequestBody::ListHarnesses);
     assert!(matches!(client.reply(2), ResponseBody::Harnesses { .. }));
-    test_kill_process(pid(agent)).unwrap();
-    drop(client);
-    gone(agent);
 }
 
 #[test]

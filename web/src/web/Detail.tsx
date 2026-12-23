@@ -75,7 +75,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const linked = link === "open";
   const composed = useStore((state) => state.composing.get(id));
   const images = composed?.images ?? [];
-  const sending = composed !== undefined && composed.pending !== false;
+  const sending = composed?.pending === true;
   const settings = useStore(
     (state) => state.server?.sessions.get(id)?.settings,
   );

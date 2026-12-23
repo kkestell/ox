@@ -35,11 +35,10 @@ type Composed = {
   /** The session's folder, where it goes as a draft if the session disappears. */
   cwd: string;
   /**
-   * Set while it is on its way as a prompt: "encoding" until its images are
-   * ready, when it can still be given back, then "sending" until urd answers.
-   * It cannot change meanwhile, so what is sent is what is shown.
+   * Set while it is on its way as a prompt. It cannot change meanwhile, so
+   * what is sent is what is shown.
    */
-  pending: false | "encoding" | "sending";
+  pending: boolean;
 };
 
 /** One setting on its way to a session. */
@@ -562,39 +561,26 @@ export class Model {
 
   /**
    * Sends what is composed for `session` as a prompt, which starts a turn
-   * or steers the one running. It clears once urd takes it, and one refused,
-   * or given back before it went to urd, stays in the composer.
+   * or steers the one running. It clears once urd takes it, and one refused
+   * stays in the composer.
    */
   async send(session: SessionId) {
     const composed = this.state.composing.get(session);
     if (!composed || blank(composed) || composed.pending) return;
     this.host.askToNotify();
-    const encoding: Composed = { ...composed, pending: "encoding" };
-    this.putComposed(session, encoding);
+    this.putComposed(session, { ...composed, pending: true });
     const images = await this.attempt("Can’t Send", () =>
       this.host.encode(composed.images),
     );
-    // It was given back meanwhile.
-    if (this.state.composing.get(session) !== encoding) return;
-    if (images === undefined) {
-      this.giveBack(session);
-      return;
-    }
-    this.putComposed(session, { ...composed, pending: "sending" });
-    const sent = await this.run("Can’t Send", {
-      type: "session.prompt",
-      session,
-      text: composed.text,
-      images,
-    });
+    const sent =
+      images &&
+      (await this.run("Can’t Send", {
+        type: "session.prompt",
+        session,
+        text: composed.text,
+        images,
+      }));
     this.putComposed(session, sent === undefined ? composed : null);
-  }
-
-  /** Gives back the prompt for `session` if it has yet to go to urd. */
-  private giveBack(session: SessionId) {
-    const composed = this.state.composing.get(session);
-    if (composed?.pending !== "encoding") return;
-    this.putComposed(session, { ...composed, pending: false });
   }
 
   /** Keeps what is composed for `session`; nothing for null or an empty prompt. */
@@ -657,15 +643,11 @@ export class Model {
     this.set({ answering });
   }
 
-  /** Ends the turn, and gives back a prompt that would follow it. */
   async cancel(session: SessionId) {
-    this.giveBack(session);
     await this.run("Can’t Stop the Turn", { type: "session.cancel", session });
   }
 
-  /** Closes the session, and gives back a prompt that would open it again. */
   async stop(session: SessionId) {
-    this.giveBack(session);
     await this.run("Can’t Close Session", { type: "session.stop", session });
   }
 

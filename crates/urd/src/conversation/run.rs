@@ -38,7 +38,6 @@ mod shell;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use models::Interest;
 use shell::{ENDED, Processes};
 
 const NOT_RUNNING: &str = "session is not running";
@@ -551,11 +550,6 @@ impl Sessions {
         let (directory, turn) = self.reach((id, &input), &current, path, call)?;
         let mut list = self.summaries.lock().unwrap();
         ensure!(!turn.ended(), ENDED);
-        // Whether to ask, and where a relative path led, depended on it.
-        ensure!(
-            list.rows[&id].directory == current,
-            "another call moved you while this one waited"
-        );
         // Under the lock, so changes are published in the order they are saved.
         self.store.set_directory(id, &directory)?;
         let told = format!("Your working directory is now {directory}.");

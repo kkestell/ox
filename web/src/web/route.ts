@@ -12,12 +12,9 @@ export type Route =
 export function routeOf(pathname: string): Route {
   const match = /^\/session\/([^/]+)$/.exec(pathname);
   const id = match?.[1];
-  if (id === undefined) return { kind: "none" };
-  try {
-    return { kind: "session", id: decodeURIComponent(id) };
-  } catch {
-    return { kind: "none" };
-  }
+  return id === undefined
+    ? { kind: "none" }
+    : { kind: "session", id: decodeURIComponent(id) };
 }
 
 export function pathOf(route: Route): string {
