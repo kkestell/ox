@@ -57,37 +57,65 @@ pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
     }
 }
 
+/// Who takes part in a turn.
+#[derive(Clone, Copy, Default)]
+struct Part {
+    user: bool,
+    parent: bool,
+}
+
+/// Who takes part in each of `turns`, the session's from its first.
+fn parts(turns: &[&[Item]]) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    for turn in turns {
+        let mut part = Part::default();
+        for item in *turn {
+            let Item::Message(message) = item else {
+                continue;
+            };
+            let joined = match message.from {
+                Author::User => Part {
+                    user: true,
+                    parent: false,
+                },
+                Author::Session(_) => Part {
+                    user: false,
+                    parent: true,
+                },
+                Author::Ur => parts.last().copied().unwrap_or_default(),
+                // None yet for a command of this turn, whose part the rest of the turn decides.
+                Author::Command { work, .. } => parts.get(work - 1).copied().unwrap_or_default(),
+            };
+            part.user |= joined.user;
+            part.parent |= joined.parent;
+        }
+        parts.push(part);
+    }
+    parts
+}
+
 /// What a child tells its parent of the turn that ends `items`: how it ended and its answers.
 /// Once the user takes part those are the user's, and the parent learns only that it ended. A
-/// turn only the user took part in is none of the parent's. The end of a shell command begins a
-/// turn for whoever the turn before was for.
+/// turn only the user took part in is none of the parent's. The end of a shell command is for
+/// whoever took part in the turn that started it.
 pub(super) fn report(items: &[Item]) -> Option<String> {
     let (Item::Outcome(outcome), items) = items.split_last()? else {
         return None;
     };
-    let from = |item: &Item, is: fn(&Author) -> bool| matches!(item, Item::Message(message) if is(&message.from));
-    // The last items from the end of a turn that no message `continues`.
-    let since = |continues: fn(&Author) -> bool| {
-        let start = (1..=items.len()).rev().find(|&next| {
-            let continued = items.get(next).is_some_and(|item| from(item, continues));
-            matches!(items[next - 1], Item::Outcome(_)) && !continued
-        });
-        &items[start.unwrap_or(0)..]
-    };
-    // Work Ur had to continue after a restart is one turn with what came before.
-    let turn = since(|author| *author == Author::Ur);
-    let cause = since(|author| matches!(author, Author::Ur | Author::Command { .. }));
-    if cause
-        .iter()
-        .any(|item| from(item, |author| *author == Author::User))
-    {
-        let mut cause = cause.iter();
-        let joined = cause.any(|item| from(item, |author| matches!(author, Author::Session(_))));
-        return joined
+    let turns: Vec<_> = items
+        .split(|item| matches!(item, Item::Outcome(_)))
+        .collect();
+    let part = parts(&turns).pop().unwrap_or_default();
+    if part.user {
+        return part
+            .parent
             .then(|| "Turn ended. The user took part, so the answer went to them.".into());
     }
+    // Work Ur had to continue after a restart is one turn with what came before.
+    let continued = |turn: &&[Item]| matches!(turn.first(), Some(Item::Message(message)) if message.from == Author::Ur);
+    let start = turns.iter().rposition(|turn| !continued(turn));
     let mut report = outcome.to_string();
-    for item in turn {
+    for item in turns[start.unwrap_or(0)..].iter().copied().flatten() {
         if let Item::Text {
             text,
             thinking: false,

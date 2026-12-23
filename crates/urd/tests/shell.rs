@@ -171,14 +171,34 @@ fn stop_and_archive_end_every_command() {
     agent.accepted(RequestBody::StopSession { session });
     assert_eq!(ended(&paths, 0), (TERMINATED, true));
 
+    let refused = ResponseBody::Error {
+        message: "session is not running".into(),
+    };
+    until("the agent stopping", || {
+        let state = common::session(&paths, "project-1").state;
+        (state == SessionState::Stopped(Stop::User)).then_some(())
+    });
+    let stop = || request(&paths, RequestBody::StopSession { session });
+    assert_eq!(stop(), refused);
+
+    // One whose agent is parked too, which it pauses like any other.
     agent.work(4);
     agent.call("shell", &waits_for("second")).unwrap();
     finish(&agent, 5);
     idle(&paths);
+    assert!(!common::session(&paths, "project-1").paused);
+    assert_eq!(stop(), ResponseBody::Accepted);
+    assert!(common::session(&paths, "project-1").paused);
+    assert_eq!(ended(&paths, 1), (TERMINATED, true));
+
+    agent.work(6);
+    agent.call("shell", &waits_for("third")).unwrap();
+    finish(&agent, 7);
+    idle(&paths);
     let archived = true;
     agent.accepted(RequestBody::ArchiveSession { session, archived });
-    assert_eq!(ended(&paths, 1), (TERMINATED, true));
-    assert_eq!(received(&paths, "project", 5).len(), 5);
+    assert_eq!(ended(&paths, 2), (TERMINATED, true));
+    assert_eq!(received(&paths, "project", 7).len(), 7);
 }
 
 #[test]
@@ -207,6 +227,52 @@ fn a_command_ends_with_its_daemon_and_the_next_tells_the_agent() {
 }
 
 #[test]
+fn a_daemon_that_stops_during_a_call_tells_the_agent_of_its_command() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let sleep = json!({"command":"echo begun; touch up; sleep 1000", "description":"Sleep"});
+    let calling = agent.calling("shell", &sleep);
+    let up = project(&paths).join("up");
+    until("the command starting", || up.exists().then_some(()));
+    drop(daemon);
+    // The agent is gone, so what its call returns reaches no one.
+    let _ = calling.join();
+
+    let _daemon = scripted(&paths, &[]);
+    let told = received(&paths, "project", 3);
+    assert!(told[1].starts_with("Ur restarted"), "{told:?}");
+    assert!(told[2].contains("stopped, signal 15:\\nbegun"), "{told:?}");
+}
+
+#[test]
+fn a_command_that_cannot_start_costs_none_that_ended() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let run = |command: &str| {
+        let arguments = json!({"command":command, "description":"Try it"});
+        agent.call("shell", &arguments)
+    };
+    for _ in 0..16 {
+        run("true").unwrap();
+    }
+    let kept = || {
+        let list = agent.call("shell_process", &json!({"action":"list"}));
+        let list = list.unwrap();
+        let lines = list.lines().map(|line| serde_json::from_str(line).unwrap());
+        lines
+            .map(|line: Value| line["process_id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let before = kept();
+    run("a\0b").unwrap_err();
+    assert_eq!(kept(), before);
+    run("true").unwrap();
+    assert_eq!(kept()[..15], before[1..]);
+}
+
+#[test]
 fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
@@ -223,8 +289,20 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let foreign = call(&paths, "other", "shell_process", &write).unwrap_err();
     assert_eq!(foreign, format!("no process {id}"));
 
+    let mut long = write.clone();
+    long["text"] = json!("x".repeat(16 * 1024 + 1));
+    let refused = agent.call("shell_process", &long).unwrap_err();
+    assert_eq!(refused, "text is over 16384 bytes");
     assert_eq!(agent.call("shell_process", &write).unwrap(), "Done.");
     assert_eq!(ended(&paths, 0), (ChildExit::Code(0), false));
+    // Word of its end ended the turn.
+    received(&paths, "project", 2);
+    let transcript = json!({"session":agent.id});
+    let transcript = call(&paths, "other", "read_session", &transcript).unwrap();
+    let told = "Shell command “Echo” ended: succeeded\n";
+    assert!(transcript.contains(told), "{transcript}");
+    assert!(!transcript.contains("\nred"), "{transcript}");
+    agent.work(3);
     let list = agent.call("shell_process", &json!({"action":"list"}));
     let list: Value = serde_json::from_str(&list.unwrap()).unwrap();
     assert_eq!(
@@ -234,9 +312,6 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let read = json!({"action":"read", "process_id":id});
     let read = agent.call("shell_process", &read).unwrap();
     assert_eq!(read, format!("Process {id}, exit code 0:\nred"));
-    // Word of its end ended the turn.
-    received(&paths, "project", 2);
-    agent.work(3);
     let late = agent.call("shell_process", &write).unwrap_err();
     assert_eq!(late, "the command has ended");
 }

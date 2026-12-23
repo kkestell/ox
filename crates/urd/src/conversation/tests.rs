@@ -728,7 +728,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
 }
 
 #[test]
-fn reopen_leaves_a_failed_session_until_a_child_reports() {
+fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
@@ -757,6 +757,17 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
     store.report(child, "Stopped").unwrap();
     let (_, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
+    let ended = Message {
+        from: Author::Command {
+            work: 1,
+            description: "Build".into(),
+            succeeded: true,
+        },
+        text: "built".into(),
+    };
+    store.notify(child, &ended).unwrap();
+    let (_, resume) = store::Store::open(&path).unwrap();
+    assert_eq!(resume, [id, child]);
 }
 
 fn from_session(name: &str, text: &str) -> Message {
@@ -812,10 +823,12 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     };
     assert_eq!(split(asked.clone()).unwrap(), "Turn completed.\n\na\n\nb");
     assert_eq!(split(user("me")), None);
-    // The end of a command begins a turn of its own, for whoever had the command run.
-    let woken = |by: Item| {
+    // The end of a command begins a turn of its own, for whoever had the command run, no matter
+    // whose turns came between.
+    let woken = |by: Item, between: Item| {
         let ended = Item::Message(Message {
             from: Author::Command {
+                work: 1,
                 description: "Build".into(),
                 succeeded: true,
             },
@@ -825,13 +838,17 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
             by,
             text("a", true),
             Item::Outcome(Outcome::Completed),
+            between,
+            text("c", true),
+            Item::Outcome(Outcome::Completed),
             ended,
             text("b", true),
             Item::Outcome(Outcome::Completed),
         ])
     };
-    assert_eq!(woken(asked).unwrap(), "Turn completed.\n\nb");
-    assert_eq!(woken(user("me")), None);
+    let ours = woken(asked.clone(), user("me"));
+    assert_eq!(ours.unwrap(), "Turn completed.\n\nb");
+    assert_eq!(woken(user("me"), asked), None);
 }
 
 #[test]

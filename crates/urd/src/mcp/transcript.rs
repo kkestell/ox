@@ -20,8 +20,14 @@ fn said(Message { from, text }: &Message) -> String {
         Author::User => format!("User: {text}"),
         Author::Ur => format!("Ur: {text}"),
         Author::Session(name) => format!("Message from {name}: {text}"),
-        Author::Command { description, .. } => {
-            format!("Shell command “{description}” ended: {text}")
+        // Its output is a tool's result, which stays the agent's own.
+        Author::Command {
+            description,
+            succeeded,
+            ..
+        } => {
+            let how = if *succeeded { "succeeded" } else { "failed" };
+            format!("Shell command “{description}” ended: {how}")
         }
     }
 }

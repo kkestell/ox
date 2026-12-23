@@ -59,6 +59,8 @@ pub enum Author {
     Session(String),
     /// Ur, telling that a shell command of the agent's ended.
     Command {
+        /// The work that started it.
+        work: usize,
         /// The label the agent gave the command.
         description: String,
         /// Whether it exited with code 0.

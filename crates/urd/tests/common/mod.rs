@@ -6,7 +6,7 @@ use std::io::{self, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
     Approval, ApprovalMode, Connection, Decision, Hello, HelloReply, PROTOCOL, Paths, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, read_message, write_message,
+    RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -263,6 +263,15 @@ pub fn session(paths: &Paths, name: &str) -> SessionInfo {
     sessions.find(|session| session.name == name).unwrap()
 }
 
+/// Waits for session `id` to have no work.
+pub fn idle(paths: &Paths, id: i64) {
+    until("the agent being idle", || {
+        let mut sessions = sessions(paths).into_iter();
+        let state = sessions.find(|session| session.id == id).unwrap().state;
+        matches!(state, SessionState::Ready | SessionState::Stopped(_)).then_some(())
+    });
+}
+
 /// Waits for the agent in `folder` to have taken `count` messages and returns them.
 pub fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
     let file = paths.state().join(folder).join("received");
@@ -292,8 +301,10 @@ impl<'a> Agent<'a> {
         Self { paths, id, watch }
     }
 
-    /// Gives the agent its prompt number `count`, which it works on until interrupted.
+    /// Gives the agent, once idle, its prompt number `count`, which it works on until
+    /// interrupted.
     pub fn work(&self, count: usize) {
+        idle(self.paths, self.id);
         let text = "wait".into();
         let session = self.id;
         self.accepted(RequestBody::Send { session, text });
@@ -306,6 +317,12 @@ impl<'a> Agent<'a> {
 
     pub fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
         call(self.paths, "project", tool, arguments)
+    }
+
+    /// Has the agent call `tool` on a thread no failed test waits for.
+    pub fn calling(&self, tool: &str, arguments: &Value) -> JoinHandle<Result<String, String>> {
+        let (paths, tool, arguments) = (self.paths.clone(), tool.to_owned(), arguments.clone());
+        thread::spawn(move || call(&paths, "project", &tool, &arguments))
     }
 
     /// The calls waiting, once they change.
@@ -334,18 +351,15 @@ impl<'a> Agent<'a> {
         decision: Decision,
         check: impl FnOnce(&Approval),
     ) -> Result<String, String> {
-        let paths = self.paths;
-        thread::scope(|scope| {
-            let calling = scope.spawn(|| call(paths, "project", tool, arguments));
-            let [approval] = &*self.asked() else {
-                panic!("expected one approval")
-            };
-            assert_eq!(approval.tool, tool);
-            check(approval);
-            assert_eq!(self.answer(approval, decision), ResponseBody::Accepted);
-            assert_eq!(self.asked(), []);
-            calling.join().unwrap()
-        })
+        let calling = self.calling(tool, arguments);
+        let [approval] = &*self.asked() else {
+            panic!("expected one approval")
+        };
+        assert_eq!(approval.tool, tool);
+        check(approval);
+        assert_eq!(self.answer(approval, decision), ResponseBody::Accepted);
+        assert_eq!(self.asked(), []);
+        calling.join().unwrap()
     }
 }
 

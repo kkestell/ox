@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 20, one JSON line per message:
+//! Session requests and successful replies in protocol 21, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}

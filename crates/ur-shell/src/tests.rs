@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::os::unix::process::ExitStatusExt;
 
 use rustix::process::test_kill_process;
@@ -67,6 +68,37 @@ fn output_is_both_streams_and_a_long_one_names_its_file() {
     assert_eq!(fs::metadata(&log).unwrap().len(), 20_011);
     drop(cut.shell);
     assert!(!log.exists());
+
+    // Both cuts fall inside a character.
+    let print = "head -c 8191 /dev/zero; printf πππ; head -c 8191 /dev/zero";
+    let split = run(print, false);
+    assert!(split.status().success());
+    let output = split.shell.output();
+    assert!(!output.contains('\u{fffd}'));
+    assert!(output.contains("\n[6 bytes left out."));
+}
+
+#[test]
+fn a_group_runs_until_only_the_unreaped_are_left() {
+    let mut bash = Command::new("bash");
+    let script = "read -r line < in & exit";
+    bash.args(["-c", script]).process_group(0);
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("in");
+    let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(made.success());
+    let mut leader = bash.current_dir(dir.path()).spawn().unwrap();
+    let group = Pid::from_child(&leader);
+    let exited = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    waitid(WaitId::Pid(group), exited).unwrap();
+    assert!(running(group));
+    fs::write(&fifo, "\n").unwrap();
+    let deadline = Instant::now() + HANG;
+    while running(group) {
+        assert!(Instant::now() < deadline, "test hung");
+        thread::sleep(POLL);
+    }
+    assert!(leader.wait().unwrap().success());
 }
 
 #[test]
@@ -110,11 +142,31 @@ fn input_reaches_the_command_until_closed() {
 
     let deaf = run("sleep 1000", true);
     let text = "x".repeat(1 << 20);
-    let stalled = deaf.shell.write(&text, true, || true).unwrap_err();
+    let checks = Cell::new(0);
+    let later = || checks.replace(checks.get() + 1) > 1;
+    let stalled = deaf.shell.write(&text, true, later).unwrap_err();
     let stalled = stalled.to_string();
     assert!(stalled.starts_with("wrote ") && stalled.ends_with("cancelled"));
     deaf.shell.stop();
     deaf.status();
+
+    let spared = run("cat", true);
+    for text in ["unwanted", ""] {
+        spared.shell.write(text, true, || true).unwrap_err();
+    }
+    spared.shell.write("wanted", true, never).unwrap();
+    assert!(spared.status().success());
+    assert_eq!(spared.shell.output(), "wanted");
+
+    // The end of a command closes its input too.
+    let ended = run("true", true);
+    ended.status();
+    let deadline = Instant::now() + HANG;
+    let input = ended.shell.input.as_ref().unwrap();
+    while input.lock().unwrap().is_some() {
+        assert!(Instant::now() < deadline, "test hung");
+        thread::sleep(POLL);
+    }
 
     let none = run("true", false).shell.write("", true, never).unwrap_err();
     assert_eq!(none.to_string(), "the command was started without stdin");

@@ -20,9 +20,9 @@ use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
     Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
 };
-use ur_tools::{Plan, Tools};
+use ur_tools::{Folder, Plan, Tools};
 
-use super::session::{Permit, Session};
+use super::session::{Permit, Session, queued};
 use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Prompt, Setting, State, Stop,
@@ -38,6 +38,8 @@ mod tests;
 
 pub(crate) use models::Interest;
 use shell::Processes;
+
+const NOT_RUNNING: &str = "session is not running";
 
 /// Bytes of an agent's standard error kept to explain a failed start.
 const STDERR_TAIL: usize = 4096;
@@ -133,6 +135,8 @@ enum Input {
     Output(Vec<u8>),
     Eof(io::Result<()>),
     WriteFailed(io::Error),
+    /// The session was archived, and may have been unarchived since.
+    Archived,
     Park,
 }
 
@@ -217,6 +221,22 @@ fn approval(tool: &str, path: &Path, arguments: Value) -> Approval {
     }
 }
 
+/// Remove the output of the last urd's commands from `shells`, as no command outlives its urd.
+/// Anything else there is not Ur's to remove.
+fn clear(shells: &Path) -> Result<()> {
+    fs::create_dir_all(shells)?;
+    for entry in fs::read_dir(shells)? {
+        let path = entry?.path();
+        let id = path.file_stem().and_then(OsStr::to_str);
+        if path.extension() == Some(OsStr::new("log"))
+            && id.is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 impl Sessions {
     pub fn open(
         paths: &Paths,
@@ -226,14 +246,8 @@ impl Sessions {
     ) -> Result<Arc<Self>> {
         let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
         let rows = store.summaries()?;
-        // No command outlives its urd, so neither does any output.
         let shells = paths.shell();
-        if let Err(error) = fs::remove_dir_all(&shells)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error).context("removing old shell output");
-        }
-        fs::create_dir(&shells)?;
+        clear(&shells).context("removing old shell output")?;
         let sessions = Arc::new(Self {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
@@ -259,13 +273,15 @@ impl Sessions {
         Ok(sessions)
     }
 
-    /// Stops every agent and waits for it to exit, so none still writes a conversation
-    /// the next urd resumes, then every shell command, which the next urd tells its agent of.
-    /// From then until this urd exits, none starts and no agent's exit is recorded, so the next
-    /// urd finds their sessions running and marks them interrupted.
+    /// Stops every shell command, which the next urd tells its agent of, and every agent, and
+    /// waits for each to end, so no agent still writes a conversation the next urd resumes. From
+    /// then until this urd exits, none starts and no agent's exit is recorded, so the next urd
+    /// finds their sessions running and marks them interrupted.
     pub fn stop_all(&self) {
         let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
+        // First, while no call that waits for one has lost its agent.
+        self.stop_processes();
         for &agent in agents.keys() {
             let _ = kill_process(agent, Signal::TERM);
         }
@@ -276,7 +292,7 @@ impl Sessions {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
-        self.finish_processes();
+        self.await_processes();
         // Released, they would let the exits be recorded before the process ends.
         mem::forget((spawning, agents));
     }
@@ -473,15 +489,16 @@ impl Sessions {
         );
         let directory =
             existing(&Path::new(&parent.directory).join(directory.unwrap_or_default()))?;
+        let folder = Folder::nearest(&directory)?;
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
-        if self.manual(id) && !directory.starts_with(&parent.directory) {
+        let asks = self.manual(id) && !directory.starts_with(&parent.directory);
+        let approval = asks.then(|| {
             let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
                 "settings":chosen});
-            permit(
-                &input,
-                Some(approval("create_session", &directory, arguments)),
-            )?;
-        }
+            approval("create_session", &directory, arguments)
+        });
+        permit(&input, approval)?;
+        folder.check()?;
         let mut settings = if harness == parent.harness {
             parent.settings
         } else {
@@ -539,6 +556,10 @@ impl Sessions {
 
     fn manual(&self, id: i64) -> bool {
         self.summaries.lock().unwrap().rows[&id].mode == ApprovalMode::Manual
+    }
+
+    fn archived(&self, id: i64) -> bool {
+        self.summaries.lock().unwrap().rows[&id].archived
     }
 
     /// Change when session `id`'s tool calls need approval, from the next call on.
@@ -606,12 +627,13 @@ impl Sessions {
             Watch::publish(&mut list.watchers, &rows);
             family
         };
+        // Each step looks again, as a session unarchived meanwhile can have begun new work.
         for id in family.into_iter().filter(|_| archived) {
-            self.abandon_processes(id, None);
+            self.abandon_archived(id);
             let slot = self.slot(id)?;
             let agent = slot.lock().unwrap().clone();
             if let Some(agent) = agent {
-                let _ = agent.send(Input::Park);
+                let _ = agent.send(Input::Archived);
             }
         }
         Ok(())
@@ -745,9 +767,8 @@ impl Sessions {
                     Ok(())
                 }
                 Action::Cancel => self.store.recall(id),
-                Action::Interrupt(_) | Action::Stop | Action::Answer(..) => {
-                    bail!("session is not running")
-                }
+                Action::Stop => self.stop_parked(id),
+                Action::Interrupt(_) | Action::Answer(..) => bail!(NOT_RUNNING),
             };
         };
         drop(agent);
@@ -756,6 +777,17 @@ impl Sessions {
             .send(Input::Request(action, reply))
             .map_err(|_closed| anyhow!("the agent stopped"))?;
         result.recv().context("the agent stopped")?
+    }
+
+    /// Stop the shell commands of session `id`, whose locked slot is empty, and pause it.
+    fn stop_parked(&self, id: i64) -> Result<()> {
+        ensure!(self.abandon_processes(id, None), NOT_RUNNING);
+        self.store.pause(id)?;
+        self.publish(id, |info| info.paused = true);
+        if let Some(watchers) = self.stopped.lock().unwrap().get_mut(&id) {
+            Watch::publish(watchers, &Arc::from([queued(&[])]));
+        }
+        Ok(())
     }
 
     /// How to run `harness` in `directory` for session `id`, resuming `conversation` if it has
@@ -987,8 +1019,12 @@ impl Conversation {
         let command = command.context("action not available for this session and work")?;
         // After the turn, so none starts for it later.
         match action {
-            Action::Interrupt(work) => sessions.abandon_processes(id, Some(*work)),
-            Action::Stop => sessions.abandon_processes(id, None),
+            Action::Interrupt(work) => {
+                sessions.abandon_processes(id, Some(*work));
+            }
+            Action::Stop => {
+                sessions.abandon_processes(id, None);
+            }
             _ => (),
         }
         Ok(Some(command))
@@ -1092,6 +1128,7 @@ impl Conversation {
                         self.exited(exit);
                         None
                     }
+                    Input::Archived => sessions.archived(id).then(|| self.park()).flatten(),
                     Input::Park => self.park(),
                 }
             };

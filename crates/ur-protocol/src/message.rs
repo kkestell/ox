@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Model, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 21;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -493,7 +493,7 @@ pub enum RequestBody {
         work: usize,
     },
     /// Stop the agent and the session's shell commands, drop the user's prompts waiting and pause
-    /// the session; the next Send resumes the conversation.
+    /// the session; the next Send resumes the conversation. Refused if neither runs.
     StopSession {
         /// Session ID.
         session: i64,
@@ -619,13 +619,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":20,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":21,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":21,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":22,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 21,
+                protocol: 22,
                 ..hello
             }
         );
@@ -635,7 +635,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":20,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":21,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -928,10 +928,11 @@ mod tests {
         );
         wire(
             &Author::Command {
+                work: 3,
                 description: "Build".into(),
                 succeeded: true,
             },
-            r#"{"Command":{"description":"Build","succeeded":true}}"#,
+            r#"{"Command":{"work":3,"description":"Build","succeeded":true}}"#,
         );
     }
 

@@ -172,7 +172,7 @@ fn shell_tools() -> Vec<Value> {
             &json!({
                 "action":{"type":"string", "enum":["list", "read", "write", "stop"]},
                 "process_id":text("The command’s process ID."),
-                "text":text("For write: the text. No newline is added."),
+                "text":text("For write: the text, at most 16 KiB. No newline is added."),
                 "close_stdin":flag("For write: close the input after the text."),
             }),
             &["action"],

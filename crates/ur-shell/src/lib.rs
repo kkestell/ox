@@ -6,16 +6,17 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Mutex;
+use std::str;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use rustix::fs::{OFlags, fcntl_setfl};
-use rustix::process::{
-    Pid, Signal, WaitId, WaitIdOptions, kill_process_group, test_kill_process_group, waitid,
-};
+#[cfg(target_os = "macos")]
+use rustix::process::test_kill_process_group;
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 /// How long a group asked to end has before it is killed.
 const GRACE: Duration = Duration::from_secs(2);
@@ -54,14 +55,36 @@ impl Log {
         let mut end = start;
         file.read_exact(&mut start)?;
         file.read_exact_at(&mut end, size - shown)?;
+        let (start, end) = (whole_end(&start), whole_start(&end));
         Ok(format!(
             "{}\n[{} bytes left out. All of it is in {}]\n{}",
-            String::from_utf8_lossy(&start),
-            size - 2 * shown,
+            String::from_utf8_lossy(start),
+            size - (start.len() + end.len()) as u64,
             self.0.display(),
-            String::from_utf8_lossy(&end)
+            String::from_utf8_lossy(end)
         ))
     }
+}
+
+/// Whether `byte` is one of a UTF-8 character after its first.
+fn continues(byte: u8) -> bool {
+    byte & 0xc0 == 0x80
+}
+
+/// `bytes` without a last character that a cut left incomplete.
+fn whole_end(bytes: &[u8]) -> &[u8] {
+    let last = bytes.iter().rposition(|&byte| !continues(byte));
+    let last = last.unwrap_or(bytes.len());
+    match str::from_utf8(&bytes[last..]) {
+        Err(error) if error.error_len().is_none() => &bytes[..last],
+        _ => bytes,
+    }
+}
+
+/// `bytes` without what a cut left of a first character, at most three bytes.
+fn whole_start(bytes: &[u8]) -> &[u8] {
+    let left = bytes.iter().take(3).take_while(|&&byte| continues(byte));
+    &bytes[left.count()..]
 }
 
 impl Drop for Log {
@@ -74,8 +97,9 @@ impl Drop for Log {
 #[derive(Debug)]
 pub struct Shell {
     log: Log,
-    /// Present if the command reads what is written here, and empty once that is closed.
-    input: Option<Mutex<Option<PipeWriter>>>,
+    /// Present if the command reads what is written here, and empty once that is closed, which
+    /// the command's end does too.
+    input: Option<Arc<Mutex<Option<PipeWriter>>>>,
     /// Ends the wait for the command to exit on its own.
     end: Sender<()>,
 }
@@ -99,7 +123,7 @@ impl Shell {
             // So a write can give up on a command that doesn't read.
             fcntl_setfl(&writer, OFlags::NONBLOCK)?;
             command.stdin(reader);
-            Some(Mutex::new(Some(writer)))
+            Some(Arc::new(Mutex::new(Some(writer))))
         } else {
             command.stdin(Stdio::null());
             None
@@ -121,7 +145,16 @@ impl Shell {
             );
             let _ = exited.send(());
         });
-        thread::spawn(move || ended(finish(child, &asked)));
+        let unread = input.clone();
+        thread::spawn(move || {
+            ended(finish(child, &asked));
+            // Last, as a write to what escaped the group can still be waiting.
+            if let Some(input) = unread
+                && let Ok(mut input) = input.lock()
+            {
+                *input = None;
+            }
+        });
         Ok(Self { log, input, end })
     }
 
@@ -130,8 +163,8 @@ impl Shell {
         let _ = self.end.send(());
     }
 
-    /// Write `text` to the command's input, then close it if `close`. Gives up once `cancelled`
-    /// or after a while without the command reading it all.
+    /// Write `text` to the command's input, then close it if `close`. Does neither once
+    /// `cancelled`, and gives up after a while without the command reading it all.
     ///
     /// # Errors
     /// If the command doesn't take all of `text`, saying how much it took.
@@ -144,27 +177,25 @@ impl Shell {
         let pipe = input.as_mut().context("the command’s stdin is closed")?;
         let deadline = Instant::now() + PATIENCE;
         let mut left = text.as_bytes();
-        while !left.is_empty() {
-            let problem = match pipe.write(left) {
-                Ok(taken) => {
-                    left = &left[taken..];
-                    continue;
+        let problem = loop {
+            if cancelled() {
+                break "the write was cancelled".into();
+            }
+            if left.is_empty() {
+                if close {
+                    *input = None;
                 }
-                Err(error) if error.kind() != ErrorKind::WouldBlock => error.to_string(),
-                Err(_) if cancelled() => "the write was cancelled".into(),
-                Err(_) if Instant::now() > deadline => "the command isn’t reading".into(),
-                Err(_) => {
-                    thread::sleep(POLL);
-                    continue;
-                }
-            };
-            let taken = text.len() - left.len();
-            bail!("wrote {taken} of {} bytes: {problem}", text.len());
-        }
-        if close {
-            *input = None;
-        }
-        Ok(())
+                return Ok(());
+            }
+            match pipe.write(left) {
+                Ok(taken) => left = &left[taken..],
+                Err(error) if error.kind() != ErrorKind::WouldBlock => break error.to_string(),
+                Err(_) if Instant::now() > deadline => break "the command isn’t reading".into(),
+                Err(_) => thread::sleep(POLL),
+            }
+        };
+        let taken = text.len() - left.len();
+        bail!("wrote {taken} of {} bytes: {problem}", text.len())
     }
 
     /// The output so far, both streams together. The middle of a long one is left out, with a
@@ -176,21 +207,37 @@ impl Shell {
     }
 }
 
+/// Whether a process of `group` still runs. One that only waits to be reaped does not.
+#[cfg(target_os = "macos")]
+fn running(group: Pid) -> bool {
+    test_kill_process_group(group).is_ok()
+}
+
+/// Whether a process of `group` still runs. One that only waits to be reaped does not, though a
+/// signal reaches it.
+#[cfg(target_os = "linux")]
+fn running(group: Pid) -> bool {
+    let group = group.to_string();
+    let processes = fs::read_dir("/proc").into_iter().flatten().flatten();
+    let mut lines = processes.filter_map(|p| fs::read_to_string(p.path().join("stat")).ok());
+    lines.any(|line| {
+        // After the name, which can hold anything, come the state, the parent and the group.
+        let fields = line.rsplit_once(") ").map_or("", |(_, fields)| fields);
+        let fields: Vec<_> = fields.split(' ').take(3).collect();
+        matches!(fields[..], [state, _, of] if state != "Z" && of == group)
+    })
+}
+
 /// Wait for `child` to exit or for a request to end it, then end its process group.
 fn finish(mut child: Child, asked: &Receiver<()>) -> ExitStatus {
     let group = Pid::from_child(&child);
     let _ = asked.recv();
     let _ = kill_process_group(group, Signal::TERM);
     let deadline = Instant::now() + GRACE;
-    while Instant::now() < deadline {
-        // The grace period is the group's: the command can exit before what it started has.
-        if let Some(status) = child.try_wait().expect("no one else reaps the command")
-            && test_kill_process_group(group).is_err()
-        {
-            return status;
-        }
+    while running(group) && Instant::now() < deadline {
         thread::sleep(POLL);
     }
+    // Reaped only after the last signal: until then no other group can get its ID.
     let _ = kill_process_group(group, Signal::KILL);
     child.wait().expect("no one else reaps the command")
 }

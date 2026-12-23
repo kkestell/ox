@@ -16,6 +16,10 @@ use super::{Author, Message, Path, Permit, Sessions, approval, exit, permit, pro
 const INLINE: Duration = Duration::from_secs(5);
 /// Commands a session keeps, running or ended.
 const KEPT: usize = 16;
+/// Bytes one call can write to a command.
+const INPUT: usize = 16 * 1024;
+
+const ENDED: &str = "your turn ended before this call could run";
 
 struct Process {
     info: ProcessInfo,
@@ -79,6 +83,12 @@ fn find<'a>(list: &'a mut [Process], id: &str) -> Result<&'a mut Process> {
     process.with_context(|| format!("no process {id}"))
 }
 
+fn find_running<'a>(list: &'a mut [Process], id: &str) -> Result<&'a mut Process> {
+    let process = find(list, id)?;
+    ensure!(process.running(), "the command has ended");
+    Ok(process)
+}
+
 /// Milliseconds since the Unix epoch.
 fn now() -> u64 {
     let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
@@ -133,13 +143,15 @@ impl Sessions {
         let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
         // Under the lock, so what ends the turn's commands finds this one or stops it here.
-        ensure!(!turn.ended(), "your turn ended before this call could run");
-        if list.len() == KEPT {
+        ensure!(!turn.ended(), ENDED);
+        let oldest = if list.len() == KEPT {
             let ended = list.iter().position(|process| !process.running());
-            list.remove(ended.with_context(|| {
+            Some(ended.with_context(|| {
                 format!("{KEPT} commands are running: stop one before starting another")
-            })?);
-        }
+            })?)
+        } else {
+            None
+        };
         let process = uuid::Uuid::new_v4().to_string();
         let mut bash = program("bash", directory)?;
         bash.args(["-c", "--", &call.command]);
@@ -148,6 +160,9 @@ impl Sessions {
         let shell = Shell::start(bash, call.stdin, &log, move |status| {
             sessions.process_ended(id, &ended, exit(status));
         })?;
+        if let Some(oldest) = oldest {
+            list.remove(oldest);
+        }
         list.push(Process {
             info: ProcessInfo {
                 id: process.clone(),
@@ -207,6 +222,7 @@ impl Sessions {
         } else if !process.abandoned {
             let message = Message {
                 from: Author::Command {
+                    work: process.work,
                     description: process.info.description.clone(),
                     succeeded,
                 },
@@ -232,9 +248,38 @@ impl Sessions {
     pub fn manage_process(&self, token: &str, call: &ProcessCall) -> Result<String> {
         let (id, input) = self.holder(token)?;
         let processes = self.processes(id);
-        let process = match call {
+        let changed = match call {
+            ProcessCall::List | ProcessCall::Read { .. } => None,
+            ProcessCall::Write {
+                process_id,
+                text,
+                close_stdin,
+            } => {
+                ensure!(
+                    !text.is_empty() || *close_stdin,
+                    "give text to write, or close_stdin"
+                );
+                ensure!(text.len() <= INPUT, "text is over {INPUT} bytes");
+                Some(process_id)
+            }
+            ProcessCall::Stop { process_id } => Some(process_id),
+        };
+        let approval = if let Some(process) = changed
+            && self.manual(id)
+        {
+            let mut arguments = serde_json::to_value(call)?;
+            // An ID alone says nothing to the user.
+            let mut list = processes.list.lock().unwrap();
+            arguments["command"] = Value::from(&*find(&mut list, process)?.info.command);
+            let directory = self.directory(id);
+            Some(approval("shell_process", Path::new(&directory), arguments))
+        } else {
+            None
+        };
+        let turn = permit(&input, approval)?;
+        let mut list = processes.list.lock().unwrap();
+        match call {
             ProcessCall::List => {
-                let list = processes.list.lock().unwrap();
                 let lines = list.iter().map(|process| {
                     let info = &process.info;
                     let end = match info.state {
@@ -246,44 +291,27 @@ impl Sessions {
                         "seconds":end.saturating_sub(info.started) / 1000});
                     line.to_string()
                 });
-                return Ok(lines.collect::<Vec<_>>().join("\n"));
+                Ok(lines.collect::<Vec<_>>().join("\n"))
             }
-            ProcessCall::Read { process_id } => {
-                let mut list = processes.list.lock().unwrap();
-                return Ok(find(&mut list, process_id)?.describe());
+            ProcessCall::Read { process_id } => Ok(find(&mut list, process_id)?.describe()),
+            ProcessCall::Write {
+                process_id,
+                text,
+                close_stdin,
+            } => {
+                let shell = Arc::clone(&find_running(&mut list, process_id)?.shell);
+                drop(list);
+                shell.write(text, *close_stdin, || turn.ended())?;
+                Ok("Done.".into())
             }
-            ProcessCall::Write { process_id, .. } | ProcessCall::Stop { process_id } => process_id,
-        };
-        let approval = if self.manual(id) {
-            let mut arguments = serde_json::to_value(call)?;
-            // An ID alone says nothing to the user.
-            let mut list = processes.list.lock().unwrap();
-            arguments["command"] = Value::from(&*find(&mut list, process)?.info.command);
-            let directory = self.directory(id);
-            Some(approval("shell_process", Path::new(&directory), arguments))
-        } else {
-            None
-        };
-        let turn = permit(&input, approval)?;
-        let shell = {
-            let mut list = processes.list.lock().unwrap();
-            let process = find(&mut list, process)?;
-            ensure!(process.running(), "the command has ended");
-            Arc::clone(&process.shell)
-        };
-        let ProcessCall::Write {
-            text, close_stdin, ..
-        } = call
-        else {
-            self.stop_process(id, process)?;
-            return Ok("Stopping it. A message tells you when it ends.".into());
-        };
-        ensure!(
-            !text.is_empty() || *close_stdin,
-            "give text to write, or close_stdin"
-        );
-        shell.write(text, *close_stdin, || turn.ended())?;
-        Ok("Done.".into())
+            ProcessCall::Stop { process_id } => {
+                let process = find_running(&mut list, process_id)?;
+                ensure!(!turn.ended(), ENDED);
+                process.stop();
+                self.publish_processes(id, &list);
+                Ok("Stopping it. A message tells you when it ends.".into())
+            }
+        }
     }
 
     /// Stop a command of session `id`, unless it has ended.
@@ -295,11 +323,26 @@ impl Sessions {
         Ok(())
     }
 
-    /// Stop the running commands of session `id`, only those of `work` if it is given. No
-    /// message tells of their end.
-    pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) {
+    /// Stop the running commands of session `id`, only those of `work` if it is given, and
+    /// return whether there are any. No message tells of their end.
+    pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) -> bool {
+        let processes = self.processes(id);
+        self.abandon(id, &mut processes.list.lock().unwrap(), work)
+    }
+
+    /// Stop the running commands of session `id` as [`abandon_processes`] does, if it is still
+    /// archived. Then no command has started since.
+    ///
+    /// [`abandon_processes`]: Self::abandon_processes
+    pub(super) fn abandon_archived(&self, id: i64) {
         let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
+        if self.archived(id) {
+            self.abandon(id, &mut list, None);
+        }
+    }
+
+    fn abandon(&self, id: i64, list: &mut MutexGuard<Vec<Process>>, work: Option<usize>) -> bool {
         let mut stopping = false;
         for process in list.iter_mut() {
             if process.running() && work.is_none_or(|work| work == process.work) {
@@ -309,20 +352,31 @@ impl Sessions {
             }
         }
         if stopping {
-            self.publish_processes(id, &list);
+            self.publish_processes(id, list);
+        }
+        stopping
+    }
+
+    fn all_processes(&self) -> Vec<Arc<Processes>> {
+        let all = self.processes.lock().unwrap();
+        all.values().map(Arc::clone).collect()
+    }
+
+    /// Stop every command. The end of each becomes a message, even if a call waits for it, as
+    /// the call's agent may not live to read the result.
+    pub(super) fn stop_processes(&self) {
+        for processes in self.all_processes() {
+            for process in processes.list.lock().unwrap().iter_mut() {
+                process.caller = None;
+                process.stop();
+            }
         }
     }
 
-    /// Stop every command and wait until each has ended and any message of that is saved. No
-    /// other may start meanwhile.
-    pub(super) fn finish_processes(&self) {
-        let all: Vec<_> = (self.processes.lock().unwrap().values())
-            .map(Arc::clone)
-            .collect();
-        for processes in &all {
-            (processes.list.lock().unwrap().iter_mut()).for_each(Process::stop);
-        }
-        for processes in &all {
+    /// Wait until every command has ended and any message of that is saved. No other may start
+    /// meanwhile.
+    pub(super) fn await_processes(&self) {
+        for processes in self.all_processes() {
             let list = processes.list.lock().unwrap();
             let running = |list: &mut Vec<Process>| list.iter().any(Process::running);
             drop(processes.ended.wait_while(list, running).unwrap());

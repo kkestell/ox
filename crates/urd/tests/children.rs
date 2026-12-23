@@ -23,10 +23,39 @@ fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
     })
 }
 
-/// Waits for the Claude in `parent` to have taken `count` messages after `begin` and returns
-/// them.
+/// Prompts that begin and end a turn of the parent's.
+const TURN: [&str; 2] = ["wait", "rest"];
+
+/// The messages other than `begin` and those of [`TURN`] that the Claude in `parent` took, once
+/// there are `count`.
 fn told(paths: &Paths, count: usize) -> Vec<String> {
-    received(paths, "parent", count + 1).split_off(1)
+    until(&format!("{count} messages reaching the parent"), || {
+        let mut told = received(paths, "parent", 1).split_off(1);
+        told.retain(|line| !TURN.contains(&&**line));
+        (told.len() >= count).then_some(told)
+    })
+}
+
+/// Has the Claude in `parent` make `calls` in a turn, as it starts sessions only during one.
+fn working<T>(paths: &Paths, calls: impl FnOnce() -> T) -> T {
+    let parent = session(paths, "parent-1").id;
+    let prompt = |text: &str| {
+        let taken = || {
+            let received = received(paths, "parent", 1);
+            received.iter().filter(|line| *line == text).count()
+        };
+        let before = taken();
+        assert_eq!(send(paths, parent, text), ResponseBody::Accepted);
+        until("the parent taking its prompt", || {
+            (taken() > before).then_some(())
+        });
+    };
+    let [begin, end] = TURN;
+    common::idle(paths, parent);
+    prompt(begin);
+    let result = calls();
+    prompt(end);
+    result
 }
 
 /// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`, and
@@ -35,7 +64,9 @@ fn child(paths: &Paths, name: &str, message: &str) -> String {
     fs::create_dir_all(paths.state().join(name)).unwrap();
     let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
         "harness":"fixture"});
-    call(paths, "parent", "create_session", &arguments).unwrap()
+    working(paths, || {
+        call(paths, "parent", "create_session", &arguments).unwrap()
+    })
 }
 
 fn message(paths: &Paths, to: &str, text: &str) -> Result<String, String> {
@@ -73,17 +104,19 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     start(&paths, "parent", "fixture");
     session(&paths, "parent-2");
 
-    let refused =
-        |arguments: Value| call(&paths, "parent", "create_session", &arguments).unwrap_err();
-    let again = refused(json!({"name":"tests", "message":"three"}));
-    assert_eq!(again, "you already have a child named tests");
-    for name in ["", "not a name"] {
-        let invalid = refused(json!({"name":name, "message":"three"}));
-        assert_eq!(invalid, "a name is letters, digits, - and _");
-    }
-    refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
-    let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
-    assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");
+    working(&paths, || {
+        let refused =
+            |arguments: Value| call(&paths, "parent", "create_session", &arguments).unwrap_err();
+        let again = refused(json!({"name":"tests", "message":"three"}));
+        assert_eq!(again, "you already have a child named tests");
+        for name in ["", "not a name"] {
+            let invalid = refused(json!({"name":name, "message":"three"}));
+            assert_eq!(invalid, "a name is letters, digits, - and _");
+        }
+        refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
+        let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
+        assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");
+    });
     message(&paths, "parent-2", "three").unwrap_err();
     assert_eq!(sessions(&paths).len(), 3);
 }
@@ -97,7 +130,9 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
         fs::create_dir(paths.state().join(name)).unwrap();
         let arguments = json!({"name":name, "message":"one", "directory":format!("../{name}"),
             "harness":"fixture", "settings":settings});
-        call(&paths, "parent", "create_session", &arguments).unwrap();
+        working(&paths, || {
+            call(&paths, "parent", "create_session", &arguments).unwrap()
+        });
     };
     // Only Reflect takes a high effort.
     create("chosen", json!({"effort":"high", "model":"reflect"}));
@@ -134,6 +169,8 @@ fn an_agent_lists_and_reads_the_other_sessions() {
     let _daemon = scripted(&paths, &[]);
     let parent = start(&paths, "parent", "claude");
     let started = child(&paths, "tests", "one");
+    // Its report could end the turn that starts the next.
+    told(&paths, 1);
     child(&paths, "slow", "stream");
     received(&paths, "slow", 1);
     until("the first child finishing", || {
@@ -285,7 +322,9 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
     start(&paths, "parent", "claude");
     fs::create_dir(paths.state().join("kid")).unwrap();
     let arguments = json!({"name":"kid", "message":"one", "directory":"../kid"});
-    call(&paths, "parent", "create_session", &arguments).unwrap();
+    working(&paths, || {
+        call(&paths, "parent", "create_session", &arguments).unwrap()
+    });
     let heading = "Message from parent-1, the session that started you, not from the user. \
         Your answers go to it when your turn ends:";
     let taken = received(&paths, "kid", 1);
@@ -350,6 +389,7 @@ fn a_family_is_archived_and_restored_together() {
     let parent = start(&paths, "parent", "claude");
     child(&paths, "tests", "wait one");
     received(&paths, "tests", 1);
+    common::idle(&paths, parent);
     let tests = session(&paths, "tests").id;
     let archive =
         |session, archived| request(&paths, RequestBody::ArchiveSession { session, archived });

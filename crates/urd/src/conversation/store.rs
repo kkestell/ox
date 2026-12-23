@@ -43,7 +43,7 @@ CREATE TABLE inbox (
     message TEXT NOT NULL
 ) STRICT;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 13;";
+PRAGMA user_version = 14;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -89,7 +89,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 13,
+        version == 14,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -181,6 +181,18 @@ fn paused(db: &Connection, id: i64) -> Result<bool> {
     Ok(paused)
 }
 
+/// Drop the user's prompts waiting for session `id` and hold its other messages until the user's
+/// next prompt.
+fn pause(db: &Connection, id: i64) -> Result<()> {
+    // The user's prompts and any to continue the work, whose authors have no details.
+    db.execute(
+        "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from')='text'",
+        [id],
+    )?;
+    db.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;
+    Ok(())
+}
+
 /// Whether `parent`, or no session, has a child called `name`.
 fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
     let mut query = db.prepare("SELECT 1 FROM sessions WHERE parent IS ? AND name=?")?;
@@ -190,8 +202,8 @@ fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
 impl Store {
     /// Open the database and mark the sessions the previous `urd` left running interrupted.
     /// Returns those with messages to take, which include one to continue any work it stopped,
-    /// except where the agent last failed: only a child's report or a new message tries that
-    /// one again.
+    /// except where the agent last failed: only a child's report, the end of a shell command or
+    /// a new message tries that one again.
     pub fn open(path: &Path) -> Result<(Self, Vec<i64>)> {
         let mut db = Connection::open(path)?;
         let tx = db.transaction()?;
@@ -275,6 +287,7 @@ impl Store {
                     WHERE NOT paused AND NOT archived
                     AND (COALESCE(json_type(state, '$.Stopped.Failed'),
                             json_type(state, '$.Stopped.Exited')) IS NULL
+                        OR json_type(message, '$.from.Command') IS NOT NULL
                         OR parent IS NULL AND json_type(message, '$.from.Session') IS NOT NULL)",
             )?
             .query_map([], |row| row.get(0))?
@@ -448,6 +461,14 @@ impl Store {
         Ok(())
     }
 
+    /// Pause session `id`, which has no agent.
+    pub fn pause(&self, id: i64) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        pause(&tx, id)?;
+        Ok(tx.commit()?)
+    }
+
     /// Save a message of Ur's own for session `id`, which a pause or archiving only holds back.
     pub fn notify(&self, id: i64, message: &Message) -> Result<()> {
         add(&self.db.lock().unwrap(), id, message).map(|_| ())
@@ -553,12 +574,7 @@ impl Store {
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
         if unsaved.paused {
-            // The user's prompts and any to continue the work, whose authors have no details.
-            tx.execute(
-                "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from')='text'",
-                [id],
-            )?;
-            tx.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;
+            pause(&tx, id)?;
         }
         for text in &unsaved.reports {
             report(&tx, id, text)?;

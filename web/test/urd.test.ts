@@ -328,16 +328,14 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
 test("a child nests under its parent, and each shows the other’s messages", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id, folder } = await page.start("family", "Hello", "claude");
-  await page.until(settled(id));
+  // A turn that ends with its answer to the child's report.
+  const { id, folder } = await page.start("family", "wait", "claude");
+  await page.until((state) => state.server?.watched?.phase === "running");
   const child = { name: "tests", message: "Run", harness: "fixture" };
   await callTool(folder, "create_session", child);
 
-  await page.until(
-    (state) =>
-      settled(id)(state) && state.server?.watched?.entries.length === 6,
-  );
-  expect(page.watched?.entries[3]).toMatchObject({
+  await page.until(settled(id));
+  expect(page.watched?.entries[1]).toMatchObject({
     kind: "message",
     from: "tests",
   });

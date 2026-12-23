@@ -68,7 +68,8 @@ stopping the work.
 - The middle of a long output is left out, with a note naming the file that has
   it all until 16 later commands or a restart of urd replace it.
 - A command's whole process group ends with it. Interrupting a turn stops the
-  commands it started. Stop and Archive stop all of the session's.
+  commands it started. Stop and Archive stop all of the session's, even if its
+  agent is parked.
 - When urd stops, it stops every command, and the next urd tells the agents.
 - See running and finished commands in the Processes panel, with their times and
   how they ended, and stop one there. Badges count those running over five
@@ -79,8 +80,11 @@ stopping the work.
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
-  write to or stop a shell command, and before they read, search, or start a child session outside the session's directory. It
-  resolves symlinks to decide what is outside.
+  write to or stop a shell command, and before they read, search, or start a
+  child session outside the session's directory. It resolves symlinks to decide
+  what is outside.
+- An allowed call is refused if the turn ends or another directory takes the
+  place of the one you saw before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
 - Stopping the turn withdraws the calls that wait.
@@ -115,7 +119,7 @@ Pi, Claude Code, and configured ACP agents have eight Ur session tools:
   directories, harnesses, settings, and current states.
 - `read_session` — page through another session's messages, answers, and tool
   calls, then inspect pending messages and the session's state. This view
-  excludes tool results.
+  excludes tool results, including the output of shell commands.
 
 Children report each turn's answers, failures, or interruptions to their parent.
 If you join a delegated turn, you get the reply and the parent gets a completion

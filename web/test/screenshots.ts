@@ -192,6 +192,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Send").click();
   await transcript.getByText("ok", { exact: true }).waitFor();
   await ready.waitFor();
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
   await callTool(family, "create_session", {
     name: "test-review",
     message: "Check that the build runs the test suite.",

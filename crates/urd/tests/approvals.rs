@@ -4,12 +4,11 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::thread;
 
 use serde_json::json;
 use ur_protocol::{ApprovalMode, Decision, RequestBody, ResponseBody};
 
-use common::{Agent, Client, call, no, request, roots, scripted, session};
+use common::{Agent, Client, no, received, request, roots, scripted, session, until};
 
 #[test]
 fn manual_asks_before_changes_and_before_reading_outside() {
@@ -20,6 +19,13 @@ fn manual_asks_before_changes_and_before_reading_outside() {
     let project = paths.state().join("project").canonicalize().unwrap();
     symlink("..", project.join("up")).unwrap();
 
+    // The list hears of it after the conversation.
+    let asks = |asking| {
+        until("the list showing whether a call waits", || {
+            (session(&paths, "project-1").asking == asking).then_some(())
+        });
+    };
+
     // The file would exist if the call had run before the answer.
     let write = json!({"path":"a.txt", "content":"red"});
     let file = project.join("a.txt");
@@ -27,10 +33,10 @@ fn manual_asks_before_changes_and_before_reading_outside() {
         assert!(!file.exists());
         assert_eq!(approval.path, file.display().to_string());
         assert_eq!(approval.arguments, write);
-        assert!(session(&paths, "project-1").asking);
+        asks(true);
     });
     assert_eq!(result.unwrap(), format!("Wrote {}.", file.display()));
-    assert!(!session(&paths, "project-1").asking);
+    asks(false);
 
     // Reads and searches inside go ahead.
     let read = agent.call("read", &json!({"path":"a.txt"}));
@@ -80,27 +86,31 @@ fn a_call_ends_with_its_turn_and_is_answered_once() {
     let gone = ResponseBody::Error {
         message: "the call no longer waits for approval".into(),
     };
-    let withdrawn = thread::scope(|scope| {
-        let calling = scope.spawn(|| call(&paths, "project", "write", &write));
-        let approval = agent.asked().remove(0);
-        // One who opens the conversation now sees the call too.
-        let mut late = Client::new(&paths);
-        let session = agent.id;
-        late.send(1, RequestBody::OpenConversation { session });
-        while late.reply(1)
-            != (ResponseBody::Approvals {
-                approvals: vec![approval.clone()],
-            })
-        {}
-        agent.accepted(RequestBody::Interrupt { session, work: 1 });
-        assert_eq!(agent.asked(), []);
-        let ended = calling.join().unwrap().unwrap_err();
-        assert!(ended.starts_with("your turn ended"), "{ended}");
-        approval
-    });
+    let calling = agent.calling("write", &write);
+    let withdrawn = agent.asked().remove(0);
+    // One who opens the conversation now sees the call too.
+    let mut late = Client::new(&paths);
+    let session = agent.id;
+    late.send(1, RequestBody::OpenConversation { session });
+    while late.reply(1)
+        != (ResponseBody::Approvals {
+            approvals: vec![withdrawn.clone()],
+        })
+    {}
+    agent.accepted(RequestBody::Interrupt { session, work: 1 });
+    assert_eq!(agent.asked(), []);
+    let ended = calling.join().unwrap().unwrap_err();
+    assert!(ended.starts_with("your turn ended"), "{ended}");
     assert_eq!(agent.answer(&withdrawn, Decision::Allow), gone);
-    let idle = agent.call("read", &json!({"path":"a.txt"})).unwrap_err();
-    assert_eq!(idle, "tools only run during your turn");
+    let child = json!({"name":"late", "message":"one"});
+    for (tool, arguments) in [
+        ("read", json!({"path":"a.txt"})),
+        ("create_session", child),
+        ("shell_process", json!({"action":"list"})),
+    ] {
+        let idle = agent.call(tool, &arguments).unwrap_err();
+        assert_eq!(idle, "tools only run during your turn");
+    }
 
     // An answer to one call never reaches another.
     agent.work(2);
@@ -125,19 +135,17 @@ fn a_waiting_call_holds_up_no_other() {
     let _daemon = scripted(&paths, &[]);
     let mut agent = Agent::working(&paths, ApprovalMode::Manual);
     let writes = ["a.txt", "b.txt"].map(|path| json!({"path":path, "content":path}));
-    thread::scope(|scope| {
-        let [a, b] = [&writes[0], &writes[1]].map(|write| {
-            let calling = scope.spawn(|| call(&paths, "project", "write", write));
-            let asked = agent.asked();
-            (calling, asked.last().unwrap().clone())
-        });
-        agent.call("glob", &json!({"pattern":"*.txt"})).unwrap();
-        agent.answer(&b.1, Decision::Allow);
-        b.0.join().unwrap().unwrap();
-        assert_eq!(agent.asked(), std::slice::from_ref(&a.1));
-        agent.answer(&a.1, no(""));
-        a.0.join().unwrap().unwrap_err();
+    let [a, b] = [&writes[0], &writes[1]].map(|write| {
+        let calling = agent.calling("write", write);
+        let asked = agent.asked();
+        (calling, asked.last().unwrap().clone())
     });
+    agent.call("glob", &json!({"pattern":"*.txt"})).unwrap();
+    agent.answer(&b.1, Decision::Allow);
+    b.0.join().unwrap().unwrap();
+    assert_eq!(agent.asked(), std::slice::from_ref(&a.1));
+    agent.answer(&a.1, no(""));
+    a.0.join().unwrap().unwrap_err();
     assert!(paths.state().join("project/b.txt").exists());
 }
 
@@ -153,6 +161,9 @@ fn a_child_takes_its_parents_mode_and_manual_asks_to_start_one_outside() {
         .call("create_session", &child("inside", "sub"))
         .unwrap();
     assert_eq!(session(&paths, "inside").mode, ApprovalMode::Manual);
+    // Its report ends the turn.
+    received(&paths, "project", 2);
+    agent.work(3);
 
     let outside = child("outside", "../other");
     let other = paths.state().join("other").canonicalize().unwrap();
@@ -165,6 +176,14 @@ fn a_child_takes_its_parents_mode_and_manual_asks_to_start_one_outside() {
         let mut sessions = common::sessions(&paths).into_iter();
         sessions.any(|session| session.name == name)
     };
+    assert!(!named("outside"));
+    // The answer is for the directory the user saw.
+    let swapped = agent.decide(("create_session", &outside), Decision::Allow, |_| {
+        fs::rename(&other, paths.state().join("moved")).unwrap();
+        fs::create_dir(&other).unwrap();
+    });
+    let swapped = swapped.unwrap_err();
+    assert!(swapped.contains("was replaced"), "{swapped}");
     assert!(!named("outside"));
     let started = agent.decide(("create_session", &outside), Decision::Allow, |_| ());
     started.unwrap();

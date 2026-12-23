@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 20;
+export const protocol = 21;
 
 export type Hello = {
   protocol: number;
@@ -115,7 +115,9 @@ export type Message = {
     | "User"
     | "Ur"
     | { Session: string }
-    | { Command: { description: string; succeeded: boolean } };
+    | {
+        Command: { work: number; description: string; succeeded: boolean };
+      };
   text: string;
 };
 

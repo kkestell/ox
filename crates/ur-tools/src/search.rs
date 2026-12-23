@@ -20,6 +20,8 @@ struct Found {
     full: bool,
     /// The first path that could not be searched, and why.
     error: Option<String>,
+    /// The first ignore rule that could not be followed, and why.
+    rule: Option<String>,
 }
 
 impl Found {
@@ -34,19 +36,22 @@ impl Found {
     }
 
     fn finish(mut self) -> Result<String> {
+        let nothing = self.text.is_empty();
         if let Some(error) = self.error {
-            ensure!(!self.text.is_empty(), "nothing found, but {error}");
+            ensure!(!nothing, "nothing found, but {error}");
             writeln!(self.text, "[Not everything was searched: {error}]")?;
         }
         if self.full {
             self.text
                 .push_str("[There is more. Narrow the search with a path or glob.]\n");
         }
-        if self.text.is_empty() {
-            return Ok(
-                "Nothing matches. Hidden and ignored files are skipped unless path names them."
-                    .into(),
+        if nothing && !self.full {
+            self.text.push_str(
+                "Nothing matches. Hidden and ignored files are skipped unless path names them.\n",
             );
+        }
+        if let Some(rule) = self.rule {
+            writeln!(self.text, "[An ignore rule was not followed: {rule}]")?;
         }
         Ok(self.text)
     }
@@ -67,7 +72,11 @@ fn walk(
     }
     let globs = globs.build()?;
     let mut found = Found::default();
-    for entry in WalkBuilder::new(root).sort_by_file_path(Ord::cmp).build() {
+    let walk = WalkBuilder::new(root)
+        .add_custom_ignore_filename(".rgignore")
+        .sort_by_file_path(Ord::cmp)
+        .build();
+    for entry in walk {
         if cancelled() {
             bail!("the search was cancelled");
         }
@@ -78,6 +87,9 @@ fn walk(
                 continue;
             }
         };
+        if let Some(error) = entry.error() {
+            found.rule.get_or_insert_with(|| error.to_string());
+        }
         let path = entry.path();
         // Here rather than in the walk, where a glob would bring back ignored files.
         if !entry.file_type().is_some_and(|kind| kind.is_file())
