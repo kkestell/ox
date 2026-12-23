@@ -374,8 +374,14 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("31-settings", effort("High"));
   await settings.getByRole("button", { name: "Devices" }).click();
   await capture("32-devices", settings.getByRole("img"));
-  await settings.getByRole("button", { name: "Unpair…" }).click();
-  await capture("33-unpair", tab.getByRole("button", { name: "Cancel" }));
+  const unpair = settings.getByRole("button", { name: "Unpair…" });
+  await tab.setViewportSize({ width: 640, height: 360 });
+  await settings.getByText("Pairing Code").hover();
+  await tab.mouse.wheel(0, 900);
+  await capture("33-devices-scrolled", unpair);
+  await tab.setViewportSize({ width: 1440, height: 900 });
+  await unpair.click();
+  await capture("34-unpair", tab.getByRole("button", { name: "Cancel" }));
 }
 
 /**
