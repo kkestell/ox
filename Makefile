@@ -1,4 +1,4 @@
-.PHONY: run-dev restart-dev dev-mac dev-ios build-mac install install-ios build-go build-dev test-go test-live \
+.PHONY: run-dev restart-dev dev-mac dev-ios build-mac install restart install-ios build-go build-dev test-go test-live \
 	test-mac test-ios test-bundle update-fixtures lint-go format-go format-docs install-hooks install-skills
 
 # A recipe that fails leaves no target behind, such as a partial download.
@@ -47,8 +47,7 @@ build-mac:
 	scripts/apple/build.sh apple/build/bin/ox-mcp apple/build/bin/oxd
 
 # install quits the installed app, replaces it with build-mac's, and opens the
-# new one. A running oxd keeps its executable; the new one runs after Quit in
-# the menu bar.
+# new one. A running oxd keeps its executable; restart runs the new one.
 OX_APP := '^/Applications/Ox[.]app/Contents/MacOS/Ox( |$$)'
 
 install: build-mac
@@ -58,6 +57,11 @@ install: build-mac
 	rm -rf /Applications/Ox.app
 	ditto apple/build/Ox.app /Applications/Ox.app
 	open /Applications/Ox.app
+
+# restart restarts the installed Ox.app and its oxd once no session is working.
+# It returns at once, so an Ox session can run it and then end its turn.
+restart:
+	python3 scripts/apple/restart.py
 
 # install-ios installs a Release build on the paired iPhone, or on the one
 # IPHONE names by UDID when several are paired.
