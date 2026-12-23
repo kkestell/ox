@@ -17,8 +17,8 @@ use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
-    ApprovalMode, Author, Decision, Item, Message, Outcome, Paths, RequestBody, ResponseBody,
-    SessionState, Setting, Stop,
+    ApprovalMode, Author, Decision, Item, Message, Model, Outcome, Paths, RequestBody,
+    ResponseBody, SessionState, Setting, Stop,
 };
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
@@ -43,18 +43,10 @@ fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
     }
 }
 
-/// Creates a session for the scripted agent in `checkout`.
-fn create(paths: &Paths, checkout: &str) -> ResponseBody {
-    let dir = paths.state().join(checkout);
-    fs::create_dir_all(&dir).unwrap();
-    request(
-        paths,
-        RequestBody::StartSession {
-            directory: dir.display().to_string(),
-            harness: "fixture".into(),
-            mode: ApprovalMode::Yolo,
-        },
-    )
+/// A request for a session of the scripted agent in `checkout`.
+fn starting(paths: &Paths, checkout: &str, settings: &[(&str, &str)], prompt: &str) -> RequestBody {
+    let mode = ApprovalMode::Yolo;
+    common::starting(paths, checkout, "fixture", settings, mode, prompt)
 }
 
 /// The ID and value of each setting.
@@ -65,23 +57,34 @@ fn values(settings: &[Setting]) -> Vec<(&str, &str)> {
 }
 
 impl Server<'_> {
-    /// Creates a session whose agent is starting.
-    fn create(&self, checkout: &str) -> i64 {
-        let reply = create(self.paths, checkout);
-        let ResponseBody::SessionStarted { session } = reply else {
-            panic!("start failed: {reply:?}")
-        };
+    /// Creates a session and waits for its agent to take `prompt`.
+    fn start(&self, checkout: &str, prompt: &str) -> i64 {
+        let start = starting(self.paths, checkout, &[], prompt);
+        let session = common::started(request(self.paths, start));
         assert_eq!(
             PathBuf::from(self.field(session, "directory")),
             self.paths.state().join(checkout).canonicalize().unwrap()
         );
+        self.takes(session, prompt);
         session
     }
 
-    /// Creates a session and waits for its agent.
-    fn start(&self, checkout: &str) -> i64 {
-        let session = self.create(checkout);
+    /// Creates a session and waits for its agent to answer `begin`.
+    fn begin(&self, checkout: &str) -> i64 {
+        let session = self.start(checkout, "begin");
         self.ready(session);
+        session
+    }
+
+    /// Creates a session stopped after `begin`, whose next agent waits or fails for want of the
+    /// file `start`.
+    fn stalled(&self, checkout: &str) -> i64 {
+        let dir = self.paths.state().join(checkout);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("start"), []).unwrap();
+        let session = self.begin(checkout);
+        self.stop(session);
+        fs::remove_file(dir.join("start")).unwrap();
         session
     }
 
@@ -131,6 +134,10 @@ impl Server<'_> {
             text: text.into(),
         };
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        self.takes(session, text);
+    }
+
+    fn takes(&self, session: i64, text: &str) {
         until("submitting the prompt", || {
             let items = self.items(session);
             let last = items.iter().rev().find(|item| !item["Message"].is_null());
@@ -171,7 +178,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let mut list = Client::new(&paths);
     list.send(9, RequestBody::WatchSessions);
     assert_eq!(list.reply(9), ResponseBody::SnapshotEnd);
-    let id = server.create("delayed");
+    let id = server.begin("watched");
     let mut summary = || {
         let ResponseBody::Session { session } = list.reply(9) else {
             panic!("expected summary")
@@ -179,30 +186,33 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         assert_eq!(session.id, id);
         session
     };
-    assert_eq!(summary().state, SessionState::Stopped(Stop::Parked));
-    assert_eq!(summary().state, SessionState::Starting);
-    let mut view = Client::new(&paths);
-    view.send(10, RequestBody::OpenConversation { session: id });
-    assert_eq!(view.reply(10), ResponseBody::SnapshotEnd);
-    fs::write(paths.state().join("delayed/start"), []).unwrap();
     let ready = summary();
     assert_eq!(ready.state, SessionState::Ready);
     assert_eq!(
         values(&ready.settings),
         [("model", "fixture"), ("effort", "off")]
     );
+    let working = summary();
+    assert_eq!(working.title, "begin");
+    assert_eq!(working.state, SessionState::Working { work: 1 });
+    assert_eq!(summary().state, SessionState::Ready);
+    let mut view = Client::new(&paths);
+    view.send(10, RequestBody::OpenConversation { session: id });
+    let mut begun = Vec::new();
+    while let item @ ResponseBody::Item { .. } = view.reply(10) {
+        begun.push(item);
+    }
+    assert_eq!(begun.len(), 3);
     let text = "stream".into();
     let send = RequestBody::Send { session: id, text };
     assert_eq!(request(&paths, send), ResponseBody::Accepted);
-    let working = summary();
-    assert_eq!(working.title, "stream");
-    assert_eq!(working.state, SessionState::Working { work: 1 });
+    assert_eq!(summary().state, SessionState::Working { work: 2 });
     let user = ResponseBody::Item {
-        position: 0,
+        position: 3,
         item: Item::Message(from_user("stream")),
     };
     let text = |s: &str, complete| ResponseBody::Item {
-        position: 1,
+        position: 4,
         item: Item::Text {
             text: s.into(),
             thinking: false,
@@ -213,19 +223,21 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     assert_eq!(view.reply(10), text("prefix ", false));
     let mut switched = Client::new(&paths);
     switched.send(11, RequestBody::OpenConversation { session: id });
-    assert_eq!(switched.reply(11), user);
-    fs::write(paths.state().join("delayed/finish"), []).unwrap();
+    for expected in begun.iter().chain([&user]) {
+        assert_eq!(switched.reply(11), *expected);
+    }
+    fs::write(paths.state().join("watched/finish"), []).unwrap();
     assert_eq!(switched.reply(11), text("prefix ", false));
     assert_eq!(switched.reply(11), ResponseBody::SnapshotEnd);
     let outcome = ResponseBody::Item {
-        position: 2,
+        position: 5,
         item: Item::Outcome(Outcome::Completed),
     };
     for (mut reader, request) in [(view, 10), (switched, 11)] {
         let mut tail = String::new();
         loop {
             let ResponseBody::Append {
-                position: 1,
+                position: 4,
                 text,
                 complete,
             } = reader.reply(request)
@@ -251,12 +263,13 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     assert_eq!(history.reply(5), ResponseBody::Session { session: stopped });
     assert_eq!(history.reply(5), ResponseBody::SnapshotEnd);
     history.send(6, RequestBody::OpenConversation { session: id });
-    for expected in [
+    let done = [
         user,
         text("prefix middle end", true),
         outcome,
         ResponseBody::SnapshotEnd,
-    ] {
+    ];
+    for expected in begun.into_iter().chain(done) {
         assert_eq!(history.reply(6), expected);
     }
 }
@@ -268,8 +281,7 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
     let mut client = Client::new(&paths);
     client.send(1, RequestBody::WatchSessions);
     assert_eq!(client.reply(1), ResponseBody::SnapshotEnd);
-    let id = server.start("ordered");
-    server.send(id, "one");
+    let id = server.start("ordered", "one");
     server.ready(id);
     let shown = [
         user("one"),
@@ -295,8 +307,6 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
     open(
         2,
         &[
-            SessionState::Stopped(Stop::Parked),
-            SessionState::Starting,
             SessionState::Ready,
             SessionState::Working { work: 1 },
             SessionState::Ready,
@@ -313,7 +323,7 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
 fn stalled_conversation_does_not_block_output_or_commands() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let id = server.start("big");
+    let id = server.begin("big");
     let dir = paths.state().join("big");
     let huge = "\u{1}\n\\\"🌲".repeat(160_000);
     let message = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"s",
@@ -322,24 +332,26 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     fs::write(dir.join("answer"), format!("{message}\n")).unwrap();
     let mut stalled = Client::new(&paths);
     stalled.send(1, RequestBody::OpenConversation { session: id });
-    assert_eq!(stalled.reply(1), ResponseBody::SnapshotEnd);
+    while stalled.reply(1) != ResponseBody::SnapshotEnd {}
     server.send(id, "inspect");
     assert!(matches!(
         stalled.reply(1),
-        ResponseBody::Item { position: 0, .. }
+        ResponseBody::Item { position: 3, .. }
     ));
     assert!(matches!(
         stalled.reply(1),
-        ResponseBody::Item { position: 1, .. }
+        ResponseBody::Item { position: 4, .. }
     ));
     let mut fast = Client::new(&paths);
     fast.send(2, RequestBody::OpenConversation { session: id });
-    assert!(matches!(
-        fast.reply(2),
-        ResponseBody::Item { position: 0, .. }
-    ));
+    for expected in 0..4 {
+        assert!(matches!(
+            fast.reply(2),
+            ResponseBody::Item { position, .. } if position == expected
+        ));
+    }
     let ResponseBody::Item {
-        position: 1,
+        position: 4,
         item: Item::Text { text, .. },
     } = fast.reply(2)
     else {
@@ -347,14 +359,13 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     };
     assert_eq!(text, huge);
     assert_eq!(fast.reply(2), ResponseBody::SnapshotEnd);
-    let other = server.start("other");
-    server.send(other, "text");
+    let other = server.start("other", "text");
     server.ready(other);
     fs::write(dir.join("finish"), []).unwrap();
     let mut suffix = String::new();
     loop {
         let ResponseBody::Append {
-            position: 1,
+            position: 4,
             text,
             complete,
         } = fast.reply(2)
@@ -407,17 +418,14 @@ fn continued() -> [Value; 3] {
 fn independent_sessions_and_stop_during_work_survive_reopen() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let a = server.start("one checkout");
-    let b = server.start("one checkout");
-    let c = server.start("other");
-    server.send(a, "wait a");
-    server.send(b, "wait b");
+    let a = server.start("one checkout", "wait a");
+    let b = server.start("one checkout", "wait b");
     let shared = paths.state().join("one checkout/received");
     until("both agents working in the shared checkout", || {
         let log = fs::read_to_string(&shared).ok()?;
         (log.contains("wait a\n") && log.contains("wait b\n")).then_some(())
     });
-    server.send(c, "third");
+    let c = server.start("other", "third");
     server.ready(c);
     assert_eq!(server.state(a), json!({"Working":1}));
     assert_eq!(server.state(b), json!({"Working":1}));
@@ -467,9 +475,8 @@ fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
 fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let session = server.start("resume");
+    let session = server.start("resume", "one");
     let mut list = watch(&paths);
-    server.send(session, "one");
     server.ready(session);
     let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
     assert_eq!(archive(true), ResponseBody::Accepted);
@@ -581,13 +588,9 @@ fn next_queue(view: &mut Client) -> Vec<String> {
 fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let session = server.create("delayed");
-    let start = paths.state().join("delayed/start");
-    fs::write(&start, []).unwrap();
-    server.ready(session);
-    server.stop(session);
     // The next agent stays starting, so both prompts wait.
-    fs::remove_file(&start).unwrap();
+    let session = server.stalled("delayed");
+    let start = paths.state().join("delayed/start");
     let barrier = Barrier::new(2);
     let send = |prompt| {
         barrier.wait();
@@ -610,10 +613,10 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     fs::write(&start, []).unwrap();
     assert_eq!(next_queue(&mut view), [second]);
     until("the first prompt beginning", || {
-        (server.state(session) == json!({"Working":1})).then_some(())
+        (server.state(session) == json!({"Working":2})).then_some(())
     });
     assert_eq!(
-        request(&paths, RequestBody::Interrupt { session, work: 1 }),
+        request(&paths, RequestBody::Interrupt { session, work: 2 }),
         ResponseBody::Accepted
     );
     assert_eq!(next_queue(&mut view), [] as [&str; 0]);
@@ -621,28 +624,28 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     server.send(session, "follow up");
     server.ready(session);
     server.stop(session);
-    let pid = agent(&paths, "delayed", first);
+    let [begun, pid] = ["begin", first].map(|prompt| agent(&paths, "delayed", prompt));
     assert_eq!(
         fs::read_to_string(paths.state().join("delayed/received")).unwrap(),
-        format!("{pid} {first}\n{pid} follow up\n")
+        format!("{begun} begin\n{pid} {first}\n{pid} follow up\n")
     );
     let items = server.items(session);
-    assert_eq!(items[..3], work(first, "Interrupted"));
-    assert_eq!(items[3..], work("follow up", "Completed"));
+    assert_eq!(items[3..6], work(first, "Interrupted"));
+    assert_eq!(items[6..], work("follow up", "Completed"));
 }
 
 #[test]
 fn prompts_sent_during_startup_and_interruption_arrive_once_in_order() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let session = server.create("delayed");
+    let session = server.stalled("delayed");
     let checkout = paths.state().join("delayed");
     accept(&paths, session, "one");
     accept(&paths, session, "two");
     assert_eq!(waiting(&paths, session), ["one", "two"]);
     fs::write(checkout.join("start"), []).unwrap();
     until("both prompts arriving", || {
-        (received(&paths, "delayed").len() == 2).then_some(())
+        (received(&paths, "delayed").len() == 3).then_some(())
     });
     server.ready(session);
     server.send(session, "stream");
@@ -656,12 +659,12 @@ fn prompts_sent_during_startup_and_interruption_arrive_once_in_order() {
     assert_eq!(waiting(&paths, session), ["three", "four"]);
     fs::write(checkout.join("finish"), []).unwrap();
     until("the later prompts arriving", || {
-        (received(&paths, "delayed").len() == 5).then_some(())
+        (received(&paths, "delayed").len() == 6).then_some(())
     });
     server.ready(session);
     assert_eq!(
         received(&paths, "delayed"),
-        ["one", "two", "stream", "three", "four"]
+        ["begin", "one", "two", "stream", "three", "four"]
     );
     assert_eq!(waiting(&paths, session), [] as [&str; 0]);
 }
@@ -670,38 +673,32 @@ fn prompts_sent_during_startup_and_interruption_arrive_once_in_order() {
 fn waiting_prompts_survive_a_restart_during_work_and_during_startup() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let working = server.start("working");
-    server.send(working, "wait one");
+    let working = server.start("working", "wait one");
     until("the agent beginning", || {
         (received(&paths, "working") == ["wait one"]).then_some(())
     });
     accept(&paths, working, "steer");
-    let starting = server.create("delayed");
-    let start = paths.state().join("delayed/start");
-    fs::write(&start, []).unwrap();
-    server.ready(starting);
-    server.stop(starting);
-    fs::remove_file(&start).unwrap();
+    let starting = server.stalled("delayed");
     accept(&paths, starting, "early");
     drop(server);
 
-    fs::write(&start, []).unwrap();
+    fs::write(paths.state().join("delayed/start"), []).unwrap();
     let server = serve(&paths);
     until("the prompts arriving", || {
-        (received(&paths, "working").len() == 3 && received(&paths, "delayed").len() == 1)
+        (received(&paths, "working").len() == 3 && received(&paths, "delayed").len() == 2)
             .then_some(())
     });
     server.ready(working);
     server.ready(starting);
     assert_eq!(received(&paths, "working"), ["wait one", CONTINUE, "steer"]);
-    assert_eq!(received(&paths, "delayed"), ["early"]);
+    assert_eq!(received(&paths, "delayed"), ["begin", "early"]);
 }
 
 #[test]
 fn a_prompt_sent_as_the_agent_stops_starts_another() {
     let (_dir, paths) = roots();
     let server = serve_with(&paths, &["--park-after", "100"]);
-    let session = server.create("crash");
+    let session = server.start("crash", "begin");
     let checkout = paths.state().join("crash");
     // The agent stays after SIGTERM until released.
     until("parking the agent", || {
@@ -711,7 +708,7 @@ fn a_prompt_sent_as_the_agent_stops_starts_another() {
     assert_eq!(waiting(&paths, session), ["late"]);
     fs::write(checkout.join("release"), []).unwrap();
     until("the prompt arriving", || {
-        (received(&paths, "crash") == ["late"]).then_some(())
+        (received(&paths, "crash") == ["begin", "late"]).then_some(())
     });
 }
 
@@ -719,9 +716,9 @@ fn a_prompt_sent_as_the_agent_stops_starts_another() {
 fn a_send_racing_with_parking_or_archiving_is_delivered_or_refused() {
     let (_dir, paths) = roots();
     let server = serve_with(&paths, &["--park-after", "0"]);
-    let session = server.create("race");
+    let session = server.start("race", "begin");
     let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
-    let mut sent = Vec::new();
+    let mut sent = vec!["begin".to_owned()];
     for round in 0..10 {
         let parked = format!("parked {round}");
         accept(&paths, session, &parked);
@@ -759,8 +756,7 @@ fn a_send_racing_with_parking_or_archiving_is_delivered_or_refused() {
 fn a_failed_start_keeps_its_prompt_for_the_next_send() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let session = server.create("startup");
-    server.stopped(session);
+    let session = server.stalled("startup");
     let mut view = Client::new(&paths);
     view.send(1, RequestBody::OpenConversation { session });
     while view.reply(1) != ResponseBody::SnapshotEnd {}
@@ -779,24 +775,22 @@ fn a_failed_start_keeps_its_prompt_for_the_next_send() {
     fs::write(paths.state().join("startup/start"), []).unwrap();
     accept(&paths, session, "next");
     until("both prompts arriving", || {
-        (received(&paths, "startup").len() == 2).then_some(())
+        (received(&paths, "startup").len() == 3).then_some(())
     });
-    assert_eq!(received(&paths, "startup"), ["kept", "next"]);
+    assert_eq!(received(&paths, "startup"), ["begin", "kept", "next"]);
 }
 
 #[test]
 fn failed_and_blocked_agents_leave_another_session_usable() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let healthy = server.start("healthy");
-    let blocked = server.start("blocked");
+    let healthy = server.begin("healthy");
     let large = "x".repeat(900_000);
-    server.send(blocked, &large);
+    let blocked = server.start("blocked", &large);
     until("blocked agent receiving the start of a prompt", || {
         (fs::read(paths.state().join("blocked/received")).ok()? == b"{").then_some(())
     });
-    let broken = server.start("broken");
-    server.send(broken, &large);
+    let broken = server.start("broken", &large);
     let failure = server.stopped(broken);
     assert!(
         failure["Failed"].as_str().unwrap().contains("input"),
@@ -807,35 +801,18 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     assert_eq!(items[0], user(&large));
     assert_eq!(items[1]["Outcome"], failure);
 
-    let session = server.create("startup");
-    let startup = until("failing to start", || {
-        let state = server.state(session);
-        state["Stopped"]["Failed"].as_str().map(String::from)
-    });
-    assert!(startup.contains("fixture startup failed"), "{startup}");
-    let bad = server.start("malformed");
-    server.send(bad, "bad");
+    let bad = server.start("malformed", "bad");
     assert!(
         server.stopped(bad)["Failed"]
             .as_str()
             .unwrap()
             .contains("ACP")
     );
-    let quit = server.start("unexpected");
-    server.send(quit, "quit");
+    let quit = server.start("unexpected", "quit");
     assert_eq!(server.stopped(quit), json!({"Exited":{"code":7}}));
     server.send(healthy, "still here");
     server.ready(healthy);
-    assert_eq!(server.items(healthy), work("still here", "Completed"));
-
-    let broken_exe = paths.state().join("broken-exe");
-    fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
-    fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::rename(broken_exe, paths.state().join("agent")).unwrap();
-    assert!(matches!(
-        create(&paths, "interpreter"),
-        ResponseBody::Error { .. }
-    ));
+    assert_eq!(server.items(healthy)[3..], work("still here", "Completed"));
     assert_eq!(server.state(blocked), json!({"Working":1}));
     server.stop(blocked);
     server.stop(healthy);
@@ -845,9 +822,8 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
 fn restart_continues_interrupted_work_without_replaying_prompts() {
     let (_dir, paths) = roots();
     let mut server = serve(&paths);
-    let session = server.start("crash");
+    let session = server.start("crash", "done");
     let received = paths.state().join("crash/received");
-    server.send(session, "done");
     server.ready(session);
     server.send(session, "wait here");
     let before = until("child receiving both prompts", || {
@@ -914,28 +890,31 @@ struct Agent<'a> {
 }
 
 impl<'a> Agent<'a> {
-    fn start(paths: &'a Paths, listener: TcpListener, root: &Path, harness: &'static str) -> Self {
-        let directory = root.join("project").display().to_string();
+    /// Starts an agent on `settings` that answers its first prompt, and returns the request that
+    /// prompt made of the provider.
+    fn start(
+        paths: &'a Paths,
+        listener: TcpListener,
+        root: &Path,
+        harness: &'static str,
+        settings: &[(&str, &str)],
+    ) -> (Self, Value) {
         let start = RequestBody::StartSession {
-            directory,
+            directory: root.join("project").display().to_string(),
             harness: harness.into(),
+            settings: common::chosen(settings),
             mode: ApprovalMode::Yolo,
+            text: "Say hello.".into(),
         };
-        let ResponseBody::SessionStarted { session } = request(paths, start) else {
-            panic!("start failed")
-        };
-        let db = Connection::open(paths.database()).unwrap();
-        until("waiting for the agent", || {
-            let sql = "SELECT state FROM sessions WHERE id=?";
-            let state: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
-            (state == r#""Ready""#).then_some(())
-        });
-        Self {
+        let agent = Self {
             paths,
             listener,
             harness,
-            id: session,
-        }
+            id: common::started(request(paths, start)),
+        };
+        let (mut stream, body) = agent.accept();
+        agent.answer(&mut stream, "Hello.");
+        (agent, body)
     }
 
     fn accept(&self) -> (TcpStream, Value) {
@@ -1049,7 +1028,7 @@ fn goose_resumes_its_context() {
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
     let daemon = goose_daemon(root, &paths, &listener, &[]);
-    let goose = Agent::start(&paths, listener, root, "goose");
+    let (goose, _) = Agent::start(&paths, listener, root, "goose", &[]);
     let session = goose.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = goose.send(&format!("Read {path}."));
@@ -1117,7 +1096,7 @@ fn goose_resumes_its_context() {
     while let ResponseBody::Item { .. } = view.reply(1) {
         items += 1;
     }
-    assert_eq!(items, 19);
+    assert_eq!(items, 22);
     assert_eq!(archive(false), ResponseBody::Accepted);
     let body = goose.ask("And the color?", "Red.");
     assert!(context(&body, "Red maple."), "{body}");
@@ -1167,7 +1146,7 @@ fn pi_resumes_its_context() {
     let root = dir.path();
     let listener = configure_pi(root, &paths);
     let daemon = pi_daemon(root, &paths);
-    let pi = Agent::start(&paths, listener, root, "pi");
+    let (pi, _) = Agent::start(&paths, listener, root, "pi", &[]);
     let session = pi.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = pi.send(&format!("Read {path}."));
@@ -1212,7 +1191,7 @@ fn pi_resumes_its_context() {
     // Interrupting a held answer leaves Pi ready for the next prompt.
     let (mut held, _) = pi.send("Continue.");
     chunk(&mut held, &json!({"content":"Partial"}), None);
-    let interrupt = RequestBody::Interrupt { session, work: 4 };
+    let interrupt = RequestBody::Interrupt { session, work: 5 };
     assert_eq!(request(&paths, interrupt), ResponseBody::Accepted);
     let db = Connection::open(paths.database()).unwrap();
     until("settling the interrupted work", || {
@@ -1453,7 +1432,18 @@ fn goose_starts_a_child_and_hears_from_it() {
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
     let _daemon = goose_daemon(root, &paths, &listener, &[]);
-    let agent = Agent::start(&paths, listener, root, "goose");
+    let harness = "goose".into();
+    let ResponseBody::Models { models } = request(&paths, RequestBody::ListModels { harness })
+    else {
+        panic!("expected models")
+    };
+    // Goose asks a model that takes effort through an API the loopback provider doesn't speak.
+    let plain = |model: &&Model| model.efforts.iter().all(|effort| effort.value == "off");
+    let model = &*models.iter().rfind(plain).unwrap().id;
+    assert_ne!(model, "fixture", "{models:?}");
+    let settings = [("model", model), ("effort", "off")];
+    let (agent, body) = Agent::start(&paths, listener, root, "goose", &settings);
+    assert_eq!(body["model"], model, "{body}");
     starts_a_child_and_hears_from_it(&agent);
     hears_of_a_commands_end(&agent, root);
 }
@@ -1465,7 +1455,10 @@ fn pi_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_pi(root, &paths);
     let _daemon = pi_daemon(root, &paths);
-    let agent = Agent::start(&paths, listener, root, "pi");
+    let settings = [("model", "loopback/reflect"), ("effort", "high")];
+    let (agent, body) = Agent::start(&paths, listener, root, "pi", &settings);
+    assert_eq!(body["model"], "reflect", "{body}");
+    assert_eq!(body["reasoning_effort"], "high", "{body}");
     starts_a_child_and_hears_from_it(&agent);
     hears_of_a_commands_end(&agent, root);
 }
@@ -1477,7 +1470,10 @@ fn claude_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let _daemon = claude_daemon(root, &paths);
-    let agent = Agent::start(&paths, listener, root, "claude");
+    let settings = [("model", "claude-haiku-5-5"), ("effort", "high")];
+    let (agent, body) = Agent::start(&paths, listener, root, "claude", &settings);
+    assert_eq!(body["model"], "claude-haiku-5-5", "{body}");
+    assert_eq!(body["output_config"]["effort"], "high", "{body}");
     starts_a_child_and_hears_from_it(&agent);
     hears_of_a_commands_end(&agent, root);
 }
@@ -1489,7 +1485,7 @@ fn claude_resumes_its_context() {
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let daemon = claude_daemon(root, &paths);
-    let claude = Agent::start(&paths, listener, root, "claude");
+    let (claude, _) = Agent::start(&paths, listener, root, "claude", &[]);
     let session = claude.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = claude.send(&format!("Read {path}."));
@@ -1556,7 +1552,7 @@ fn settings_apply_to_running_agents_and_when_stopped_ones_start() {
         )
     };
     let pair = |id: &str, value: &str| (id.to_owned(), value.to_owned());
-    let id = server.start("chosen");
+    let id = server.begin("chosen");
     assert!(matches!(
         configure(id, "effort", "high"),
         ResponseBody::Error { .. }
@@ -1592,7 +1588,7 @@ fn settings_apply_to_running_agents_and_when_stopped_ones_start() {
     );
     server.stop(id);
 
-    let refused = server.start("refuse");
+    let refused = server.begin("refuse");
     assert_eq!(
         configure(refused, "model", "reflect"),
         ResponseBody::Error {
@@ -1603,4 +1599,89 @@ fn settings_apply_to_running_agents_and_when_stopped_ones_start() {
         server.stored(refused),
         [pair("model", "fixture"), pair("effort", "off")]
     );
+}
+
+#[test]
+fn a_session_starts_on_what_the_user_chose() {
+    let (_dir, paths) = roots();
+    let _daemon = common::scripted(&paths, &[]);
+    // Only Reflect takes a high effort.
+    let settings = [("effort", "high"), ("model", "reflect")];
+    let mode = ApprovalMode::Manual;
+    let start = common::starting(&paths, "chosen", "fixture", &settings, mode, "one");
+    common::started(request(&paths, start));
+    assert_eq!(common::received(&paths, "chosen", 1).len(), 1);
+    let session = common::session(&paths, "chosen-1");
+    assert_eq!(
+        values(&session.settings),
+        [("model", "reflect"), ("effort", "high")]
+    );
+    assert_eq!((session.mode, &*session.title), (mode, "one"));
+}
+
+#[test]
+fn a_session_that_cannot_start_as_chosen_leaves_nothing() {
+    let (_dir, paths) = roots();
+    let _daemon = common::scripted(&paths, &[]);
+    let refused = |checkout: &str, settings: &[(&str, &str)]| {
+        let reply = request(&paths, starting(&paths, checkout, settings, "one"));
+        let ResponseBody::Error { message } = reply else {
+            panic!("started: {reply:?}")
+        };
+        assert_eq!(common::sessions(&paths), []);
+        assert_eq!(received(&paths, checkout), [] as [&str; 0]);
+        message
+    };
+    assert_eq!(
+        refused("startup", &[]),
+        "Fixture exited during startup: Code(1) fixture startup failed"
+    );
+    assert_eq!(
+        refused("other", &[("effort", "high")]),
+        "the agent set effort to off, not high. It offers off"
+    );
+    assert_eq!(
+        refused("refuse", &[("model", "reflect")]),
+        "the agent set model to fixture, not reflect. It offers fixture, reflect. \
+            It refused: Model refused"
+    );
+    let broken_exe = paths.state().join("broken-exe");
+    fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
+    fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::rename(broken_exe, paths.state().join("agent")).unwrap();
+    refused("interpreter", &[]);
+}
+
+#[test]
+fn a_starting_session_delays_no_other_request_and_is_not_there_until_it_runs() {
+    let (_dir, paths) = roots();
+    let mut daemon = common::scripted(&paths, &[]);
+    let mut client = Client::new(&paths);
+    let launched = |count| {
+        until("the agent starting", || {
+            let launched = fs::read_to_string(paths.state().join("delayed/launched")).ok()?;
+            (launched.lines().count() == count).then_some(())
+        });
+    };
+    client.send(1, starting(&paths, "delayed", &[], "one"));
+    launched(1);
+    client.send(2, RequestBody::ListHarnesses);
+    assert!(matches!(client.reply(2), ResponseBody::Harnesses { .. }));
+    assert_eq!(common::sessions(&paths), []);
+    // One that urd stops while it starts leaves nothing.
+    daemon.signal(Signal::TERM);
+    daemon.wait();
+
+    let _daemon = common::scripted(&paths, &[]);
+    assert_eq!(common::sessions(&paths), []);
+    let client = Client::new(&paths);
+    client.send(1, starting(&paths, "delayed", &[], "two"));
+    launched(2);
+    // The session is urd's to start, whether or not the client waits.
+    drop(client);
+    fs::write(paths.state().join("delayed/start"), []).unwrap();
+    until("the prompt arriving", || {
+        (received(&paths, "delayed") == ["two"]).then_some(())
+    });
+    assert_eq!(common::sessions(&paths).len(), 1);
 }

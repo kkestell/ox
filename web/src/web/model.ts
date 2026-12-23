@@ -324,7 +324,7 @@ export class Model {
    */
   async addWorkspace(path: string, draft: string | null) {
     const from = routeKey(this.state.route);
-    if (draft !== null && !this.hold(draft)) return;
+    if (draft !== null && !this.hold(draft, "moving")) return;
     const result = await this.run("Can’t Add Workspace", {
       type: "workspace.add",
       path,
@@ -421,46 +421,37 @@ export class Model {
   /**
    * Starts a session with the draft as its first prompt, showing the session
    * if the draft is still what the page shows. The draft stays until urd has
-   * a session for it, so a refused one keeps its text. If urd then refuses
-   * the prompt, the text waits in the session's composer.
+   * a session for it, so a refused one keeps its text.
    */
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);
     const agent = draft && draftAgent(draft, this.state.server?.agents);
     if (!draft || !agent || !sendable(draft, agent)) return;
-    this.hold(id);
+    this.hold(id, "starting");
     const { cwd, text, mode } = draft;
     const started = await this.run("Can’t Start Session", {
       type: "session.create",
       agent: agent.id,
       cwd,
       mode,
+      text,
     });
     if (started === undefined) {
       this.release(id);
       return;
     }
-    const { session } = started;
-    const sent = await this.run("Can’t Send", {
-      type: "session.prompt",
-      session,
-      text,
-    });
-    if (sent === undefined) {
-      this.putComposed(session, { text, cwd, pending: false });
-    }
     this.dropDraft(id);
     const { route } = this.state;
     if (route.kind === "draft" && route.id === id) {
-      this.navigate({ kind: "session", id: session });
+      this.navigate({ kind: "session", id: started.session });
     }
   }
 
   /** Marks a draft pending. Returns false if it is gone or pending already. */
-  private hold(id: string) {
+  private hold(id: string, pending: "moving" | "starting") {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return false;
-    this.putDraft({ ...draft, pending: true });
+    this.putDraft({ ...draft, pending });
     return true;
   }
 

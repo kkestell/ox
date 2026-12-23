@@ -114,8 +114,8 @@ class Page {
     });
   }
 
-  /** Starts a session in a new folder called `name`, with `prompt`. */
-  async start(name: string, prompt: string, agent = "fixture") {
+  /** Sends a draft in a new folder called `name`, with `prompt`. */
+  async draft(name: string, prompt: string, agent: string) {
     const folder = join(home, name);
     mkdirSync(folder);
     await this.model.addWorkspace(folder, null);
@@ -124,6 +124,12 @@ class Page {
     this.model.chooseAgent(route.id, agent);
     this.model.editDraft(route.id, { text: prompt });
     await this.model.submitDraft(route.id);
+    return folder;
+  }
+
+  /** Starts a session as `draft` does, and returns it with its folder. */
+  async start(name: string, prompt: string, agent = "fixture") {
+    const folder = await this.draft(name, prompt, agent);
     const shown = this.model.state.route;
     if (shown.kind !== "session") throw new Error("expected a session");
     return { id: shown.id, folder };
@@ -323,16 +329,20 @@ test("a child nests under its parent, and each shows the other’s messages", as
   page.stop();
 });
 
-test("an agent that fails to start says why and leaves the prompt waiting", async () => {
+test("a session whose agent fails to start says why and leaves its draft", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id } = await page.start("startup", "Hello");
-  await page.until(
-    ({ server }) =>
-      server?.watched?.id === id && server.watched.failure !== null,
-  );
-  expect(page.watched?.failure).toContain("fixture startup failed");
-  expect(page.watched?.steers).toEqual([{ from: "User", text: "Hello" }]);
+  const folder = await page.draft("startup", "Hello", "fixture");
+  const { dialog, drafts, server } = page.model.state;
+  expect(dialog).toMatchObject({
+    title: "Can’t Start Session",
+    message: "Fixture exited during startup: Code(1) fixture startup failed",
+  });
+  expect([...drafts.values()]).toMatchObject([
+    { cwd: folder, text: "Hello", pending: false },
+  ]);
+  const cwds = [...(server?.sessions.values() ?? [])].map(({ cwd }) => cwd);
+  expect(cwds).not.toContain(folder);
   page.stop();
 });
 

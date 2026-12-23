@@ -187,6 +187,8 @@ pub(super) struct Session {
     unapplied: Vec<(String, String)>,
     /// The stored value to ask the starting agent for next.
     pub next: Option<(String, String)>,
+    /// Why the starting agent last refused a stored value.
+    refused: Option<String>,
     /// Whether the agent has yet to apply or refuse a setting.
     pub configuring: bool,
     /// The agent's answer to the requested setting, not yet given to the requester.
@@ -231,6 +233,7 @@ impl Session {
             settings,
             reported: Vec::new(),
             next: None,
+            refused: None,
             configuring: false,
             configured: None,
             items,
@@ -463,7 +466,7 @@ impl Session {
         true
     }
 
-    /// Apply `change`. Fails if the agent started without a setting another session chose.
+    /// Apply `change`. Fails if the agent started without a setting chosen for it.
     pub fn apply(&mut self, change: Change) -> Result<()> {
         match change {
             Change::Ready(settings) => {
@@ -474,10 +477,11 @@ impl Session {
                 self.reported = settings;
             }
             Change::Settings(settings) => self.settings = settings,
-            // A stored value the agent refuses at startup is dropped.
+            // A stored value the agent refuses at startup is dropped, unless it was chosen.
             Change::Configured(result) => {
                 self.configuring = false;
                 if self.state == State::Starting {
+                    self.refused = result.err().or(self.refused.take());
                     self.apply_stored()?;
                 } else {
                     self.configured = Some(result);
@@ -579,11 +583,13 @@ impl Session {
             let actual = self.settings.iter().find(|s| s.id == *id);
             let actual = actual.with_context(|| format!("the agent has no setting {id}"))?;
             let offered: Vec<_> = actual.choices.iter().map(|c| c.value.as_str()).collect();
+            let refused = self.refused.as_ref();
             ensure!(
                 actual.value == *value,
-                "the agent set {id} to {}, not {value}. It offers {}",
+                "the agent set {id} to {}, not {value}. It offers {}{}",
                 actual.value,
-                offered.join(", ")
+                offered.join(", "),
+                refused.map_or_else(String::new, |error| format!(". It refused: {error}"))
             );
         }
         self.state = State::Ready;

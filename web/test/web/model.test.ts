@@ -308,6 +308,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
     agent: "test",
     cwd: work,
     mode: "yolo",
+    text: "Fix the bug",
   });
 
   // While on its way it cannot change, be discarded, or be sent again.
@@ -326,42 +327,14 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
 
   const accepted = page.model.submitDraft(id);
   page.emit({ type: "session", session: summary("s9", "opening") });
-  page.last("session.create").resolve({ session: "s9" });
-  await Promise.resolve();
-  await Promise.resolve();
-  // The draft shows until its prompt is taken.
+  // The draft shows until urd says which session is its own.
   expect(page.state.route).toEqual({ kind: "draft", id });
-  expect(page.last("session.prompt").command).toEqual({
-    type: "session.prompt",
-    session: "s9",
-    text: "Fix the bug",
-  });
-  page.last("session.prompt").resolve(null);
+  page.last("session.create").resolve({ session: "s9" });
   await accepted;
   expect(page.state.drafts.size).toBe(0);
   expect(page.state.route).toEqual({ kind: "session", id: "s9" });
   expect(page.path).toBe("/session/s9");
   expect(page.commands().at(-1)).toEqual(watch("s9"));
-});
-
-test("a draft whose prompt is refused leaves its text in its session's composer", async () => {
-  const page = new Page();
-  page.connect(snapshot());
-  const id = draft(page, "Fix the bug");
-  const submitted = page.model.submitDraft(id);
-  page.emit({ type: "session", session: summary("s9") });
-  page.last("session.create").resolve({ session: "s9" });
-  await Promise.resolve();
-  await Promise.resolve();
-  page.last("session.prompt").reject(new Error("agent not found"));
-  await submitted;
-  expect(page.state.drafts.size).toBe(0);
-  expect(page.state.route).toEqual({ kind: "session", id: "s9" });
-  expect(page.state.composing.get("s9")).toMatchObject({
-    text: "Fix the bug",
-    pending: false,
-  });
-  expect(page.state.dialog).toMatchObject({ message: "agent not found" });
 });
 
 test("a draft on the agent's defaults waits for the agent to say what they are", () => {
@@ -421,7 +394,7 @@ test("a draft waits for the workspace it asked for, and keeps its own if refused
   expect(page.state.drafts.get(id)).toMatchObject({
     cwd: work,
     text: "Go",
-    pending: true,
+    pending: "moving",
   });
   expect(creates(page)).toEqual([]);
 
@@ -461,9 +434,6 @@ test("replies in reverse order settle each draft, and only the shown one routes"
     done: Promise<void>,
   ) => {
     sent?.resolve({ session });
-    await Promise.resolve();
-    await Promise.resolve();
-    page.last("session.prompt").resolve(null);
     await done;
   };
 

@@ -18,15 +18,14 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
-    Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, SessionState,
-    ToolCall,
+    Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
 };
 use ur_tools::{Plan, Tools};
 
 use super::session::{Permit, Session};
-use super::store::{NewChild, Setup, Stopped, Store};
+use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
-    Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
+    Agent, Author, ChildExit, Command, Conversation, Harness, Message, Prompt, Setting, State, Stop,
 };
 use crate::log::Log;
 use crate::mcp;
@@ -86,6 +85,15 @@ struct Summaries {
 }
 
 impl Summaries {
+    /// List a session, and tell the watchers.
+    fn add(&mut self, info: SessionInfo) {
+        let row = ResponseBody::Session {
+            session: info.clone(),
+        };
+        self.rows.insert(info.id, info);
+        Watch::publish(&mut self.watchers, &Arc::from([row]));
+    }
+
     /// Change the row of session `id`, which exists, and tell the watchers.
     fn update(&mut self, id: i64, update: impl FnOnce(&mut SessionInfo)) {
         let info = self.rows.get_mut(&id).expect("every session has a row");
@@ -97,11 +105,12 @@ impl Summaries {
     }
 }
 
-/// Who creates a session, which decides its approval mode.
-enum Creator<'a> {
-    User(ApprovalMode),
-    /// The child takes the parent's.
-    Parent(&'a NewChild),
+/// The ways to and from an agent process.
+struct Pipes {
+    write: Sender<Vec<u8>>,
+    rx: Receiver<Input>,
+    /// Gives the end of the agent's standard error once it closes that.
+    stderr: JoinHandle<String>,
 }
 
 pub(crate) enum Action {
@@ -179,6 +188,16 @@ fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
         };
     }
     Ok(command)
+}
+
+/// `chosen` as settings an agent must start with, which ones without choices are.
+fn required(chosen: BTreeMap<String, String>) -> impl Iterator<Item = Setting> {
+    chosen.into_iter().map(|(id, value)| Setting {
+        name: id.clone(),
+        id,
+        value,
+        choices: Vec::new(),
+    })
 }
 
 /// The existing directory at `path`, with symlinks resolved.
@@ -352,15 +371,90 @@ impl Sessions {
         })
     }
 
-    /// Create a session of the user's and start its agent.
+    /// Start an agent in `directory` with the `chosen` settings, and create a session of the
+    /// user's for it to take `text` in. Until the agent runs on them there is no session.
     pub fn start(
         self: &Arc<Self>,
         directory: &str,
         harness: &str,
+        chosen: BTreeMap<String, String>,
         mode: ApprovalMode,
+        text: String,
     ) -> Result<i64> {
         let directory = existing(Path::new(directory))?;
-        self.create(&directory, harness, &[], &Creator::User(mode))
+        let path = directory.to_str().context("directory is not UTF-8")?;
+        let harness = self.harness(harness)?;
+        let name = harness.name();
+        let id = self.store.reserve()?;
+        let (agent, launch, token) = self.agent(harness, id, None, &directory)?;
+        let settings = required(chosen).collect();
+        let mut conversation = Conversation {
+            session: Session::new(None, settings, Vec::new(), Vec::new()),
+            agent,
+        };
+        let (tx, rx) = mpsc::sync_channel(4);
+        let input = tx.clone();
+        let begin = |pid, pipes: &Pipes| {
+            if !conversation.begin(pipes)? {
+                return Ok(None);
+            }
+            let session = &mut conversation.session;
+            // So an urd that is stopping its agents creates none.
+            let _spawning = self.spawning.read().unwrap();
+            let new = NewSession {
+                id,
+                child: None,
+                directory: path,
+                harness: harness.id(),
+                mode,
+                state: session.state.clone(),
+                settings: &session.settings,
+                conversation: session.conversation.as_deref(),
+                message: &Message {
+                    from: Author::User,
+                    text,
+                },
+            };
+            let slot = Arc::new(Mutex::new(Some(input.clone())));
+            let first = self.create(&mut self.summaries.lock().unwrap(), &new, name, &slot)?;
+            session.wait(vec![first]);
+            let holder = Holder {
+                session: id,
+                token,
+                input,
+            };
+            self.agents.lock().unwrap().insert(pid, Some(holder));
+            Ok(Some(()))
+        };
+        let ((), child, pipes) = self.attempt(name, launch, &directory, (tx, rx), begin)?;
+        self.serve(id, name, conversation, child, Ok(pipes));
+        Ok(id)
+    }
+
+    /// Run `launch` in `directory`, serving no session, and do `work` with the process and its
+    /// pipes, whose channel is `(tx, rx)`. If `work` fails, or gives none because the agent closed
+    /// a pipe, the process has ended when this returns why.
+    fn attempt<T>(
+        &self,
+        name: &str,
+        launch: Launch,
+        directory: &Path,
+        (tx, rx): (SyncSender<Input>, Receiver<Input>),
+        work: impl FnOnce(Pid, &Pipes) -> Result<Option<T>>,
+    ) -> Result<(T, Child, Pipes)> {
+        let mut child = self.spawn(&launch, directory, None)?;
+        let pid = Pid::from_child(&child);
+        let pipes = Pipes::open(&mut child, launch.first, tx, rx);
+        let failed = match pipes.and_then(|pipes| Ok((work(pid, &pipes)?, pipes))) {
+            Ok((Some(done), pipes)) => return Ok((done, child, pipes)),
+            Ok((None, pipes)) => Ok(pipes),
+            Err(error) => Err(error),
+        };
+        // An agent that closed a pipe by exiting keeps its exit code.
+        let _ = child.kill();
+        let exit = exit(self.reap(&mut child)?);
+        let stderr = failed?.stderr.join().unwrap_or_default();
+        bail!("{name} exited during startup: {exit:?} {}", stderr.trim())
     }
 
     /// Create a child of the session whose agent holds `token`, in `directory` and on
@@ -369,7 +463,7 @@ impl Sessions {
     pub fn start_child(
         self: &Arc<Self>,
         token: &str,
-        name: ChildName,
+        name: &ChildName,
         message: String,
         directory: Option<String>,
         harness: Option<String>,
@@ -398,22 +492,32 @@ impl Sessions {
             Vec::new()
         };
         settings.retain(|setting| !chosen.contains_key(&setting.id));
-        settings.extend(chosen.into_iter().map(|(id, value)| Setting {
-            name: id.clone(),
-            id,
-            value,
-            choices: Vec::new(),
-        }));
-        let from = Author::Session(self.summaries.lock().unwrap().rows[&id].name.clone());
-        let child = NewChild {
-            parent: id,
-            name,
-            message: Message {
-                from,
+        settings.extend(required(chosen));
+        let harness = self.harness(&harness)?;
+        let slot = Arc::<Slot>::default();
+        // Until the agent starts, so nothing else can reach the session first.
+        let mut agent = slot.lock().unwrap();
+        let child = self.store.reserve()?;
+        let mut list = self.summaries.lock().unwrap();
+        let new = NewSession {
+            id: child,
+            child: Some((id, name)),
+            directory: directory.to_str().context("directory is not UTF-8")?,
+            harness: harness.id(),
+            mode: list.rows[&id].mode,
+            state: State::Stopped(Stop::Parked),
+            settings: &settings,
+            conversation: None,
+            message: &Message {
+                from: Author::Session(list.rows[&id].name.clone()),
                 text: message,
             },
         };
-        self.create(&directory, &harness, &settings, &Creator::Parent(&child))
+        self.create(&mut list, &new, harness.name(), &slot)?;
+        drop(list);
+        self.start_agent(&mut agent, child)
+            .context("the session exists, but its agent did not start")?;
+        Ok(child)
     }
 
     /// Carry out `call` for the agent that holds `token`, once the user allows it if its
@@ -537,50 +641,33 @@ impl Sessions {
         Ok((holder.session, holder.input.clone()))
     }
 
-    /// Create a session in `directory`, from [`existing`], and start its agent.
+    /// Save session `new`, whose harness is named `harness`, and add it to `list`, reached through
+    /// `slot`. Returns its first message.
     fn create(
-        self: &Arc<Self>,
-        directory: &Path,
+        &self,
+        list: &mut Summaries,
+        new: &NewSession,
         harness: &str,
-        settings: &[Setting],
-        creator: &Creator,
-    ) -> Result<i64> {
-        let harness = self.harness(harness)?;
-        let directory = directory.to_str().context("directory is not UTF-8")?;
-        let slot = Arc::<Slot>::default();
-        // Until the agent starts, so nothing else can reach the session first.
-        let mut agent = slot.lock().unwrap();
-        let mut list = self.summaries.lock().unwrap();
-        let (mode, child) = match creator {
-            Creator::User(mode) => (*mode, None),
-            Creator::Parent(child) => (list.rows[&child.parent].mode, Some(*child)),
-        };
-        let (id, name) = (self.store).create(directory, harness.id(), settings, mode, child)?;
-        let info = SessionInfo {
-            id,
-            parent: child.map(|child| child.parent),
+        slot: &Arc<Slot>,
+    ) -> Result<Prompt> {
+        let (name, first) = self.store.create(new)?;
+        self.slots.lock().unwrap().insert(new.id, Arc::clone(slot));
+        list.add(SessionInfo {
+            id: new.id,
+            parent: new.child.map(|(parent, _)| parent),
             name,
-            directory: directory.into(),
-            harness: harness.name().into(),
+            directory: new.directory.into(),
+            harness: harness.into(),
             title: String::new(),
-            settings: settings.to_vec(),
+            settings: new.settings.to_vec(),
             archived: false,
             paused: false,
-            mode,
+            mode: new.mode,
             asking: false,
             processes: Vec::new(),
-            state: SessionState::Stopped(Stop::Parked),
-        };
-        let row = ResponseBody::Session {
-            session: info.clone(),
-        };
-        list.rows.insert(id, info);
-        self.slots.lock().unwrap().insert(id, Arc::clone(&slot));
-        Watch::publish(&mut list.watchers, &Arc::from([row]));
-        drop(list);
-        self.start_agent(&mut agent, id)
-            .context("the session exists, but its agent did not start")?;
-        Ok(id)
+            state: new.state.summary(),
+        });
+        Ok(first)
     }
 
     /// Change `setting` of session `id` to `value`, one of its choices.
@@ -682,6 +769,28 @@ impl Sessions {
         result.recv().context("the agent stopped")?
     }
 
+    /// How to run `harness` in `directory` for session `id`, resuming `conversation` if it has
+    /// one, and the token its tool server shows to act for the session.
+    fn agent(
+        &self,
+        harness: &Harness,
+        id: i64,
+        conversation: Option<&str>,
+        directory: &Path,
+    ) -> Result<(Agent, Launch, String)> {
+        let home = self.home(harness)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let socket = self.socket.to_str().context("socket path is not UTF-8")?;
+        let session = id.to_string();
+        let tools = ToolServer {
+            program: env::current_exe()?,
+            instructions: mcp::instructions(&session),
+            args: vec!["mcp".into(), socket.into(), session, token.clone()],
+        };
+        let (agent, launch) = Agent::start(harness, id, conversation, directory, &home, &tools);
+        Ok((agent, launch, token))
+    }
+
     /// Start an agent for session `id`, whose locked and empty slot is `slot`.
     fn start_agent(self: &Arc<Self>, slot: &mut Option<SyncSender<Input>>, id: i64) -> Result<()> {
         let Stopped {
@@ -697,30 +806,15 @@ impl Sessions {
             settings,
         } = setup;
         let harness = self.harness(&harness)?;
-        let home = self.home(harness)?;
-        let token = uuid::Uuid::new_v4().to_string();
-        let socket = self.socket.to_str().context("socket path is not UTF-8")?;
-        let session = id.to_string();
-        let tools = ToolServer {
-            program: env::current_exe()?,
-            instructions: mcp::instructions(&session),
-            args: vec!["mcp".into(), socket.into(), session, token.clone()],
-        };
-        let (agent, launch) = Agent::start(
-            harness,
-            id,
-            conversation.as_deref(),
-            Path::new(&directory),
-            &home,
-            &tools,
-        );
+        let directory = Path::new(&directory);
+        let (agent, launch, token) = self.agent(harness, id, conversation.as_deref(), directory)?;
         let (tx, rx) = mpsc::sync_channel(4);
         let holder = Holder {
             session: id,
             token,
             input: tx.clone(),
         };
-        let mut child = self.spawn(&launch, Path::new(&directory), Some(holder))?;
+        let mut child = self.spawn(&launch, directory, Some(holder))?;
         let mut conversation = Conversation {
             session: Session::new(parent, settings, items, waiting),
             agent,
@@ -732,12 +826,26 @@ impl Sessions {
         self.publish(id, |info| conversation.session.summarize(info));
         // So the next urd starts the agent for the messages waiting if this one stops first.
         let saved = self.save(id, &mut conversation.session);
+        let pipes = saved.and_then(|()| Pipes::open(&mut child, launch.first, tx, rx));
+        self.serve(id, harness.name(), conversation, child, pipes);
+        Ok(())
+    }
+
+    /// Run session `id`'s `conversation` with its agent, the harness named `name`, on a thread
+    /// that ends with the agent.
+    fn serve(
+        self: &Arc<Self>,
+        id: i64,
+        name: &str,
+        mut conversation: Conversation,
+        mut child: Child,
+        pipes: Result<Pipes>,
+    ) {
         let sessions = Arc::clone(self);
-        let name = harness.name().to_owned();
+        let name = name.to_owned();
         thread::spawn(move || {
-            let start = (&*name, launch.first);
             let result =
-                saved.and_then(|()| conversation.run(&sessions, id, &mut child, start, (tx, &rx)));
+                pipes.and_then(|pipes| conversation.run(&sessions, id, &name, &mut child, pipes));
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 conversation.session.closed(Stop::Failed(error.to_string()));
@@ -751,7 +859,6 @@ impl Sessions {
                 sessions.log.line(&format!("session {id}: {error:#}"));
             }
         });
-        Ok(())
     }
 
     /// Record that `session` has no agent, and start another for the messages still waiting.
@@ -808,48 +915,54 @@ fn permit(input: &SyncSender<Input>, approval: Option<Approval>) -> Result<Permi
         .context("your turn ended before this call could run")?
 }
 
-fn pipes(
-    child: &mut Child,
-    tx: SyncSender<Input>,
-) -> Result<(Sender<Vec<u8>>, JoinHandle<String>)> {
-    let mut stdout = child.stdout.take().expect("spawned with piped stdout");
-    let output = tx.clone();
-    thread::Builder::new().spawn(move || {
-        let mut read = || {
-            let mut bytes = vec![0; 64 * 1024];
-            loop {
-                let n = stdout.read(&mut bytes)?;
-                if n == 0 {
-                    return Ok(());
+impl Pipes {
+    /// Send `first` to `child` and what comes of it to `tx`, which `rx` receives from.
+    fn open(
+        child: &mut Child,
+        first: Vec<u8>,
+        tx: SyncSender<Input>,
+        rx: Receiver<Input>,
+    ) -> Result<Self> {
+        let mut stdout = child.stdout.take().expect("spawned with piped stdout");
+        let output = tx.clone();
+        thread::Builder::new().spawn(move || {
+            let mut read = || {
+                let mut bytes = vec![0; 64 * 1024];
+                loop {
+                    let n = stdout.read(&mut bytes)?;
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    output
+                        .send(Input::Output(bytes[..n].to_vec()))
+                        .map_err(|_closed| io::ErrorKind::BrokenPipe)?;
                 }
-                output
-                    .send(Input::Output(bytes[..n].to_vec()))
-                    .map_err(|_closed| io::ErrorKind::BrokenPipe)?;
+            };
+            let _ = output.send(Input::Eof(read()));
+        })?;
+        let mut errors = child.stderr.take().expect("spawned with piped stderr");
+        let stderr = thread::Builder::new().spawn(move || {
+            let mut tail = Vec::new();
+            let mut bytes = [0; STDERR_TAIL];
+            while let Ok(n @ 1..) = errors.read(&mut bytes) {
+                tail.extend_from_slice(&bytes[..n]);
+                tail.drain(..tail.len().saturating_sub(STDERR_TAIL));
             }
-        };
-        let _ = output.send(Input::Eof(read()));
-    })?;
-    let mut stderr = child.stderr.take().expect("spawned with piped stderr");
-    let tail = thread::Builder::new().spawn(move || {
-        let mut tail = Vec::new();
-        let mut bytes = [0; STDERR_TAIL];
-        while let Ok(n @ 1..) = stderr.read(&mut bytes) {
-            tail.extend_from_slice(&bytes[..n]);
-            tail.drain(..tail.len().saturating_sub(STDERR_TAIL));
-        }
-        String::from_utf8_lossy(&tail).into_owned()
-    })?;
-    let mut stdin = child.stdin.take().expect("spawned with piped stdin");
-    let (write, commands) = mpsc::channel::<Vec<u8>>();
-    thread::Builder::new().spawn(move || {
-        for bytes in commands {
-            if let Err(error) = stdin.write_all(&bytes) {
-                let _ = tx.send(Input::WriteFailed(error));
-                return;
+            String::from_utf8_lossy(&tail).into_owned()
+        })?;
+        let mut stdin = child.stdin.take().expect("spawned with piped stdin");
+        let (write, commands) = mpsc::channel::<Vec<u8>>();
+        thread::Builder::new().spawn(move || {
+            for bytes in commands {
+                if let Err(error) = stdin.write_all(&bytes) {
+                    let _ = tx.send(Input::WriteFailed(error));
+                    return;
+                }
             }
-        }
-    })?;
-    Ok((write, tail))
+        })?;
+        let _ = write.send(first);
+        Ok(Self { write, rx, stderr })
+    }
 }
 
 fn exit(status: ExitStatus) -> ChildExit {
@@ -892,17 +1005,39 @@ impl Conversation {
         Ok(Some(command))
     }
 
+    /// Bring the agent of a session that doesn't exist yet to run on the settings chosen for it.
+    /// Returns whether it does: if not, it closed a pipe.
+    fn begin(&mut self, pipes: &Pipes) -> Result<bool> {
+        while self.session.state == State::Starting {
+            let command = match pipes.rx.recv()? {
+                Input::Output(bytes) => self.feed(&bytes),
+                Input::Eof(result) => return Ok(result.map(|()| false)?),
+                Input::WriteFailed(_) => return Ok(false),
+                _ => unreachable!("nothing reaches an agent before its session exists"),
+            };
+            if let Some(Command::Write(bytes)) = command {
+                let _ = pipes.write.send(bytes);
+            }
+        }
+        if let State::Stopping {
+            reason: Stop::Failed(error),
+            ..
+        } = &self.session.state
+        {
+            bail!("{error}");
+        }
+        Ok(true)
+    }
+
     fn run(
         &mut self,
         sessions: &Arc<Sessions>,
         id: i64,
+        harness: &str,
         child: &mut Child,
-        (harness, first): (&str, Vec<u8>),
-        (tx, rx): (SyncSender<Input>, &Receiver<Input>),
+        Pipes { write, rx, stderr }: Pipes,
     ) -> Result<()> {
-        let (write, stderr) = pipes(child, tx)?;
         let mut stderr = Some(stderr);
-        let _ = write.send(first);
         // Answered once the agent applies or refuses the setting.
         let mut configuring = None;
         loop {

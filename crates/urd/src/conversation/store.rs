@@ -14,10 +14,11 @@ const PAUSED: &str = "the user stopped this session; it takes no messages until 
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
 
-// AUTOINCREMENT, so no prompt takes the ID of one an agent may still hold.
+// AUTOINCREMENT, so no prompt takes the ID of one an agent may still hold, and no session that
+// of one that failed to start.
 const SCHEMA: &str = "
 CREATE TABLE sessions (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     parent INTEGER REFERENCES sessions(id),
     name TEXT NOT NULL,
     directory TEXT NOT NULL,
@@ -41,7 +42,8 @@ CREATE TABLE inbox (
     session INTEGER NOT NULL REFERENCES sessions(id),
     message TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 12;";
+INSERT INTO sqlite_sequence VALUES ('sessions', 0);
+PRAGMA user_version = 13;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -63,12 +65,22 @@ pub(super) struct Stopped {
     pub waiting: Vec<Prompt>,
 }
 
-/// What a parent chooses for a child.
-pub(super) struct NewChild {
-    pub parent: i64,
-    pub name: ChildName,
-    /// The first message it takes.
-    pub message: Message,
+/// A session to add.
+pub(super) struct NewSession<'a> {
+    /// Its ID, from [`Store::reserve`].
+    pub id: i64,
+    /// Its parent and the name that gave it, if it is a child.
+    pub child: Option<(i64, &'a ChildName)>,
+    pub directory: &'a str,
+    /// ID of its harness.
+    pub harness: &'a str,
+    pub mode: ApprovalMode,
+    pub state: State,
+    pub settings: &'a [Setting],
+    /// The conversation its agent reported it saved, to resume.
+    pub conversation: Option<&'a str>,
+    /// The first message its agent takes.
+    pub message: &'a Message,
 }
 
 fn needs_schema(db: &Connection) -> Result<bool> {
@@ -77,7 +89,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 12,
+        version == 13,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -339,27 +351,26 @@ impl Store {
         Ok(result)
     }
 
-    /// Add a session without an agent and return its ID and name. One that is no child is named
+    /// An ID for a session to add, which no other gets.
+    pub fn reserve(&self) -> Result<i64> {
+        let sql = "UPDATE sqlite_sequence SET seq=seq+1 WHERE name='sessions' RETURNING seq";
+        Ok((self.db.lock().unwrap()).query_row(sql, [], |row| row.get(0))?)
+    }
+
+    /// Add a session, and return its name and its first message. One that is no child is named
     /// after its directory.
-    pub fn create(
-        &self,
-        directory: &str,
-        harness: &str,
-        settings: &[Setting],
-        mode: ApprovalMode,
-        child: Option<&NewChild>,
-    ) -> Result<(i64, String)> {
+    pub fn create(&self, new: &NewSession) -> Result<(String, Prompt)> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        let name = if let Some(NewChild { parent, name, .. }) = child {
+        let name = if let Some((parent, name)) = new.child {
             let name = name.as_str();
             ensure!(
-                !named(&tx, Some(*parent), name)?,
+                !named(&tx, Some(parent), name)?,
                 "you already have a child named {name}"
             );
             name.to_owned()
         } else {
-            let folder = Path::new(directory).file_name().unwrap_or_default();
+            let folder = Path::new(new.directory).file_name().unwrap_or_default();
             let folder = folder
                 .to_string_lossy()
                 .replace(|c| !ChildName::allows(c), "-");
@@ -370,24 +381,26 @@ impl Store {
             format!("{folder}-{number}")
         };
         tx.execute(
-            "INSERT INTO sessions(parent, name, directory, harness, state, settings, mode)
-                VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sessions(id, parent, name, directory, harness, state, settings,
+                conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
-                child.map(|child| child.parent),
+                new.id,
+                new.child.map(|(parent, _)| parent),
                 name,
-                directory,
-                harness,
-                serde_json::to_string(&State::Stopped(Stop::Parked))?,
-                serde_json::to_string(settings)?,
-                serde_json::to_string(&mode)?
+                new.directory,
+                new.harness,
+                serde_json::to_string(&new.state)?,
+                serde_json::to_string(new.settings)?,
+                new.conversation,
+                serde_json::to_string(&new.mode)?
             ],
         )?;
-        let id = tx.last_insert_rowid();
-        if let Some(child) = child {
-            add(&tx, id, &child.message)?;
-        }
+        let first = Prompt {
+            id: add(&tx, new.id, new.message)?,
+            message: new.message.clone(),
+        };
         tx.commit()?;
-        Ok((id, name))
+        Ok((name, first))
     }
 
     /// The setup of session `id`, unless it is archived.
@@ -558,14 +571,25 @@ impl Store {
 fn a_session_saves_while_another_loads() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = Store::open(&dir.path().join("ur.db")).unwrap();
-    let created = store.create("/project", "goose", &[], ApprovalMode::Yolo, None);
-    let id = created.unwrap().0;
-    let mut loading = Connection::open(&store.path).unwrap();
-    let loading = loading.transaction().unwrap();
-    setup(&loading, id).unwrap();
     let message = Message {
         from: Author::User,
         text: "hello".into(),
     };
+    let id = store.reserve().unwrap();
+    let new = NewSession {
+        id,
+        child: None,
+        directory: "/project",
+        harness: "goose",
+        mode: ApprovalMode::Yolo,
+        state: State::Stopped(Stop::Parked),
+        settings: &[],
+        conversation: None,
+        message: &message,
+    };
+    store.create(&new).unwrap();
+    let mut loading = Connection::open(&store.path).unwrap();
+    let loading = loading.transaction().unwrap();
+    setup(&loading, id).unwrap();
     store.enqueue(id, &message).unwrap();
 }

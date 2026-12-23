@@ -163,12 +163,16 @@ export type Command =
   | { type: "workspace.remove"; path: string }
   /** Asks an agent again what it offers, once it is unavailable. */
   | { type: "agent.restart"; agent: AgentId }
-  /** Creates a session on `agent` in `cwd`, an absolute path, and starts its agent. */
+  /**
+   * Creates a session on `agent` in `cwd`, an absolute path, with `text` as
+   * its first prompt, once its agent runs. If it can't, there is no session.
+   */
   | {
       type: "session.create";
       agent: AgentId;
       cwd: string;
       mode: ApprovalMode;
+      text: string;
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a

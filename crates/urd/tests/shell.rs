@@ -216,9 +216,9 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let id = processes(&paths)[0].id.clone();
     let write = json!({"action":"write", "process_id":id, "text":"red", "close_stdin":true});
 
-    let other = common::start(&paths, "other", "claude", ApprovalMode::Yolo);
-    let (session, text) = (other, "wait".into());
-    agent.accepted(RequestBody::Send { session, text });
+    let mode = ApprovalMode::Yolo;
+    let other = common::starting(&paths, "other", "claude", &[], mode, "wait");
+    common::started(request(&paths, other));
     received(&paths, "other", 1);
     let foreign = call(&paths, "other", "shell_process", &write).unwrap_err();
     assert_eq!(foreign, format!("no process {id}"));

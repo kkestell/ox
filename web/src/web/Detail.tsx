@@ -141,6 +141,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const current = places.find((place) => place.path === draft.cwd);
   const agent = draftAgent(draft, agents);
   const settings = draftSettings(draft, agent);
+  const pending = draft.pending !== false;
   return (
     <div className={styles.detail}>
       <div className={styles.spacer} />
@@ -151,7 +152,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
             aria-label="Workspace"
             aria-haspopup="menu"
             popoverTarget={menu}
-            disabled={draft.pending}
+            disabled={pending}
             title={draft.cwd}
           >
             <Folder aria-hidden />
@@ -185,14 +186,14 @@ export function DraftDetail({ draft }: { draft: Draft }) {
               <AgentPicker
                 agents={agents}
                 agent={draft.agent ?? agents[0]?.id ?? ""}
-                disabled={draft.pending}
+                disabled={pending}
                 onPick={(picked) => store.chooseAgent(draft.id, picked)}
               />
             )}
           {agent?.status.state === "ready" && settings !== null ? (
             <SettingsPickers
               settings={settings}
-              disabled={draft.pending}
+              disabled={pending}
               onPick={(setting, value) =>
                 store.editDraft(draft.id, {
                   settings: settings.map((each) =>
@@ -211,14 +212,20 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           )}
           <ModePicker
             mode={draft.mode}
-            disabled={draft.pending}
+            disabled={pending}
             onPick={(mode) => store.editDraft(draft.id, { mode })}
           />
+          {draft.pending === "starting" && (
+            <span role="status" className={styles.picker}>
+              <LoaderCircle aria-hidden className="spin" />
+              Starting…
+            </span>
+          )}
         </div>
         <Composer
           text={draft.text}
           placeholder="What should this session do?"
-          readOnly={draft.pending}
+          readOnly={pending}
           sendDisabled={!sendable(draft, agent) || !linked}
           onChange={(text) => store.editDraft(draft.id, { text })}
           onSubmit={() => void store.submitDraft(draft.id)}

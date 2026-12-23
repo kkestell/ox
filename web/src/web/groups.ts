@@ -17,10 +17,10 @@ export type Draft = {
   mode: ApprovalMode;
   /**
    * Set while a command for it is in flight: adding the workspace it chose,
-   * or sending it. It cannot change or be sent meanwhile, so what is sent is
-   * what the user sees.
+   * or starting its session. It cannot change or be sent meanwhile, so what
+   * is sent is what the user sees.
    */
-  pending: boolean;
+  pending: false | "moving" | "starting";
 };
 
 /** A session as the sidebar lists it, with its children beneath it. */

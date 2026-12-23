@@ -622,18 +622,23 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     );
 }
 
-/// A child of session `parent` called "tests".
-fn child_of(parent: i64) -> store::NewChild {
-    store::NewChild {
-        parent,
-        name: "tests".to_owned().try_into().unwrap(),
-        message: from_session("project-1", "go"),
-    }
-}
-
-fn create(store: &store::Store, child: Option<&store::NewChild>) -> i64 {
-    let created = store.create("/project", "goose", &[], ApprovalMode::Yolo, child);
-    created.unwrap().0
+/// Adds a session without an agent for `message`, a child called `tests` if it has a `parent`.
+fn create(store: &store::Store, parent: Option<i64>, message: &Message) -> i64 {
+    let name = "tests".to_owned().try_into().unwrap();
+    let id = store.reserve().unwrap();
+    let new = store::NewSession {
+        id,
+        child: parent.map(|parent| (parent, &name)),
+        directory: "/project",
+        harness: "goose",
+        mode: ApprovalMode::Yolo,
+        state: State::Stopped(Stop::Parked),
+        settings: &[],
+        conversation: None,
+        message,
+    };
+    store.create(&new).unwrap();
+    id
 }
 
 fn save(store: &store::Store, id: i64, session: &mut Session) -> Option<i64> {
@@ -644,9 +649,8 @@ fn save(store: &store::Store, id: i64, session: &mut Session) -> Option<i64> {
 fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store::Store::open(&dir.path().join("ur.db")).unwrap();
-    let parent = create(&store, None);
-    let child = child_of(parent);
-    let child = create(&store, Some(&child));
+    let parent = create(&store, None, &from_user("delegate"));
+    let child = create(&store, Some(parent), &from_session("project-1", "go"));
     let waiting = store.waiting(child).unwrap();
     let mut s = Session::new(Some(parent), Vec::new(), Vec::new(), waiting);
     s.apply(startup()).unwrap();
@@ -659,7 +663,13 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     let reports: Vec<_> = (store.waiting(parent).unwrap().into_iter())
         .map(|prompt| prompt.message)
         .collect();
-    assert_eq!(reports, [from_session("tests", "Turn completed.")]);
+    assert_eq!(
+        reports,
+        [
+            from_user("delegate"),
+            from_session("tests", "Turn completed.")
+        ]
+    );
 }
 
 #[test]
@@ -668,8 +678,8 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let path = dir.path().join("ur.db");
     let id = {
         let (store, _) = store::Store::open(&path).unwrap();
-        let id = create(&store, None);
-        for text in ["first", "second", "third"] {
+        let id = create(&store, None, &from_user("first"));
+        for text in ["second", "third"] {
             store.enqueue(id, &from_user(text)).unwrap();
         }
         let mut s = Session::new(None, Vec::new(), Vec::new(), store.waiting(id).unwrap());
@@ -722,8 +732,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
-    let id = create(&store, None);
-    store.enqueue(id, &from_user("old")).unwrap();
+    let id = create(&store, None, &from_user("old"));
     for stop in [
         Stop::Failed("no login".into()),
         Stop::Exited(ChildExit::Code(1)),
@@ -736,8 +745,7 @@ fn reopen_leaves_a_failed_session_until_a_child_reports() {
         assert_eq!(resume, [] as [i64; 0]);
     }
     assert_eq!(store.waiting(id).unwrap().len(), 1);
-    let child = child_of(id);
-    let child = create(&store, Some(&child));
+    let child = create(&store, Some(id), &from_session("project-1", "go"));
     let mut s = Session::new(
         Some(id),
         Vec::new(),
@@ -831,8 +839,9 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
-    let [paused, parked] = [create(&store, None), create(&store, None)];
-    let children = [paused, parked].map(|parent| create(&store, Some(&child_of(parent))));
+    let [paused, parked] = [(); 2].map(|()| create(&store, None, &from_user("one")));
+    let go = from_session("project-1", "go");
+    let children = [paused, parked].map(|parent| create(&store, Some(parent), &go));
     let texts = |store: &store::Store, id| -> Vec<String> {
         let waiting = store.waiting(id).unwrap().into_iter();
         waiting.map(|prompt| prompt.message.text).collect()
@@ -842,7 +851,6 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
         s.apply(startup()).unwrap();
         s
     };
-    store.enqueue(paused, &from_user("one")).unwrap();
     store.enqueue(paused, &from_user("two")).unwrap();
     store
         .enqueue(paused, &from_session("tests", "held"))
@@ -858,9 +866,14 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     store
         .enqueue(paused, &from_session("tests", "refused"))
         .unwrap_err();
-    // Each child ends its turn, and this urd stops before waking either parent.
-    for (id, parent) in children.into_iter().zip([paused, parked]) {
-        let mut s = start(id, Some(parent));
+    // Each child of theirs ends its turn, and this urd stops before waking either parent.
+    let ends = [
+        (parked, None),
+        (children[0], Some(paused)),
+        (children[1], Some(parked)),
+    ];
+    for (id, parent) in ends {
+        let mut s = start(id, parent);
         s.prompt().unwrap();
         s.apply(Change::Finish(Outcome::Completed)).unwrap();
         s.closed(Stop::Parked);

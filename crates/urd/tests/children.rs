@@ -13,9 +13,20 @@ use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState, 
 
 use common::{Client, call, received, request, roots, scripted, session, sessions, until};
 
-/// Creates a session on `harness` in `folder`.
+/// Creates a session on `harness` in `folder` whose agent has answered `begin`.
 fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
-    common::start(paths, folder, harness, ApprovalMode::Yolo)
+    let start = common::starting(paths, folder, harness, &[], ApprovalMode::Yolo, "begin");
+    let id = common::started(request(paths, start));
+    until("the agent answering", || {
+        let info = sessions(paths).into_iter().find(|s| s.id == id)?;
+        (info.title == "begin" && info.state == SessionState::Ready).then_some(id)
+    })
+}
+
+/// Waits for the Claude in `parent` to have taken `count` messages after `begin` and returns
+/// them.
+fn told(paths: &Paths, count: usize) -> Vec<String> {
+    received(paths, "parent", count + 1).split_off(1)
 }
 
 /// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`, and
@@ -48,13 +59,13 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     let _daemon = scripted(&paths, &[]);
     let parent = start(&paths, "parent", "claude");
     child(&paths, "tests", "one");
-    let received = |count| received(&paths, "parent", count);
-    assert_eq!(received(1), [report("tests", "Turn completed.\\n\\none")]);
+    let told = |count| told(&paths, count);
+    assert_eq!(told(1), [report("tests", "Turn completed.\\n\\none")]);
     message(&paths, "tests", "two").unwrap();
-    assert_eq!(received(2)[1], report("tests", "Turn completed.\\n\\ntwo"));
+    assert_eq!(told(2)[1], report("tests", "Turn completed.\\n\\ntwo"));
     message(&paths, "tests", "quit").unwrap();
     let failed = "Turn failed: Agent exited during work";
-    assert_eq!(received(3)[2], report("tests", failed));
+    assert_eq!(told(3)[2], report("tests", failed));
 
     let tests = session(&paths, "tests");
     assert_eq!(tests.parent, Some(parent));
@@ -91,7 +102,7 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     // Only Reflect takes a high effort.
     create("chosen", json!({"effort":"high", "model":"reflect"}));
     let completed = report("chosen", "Turn completed.\\n\\none");
-    assert_eq!(received(&paths, "parent", 1), [completed]);
+    assert_eq!(told(&paths, 1), [completed]);
     let listed = call(&paths, "parent", "list_sessions", &json!({})).unwrap();
     let chosen = r#""settings":{"effort":"high","model":"reflect"}"#;
     assert!(listed.contains(chosen), "{listed}");
@@ -103,7 +114,7 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     let agents: Vec<Value> = (agents.lines())
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let failed = "Pi exited before it listed its models: Code(1) broken";
+    let failed = "Pi exited during startup: Code(1) broken";
     assert_eq!(agents[0], json!({"id":"pi", "name":"Pi", "error":failed}));
     let model = json!({"id":"fixture", "name":"fixture", "efforts":["off"]});
     assert_eq!(agents[2]["models"][0], model);
@@ -111,7 +122,7 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     create("wrong", json!({"effort":"high"}));
     let refused = "Stopped before taking your message: the agent set effort to off, not high. \
         It offers off";
-    assert_eq!(received(&paths, "parent", 2)[1], report("wrong", refused));
+    assert_eq!(told(&paths, 2)[1], report("wrong", refused));
     // It runs as its agent started once it gets another message.
     message(&paths, "wrong", "two").unwrap();
     received(&paths, "wrong", 2);
@@ -171,7 +182,7 @@ fn a_child_that_cannot_start_reports_why() {
     let daemon = scripted(&paths, &[]);
     start(&paths, "parent", "claude");
     child(&paths, "startup", "one");
-    let taken = received(&paths, "parent", 1);
+    let taken = told(&paths, 1);
     assert!(taken[0].contains("fixture startup failed"), "{taken:?}");
 
     // The next urd finds a message for an agent it can't run.
@@ -181,7 +192,7 @@ fn a_child_that_cannot_start_reports_why() {
     let _daemon = scripted(&paths, &[]);
     let failed = report("delayed", "Stopped before taking your message:");
     until("the delayed child's failure reaching its parent", || {
-        let taken = received(&paths, "parent", 1);
+        let taken = told(&paths, 1);
         taken
             .iter()
             .any(|line| line.starts_with(&failed))
@@ -216,7 +227,7 @@ fn a_child_has_its_first_message_before_anyone_sees_it() {
     assert_eq!(taken.collect::<Vec<_>>(), ["first", "user"]);
     // The user took part, so the answers are not the parent's.
     let ended = "Turn ended. The user took part, so the answer went to them.";
-    assert_eq!(received(&paths, "parent", 1), [report("delayed", ended)]);
+    assert_eq!(told(&paths, 1), [report("delayed", ended)]);
 }
 
 #[test]
@@ -242,7 +253,7 @@ fn a_stopped_session_refuses_messages_and_holds_reports_until_the_user_prompts_i
     assert!(session(&paths, "parent-1").paused);
     assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
     let completed = report("tests", "Turn completed.\\n\\nprefix middle end");
-    assert_eq!(received(&paths, "parent", 2), [&*completed, "go on"]);
+    assert_eq!(told(&paths, 2), [&*completed, "go on"]);
     assert!(!session(&paths, "parent-1").paused);
 
     let tests = session(&paths, "tests").id;
@@ -280,14 +291,14 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
     let taken = received(&paths, "kid", 1);
     assert_eq!(taken, [format!("{heading}\\n\\none")]);
     let done = report("kid", "Turn completed.\\n\\nok");
-    assert_eq!(received(&paths, "parent", 1), [done]);
+    assert_eq!(told(&paths, 1), [done]);
 
     let nested = json!({"name":"nested", "message":"one"});
     let refused = call(&paths, "kid", "create_session", &nested).unwrap_err();
     assert_eq!(refused, "a child session can’t start sessions");
     let up = json!({"to":"parent-1", "message":"halfway"});
     call(&paths, "kid", "send_message", &up).unwrap();
-    assert_eq!(received(&paths, "parent", 2)[1], report("kid", "halfway"));
+    assert_eq!(told(&paths, 2)[1], report("kid", "halfway"));
 
     let session = session(&paths, "kid").id;
     let stopped = request(&paths, RequestBody::StopSession { session });
@@ -317,13 +328,13 @@ fn a_parent_interrupts_its_child_and_gives_it_other_work() {
     // The user's prompt and the parent's message make one turn.
     let ended = "Turn ended. The user took part, so the answer went to them.";
     let reports = ["Turn interrupted.", ended].map(|text| report("tests", text));
-    assert_eq!(received(&paths, "parent", 2), reports);
+    assert_eq!(told(&paths, 2), reports);
     assert!(!session(&paths, "tests").paused);
 
     // One without work takes the message, and one the user stopped refuses.
     interrupt(json!({"name":"tests", "message":"three"})).unwrap();
     let completed = report("tests", "Turn completed.\\n\\nthree");
-    assert_eq!(received(&paths, "parent", 3)[2], completed);
+    assert_eq!(told(&paths, 3)[2], completed);
     let stop = RequestBody::StopSession { session: tests };
     assert_eq!(request(&paths, stop), ResponseBody::Accepted);
     let refused = interrupt(json!({"name":"tests"})).unwrap_err();
@@ -356,7 +367,7 @@ fn a_family_is_archived_and_restored_together() {
         &json!({"name":"tests"}),
     )
     .unwrap();
-    received(&paths, "parent", 1);
+    told(&paths, 1);
     until("the family being idle", || {
         (archive(parent, true) == ResponseBody::Accepted).then_some(())
     });
@@ -379,7 +390,7 @@ fn a_family_is_archived_and_restored_together() {
     let stop = RequestBody::StopSession { session: tests };
     assert_eq!(request(&paths, stop), ResponseBody::Accepted);
     assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
-    received(&paths, "parent", 2);
+    told(&paths, 2);
     let name = json!({"name":"tests"});
     until("the child stopping", || {
         call(&paths, "parent", "archive_session", &name).ok()

@@ -107,7 +107,9 @@ export class Connection implements Socket {
           type: "start_session",
           directory: command.cwd,
           harness: command.agent,
+          settings: {},
           mode: command.mode,
+          text: command.text,
         });
         if (reply.type !== "session_started") throw new Error(reply.type);
         return { session: String(reply.session) };

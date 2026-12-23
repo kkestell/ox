@@ -134,7 +134,10 @@ export type RequestBody =
       type: "start_session";
       directory: string;
       harness: string;
+      /** Values by setting ID, over the agent's own. */
+      settings: Record<string, string>;
       mode: ApprovalMode;
+      text: string;
     }
   | { type: "send"; session: number; text: string }
   | { type: "configure"; session: number; setting: string; value: string }

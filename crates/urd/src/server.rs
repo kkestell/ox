@@ -171,16 +171,22 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     requests(client, clients, reader)
 }
 
-fn harnesses(sessions: &Sessions) -> Vec<HarnessInfo> {
+fn harnesses(sessions: &Sessions) -> ResponseBody {
     let harnesses = sessions.harnesses().iter().map(|harness| HarnessInfo {
         id: harness.id().into(),
         name: harness.name().into(),
     });
-    harnesses.collect()
+    ResponseBody::Harnesses {
+        harnesses: harnesses.collect(),
+    }
 }
 
 fn accepted(result: anyhow::Result<()>) -> anyhow::Result<ResponseBody> {
     result.map(|()| ResponseBody::Accepted)
+}
+
+fn started(result: anyhow::Result<i64>) -> anyhow::Result<ResponseBody> {
+    result.map(|session| ResponseBody::SessionStarted { session })
 }
 
 fn told(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
@@ -225,9 +231,7 @@ fn requests(
                 streams.as_mut().unwrap().subscribe(client, id, session)?;
                 continue;
             }
-            RequestBody::ListHarnesses => Ok(ResponseBody::Harnesses {
-                harnesses: harnesses(sessions),
-            }),
+            RequestBody::ListHarnesses => Ok(harnesses(sessions)),
             RequestBody::ListModels { harness } => {
                 let client = Arc::clone(client);
                 later(replies, id, move || client.models(id, &harness))?;
@@ -241,10 +245,16 @@ fn requests(
             RequestBody::StartSession {
                 directory,
                 harness,
+                settings,
                 mode,
-            } => sessions
-                .start(&directory, &harness, mode)
-                .map(|session| ResponseBody::SessionStarted { session }),
+                text,
+            } => {
+                let sessions = Arc::clone(sessions);
+                later(replies, id, move || {
+                    started(sessions.start(&directory, &harness, settings, mode, text))
+                })?;
+                continue;
+            }
             RequestBody::Send { session, text } => {
                 let from = Author::User;
                 accepted(sessions.send(session, &Message { from, text }))
@@ -256,9 +266,9 @@ fn requests(
                 directory,
                 harness,
                 settings,
-            } => sessions
-                .start_child(&token, name, message, directory, harness, settings)
-                .map(|session| ResponseBody::SessionStarted { session }),
+            } => {
+                started(sessions.start_child(&token, &name, message, directory, harness, settings))
+            }
             RequestBody::SendMessage { token, to, text } => {
                 accepted(sessions.send_from(&token, &to, text))
             }

@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use tempfile::TempDir;
+use ur_protocol::SessionState;
 
 use super::*;
 
@@ -47,20 +48,35 @@ impl Urd {
         Self { sessions, root }
     }
 
-    /// Creates a session in `directory` and waits for its agent.
+    /// Creates a session in `directory` whose agent has answered `begin`.
     fn start(&self, directory: &str) -> i64 {
         let directory = self.root.join(directory);
         fs::create_dir(&directory).unwrap();
         let directory = directory.to_str().unwrap();
-        let started = (self.sessions).start(directory, "fixture", ApprovalMode::Yolo);
+        let started = (self.sessions).start(
+            directory,
+            "fixture",
+            BTreeMap::new(),
+            ApprovalMode::Yolo,
+            "begin".into(),
+        );
         let id = started.unwrap();
-        self.reaches(id, &SessionState::Ready);
+        until("the agent answering", || {
+            let items = self.sessions.store.load(id).unwrap().items;
+            items.len() == 3 && self.state(id) == SessionState::Ready
+        });
         id
+    }
+
+    fn state(&self, id: i64) -> SessionState {
+        self.sessions.summaries.lock().unwrap().rows[&id]
+            .state
+            .clone()
     }
 
     fn reaches(&self, id: i64, state: &SessionState) {
         until(&format!("session {id} becoming {state:?}"), || {
-            self.sessions.summaries.lock().unwrap().rows[&id].state == *state
+            self.state(id) == *state
         });
     }
 
@@ -117,7 +133,7 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
         let urd = &urd;
         scope.spawn(move || {
             sessions.send(other, &from_user("text")).unwrap();
-            urd.takes("other", &["text"]);
+            urd.takes("other", &["begin", "text"]);
             urd.reaches(other, &SessionState::Ready);
             urd.stop(other);
             sessions.archive(other, true).unwrap();
@@ -130,7 +146,7 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
         first.join().unwrap().unwrap();
         second.join().unwrap().unwrap();
     });
-    urd.takes("launching", &["one", "two"]);
+    urd.takes("launching", &["begin", "one", "two"]);
     assert_eq!(urd.launches("launching"), 2);
 }
 
@@ -148,6 +164,6 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     });
     urd.sessions.store.enqueue(id, &from_user("late")).unwrap();
     drop(held);
-    urd.takes("ending", &["late"]);
+    urd.takes("ending", &["begin", "late"]);
     assert_eq!(urd.launches("ending"), 2);
 }

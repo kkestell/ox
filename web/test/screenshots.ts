@@ -173,16 +173,14 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
-  await capture("14-opening-session", tab.getByPlaceholder("Opening…"));
+  await capture("14-starting-session", tab.getByText("Starting…"));
   await Bun.write(join(delayed, "start"), "");
   await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
-  await capture(
-    "15-agent-failure",
-    tab.getByRole("status").filter({ hasText: "fixture startup failed" }),
-  );
+  await capture("15-agent-failure", tab.getByRole("alertdialog"));
+  await button("OK").click();
 
   const family = await draft("checks", "Review the test plan", "claude");
   await button("Send").click();

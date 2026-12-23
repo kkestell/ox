@@ -31,18 +31,18 @@
 //! {"id":0,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"},{"id":"claude","name":"Claude Code"}]}
 //! {"id":9,"type":"list_models","harness":"claude"}
 //! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
-//! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","mode":"yolo"}
+//! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"model":"claude-opus-5-5","effort":"high"},"mode":"yolo","text":"Read README.md"}
 //! {"id":1,"type":"session_started","session":42}
-//! {"id":8,"type":"configure","session":42,"setting":"effort","value":"high"}
+//! {"id":8,"type":"configure","session":42,"setting":"effort","value":"low"}
 //! {"id":8,"type":"accepted"}
-//! {"id":2,"type":"send","session":42,"text":"Read README.md"}
+//! {"id":2,"type":"send","session":42,"text":"Read LICENSE too"}
 //! {"id":2,"type":"accepted"}
 //! {"id":3,"type":"interrupt","session":42,"work":1}
 //! {"id":3,"type":"accepted"}
 //! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"high","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
 //! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md"}}}
@@ -50,7 +50,8 @@
 //! {"id":6,"type":"snapshot_end"}
 //! ```
 //!
-//! `accepted` does not mean the operation has finished, except for `configure`: the agent
+//! `session_started` means that the agent runs on the settings asked for and the prompt is saved
+//! for it. `accepted` does not mean the operation has finished, except for `configure`: the agent
 //! applied the setting, or the stopped session stored it. A refusal returns
 //! [`ResponseBody::Error`] with the request ID and a reason; a refused `configure` leaves
 //! the session's settings as they were.

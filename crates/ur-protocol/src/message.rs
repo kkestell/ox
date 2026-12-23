@@ -353,14 +353,20 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
-    /// Create a session in a trusted directory and start its agent.
+    /// Create a session in a trusted directory once its agent runs on `settings`, and give the
+    /// agent its first prompt. If the agent doesn't start or apply them all, there is no session.
+    /// Other requests don't wait for the answer, and the session doesn't need the connection.
     StartSession {
         /// Working directory for the agent.
         directory: String,
         /// ID of an agent program from `Harnesses`.
         harness: String,
+        /// Values by setting ID, over the agent program's own.
+        settings: BTreeMap<String, String>,
         /// When its agent's tool calls need approval.
         mode: ApprovalMode,
+        /// The user's first prompt.
+        text: String,
     },
     /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
     /// work on it, a working one is steered, and any other takes it once it can.
@@ -676,10 +682,12 @@ mod tests {
                 body: RequestBody::StartSession {
                     directory: "/tmp/my project".into(),
                     harness: "claude".into(),
+                    settings: [("effort".into(), "high".into())].into(),
                     mode: ApprovalMode::Manual,
+                    text: "Read README.md".into(),
                 },
             },
-            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","mode":"manual"}"#,
+            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"effort":"high"},"mode":"manual","text":"Read README.md"}"#,
         );
         wire(
             &Response {

@@ -1,12 +1,12 @@
 //! Ask an agent program which models it offers, in a process that does nothing else.
 
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::mpsc::{self, SyncSender};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use ur_agents::Listing;
 use ur_harness::{Listed, Model};
 
-use super::{Input, Sessions, exit, pipes};
+use super::{Input, Pipes, Sessions};
 
 /// Bytes one line of the answer may have. Pi puts every model of every provider in one.
 const MAX_LINE: usize = 16 << 20;
@@ -32,46 +32,27 @@ impl Sessions {
         let harness = self.harness(harness)?;
         let home = self.home(harness)?;
         let (mut listing, launch) = Listing::start(harness, &home);
-        let mut child = self.spawn(&launch, &home, None)?;
         let (tx, rx) = mpsc::sync_channel(4);
         interest(Interest(tx.clone()));
-        let (answer, stderr) = match pipes(&mut child, tx) {
-            Ok((write, stderr)) => {
-                let _ = write.send(launch.first);
-                (answer(&mut listing, &write, &rx), Some(stderr))
-            }
-            Err(error) => (Err(error), None),
-        };
-        // An agent that closed its output is about to say how it exited.
-        if !matches!(answer, Ok(None)) {
-            let _ = child.kill();
-        }
+        let ask = |_, pipes: &Pipes| answer(&mut listing, pipes);
+        let (models, mut child, pipes) =
+            self.attempt(harness.name(), launch, &home, (tx, rx), ask)?;
         // So an interest that ends now doesn't wait for this to read it.
-        drop(rx);
-        let exit = exit(self.reap(&mut child)?);
-        answer?.with_context(|| {
-            let stderr = stderr.and_then(|tail| tail.join().ok()).unwrap_or_default();
-            let name = harness.name();
-            format!(
-                "{name} exited before it listed its models: {exit:?} {}",
-                stderr.trim()
-            )
-        })
+        drop(pipes);
+        let _ = child.kill();
+        self.reap(&mut child)?;
+        Ok(models)
     }
 }
 
-/// The models `listing` reads from the agent, or none if the agent closes its output first.
-fn answer(
-    listing: &mut Listing,
-    write: &Sender<Vec<u8>>,
-    rx: &Receiver<Input>,
-) -> Result<Option<Vec<Model>>> {
+/// The models `listing` reads from the agent, or none if the agent closes a pipe first.
+fn answer(listing: &mut Listing, pipes: &Pipes) -> Result<Option<Vec<Model>>> {
     let mut line = Vec::new();
     loop {
-        let bytes = match rx.recv()? {
+        let bytes = match pipes.rx.recv()? {
             Input::Output(bytes) => bytes,
             Input::Eof(result) => return Ok(result.map(|()| None)?),
-            Input::WriteFailed(error) => bail!("writing agent input: {error}"),
+            Input::WriteFailed(_) => return Ok(None),
             _ => bail!("no one waits for the models"),
         };
         for part in bytes.split_inclusive(|&byte| byte == b'\n') {
@@ -83,7 +64,7 @@ fn answer(
             match listing.read(str::from_utf8(&line)?)? {
                 Some(Listed::Models(models)) => return Ok(Some(models)),
                 Some(Listed::Write(bytes)) => {
-                    let _ = write.send(bytes);
+                    let _ = pipes.write.send(bytes);
                 }
                 None => (),
             }

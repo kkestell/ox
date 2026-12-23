@@ -1,5 +1,6 @@
 #![allow(dead_code, reason = "each test file uses part of this module")]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -184,19 +185,38 @@ pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     client.reply(1)
 }
 
-/// Creates a session on `harness` in `folder`.
-pub fn start(paths: &Paths, folder: &str, harness: &str, mode: ApprovalMode) -> i64 {
+/// A request for a session on `harness` in `folder`, which this creates.
+pub fn starting(
+    paths: &Paths,
+    folder: &str,
+    harness: &str,
+    settings: &[(&str, &str)],
+    mode: ApprovalMode,
+    text: &str,
+) -> RequestBody {
     let directory = paths.state().join(folder);
     fs::create_dir_all(&directory).unwrap();
-    let start = RequestBody::StartSession {
+    RequestBody::StartSession {
         directory: directory.display().to_string(),
         harness: harness.into(),
+        settings: chosen(settings),
         mode,
-    };
-    let ResponseBody::SessionStarted { session } = request(paths, start) else {
-        panic!("start failed")
-    };
-    session
+        text: text.into(),
+    }
+}
+
+pub fn chosen(settings: &[(&str, &str)]) -> BTreeMap<String, String> {
+    (settings.iter())
+        .map(|&(id, value)| (id.into(), value.into()))
+        .collect()
+}
+
+/// The session that `reply` says started.
+pub fn started(reply: ResponseBody) -> i64 {
+    match reply {
+        ResponseBody::SessionStarted { session } => session,
+        reply => panic!("start failed: {reply:?}"),
+    }
 }
 
 /// Runs the tool server that the Claude in `folder` was last given and calls `tool`.
@@ -262,14 +282,14 @@ pub struct Agent<'a> {
 
 impl<'a> Agent<'a> {
     pub fn working(paths: &'a Paths, mode: ApprovalMode) -> Self {
-        let id = start(paths, "project", "claude", mode);
+        let start = starting(paths, "project", "claude", &[], mode, "wait");
+        let id = started(request(paths, start));
         let mut watch = Client::new(paths);
         let open = RequestBody::OpenConversation { session: id };
         watch.send(1, open);
         while watch.reply(1) != ResponseBody::SnapshotEnd {}
-        let agent = Self { paths, id, watch };
-        agent.work(1);
-        agent
+        received(paths, "project", 1);
+        Self { paths, id, watch }
     }
 
     /// Gives the agent its prompt number `count`, which it works on until interrupted.
