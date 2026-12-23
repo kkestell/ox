@@ -156,7 +156,7 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     assert_eq!(agents(), [pi, claude]);
 
     create("wrong", json!({"effort":"high"}));
-    let refused = "Stopped before taking your message: the agent has no setting effort";
+    let refused = "Stopped before its next turn: the agent has no setting effort";
     assert_eq!(told(&paths, 2)[1], report("wrong", refused));
     // It runs as its agent started once it gets another message.
     message(&paths, "wrong", "two").unwrap();
@@ -227,7 +227,7 @@ fn a_child_that_cannot_start_reports_why() {
     drop(daemon);
     common::break_pi(&paths);
     let _daemon = scripted(&paths, &[]);
-    let failed = report("delayed", "Stopped before taking your message:");
+    let failed = report("delayed", "Stopped before its next turn:");
     until("the delayed child's failure reaching its parent", || {
         let taken = told(&paths, 1);
         taken

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use ur_protocol::{ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
 use ur_shell::Shell;
 
-use super::{Author, Message, Path, Permit, Sessions, approval, exit, permit};
+use super::{Author, Folder, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit};
 
 /// How long a call waits for its command to end.
 const INLINE: Duration = Duration::from_secs(5);
@@ -23,6 +23,8 @@ pub(super) const ENDED: &str = "your turn ended before this call could run";
 
 struct Process {
     info: ProcessInfo,
+    /// Where it started.
+    directory: PathBuf,
     /// The work that started it.
     work: usize,
     shell: Arc<Shell>,
@@ -114,6 +116,7 @@ impl Sessions {
         let (id, input) = self.holder(token)?;
         let directory = self.directory(id);
         let directory = Path::new(&directory);
+        let folder = Folder::nearest(directory)?;
         let approval = if self.manual(id) {
             let arguments = serde_json::to_value(&call)?;
             Some(approval("shell", directory, arguments))
@@ -121,6 +124,7 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
+        folder.check()?;
         let (caller, result) = mpsc::channel();
         let caller = (!call.background).then_some(caller);
         let process = self.start_process(id, &turn, directory, call, caller)?;
@@ -172,6 +176,7 @@ impl Sessions {
                 started: now(),
                 state: ProcessState::Waiting,
             },
+            directory: directory.into(),
             work: turn.work,
             shell: Arc::new(shell),
             caller,
@@ -271,9 +276,9 @@ impl Sessions {
             let mut arguments = serde_json::to_value(call)?;
             // An ID alone says nothing to the user.
             let mut list = processes.list.lock().unwrap();
-            arguments["command"] = Value::from(&*find(&mut list, process)?.info.command);
-            let directory = self.directory(id);
-            Some(approval("shell_process", Path::new(&directory), arguments))
+            let process = find(&mut list, process)?;
+            arguments["command"] = Value::from(&*process.info.command);
+            Some(approval("shell_process", &process.directory, arguments))
         } else {
             None
         };

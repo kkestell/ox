@@ -23,7 +23,7 @@ use ur_protocol::{
 use ur_tools::{Folder, Plan, Tools};
 
 use super::pending::Pending;
-use super::session::{Permit, Session, queued};
+use super::session::{Permit, Session, queued, undelivered};
 use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Prompt, Setting, State, Stop,
@@ -497,7 +497,7 @@ impl Sessions {
             "settings":chosen});
         let call = ("create_session", arguments);
         let path = directory.unwrap_or_default();
-        let (directory, _) = self.reach((id, &input), &parent.directory, &path, call)?;
+        let (directory, turn) = self.reach((id, &input), &parent.directory, &path, call)?;
         let (mut settings, mut pending) = if harness == parent.harness {
             (parent.settings, parent.pending)
         } else {
@@ -518,6 +518,8 @@ impl Sessions {
         let mut agent = slot.lock().unwrap();
         let child = self.store.reserve()?;
         let mut list = self.summaries.lock().unwrap();
+        // Under the lock, so the parent, which is at work, is not archived meanwhile.
+        ensure!(!turn.ended(), ENDED);
         let new = NewSession {
             id: child,
             child: Some((id, name)),
@@ -930,9 +932,6 @@ impl Sessions {
             if let Err(error) = result {
                 sessions.log.line(&format!("session {id}: {error:#}"));
                 conversation.session.closed(Stop::Failed(error.to_string()));
-                if let Err(error) = sessions.save(id, &mut conversation.session) {
-                    sessions.log.line(&format!("session {id}: {error:#}"));
-                }
                 let _ = child.kill();
                 let _ = sessions.reap(&mut child);
             }
@@ -942,55 +941,47 @@ impl Sessions {
         });
     }
 
-    /// Record that `session` has no agent, and start another for the messages still waiting.
+    /// Record that `session`, which has [`closed`](Session::closed), has no agent, and start
+    /// another for the messages still waiting or, after a failure, tell those it concerns. That
+    /// is saved with the failure, as the next urd tells nobody.
     fn ended(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
         let slot = self.slot(id)?;
         let mut agent = slot.lock().unwrap();
         *agent = None;
         // The agent may have stopped before the session heard of the last messages.
-        let waiting = self.store.waiting(id).map(|waiting| session.wait(waiting));
+        let failed = self.store.waiting(id).map(|waiting| session.left(waiting));
+        let saved = self.save(id, session);
         session.publish();
         let watchers = mem::take(&mut session.watchers);
         self.stopped.lock().unwrap().insert(id, watchers);
         self.publish(id, |info| session.summarize(info));
-        waiting?;
-        if session.waiting().is_empty() {
-            return Ok(());
-        }
+        saved?;
         // Not after a failure, which could repeat without end.
-        let failure = match &session.state {
-            State::Stopped(Stop::Failed(error)) => error.clone(),
-            State::Stopped(Stop::Exited(exit)) => format!("the agent exited: {exit:?}"),
-            _ => {
-                drop(agent);
-                self.resume(id);
-                return Ok(());
-            }
-        };
-        self.undelivered(id, &failure)
+        if !failed? && !session.waiting().is_empty() {
+            drop(agent);
+            self.resume(id);
+        }
+        Ok(())
     }
 
-    /// Tell those whose messages Ur accepted for session `id`, which has no agent and whose slot
-    /// is locked, that `failure` kept its agent from them: its parent by a report, and the user,
-    /// who also hears for a session without a parent, by marking it unread.
+    /// Tell those it concerns that `failure` kept session `id`, whose slot is locked, from
+    /// starting an agent for the messages waiting: its parent by a report, and the user by
+    /// marking it unread.
     fn undelivered(self: &Arc<Self>, id: i64, failure: &str) -> Result<()> {
-        let waiting = self.store.waiting(id)?;
-        let from = |author: fn(&Author) -> bool| waiting.iter().any(|p| author(&p.message.from));
-        let mut list = self.summaries.lock().unwrap();
-        let SessionInfo { parent, unread, .. } = &list.rows[&id];
-        let parent = *parent;
-        // The end of a turn that failed may have marked it already.
-        let concerns_user = parent.is_none() || from(|author| *author == Author::User);
-        if unread.is_none() && concerns_user && !waiting.is_empty() {
+        let Stopped {
+            setup: Setup { parent, .. },
+            items,
+            waiting,
+            ..
+        } = self.store.load(id)?;
+        let (user, report) = undelivered(parent, &items, &waiting, failure);
+        if user {
             let unread = uuid::Uuid::new_v4().to_string();
+            let mut list = self.summaries.lock().unwrap();
             self.store.set_unread(id, Some(&unread))?;
             list.update(id, |info| info.unread = Some(unread));
         }
-        drop(list);
-        if let Some(parent) = parent
-            && from(|author| matches!(author, Author::Ur | Author::Session(_)))
-        {
-            let report = format!("Stopped before taking your message: {failure}");
+        if let (Some(parent), Some(report)) = (parent, report) {
             self.store.report(id, &report)?;
             self.wake(parent);
         }
@@ -1134,6 +1125,8 @@ impl Conversation {
         Ok(true)
     }
 
+    /// Run the session until its agent has exited, the record of which is left to
+    /// [`ended`](Sessions::ended).
     fn run(
         &mut self,
         sessions: &Arc<Sessions>,
@@ -1201,7 +1194,7 @@ impl Conversation {
                             ));
                         }
                         self.exited(exit);
-                        None
+                        return Ok(());
                     }
                     Input::Archived => sessions.archived(id).then(|| self.park()).flatten(),
                     Input::Park => self.park(),
@@ -1213,9 +1206,6 @@ impl Conversation {
             }
             self.session.publish();
             if summary {
-                if matches!(self.session.state, State::Stopped(_)) {
-                    return Ok(());
-                }
                 sessions.publish(id, |info| self.session.summarize(info));
             }
             match command {

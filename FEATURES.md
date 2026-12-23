@@ -34,8 +34,9 @@ stopping the work.
 - The sidebar marks unread sessions, those waiting for approval, and those with
   shell commands running, each with its own icon and label.
 - Get a browser notification when a call waits for approval in a session you
-  aren't viewing, or a turn ends while the page is in the background. Click it
-  to open the session. It goes away once it no longer applies.
+  aren't viewing, or a turn ends while you aren't using Ur. Click it to open the
+  session. It goes away once it no longer applies.
+  - A page in the background knows what you view in the browser's other pages.
   - The browser asks for permission when you first send a prompt.
 
 ### Drafts and prompts

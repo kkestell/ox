@@ -15,6 +15,7 @@ import {
   type Stored,
 } from "../../src/web/model";
 import { offerOf, settingsOf } from "../../src/web/offer";
+import { Pages } from "../../src/web/pages";
 import type { Model as Offered, Setting } from "../../src/web/urd";
 
 const work = "/work/app";
@@ -121,6 +122,8 @@ class Page {
     path = "/",
     readonly reloadedFor = new Kept(),
     readonly layout = new Kept(),
+    /** The browser's pages that hear each other. */
+    browser = new Set<Pages>(),
   ) {
     this.path = path;
     const host: Host = {
@@ -143,6 +146,21 @@ class Page {
       notify: ({ tag, title, body }, open) => {
         this.notices.set(tag, { text: `${title}: ${body}`, open });
         return () => this.notices.delete(tag);
+      },
+      join: (listener) => {
+        const pages: Pages = new Pages((message) => {
+          for (const other of browser) {
+            if (other !== pages) other.receive(message);
+          }
+        }, listener);
+        browser.add(pages);
+        return {
+          show: (view) => pages.show(view),
+          leave: () => {
+            pages.show(null);
+            browser.delete(pages);
+          },
+        };
       },
       connect: (events) => {
         this.events = events;
@@ -920,6 +938,32 @@ test("a call waiting for approval shows a notice unless the user views its sessi
   expect(page.told()).toEqual(["b: Waiting for approval"]);
   page.emit(changed("b", {}));
   expect(page.told()).toEqual([]);
+});
+
+test("what the user sees in one page shows no notice from another", () => {
+  const browser = new Set<Pages>();
+  const open = (path: string) => {
+    const page = new Page(path, new Kept(), new Kept(), browser);
+    page.connect(snapshot(listed("a"), listed("b")));
+    return page;
+  };
+  const used = open("/session/a");
+  // Opened behind the page in use, which has nothing new to tell.
+  const behind = open("/session/b");
+  behind.focus(false);
+  behind.emit(changed("a", { asking: true }));
+  expect(behind.told()).toEqual([]);
+  behind.emit(changed("b", { asking: true }));
+  expect(behind.told()).toEqual(["b: Waiting for approval"]);
+  used.model.navigate({ kind: "session", id: "b" });
+  expect(behind.told()).toEqual([]);
+  behind.emit(changed("a", { unread: "one" }));
+  expect(behind.told()).toEqual([]);
+
+  // Once the user leaves both, either tells them.
+  used.focus(false);
+  behind.emit(changed("a", { unread: "two" }));
+  expect(behind.told()).toEqual(["a: Turn ended"]);
 });
 
 test("the page asks to notify the user when they send a prompt", () => {

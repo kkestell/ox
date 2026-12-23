@@ -7,7 +7,9 @@ use std::fs;
 use serde_json::json;
 use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState};
 
-use common::{Agent, received, request, roots, scripted, session, started, starting, until};
+use common::{
+    Agent, break_pi, received, request, roots, scripted, session, started, starting, until,
+};
 
 fn accepted(paths: &Paths, body: RequestBody) {
     assert_eq!(request(paths, body), ResponseBody::Accepted);
@@ -71,27 +73,69 @@ fn a_prompt_no_agent_could_take_leaves_the_session_unread() {
     let start = starting(&paths, "startup", "pi", &[], ApprovalMode::Yolo, "one");
     let session = started(request(&paths, start));
     let first = unread(&paths, "startup-1", None);
-    read(&paths, session, &first);
     accepted(&paths, RequestBody::StopSession { session });
     until("the agent stopping", || {
         let state = common::session(&paths, "startup-1").state;
         matches!(state, SessionState::Stopped(_)).then_some(())
     });
-    assert_eq!(common::session(&paths, "startup-1").unread, None);
+    let current = || common::session(&paths, "startup-1").unread;
+    assert_eq!(current().as_ref(), Some(&first));
     fs::remove_file(folder.join("start")).unwrap();
     send(&paths, session, "two");
-    unread(&paths, "startup-1", Some(&first));
+    let failed = unread(&paths, "startup-1", Some(&first));
+    // As from a page that has yet to hear of the failure.
+    read(&paths, session, &first);
+    assert_eq!(current(), Some(failed));
+}
+
+/// Has `agent` start a child called `kid` on Pi, in a folder of that name, on `message`.
+fn child(agent: &Agent, message: &str) -> i64 {
+    let kid = json!({"name":"kid", "message":message, "harness":"pi", "directory":"../kid"});
+    agent.call("create_session", &kid).unwrap();
+    session(agent.paths, "kid").id
+}
+
+#[test]
+fn a_childs_work_for_the_user_that_cannot_go_on_leaves_it_unread() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    fs::create_dir(paths.state().join("kid")).unwrap();
+    let kid = child(&agent, "one");
+    received(&paths, "kid", 1);
+    common::idle(&paths, kid);
+    assert_eq!(session(&paths, "kid").unread, None);
+    send(&paths, kid, "wait");
+    received(&paths, "kid", 2);
+    drop(daemon);
+    break_pi(&paths);
+    let _daemon = scripted(&paths, &[]);
+    unread(&paths, "kid", None);
 }
 
 #[test]
 fn an_agent_notifies_the_user_only_during_a_turn() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let agent = Agent::working(&paths, ApprovalMode::Manual);
-    assert_eq!(agent.call("notify_user", &json!({})).unwrap(), "Done.");
+    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let folder = paths.state().join("kid");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("events"), "").unwrap();
+    let answer = json!({"type":"message_update",
+        "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":"now wait"}});
+    fs::write(folder.join("answer"), format!("{answer}\n")).unwrap();
+    child(&agent, "inspect");
     send(&paths, agent.id, "two");
-    received(&paths, "project", 2);
-    unread(&paths, "project-1", None);
+    let first = unread(&paths, "project-1", None);
+
+    // A turn on the child's report, which would end quietly.
+    fs::write(folder.join("finish"), "").unwrap();
+    received(&paths, "project", 3);
+    assert_eq!(agent.call("notify_user", &json!({})).unwrap(), "Done.");
+    // The command's end is what ends it, as the user's prompt would make it theirs.
+    let command = json!({"command":"true", "description":"Try it", "background":true});
+    agent.call("shell", &command).unwrap();
+    unread(&paths, "project-1", Some(&first));
     let idle = agent.call("notify_user", &json!({})).unwrap_err();
     assert_eq!(idle, "tools only run during your turn");
 }

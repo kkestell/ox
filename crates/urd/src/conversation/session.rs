@@ -130,6 +130,32 @@ pub(super) fn report(items: &[Item]) -> Option<String> {
     Some(report)
 }
 
+/// Who `failure` concerns, which kept the agent of a session with `parent` and `items` from the
+/// messages in `waiting`: whether the user, who also hears for a session without a parent, and
+/// what to tell the parent. Each hears for the turn the messages would have begun.
+pub(super) fn undelivered(
+    parent: Option<i64>,
+    items: &[Item],
+    waiting: &[Prompt],
+    failure: &str,
+) -> (bool, Option<String>) {
+    if waiting.is_empty() {
+        return (false, None);
+    }
+    let messages = waiting.iter().map(|prompt| &prompt.message);
+    let next: Vec<_> = messages.cloned().map(Item::Message).collect();
+    let mut turns = turns(items);
+    // Without an agent no turn is under way, so the last is empty.
+    turns.pop();
+    turns.push(&next);
+    let part = parts(&turns).pop().unwrap_or_default();
+    let tells = parent.is_some() && part.parent;
+    (
+        parent.is_none() || part.user,
+        tells.then(|| format!("Stopped before its next turn: {failure}")),
+    )
+}
+
 pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     match item {
         Item::Tool { status, .. } if *status == ToolStatus::Pending => {
@@ -231,6 +257,8 @@ pub(super) struct Session {
     pub watchers: Vec<Weak<Watch>>,
     /// Whether the user stopped the agent or its work and has not prompted it since.
     paused: bool,
+    /// Whether the user stopped the latest work, even if they have prompted the agent since.
+    stopped: bool,
     /// The conversation the agent reported it saved, to resume.
     pub conversation: Option<String>,
     /// The saved messages waiting for the agent to take them, oldest first.
@@ -274,6 +302,7 @@ impl Session {
             changed: BTreeMap::new(),
             watchers: Vec::new(),
             paused: false,
+            stopped: false,
             conversation: None,
             waiting,
             published: Vec::new(),
@@ -410,6 +439,11 @@ impl Session {
         self.unread.take_if(|current| current == unread);
     }
 
+    /// Mark the session unread for something new.
+    fn mark(&mut self) {
+        self.unread = Some(uuid::Uuid::new_v4().to_string());
+    }
+
     /// Have the end of the turn under way marked unread. Fails if there is none or its
     /// answers go to the parent.
     pub fn notify(&mut self) -> Result<()> {
@@ -523,10 +557,12 @@ impl Session {
     fn pause(&mut self) {
         self.waiting.clear();
         self.paused = true;
+        self.stopped = true;
         self.unsaved.paused = true;
     }
 
     fn begin(&mut self) {
+        self.stopped = false;
         self.enter(State::Working(self.next_work));
         self.next_work += 1;
     }
@@ -710,8 +746,8 @@ impl Session {
         let notify = self.turn.as_ref().is_some_and(|turn| turn.notify);
         let failed = self.parent.is_none() && matches!(outcome, Outcome::Failed(_));
         // The user knows of a turn they stopped.
-        if !self.paused && (notify || failed || self.part().user) {
-            self.unread = Some(uuid::Uuid::new_v4().to_string());
+        if !self.stopped && (notify || failed || self.part().user) {
+            self.mark();
         }
         self.add(Item::Outcome(outcome));
         if self.parent.is_some() {
@@ -769,5 +805,22 @@ impl Session {
         if let State::Stopping { reason, .. } = &self.state {
             self.state = State::Stopped(reason.clone());
         }
+    }
+
+    /// Take over `waiting`, the messages saved for the session, whose agent has ended. Returns
+    /// whether it failed, of which those the messages concern then hear.
+    pub fn left(&mut self, waiting: Vec<Prompt>) -> bool {
+        self.wait(waiting);
+        let failure = match &self.state {
+            State::Stopped(Stop::Failed(error)) => error.clone(),
+            State::Stopped(Stop::Exited(exit)) => format!("the agent exited: {exit:?}"),
+            _ => return false,
+        };
+        let (user, report) = undelivered(self.parent, &self.items, &self.waiting, &failure);
+        if user {
+            self.mark();
+        }
+        self.unsaved.reports.extend(report);
+        true
     }
 }

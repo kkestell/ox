@@ -93,6 +93,7 @@ class Page {
         this.notices.set(tag, body);
         return () => this.notices.delete(tag);
       },
+      join: () => ({ show: () => {}, leave: () => {} }),
       connect: (events) =>
         new Connection(
           events,

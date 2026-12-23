@@ -1,6 +1,6 @@
 #!/bin/sh
 # A scripted Claude Code. It records its tool server and its prompts, and answers each "ok"
-# except "wait", which it works on until interrupted.
+# except one that ends in "wait", which it works on until the next or an interrupt.
 set -eu
 
 reply() {
@@ -23,7 +23,7 @@ while IFS= read -r line; do
             [ "$uuid" = "$line" ] || printf '{"type":"command_lifecycle","command_uuid":"%s","state":"started"}\n' "${uuid%%\"*}"
             printf '%s\n' "${prompt%%\",\"role\"*}" >> received
             echo '{"type":"system","subtype":"init"}'
-            case $line in *'"content":"wait"'*) continue ;; esac
+            case $line in *'wait","role"'*) continue ;; esac
             echo '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"ok"}]}}'
             echo '{"type":"result","subtype":"success"}'
             echo '{"type":"system","subtype":"session_state_changed","state":"idle"}' ;;

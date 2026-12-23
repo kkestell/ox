@@ -303,21 +303,26 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
     let id = create(&store, None, &from_user("old"));
+    let unread = || store.setup(id).unwrap().unread;
     for stop in [
         Stop::Failed("no login".into()),
         Stop::Exited(ChildExit::Code(1)),
     ] {
-        let waiting = store.waiting(id).unwrap();
+        let before = unread();
         let mut s = Session::new(
             None,
             Vec::new(),
             Pending::default(),
-            None,
+            before.clone(),
             Vec::new(),
-            waiting,
+            store.waiting(id).unwrap(),
         );
         s.closed(stop);
+        assert!(s.left(store.waiting(id).unwrap()));
         save(&store, id, &mut s);
+        // Saved with the failure, as nothing else tells the user after a restart, and new to
+        // one who has yet to see the last.
+        assert!(unread().is_some() && unread() != before);
         let (_, resume) = store::Store::open(&path).unwrap();
         assert_eq!(resume, [] as [i64; 0]);
     }
@@ -332,8 +337,8 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
         store.waiting(child).unwrap(),
     );
     s.closed(Stop::Failed("no login".into()));
-    save(&store, child, &mut s);
-    store.report(child, "Stopped").unwrap();
+    assert!(s.left(store.waiting(child).unwrap()));
+    assert_eq!(save(&store, child, &mut s), Some(id));
     let (_, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
     let ended = Message {
@@ -428,6 +433,63 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     let ours = woken(asked.clone(), user("me"));
     assert_eq!(ours.unwrap(), "Turn completed.\n\nb");
     assert_eq!(woken(user("me"), asked), None);
+}
+
+#[test]
+fn a_failure_concerns_whoever_the_next_turn_was_for() {
+    let hears = |parent, items: &[Item], message| {
+        let waiting = [Prompt { id: 1, message }];
+        let (user, report) = super::session::undelivered(parent, items, &waiting, "no login");
+        let told = report.is_some();
+        assert!(!told || report.unwrap() == "Stopped before its next turn: no login");
+        (user, told)
+    };
+    let asked = || from_session("project-1", "go");
+    let interrupted = Item::Outcome(Outcome::Interrupted);
+    let continued = || Message {
+        from: Author::Ur,
+        text: "continue".into(),
+    };
+    let ended = Message {
+        from: Author::Command {
+            work: 1,
+            description: "Build".into(),
+            succeeded: true,
+        },
+        text: "built".into(),
+    };
+    let theirs = [Item::Message(asked()), interrupted.clone()];
+    let ours = [user("go"), interrupted];
+    let [user, parent] = [(true, false), (false, true)];
+    assert_eq!(hears(None, &[], from_session("tests", "done")), user);
+    assert_eq!(hears(Some(1), &[], from_user("go")), user);
+    assert_eq!(hears(Some(1), &[], asked()), parent);
+    // Work a restart cut off stays whoever's it was.
+    assert_eq!(hears(Some(1), &ours, continued()), user);
+    assert_eq!(hears(Some(1), &theirs, continued()), parent);
+    // A command's end is for whoever had it run, no matter whose turn came last.
+    let between = [&theirs[..], &ours].concat();
+    assert_eq!(hears(Some(1), &between, ended), parent);
+}
+
+#[test]
+fn a_turn_the_user_stopped_stays_read_once_they_prompt_again() {
+    let waiting = |id| {
+        let message = from_user("go");
+        vec![Prompt { id, message }]
+    };
+    let settings = Vec::new();
+    let items = Vec::new();
+    let mut s = Session::new(None, settings, Pending::default(), None, items, waiting(1));
+    s.apply(startup()).unwrap();
+    s.prompt().unwrap();
+    assert!(s.interrupt(1));
+    s.wait(waiting(2));
+    s.apply(Change::Finish(Outcome::Interrupted)).unwrap();
+    assert_eq!(s.unread(), None);
+    s.prompt().unwrap();
+    s.apply(Change::Finish(Outcome::Completed)).unwrap();
+    assert!(s.unread().is_some());
 }
 
 #[test]

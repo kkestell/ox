@@ -7,9 +7,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use ur_protocol::{ApprovalMode, Decision, Paths, RequestBody};
+use ur_protocol::{Approval, ApprovalMode, Decision, Paths, RequestBody};
 
-use common::{Agent, no, received, roots, scripted, session, until};
+use common::{Agent, idle, no, received, roots, scripted, session, until};
 
 /// Creates `name` beside the project or in it, and returns its canonical path.
 fn folder(paths: &Paths, name: &str) -> PathBuf {
@@ -65,6 +65,8 @@ fn every_tool_moves_and_the_agent_program_stays() {
         (ended == format!("{}\n", project.display())).then_some(())
     });
     received(&paths, "project", 2);
+    // Work still under way would go on after the restart.
+    idle(&paths, agent.id);
 
     // The next urd runs the agent where it started, and its tools where it moved.
     drop(daemon);
@@ -132,4 +134,36 @@ fn manual_asks_before_leaving_the_current_directory() {
     let stale = calling.join().unwrap().unwrap_err();
     assert_eq!(stale, "another call moved you while this one waited");
     assert_eq!(directory(&paths), sub);
+}
+
+#[test]
+fn an_approval_holds_only_where_the_command_runs() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let mut agent = Agent::working(&paths, ApprovalMode::Manual);
+    let project = folder(&paths, "project");
+    let sub = folder(&paths, "project/sub");
+    let here = |approval: &Approval| assert_eq!(approval.path, project.display().to_string());
+
+    // A command stays where it started when its session moves.
+    let reads = json!({"command":"cat", "description":"Read", "stdin":true, "background":true});
+    let started = agent.decide(("shell", &reads), Decision::Allow, here);
+    let started = started.unwrap();
+    let id = started.strip_prefix("Process ").unwrap();
+    let (id, _) = id.split_once(',').unwrap();
+    agent.call("set_directory", &to("sub")).unwrap();
+    let write = json!({"action":"write", "process_id":id, "text":"red"});
+    let written = agent.decide(("shell_process", &write), Decision::Allow, here);
+    assert_eq!(written.unwrap(), "Done.");
+
+    // Another directory put at the same path is not the one the user saw.
+    let touches = json!({"command":"touch ran", "description":"Touch"});
+    let refused = agent.decide(("shell", &touches), Decision::Allow, |approval| {
+        assert_eq!(approval.path, sub.display().to_string());
+        fs::rename(&sub, project.join("aside")).unwrap();
+        fs::create_dir(&sub).unwrap();
+    });
+    let replaced = format!("{} was replaced while this call waited", sub.display());
+    assert_eq!(refused.unwrap_err(), replaced);
+    assert!(!sub.join("ran").exists());
 }

@@ -17,6 +17,7 @@ import type {
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
+import { type View, viewOf } from "./pages";
 import { lastPicked, type Offer, offerOf, pick, settingsOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
@@ -90,6 +91,15 @@ export type Host = {
    * they click it. Returns what withdraws it.
    */
   notify(notice: Notice, open: () => void): () => void;
+  /**
+   * Joins this browser's other pages. `listener` gets what the user views in
+   * them, whenever that changes. Returns how to tell them what the user views
+   * here, and how to leave.
+   */
+  join(listener: (views: readonly View[]) => void): {
+    show(view: View | null): void;
+    leave(): void;
+  };
   connect(events: ConnectionEvents): Socket;
   /** The layout, kept across visits. */
   layout: Stored;
@@ -110,6 +120,8 @@ export type State = Layout & {
   route: Route;
   /** Whether the page is what the user's keys go to. */
   focused: boolean;
+  /** What the user views in this browser's other pages. */
+  elsewhere: readonly View[];
   /** The session this page's connection watches, as last asked. */
   watching: SessionId | null;
   drafts: ReadonlyMap<string, Draft>;
@@ -148,6 +160,7 @@ export class Model {
   /** The `unread` on its way to urd as read. */
   private reading: string | null = null;
   private readonly notices: Notices;
+  private pages: ReturnType<Host["join"]> | null = null;
 
   constructor(private readonly host: Host) {
     this.state = {
@@ -155,6 +168,7 @@ export class Model {
       server: null,
       route: { kind: "none" },
       focused: host.focused(),
+      elsewhere: [],
       watching: null,
       drafts: new Map(),
       composing: new Map(),
@@ -182,6 +196,8 @@ export class Model {
       this.set({ focused: this.host.focused() });
       this.reconcile();
     });
+    this.pages = this.host.join((elsewhere) => this.set({ elsewhere }));
+    this.pages.show(viewOf(this.state));
     this.socket = this.host.connect({
       onMessage: (message) => this.onMessage(message),
       // A watch belongs to a connection: a new one has none yet.
@@ -191,6 +207,8 @@ export class Model {
     return () => {
       stopNavigating();
       stopFocusing();
+      this.pages?.leave();
+      this.pages = null;
       this.socket?.close();
       this.socket = null;
     };
@@ -693,6 +711,12 @@ export class Model {
     const before = this.state;
     this.state = { ...before, ...change };
     this.notices.follow(before, this.state);
+    if (
+      before.focused !== this.state.focused ||
+      before.route !== this.state.route
+    ) {
+      this.pages?.show(viewOf(this.state));
+    }
     for (const listener of this.listeners) listener();
   }
 }
