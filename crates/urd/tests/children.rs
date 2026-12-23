@@ -134,7 +134,7 @@ fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
         })
     };
     let listed = || call(&paths, "parent", "list_models", &json!({})).unwrap();
-    let own = r#"{"efforts":[],"harness":"claude","model":"fixture","name":"fixture"}"#;
+    let own = r#"{"efforts":[],"harness":"claude","model":"fixture","name":"Fixture"}"#;
     assert_eq!(listed(), own);
     let high = || json!({"effort":"high", "model":"test/reflect"});
     let refusal = "the user doesn’t allow a child on that model and effort. These are allowed:\n";

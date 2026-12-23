@@ -12,7 +12,7 @@
   flex: 1;
 }
 
-/* The composer, and a new session's picker above it, in the reading column.
+/* The composer, and the pickers around it, in the reading column.
    It may shrink, so in a short window what waits gives up its room before
    the composer does. */
 .bottom {
@@ -23,7 +23,7 @@
   max-width: var(--detail-column-width);
   min-height: 0;
   margin: 0 auto;
-  padding: 0 var(--space-6) var(--space-6);
+  padding: 0 var(--space-6) var(--space-4);
 }
 
 /* What waits above the composer, the user's steers and then the calls
@@ -42,13 +42,31 @@
   margin-block-end: var(--space-4);
 }
 
-/* The pickers above the composer: a draft's workspace, and the settings. */
+/* Over the composer: a draft's workspace. */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-block-end: var(--space-2);
+}
+
+/* Under the composer: what the session runs on, then what is used of its
+   subscription, on a line of its own if both don't fit. */
+.strip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  align-items: center;
+  margin-block-start: var(--space-2);
+  padding-inline: var(--space-4);
+}
+
+.pickers {
+  display: flex;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .picker {

@@ -17,7 +17,7 @@ done
 while IFS= read -r line; do
     case $line in
         *'"subtype":"get_settings"'*) reply '{"applied":{"model":"fixture"}}' ;;
-        *'"subtype":"initialize"'*) reply '{"models":[]}' ;;
+        *'"subtype":"initialize"'*) reply '{"models":[{"value":"fixture","displayName":"Fixture"}]}' ;;
         *'"type":"user"'*)
             prompt=${line#*\"content\":\"}
             uuid=${line#*\"uuid\":\"}

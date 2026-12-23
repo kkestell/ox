@@ -1,11 +1,10 @@
 import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import styles from "./ChildSessionsPage.module.css";
+import { matches, type Offered } from "./offer";
 import type { Agent } from "./session";
 import {
   keyOf,
-  matches,
-  type Offered,
   type Row,
   rowsOf,
   type Settings,
@@ -128,7 +127,7 @@ export function ChildSessionsPage({
       <div className={styles.models}>
         {agents.map(({ id, name }) => {
           const rows = rowsOf(settings, id).filter(({ model }) =>
-            matches(model, filter),
+            matches(`${model.name} ${model.id}`, filter),
           );
           return (
             <section key={id} aria-label={name}>

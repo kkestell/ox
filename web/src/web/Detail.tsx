@@ -1,6 +1,6 @@
 import { ChevronsUpDown, Folder, FolderPlus, LoaderCircle } from "lucide-react";
 import { type DragEvent, useId } from "react";
-import type { SessionId, SessionPhase } from "./session";
+import type { Agent, AgentId, SessionId, SessionPhase } from "./session";
 import { Approvals } from "./Approvals";
 import { Button } from "./Button";
 import { Composer } from "./Composer";
@@ -8,8 +8,9 @@ import styles from "./Detail.module.css";
 import type { Draft } from "./groups";
 import { Menu } from "./Menu";
 import { sendable } from "./model";
-import { settingsOf } from "./offer";
-import { AgentPicker, ModePicker, SettingsPickers } from "./Pickers";
+import { ModelPicker } from "./ModelPicker";
+import { ModePicker } from "./ModePicker";
+import { modelGroups, settingsAfter, settingsOf } from "./offer";
 import { Queue } from "./Queue";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
@@ -43,6 +44,10 @@ function dropTarget(onDrop: ((files: readonly File[]) => void) | undefined) {
     onDrop: withFiles((data) => onDrop?.([...data.files])),
   };
 }
+
+/** The agent `id`, called by its ID if urd no longer runs it. */
+const agentOf = (agents: readonly Agent[], id: AgentId): Agent =>
+  agents.find((agent) => agent.id === id) ?? { id, name: id };
 
 /** The detail while what it shows is on its way. */
 function DetailLoading() {
@@ -95,9 +100,22 @@ export function SessionDetail({ id }: { id: SessionId }) {
     const { agent, settings, pending } = session;
     return limitsOf(state.server.usage, agent, settings, pending);
   });
-  if (phase === null || settings === undefined || pending === undefined) {
+  const on = useStore((state) => state.server?.sessions.get(id)?.agent);
+  const agents = useStore((state) => state.server?.agents) ?? [];
+  const offer = useStore((state) =>
+    on === undefined ? undefined : state.offers.get(on),
+  );
+  if (
+    phase === null ||
+    settings === undefined ||
+    pending === undefined ||
+    on === undefined
+  ) {
     return null;
   }
+  const agent = agentOf(agents, on);
+  const models =
+    settings.find((setting) => setting.id === "model")?.choices ?? [];
   const running = phase === "running";
   const change = (to: { text: string } | { images: readonly File[] }) =>
     edit ? store.revise(id, to) : store.compose(id, to);
@@ -140,22 +158,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
             </Button>
           </div>
         )}
-        <div className={styles.toolbar}>
-          <SettingsPickers
-            settings={settings}
-            pending={pending}
-            disabled={archived || !linked}
-            onPick={(setting, value) =>
-              void store.configure(id, setting, value)
-            }
-          />
-          {/* Any time: it decides the calls that come after. */}
-          <ModePicker
-            mode={mode}
-            disabled={archived || !linked}
-            onPick={(picked) => void store.setMode(id, picked)}
-          />
-        </div>
         <Composer
           // Anew for each, so the keyboard goes to it.
           key={edit?.prompt}
@@ -178,7 +180,27 @@ export function SessionDetail({ id }: { id: SessionId }) {
           }
           onStop={running && linked ? () => void store.cancel(id) : undefined}
         />
-        {limits && <UsageBars limits={limits} />}
+        <div className={styles.strip}>
+          <div className={styles.pickers}>
+            <ModelPicker
+              agent={agent}
+              groups={[{ agent, models, note: null }]}
+              settings={settingsAfter(settings, pending, offer)}
+              busy={Object.keys(pending).length > 0 && "Settings pending"}
+              disabled={archived || !linked}
+              onOpen={() => void store.askEfforts(on)}
+              onModel={(_, model) => void store.configure(id, "model", model)}
+              onEffort={(effort) => void store.configure(id, "effort", effort)}
+            />
+            {/* Any time: it decides the calls that come after. */}
+            <ModePicker
+              mode={mode}
+              disabled={archived || !linked}
+              onPick={(picked) => void store.setMode(id, picked)}
+            />
+          </div>
+          {limits && <UsageBars limits={limits} />}
+        </div>
       </div>
     </div>
   );
@@ -188,11 +210,11 @@ export function SessionDetail({ id }: { id: SessionId }) {
 export function DraftDetail({ draft }: { draft: Draft }) {
   const places = useGroups() ?? [];
   const linked = useStore((state) => state.link === "open");
-  const agents = useStore((state) => state.server?.agents);
+  const agents = useStore((state) => state.server?.agents) ?? [];
   const menu = useId();
   const current = places.find((place) => place.path === draft.cwd);
-  const { offer } = draft;
-  const settings = settingsOf(offer);
+  const offer = draft.offers.get(draft.agent);
+  const settings = settingsOf(offer, draft.picks);
   const limits = useStore(
     (state) =>
       state.server && limitsOf(state.server.usage, draft.agent, settings),
@@ -208,12 +230,12 @@ export function DraftDetail({ draft }: { draft: Draft }) {
     <div className={styles.detail} {...drop}>
       <div className={styles.spacer} />
       <div className={styles.bottom}>
-        {offer.state === "failed" && (
+        {offer?.state === "failed" && (
           <div role="status" className={styles.notice}>
             <p>{offer.message}</p>
             <Button
               disabled={pending || !linked}
-              onClick={() => store.retryModels(draft.id)}
+              onClick={() => store.askModels(draft.id)}
             >
               Retry
             </Button>
@@ -252,35 +274,6 @@ export function DraftDetail({ draft }: { draft: Draft }) {
               },
             ]}
           />
-          {/* Alone, an agent needs no picker, unless the draft's is gone. */}
-          {agents !== undefined &&
-            (agents.length > 1 ||
-              !agents.some(({ id }) => id === draft.agent)) && (
-              <AgentPicker
-                agents={agents}
-                agent={draft.agent}
-                disabled={pending}
-                onPick={(picked) => store.chooseAgent(draft.id, picked)}
-              />
-            )}
-          {offer.state === "asking" && (
-            <span role="status" className={styles.picker}>
-              <LoaderCircle aria-hidden className="spin" />
-              Loading models…
-            </span>
-          )}
-          <SettingsPickers
-            settings={settings}
-            disabled={pending}
-            onPick={(setting, value) =>
-              store.pickSetting(draft.id, setting, value)
-            }
-          />
-          <ModePicker
-            mode={draft.mode}
-            disabled={pending}
-            onPick={(mode) => store.editDraft(draft.id, { mode })}
-          />
           {draft.pending === "starting" && (
             <span role="status" className={styles.picker}>
               <LoaderCircle aria-hidden className="spin" />
@@ -297,7 +290,28 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           onChange={(change) => store.editDraft(draft.id, change)}
           onSubmit={() => void store.submitDraft(draft.id)}
         />
-        {limits && <UsageBars limits={limits} />}
+        <div className={styles.strip}>
+          <div className={styles.pickers}>
+            <ModelPicker
+              agent={agentOf(agents, draft.agent)}
+              groups={modelGroups(agents, draft.offers)}
+              settings={settings}
+              busy={offer?.state === "asking" && "Loading models"}
+              disabled={pending}
+              onOpen={() => store.askModels(draft.id)}
+              onModel={(agent, model) =>
+                store.chooseModel(draft.id, agent, model)
+              }
+              onEffort={(effort) => store.chooseEffort(draft.id, effort)}
+            />
+            <ModePicker
+              mode={draft.mode}
+              disabled={pending}
+              onPick={(mode) => store.editDraft(draft.id, { mode })}
+            />
+          </div>
+          {limits && <UsageBars limits={limits} />}
+        </div>
       </div>
     </div>
   );

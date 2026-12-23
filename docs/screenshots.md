@@ -21,9 +21,9 @@ images with the same names.
 
 The gallery covers connection and workspace states, errors, drafts, transcripts,
 tool calls, interruption, pending steers and queued prompts, the Processes panel, approvals,
-moved, unread and archived sessions, parent/child conversations, and settings. It captures
-selected desktop states, not every combination of menus and panels. It does not
-compare the images to golden files.
+moved, unread and archived sessions, parent/child conversations, settings, and
+the model picker. It captures selected desktop states, not every combination of
+menus and panels. It does not compare the images to golden files.
 
 The driver launches a private daemon and an actual browser with temporary
 workspaces and the scripted Pi and Claude Code fixtures from the daemon tests.

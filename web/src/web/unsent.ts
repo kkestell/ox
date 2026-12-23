@@ -25,11 +25,11 @@ export type Unsent = {
 
 /** `parseUnsent` reads only this shape, so a new one needs a new key in `store.ts`. */
 type Saved = {
-  drafts: Omit<Draft, "offer" | "images" | "pending">[];
+  drafts: Omit<Draft, "offers" | "images" | "pending">[];
   composing: [SessionId, Pick<Composed, "text" | "cwd">][];
 };
 
-/** What `text`, from `serializeUnsent`, holds. Each draft has yet to ask its agent. */
+/** What `text`, from `serializeUnsent`, holds. Each draft has yet to ask the agents. */
 export function parseUnsent(text: string | null | undefined): Unsent {
   if (!text) return { drafts: new Map(), composing: new Map() };
   const { drafts, composing } = JSON.parse(text) as Saved;
@@ -37,7 +37,7 @@ export function parseUnsent(text: string | null | undefined): Unsent {
     drafts: new Map(
       drafts.map((draft) => [
         draft.id,
-        { ...draft, offer: { state: "asking" }, images: [], pending: false },
+        { ...draft, offers: new Map(), images: [], pending: false },
       ]),
     ),
     composing: new Map(

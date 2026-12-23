@@ -8,8 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { classNames } from "./classNames";
 import { menuPosition, type Point } from "./geometry";
 import styles from "./Menu.module.css";
+import popover from "./Popover.module.css";
 
 type MenuItem = {
   /** Unique in its menu: what the item acts on, such as a folder's path. */
@@ -118,7 +120,7 @@ export function Menu({
       aria-label={label}
       tabIndex={-1}
       data-anchor={align}
-      className={styles.menu}
+      className={classNames(popover.popover, styles.menu)}
       onKeyDown={onKeyDown}
       onBeforeToggle={(event) => {
         if (event.newState === "open") setFrozen(items);

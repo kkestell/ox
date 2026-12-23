@@ -147,7 +147,7 @@ class Page {
 
   /**
    * Sends a draft in a new folder called `name`, with `prompt`, on `settings`
-   * by ID over what its agent offers first.
+   * by ID over the first model `agent` offers.
    */
   async draft(
     name: string,
@@ -160,13 +160,15 @@ class Page {
     await this.model.addWorkspace(folder, null);
     const { route } = this.model.state;
     if (route.kind !== "draft") throw new Error("expected a draft");
-    this.model.chooseAgent(route.id, agent);
     this.model.editDraft(route.id, { text: prompt });
-    await this.until(
-      ({ drafts }) => drafts.get(route.id)?.offer.state === "offered",
-    );
-    for (const [setting, value] of Object.entries(settings)) {
-      this.model.pickSetting(route.id, setting, value);
+    const offer = () =>
+      this.model.state.drafts.get(route.id)?.offers.get(agent);
+    await this.until(() => offer()?.state === "offered");
+    const models = offer();
+    const first = models?.state === "offered" ? models.models[0]?.id : "";
+    this.model.chooseModel(route.id, agent, settings["model"] ?? first ?? "");
+    if (settings["effort"] !== undefined) {
+      this.model.chooseEffort(route.id, settings["effort"]);
     }
     await this.model.submitDraft(route.id);
     return folder;

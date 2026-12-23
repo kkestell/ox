@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   keyOf,
-  matches,
   opened,
   rowsOf,
   type Settings,
@@ -52,11 +51,4 @@ test("a model ticks at every effort, keeps their order, and unticks without its 
   expect(toggleModel(high, deep).size).toBe(0);
   // One that takes no effort ticks alone.
   expect([...toggleModel(none, plain).values()]).toEqual([plain]);
-});
-
-test("a filter finds each of its words in a model's name or ID", () => {
-  const model = { ...child("openrouter/z-ai/glm-5"), name: "GLM 5" };
-  for (const filter of ["", "glm", "openrouter glm", " GLM  5 "])
-    expect(matches(model, filter)).toBe(true);
-  expect(matches(model, "glm openai")).toBe(false);
 });
