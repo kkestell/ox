@@ -5,6 +5,7 @@ use std::time::Instant;
 use tempfile::TempDir;
 use ur_protocol::SessionState;
 
+use super::super::session::{Item, Outcome};
 use super::*;
 
 const HANG: Duration = Duration::from_secs(60);
@@ -168,4 +169,30 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     drop(held);
     urd.takes("ending", &["begin", "late"]);
     assert_eq!(urd.launches("ending"), 2);
+}
+
+#[test]
+fn a_held_queue_starts_no_agent_once_its_own_parks() {
+    let root = tempfile::tempdir().unwrap();
+    let urd = Urd::open(&root);
+    let id = urd.start("held");
+    urd.stop(id);
+    let sessions = &urd.sessions;
+    sessions
+        .store
+        .enqueue(id, &from_user("queued"), true)
+        .unwrap();
+    let failed = Item::Outcome(Outcome::Failed("limit".into()));
+    let mut session = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        None,
+        vec![failed],
+        Vec::new(),
+    );
+    session.closed(Stop::Parked);
+    sessions.ended(id, &mut session).unwrap();
+    assert!(sessions.slot(id).unwrap().lock().unwrap().is_none());
+    assert_eq!(urd.launches("held"), 1);
 }

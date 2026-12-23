@@ -154,7 +154,11 @@ export function SessionDetail({ id }: { id: SessionId }) {
           text={prompt?.text ?? ""}
           images={images}
           placeholder={
-            archived ? "This session is archived." : placeholders[phase]
+            archived
+              ? "This session is archived."
+              : edit
+                ? "Edit the queued prompt"
+                : placeholders[phase]
           }
           readOnly={sending}
           sendLabel={edit ? "Save" : running ? "Steer" : "Send"}

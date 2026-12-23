@@ -346,6 +346,17 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "29-queued-prompt-removed",
     tab.getByText("Use the names from the design"),
   );
+
+  const limited = await draft("timetable", "Check the timetable");
+  await button("Send").click();
+  await ready.waitFor();
+  await send("fail");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  await send("Add the Sunday trains.", "Queue for After This Turn");
+  await send("Then update the tests.", "Queue for After This Turn");
+  await button("Remove Queued Prompt 2").waitFor();
+  await Bun.write(join(limited, "finish"), "");
+  await capture("30-held-queue", tab.getByText("the queue is held"));
 }
 
 /**

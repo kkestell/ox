@@ -361,6 +361,35 @@ fn queued_prompts_begin_a_turn_each_after_any_other_message() {
 }
 
 #[test]
+fn failed_work_holds_the_queue_until_later_work_succeeds() {
+    let prompt = |id, text, queued| Prompt {
+        id,
+        message: from_user(text),
+        queued,
+    };
+    let queued = prompt(2, "queued", true);
+    let mut s = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        None,
+        Vec::new(),
+        vec![prompt(1, "first", false), queued.clone()],
+    );
+    s.apply(startup()).unwrap();
+    s.prompt().unwrap();
+    s.apply(Change::Finish(Outcome::Failed("limit".into())))
+        .unwrap();
+    assert_eq!(s.prompt(), None);
+
+    let next = prompt(3, "next", false);
+    s.wait(vec![queued.clone(), next.clone()]);
+    assert_eq!(s.prompt(), Some(next));
+    s.apply(Change::Finish(Outcome::Completed)).unwrap();
+    assert_eq!(s.prompt(), Some(queued));
+}
+
+#[test]
 fn only_a_queued_prompt_can_change_and_it_keeps_its_place() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = store::Store::open(&dir.path().join("ur.db")).unwrap();

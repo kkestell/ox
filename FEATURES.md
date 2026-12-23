@@ -58,8 +58,10 @@ stopping the work.
   - Ur saves pending inputs until the agent takes them or you cancel them.
 - Queue prompts for after a running turn instead, with the button beside Stop or
   Command-Return (Control-Return elsewhere).
-  - They run in order, one per turn, whether or not the turn before succeeded.
-    Steers and agent messages still waiting when a turn ends go first.
+  - They run in order, one per turn. Steers and agent messages still waiting
+    when a turn ends go first.
+  - A failed turn holds the queue, and Ur says so. Send a prompt to continue it:
+    the queue goes on once a turn succeeds.
   - See them numbered above the composer, with their image counts. Edit or
     remove one, including its images. What you were typing comes back after.
   - A prompt whose turn begins while you edit it goes as it was. Saving then says

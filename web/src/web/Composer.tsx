@@ -14,6 +14,13 @@ function pasted(data: DataTransfer) {
   return text.every((type) => data.types.includes(type)) ? [] : [...data.files];
 }
 
+/** Puts the caret after the text, in view, where the user goes on writing. */
+function caretToEnd(editor: HTMLTextAreaElement | null) {
+  if (!editor) return;
+  editor.setSelectionRange(editor.value.length, editor.value.length);
+  editor.scrollTop = editor.scrollHeight;
+}
+
 /**
  * Where the user writes a prompt and attaches images, by picking or pasting
  * them. Return sends it and Shift-Return starts a new line. Given `onStop`, as
@@ -82,6 +89,7 @@ export function Composer({
         onClick={() => picker.current?.click()}
       />
       <textarea
+        ref={caretToEnd}
         className={styles.editor}
         aria-label="Prompt"
         placeholder={placeholder}

@@ -552,13 +552,22 @@ impl Session {
         self.pending.ask(&self.settings)
     }
 
-    /// Begin work on the oldest prompt waiting, a queued one only if there is no other, if the
-    /// agent is ready and on the settings chosen.
+    /// The message to begin work on next: the oldest waiting, a queued one only if there is no
+    /// other. Work that failed holds the queue until later work ends otherwise, as what failed it
+    /// could fail every queued prompt in turn.
+    pub fn upcoming(&self) -> Option<&Prompt> {
+        let held = matches!(self.items.last(), Some(Item::Outcome(Outcome::Failed(_))));
+        let oldest = self.waiting().iter().min_by_key(|prompt| prompt.queued)?;
+        (!oldest.queued || !held).then_some(oldest)
+    }
+
+    /// Begin work on the [`upcoming`](Self::upcoming) prompt, if the agent is ready and on the
+    /// settings chosen.
     pub fn prompt(&mut self) -> Option<Prompt> {
         if self.state != State::Ready || !self.pending.is_empty() {
             return None;
         }
-        let prompt = (self.waiting.iter().min_by_key(|prompt| prompt.queued))?.clone();
+        let prompt = self.upcoming()?.clone();
         self.begin();
         self.take(prompt.clone());
         Some(prompt)

@@ -62,6 +62,12 @@ run() {
             echo '{"type":"tool_execution_end","toolCallId":"a","result":{"content":[{"type":"text","text":"part"}]},"isError":false,"durationMs":1}'
             printf '%s %s\n' "$$" "$prompt" >> received
             return ;;
+        fail)
+            printf '%s %s\n' "$$" "$prompt" >> received
+            await finish
+            echo '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"Rate limit reached","content":[]}}'
+            settle false
+            return ;;
         stream)
             printf '%s %s\n' "$$" "$prompt" >> received
             printf '%256s' ''

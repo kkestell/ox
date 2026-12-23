@@ -956,8 +956,8 @@ impl Sessions {
     }
 
     /// Record that `session`, which has [`closed`](Session::closed), has no agent, and start
-    /// another for the messages still waiting or, after a failure, tell those it concerns. That
-    /// is saved with the failure, as the next urd tells nobody.
+    /// another if it has work to begin or, after a failure, tell those the messages waiting
+    /// concern. That is saved with the failure, as the next urd tells nobody.
     fn ended(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
         let slot = self.slot(id)?;
         let mut agent = slot.lock().unwrap();
@@ -971,7 +971,7 @@ impl Sessions {
         self.publish(id, |info| session.summarize(info));
         saved?;
         // Not after a failure, which could repeat without end.
-        if !failed? && !session.waiting().is_empty() {
+        if !failed? && session.upcoming().is_some() {
             drop(agent);
             self.resume(id);
         }
