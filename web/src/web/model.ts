@@ -399,11 +399,12 @@ export class Model {
   /**
    * Keeps `draft`, asking its agent what it offers. The answer applies only
    * while the draft waits for it, not once it has moved to another agent or
-   * asked again. The draft starts on what the user picked for it, or else last
-   * ran the agent on.
+   * asked again. The draft starts on what it showed before, or else on what the
+   * user last ran the agent on.
    */
   private async askModels(draft: Draft) {
-    const { id, agent, picks } = draft;
+    const { id, agent } = draft;
+    let { picks } = draft;
     const asking: Offer = { state: "asking" };
     this.putDraft({ ...draft, offer: asking });
     let offer: Offer;
@@ -412,11 +413,12 @@ export class Model {
       const sessions = this.state.server?.sessions.values() ?? [];
       const wanted = { ...lastPicked(sessions, agent), ...picks };
       offer = offerOf(models, wanted["model"], wanted["effort"]);
+      picks = valuesOf(offer);
     } catch (error) {
       offer = { state: "failed", message: messageOf(error) };
     }
     const waiting = this.state.drafts.get(id);
-    if (waiting?.offer === asking) this.putDraft({ ...waiting, offer });
+    if (waiting?.offer === asking) this.putDraft({ ...waiting, offer, picks });
   }
 
   /** Changes a draft, unless it is pending. */

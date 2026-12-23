@@ -776,6 +776,17 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   expect(last.state.drafts.size + last.state.composing.size).toBe(0);
 });
 
+test("a draft keeps the settings it showed across a reload, whatever ran since", async () => {
+  const page = new Page();
+  const before = ran("a", 1, "small", "low");
+  page.connect(snapshot(before));
+  const id = await draft(page, "Go");
+  const again = new Page(page.path, new Kept(), new Kept(), page.unsent);
+  again.connect(snapshot(before, ran("b", 2, "deep", "high")));
+  await answer(again);
+  expect(picks(again, id)).toEqual(["small", "low"]);
+});
+
 test("a page holding unsent text reloads for a refusal, but not one holding images", () => {
   const page = new Page("/session/a");
   page.connect(snapshot(listed("a")));

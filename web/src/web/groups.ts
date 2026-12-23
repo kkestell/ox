@@ -13,7 +13,7 @@ export type Draft = {
   agent: AgentId;
   /** What that agent offers, and what of it the session will start on. */
   offer: Offer;
-  /** The settings the user picked, by ID, for when its agent makes its offer. */
+  /** The settings last picked of an offer, by ID, for when its agent makes another. */
   picks: Readonly<Record<string, string>>;
   text: string;
   images: readonly File[];
