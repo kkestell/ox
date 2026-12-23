@@ -17,7 +17,11 @@ import (
 )
 
 const MaxWrite = 16 << 10
-const half = 8 << 10
+
+// half is how much of each end of a long output Output returns. It leaves
+// room for JSON escapes under the 50,000 characters past which Claude Code saves
+// an MCP result to a file instead of showing it.
+const half = 16 << 10
 
 type Process struct {
 	stdin              *os.File

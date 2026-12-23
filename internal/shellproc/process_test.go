@@ -53,18 +53,18 @@ func TestShellStartRefusal(t *testing.T) {
 
 func TestShellCapture(t *testing.T) {
 	spool := filepath.Join(t.TempDir(), "out.log")
-	p, err := Start(t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 16384 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`, false, spool)
+	p, err := Start(t.TempDir(), `head -c 4096 /dev/zero | tr '\0' a; head -c 32768 /dev/zero | tr '\0' b; head -c 4096 /dev/zero | tr '\0' c`, false, spool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := p.Wait(); got.ExitStatus() != 0 {
 		t.Fatal(got)
 	}
-	want := strings.Repeat("a", 4096) + strings.Repeat("b", 4096) + "\n[... 8192 bytes omitted; full output in " + spool + " ...]\n" + strings.Repeat("b", 4096) + strings.Repeat("c", 4096)
+	want := strings.Repeat("a", 4096) + strings.Repeat("b", 12288) + "\n[... 8192 bytes omitted; full output in " + spool + " ...]\n" + strings.Repeat("b", 12288) + strings.Repeat("c", 4096)
 	if got := p.Output(); got != want {
 		t.Errorf("bad capture (%d bytes)", len(got))
 	}
-	full := strings.Repeat("a", 4096) + strings.Repeat("b", 16384) + strings.Repeat("c", 4096)
+	full := strings.Repeat("a", 4096) + strings.Repeat("b", 32768) + strings.Repeat("c", 4096)
 	if data, err := os.ReadFile(spool); err != nil || string(data) != full {
 		t.Fatalf("saved %d bytes: %v", len(data), err)
 	}
