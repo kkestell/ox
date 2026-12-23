@@ -8,7 +8,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -26,6 +26,9 @@ use crate::log::Log;
 use crate::mcp;
 use crate::server::Watch;
 
+#[cfg(test)]
+mod tests;
+
 /// Bytes of an agent's standard error kept to explain a failed start.
 const STDERR_TAIL: usize = 4096;
 
@@ -36,7 +39,10 @@ pub(crate) struct Sessions {
     data: PathBuf,
     socket: PathBuf,
     park_after: Duration,
-    active: Mutex<HashMap<i64, SyncSender<Input>>>,
+    /// Every session's slot.
+    slots: Mutex<HashMap<i64, Arc<Slot>>>,
+    /// Read to start an agent process and list it in `agents`, written to start no more.
+    spawning: RwLock<()>,
     /// Agents not yet reaped, by session.
     agents: Mutex<HashMap<i64, Running>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
@@ -44,8 +50,13 @@ pub(crate) struct Sessions {
     log: Log,
 }
 
+/// Where to reach a session's agent, if it has one. Its lock is held to launch the agent, to
+/// record its end and to change the session without one, so a session has one agent at most and
+/// waits for no other session's.
+type Slot = Mutex<Option<SyncSender<Input>>>;
+
 /// An agent process.
-pub(crate) struct Running {
+struct Running {
     pid: Pid,
     /// What its tool server shows to act for its session.
     token: String,
@@ -135,9 +146,11 @@ impl Sessions {
             let harness = harnesses.iter().find(|harness| harness.id() == id);
             harness.map_or(id, Harness::name).to_owned()
         };
+        let rows = store.summaries(name)?;
         let sessions = Arc::new(Self {
+            slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
-                rows: store.summaries(name)?,
+                rows,
                 watchers: Vec::new(),
             }),
             store,
@@ -145,21 +158,22 @@ impl Sessions {
             data: paths.data().into(),
             socket: paths.socket(),
             park_after,
-            active: Mutex::new(HashMap::new()),
+            spawning: RwLock::new(()),
             agents: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashMap::new()),
             log,
         });
         for id in resume {
-            sessions.resume(id);
+            sessions.wake(id);
         }
         Ok(sessions)
     }
 
     /// Stops every agent and waits for it to exit, so none still writes a conversation
-    /// the next urd resumes. While the guard lives, no agent starts and no exit is
+    /// the next urd resumes. While the guards live, no agent starts and no exit is
     /// recorded, so the next urd finds their sessions running and marks them interrupted.
-    pub fn stop_agents(&self) -> MutexGuard<'_, HashMap<i64, Running>> {
+    pub fn stop_agents(&self) -> impl Sized {
+        let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
         for agent in agents.values() {
             let _ = kill_process(agent.pid, Signal::TERM);
@@ -171,7 +185,13 @@ impl Sessions {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
-        agents
+        (spawning, agents)
+    }
+
+    fn slot(&self, id: i64) -> Result<Arc<Slot>> {
+        let slots = self.slots.lock().unwrap();
+        let slot = slots.get(&id).with_context(|| format!("no session {id}"))?;
+        Ok(Arc::clone(slot))
     }
 
     fn reap(&self, id: i64, child: &mut Child) -> io::Result<ExitStatus> {
@@ -204,9 +224,10 @@ impl Sessions {
     }
 
     pub fn open_conversation(&self, id: i64, watch: &Arc<Watch>) -> Result<()> {
+        let slot = self.slot(id)?;
         loop {
-            let active = self.active.lock().unwrap();
-            let Some(live) = active.get(&id).cloned() else {
+            let agent = slot.lock().unwrap();
+            let Some(live) = agent.clone() else {
                 watch.snapshot(self.store.history(id)?);
                 let mut stopped = self.stopped.lock().unwrap();
                 let watchers = stopped.entry(id).or_default();
@@ -214,7 +235,7 @@ impl Sessions {
                 watchers.push(Arc::downgrade(watch));
                 return Ok(());
             };
-            drop(active);
+            drop(agent);
             let (reply, attached) = mpsc::channel();
             if live.send(Input::Open(Arc::clone(watch), reply)).is_ok() && attached.recv().is_ok() {
                 return Ok(());
@@ -311,8 +332,9 @@ impl Sessions {
             .with_context(|| format!("opening {}", directory.display()))?;
         ensure!(dir.is_dir(), "not a directory");
         let directory = dir.to_str().context("directory is not UTF-8")?;
+        let slot = Arc::<Slot>::default();
         // Until the agent starts, so nothing else can reach the session first.
-        let mut active = self.active.lock().unwrap();
+        let mut agent = slot.lock().unwrap();
         let mut list = self.summaries.lock().unwrap();
         let (id, name) = (self.store).create(directory, harness.id(), settings, child)?;
         let info = SessionInfo {
@@ -331,9 +353,10 @@ impl Sessions {
             session: info.clone(),
         };
         list.rows.insert(id, info);
+        self.slots.lock().unwrap().insert(id, Arc::clone(&slot));
         Watch::publish(&mut list.watchers, &Arc::from([row]));
         drop(list);
-        self.start_agent(&mut active, id)
+        self.start_agent(&mut agent, id)
             .context("the session exists, but its agent did not start")?;
         Ok(id)
     }
@@ -354,15 +377,16 @@ impl Sessions {
 
     /// Save a message for session `id` and have its agent take it, starting one if none runs.
     pub fn send(self: &Arc<Self>, id: i64, message: &Message) -> Result<()> {
-        let mut active = self.active.lock().unwrap();
+        let slot = self.slot(id)?;
+        let mut agent = slot.lock().unwrap();
         // Under the lock, so a session that is ending finds the message or is gone.
         let (prompt, paused) = self.store.enqueue(id, message)?;
-        if let Some(session) = active.get(&id).cloned() {
-            drop(active);
+        if let Some(session) = agent.clone() {
+            drop(agent);
             let _ = session.send(Input::Prompted);
             return Ok(());
         }
-        let started = self.start_agent(&mut active, id);
+        let started = self.start_agent(&mut agent, id);
         if started.is_err() {
             self.store.withdraw(id, prompt, paused)?;
         }
@@ -371,15 +395,16 @@ impl Sessions {
 
     /// Have session `id`'s agent take what waits for it, starting one if none runs.
     fn resume(self: &Arc<Self>, id: i64) {
-        let mut active = self.active.lock().unwrap();
-        if let Some(session) = active.get(&id).cloned() {
-            drop(active);
+        let slot = self.slot(id).expect("every session has a slot");
+        let mut agent = slot.lock().unwrap();
+        if let Some(session) = agent.clone() {
+            drop(agent);
             let _ = session.send(Input::Prompted);
             return;
         }
         let started = match self.store.waiting(id) {
             Ok(waiting) if waiting.is_empty() => Ok(()),
-            Ok(_) => self.start_agent(&mut active, id),
+            Ok(_) => self.start_agent(&mut agent, id),
             Err(error) => Err(error),
         };
         if let Err(error) = started {
@@ -407,8 +432,9 @@ impl Sessions {
     }
 
     pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
-        let active = self.active.lock().unwrap();
-        let Some(session) = active.get(&id).cloned() else {
+        let slot = self.slot(id)?;
+        let agent = slot.lock().unwrap();
+        let Some(session) = agent.clone() else {
             return match action {
                 Action::Configure(setting, value) => {
                     let mut settings = self.summaries.lock().unwrap().rows[&id].settings.clone();
@@ -428,7 +454,7 @@ impl Sessions {
                 Action::Interrupt(_) | Action::Stop => bail!("session is not running"),
             };
         };
-        drop(active);
+        drop(agent);
         let (reply, result) = mpsc::channel();
         session
             .send(Input::Request(action, reply))
@@ -436,11 +462,8 @@ impl Sessions {
         result.recv().context("the agent stopped")?
     }
 
-    fn start_agent(
-        self: &Arc<Self>,
-        active: &mut HashMap<i64, SyncSender<Input>>,
-        id: i64,
-    ) -> Result<()> {
+    /// Start an agent for session `id`, whose locked and empty slot is `slot`.
+    fn start_agent(self: &Arc<Self>, slot: &mut Option<SyncSender<Input>>, id: i64) -> Result<()> {
         let Stopped {
             setup,
             conversation,
@@ -479,10 +502,11 @@ impl Sessions {
         }
         let mut command = command(&launch, Path::new(&directory))?;
         let mut child = {
-            let mut agents = self.agents.lock().unwrap();
+            let _spawning = self.spawning.read().unwrap();
             let child = command.spawn()?;
             let pid = Pid::from_child(&child);
-            agents.insert(id, Running { pid, token });
+            let running = Running { pid, token };
+            self.agents.lock().unwrap().insert(id, running);
             child
         };
         let mut conversation = Conversation {
@@ -490,7 +514,7 @@ impl Sessions {
             agent,
         };
         let (tx, rx) = mpsc::sync_channel(4);
-        active.insert(id, tx.clone());
+        *slot = Some(tx.clone());
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
         conversation.session.publish();
@@ -521,8 +545,9 @@ impl Sessions {
 
     /// Record that `session` has no agent, and start another for the messages still waiting.
     fn ended(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
-        let mut active = self.active.lock().unwrap();
-        active.remove(&id);
+        let slot = self.slot(id)?;
+        let mut agent = slot.lock().unwrap();
+        *agent = None;
         // The agent may have stopped before the session heard of the last messages.
         let waiting = self.store.waiting(id).map(|waiting| session.wait(waiting));
         session.publish();
@@ -538,7 +563,7 @@ impl Sessions {
             State::Stopped(Stop::Failed(error)) => error.clone(),
             State::Stopped(Stop::Exited(exit)) => format!("the agent exited: {exit:?}"),
             _ => {
-                drop(active);
+                drop(agent);
                 self.resume(id);
                 return Ok(());
             }

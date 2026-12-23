@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, ensure};
@@ -39,7 +39,10 @@ CREATE TABLE inbox (
 ) STRICT;
 PRAGMA user_version = 11;";
 
-pub(super) struct Store(Mutex<Connection>);
+pub(super) struct Store {
+    path: PathBuf,
+    db: Mutex<Connection>,
+}
 
 /// What a session's agent is started with.
 pub(super) struct Setup {
@@ -250,12 +253,18 @@ impl Store {
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         tx.commit()?;
-        Ok((Self(Mutex::new(db)), resume))
+        // So a session's load delays no other session's save.
+        db.execute_batch("PRAGMA journal_mode = WAL")?;
+        let store = Self {
+            path: path.into(),
+            db: Mutex::new(db),
+        };
+        Ok((store, resume))
     }
 
     /// Every session, with the name `name` gives its harness's ID.
     pub fn summaries(&self, name: impl Fn(&str) -> String) -> Result<BTreeMap<i64, SessionInfo>> {
-        let db = self.0.lock().unwrap();
+        let db = self.db.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings,
                 (SELECT json_extract(body,'$.Message.text') FROM items
@@ -287,7 +296,7 @@ impl Store {
     }
 
     pub fn history(&self, id: i64) -> Result<Vec<ResponseBody>> {
-        let db = self.0.lock().unwrap();
+        let db = self.db.lock().unwrap();
         ensure!(
             db.prepare(
                 "SELECT 1 FROM sessions WHERE id=? AND json_type(state,'$.Stopped') IS NOT NULL"
@@ -321,7 +330,7 @@ impl Store {
         settings: &[Setting],
         child: Option<&NewChild>,
     ) -> Result<(i64, String)> {
-        let mut db = self.0.lock().unwrap();
+        let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         let name = if let Some(NewChild { parent, name, .. }) = child {
             let name = name.as_str();
@@ -363,11 +372,13 @@ impl Store {
 
     /// The setup of session `id`, unless it is archived.
     pub fn setup(&self, id: i64) -> Result<Setup> {
-        setup(&self.0.lock().unwrap(), id)
+        setup(&self.db.lock().unwrap(), id)
     }
 
+    /// Read session `id` on a connection of its own, so a long one holds up no other session.
     pub fn load(&self, id: i64) -> Result<Stopped> {
-        let db = self.0.lock().unwrap();
+        let mut db = Connection::open(&self.path)?;
+        let db = db.transaction()?;
         let sql = "SELECT conversation FROM sessions WHERE id=?";
         Ok(Stopped {
             setup: setup(&db, id)?,
@@ -380,7 +391,7 @@ impl Store {
     /// Save a message for session `id` to take, and return the message's ID and whether the
     /// session was paused. The user's ends a pause, and another's is refused during one.
     pub fn enqueue(&self, id: i64, message: &Message) -> Result<(i64, bool)> {
-        let mut db = self.0.lock().unwrap();
+        let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         let (archived, paused): (bool, bool) = tx
             .query_row(
@@ -406,12 +417,12 @@ impl Store {
 
     /// Give the parent of session `id` a report no turn of the session made.
     pub fn report(&self, id: i64, text: &str) -> Result<()> {
-        report(&self.0.lock().unwrap(), id, text)
+        report(&self.db.lock().unwrap(), id, text)
     }
 
     /// Undo an [`enqueue`](Self::enqueue) of a message no agent has been offered.
     pub fn withdraw(&self, id: i64, prompt: i64, paused: bool) -> Result<()> {
-        let mut db = self.0.lock().unwrap();
+        let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         tx.execute(
@@ -424,12 +435,12 @@ impl Store {
     /// The messages session `id`'s agent may take, oldest first: none while the session is
     /// paused or archived.
     pub fn waiting(&self, id: i64) -> Result<Vec<Prompt>> {
-        waiting(&self.0.lock().unwrap(), id)
+        waiting(&self.db.lock().unwrap(), id)
     }
 
     /// Store the settings a stopped session applies when its agent next starts.
     pub fn configure(&self, id: i64, settings: &[Setting]) -> Result<()> {
-        let changed = self.0.lock().unwrap().execute(
+        let changed = self.db.lock().unwrap().execute(
             "UPDATE sessions SET settings=? WHERE id=? AND NOT archived",
             params![serde_json::to_string(settings)?, id],
         )?;
@@ -439,7 +450,7 @@ impl Store {
 
     /// Archive session `id`, unless a prompt of the user's is waiting, or unarchive it.
     pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
-        let db = self.0.lock().unwrap();
+        let db = self.db.lock().unwrap();
         let mut prompts = db.prepare(
             "SELECT 1 FROM inbox WHERE session=? AND json_extract(message,'$.from')='User'",
         )?;
@@ -457,7 +468,7 @@ impl Store {
 
     pub fn save(&self, id: i64, session: &Session) -> Result<()> {
         let unsaved = session.unsaved();
-        let mut db = self.0.lock().unwrap();
+        let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
             "UPDATE sessions SET state=?, settings=?, conversation=COALESCE(?, conversation) WHERE id=?",
@@ -493,4 +504,19 @@ impl Store {
         }
         Ok(tx.commit()?)
     }
+}
+
+#[test]
+fn a_session_saves_while_another_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(&dir.path().join("ur.db")).unwrap();
+    let id = store.create("/project", "goose", &[], None).unwrap().0;
+    let mut loading = Connection::open(&store.path).unwrap();
+    let loading = loading.transaction().unwrap();
+    setup(&loading, id).unwrap();
+    let message = Message {
+        from: Author::User,
+        text: "hello".into(),
+    };
+    store.enqueue(id, &message).unwrap();
 }

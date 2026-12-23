@@ -1,0 +1,152 @@
+//! Hold a session at one step of its launch or its end, and check what the others can do.
+
+use std::time::Instant;
+
+use tempfile::TempDir;
+
+use super::*;
+
+const HANG: Duration = Duration::from_secs(60);
+
+fn until(what: &str, mut probe: impl FnMut() -> bool) {
+    let deadline = Instant::now() + HANG;
+    while !probe() {
+        assert!(Instant::now() < deadline, "test hung: {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Sessions on the scripted ACP agent, each in a directory of its own.
+struct Urd {
+    sessions: Arc<Sessions>,
+    root: PathBuf,
+}
+
+// Leaves each agent for its session's thread to reap.
+impl Drop for Urd {
+    fn drop(&mut self) {
+        for agent in self.sessions.agents.lock().unwrap().values() {
+            let _ = kill_process(agent.pid, Signal::TERM);
+        }
+    }
+}
+
+impl Urd {
+    fn open(root: &TempDir) -> Self {
+        let root = root.path().to_owned();
+        let agent = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp/agent");
+        let fixture = Harness::Acp {
+            id: "fixture".into(),
+            name: "Fixture".into(),
+            command: vec![agent.into()],
+            env: BTreeMap::new(),
+        };
+        let log = Log::open(&root.join("log")).unwrap();
+        let paths = Paths::new(&root, &root);
+        let sessions = Sessions::open(&paths, vec![fixture], log, HANG).unwrap();
+        Self { sessions, root }
+    }
+
+    /// Creates a session in `directory` and waits for its agent.
+    fn start(&self, directory: &str) -> i64 {
+        let directory = self.root.join(directory);
+        fs::create_dir(&directory).unwrap();
+        let directory = directory.to_str().unwrap();
+        let id = self.sessions.start(directory, "fixture").unwrap();
+        self.reaches(id, &SessionState::Ready);
+        id
+    }
+
+    fn reaches(&self, id: i64, state: &SessionState) {
+        until(&format!("session {id} becoming {state:?}"), || {
+            self.sessions.summaries.lock().unwrap().rows[&id].state == *state
+        });
+    }
+
+    fn stop(&self, id: i64) {
+        self.sessions.request(id, Action::Stop).unwrap();
+        self.reaches(id, &SessionState::Stopped(Stop::User));
+    }
+
+    fn lines(&self, directory: &str, file: &str) -> Vec<String> {
+        let text = fs::read_to_string(self.root.join(directory).join(file));
+        text.unwrap_or_default().lines().map(String::from).collect()
+    }
+
+    /// Waits for the agents in `directory` to have taken `expected`, in order and once each.
+    fn takes(&self, directory: &str, expected: &[&str]) {
+        until(&format!("{directory} taking {expected:?}"), || {
+            self.lines(directory, "received").len() >= expected.len()
+        });
+        let received = self.lines(directory, "received");
+        let taken = received.iter().map(|line| line.split_once(' ').unwrap().1);
+        assert_eq!(taken.collect::<Vec<_>>(), expected);
+    }
+
+    fn launches(&self, directory: &str) -> usize {
+        self.lines(directory, "launched").len()
+    }
+}
+
+fn from_user(text: &str) -> Message {
+    Message {
+        from: Author::User,
+        text: text.into(),
+    }
+}
+
+#[test]
+fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
+    let root = tempfile::tempdir().unwrap();
+    let urd = Urd::open(&root);
+    let launching = urd.start("launching");
+    urd.stop(launching);
+    let other = urd.start("other");
+    let sessions = &urd.sessions;
+    thread::scope(|scope| {
+        // Keeps the launch just short of its process.
+        let gate = sessions.spawning.write().unwrap();
+        let first = scope.spawn(|| sessions.send(launching, &from_user("one")));
+        until("the message being saved", || {
+            sessions.store.waiting(launching).unwrap().len() == 1
+        });
+        let second = scope.spawn(|| sessions.send(launching, &from_user("two")));
+
+        let (done, finished) = mpsc::channel();
+        let urd = &urd;
+        scope.spawn(move || {
+            sessions.send(other, &from_user("text")).unwrap();
+            urd.takes("other", &["text"]);
+            urd.reaches(other, &SessionState::Ready);
+            urd.stop(other);
+            sessions.request(other, Action::Archive(true)).unwrap();
+            done.send(()).unwrap();
+        });
+        let result = finished.recv_timeout(HANG);
+        assert_eq!(urd.launches("launching"), 1);
+        drop(gate);
+        result.expect("the other session waited for the launch");
+        first.join().unwrap().unwrap();
+        second.join().unwrap().unwrap();
+    });
+    urd.takes("launching", &["one", "two"]);
+    assert_eq!(urd.launches("launching"), 2);
+}
+
+#[test]
+fn a_message_saved_after_its_agent_exits_starts_another() {
+    let root = tempfile::tempdir().unwrap();
+    let urd = Urd::open(&root);
+    let id = urd.start("ending");
+    let slot = urd.sessions.slot(id).unwrap();
+    // A send holds the slot as the session, whose agent is gone, waits to record its end.
+    let held = slot.lock().unwrap();
+    held.as_ref().unwrap().send(Input::Park).unwrap();
+    until("the agent exiting", || {
+        !urd.sessions.agents.lock().unwrap().contains_key(&id)
+    });
+    urd.sessions.store.enqueue(id, &from_user("late")).unwrap();
+    drop(held);
+    urd.takes("ending", &["late"]);
+    assert_eq!(urd.launches("ending"), 2);
+}
