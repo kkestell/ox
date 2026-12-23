@@ -22,6 +22,7 @@ import { pathOf, type Route, routeKey, routeOf } from "./route";
 import {
   type Offered,
   opened,
+  type Pairing,
   type Settings,
   type Ticked,
   toggleEffort,
@@ -107,6 +108,8 @@ export type Host = {
 export type Dialog =
   /** Asks for a path. A draft that asked gets the workspace once added. */
   | { kind: "addWorkspace"; draft: string | null }
+  /** Asks whether to unpair every device. */
+  | { kind: "unpair" }
   | { kind: "alert"; title: string; message: string };
 
 /**
@@ -354,6 +357,7 @@ export class Model {
     const settings = opened(++this.openings, agents);
     this.set({ settings });
     void this.readSettings(settings.id);
+    void this.readPairing(settings.id);
     for (const agent of agents) void this.askOffered(settings.id, agent);
   }
 
@@ -370,6 +374,33 @@ export class Model {
     } catch (error) {
       this.putSettings(id, () => ({ error: messageOf(error) }));
     }
+  }
+
+  private async readPairing(id: number) {
+    let pairing: Pairing;
+    try {
+      const { code } = await this.request({ type: "devices.pairing" });
+      pairing = { state: "read", code };
+    } catch (error) {
+      pairing = { state: "failed", message: messageOf(error) };
+    }
+    this.putSettings(id, () => ({ pairing }));
+  }
+
+  /** Asks the user before unpairing every device. */
+  showUnpair() {
+    this.set({ dialog: { kind: "unpair" } });
+  }
+
+  /** Disconnects every device, and shows the code that lets them return. */
+  async unpairDevices() {
+    const id = this.state.settings?.id;
+    const unpaired = await this.run("Can’t Unpair Devices", {
+      type: "devices.unpair",
+    });
+    if (unpaired === undefined || id === undefined) return;
+    const pairing: Pairing = { state: "read", code: unpaired.code };
+    this.putSettings(id, () => ({ pairing }));
   }
 
   private async askOffered(id: number, agent: AgentId) {

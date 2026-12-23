@@ -74,6 +74,12 @@ impl Paths {
     pub fn database(&self) -> PathBuf {
         self.data.join("ur.db")
     }
+
+    /// The pairing that admits devices, in the data directory; the file need not exist.
+    #[must_use]
+    pub fn pairing(&self) -> PathBuf {
+        self.data.join("pairing.json")
+    }
 }
 
 fn resolve(

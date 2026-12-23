@@ -11,13 +11,17 @@ publish = false
 [workspace.dependencies]
 anyhow = { version = "1.0", default-features = false }
 base64 = { version = "0.23.1", default-features = false }
+graviola = { version = "0.4.6", default-features = false }
 grep-regex = { version = "0.1.15", default-features = false }
 grep-searcher = { version = "0.1.18", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
 libc = { version = "0.2.191", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
+rcgen = { version = "0.14.12", default-features = false }
 rusqlite = { version = "0.44.0", default-features = false }
 rustix = { version = "1", default-features = false }
+rustls = { version = "0.23.49", default-features = false }
+rustls-graviola = { version = "0.4.6", default-features = false }
 serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", default-features = false }
 signal-hook = { version = "0.4.6", default-features = false }
@@ -25,6 +29,7 @@ tempfile = { version = "3", default-features = false }
 ur-agents = { path = "crates/ur-agents", version = "0.1.0", default-features = false }
 ur-claude = { path = "crates/ur-claude", version = "0.1.0", default-features = false }
 ur-harness = { path = "crates/ur-harness", version = "0.1.0", default-features = false }
+ur-pairing = { path = "crates/ur-pairing", version = "0.1.0", default-features = false }
 ur-pi = { path = "crates/ur-pi", version = "0.1.0", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 ur-shell = { path = "crates/ur-shell", version = "0.1.0", default-features = false }

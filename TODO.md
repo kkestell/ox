@@ -2,8 +2,8 @@
 
 **Draft:** Nothing here is set in stone. No one has spot-checked this list yet.
 
-Ur’s client is a web app. Pairing codes are for future mobile apps and other
-clients. There’s no native macOS or iOS app in scope.
+Ur’s client is a web app. The iOS app in `apple/` shows that pairing works and
+lists sessions, no more. There’s no native macOS app in scope.
 
 Checked items are in Ur. Each note starts with the **recommended reference**
 for that feature. The comparisons are examples, not additional requirements.
@@ -512,19 +512,19 @@ compared, not necessarily the latest versions.
     and ACP detect it differently. Taikonaut `session.ts` also warns when a
     harness saved nothing. Distinguish either case from a transient failure.
 
-## Pairing for future clients
+## Pairing devices
 
-- [ ] Enable remote access on a configured port. Show the server address and
+- [x] Enable remote access on a configured port. Show the server address and
   pairing code in web settings, including a QR code for scanning.
   - **Ox Web** `SettingsDialog.tsx` and `pairing.spec.ts` cover disabled,
     available and refused states. Its relay restricts pairing controls to the
     host; the browser itself doesn’t pair.
-- [ ] Let future mobile apps and other clients use the code to authenticate
+- [x] Let mobile apps and other clients use the code to authenticate
   both ends over TLS and connect to the same live sessions.
   - **Ox** `internal/pairing/pairing.go` and `Pairing.swift` are the server
     and client examples. The paired connection goes directly to the daemon,
     unlike Ox Web’s browser connection through a relay.
-- [ ] Revoke access from web settings by disconnecting paired clients and
+- [x] Revoke access from web settings by disconnecting paired clients and
   rotating the pairing code.
   - **Ox** `methods.go` → `unpairClients` replaces the shared pairing and
     closes remote connections, not local ones. Ox Web `pairing.spec.ts`

@@ -1,0 +1,3 @@
+# rustls's optional `ring`, which nothing here compiles, puts older versions of these in Cargo.lock.
+# rustls 0.24 doesn't have it.
+allowed-duplicate-crates = ["getrandom", "windows-sys"]

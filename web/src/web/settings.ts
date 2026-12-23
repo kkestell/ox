@@ -1,5 +1,5 @@
-// The settings the user is changing: which models and efforts child sessions
-// can run on besides their parent's own. No DOM here.
+// The settings while they are open: which models and efforts child sessions can
+// run on besides their parent's own, and what pairs a device. No DOM here.
 
 import type { AgentId } from "./session";
 import type { ChildModel, Model } from "../shared/urd";
@@ -8,6 +8,13 @@ import type { ChildModel, Model } from "../shared/urd";
 export type Offered =
   | { state: "asking" }
   | { state: "offered"; models: readonly Model[] }
+  | { state: "failed"; message: string };
+
+/** What urd answers when asked for the code that pairs a device. */
+export type Pairing =
+  | { state: "asking" }
+  /** Null if urd has no port for devices. */
+  | { state: "read"; code: string | null }
   | { state: "failed"; message: string };
 
 /** The models ticked, by `keyOf`, each with the efforts ticked. */
@@ -21,8 +28,9 @@ export type Settings = {
   /** The models allowed, with the change on its way to urd if `saving`. */
   ticked: Ticked;
   offers: ReadonlyMap<AgentId, Offered>;
+  pairing: Pairing;
   saving: boolean;
-  /** Why the settings can't be read or the last change was not saved. */
+  /** Why the models can't be read or the last change was not saved. */
   error: string | null;
 };
 
@@ -43,7 +51,15 @@ export function opened(id: number, agents: Iterable<AgentId>): Settings {
     [...agents].map((agent) => [agent, { state: "asking" }]),
   );
   const ticked = new Map();
-  return { id, saved: null, ticked, offers, saving: false, error: null };
+  return {
+    id,
+    saved: null,
+    ticked,
+    offers,
+    pairing: { state: "asking" },
+    saving: false,
+    error: null,
+  };
 }
 
 /**

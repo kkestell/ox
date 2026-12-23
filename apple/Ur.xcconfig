@@ -1,0 +1,16 @@
+ALWAYS_SEARCH_USER_PATHS = NO
+CODE_SIGN_STYLE = Automatic
+CURRENT_PROJECT_VERSION = 1
+DEVELOPMENT_TEAM = NX52AP2U8G
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_NSCameraUsageDescription = Ur scans the code your computer shows to pair with it.
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Ur connects to the computer running your sessions.
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+MARKETING_VERSION = 0.1
+PRODUCT_BUNDLE_IDENTIFIER = com.kkestell.ur
+PRODUCT_NAME = Ur
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SWIFT_VERSION = 6.0
+TARGETED_DEVICE_FAMILY = 1

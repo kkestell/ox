@@ -39,7 +39,7 @@ let urd: ReturnType<typeof start>;
 let server: ReturnType<typeof startServer>;
 
 function start() {
-  return Bun.spawn([executable], {
+  return Bun.spawn([executable, "--remote-port", "0"], {
     env,
     stdio: ["ignore", "inherit", "inherit"],
   });
@@ -557,6 +557,28 @@ test("a child nests under its parent, and each shows the other’s messages", as
     from: "family-1",
     text: "Run",
   });
+  page.stop();
+});
+
+test("unpairing the devices replaces the code Settings show", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const code = () => {
+    const pairing = page.model.state.settings?.pairing;
+    return pairing?.state === "read" ? pairing.code : undefined;
+  };
+  page.model.showSettings();
+  await page.until(() => code() !== undefined);
+  const old = code();
+  expect(old).toStartWith("ur://");
+  await page.model.unpairDevices();
+  const replaced = code();
+  expect(replaced).toStartWith("ur://");
+  expect(replaced).not.toBe(old);
+  page.model.closeSettings();
+  page.model.showSettings();
+  await page.until(() => code() !== undefined);
+  expect(code()).toBe(replaced);
   page.stop();
 });
 

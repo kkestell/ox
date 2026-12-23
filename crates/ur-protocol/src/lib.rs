@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 29, one JSON line per message:
+//! Session requests and successful replies in protocol 30, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -33,6 +33,8 @@
 //! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
 //! {"id":10,"type":"allow_models","models":[{"harness":"claude","id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"high","name":"High"}]}]}
 //! {"id":10,"type":"accepted"}
+//! {"id":11,"type":"read_pairing"}
+//! {"id":11,"type":"pairing","code":"ur://mac.local:17841?fingerprint=<base64>&secret=<base64>"}
 //! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"model":"claude-opus-5-5","effort":"high"},"mode":"yolo","text":"Read README.md","images":[]}
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"low"}

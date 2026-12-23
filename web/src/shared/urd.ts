@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 29;
+export const protocol = 30;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -243,6 +243,8 @@ export type RequestBody =
   | { type: "read_allowed_models" }
   /** Replaces them, from the next child started on. */
   | { type: "allow_models"; models: readonly ChildModel[] }
+  | { type: "read_pairing" }
+  | { type: "unpair_devices" }
   | { type: "watch_sessions" }
   | { type: "open_conversation"; session: number }
   | {
@@ -291,6 +293,8 @@ export type Response = { id: number } & (
   | { type: "harnesses"; harnesses: HarnessInfo[] }
   | { type: "models"; models: Model[] }
   | { type: "child_models"; models: ChildModel[] }
+  /** The code for a device to read; null if urd has no port for devices. */
+  | { type: "pairing"; code: string | null }
   | { type: "session"; session: SessionInfo }
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }

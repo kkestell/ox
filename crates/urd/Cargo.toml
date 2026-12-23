@@ -14,6 +14,7 @@ serde_json = { workspace = true, features = ["std"] }
 signal-hook = { workspace = true, features = ["iterator"] }
 ur-agents.workspace = true
 ur-harness.workspace = true
+ur-pairing.workspace = true
 ur-protocol.workspace = true
 ur-shell.workspace = true
 ur-tools.workspace = true
@@ -25,7 +26,11 @@ mimalloc.workspace = true
 rusqlite = { workspace = true, features = ["bundled"] }
 
 [dev-dependencies]
+base64 = { workspace = true, features = ["std"] }
+graviola.workspace = true
 libc.workspace = true
+rustls = { workspace = true, features = ["std"] }
+rustls-graviola.workspace = true
 tempfile.workspace = true
 
 [lints]

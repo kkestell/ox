@@ -372,6 +372,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Settings").click();
   await capture("31-settings", effort("High"));
+  await settings.getByRole("button", { name: "Devices" }).click();
+  await capture("32-devices", settings.getByRole("img"));
+  await settings.getByRole("button", { name: "Unpair…" }).click();
+  await capture("33-unpair", tab.getByRole("button", { name: "Cancel" }));
 }
 
 /**
@@ -502,7 +506,7 @@ async function captureTheme(
         "01-connecting",
         tab.getByText("Connecting…", { exact: true }),
       );
-      const daemon = Bun.spawn([executable], {
+      const daemon = Bun.spawn([executable, "--remote-port", "0"], {
         env,
         stdout: "inherit",
         stderr: "inherit",

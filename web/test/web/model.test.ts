@@ -1066,6 +1066,27 @@ test("the page asks to notify the user when they send a prompt", () => {
   expect(page.asks).toBe(1);
 });
 
+test("unpairing devices shows the new code, and a refused one keeps the old", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  page.model.showSettings();
+  page.last("devices.pairing").resolve({ code: "old" });
+  await settled();
+  const code = (value: string) => ({
+    pairing: { state: "read", code: value },
+  });
+  expect(page.state.settings).toMatchObject(code("old"));
+  const refused = page.model.unpairDevices();
+  page.last("devices.unpair").reject(new Error("disk full"));
+  await refused;
+  expect(page.state.settings).toMatchObject(code("old"));
+  expect(page.state.dialog).toMatchObject({ message: "disk full" });
+  const unpaired = page.model.unpairDevices();
+  page.last("devices.unpair").resolve({ code: "new" });
+  await unpaired;
+  expect(page.state.settings).toMatchObject(code("new"));
+});
+
 test("a tick in the settings saves at once, one at a time, and is undone if refused", async () => {
   const page = new Page();
   page.connect(snapshot());

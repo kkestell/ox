@@ -1,0 +1,21 @@
+[package]
+name = "ur-pairing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true, features = ["std"] }
+base64 = { workspace = true, features = ["std"] }
+graviola.workspace = true
+rcgen.workspace = true
+rustix = { workspace = true, features = ["std", "net", "system"] }
+rustls = { workspace = true, features = ["std"] }
+rustls-graviola.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true, features = ["std"] }
+ur-protocol.workspace = true
+
+[lints]
+workspace = true
