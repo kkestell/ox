@@ -1304,12 +1304,14 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-const TOOLS: [&str; 13] = [
+const TOOLS: [&str; 15] = [
     "read",
     "write",
     "edit",
     "glob",
     "grep",
+    "shell",
+    "shell_process",
     "create_session",
     "send_message",
     "interrupt_session",
@@ -1362,6 +1364,24 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
     assert!(has(&body, "Wrote "), "{body}");
     assert_eq!(fs::read_to_string(file).unwrap(), "red");
     agent.answer(&mut stream, "Done.");
+}
+
+/// Has `agent` start a command and end its turn, then hear of the command's end.
+fn hears_of_a_commands_end(agent: &Agent, root: &Path) {
+    let (mut stream, _) = agent.send("Build it.");
+    let input = json!({"command":"until [ -e go ]; do sleep 0.01; done; echo built",
+        "description":"Build", "background":true});
+    agent.call(&mut stream, "shell", &input);
+    let (mut stream, body) = agent.accept();
+    assert!(has(&body, ", running:"), "{body}");
+    agent.answer(&mut stream, "Building.");
+    fs::write(root.join("project/go"), "").unwrap();
+    let (mut stream, body) = agent.accept();
+    assert!(
+        has(&body, "Your shell command “Build” has ended.") && has(&body, "exit code 0:"),
+        "{body}"
+    );
+    agent.answer(&mut stream, "Built.");
 }
 
 /// Has `parent` start a child on its own harness, hear its answer and send it a message.
@@ -1433,7 +1453,9 @@ fn goose_starts_a_child_and_hears_from_it() {
     listener.set_nonblocking(true).unwrap();
     loopback::configure(root);
     let _daemon = goose_daemon(root, &paths, &listener, &[]);
-    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "goose"));
+    let agent = Agent::start(&paths, listener, root, "goose");
+    starts_a_child_and_hears_from_it(&agent);
+    hears_of_a_commands_end(&agent, root);
 }
 
 #[test]
@@ -1443,7 +1465,9 @@ fn pi_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_pi(root, &paths);
     let _daemon = pi_daemon(root, &paths);
-    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "pi"));
+    let agent = Agent::start(&paths, listener, root, "pi");
+    starts_a_child_and_hears_from_it(&agent);
+    hears_of_a_commands_end(&agent, root);
 }
 
 #[test]
@@ -1453,7 +1477,9 @@ fn claude_starts_a_child_and_hears_from_it() {
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let _daemon = claude_daemon(root, &paths);
-    starts_a_child_and_hears_from_it(&Agent::start(&paths, listener, root, "claude"));
+    let agent = Agent::start(&paths, listener, root, "claude");
+    starts_a_child_and_hears_from_it(&agent);
+    hears_of_a_commands_end(&agent, root);
 }
 
 #[test]

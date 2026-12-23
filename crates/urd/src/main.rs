@@ -117,7 +117,7 @@ fn serve(paths: &Paths, log: &Log, park_after: Duration) -> Result<()> {
         }
     })?;
     let stopped = stop.recv()?;
-    sessions.stop_agents();
+    sessions.stop_all();
     let signal = stopped.context("accepting a client")?;
     log.line(&format!("stopping on signal {signal}"));
     Ok(())

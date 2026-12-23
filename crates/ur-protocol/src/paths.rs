@@ -63,6 +63,12 @@ impl Paths {
         self.state.join("urd.log")
     }
 
+    /// Output of shell commands, in the state directory.
+    #[must_use]
+    pub fn shell(&self) -> PathBuf {
+        self.state.join("shell")
+    }
+
     /// Reserved database path in the data directory; the file need not exist.
     #[must_use]
     pub fn database(&self) -> PathBuf {

@@ -12,8 +12,8 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    ApprovalMode, Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, read_message, write_message,
+    Approval, ApprovalMode, Connection, Decision, Hello, HelloReply, PROTOCOL, Paths, Request,
+    RequestBody, Response, ResponseBody, SessionInfo, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -71,7 +71,7 @@ pub fn scripted(paths: &Paths, args: &[&str]) -> Daemon {
             .env("HOME", paths.state())
             .env("UR_STATE_DIR", paths.state())
             .env("UR_DATA_DIR", paths.data())
-            .env("PATH", paths.state())
+            .env("PATH", format!("{}:/usr/bin:/bin", paths.state().display()))
             .spawn()
             .unwrap(),
     );
@@ -251,4 +251,86 @@ pub fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
         let lines: Vec<_> = received.lines().map(String::from).collect();
         (lines.len() >= count).then_some(lines)
     })
+}
+
+/// A session whose agent is at work, and the user's view of it.
+pub struct Agent<'a> {
+    pub paths: &'a Paths,
+    pub id: i64,
+    watch: Client,
+}
+
+impl<'a> Agent<'a> {
+    pub fn working(paths: &'a Paths, mode: ApprovalMode) -> Self {
+        let id = start(paths, "project", "claude", mode);
+        let mut watch = Client::new(paths);
+        let open = RequestBody::OpenConversation { session: id };
+        watch.send(1, open);
+        while watch.reply(1) != ResponseBody::SnapshotEnd {}
+        let agent = Self { paths, id, watch };
+        agent.work(1);
+        agent
+    }
+
+    /// Gives the agent its prompt number `count`, which it works on until interrupted.
+    pub fn work(&self, count: usize) {
+        let text = "wait".into();
+        let session = self.id;
+        self.accepted(RequestBody::Send { session, text });
+        received(self.paths, "project", count);
+    }
+
+    pub fn accepted(&self, body: RequestBody) {
+        assert_eq!(request(self.paths, body), ResponseBody::Accepted);
+    }
+
+    pub fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
+        call(self.paths, "project", tool, arguments)
+    }
+
+    /// The calls waiting, once they change.
+    pub fn asked(&mut self) -> Vec<Approval> {
+        loop {
+            if let ResponseBody::Approvals { approvals } = self.watch.reply(1) {
+                return approvals;
+            }
+        }
+    }
+
+    pub fn answer(&self, approval: &Approval, decision: Decision) -> ResponseBody {
+        let answer = RequestBody::AnswerApproval {
+            session: self.id,
+            approval: approval.id.clone(),
+            decision,
+        };
+        request(self.paths, answer)
+    }
+
+    /// Has the agent call `tool` and the user give `decision` once `check` has seen the
+    /// request. Returns what the agent is told.
+    pub fn decide(
+        &mut self,
+        (tool, arguments): (&str, &Value),
+        decision: Decision,
+        check: impl FnOnce(&Approval),
+    ) -> Result<String, String> {
+        let paths = self.paths;
+        thread::scope(|scope| {
+            let calling = scope.spawn(|| call(paths, "project", tool, arguments));
+            let [approval] = &*self.asked() else {
+                panic!("expected one approval")
+            };
+            assert_eq!(approval.tool, tool);
+            check(approval);
+            assert_eq!(self.answer(approval, decision), ResponseBody::Accepted);
+            assert_eq!(self.asked(), []);
+            calling.join().unwrap()
+        })
+    }
+}
+
+pub fn no(reason: &str) -> Decision {
+    Decision::Deny {
+        reason: reason.into(),
+    }
 }

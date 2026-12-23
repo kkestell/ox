@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +57,7 @@ pub struct ClientInfo {
     pub pid: u32,
 }
 
-/// How an agent ended.
+/// How a process ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChildExit {
@@ -81,8 +81,8 @@ pub struct HarnessInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalMode {
-    /// To write or edit a file, and to read, search or start a child outside the session's
-    /// directory.
+    /// To write or edit a file, to run, write to or stop a shell command, and to read, search or
+    /// start a child outside the session's directory.
     Manual,
     /// Never.
     Yolo,
@@ -146,6 +146,87 @@ pub enum ToolCall {
     },
 }
 
+/// A shell command to run in the session's directory.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellCall {
+    /// What Bash runs.
+    pub command: String,
+    /// Short label for it.
+    pub description: String,
+    /// Whether to return without waiting for it to end.
+    #[serde(default)]
+    pub background: bool,
+    /// Whether it reads what `Write` sends, rather than nothing.
+    #[serde(default)]
+    pub stdin: bool,
+}
+
+/// What to do with a session's shell commands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProcessCall {
+    /// List them.
+    List,
+    /// Read the state and output of one.
+    Read {
+        /// Its ID.
+        process_id: String,
+    },
+    /// Write to the standard input of one.
+    Write {
+        /// Its ID.
+        process_id: String,
+        /// The text, to which nothing is added.
+        #[serde(default)]
+        text: String,
+        /// Whether to close its input after the text.
+        #[serde(default)]
+        close_stdin: bool,
+    },
+    /// Stop one and what it started.
+    Stop {
+        /// Its ID.
+        process_id: String,
+    },
+}
+
+/// A shell command of a session's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessInfo {
+    /// Its ID, never used for another.
+    pub id: String,
+    /// What Bash runs.
+    pub command: String,
+    /// The agent's label for it.
+    pub description: String,
+    /// When it started, in milliseconds since the Unix epoch.
+    pub started: u64,
+    /// How it is going.
+    pub state: ProcessState,
+}
+
+/// How a shell command is going.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessState {
+    /// Running while its call waits for it.
+    Waiting,
+    /// Running on its own. A message tells the agent of its end.
+    Background,
+    /// Asked to stop.
+    Stopping,
+    /// Over.
+    Ended {
+        /// When, in milliseconds since the Unix epoch.
+        at: u64,
+        /// How.
+        exit: ChildExit,
+        /// Whether it was asked to stop.
+        stopped: bool,
+    },
+}
+
 /// A tool call waiting for the user's approval.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Approval {
@@ -155,7 +236,7 @@ pub struct Approval {
     pub tool: String,
     /// The file or directory it would use, with symlinks resolved.
     pub path: String,
-    /// The call's arguments.
+    /// The call's arguments, with the command if they only name a process.
     pub arguments: Value,
 }
 
@@ -199,6 +280,9 @@ pub struct SessionInfo {
     pub mode: ApprovalMode,
     /// Whether one of its tool calls waits for approval.
     pub asking: bool,
+    /// Its shell commands, in the order they started. They run on without an agent, and only
+    /// the latest are kept.
+    pub processes: Vec<ProcessInfo>,
     /// Current state and available actions.
     pub state: SessionState,
 }
@@ -338,6 +422,29 @@ pub enum RequestBody {
         /// What to do.
         call: ToolCall,
     },
+    /// Run a shell command for the session whose agent holds `token`, as `CallTool` does. The
+    /// response comes once it ends, or with its ID once it runs on. Then a message tells the
+    /// agent of its end.
+    RunShell {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The command.
+        call: ShellCall,
+    },
+    /// Manage the shell commands of the session whose agent holds `token`, as `CallTool` does.
+    ManageProcess {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// What to do.
+        call: ProcessCall,
+    },
+    /// Stop a shell command for the user.
+    StopProcess {
+        /// Session ID.
+        session: i64,
+        /// The command's ID.
+        process: String,
+    },
     /// Allow or deny a tool call waiting for approval.
     AnswerApproval {
         /// Session ID.
@@ -365,20 +472,22 @@ pub enum RequestBody {
         /// One of the setting's choices.
         value: String,
     },
-    /// Interrupt the specified work, drop the user's prompts waiting and pause the session.
+    /// Interrupt the specified work, stop the shell commands it started, drop the user's prompts
+    /// waiting and pause the session.
     Interrupt {
         /// Session ID.
         session: i64,
         /// Work ID, so a late interrupt cannot stop the next answer.
         work: usize,
     },
-    /// Stop the agent, drop the user's prompts waiting and pause the session; the next Send
-    /// resumes the conversation.
+    /// Stop the agent and the session's shell commands, drop the user's prompts waiting and pause
+    /// the session; the next Send resumes the conversation.
     StopSession {
         /// Session ID.
         session: i64,
     },
-    /// Archive or unarchive a session and its children, stopping the agents of those archived.
+    /// Archive or unarchive a session and its children, stopping the agents and shell
+    /// commands of those archived.
     /// Archiving is refused while one of them works or has a message to take, and unarchiving
     /// while the session's parent is archived.
     ArchiveSession {
@@ -459,8 +568,8 @@ pub enum ResponseBody {
         session: i64,
     },
     /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
-    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval` or `SetApprovalMode`, or applied
-    /// Configure.
+    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode` or `StopProcess`,
+    /// or applied Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -493,13 +602,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":18,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":19,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":19,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":20,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 19,
+                protocol: 20,
                 ..hello
             }
         );
@@ -509,7 +618,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":18,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":19,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -744,6 +853,70 @@ mod tests {
     }
 
     #[test]
+    fn shell_messages_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 3, body }, json);
+        request(
+            RequestBody::RunShell {
+                token: "<token>".into(),
+                call: ShellCall {
+                    command: "make".into(),
+                    description: "Build".into(),
+                    background: true,
+                    stdin: false,
+                },
+            },
+            r#"{"id":3,"type":"run_shell","token":"<token>","call":{"command":"make","description":"Build","background":true,"stdin":false}}"#,
+        );
+        request(
+            RequestBody::ManageProcess {
+                token: "<token>".into(),
+                call: ProcessCall::Write {
+                    process_id: "<id>".into(),
+                    text: "y".into(),
+                    close_stdin: true,
+                },
+            },
+            r#"{"id":3,"type":"manage_process","token":"<token>","call":{"action":"write","process_id":"<id>","text":"y","close_stdin":true}}"#,
+        );
+        wire(&ProcessCall::List, r#"{"action":"list"}"#);
+        let unknown = r#"{"action":"stop","process_id":"<id>","text":"y"}"#;
+        serde_json::from_str::<ProcessCall>(unknown).unwrap_err();
+        request(
+            RequestBody::StopProcess {
+                session: 42,
+                process: "<id>".into(),
+            },
+            r#"{"id":3,"type":"stop_process","session":42,"process":"<id>"}"#,
+        );
+        let process = |state| ProcessInfo {
+            id: "<id>".into(),
+            command: "make".into(),
+            description: "Build".into(),
+            started: 5,
+            state,
+        };
+        wire(
+            &process(ProcessState::Background),
+            r#"{"id":"<id>","command":"make","description":"Build","started":5,"state":"background"}"#,
+        );
+        wire(
+            &process(ProcessState::Ended {
+                at: 9,
+                exit: ChildExit::Signal(15),
+                stopped: true,
+            }),
+            r#"{"id":"<id>","command":"make","description":"Build","started":5,"state":{"ended":{"at":9,"exit":{"signal":15},"stopped":true}}}"#,
+        );
+        wire(
+            &Author::Command {
+                description: "Build".into(),
+                succeeded: true,
+            },
+            r#"{"Command":{"description":"Build","succeeded":true}}"#,
+        );
+    }
+
+    #[test]
     fn watch_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
@@ -786,10 +959,11 @@ mod tests {
                     paused: false,
                     mode: ApprovalMode::Yolo,
                     asking: false,
+                    processes: Vec::new(),
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

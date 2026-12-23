@@ -26,7 +26,7 @@ compared, not necessarily the latest versions.
 | Ox Harness | `~/src/ox-harness` | `8f491681` | Standalone ACP agent, not the Ox daemon: `internal/tools/` |
 
 Ur’s web client uses [sample data](web/src/web/samples.ts) for draft model and
-effort choices and processes.
+effort choices.
 Those controls don’t affect real agents yet.
 
 ## Workspaces and sessions
@@ -272,8 +272,8 @@ Those controls don’t affect real agents yet.
 - [x] Show pending approvals oldest first, with the tool, its target and its
   arguments. Allow, deny, or deny with a reply. Keep the composer usable and
   queue prompts behind the decision.
-- [ ] Show the full shell command or proposed top-level session details once
-  Ur has those tools.
+- [x] Show the full shell command.
+- [ ] Show the proposed top-level session details once Ur has that tool.
   - **Taikonaut** `Approvals.tsx` stacks cards above the composer. Ox Web
     `ApprovalCard.tsx` has richer action details but replaces the composer
     with the oldest request. Use its details, not that placement.
@@ -392,19 +392,19 @@ Those controls don’t affect real agents yet.
 
 ## Shell commands and background work
 
-- [ ] Run labeled commands with Ur’s `shell` tool in the
+- [x] Run labeled commands with Ur’s `shell` tool in the
   session directory, detach immediately on request or after five seconds,
   and deliver completion, exit status, and output even after the turn ends.
   - **Ur JS** `commands.ts` hands the result from the call to the inbox exactly
     once, even at the timeout. Taikonaut `jobs.ts` and `docs/tools.md` also
     cover Stop cancelling detached commands from that turn.
-- [ ] Use `shell_process` to list processes, reread output, send or close stdin,
+- [x] Use `shell_process` to list processes, reread output, send or close stdin,
   and stop a process group. Keep full output in a file when the inline result
   is shortened. Expand commands, output, and completions in the transcript.
   - **Ox** `internal/shellproc/process.go` captures full output in a file.
     Ur JS `input.ts` isolates backpressure and partial writes; Ox Web
     `transcript.spec.ts` distinguishes a background launch from its exit.
-- [ ] Connect the Processes panel, Stop controls, and running-command badges to
+- [x] Connect the Processes panel, Stop controls, and running-command badges to
   real session processes. Show running and finished commands, start time,
   elapsed time, and exit code or signal.
   - **Taikonaut** `Processes.tsx` and `processRows.ts` delay badges for five
@@ -417,9 +417,9 @@ Those controls don’t affect real agents yet.
   - **Ur JS** `session.ts` → `moveTo` cancels unstarted calls on a move; live
     commands keep their original directory. Taikonaut keeps the move across
     a reopen, but unlike Ur JS doesn’t persist it across server restarts.
-- [ ] Keep Ur’s background commands alive when the harness parks. Let users
-  configure the idle timeout or disable auto-parking; Ur currently has a daemon
-  timeout flag.
+- [x] Keep Ur’s background commands alive when the harness parks.
+- [ ] Let users configure the idle timeout or disable auto-parking; Ur currently
+  has a daemon timeout flag.
   - **Ur JS** `docs/architecture.md` distinguishes parking from closing:
     commands can wake a parked session. Taikonaut ends commands on close.
     See Ox `lifecycle.go` for the configurable idle timer.

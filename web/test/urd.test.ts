@@ -26,7 +26,7 @@ const executable = process.env["URD"] ?? resolve(crates, "../target/debug/urd");
 const home = realpathSync(mkdtempSync("/tmp/ur-web-"));
 const env = {
   HOME: home,
-  PATH: home,
+  PATH: `${home}:/usr/bin:/bin`,
   UR_STATE_DIR: join(home, "state"),
   UR_DATA_DIR: join(home, "data"),
 };
@@ -370,21 +370,42 @@ test("a prompt to continue after a restart waits as Ur’s", async () => {
   page.stop();
 });
 
-test("samples stand in for what urd lacks and stay in the page", async () => {
-  const first = new Page();
-  await first.until(({ link }) => link === "open");
-  const { id } = await first.start("samples", "Hello");
-  await first.until(settled(id));
-  first.stop();
-
+test("a page shows a session's commands, stops one and shows its end", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  page.model.navigate({ kind: "session", id });
-  await page.until(settled(id));
-  expect(page.watched?.processes).toHaveLength(2);
+  const { id, folder } = await page.start("commands", "wait", "claude");
+  await page.until((state) => state.server?.watched?.phase === "running");
+  await callTool(folder, "shell", {
+    command: "echo serving; sleep 1000; true",
+    description: "Serve",
+    background: true,
+  });
+  await page.until(
+    ({ server }) => server?.watched?.processes[0]?.state === "background",
+  );
   expect(page.watched?.processStarts).toHaveLength(1);
-  await page.model.stopProcess(id, "sample-running");
+  const process = page.watched?.processes[0]?.processId ?? "";
+  await page.model.stopProcess(id, process);
+  await page.until(
+    ({ server }) => server?.watched?.processes[0]?.finishedAt !== undefined,
+  );
+  expect(page.watched?.processes[0]).toMatchObject({
+    description: "Serve",
+    state: "signaled",
+    signal: 15,
+    stopped: true,
+  });
   expect(page.watched?.processStarts).toEqual([]);
+  const title = "shell ended: Serve";
+  await page.until(
+    ({ server }) =>
+      server?.watched?.entries.some(
+        (entry) =>
+          entry.kind === "tool" &&
+          entry.title === title &&
+          entry.status === "failed",
+      ) === true,
+  );
   page.stop();
 });
 

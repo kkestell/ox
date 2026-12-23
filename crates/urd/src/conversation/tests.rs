@@ -802,8 +802,28 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
             ended(Outcome::Completed),
         ])
     };
-    assert_eq!(split(asked).unwrap(), "Turn completed.\n\na\n\nb");
+    assert_eq!(split(asked.clone()).unwrap(), "Turn completed.\n\na\n\nb");
     assert_eq!(split(user("me")), None);
+    // The end of a command begins a turn of its own, for whoever had the command run.
+    let woken = |by: Item| {
+        let ended = Item::Message(Message {
+            from: Author::Command {
+                description: "Build".into(),
+                succeeded: true,
+            },
+            text: "built".into(),
+        });
+        report(&[
+            by,
+            text("a", true),
+            Item::Outcome(Outcome::Completed),
+            ended,
+            text("b", true),
+            Item::Outcome(Outcome::Completed),
+        ])
+    };
+    assert_eq!(woken(asked).unwrap(), "Turn completed.\n\nb");
+    assert_eq!(woken(user("me")), None);
 }
 
 #[test]

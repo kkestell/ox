@@ -50,17 +50,33 @@ stopping the work.
   - Agents resume saved conversations where the harness supports it.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
-  - Pi and Claude Code get no other tools but Ur's, so they have no shell yet.
+  - Pi and Claude Code get no other tools but Ur's.
   - ACP agents get them beside the tools they bring.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
+
+### Shell commands
+
+- `shell` runs a labeled Bash command in the session's directory. After five
+  seconds, or at once if asked, it runs on in the background and a message tells
+  the agent of its end, waking an idle or parked one.
+- `shell_process` lists a session's latest 16 commands, reads their output,
+  writes to or closes their stdin, and stops them.
+- The middle of a long output is left out, with a note naming the file that has
+  it all until 16 later commands or a restart of urd replace it.
+- A command's whole process group ends with it. Interrupting a turn stops the
+  commands it started. Stop and Archive stop all of the session's.
+- When urd stops, it stops every command, and the next urd tells the agents.
+- See running and finished commands in the Processes panel, with their times and
+  how they ended, and stop one there. Badges count those running over five
+  seconds.
 
 ### Approvals
 
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
-- In Manual, Ur asks before its tools write or edit any file, and before they
-  read, search, or start a child session outside the session's directory. It
+- In Manual, Ur asks before its tools write or edit any file, before they run,
+  write to or stop a shell command, and before they read, search, or start a child session outside the session's directory. It
   resolves symlinks to decide what is outside.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
@@ -138,11 +154,10 @@ cannot message each other.
 ## UI prototypes
 
 These web controls use [sample data](web/src/web/samples.ts). They do not
-control real agents or processes:
+control real agents:
 
 - Model and effort pickers for **new drafts**. The harness picker and settings
   for existing sessions are live.
-- The Processes panel, running-command indicators, and process stop controls.
 
 ## Planned
 
@@ -234,16 +249,9 @@ checklist. Native macOS and iOS apps are outside the current scope.
     session's layout.
 - Add keyboard shortcuts for sessions, drafts, tabs, interruptions, and approvals.
 
-### Shell commands and background work
+### Background work
 
-- `shell` — run labeled commands, detach on request or after five seconds,
-  and report completion even after the turn ends.
-- `shell_process` — list commands, inspect saved output, send or close stdin,
-  and stop process groups.
-  - Connect the Processes panel to real commands, with start times, elapsed
-    times, exit codes, signals, and stop controls.
-  - Keep background commands alive when agents park. Let users configure or
-    disable automatic parking.
+- Let users configure or disable automatic parking.
 - `set_directory` — switch checkouts without restarting the harness. Move
   file operations, search, shell commands, Git status, and permission checks
   to the new directory together.

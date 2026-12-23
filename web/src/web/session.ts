@@ -110,7 +110,7 @@ export type SessionSnapshot = SessionSummary & {
   approvals: readonly Approval[];
   /** The messages the agent will take next, oldest first. */
   steers: readonly Message[];
-  /** Its shell commands, oldest first; none while it is not open. */
+  /** Its shell commands, oldest first. */
   processes: readonly ProcessRow[];
 };
 
@@ -206,7 +206,7 @@ export type Command =
       approval: string;
       reason: string;
     }
-  /** Stops one of an open session's shell commands. */
+  /** Stops one of a session's shell commands. */
   | { type: "session.stopProcess"; session: SessionId; process: string };
 
 /** What each command resolves with, where it is more than null. */

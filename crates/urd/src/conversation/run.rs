@@ -32,8 +32,11 @@ use crate::log::Log;
 use crate::mcp;
 use crate::server::Watch;
 
+mod shell;
 #[cfg(test)]
 mod tests;
+
+use shell::Processes;
 
 /// Bytes of an agent's standard error kept to explain a failed start.
 const STDERR_TAIL: usize = 4096;
@@ -47,13 +50,17 @@ pub(crate) struct Sessions {
     park_after: Duration,
     /// Every session's slot.
     slots: Mutex<HashMap<i64, Arc<Slot>>>,
-    /// Read to start an agent process and list it in `agents`, written to start no more.
+    /// Read to start an agent or a shell command and list it, written to start no more.
     spawning: RwLock<()>,
     /// Agents not yet reaped, by session.
     agents: Mutex<HashMap<i64, Running>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
     tools: Tools,
+    /// Each session's shell commands. Locked after `spawning` and before `summaries`.
+    processes: Mutex<HashMap<i64, Arc<Processes>>>,
+    /// Where the commands' output goes.
+    shells: PathBuf,
     log: Log,
 }
 
@@ -144,17 +151,22 @@ fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
         .with_context(|| format!("{program} not found on PATH"))
 }
 
-/// The command that runs `launch` in `directory`, with piped standard streams.
-fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
+/// The command that runs `program` in `directory`.
+fn program(program: &str, directory: &Path) -> Result<process::Command> {
     let path = search_path(
         &env::var_os("PATH").unwrap_or_default(),
         env::home_dir().as_deref(),
     )?;
-    let mut command = process::Command::new(find(&path, &launch.program)?);
+    let mut command = process::Command::new(find(&path, program)?);
+    command.current_dir(directory).env("PATH", path);
+    Ok(command)
+}
+
+/// The command that runs `launch` in `directory`, with piped standard streams.
+fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
+    let mut command = program(&launch.program, directory)?;
     command
         .args(&launch.args)
-        .current_dir(directory)
-        .env("PATH", path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -197,6 +209,14 @@ impl Sessions {
             harness.map_or(id, Harness::name).to_owned()
         };
         let rows = store.summaries(name)?;
+        // No command outlives its urd, so neither does any output.
+        let shells = paths.shell();
+        if let Err(error) = fs::remove_dir_all(&shells)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error).context("removing old shell output");
+        }
+        fs::create_dir(&shells)?;
         let sessions = Arc::new(Self {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
@@ -212,6 +232,8 @@ impl Sessions {
             agents: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashMap::new()),
             tools: Tools::default(),
+            processes: Mutex::default(),
+            shells,
             log,
         });
         for id in resume {
@@ -221,9 +243,10 @@ impl Sessions {
     }
 
     /// Stops every agent and waits for it to exit, so none still writes a conversation
-    /// the next urd resumes. From then until this urd exits, no agent starts and no exit is
-    /// recorded, so the next urd finds their sessions running and marks them interrupted.
-    pub fn stop_agents(&self) {
+    /// the next urd resumes, then every shell command, which the next urd tells its agent of.
+    /// From then until this urd exits, none starts and no agent's exit is recorded, so the next
+    /// urd finds their sessions running and marks them interrupted.
+    pub fn stop_all(&self) {
         let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
         for agent in agents.values() {
@@ -236,6 +259,7 @@ impl Sessions {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
+        self.finish_processes();
         // Released, they would let the exits be recorded before the process ends.
         mem::forget((spawning, agents));
     }
@@ -371,8 +395,7 @@ impl Sessions {
     /// session's mode requires that.
     pub fn call_tool(&self, token: &str, call: ToolCall) -> Result<String> {
         let (id, input) = self.holder(token)?;
-        let directory = self.summaries.lock().unwrap().rows[&id].directory.clone();
-        let plan = Plan::new(call, Path::new(&directory))?;
+        let plan = Plan::new(call, Path::new(&self.directory(id)))?;
         let approval = if self.manual(id) && plan.needs_approval() {
             let mut call = serde_json::to_value(plan.call())?;
             let arguments = call["arguments"].take();
@@ -382,7 +405,11 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        self.tools.run(&plan, || turn.strong_count() == 0)
+        self.tools.run(&plan, || turn.ended())
+    }
+
+    fn directory(&self, id: i64) -> String {
+        self.summaries.lock().unwrap().rows[&id].directory.clone()
     }
 
     fn manual(&self, id: i64) -> bool {
@@ -436,7 +463,8 @@ impl Sessions {
         self.archive(child, archived)
     }
 
-    /// Archive session `id` and its children, stopping their idle agents, or unarchive them.
+    /// Archive session `id` and its children, stopping their idle agents and shell commands, or
+    /// unarchive them.
     pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
         let family = {
             let mut list = self.summaries.lock().unwrap();
@@ -454,6 +482,7 @@ impl Sessions {
             family
         };
         for id in family.into_iter().filter(|_| archived) {
+            self.abandon_processes(id, None);
             let slot = self.slot(id)?;
             let agent = slot.lock().unwrap().clone();
             if let Some(agent) = agent {
@@ -513,6 +542,7 @@ impl Sessions {
             paused: false,
             mode,
             asking: false,
+            processes: Vec::new(),
             state: SessionState::Stopped(Stop::Parked),
         };
         let row = ResponseBody::Session {
@@ -742,7 +772,7 @@ impl Sessions {
         let parent = self.summaries.lock().unwrap().rows[&id].parent;
         let mut waiting = self.store.waiting(id)?.into_iter();
         if let Some(parent) = parent
-            && waiting.any(|prompt| prompt.message.from != Author::User)
+            && waiting.any(|prompt| matches!(prompt.message.from, Author::Ur | Author::Session(_)))
         {
             let report = format!("Stopped before taking your message: {failure}");
             self.store.report(id, &report)?;
@@ -814,23 +844,35 @@ fn exit(status: ExitStatus) -> ChildExit {
 }
 
 impl Conversation {
-    fn act(&mut self, sessions: &Sessions, id: i64, action: Action) -> Result<Option<Command>> {
+    fn act(&mut self, sessions: &Sessions, id: i64, action: &Action) -> Result<Option<Command>> {
         let command = match action {
             Action::Cancel => {
                 sessions.store.recall(id)?;
                 self.session.wait(sessions.store.waiting(id)?);
-                return Ok(self.cancel());
+                if let State::Working(work) = self.session.state {
+                    // After the turn, so none starts for it later.
+                    let command = self.cancel();
+                    sessions.abandon_processes(id, Some(work));
+                    return Ok(command);
+                }
+                return Ok(None);
             }
             Action::Answer(approval, decision) => {
-                let answered = self.session.answer(&approval, decision);
+                let answered = self.session.answer(approval, decision);
                 ensure!(answered, "the call no longer waits for approval");
                 return Ok(None);
             }
-            Action::Configure(setting, value) => self.configure(&setting, &value),
-            Action::Interrupt(work) => self.interrupt(work),
+            Action::Configure(setting, value) => self.configure(setting, value),
+            Action::Interrupt(work) => self.interrupt(*work),
             Action::Stop => self.stop(),
         };
         let command = command.context("action not available for this session and work")?;
+        // After the turn, so none starts for it later.
+        match action {
+            Action::Interrupt(work) => sessions.abandon_processes(id, Some(*work)),
+            Action::Stop => sessions.abandon_processes(id, None),
+            _ => (),
+        }
         Ok(Some(command))
     }
 
@@ -869,7 +911,7 @@ impl Conversation {
                     }
                     Input::Request(action, result) => {
                         let configure = matches!(action, Action::Configure(..));
-                        match self.act(sessions, id, action) {
+                        match self.act(sessions, id, &action) {
                             Ok(command) => {
                                 if configure {
                                     configuring = Some(result);

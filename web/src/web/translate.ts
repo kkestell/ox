@@ -1,8 +1,20 @@
 // urd's sessions and items as the page shows them.
 
-import type { Agent, Approval, SessionPhase, SessionSummary } from "./session";
+import type {
+  Agent,
+  Approval,
+  ProcessRow,
+  SessionPhase,
+  SessionSummary,
+} from "./session";
 import type { Entry, ToolStatus } from "./entries";
-import type { Approval as Asked, Item, SessionInfo, SessionState } from "./urd";
+import type {
+  Approval as Asked,
+  Item,
+  ProcessInfo,
+  SessionInfo,
+  SessionState,
+} from "./urd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";
@@ -21,11 +33,10 @@ function failureOf(state: SessionState) {
     : `The agent was ended by signal ${stop.Exited.signal}.`;
 }
 
-/** What urd knows of a session; `samples.ts` has the rest. */
 export function summaryOf(
   info: SessionInfo,
   agents: readonly Agent[],
-): Omit<SessionSummary, "processStarts"> {
+): SessionSummary {
   return {
     id: String(info.id),
     agent: agents.find(({ name }) => name === info.harness)?.id ?? info.harness,
@@ -41,7 +52,30 @@ export function summaryOf(
     stopped: info.paused,
     mode: info.mode,
     asking: info.asking,
+    processStarts: info.processes
+      .filter(({ state }) => typeof state === "string")
+      .map(({ started }) => started),
     settings: info.settings,
+  };
+}
+
+export function processOf(info: ProcessInfo): ProcessRow {
+  const { id, command, description, started, state } = info;
+  const row = {
+    processId: id,
+    command,
+    description,
+    startedAt: new Date(started).toISOString(),
+  };
+  if (typeof state === "string") return { ...row, state };
+  const { at, exit, stopped } = state.ended;
+  return {
+    ...row,
+    finishedAt: new Date(at).toISOString(),
+    ...(stopped && { stopped }),
+    ...("code" in exit
+      ? { state: "exited", exitCode: exit.code }
+      : { state: "signaled", signal: exit.signal }),
   };
 }
 
@@ -108,7 +142,18 @@ export function entryOf(position: number, item: Item): Entry {
     const { from, text } = item.Message;
     if (from === "User") return { id, kind: "user", text };
     if (from === "Ur") return { id, kind: "notice", text };
-    return { id, kind: "message", from: from.Session, text };
+    if ("Session" in from) {
+      return { id, kind: "message", from: from.Session, text };
+    }
+    const { description, succeeded } = from.Command;
+    return {
+      id,
+      kind: "tool",
+      title: `shell ended: ${description}`,
+      status: succeeded ? "completed" : "failed",
+      input: null,
+      output: text,
+    };
   }
   if ("Text" in item) {
     const { text, thinking } = item.Text;

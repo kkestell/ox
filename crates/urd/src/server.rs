@@ -161,6 +161,14 @@ fn harnesses(sessions: &Sessions) -> Vec<HarnessInfo> {
     harnesses.collect()
 }
 
+fn accepted(result: anyhow::Result<()>) -> anyhow::Result<ResponseBody> {
+    result.map(|()| ResponseBody::Accepted)
+}
+
+fn told(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
+    result.map(|text| ResponseBody::ToolResult { text })
+}
+
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
@@ -191,9 +199,7 @@ fn requests(
                 session,
                 setting,
                 value,
-            } => sessions
-                .configure(session, setting, value)
-                .map(|()| ResponseBody::Accepted),
+            } => accepted(sessions.configure(session, setting, value)),
             RequestBody::StartSession {
                 directory,
                 harness,
@@ -203,8 +209,7 @@ fn requests(
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::Send { session, text } => {
                 let from = Author::User;
-                let sent = sessions.send(session, &Message { from, text });
-                sent.map(|()| ResponseBody::Accepted)
+                accepted(sessions.send(session, &Message { from, text }))
             }
             RequestBody::StartChild {
                 token,
@@ -216,45 +221,44 @@ fn requests(
             } => sessions
                 .start_child(&token, name, message, directory, harness, settings)
                 .map(|session| ResponseBody::SessionStarted { session }),
-            RequestBody::SendMessage { token, to, text } => sessions
-                .send_from(&token, &to, text)
-                .map(|()| ResponseBody::Accepted),
+            RequestBody::SendMessage { token, to, text } => {
+                accepted(sessions.send_from(&token, &to, text))
+            }
             RequestBody::InterruptChild {
                 token,
                 name,
                 message,
-            } => sessions
-                .interrupt_child(&token, &name, message)
-                .map(|()| ResponseBody::Accepted),
+            } => accepted(sessions.interrupt_child(&token, &name, message)),
             RequestBody::ArchiveChild {
                 token,
                 name,
                 archived,
-            } => sessions
-                .archive_child(&token, &name, archived)
-                .map(|()| ResponseBody::Accepted),
-            RequestBody::CallTool { token, call } => sessions
-                .call_tool(&token, call)
-                .map(|text| ResponseBody::ToolResult { text }),
+            } => accepted(sessions.archive_child(&token, &name, archived)),
+            RequestBody::CallTool { token, call } => told(sessions.call_tool(&token, call)),
+            RequestBody::RunShell { token, call } => told(sessions.run_shell(&token, call)),
+            RequestBody::ManageProcess { token, call } => {
+                told(sessions.manage_process(&token, &call))
+            }
+            RequestBody::StopProcess { session, process } => {
+                accepted(sessions.stop_process(session, &process))
+            }
             RequestBody::AnswerApproval {
                 session,
                 approval,
                 decision,
-            } => sessions
-                .request(session, Action::Answer(approval, decision))
-                .map(|()| ResponseBody::Accepted),
-            RequestBody::SetApprovalMode { session, mode } => sessions
-                .set_mode(session, mode)
-                .map(|()| ResponseBody::Accepted),
-            RequestBody::Interrupt { session, work } => sessions
-                .request(session, Action::Interrupt(work))
-                .map(|()| ResponseBody::Accepted),
-            RequestBody::StopSession { session } => sessions
-                .request(session, Action::Stop)
-                .map(|()| ResponseBody::Accepted),
-            RequestBody::ArchiveSession { session, archived } => sessions
-                .archive(session, archived)
-                .map(|()| ResponseBody::Accepted),
+            } => accepted(sessions.request(session, Action::Answer(approval, decision))),
+            RequestBody::SetApprovalMode { session, mode } => {
+                accepted(sessions.set_mode(session, mode))
+            }
+            RequestBody::Interrupt { session, work } => {
+                accepted(sessions.request(session, Action::Interrupt(work)))
+            }
+            RequestBody::StopSession { session } => {
+                accepted(sessions.request(session, Action::Stop))
+            }
+            RequestBody::ArchiveSession { session, archived } => {
+                accepted(sessions.archive(session, archived))
+            }
         };
         let body = result.unwrap_or_else(|error| refusal(&error));
         if let Some(streams) = &streams {

@@ -20,6 +20,9 @@ fn said(Message { from, text }: &Message) -> String {
         Author::User => format!("User: {text}"),
         Author::Ur => format!("Ur: {text}"),
         Author::Session(name) => format!("Message from {name}: {text}"),
+        Author::Command { description, .. } => {
+            format!("Shell command “{description}” ended: {text}")
+        }
     }
 }
 

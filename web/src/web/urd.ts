@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 18;
+export const protocol = 19;
 
 export type Hello = {
   protocol: number;
@@ -55,6 +55,25 @@ export type Approval = {
   arguments: Record<string, unknown>;
 };
 
+/** A shell command of a session's. Times are in milliseconds since the Unix epoch. */
+export type ProcessInfo = {
+  id: string;
+  command: string;
+  description: string;
+  started: number;
+  state:
+    | "waiting"
+    | "background"
+    | "stopping"
+    | {
+        ended: {
+          at: number;
+          exit: { code: number } | { signal: number };
+          stopped: boolean;
+        };
+      };
+};
+
 export type SessionInfo = {
   id: number;
   /** The session that started it, if one did. */
@@ -73,12 +92,21 @@ export type SessionInfo = {
   mode: ApprovalMode;
   /** Whether one of its tool calls waits for approval. */
   asking: boolean;
+  /** In the order they started. */
+  processes: readonly ProcessInfo[];
   state: SessionState;
 };
 
 export type Message = {
-  /** The user, Ur itself, or a parent or child by its name. */
-  from: "User" | "Ur" | { Session: string };
+  /**
+   * The user, Ur itself, a parent or child by its name, or Ur telling of the
+   * end of a shell command.
+   */
+  from:
+    | "User"
+    | "Ur"
+    | { Session: string }
+    | { Command: { description: string; succeeded: boolean } };
   text: string;
 };
 
@@ -117,6 +145,7 @@ export type RequestBody =
       decision: "allow" | { deny: { reason: string } };
     }
   | { type: "set_approval_mode"; session: number; mode: ApprovalMode }
+  | { type: "stop_process"; session: number; process: string }
   | { type: "interrupt"; session: number; work: number }
   | { type: "stop_session"; session: number }
   | { type: "archive_session"; session: number; archived: boolean };

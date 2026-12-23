@@ -136,6 +136,50 @@ fn file_tools() -> Vec<Value> {
     ]
 }
 
+/// The tools for shell commands.
+fn shell_tools() -> Vec<Value> {
+    let text = |description: &str| json!({"type":"string", "description":description});
+    let flag = |description: &str| json!({"type":"boolean", "description":description});
+    vec![
+        tool(
+            "shell",
+            "Run a command with a fresh bash -c in your working directory. Returns its output, \
+                both streams together, and how it ended. The middle of a long output is left \
+                out, with a note naming the file that has all of it. After five seconds the \
+                command runs on in the background and you get its process ID. A message then \
+                tells you when it ends, even after your turn. Do other work or end your turn: \
+                don’t poll, and don’t run a command only to wait, such as sleep 30. Started \
+                doesn’t mean ready. Whatever the command leaves running, such as a job started \
+                with &, ends when it does. If the user stops your turn, the commands you \
+                started in it stop too.",
+            &json!({
+                "command":text("What bash runs."),
+                "description":text("A short label the user sees, naming the action and its \
+                    target, such as “Run the parser tests”."),
+                "background":flag("Return at once. For a command that serves or watches until \
+                    stopped, or that you know is slow."),
+                "stdin":flag("Let shell_process write to the command’s input, which is \
+                    otherwise empty."),
+            }),
+            &["command", "description"],
+        ),
+        tool(
+            "shell_process",
+            "Manage the commands you started with shell. list shows the latest, running or \
+                ended. The others need a process_id: read returns its state and output so far, \
+                write sends text to a command started with stdin, and stop ends it and \
+                everything it started.",
+            &json!({
+                "action":{"type":"string", "enum":["list", "read", "write", "stop"]},
+                "process_id":text("The command’s process ID."),
+                "text":text("For write: the text. No newline is added."),
+                "close_stdin":flag("For write: close the input after the text."),
+            }),
+            &["action"],
+        ),
+    ]
+}
+
 /// The tools that act on the agent's parent and children.
 fn family_tools() -> Vec<Value> {
     let text = |description: &str| json!({"type":"string", "description":description});
@@ -377,6 +421,14 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
             return read(&mut urd, session, before);
         }
+        Some("shell") => RequestBody::RunShell {
+            token,
+            call: serde_json::from_value(arguments)?,
+        },
+        Some("shell_process") => RequestBody::ManageProcess {
+            token,
+            call: serde_json::from_value(arguments)?,
+        },
         _ => RequestBody::CallTool {
             token,
             call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
@@ -426,7 +478,8 @@ pub fn serve(
                     answer(&id, "result", &result)?;
                 }
                 Some("tools/list") => {
-                    let tools = [file_tools(), family_tools(), session_tools()].concat();
+                    let tools =
+                        [file_tools(), shell_tools(), family_tools(), session_tools()].concat();
                     answer(&id, "result", &json!({"tools":tools}))?;
                 }
                 Some("tools/call") => {
@@ -488,6 +541,8 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "edit",
         "glob",
         "grep",
+        "shell",
+        "shell_process",
         "create_session",
         "send_message",
         "interrupt_session",
@@ -527,6 +582,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             paused: false,
             mode: ApprovalMode::Yolo,
             asking: false,
+            processes: Vec::new(),
             state,
         },
     };

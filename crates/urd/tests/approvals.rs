@@ -6,92 +6,10 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::thread;
 
-use serde_json::{Value, json};
-use ur_protocol::{Approval, ApprovalMode, Decision, Paths, RequestBody, ResponseBody};
+use serde_json::json;
+use ur_protocol::{ApprovalMode, Decision, RequestBody, ResponseBody};
 
-use common::{Client, call, received, request, roots, scripted, session, start};
-
-/// A session whose agent is at work, and the user's view of it.
-struct Agent<'a> {
-    paths: &'a Paths,
-    id: i64,
-    watch: Client,
-}
-
-impl<'a> Agent<'a> {
-    fn working(paths: &'a Paths, mode: ApprovalMode) -> Self {
-        let id = start(paths, "project", "claude", mode);
-        let mut watch = Client::new(paths);
-        let open = RequestBody::OpenConversation { session: id };
-        watch.send(1, open);
-        while watch.reply(1) != ResponseBody::SnapshotEnd {}
-        let agent = Self { paths, id, watch };
-        agent.work(1);
-        agent
-    }
-
-    /// Gives the agent its prompt number `count`, which it works on until interrupted.
-    fn work(&self, count: usize) {
-        let text = "wait".into();
-        let session = self.id;
-        self.accepted(RequestBody::Send { session, text });
-        received(self.paths, "project", count);
-    }
-
-    fn accepted(&self, body: RequestBody) {
-        assert_eq!(request(self.paths, body), ResponseBody::Accepted);
-    }
-
-    fn call(&self, tool: &str, arguments: &Value) -> Result<String, String> {
-        call(self.paths, "project", tool, arguments)
-    }
-
-    /// The calls waiting, once they change.
-    fn asked(&mut self) -> Vec<Approval> {
-        loop {
-            if let ResponseBody::Approvals { approvals } = self.watch.reply(1) {
-                return approvals;
-            }
-        }
-    }
-
-    fn answer(&self, approval: &Approval, decision: Decision) -> ResponseBody {
-        let answer = RequestBody::AnswerApproval {
-            session: self.id,
-            approval: approval.id.clone(),
-            decision,
-        };
-        request(self.paths, answer)
-    }
-
-    /// Has the agent call `tool` and the user give `decision` once `check` has seen the
-    /// request. Returns what the agent is told.
-    fn decide(
-        &mut self,
-        (tool, arguments): (&str, &Value),
-        decision: Decision,
-        check: impl FnOnce(&Approval),
-    ) -> Result<String, String> {
-        let paths = self.paths;
-        thread::scope(|scope| {
-            let calling = scope.spawn(|| call(paths, "project", tool, arguments));
-            let [approval] = &*self.asked() else {
-                panic!("expected one approval")
-            };
-            assert_eq!(approval.tool, tool);
-            check(approval);
-            assert_eq!(self.answer(approval, decision), ResponseBody::Accepted);
-            assert_eq!(self.asked(), []);
-            calling.join().unwrap()
-        })
-    }
-}
-
-fn no(reason: &str) -> Decision {
-    Decision::Deny {
-        reason: reason.into(),
-    }
-}
+use common::{Agent, Client, call, no, request, roots, scripted, session};
 
 #[test]
 fn manual_asks_before_changes_and_before_reading_outside() {

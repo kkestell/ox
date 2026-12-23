@@ -3,7 +3,7 @@
 // urd's requests.
 
 import type { ConnectionEvents, Socket, Stored } from "./model";
-import { Samples, sampleSettings } from "./samples";
+import { sampleSettings } from "./samples";
 import type {
   Agent,
   Approval,
@@ -11,10 +11,9 @@ import type {
   Result,
   SessionEvent,
   SessionId,
-  SessionSummary,
 } from "./session";
 import type { Entry } from "./entries";
-import { approvalOf, entryOf, summaryOf } from "./translate";
+import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
@@ -57,7 +56,6 @@ export class Connection implements Socket {
   private readonly pending = new Map<number, Pending<Response>>();
   private agents: Agent[] = [];
   private readonly sessions = new Map<SessionId, SessionInfo>();
-  private readonly samples = new Samples();
   private workspaces: string[];
   /** The ID of the request that watches the sessions. */
   private list = 0;
@@ -171,8 +169,11 @@ export class Connection implements Socket {
         });
         return null;
       case "session.stopProcess":
-        this.samples.stopProcess(command.session);
-        this.publish(command.session);
+        await this.request({
+          type: "stop_process",
+          session: Number(command.session),
+          process: command.process,
+        });
         return null;
     }
   }
@@ -181,35 +182,6 @@ export class Connection implements Socket {
     this.workspaces = workspaces;
     this.kept.write(JSON.stringify(workspaces));
     this.events.onMessage({ type: "workspaces", workspaces });
-  }
-
-  /** Session `session` as the page shows it, if there is one. */
-  private summary(session: SessionId): SessionSummary | null {
-    const info = this.sessions.get(session);
-    if (info === undefined) return null;
-    const known = summaryOf(info, this.agents);
-    return {
-      ...known,
-      processStarts: this.processes(known)
-        .filter(({ finishedAt }) => finishedAt === undefined)
-        .map(({ startedAt }) => Date.parse(startedAt)),
-    };
-  }
-
-  private processes({ id, phase }: Pick<SessionSummary, "id" | "phase">) {
-    return phase === "stored" ? [] : this.samples.processes(id);
-  }
-
-  /** Tells the page how `id` stands, with the samples it shows if it is watched. */
-  private publish(id: SessionId) {
-    const summary = this.summary(id);
-    if (!this.ready || summary === null) return;
-    const processes = this.processes(summary);
-    const events: SessionEvent[] = [
-      { type: "session", session: summary },
-      { type: "session.processes", session: id, processes },
-    ];
-    for (const event of events) this.events.onMessage(event);
   }
 
   private async openConversation(session: SessionId | null) {
@@ -311,9 +283,16 @@ export class Connection implements Socket {
 
   private onList(response: Response) {
     if (response.type === "session") {
-      const id = String(response.session.id);
-      this.sessions.set(id, response.session);
-      this.publish(id);
+      const info = response.session;
+      const id = String(info.id);
+      this.sessions.set(id, info);
+      if (!this.ready) return;
+      const processes = info.processes.map(processOf);
+      const events: SessionEvent[] = [
+        { type: "session", session: summaryOf(info, this.agents) },
+        { type: "session.processes", session: id, processes },
+      ];
+      for (const event of events) this.events.onMessage(event);
     } else if (response.type === "snapshot_end") {
       this.ready = true;
       this.retryMs = firstRetryMs;
@@ -322,8 +301,8 @@ export class Connection implements Socket {
         type: "snapshot",
         agents: this.agents,
         workspaces: this.workspaces,
-        sessions: [...this.sessions.keys()].flatMap(
-          (id) => this.summary(id) ?? [],
+        sessions: [...this.sessions.values()].map((info) =>
+          summaryOf(info, this.agents),
         ),
       });
     }
@@ -366,10 +345,11 @@ export class Connection implements Socket {
         break;
       }
       case "snapshot_end": {
-        const summary = this.summary(session);
-        if (history === null || summary === null) break;
+        const info = this.sessions.get(session);
+        if (history === null || info === undefined) break;
         watch.history = null;
-        const processes = this.processes(summary);
+        const processes = info.processes.map(processOf);
+        const summary = summaryOf(info, this.agents);
         const snapshot = { ...summary, ...history, processes };
         this.events.onMessage({ type: "session.reset", session: snapshot });
         watch.resolve(null);

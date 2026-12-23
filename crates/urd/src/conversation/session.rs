@@ -59,27 +59,30 @@ pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
 
 /// What a child tells its parent of the turn that ends `items`: how it ended and its answers.
 /// Once the user takes part those are the user's, and the parent learns only that it ended. A
-/// turn only the user took part in is none of the parent's.
+/// turn only the user took part in is none of the parent's. The end of a shell command begins a
+/// turn for whoever the turn before was for.
 pub(super) fn report(items: &[Item]) -> Option<String> {
     let (Item::Outcome(outcome), items) = items.split_last()? else {
         return None;
     };
     let from = |item: &Item, is: fn(&Author) -> bool| matches!(item, Item::Message(message) if is(&message.from));
-    // Work Ur had to continue after a restart is one turn with what came before.
-    let continued = |next| {
-        let item = items.get(next);
-        item.is_some_and(|item| from(item, |author| *author == Author::Ur))
+    // The last items from the end of a turn that no message `continues`.
+    let since = |continues: fn(&Author) -> bool| {
+        let start = (1..=items.len()).rev().find(|&next| {
+            let continued = items.get(next).is_some_and(|item| from(item, continues));
+            matches!(items[next - 1], Item::Outcome(_)) && !continued
+        });
+        &items[start.unwrap_or(0)..]
     };
-    let start = (1..=items.len())
-        .rev()
-        .find(|&next| matches!(items[next - 1], Item::Outcome(_)) && !continued(next));
-    let turn = &items[start.unwrap_or(0)..];
-    if turn
+    // Work Ur had to continue after a restart is one turn with what came before.
+    let turn = since(|author| *author == Author::Ur);
+    let cause = since(|author| matches!(author, Author::Ur | Author::Command { .. }));
+    if cause
         .iter()
         .any(|item| from(item, |author| *author == Author::User))
     {
-        let mut turn = turn.iter();
-        let joined = turn.any(|item| from(item, |author| matches!(author, Author::Session(_))));
+        let mut cause = cause.iter();
+        let joined = cause.any(|item| from(item, |author| matches!(author, Author::Session(_))));
         return joined
             .then(|| "Turn ended. The user took part, so the answer went to them.".into());
     }
@@ -138,15 +141,34 @@ pub(super) struct Unsaved {
 }
 
 /// Leave for a tool call to run, which its turn takes back by ending.
-pub(super) type Permit = Weak<()>;
+pub(super) struct Permit {
+    /// The work the turn is.
+    pub work: usize,
+    turn: Weak<()>,
+}
+
+impl Permit {
+    pub fn ended(&self) -> bool {
+        self.turn.strong_count() == 0
+    }
+}
 
 /// The work under way, which the agent's tool calls belong to.
-#[derive(Default)]
 struct Turn {
+    work: usize,
     alive: Arc<()>,
     /// Calls waiting for the user's approval, oldest first. Ending the turn drops them, which
     /// tells their callers.
     asking: Vec<(Approval, Sender<Result<Permit>>)>,
+}
+
+impl Turn {
+    fn permit(&self) -> Permit {
+        Permit {
+            work: self.work,
+            turn: Arc::downgrade(&self.alive),
+        }
+    }
 }
 
 pub(super) struct Session {
@@ -330,12 +352,12 @@ impl Session {
             turn.asking.push((approval, caller));
             self.asked = true;
         } else {
-            let _ = caller.send(Ok(Arc::downgrade(&turn.alive)));
+            let _ = caller.send(Ok(turn.permit()));
         }
     }
 
     /// Allow or deny the call waiting for `approval`, if it still does.
-    pub fn answer(&mut self, approval: &str, decision: Decision) -> bool {
+    pub fn answer(&mut self, approval: &str, decision: &Decision) -> bool {
         let Some(turn) = &mut self.turn else {
             return false;
         };
@@ -345,7 +367,7 @@ impl Session {
         };
         let (_, caller) = turn.asking.remove(index);
         let _ = caller.send(match decision {
-            Decision::Allow => Ok(Arc::downgrade(&turn.alive)),
+            Decision::Allow => Ok(turn.permit()),
             Decision::Deny { reason } if reason.is_empty() => {
                 Err(anyhow!("the user denied this call"))
             }
@@ -358,7 +380,15 @@ impl Session {
     /// Change the state, which ends any turn under way and, to work, starts one.
     fn enter(&mut self, state: State) {
         self.asked |= self.asking();
-        self.turn = matches!(state, State::Working(_)).then(Turn::default);
+        self.turn = if let State::Working(work) = state {
+            Some(Turn {
+                work,
+                alive: Arc::default(),
+                asking: Vec::new(),
+            })
+        } else {
+            None
+        };
         self.state = state;
     }
 

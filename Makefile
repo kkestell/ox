@@ -26,7 +26,7 @@ lint: web-deps
 		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-acp -p ur-claude -p ur-pi -p ur-agents -p ur-tools -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-acp -p ur-claude -p ur-pi -p ur-agents -p ur-shell -p ur-tools -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 	cd web && bun fmt --check
 	cd web && bun lint --type-aware --max-warnings=0
 	cd web && bun run biome lint src

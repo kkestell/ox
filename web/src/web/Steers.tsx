@@ -20,14 +20,18 @@ export function Steers({ session }: { session: SessionId }) {
     <section className={styles.list} aria-label="Steers waiting">
       <p className={styles.caption}>Waiting for the agent’s next step</p>
       {steers.map(({ from, text }, index) =>
-        from === "Ur" ? (
-          <p key={index} className={styles.notice}>
-            <Info role="img" aria-label="Notice from Ur" />
-            <span>{text}</span>
-          </p>
-        ) : (
+        from === "User" || (from !== "Ur" && "Session" in from) ? (
           <p key={index} className={styles.steer}>
             {from === "User" ? text : `From ${from.Session}: ${text}`}
+          </p>
+        ) : (
+          <p key={index} className={styles.notice}>
+            <Info role="img" aria-label="Notice from Ur" />
+            <span>
+              {from === "Ur"
+                ? text
+                : `shell ended: ${from.Command.description}`}
+            </span>
           </p>
         ),
       )}

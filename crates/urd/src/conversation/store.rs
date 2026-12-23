@@ -305,6 +305,7 @@ impl Store {
                 paused: row.get(9)?,
                 mode: serde_json::from_str(&row.get::<_, String>(10)?)?,
                 asking: false,
+                processes: Vec::new(),
                 state: state.summary(),
             };
             result.insert(id, info);
@@ -434,6 +435,11 @@ impl Store {
         Ok(())
     }
 
+    /// Save a message of Ur's own for session `id`, which a pause or archiving only holds back.
+    pub fn notify(&self, id: i64, message: &Message) -> Result<()> {
+        add(&self.db.lock().unwrap(), id, message).map(|_| ())
+    }
+
     /// Give the parent of session `id` a report no turn of the session made.
     pub fn report(&self, id: i64, text: &str) -> Result<()> {
         report(&self.db.lock().unwrap(), id, text)
@@ -534,8 +540,9 @@ impl Store {
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
         if unsaved.paused {
+            // The user's prompts and any to continue the work, whose authors have no details.
             tx.execute(
-                "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from.Session') IS NULL",
+                "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from')='text'",
                 [id],
             )?;
             tx.execute("UPDATE sessions SET paused=1 WHERE id=?", [id])?;

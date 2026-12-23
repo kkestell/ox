@@ -57,6 +57,13 @@ pub enum Author {
     Ur,
     /// The session with this name, a parent or child of the one that gets the message.
     Session(String),
+    /// Ur, telling that a shell command of the agent's ended.
+    Command {
+        /// The label the agent gave the command.
+        description: String,
+        /// Whether it exited with code 0.
+        succeeded: bool,
+    },
 }
 
 /// A message to an agent, which begins or steers its work.

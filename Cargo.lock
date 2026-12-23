@@ -560,6 +560,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-shell"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "ur-tools"
 version = "0.1.0"
 dependencies = [
@@ -587,6 +596,7 @@ dependencies = [
  "ur-agents",
  "ur-harness",
  "ur-protocol",
+ "ur-shell",
  "ur-tools",
  "uuid",
 ]

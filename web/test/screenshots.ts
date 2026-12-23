@@ -154,20 +154,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     tab.getByText(/^Stopped\. It takes no messages/),
   );
 
-  const processes = tab.getByRole("button", { name: /^Processes\b/ });
-  await processes.click();
-  await button("Sample: running command").click();
-  await capture(
-    "11-processes-sample",
-    tab.getByText("sleep 86400 # sample data", { exact: true }),
-  );
-  await processes.click();
-
   await button("Session").click();
-  await capture("12-session-menu", menuItem("Archive"));
+  await capture("11-session-menu", menuItem("Archive"));
   await menuItem("Close Session").click();
   await capture(
-    "13-closed",
+    "12-closed",
     sidebar
       .getByRole("button", { name: title })
       .getByRole("img", { name: "Closed" }),
@@ -176,20 +167,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture(
-    "14-archived",
+    "13-archived",
     tab.getByPlaceholder("This session is archived."),
   );
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
-  await capture("15-opening-session", tab.getByPlaceholder("Opening…"));
+  await capture("14-opening-session", tab.getByPlaceholder("Opening…"));
   await Bun.write(join(delayed, "start"), "");
   await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
   await capture(
-    "16-agent-failure",
+    "15-agent-failure",
     tab.getByRole("status").filter({ hasText: "fixture startup failed" }),
   );
 
@@ -203,13 +194,24 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     harness: "fixture",
   });
   await capture(
-    "17-child-report",
+    "16-child-report",
     transcript.getByRole("region", { name: "Message from test-review" }),
   );
   await ready.waitFor();
-  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
   await send("wait");
   await tab.getByPlaceholder("Steer this turn").waitFor();
+  const command = "sleep 1000 # until stopped";
+  await callTool(family, "shell", {
+    command,
+    description: "Serve the test report",
+    background: true,
+  });
+  const processes = tab.getByRole("button", { name: /^Processes\b/ });
+  await processes.click();
+  await button("Serve the test report").click();
+  await capture("17-processes", tab.getByText(command, { exact: true }));
+  await processes.click();
+  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
   const written = callTool(family, "write", {
     path: "docs/test-plan.md",
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
@@ -241,7 +243,7 @@ async function captureTheme(
   const root = await mkdtemp("/tmp/ur-shots-");
   const env = {
     HOME: root,
-    PATH: root,
+    PATH: `${root}:/usr/bin:/bin`,
     UR_STATE_DIR: join(root, "state"),
     UR_DATA_DIR: join(root, "data"),
   };
@@ -264,7 +266,7 @@ async function captureTheme(
         reducedMotion: "reduce",
         timezoneId: "UTC",
       });
-      // The sample Processes panel displays elapsed time, not just a state.
+      // The Processes panel displays elapsed time, which is none before a start.
       await tab.clock.setFixedTime(new Date("2026-01-01T12:00:00Z"));
       tab.setDefaultTimeout(10_000);
       const capture: Capture = async (name, ready) => {
