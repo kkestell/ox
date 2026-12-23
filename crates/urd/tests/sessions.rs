@@ -1646,6 +1646,7 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
     let reflect = pairs([("model", "reflect"), ("effort", "off")]);
     assert_eq!(server.stored(id), reflect);
     assert_eq!(configure(&paths, id, "effort", "medium"), accepted);
+    common::received(&paths, "chosen", 2);
     drop(server);
 
     let server = serve(&paths);
