@@ -7,10 +7,11 @@ import {
 } from "../../src/web/session";
 import { receive, type ServerState } from "../../src/web/state";
 
-const summary = (id: string, cwd = "/work/a"): SessionSummary => ({
+const summary = (id: string): SessionSummary => ({
   id,
   agent: "claude",
-  cwd,
+  origin: "/work/a",
+  cwd: "/work/a",
   title: null,
   updatedAt: 1,
   phase: "ready",

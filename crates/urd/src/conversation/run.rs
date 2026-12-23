@@ -38,7 +38,7 @@ mod shell;
 mod tests;
 
 pub(crate) use models::Interest;
-use shell::Processes;
+use shell::{ENDED, Processes};
 
 const NOT_RUNNING: &str = "session is not running";
 
@@ -492,18 +492,12 @@ impl Sessions {
             parent.parent.is_none(),
             "a child session can’t start sessions"
         );
-        let directory =
-            existing(&Path::new(&parent.directory).join(directory.unwrap_or_default()))?;
-        let folder = Folder::nearest(&directory)?;
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
-        let asks = self.manual(id) && !directory.starts_with(&parent.directory);
-        let approval = asks.then(|| {
-            let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
-                "settings":chosen});
-            approval("create_session", &directory, arguments)
-        });
-        permit(&input, approval)?;
-        folder.check()?;
+        let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
+            "settings":chosen});
+        let call = ("create_session", arguments);
+        let path = directory.unwrap_or_default();
+        let (directory, _) = self.reach((id, &input), &parent.directory, &path, call)?;
         let (mut settings, mut pending) = if harness == parent.harness {
             (parent.settings, parent.pending)
         } else {
@@ -527,7 +521,7 @@ impl Sessions {
         let new = NewSession {
             id: child,
             child: Some((id, name)),
-            directory: directory.to_str().context("directory is not UTF-8")?,
+            directory: &directory,
             harness: harness.id(),
             mode: list.rows[&id].mode,
             state: State::Stopped(Stop::Parked),
@@ -544,6 +538,46 @@ impl Sessions {
         self.start_agent(&mut agent, child)
             .context("the session exists, but its agent did not start")?;
         Ok(child)
+    }
+
+    /// The existing directory at `path` from `current`, the directory of session `id`, once the
+    /// user allows `tool` with these `arguments` to use it, if in Manual it is outside `current`.
+    /// Also returns the leave to go on, from the session, which `input` reaches.
+    fn reach(
+        &self,
+        (id, input): (i64, &SyncSender<Input>),
+        current: &str,
+        path: &str,
+        (tool, arguments): (&str, Value),
+    ) -> Result<(String, Permit)> {
+        let directory = existing(&Path::new(current).join(path))?;
+        let folder = Folder::nearest(&directory)?;
+        let asks = self.manual(id) && !directory.starts_with(current);
+        let turn = permit(input, asks.then(|| approval(tool, &directory, arguments)))?;
+        folder.check()?;
+        let directory = directory.to_str().context("directory is not UTF-8")?;
+        Ok((directory.into(), turn))
+    }
+
+    /// Move the session whose agent holds `token` to the directory at `path`, for the calls it
+    /// makes from then on. In Manual, the user must allow one outside its current directory.
+    pub fn set_directory(&self, token: &str, path: &str) -> Result<String> {
+        let (id, input) = self.holder(token)?;
+        let current = self.directory(id);
+        let call = ("set_directory", json!({}));
+        let (directory, turn) = self.reach((id, &input), &current, path, call)?;
+        let mut list = self.summaries.lock().unwrap();
+        ensure!(!turn.ended(), ENDED);
+        // Whether to ask, and where a relative path led, depended on it.
+        ensure!(
+            list.rows[&id].directory == current,
+            "another call moved you while this one waited"
+        );
+        // Under the lock, so changes are published in the order they are saved.
+        self.store.set_directory(id, &directory)?;
+        let told = format!("Your working directory is now {directory}.");
+        list.update(id, |info| info.directory = directory);
+        Ok(told)
     }
 
     /// Carry out `call` for the agent that holds `token`, once the user allows it if its
@@ -688,6 +722,7 @@ impl Sessions {
             id: new.id,
             parent: new.child.map(|(parent, _)| parent),
             name,
+            origin: new.directory.into(),
             directory: new.directory.into(),
             harness: new.harness.into(),
             title: String::new(),
@@ -838,14 +873,14 @@ impl Sessions {
         } = self.store.load(id)?;
         let Setup {
             parent,
-            directory,
+            origin,
             harness,
             settings,
             pending,
             unread,
+            ..
         } = setup;
         let harness = self::harness(&harness)?;
-        let directory = Path::new(&directory);
         let (agent, launch, token) = self.agent(harness, id, conversation.as_deref())?;
         let (tx, rx) = mpsc::sync_channel(4);
         let holder = Holder {
@@ -853,7 +888,7 @@ impl Sessions {
             token,
             input: tx.clone(),
         };
-        let mut child = self.spawn(&launch, directory, Some(holder))?;
+        let mut child = self.spawn(&launch, Path::new(&origin), Some(holder))?;
         let mut conversation = Conversation {
             session: Session::new(
                 parent,

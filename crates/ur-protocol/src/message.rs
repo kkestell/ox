@@ -7,7 +7,7 @@ use ur_harness::{Item, Message, Model, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 23;
+pub const PROTOCOL: u32 = 24;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,8 +80,8 @@ pub struct HarnessInfo {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalMode {
-    /// To write or edit a file, to run, write to or stop a shell command, and to read, search or
-    /// start a child outside the session's directory.
+    /// To write or edit a file, to run, write to or stop a shell command, and to read, search,
+    /// move or start a child outside the session's current directory.
     Manual,
     /// Never.
     Yolo,
@@ -261,7 +261,9 @@ pub struct SessionInfo {
     pub parent: Option<i64>,
     /// Permanent name, unique among the sessions with its parent. Messages carry it.
     pub name: String,
-    /// Canonical working directory.
+    /// Canonical directory it started in, where its agent program always runs.
+    pub origin: String,
+    /// Canonical directory its tools work in: its origin until its agent moves it.
     pub directory: String,
     /// ID of its agent program.
     pub harness: String,
@@ -458,6 +460,15 @@ pub enum RequestBody {
         /// What to do.
         call: ProcessCall,
     },
+    /// Move the session whose agent holds `token` to another directory, as `CallTool` does. In
+    /// `Manual` the user must first approve one outside its current directory. Calls already made
+    /// keep the directory they were made in, and so do shell commands.
+    SetDirectory {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The existing directory to work in. A relative one starts at the current one.
+        directory: String,
+    },
     /// Mark the session whose agent holds `token` unread when its turn ends, as a turn the user
     /// took part in does anyway. Refused unless the agent is working, and for a turn that
     /// answers the session's parent.
@@ -641,13 +652,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":23,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":24,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":23,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":24,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 23,
+                protocol: 24,
                 ..hello
             }
         );
@@ -657,7 +668,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":23,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":24,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -876,6 +887,13 @@ mod tests {
             r#"{"id":3,"type":"set_approval_mode","session":42,"mode":"manual"}"#,
         );
         request(
+            RequestBody::SetDirectory {
+                token: "<token>".into(),
+                directory: "../checkout".into(),
+            },
+            r#"{"id":3,"type":"set_directory","token":"<token>","directory":"../checkout"}"#,
+        );
+        request(
             RequestBody::NotifyUser {
                 token: "<token>".into(),
             },
@@ -1020,7 +1038,8 @@ mod tests {
                     id: 42,
                     parent: Some(7),
                     name: "tests".into(),
-                    directory: "/tmp".into(),
+                    origin: "/tmp".into(),
+                    directory: "/tmp/checkout".into(),
                     harness: "pi".into(),
                     title: "Read".into(),
                     settings: vec![Setting {
@@ -1043,7 +1062,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

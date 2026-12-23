@@ -220,6 +220,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await ready.waitFor();
   await send("wait");
   await tab.getByPlaceholder("Steer this turn").waitFor();
+  const checkout = join(root, "checks-plan");
+  await mkdir(checkout);
+  await callTool(family, "set_directory", { directory: checkout });
+  await tab.getByText("in checks-plan", { exact: true }).waitFor();
   const command = "sleep 1000 # until stopped";
   await callTool(family, "shell", {
     command,

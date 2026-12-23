@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 22, one JSON line per message:
+//! Session requests and successful replies in protocol 24, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -42,7 +42,7 @@
 //! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
 //! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md"}}}

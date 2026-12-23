@@ -21,6 +21,7 @@ CREATE TABLE sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     parent INTEGER REFERENCES sessions(id),
     name TEXT NOT NULL,
+    origin TEXT NOT NULL,
     directory TEXT NOT NULL,
     harness TEXT NOT NULL,
     state TEXT NOT NULL,
@@ -45,7 +46,7 @@ CREATE TABLE inbox (
     message TEXT NOT NULL
 ) STRICT;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 16;";
+PRAGMA user_version = 17;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -55,6 +56,9 @@ pub(super) struct Store {
 /// What a session's agent is started with.
 pub(super) struct Setup {
     pub parent: Option<i64>,
+    /// Where it started, and its agent runs.
+    pub origin: String,
+    /// Where its tools work.
     pub directory: String,
     pub harness: String,
     pub settings: Vec<Setting>,
@@ -97,7 +101,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 16,
+        version == 17,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -130,9 +134,9 @@ fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
 
 /// The setup of session `id`, unless it is archived.
 fn setup(db: &Connection, id: i64) -> Result<Setup> {
-    let (parent, directory, harness, settings, pending, archived, unread) = db.query_row(
-        "SELECT parent, directory, harness, settings, pending, archived, unread FROM sessions
-            WHERE id=?",
+    let (parent, directory, harness, settings, pending, archived, unread, origin) = db.query_row(
+        "SELECT parent, directory, harness, settings, pending, archived, unread, origin
+            FROM sessions WHERE id=?",
         [id],
         |row| {
             Ok((
@@ -143,12 +147,14 @@ fn setup(db: &Connection, id: i64) -> Result<Setup> {
                 row.get::<_, String>(4)?,
                 row.get::<_, bool>(5)?,
                 row.get(6)?,
+                row.get(7)?,
             ))
         },
     )?;
     ensure!(!archived, "session is archived");
     Ok(Setup {
         parent,
+        origin,
         directory,
         harness,
         settings: serde_json::from_str(&settings)?,
@@ -323,7 +329,7 @@ impl Store {
                 (SELECT json_extract(body,'$.Message.text') FROM items
                  WHERE session=id AND json_extract(body,'$.Message.from')='User'
                  ORDER BY position LIMIT 1), archived, parent, name, paused, mode, pending,
-                unread
+                unread, origin
                 FROM sessions",
         )?;
         let mut rows = query.query([])?;
@@ -337,6 +343,7 @@ impl Store {
                 id,
                 parent: row.get(7)?,
                 name: row.get(8)?,
+                origin: row.get(13)?,
                 directory: row.get(1)?,
                 harness: row.get(2)?,
                 title: super::session::title(&prompt.unwrap_or_default()),
@@ -412,12 +419,13 @@ impl Store {
             format!("{folder}-{number}")
         };
         tx.execute(
-            "INSERT INTO sessions(id, parent, name, directory, harness, state, settings,
-                pending, conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sessions(id, parent, name, origin, directory, harness, state, settings,
+                pending, conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 new.id,
                 new.child.map(|(parent, _)| parent),
                 name,
+                new.directory,
                 new.directory,
                 new.harness,
                 serde_json::to_string(&new.state)?,
@@ -530,6 +538,12 @@ impl Store {
     pub fn set_unread(&self, id: i64, unread: Option<&str>) -> Result<()> {
         let sql = "UPDATE sessions SET unread=? WHERE id=?";
         (self.db.lock().unwrap()).execute(sql, params![unread, id])?;
+        Ok(())
+    }
+
+    pub fn set_directory(&self, id: i64, directory: &str) -> Result<()> {
+        let sql = "UPDATE sessions SET directory=? WHERE id=?";
+        (self.db.lock().unwrap()).execute(sql, params![directory, id])?;
         Ok(())
     }
 

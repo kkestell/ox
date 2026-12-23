@@ -62,6 +62,12 @@ struct ReadSession {
     before: Option<usize>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetDirectory {
+    directory: String,
+}
+
 /// A tool that takes `properties`, of which those `required` must be given.
 fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
     json!({"name":name, "description":description, "inputSchema":{"type":"object",
@@ -178,6 +184,22 @@ fn shell_tools() -> Vec<Value> {
             &["action"],
         ),
     ]
+}
+
+/// The tool that moves the agent.
+fn directory_tool() -> Value {
+    tool(
+        "set_directory",
+        "Move to another existing directory, such as a Git worktree or jj workspace you made. It \
+            becomes your working directory for the calls you make once this returns, and for the \
+            children you start from then on. Commands already running stay where they started. \
+            You keep your conversation, and what it says of an earlier working directory no \
+            longer holds. Instruction files there, such as AGENTS.md, don’t load by themselves: \
+            read any you haven’t. Move back before you delete the directory you are in.",
+        &json!({"directory":{"type":"string", "description":"Its path, absolute or relative to \
+            your working directory."}}),
+        &["directory"],
+    )
 }
 
 /// The tools that act on the agent's parent and children.
@@ -448,6 +470,10 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
             return read(&mut urd, session, before);
         }
+        Some("set_directory") => {
+            let SetDirectory { directory } = serde_json::from_value(arguments)?;
+            RequestBody::SetDirectory { token, directory }
+        }
         Some("notify_user") => RequestBody::NotifyUser { token },
         Some("shell") => RequestBody::RunShell {
             token,
@@ -509,6 +535,7 @@ pub fn serve(
                     let tools = [
                         file_tools(),
                         shell_tools(),
+                        vec![directory_tool()],
                         family_tools(),
                         session_tools(),
                         vec![user_tool()],
@@ -577,6 +604,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "grep",
         "shell",
         "shell_process",
+        "set_directory",
         "create_session",
         "send_message",
         "interrupt_session",
@@ -609,6 +637,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             id: 7,
             parent: None,
             name: "project-1".into(),
+            origin: "/project".into(),
             directory: "/project".into(),
             harness: "claude".into(),
             title: String::new(),

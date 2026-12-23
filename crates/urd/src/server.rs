@@ -207,6 +207,21 @@ fn later(
     Ok(())
 }
 
+/// Have request `id` watch `session`, or the list without one, on the client's `streams`, which
+/// its first watch starts.
+fn subscribe(
+    client: &Arc<Client>,
+    streams: &mut Option<Streams>,
+    id: u64,
+    session: Option<i64>,
+) -> io::Result<()> {
+    let streams = match streams {
+        Some(streams) => streams,
+        none => none.insert(Streams::new(client)?),
+    };
+    streams.subscribe(client, id, session)
+}
+
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
@@ -221,15 +236,12 @@ fn requests(
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients.lock().unwrap().list(),
             }),
-            RequestBody::WatchSessions | RequestBody::OpenConversation { .. } => {
-                if streams.is_none() {
-                    streams = Some(Streams::new(client)?);
-                }
-                let session = match body {
-                    RequestBody::OpenConversation { session } => Some(session),
-                    _ => None,
-                };
-                streams.as_mut().unwrap().subscribe(client, id, session)?;
+            RequestBody::WatchSessions => {
+                subscribe(client, &mut streams, id, None)?;
+                continue;
+            }
+            RequestBody::OpenConversation { session } => {
+                subscribe(client, &mut streams, id, Some(session))?;
                 continue;
             }
             RequestBody::ListHarnesses => Ok(harnesses()),
@@ -287,6 +299,9 @@ fn requests(
             RequestBody::RunShell { token, call } => told(sessions.run_shell(&token, call)),
             RequestBody::ManageProcess { token, call } => {
                 told(sessions.manage_process(&token, &call))
+            }
+            RequestBody::SetDirectory { token, directory } => {
+                told(sessions.set_directory(&token, &directory))
             }
             RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
             RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),

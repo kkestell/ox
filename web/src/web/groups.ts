@@ -45,7 +45,8 @@ export type Group = {
   drafts: Draft[];
 };
 
-function folderName(path: string) {
+/** The name of the folder at `path`. */
+export function folderName(path: string) {
   return path.split("/").findLast((part) => part !== "") ?? "/";
 }
 
@@ -54,8 +55,8 @@ function newestFirst(a: SessionSummary, b: SessionSummary) {
 }
 
 /**
- * One group per added workspace and per other directory a session or draft
- * is in, ordered by name and then path. A child lists beneath its parent,
+ * One group per added workspace and per other directory a session started in
+ * or a draft is in, ordered by name and then path. A child lists beneath its parent,
  * in its parent's group, while both are archived or neither is; otherwise
  * it heads a family of its own, in the group of its parent's family.
  */
@@ -97,7 +98,7 @@ export function groups(
     for (let up = parentOf(top); up !== undefined; up = parentOf(top)) {
       top = up;
     }
-    return top.cwd;
+    return top.origin;
   };
   const children = Map.groupBy(
     [...listed.values()].filter((session) => above(session) !== undefined),

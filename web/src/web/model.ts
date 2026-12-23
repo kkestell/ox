@@ -534,7 +534,7 @@ export class Model {
   compose(session: SessionId, text: string) {
     const listed = this.state.server?.sessions.get(session);
     if (!listed || this.state.composing.get(session)?.pending) return;
-    this.putComposed(session, { text, cwd: listed.cwd, pending: false });
+    this.putComposed(session, { text, cwd: listed.origin, pending: false });
   }
 
   /**

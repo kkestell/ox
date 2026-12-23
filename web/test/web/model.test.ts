@@ -49,6 +49,7 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
   return {
     id,
     agent: "test",
+    origin: work,
     cwd: work,
     title: null,
     updatedAt: 1,
@@ -254,7 +255,8 @@ test("unsent text for a session a snapshot does not list becomes a draft", () =>
   page.connect(
     snapshot(summary("a", "ready"), {
       ...summary("b", "ready"),
-      cwd: "/work/b",
+      origin: "/work/b",
+      cwd: "/work/checkout",
     }),
   );
   page.model.compose("b", "Background");

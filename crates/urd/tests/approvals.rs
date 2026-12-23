@@ -106,6 +106,7 @@ fn a_call_ends_with_its_turn_and_is_answered_once() {
     for (tool, arguments) in [
         ("read", json!({"path":"a.txt"})),
         ("create_session", child),
+        ("set_directory", json!({"directory":"."})),
         ("shell_process", json!({"action":"list"})),
     ] {
         let idle = agent.call(tool, &arguments).unwrap_err();

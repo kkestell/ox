@@ -210,6 +210,7 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   await page.until(settled(id));
   expect(page.watched).toMatchObject({
     agent: "pi",
+    origin: folder,
     cwd: folder,
     title: "Hello",
   });
@@ -412,6 +413,19 @@ test("a child nests under its parent, and each shows the other’s messages", as
     from: "family-1",
     text: "Run",
   });
+  page.stop();
+});
+
+test("a session whose agent moves it stays where it started", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("moving", "wait", "claude");
+  await page.until((state) => state.server?.watched?.phase === "running");
+  mkdirSync(join(folder, "checkout"));
+  await callTool(folder, "set_directory", { directory: "checkout" });
+  const cwd = join(folder, "checkout");
+  await page.until(({ server }) => server?.watched?.cwd === cwd);
+  expect(page.watched).toMatchObject({ id, origin: folder });
   page.stop();
 });
 

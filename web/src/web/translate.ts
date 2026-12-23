@@ -36,6 +36,7 @@ export function summaryOf(info: SessionInfo): SessionSummary {
   return {
     id: String(info.id),
     agent: info.harness,
+    origin: info.origin,
     cwd: info.directory,
     title: info.title || null,
     // urd keeps no times, but its IDs only grow.

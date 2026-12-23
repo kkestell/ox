@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 23;
+export const protocol = 24;
 
 export type Hello = {
   protocol: number;
@@ -89,6 +89,9 @@ export type SessionInfo = {
   parent: number | null;
   /** Permanent, and unique among its parent's children. */
   name: string;
+  /** Where it started, and its agent program always runs. */
+  origin: string;
+  /** Where its tools work: its origin until its agent moves it. */
   directory: string;
   /** The ID of its agent. */
   harness: string;

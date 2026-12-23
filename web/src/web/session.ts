@@ -61,7 +61,9 @@ export type SessionSummary = {
   id: SessionId;
   /** The agent it runs on. */
   agent: AgentId;
-  /** The absolute working directory the session runs in. */
+  /** The absolute directory the session started in, which it lists under. */
+  origin: string;
+  /** The absolute directory its tools work in, which its agent can change. */
   cwd: string;
   /** What the session is called: the start of its first prompt. */
   title: string | null;

@@ -112,6 +112,16 @@
   text-overflow: ellipsis;
 }
 
+.moved {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: var(--color-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* A capsule floating over the top of the detail, under its header. */
 .status {
   position: absolute;

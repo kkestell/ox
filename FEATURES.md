@@ -92,14 +92,25 @@ stopping the work.
   how they ended, and stop one there. Badges count those running over five
   seconds.
 
+### Working directory
+
+- `set_directory` moves a session to another existing directory, such as a
+  worktree. File and search tools, shell commands, permission checks and new
+  children all start there from the next call on.
+  - The agent program keeps running where the session started, with the
+    instruction files it loaded there. Commands already running stay put.
+  - The sidebar keeps the session in its workspace. The header names the
+    directory it moved to.
+  - A move outlasts parking and restarts of urd.
+
 ### Approvals
 
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
-  write to or stop a shell command, and before they read, search, or start a
-  child session outside the session's directory. It resolves symlinks to decide
-  what is outside.
+  write to or stop a shell command, and before they read, search, move, or start
+  a child session outside the session's current directory. It resolves symlinks
+  to decide what is outside.
 - An allowed call is refused if the turn ends or another directory takes the
   place of the one you saw before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
@@ -259,9 +270,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
 ### Background work
 
 - Let users configure or disable automatic parking.
-- `set_directory` — switch checkouts without restarting the harness. Move
-  file operations, search, shell commands, Git status, and permission checks
-  to the new directory together.
 
 ### Agent coordination
 

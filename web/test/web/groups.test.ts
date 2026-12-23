@@ -10,12 +10,13 @@ import {
 
 const session = (
   id: string,
-  cwd: string,
+  origin: string,
   updatedAt: number,
 ): SessionSummary => ({
   id,
   agent: "test",
-  cwd,
+  origin,
+  cwd: origin,
   title: null,
   updatedAt,
   phase: "stored",
@@ -86,9 +87,14 @@ test("a child lists beneath its parent, and archived sessions apart, each family
   const shown = groups(
     ["/work/a"],
     [
-      summary("lead", 1),
+      // One that moved stays where it started.
+      summary("lead", 1, { cwd: "/work/checkout" }),
       // A child lists in its parent's group, wherever it runs.
-      summary("kid", 9, { parent: "lead", cwd: "/elsewhere", label: "Do: x" }),
+      summary("kid", 9, {
+        parent: "lead",
+        origin: "/elsewhere",
+        label: "Do: x",
+      }),
       summary("grandkid", 3, { parent: "kid" }),
       summary("solo", 5),
       summary("old", 0, { archived: true }),

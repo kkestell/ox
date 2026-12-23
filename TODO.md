@@ -405,7 +405,7 @@ compared, not necessarily the latest versions.
   - **Taikonaut** `Processes.tsx` and `processRows.ts` delay badges for five
     seconds, not the list itself. Ur JS `commands.ts` gives the panel and
     `shell_process list` the same underlying command records.
-- [ ] Let `set_directory` switch to an existing checkout without restarting the
+- [x] Let `set_directory` switch to an existing checkout without restarting the
   harness. Move file and search tools, shell commands, file browsing, Git status,
   and permission checks together. Ask before leaving the current directory in
   Manual and Auto.

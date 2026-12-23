@@ -129,7 +129,7 @@ export function ModePicker({
   return (
     <label
       className={styles.picker}
-      title="Manual asks before Ur’s tools change a file, or read, search, or start a session outside this session’s directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do."
+      title="Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do."
     >
       <span className={styles.name}>Approvals</span>
       <span className={styles.control}>

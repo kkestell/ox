@@ -19,7 +19,7 @@ const KEPT: usize = 16;
 /// Bytes one call can write to a command.
 const INPUT: usize = 16 * 1024;
 
-const ENDED: &str = "your turn ended before this call could run";
+pub(super) const ENDED: &str = "your turn ended before this call could run";
 
 struct Process {
     info: ProcessInfo,
@@ -159,7 +159,8 @@ impl Sessions {
         let (sessions, ended) = (Arc::clone(self), process.clone());
         let shell = Shell::start(bash, call.stdin, &log, move |status| {
             sessions.process_ended(id, &ended, exit(status));
-        })?;
+        })
+        .with_context(|| format!("running bash in {}", directory.display()))?;
         if let Some(oldest) = oldest {
             list.remove(oldest);
         }

@@ -17,7 +17,7 @@ import { Button, IconButton } from "./Button";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
-import { draftTitle, sessionTitle } from "./groups";
+import { draftTitle, folderName, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { ResizeHandle } from "./ResizeHandle";
@@ -82,6 +82,20 @@ function Main() {
       title="No Session Selected"
       description="Choose a session, or start one beside a workspace."
     />
+  );
+}
+
+/** Beside a session's title: the directory its agent moved it to, if it did. */
+function Moved({ id }: { id: SessionId }) {
+  const moved = useStore((state) => {
+    const session = state.server?.sessions.get(id);
+    return session && session.cwd !== session.origin ? session.cwd : null;
+  });
+  if (moved === null) return null;
+  return (
+    <p className={styles.moved} title={moved}>
+      in {folderName(moved)}
+    </p>
   );
 }
 
@@ -214,6 +228,7 @@ export function App() {
           <h1 className={styles.title}>{title}</h1>
           {sessionId !== null && (
             <>
+              <Moved id={sessionId} />
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
             </>
