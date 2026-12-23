@@ -2,24 +2,15 @@ import { Info } from "lucide-react";
 import type { SessionId } from "./session";
 import { SentImages } from "./Images";
 import styles from "./Steers.module.css";
-import { useStore } from "./store";
-import type { Message } from "../shared/urd";
+import { useWaiting } from "./store";
 
-/** No steers, so a selector that reads none returns the same each time. */
-const none: readonly Message[] = [];
-
-/**
- * The messages that the agent has not taken, oldest first. Only the watched
- * session's are known.
- */
+/** The messages that the agent takes as soon as it can. */
 export function Steers({ session }: { session: SessionId }) {
-  const steers = useStore((state) =>
-    state.server?.watched?.id === session ? state.server.watched.steers : none,
-  );
+  const steers = useWaiting(session).filter(({ queued }) => !queued);
   if (steers.length === 0) return null;
   return (
     <section className={styles.list} aria-label="Steers waiting">
-      {steers.map(({ from, text, images }, index) =>
+      {steers.map(({ message: { from, text, images } }, index) =>
         from === "User" || (from !== "Ur" && "Session" in from) ? (
           <div key={index} className={styles.steer}>
             <SentImages images={images} />

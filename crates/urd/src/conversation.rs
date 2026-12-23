@@ -47,7 +47,7 @@ impl Conversation {
         } else if let Some(Prompt { message, .. }) = self.session.prompt() {
             let images = contents(&message.images)?;
             self.agent.prompt(&self.addressed(message), &images)
-        } else if let Some(Prompt { id, message }) = self.session.steer() {
+        } else if let Some(Prompt { id, message, .. }) = self.session.steer() {
             let images = contents(&message.images)?;
             self.agent.steer(id, &self.addressed(message), &images)
         } else {

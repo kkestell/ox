@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 27;
+export const protocol = 28;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -153,6 +153,18 @@ export type Message = {
   images: readonly Image[];
 };
 
+/** A message the agent has yet to take. */
+export type Prompt = {
+  /** Names it to `edit_prompt` and `remove_prompt`, if it is queued. */
+  id: number;
+  message: Message;
+  /**
+   * Whether it waits to begin a turn of its own. The agent takes any other as
+   * soon as it can, which steers a turn under way.
+   */
+  queued: boolean;
+};
+
 /** A line that a search found. */
 export type Match = { path: string; line: number; text: string };
 
@@ -239,7 +251,16 @@ export type RequestBody =
       session: number;
       text: string;
       images: readonly string[];
+      queued: boolean;
     }
+  | {
+      type: "edit_prompt";
+      session: number;
+      prompt: number;
+      text: string;
+      images: readonly string[];
+    }
+  | { type: "remove_prompt"; session: number; prompt: number }
   | { type: "read_image"; image: string }
   | { type: "configure"; session: number; setting: string; value: string }
   | {
@@ -263,7 +284,7 @@ export type Response = { id: number } & (
   | { type: "snapshot_end" }
   | { type: "item"; position: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }
-  | { type: "queued"; messages: Message[] }
+  | { type: "waiting"; prompts: Prompt[] }
   /** An image's file in base64. */
   | { type: "image"; data: string }
   | { type: "approvals"; approvals: Approval[] }

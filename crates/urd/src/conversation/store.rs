@@ -14,6 +14,9 @@ use super::session::{
 /// Why another session can't reach a paused one.
 const PAUSED: &str = "the user stopped this session; it takes no messages until they prompt it";
 
+/// Why a queued prompt can't change.
+const TAKEN: &str = "the prompt is no longer queued";
+
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
 
@@ -54,7 +57,9 @@ CREATE TABLE outputs (
 CREATE TABLE inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session INTEGER NOT NULL REFERENCES sessions(id),
-    message TEXT NOT NULL
+    message TEXT NOT NULL,
+    -- Whether it waits to begin a turn of its own.
+    queued INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 -- The contents of messages' images. An inbox row takes its images with it unless the agent took
 -- the message, which leaves them to the conversation.
@@ -65,7 +70,7 @@ CREATE TABLE images (
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 22;";
+PRAGMA user_version = 23;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -119,7 +124,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 22,
+        version == 23,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -148,7 +153,7 @@ fn outputs(db: &Connection, id: i64) -> Result<Outputs> {
 
 fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
     let mut query = db.prepare(
-        "SELECT inbox.id, message FROM inbox JOIN sessions ON sessions.id=session
+        "SELECT inbox.id, message, queued FROM inbox JOIN sessions ON sessions.id=session
             WHERE session=? AND NOT paused AND NOT archived ORDER BY inbox.id",
     )?;
     let mut rows = query.query([id])?;
@@ -157,6 +162,7 @@ fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
         prompts.push(Prompt {
             id: row.get(0)?,
             message: serde_json::from_str(&row.get::<_, String>(1)?)?,
+            queued: row.get(2)?,
         });
     }
     Ok(prompts)
@@ -206,36 +212,48 @@ fn report(db: &Connection, id: i64, text: &str) -> Result<()> {
             text: text.into(),
             images: Vec::new(),
         };
-        add(db, parent, &message)?;
+        add(db, parent, &message, false)?;
     }
     Ok(())
 }
 
-/// Save `message` and the contents of its images for session `id` to take.
-fn add(db: &Connection, id: i64, message: &Message<ImageData>) -> Result<Prompt> {
+/// `message` with new IDs for its images, to save their contents by.
+fn identified(message: &Message<ImageData>) -> Message {
     let images = message.images.iter().map(|image| Image {
         id: uuid::Uuid::new_v4().to_string(),
         media_type: image.media_type,
     });
-    let saved = Message {
+    Message {
         from: message.from.clone(),
         text: message.text.clone(),
         images: images.collect(),
-    };
-    db.execute(
-        "INSERT INTO inbox(session, message) VALUES (?, ?)",
-        params![id, serde_json::to_string(&saved)?],
-    )?;
-    let prompt = db.last_insert_rowid();
-    for (image, contents) in saved.images.iter().zip(&message.images) {
+    }
+}
+
+/// Save the `contents` of `images`, those of `prompt`.
+fn attach(db: &Connection, prompt: i64, images: &[Image], contents: &[ImageData]) -> Result<()> {
+    for (image, contents) in images.iter().zip(contents) {
         db.execute(
             "INSERT INTO images VALUES (?, ?, ?)",
             params![image.id, prompt, contents.base64],
         )?;
     }
+    Ok(())
+}
+
+/// Save `message` and the contents of its images for session `id` to take.
+fn add(db: &Connection, id: i64, message: &Message<ImageData>, queued: bool) -> Result<Prompt> {
+    let saved = identified(message);
+    db.execute(
+        "INSERT INTO inbox(session, message, queued) VALUES (?, ?, ?)",
+        params![id, serde_json::to_string(&saved)?, queued],
+    )?;
+    let prompt = db.last_insert_rowid();
+    attach(db, prompt, &saved.images, &message.images)?;
     Ok(Prompt {
         id: prompt,
         message: saved,
+        queued,
     })
 }
 
@@ -315,7 +333,7 @@ impl Store {
                         images: Vec::new(),
                     };
                     tx.execute(
-                        "INSERT INTO inbox SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
+                        "INSERT INTO inbox(id, session, message) SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
                         params![id, serde_json::to_string(&message)?],
                     )?;
                 }
@@ -447,7 +465,7 @@ impl Store {
         result.extend(super::session::called(&outputs(&db, id)?));
         let waiting = waiting(&db, id)?;
         if !waiting.is_empty() {
-            result.push(super::session::queued(&waiting));
+            result.push(ResponseBody::Waiting { prompts: waiting });
         }
         Ok(result)
     }
@@ -497,7 +515,7 @@ impl Store {
                 serde_json::to_string(&new.mode)?
             ],
         )?;
-        let first = add(&tx, new.id, new.message)?;
+        let first = add(&tx, new.id, new.message, false)?;
         tx.commit()?;
         Ok((name, first))
     }
@@ -521,9 +539,15 @@ impl Store {
         })
     }
 
-    /// Save a message for session `id` to take, and return the message's ID and whether the
-    /// session was paused. The user's ends a pause, and another's is refused during one.
-    pub fn enqueue(&self, id: i64, message: &Message<ImageData>) -> Result<(i64, bool)> {
+    /// Save a message for session `id` to take, in a turn of its own if `queued`, and return the
+    /// message's ID and whether the session was paused. The user's ends a pause, and another's is
+    /// refused during one.
+    pub fn enqueue(
+        &self,
+        id: i64,
+        message: &Message<ImageData>,
+        queued: bool,
+    ) -> Result<(i64, bool)> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         let paused = paused(&tx, id)?;
@@ -532,9 +556,32 @@ impl Store {
         } else {
             ensure!(!paused, PAUSED);
         }
-        let prompt = add(&tx, id, message)?;
+        let prompt = add(&tx, id, message, queued)?;
         tx.commit()?;
         Ok((prompt.id, paused))
+    }
+
+    /// Replace `prompt`, queued for session `id`, by `message`.
+    pub fn edit(&self, id: i64, prompt: i64, message: &Message<ImageData>) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let saved = identified(message);
+        let changed = tx.execute(
+            "UPDATE inbox SET message=? WHERE id=? AND session=? AND queued",
+            params![serde_json::to_string(&saved)?, prompt, id],
+        )?;
+        ensure!(changed == 1, TAKEN);
+        tx.execute("DELETE FROM images WHERE inbox=?", [prompt])?;
+        attach(&tx, prompt, &saved.images, &message.images)?;
+        Ok(tx.commit()?)
+    }
+
+    /// Drop `prompt`, queued for session `id`.
+    pub fn remove(&self, id: i64, prompt: i64) -> Result<()> {
+        let sql = "DELETE FROM inbox WHERE id=? AND session=? AND queued";
+        let changed = (self.db.lock().unwrap()).execute(sql, [prompt, id])?;
+        ensure!(changed == 1, TAKEN);
+        Ok(())
     }
 
     /// The contents of image `id` in base64.
@@ -567,7 +614,7 @@ impl Store {
 
     /// Save a message of Ur's own for session `id`, which a pause or archiving only holds back.
     pub fn notify(&self, id: i64, message: &Message<ImageData>) -> Result<()> {
-        add(&self.db.lock().unwrap(), id, message).map(|_| ())
+        add(&self.db.lock().unwrap(), id, message, false).map(|_| ())
     }
 
     /// Give the parent of session `id` a report no turn of the session made.
@@ -732,5 +779,5 @@ fn a_session_saves_while_another_loads() {
     let mut loading = Connection::open(&store.path).unwrap();
     let loading = loading.transaction().unwrap();
     setup(&loading, id).unwrap();
-    store.enqueue(id, &message).unwrap();
+    store.enqueue(id, &message, false).unwrap();
 }

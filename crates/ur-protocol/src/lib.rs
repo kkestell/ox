@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 25, one JSON line per message:
+//! Session requests and successful replies in protocol 28, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -35,7 +35,7 @@
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"low"}
 //! {"id":8,"type":"accepted"}
-//! {"id":2,"type":"send","session":42,"text":"What is this?","images":["iVBORw0KGgo="]}
+//! {"id":2,"type":"send","session":42,"text":"What is this?","images":["iVBORw0KGgo="],"queued":false}
 //! {"id":2,"type":"accepted"}
 //! {"id":3,"type":"interrupt","session":42,"work":1}
 //! {"id":3,"type":"accepted"}
@@ -81,8 +81,8 @@ pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
     Approval, ApprovalMode, Caller, ClientInfo, Decision, HarnessInfo, Hello, HelloReply, Match,
-    Output, PROTOCOL, ProcessCall, ProcessInfo, ProcessState, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, SessionState, ShellCall, Stop, ToolCall, Welcome,
+    Output, PROTOCOL, ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody,
+    Response, ResponseBody, SessionInfo, SessionState, ShellCall, Stop, ToolCall, Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;

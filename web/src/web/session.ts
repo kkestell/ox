@@ -4,9 +4,9 @@
 import type { Entry, TranscriptChange } from "./entries";
 import type {
   ApprovalMode,
-  Message,
   Model,
   Output,
+  Prompt,
   Setting,
 } from "../shared/urd";
 
@@ -113,8 +113,8 @@ export type SessionSnapshot = SessionSummary & {
   outputs: ReadonlyMap<string, Output>;
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
-  /** The messages the agent will take next, oldest first. */
-  steers: readonly Message[];
+  /** The messages its agent has yet to take, oldest first. */
+  waiting: readonly Prompt[];
   /** Its shell commands, oldest first. */
   processes: readonly ProcessRow[];
 };
@@ -146,8 +146,8 @@ export type SessionEvent =
       session: SessionId;
       approvals: readonly Approval[];
     }
-  /** The steers waiting changed; this is the whole new list. */
-  | { type: "session.steers"; session: SessionId; steers: readonly Message[] }
+  /** The messages waiting changed; this is the whole new list. */
+  | { type: "session.waiting"; session: SessionId; waiting: readonly Prompt[] }
   /** The session's shell commands changed; this is the whole new list. */
   | {
       type: "session.processes";
@@ -190,15 +190,26 @@ export type Command =
   | { type: "session.watch"; session: SessionId | null }
   /**
    * Sends a prompt: it starts a turn, starting the session's process first if
-   * it has none, or steers the turn running. Otherwise urd keeps it until the
-   * process can take it.
+   * it has none, or steers the turn running, unless it is `queued` for a turn
+   * of its own. Otherwise urd keeps it until the process can take it.
    */
   | {
       type: "session.prompt";
       session: SessionId;
       text: string;
       images: readonly string[];
+      queued: boolean;
     }
+  /** Replaces a queued prompt, which keeps its place, unless its turn began. */
+  | {
+      type: "session.editPrompt";
+      session: SessionId;
+      prompt: number;
+      text: string;
+      images: readonly string[];
+    }
+  /** Drops a queued prompt, unless its turn began. */
+  | { type: "session.removePrompt"; session: SessionId; prompt: number }
   /** Changes one of an idle session's settings. */
   | {
       type: "session.configure";

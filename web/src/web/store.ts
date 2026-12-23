@@ -3,12 +3,14 @@
 // Components read it with `useStore` and call its actions on `store`.
 
 import { useMemo, useSyncExternalStore } from "react";
-import { folderPath, socketPath } from "../shared/api";
+import { folderPath, imagePath, socketPath } from "../shared/api";
 import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
 import { Model, type State } from "./model";
+import type { SessionId } from "./session";
 import { stored } from "./storage";
+import type { Prompt } from "../shared/urd";
 
 export type { Dialog, State } from "./model";
 
@@ -51,6 +53,12 @@ export const store = new Model({
       stored("local", "ur.workspaces"),
     ),
   encode,
+  async image(id) {
+    const found = await fetch(`${imagePath}/${id}`);
+    if (!found.ok) throw new Error(await found.text());
+    const file = await found.blob();
+    return new File([file], "image", { type: file.type });
+  },
   layout: stored("local", "ur.layout"),
   unsent: stored("local", "ur.unsent"),
   reloadedFor: stored("session", "ur.reloadedFor"),
@@ -64,6 +72,19 @@ export const store = new Model({
  */
 export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.state));
+}
+
+/** None waiting, so a selector that reads none returns the same each time. */
+const none: readonly Prompt[] = [];
+
+/**
+ * The messages waiting for `session`'s agent, oldest first. Only the watched
+ * session's are known.
+ */
+export function useWaiting(session: SessionId) {
+  return useStore((state) =>
+    state.server?.watched?.id === session ? state.server.watched.waiting : none,
+  );
 }
 
 /** The sidebar's groups, rebuilt only when a part of them changes. */

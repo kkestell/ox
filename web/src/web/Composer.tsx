@@ -1,4 +1,4 @@
-import { ArrowUp, ImagePlus, Square } from "lucide-react";
+import { ArrowUp, ImagePlus, ListPlus, Square } from "lucide-react";
 import { useRef } from "react";
 import { IconButton } from "./Button";
 import styles from "./Composer.module.css";
@@ -18,7 +18,8 @@ function pasted(data: DataTransfer) {
  * Where the user writes a prompt and attaches images, by picking or pasting
  * them. Return sends it and Shift-Return starts a new line. Given `onStop`, as
  * while a turn runs, Stop shows beside the send button, which `sendLabel`
- * names.
+ * names. Given `onQueue`, a button and Command-Return or Control-Return queue
+ * the prompt instead.
  */
 export function Composer({
   text,
@@ -29,6 +30,7 @@ export function Composer({
   sendDisabled,
   onChange,
   onSubmit,
+  onQueue,
   onStop,
 }: {
   text: string;
@@ -41,6 +43,7 @@ export function Composer({
   sendDisabled: boolean;
   onChange: (change: { text: string } | { images: readonly File[] }) => void;
   onSubmit: () => void;
+  onQueue?: (() => void) | undefined;
   onStop?: (() => void) | undefined;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -102,9 +105,19 @@ export function Composer({
             return;
           }
           event.preventDefault();
-          event.currentTarget.form?.requestSubmit();
+          if (onQueue && (event.metaKey || event.ctrlKey)) {
+            if (sendable) onQueue();
+          } else event.currentTarget.form?.requestSubmit();
         }}
       />
+      {onQueue && (
+        <IconButton
+          icon={ListPlus}
+          label="Queue for After This Turn"
+          disabled={!sendable}
+          onClick={onQueue}
+        />
+      )}
       {onStop && (
         <IconButton
           icon={Square}

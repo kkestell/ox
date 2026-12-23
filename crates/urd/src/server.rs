@@ -12,8 +12,8 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, Output,
-    PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
+    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, Model,
+    Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
     write_message,
 };
 
@@ -154,6 +154,12 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     requests(client, clients, reader)
 }
 
+fn connected(clients: &Mutex<Clients>) -> ResponseBody {
+    ResponseBody::Clients {
+        clients: clients.lock().unwrap().list(),
+    }
+}
+
 fn harnesses() -> ResponseBody {
     let harnesses = Harness::ALL.map(|harness| HarnessInfo {
         id: harness.id().into(),
@@ -172,6 +178,10 @@ fn started(result: anyhow::Result<i64>) -> anyhow::Result<ResponseBody> {
     result.map(|session| ResponseBody::SessionStarted { session })
 }
 
+fn models(result: anyhow::Result<Vec<Model>>) -> anyhow::Result<ResponseBody> {
+    result.map(|models| ResponseBody::Models { models })
+}
+
 fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|data| ResponseBody::Image { data })
 }
@@ -180,14 +190,16 @@ fn did(result: anyhow::Result<Output>) -> anyhow::Result<ResponseBody> {
     result.map(|output| ResponseBody::ToolResult { output })
 }
 
-/// Answer request `id` with the outcome of `work`, which delays no other request.
+/// Answer request `id` with the outcome of `work` on `sessions`, which delays no other request.
 fn later(
+    sessions: &Arc<Sessions>,
     replies: Replies,
     id: u64,
-    work: impl FnOnce() -> Result<ResponseBody> + Send + 'static,
+    work: impl FnOnce(&Arc<Sessions>) -> Result<ResponseBody> + Send + 'static,
 ) -> io::Result<()> {
+    let sessions = Arc::clone(sessions);
     thread::Builder::new().spawn(move || {
-        let body = work().unwrap_or_else(|error| refusal(&error));
+        let body = work(&sessions).unwrap_or_else(|error| refusal(&error));
         // Fails only once the client is gone.
         let _ = replies.send(id, body);
     })?;
@@ -245,9 +257,7 @@ fn carry_out(
     let replies = Replies::new(client, streams.as_ref());
     let act = |session, action| accepted(sessions.request(session, action));
     let result = match body {
-        RequestBody::ListClients => Ok(ResponseBody::Clients {
-            clients: clients.lock().unwrap().list(),
-        }),
+        RequestBody::ListClients => Ok(connected(clients)),
         RequestBody::WatchSessions => {
             subscribe(client, streams, id, None)?;
             return Ok(None);
@@ -258,10 +268,8 @@ fn carry_out(
         }
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
-            let sessions = Arc::clone(&client.sessions);
-            later(replies, id, move || {
-                let models = sessions.list_models(&harness)?;
-                Ok(ResponseBody::Models { models })
+            later(sessions, replies, id, move |sessions| {
+                models(sessions.list_models(&harness))
             })?;
             return Ok(None);
         }
@@ -278,8 +286,7 @@ fn carry_out(
             text,
             images,
         } => {
-            let sessions = Arc::clone(sessions);
-            later(replies, id, move || {
+            later(sessions, replies, id, move |sessions| {
                 let message = prompt(text, images);
                 started(sessions.start(&directory, &harness, settings, mode, &message))
             })?;
@@ -289,7 +296,15 @@ fn carry_out(
             session,
             text,
             images,
-        } => accepted(sessions.send(session, &prompt(text, images))),
+            queued,
+        } => accepted(sessions.send(session, &prompt(text, images), queued)),
+        RequestBody::EditPrompt {
+            session,
+            prompt: edited,
+            text,
+            images,
+        } => act(session, Action::Edit(edited, prompt(text, images))),
+        RequestBody::RemovePrompt { session, prompt } => act(session, Action::Remove(prompt)),
         RequestBody::ReadImage { image } => contents(sessions.image(&image)),
         RequestBody::StartChild {
             caller,

@@ -26,7 +26,7 @@ import {
   serializeUnsent,
   type Unsent,
 } from "./unsent";
-import type { ApprovalMode } from "../shared/urd";
+import type { ApprovalMode, Prompt } from "../shared/urd";
 
 /**
  * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
@@ -85,6 +85,8 @@ export type Host = {
   connect(events: ConnectionEvents): Socket;
   /** `files` in base64, as urd takes images. Rejects if it wouldn't take them. */
   encode(files: readonly File[]): Promise<readonly string[]>;
+  /** The file of a message's image with ID `id`. */
+  image(id: string): Promise<File>;
   /** The layout, kept across visits. */
   layout: Stored;
   /** What the user has not sent, kept across visits. */
@@ -99,6 +101,15 @@ export type Dialog =
   | { kind: "addWorkspace"; draft: string | null }
   | { kind: "alert"; title: string; message: string };
 
+/**
+ * A queued prompt the user is changing. urd has it as it was until they save
+ * it, so its turn can begin first.
+ */
+export type Edit = Pick<Composed, "text" | "images" | "pending"> & {
+  /** The prompt's ID. */
+  prompt: number;
+};
+
 export type State = Layout &
   Unsent & {
     link: Link;
@@ -111,6 +122,8 @@ export type State = Layout &
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
     answering: ReadonlySet<string>;
+    /** The queued prompt being changed in each session. */
+    editing: ReadonlyMap<SessionId, Edit>;
     dialog: Dialog | null;
   };
 
@@ -152,6 +165,7 @@ export class Model {
       focused: host.focused(),
       watching: null,
       answering: new Set(),
+      editing: new Map(),
       dialog: null,
       ...parseLayout(host.layout.read()),
       ...parseUnsent(host.unsent.read()),
@@ -548,10 +562,10 @@ export class Model {
 
   /**
    * Sends what is composed for `session` as a prompt, which starts a turn
-   * or steers the one running. It clears once urd takes it, and one refused
-   * stays in the composer.
+   * or steers the one running, unless it is `queued` for a turn of its own.
+   * It clears once urd takes it, and one refused stays in the composer.
    */
-  async send(session: SessionId) {
+  async send(session: SessionId, queued = false) {
     const composed = this.state.composing.get(session);
     if (!composed || blank(composed) || composed.pending) return;
     this.host.askToNotify();
@@ -566,6 +580,7 @@ export class Model {
         session,
         text: composed.text,
         images,
+        queued,
       }));
     this.putComposed(session, sent === undefined ? composed : null);
   }
@@ -577,6 +592,66 @@ export class Model {
     if (composed && !empty) composing.set(session, composed);
     else composing.delete(session);
     this.set({ composing });
+  }
+
+  /** Has the user change the queued prompt `id`, with all its images. */
+  async editPrompt(session: SessionId, { id: prompt, message }: Prompt) {
+    const images = await this.attempt("Can’t Edit the Prompt", () =>
+      Promise.all(message.images.map(({ id }) => this.host.image(id))),
+    );
+    if (images === undefined) return;
+    this.putEdit(session, {
+      prompt,
+      text: message.text,
+      images,
+      pending: false,
+    });
+  }
+
+  /** Changes the edit under way in `session`, unless it is being saved. */
+  revise(session: SessionId, change: Partial<Pick<Edit, "text" | "images">>) {
+    const edit = this.state.editing.get(session);
+    if (!edit || edit.pending) return;
+    this.putEdit(session, { ...edit, ...change });
+  }
+
+  /** Saves the edit under way in `session`. One refused stays to be copied. */
+  async saveEdit(session: SessionId) {
+    const edit = this.state.editing.get(session);
+    if (!edit || blank(edit) || edit.pending) return;
+    const { prompt, text, images } = edit;
+    this.putEdit(session, { ...edit, pending: true });
+    const saved = await this.attempt("Can’t Save the Prompt", async () =>
+      this.request({
+        type: "session.editPrompt",
+        session,
+        prompt,
+        text,
+        images: await this.host.encode(images),
+      }),
+    );
+    this.putEdit(session, saved === undefined ? edit : null);
+  }
+
+  /** Leaves the queued prompt being changed in `session` as it was. */
+  cancelEdit(session: SessionId) {
+    this.putEdit(session, null);
+  }
+
+  private putEdit(session: SessionId, edit: Edit | null) {
+    const editing = new Map(this.state.editing);
+    if (edit) editing.set(session, edit);
+    else editing.delete(session);
+    this.set({ editing });
+  }
+
+  /** Drops a queued prompt. */
+  async removePrompt(session: SessionId, prompt: number) {
+    await this.run("Can’t Remove the Prompt", {
+      type: "session.removePrompt",
+      session,
+      prompt,
+    });
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */

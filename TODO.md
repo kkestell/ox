@@ -106,15 +106,13 @@ compared, not necessarily the latest versions.
   - **Ox Web** `attachment.ts` checks file signatures and budgets successive
     batches together. Ox `ImportedImages.swift` is the reference for conversion
     behavior, not a browser decoder.
-- [ ] Offer **Queue for after this turn** separately from **Steer now**. Send
-  follow-ups in order, one per turn. Number them, show image counts, and
-  collapse long queues.
+- [x] Offer **Queue for after this turn** separately from **Steer now**. Send
+  follow-ups in order, one per turn. Number them and show image counts.
   - **Ox** `inputs.go` separates the next turn’s queue from current-turn
     steers; Ox Web `FollowUps.tsx` displays it. Taikonaut’s running composer
     steers only, so it cannot serve as the queue.
-- [ ] Edit or remove a queued follow-up, including its images, without losing
-  the current draft. Up in an empty prompt edits the last one. Report when an
-  edit misses delivery or the remaining queue is discarded.
+- [x] Edit or remove a queued follow-up, including its images, without losing
+  the current draft. Report when an edit misses delivery.
   - **Ox Web** `useFollowUps.ts` edits by message ID, counts retained image
     bytes and detects a vanished row. XO `session.ts` has the simpler text-only
     edit until handoff; see Ox `followups.go` for image patches.

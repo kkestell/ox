@@ -16,8 +16,8 @@ import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
-  type Message,
   type Output,
+  type Prompt,
   protocol,
   type RequestBody,
   type Response,
@@ -35,7 +35,7 @@ type Pending<T> = {
 type History = {
   entries: Entry[];
   outputs: Map<string, Output>;
-  steers: readonly Message[];
+  waiting: readonly Prompt[];
   approvals: readonly Approval[];
 };
 
@@ -124,8 +124,26 @@ export class Connection implements Socket {
         return this.openConversation(command.session);
       case "session.prompt": {
         const session = Number(command.session);
-        const { text, images } = command;
-        await this.request({ type: "send", session, text, images });
+        const { text, images, queued } = command;
+        await this.request({ type: "send", session, text, images, queued });
+        return null;
+      }
+      case "session.editPrompt": {
+        const session = Number(command.session);
+        const { prompt, text, images } = command;
+        await this.request({
+          type: "edit_prompt",
+          session,
+          prompt,
+          text,
+          images,
+        });
+        return null;
+      }
+      case "session.removePrompt": {
+        const session = Number(command.session);
+        const { prompt } = command;
+        await this.request({ type: "remove_prompt", session, prompt });
         return null;
       }
       case "session.configure": {
@@ -213,7 +231,7 @@ export class Connection implements Socket {
       const history = {
         entries: [],
         outputs: new Map(),
-        steers: [],
+        waiting: [],
         approvals: [],
       };
       this.watch = { id, session, history, resolve, reject };
@@ -356,10 +374,12 @@ export class Connection implements Socket {
         }
         break;
       }
-      case "queued": {
-        const steers = response.messages;
-        if (history !== null) history.steers = steers;
-        else this.events.onMessage({ type: "session.steers", session, steers });
+      case "waiting": {
+        const waiting = response.prompts;
+        if (history !== null) history.waiting = waiting;
+        else {
+          this.events.onMessage({ type: "session.waiting", session, waiting });
+        }
         break;
       }
       case "approvals": {

@@ -122,16 +122,16 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
     thread::scope(|scope| {
         // Keeps the launch just short of its process.
         let gate = sessions.spawning.write().unwrap();
-        let first = scope.spawn(|| sessions.send(launching, &from_user("one")));
+        let first = scope.spawn(|| sessions.send(launching, &from_user("one"), false));
         until("the message being saved", || {
             sessions.store.waiting(launching).unwrap().len() == 1
         });
-        let second = scope.spawn(|| sessions.send(launching, &from_user("two")));
+        let second = scope.spawn(|| sessions.send(launching, &from_user("two"), false));
 
         let (done, finished) = mpsc::channel();
         let urd = &urd;
         scope.spawn(move || {
-            sessions.send(other, &from_user("text")).unwrap();
+            sessions.send(other, &from_user("text"), false).unwrap();
             urd.takes("other", &["begin", "text"]);
             urd.reaches(other, &SessionState::Ready);
             urd.stop(other);
@@ -161,7 +161,10 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     until("the agent exiting", || {
         urd.sessions.agents.lock().unwrap().is_empty()
     });
-    urd.sessions.store.enqueue(id, &from_user("late")).unwrap();
+    urd.sessions
+        .store
+        .enqueue(id, &from_user("late"), false)
+        .unwrap();
     drop(held);
     urd.takes("ending", &["begin", "late"]);
     assert_eq!(urd.launches("ending"), 2);

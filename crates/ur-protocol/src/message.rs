@@ -7,7 +7,7 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 27;
+pub const PROTOCOL: u32 = 28;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,6 +356,18 @@ pub enum Decision {
     },
 }
 
+/// A message a session accepted and its agent has not taken.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prompt {
+    /// ID to edit or remove it by, if it is queued.
+    pub id: i64,
+    /// What it says.
+    pub message: Message,
+    /// Whether it waits to begin a turn of its own, after any other messages. The agent takes
+    /// one that doesn't as soon as it can, which steers a turn under way.
+    pub queued: bool,
+}
+
 /// One session in the list, including the state that controls its actions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
@@ -485,7 +497,8 @@ pub enum RequestBody {
         images: Attachments,
     },
     /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
-    /// work on it, a working one is steered, and any other takes it once it can.
+    /// work on it, a working one is steered unless the prompt is queued, and any other takes it
+    /// once it can.
     Send {
         /// Session ID.
         session: i64,
@@ -493,6 +506,26 @@ pub enum RequestBody {
         text: String,
         /// The images attached to it.
         images: Attachments,
+        /// Whether it waits to begin a turn of its own. Queued prompts do in the order sent.
+        queued: bool,
+    },
+    /// Replace a queued prompt, which keeps its place. Refused once the agent took it.
+    EditPrompt {
+        /// Session ID.
+        session: i64,
+        /// The prompt's ID.
+        prompt: i64,
+        /// What it says now.
+        text: String,
+        /// All the images attached to it now.
+        images: Attachments,
+    },
+    /// Drop a queued prompt. Refused once the agent took it.
+    RemovePrompt {
+        /// Session ID.
+        session: i64,
+        /// The prompt's ID.
+        prompt: i64,
     },
     /// Read the contents of an image attached to a message.
     ReadImage {
@@ -708,11 +741,11 @@ pub enum ResponseBody {
         /// Whether the agent finished this block.
         complete: bool,
     },
-    /// Replace the messages the agent will take next, oldest first. The snapshot includes them
+    /// Replace the messages the agent has yet to take, oldest first. The snapshot includes them
     /// only when there are some.
-    Queued {
+    Waiting {
         /// Each message.
-        messages: Vec<Message>,
+        prompts: Vec<Prompt>,
     },
     /// The contents of an image.
     Image {
@@ -746,9 +779,9 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
-    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval`, `SetApprovalMode`, `StopProcess`,
-    /// `NotifyUser`, `MarkRead` or Configure.
+    /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
+    /// `InterruptChild`, Stop, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
+    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -788,13 +821,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":27,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":28,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":27,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":28,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 27,
+                protocol: 28,
                 ..hello
             }
         );
@@ -804,7 +837,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":27,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":28,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -873,9 +906,10 @@ mod tests {
                     session: 42,
                     text: "Read README.md".into(),
                     images: vec!["/9j/".to_owned()].try_into().unwrap(),
+                    queued: true,
                 },
             },
-            r#"{"id":2,"type":"send","session":42,"text":"Read README.md","images":["/9j/"]}"#,
+            r#"{"id":2,"type":"send","session":42,"text":"Read README.md","images":["/9j/"],"queued":true}"#,
         );
         wire(
             &Response {
@@ -929,6 +963,32 @@ mod tests {
         wire(
             &Stop::Exited(ChildExit::Signal(15)),
             r#"{"Exited":{"signal":15}}"#,
+        );
+    }
+
+    #[test]
+    fn changes_to_a_queued_prompt_have_their_wire_form() {
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::EditPrompt {
+                    session: 42,
+                    prompt: 7,
+                    text: "Read TODO.md".into(),
+                    images: Attachments::default(),
+                },
+            },
+            r#"{"id":2,"type":"edit_prompt","session":42,"prompt":7,"text":"Read TODO.md","images":[]}"#,
+        );
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::RemovePrompt {
+                    session: 42,
+                    prompt: 7,
+                },
+            },
+            r#"{"id":2,"type":"remove_prompt","session":42,"prompt":7}"#,
         );
     }
 
@@ -1365,14 +1425,18 @@ mod tests {
             r#"{"id":1,"type":"append","position":1,"text":"end","complete":true}"#,
         );
         response(
-            ResponseBody::Queued {
-                messages: vec![Message {
-                    from: Author::Session("tests".into()),
-                    text: "Done".into(),
-                    images: Vec::new(),
+            ResponseBody::Waiting {
+                prompts: vec![Prompt {
+                    id: 7,
+                    message: Message {
+                        from: Author::Session("tests".into()),
+                        text: "Done".into(),
+                        images: Vec::new(),
+                    },
+                    queued: false,
                 }],
             },
-            r#"{"id":1,"type":"queued","messages":[{"from":{"Session":"tests"},"text":"Done","images":[]}]}"#,
+            r#"{"id":1,"type":"waiting","prompts":[{"id":7,"message":{"from":{"Session":"tests"},"text":"Done","images":[]},"queued":false}]}"#,
         );
     }
 }

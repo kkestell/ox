@@ -116,6 +116,7 @@ class Page {
           kept(),
         ),
       encode,
+      image: async (id) => new File([await (await image(id)).blob()], id),
       layout: kept(),
       unsent: kept(),
       reloadedFor: kept(),
@@ -285,9 +286,9 @@ test("a working session shows its steers and stops on request", async () => {
   );
   page.model.compose(id, { text: "Skip it" });
   await page.model.send(id);
-  await page.until((state) => state.server?.watched?.steers.length === 1);
-  expect(page.watched?.steers).toEqual([
-    { from: "User", text: "Skip it", images: [] },
+  await page.until((state) => state.server?.watched?.waiting.length === 1);
+  expect(page.watched?.waiting).toMatchObject([
+    { message: { from: "User", text: "Skip it", images: [] }, queued: false },
   ]);
   await page.model.cancel(id);
   await page.until((state) => state.server?.watched?.phase === "ready");
@@ -313,7 +314,7 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   await page.model.configure(id, "model", "test/reflect");
   page.model.compose(id, { text: "Next" });
   await page.model.send(id);
-  await other.until((state) => state.server?.watched?.steers.length === 1);
+  await other.until((state) => state.server?.watched?.waiting.length === 1);
   expect(other.watched).toMatchObject({
     phase: "running",
     settings: [{ value: "test/fixture" }],
@@ -326,6 +327,59 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   expect(page.watched).toMatchObject({ pending: {}, refused: null });
   page.stop();
   other.stop();
+});
+
+test("a queued prompt can change, with its images, until its turn begins", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("queued", "Hello");
+  await page.until(settled(id));
+  // Ends once told to.
+  await Bun.write(join(folder, "events"), "");
+  await Bun.write(join(folder, "answer"), "");
+  page.model.compose(id, { text: "inspect" });
+  await page.model.send(id);
+  await page.until((state) => state.server?.watched?.phase === "running");
+  const queue = async (text: string, images: File[] = []) => {
+    page.model.compose(id, { text, images });
+    await page.model.send(id, true);
+  };
+  await queue("One", [png(8), png(9)]);
+  await queue("Two");
+  await queue("Three");
+  await page.until(({ server }) => server?.watched?.waiting.length === 3);
+  const [one, two] = page.watched?.waiting ?? [];
+  if (!one || !two) throw new Error("expected queued prompts");
+
+  page.model.compose(id, { text: "Unfinished" });
+  await page.model.editPrompt(id, one);
+  const kept = page.model.state.editing.get(id)?.images.slice(1) ?? [];
+  page.model.revise(id, { text: "First", images: kept });
+  await page.model.saveEdit(id);
+  await page.model.removePrompt(id, two.id);
+  await page.until(({ server }) => server?.watched?.waiting.length === 2);
+  expect(page.model.state.composing.get(id)?.text).toBe("Unfinished");
+
+  await Bun.write(join(folder, "finish"), "");
+  await page.until(
+    (state) =>
+      settled(id)(state) && state.server?.watched?.entries.length === 11,
+  );
+  expect(shown(page.watched?.entries)?.slice(3)).toEqual([
+    ["user", "inspect"],
+    ["end"],
+    ["user", "First"],
+    ["agent", "First"],
+    ["end"],
+    ["user", "Three"],
+    ["agent", "Three"],
+    ["end"],
+  ]);
+  const first = page.watched?.entries[5];
+  const sent = first?.kind === "user" ? first.images : [];
+  expect(sent).toHaveLength(1);
+  expect(await (await image(sent[0]?.id ?? "")).bytes()).toHaveLength(9);
+  page.stop();
 });
 
 /** Asks the tool server urd gave the scripted Claude in `folder`. */
@@ -551,9 +605,9 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   const other = new Page();
   await other.until(({ link }) => link === "open");
   other.model.navigate({ kind: "session", id });
-  await other.until(({ server }) => server?.watched?.steers.length === 1);
+  await other.until(({ server }) => server?.watched?.waiting.length === 1);
   mendPi();
-  const sent = other.watched?.steers[0]?.images ?? [];
+  const sent = other.watched?.waiting[0]?.message.images ?? [];
   const read = await Promise.all(sent.map(({ id }) => image(id)));
   for (const [index, file] of images.entries()) {
     expect(read[index]?.headers.get("Content-Type")).toBe("image/png");
@@ -584,10 +638,10 @@ test("a prompt to continue after a restart waits as Ur’s", async () => {
   await urd.exited;
   breakPi();
   urd = start();
-  await page.until(({ server }) => server?.watched?.steers.length === 1);
+  await page.until(({ server }) => server?.watched?.waiting.length === 1);
   mendPi();
   expect(page.watched?.id).toBe(id);
-  expect(page.watched?.steers[0]?.from).toBe("Ur");
+  expect(page.watched?.waiting[0]?.message.from).toBe("Ur");
   page.stop();
 });
 

@@ -10,6 +10,7 @@ import { Menu } from "./Menu";
 import { sendable } from "./model";
 import { settingsOf } from "./offer";
 import { AgentPicker, ModePicker, SettingsPickers } from "./Pickers";
+import { Queue } from "./Queue";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
 import { Transcript } from "./Transcript";
@@ -74,8 +75,11 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const link = useStore((state) => state.link);
   const linked = link === "open";
   const composed = useStore((state) => state.composing.get(id));
-  const images = composed?.images ?? [];
-  const sending = composed?.pending === true;
+  // The composer holds it instead, and what was composed comes back after it.
+  const edit = useStore((state) => state.editing.get(id));
+  const prompt = edit ?? composed;
+  const images = prompt?.images ?? [];
+  const sending = prompt?.pending === true;
   const settings = useStore(
     (state) => state.server?.sessions.get(id)?.settings,
   );
@@ -87,10 +91,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
     return null;
   }
   const running = phase === "running";
+  const change = (to: { text: string } | { images: readonly File[] }) =>
+    edit ? store.revise(id, to) : store.compose(id, to);
   const drop = dropTarget(
-    sending
-      ? undefined
-      : (files) => store.compose(id, { images: [...images, ...files] }),
+    sending ? undefined : (files) => change({ images: [...images, ...files] }),
   );
   return (
     <div className={styles.detail} {...drop}>
@@ -110,11 +114,23 @@ export function SessionDetail({ id }: { id: SessionId }) {
         <div className={styles.waiting}>
           <Steers session={id} />
           <Approvals session={id} />
+          <Queue session={id} />
         </div>
         {refused !== null && (
           <p role="status" className={styles.notice}>
             Can’t change settings: {refused}
           </p>
+        )}
+        {edit && (
+          <div role="status" className={styles.notice}>
+            <p>
+              Editing a queued prompt. If its turn begins first, it goes as it
+              was.
+            </p>
+            <Button disabled={sending} onClick={() => store.cancelEdit(id)}>
+              Cancel
+            </Button>
+          </div>
         )}
         <div className={styles.toolbar}>
           <SettingsPickers
@@ -133,16 +149,21 @@ export function SessionDetail({ id }: { id: SessionId }) {
           />
         </div>
         <Composer
-          text={composed?.text ?? ""}
+          // Anew for each, so the keyboard goes to it.
+          key={edit?.prompt}
+          text={prompt?.text ?? ""}
           images={images}
           placeholder={
             archived ? "This session is archived." : placeholders[phase]
           }
           readOnly={sending}
-          sendLabel={running ? "Steer" : "Send"}
+          sendLabel={edit ? "Save" : running ? "Steer" : "Send"}
           sendDisabled={archived || !linked || sending}
-          onChange={(change) => store.compose(id, change)}
-          onSubmit={() => void store.send(id)}
+          onChange={change}
+          onSubmit={() => void (edit ? store.saveEdit(id) : store.send(id))}
+          onQueue={
+            running && !edit ? () => void store.send(id, true) : undefined
+          }
           onStop={running && linked ? () => void store.cancel(id) : undefined}
         />
       </div>

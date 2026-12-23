@@ -320,6 +320,32 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await row("Run the tests").click();
   await row("Start lamp-review").click();
   await capture("26-more-tool-details", button("Open Session"));
+
+  // The child's report ended that turn.
+  await ready.waitFor();
+  await rm(join(tools, "events"));
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  const queue = tab.getByRole("list", { name: "Queued prompts" });
+  const attach = tab.getByLabel("Images", { exact: true });
+  const file = { name: "red.png", mimeType: "image/png", buffer: chart };
+  await attach.setInputFiles([file, { ...file, name: "green.png" }]);
+  await send("Compare these to the design.", "Queue for After This Turn");
+  await queue.getByRole("img", { name: "2 images" }).waitFor();
+  await prompt.fill("Update the changelog, one line for each change.");
+  await prompt.press("ControlOrMeta+Enter");
+  await queue.getByText("Update the changelog").waitFor();
+  await prompt.fill("Use the names from the design");
+  await capture("27-queued-prompts", button("Edit Queued Prompt 2"));
+  await button("Edit Queued Prompt 1").click();
+  await capture("28-editing-queued-prompt", button("Remove image").nth(1));
+  await button("Cancel").click();
+  await button("Remove Queued Prompt 1").click();
+  await button("Remove Queued Prompt 2").waitFor({ state: "detached" });
+  await capture(
+    "29-queued-prompt-removed",
+    tab.getByText("Use the names from the design"),
+  );
 }
 
 /**

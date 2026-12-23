@@ -73,9 +73,9 @@ export function receive(
       return watched?.id === message.session
         ? { ...state, watched: { ...watched, processes: message.processes } }
         : state;
-    case "session.steers":
+    case "session.waiting":
       return watched?.id === message.session
-        ? { ...state, watched: { ...watched, steers: message.steers } }
+        ? { ...state, watched: { ...watched, waiting: message.waiting } }
         : state;
     case "session.output": {
       if (watched?.id !== message.session) return state;

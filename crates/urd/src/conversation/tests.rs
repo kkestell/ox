@@ -68,6 +68,7 @@ fn wait(c: &mut Conversation, message: Message) {
     waiting.push(Prompt {
         id: ID.fetch_add(1, Ordering::Relaxed),
         message,
+        queued: false,
     });
     c.session.wait(waiting);
 }
@@ -142,6 +143,7 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     let [one, two] = [(1, "one"), (2, "two")].map(|(id, text)| Prompt {
         id,
         message: from_user(text),
+        queued: false,
     });
     let mut s = Session::new(
         None,
@@ -306,7 +308,7 @@ fn an_image_lasts_as_long_as_its_message() {
     };
     let id = create(&store, None, &message(""));
     for text in ["withdrawn", "dropped"] {
-        store.enqueue(id, &message(text)).unwrap();
+        store.enqueue(id, &message(text), false).unwrap();
     }
     let waiting = store.waiting(id).unwrap();
     let images: Vec<_> = (waiting.iter())
@@ -334,6 +336,66 @@ fn an_image_lasts_as_long_as_its_message() {
 }
 
 #[test]
+fn queued_prompts_begin_a_turn_each_after_any_other_message() {
+    let queue = [("one", true), ("two", true), ("steer", false)];
+    let waiting = (1..).zip(queue).map(|(id, (text, queued))| Prompt {
+        id,
+        message: from_user(text),
+        queued,
+    });
+    let mut s = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        None,
+        Vec::new(),
+        waiting.collect(),
+    );
+    s.apply(startup()).unwrap();
+    for text in ["steer", "one", "two"] {
+        assert_eq!(s.prompt().unwrap().message, from_user(text));
+        assert_eq!(s.steer(), None);
+        s.apply(Change::Finish(Outcome::Completed)).unwrap();
+    }
+    assert_eq!(s.prompt(), None);
+}
+
+#[test]
+fn only_a_queued_prompt_can_change_and_it_keeps_its_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = store::Store::open(&dir.path().join("ur.db")).unwrap();
+    let look = |text| Message {
+        images: vec![png()],
+        ..from_user(text)
+    };
+    let id = create(&store, None, &from_user("first"));
+    let other = create(&store, None, &from_user("other"));
+    let steer = store.waiting(id).unwrap()[0].id;
+    let [one, two] = ["one", "two"].map(|text| store.enqueue(id, &look(text), true).unwrap().0);
+    let image = |index: usize| {
+        store.waiting(id).unwrap()[index].message.images[0]
+            .id
+            .clone()
+    };
+    let [old, kept] = [1, 2].map(image);
+
+    store.edit(id, one, &look("uno")).unwrap();
+    let waiting = store.waiting(id).unwrap();
+    let texts: Vec<_> = waiting.iter().map(|p| &*p.message.text).collect();
+    assert_eq!(texts, ["first", "uno", "two"]);
+    assert_eq!(store.image(&image(1)).unwrap(), png().base64);
+    store.image(&old).unwrap_err();
+
+    store.remove(id, two).unwrap();
+    store.image(&kept).unwrap_err();
+    for (session, prompt) in [(id, steer), (id, two), (other, one)] {
+        store.edit(session, prompt, &from_user("late")).unwrap_err();
+        store.remove(session, prompt).unwrap_err();
+    }
+    assert_eq!(store.waiting(id).unwrap(), waiting[..2]);
+}
+
+#[test]
 fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
@@ -357,7 +419,7 @@ fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
     assert_eq!(store.summaries().unwrap()[&id].title, "");
 
     for text in ["Look closer", "And again"] {
-        store.enqueue(id, &from_user(text)).unwrap();
+        store.enqueue(id, &from_user(text), false).unwrap();
     }
     s.wait(store.waiting(id).unwrap());
     let before = s.shown();
@@ -382,7 +444,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         let (store, _) = store::Store::open(&path).unwrap();
         let id = create(&store, None, &from_user("first"));
         for text in ["second", "third"] {
-            store.enqueue(id, &from_user(text)).unwrap();
+            store.enqueue(id, &from_user(text), false).unwrap();
         }
         let mut s = Session::new(
             None,
@@ -423,14 +485,23 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
             .into_iter()
             .enumerate()
             .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
-            .chain([ur_protocol::ResponseBody::Queued {
-                messages: vec![
-                    Message {
-                        from: Author::Ur,
-                        text: "Ur restarted during your work. Continue where you left off.".into(),
-                        images: Vec::new(),
+            .chain([ur_protocol::ResponseBody::Waiting {
+                prompts: vec![
+                    Prompt {
+                        id: -1,
+                        message: Message {
+                            from: Author::Ur,
+                            text: "Ur restarted during your work. Continue where you left off."
+                                .into(),
+                            images: Vec::new(),
+                        },
+                        queued: false,
                     },
-                    from_user("third"),
+                    Prompt {
+                        id: 3,
+                        message: from_user("third"),
+                        queued: false,
+                    },
                 ],
             }])
             .collect::<Vec<_>>()
@@ -573,7 +644,11 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
 fn a_turn_the_user_stopped_stays_read_once_they_prompt_again() {
     let waiting = |id| {
         let message = from_user("go");
-        vec![Prompt { id, message }]
+        vec![Prompt {
+            id,
+            message,
+            queued: false,
+        }]
     };
     let settings = Vec::new();
     let items = Vec::new();
@@ -593,7 +668,11 @@ fn a_turn_the_user_stopped_stays_read_once_they_prompt_again() {
 fn a_turn_is_unread_if_it_answers_the_user_fails_them_or_its_agent_says_so() {
     // Whether a turn on `message` that `during` acts in leaves the session unread.
     let turn = |parent, message, during: fn(&mut Session), outcome| {
-        let waiting = vec![Prompt { id: 1, message }];
+        let waiting = vec![Prompt {
+            id: 1,
+            message,
+            queued: false,
+        }];
         let settings = Vec::new();
         let items = Vec::new();
         let mut s = Session::new(parent, settings, Pending::default(), None, items, waiting);
@@ -651,9 +730,9 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
         s.apply(startup()).unwrap();
         s
     };
-    store.enqueue(paused, &from_user("two")).unwrap();
+    store.enqueue(paused, &from_user("two"), false).unwrap();
     store
-        .enqueue(paused, &from_session("tests", "held"))
+        .enqueue(paused, &from_session("tests", "held"), false)
         .unwrap();
     let mut s = start(paused, None);
     s.prompt().unwrap();
@@ -664,7 +743,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     save(&store, paused, &mut s);
     assert_eq!(texts(&store, paused), [] as [&str; 0]);
     store
-        .enqueue(paused, &from_session("tests", "refused"))
+        .enqueue(paused, &from_session("tests", "refused"), false)
         .unwrap_err();
     // Each child of theirs ends its turn, and this urd stops before waking either parent.
     let ends = [
@@ -685,7 +764,7 @@ fn a_pause_drops_the_users_prompts_and_holds_the_rest_across_a_restart() {
     assert_eq!(resume, [parked]);
     assert_eq!(texts(&store, parked), ["Turn completed."]);
     assert!(store.summaries().unwrap()[&paused].paused);
-    store.enqueue(paused, &from_user("three")).unwrap();
+    store.enqueue(paused, &from_user("three"), false).unwrap();
     assert_eq!(texts(&store, paused), ["held", "Turn completed.", "three"]);
 }
 
@@ -754,6 +833,7 @@ fn next() -> Prompt {
     Prompt {
         id: 7,
         message: from_user("next"),
+        queued: false,
     }
 }
 

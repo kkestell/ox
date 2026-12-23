@@ -160,6 +160,7 @@ class Page {
         };
       },
       encode: (files) => Promise.resolve(files.map(({ name }) => name)),
+      image: (id) => Promise.resolve(new File([], id)),
       layout,
       unsent,
       reloadedFor,
@@ -296,6 +297,7 @@ test("an image alone is a prompt, and is kept like text", async () => {
     session: "a",
     text: "",
     images: ["image.png"],
+    queued: false,
   });
   page.last("session.prompt").reject(new Error("Too large"));
   await refused;
@@ -678,7 +680,13 @@ test("a prompt can follow a setting change at once, and a change the server refu
       setting: "model",
       value: "plain",
     },
-    { type: "session.prompt", session: "a", text: "Next", images: [] },
+    {
+      type: "session.prompt",
+      session: "a",
+      text: "Next",
+      images: [],
+      queued: false,
+    },
   ]);
   page.last("session.configure").reject(new Error("Plain is gone"));
   await refused;
@@ -701,6 +709,7 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
     session: "s1",
     text: "Hello",
     images: [],
+    queued: false,
   });
   expect(page.state.composing.get("s1")?.text).toBe("Hello");
 
@@ -719,6 +728,42 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
   expect(
     page.commands().filter(({ type }) => type === "session.prompt"),
   ).toHaveLength(2);
+});
+
+test("editing a queued prompt leaves the composer alone, and one refused stays to be copied", async () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a", "running")));
+  page.model.compose("a", { text: "Unfinished" });
+  await page.model.editPrompt("a", {
+    id: 7,
+    message: { from: "User", text: "Look", images: [{ id: "one" }] },
+    queued: true,
+  });
+  page.model.revise("a", { text: "Look here" });
+  page.model.revise("a", {
+    images: [...(page.state.editing.get("a")?.images ?? []), image],
+  });
+  const refused = page.model.saveEdit("a");
+  page.model.revise("a", { text: "Changed" });
+  await settled();
+  expect(page.last("session.editPrompt").command).toEqual({
+    type: "session.editPrompt",
+    session: "a",
+    prompt: 7,
+    text: "Look here",
+    images: ["one", "image.png"],
+  });
+  page.last("session.editPrompt").reject(new Error("No longer queued"));
+  await refused;
+  expect(page.state.dialog).toMatchObject({ message: "No longer queued" });
+  expect(page.state.editing.get("a")?.text).toBe("Look here");
+
+  const saved = page.model.saveEdit("a");
+  await settled();
+  page.last("session.editPrompt").resolve(null);
+  await saved;
+  expect(page.state.editing.size).toBe(0);
+  expect(page.state.composing.get("a")?.text).toBe("Unfinished");
 });
 
 test("a clean page reloads once for a refusal, and says so after that", () => {
@@ -842,7 +887,7 @@ test("a call waiting for approval shows until answered, takes one answer at a ti
       entries: [],
       outputs: new Map(),
       approvals: [],
-      steers: [],
+      waiting: [],
       processes: [],
     },
   });
@@ -927,7 +972,7 @@ const reset = (session: SessionSummary): SessionEvent => ({
     entries: [],
     outputs: new Map(),
     approvals: [],
-    steers: [],
+    waiting: [],
     processes: [],
   },
 });

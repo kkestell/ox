@@ -24,7 +24,7 @@ use ur_protocol::{
 use ur_tools::{Plan, Tools};
 
 use super::pending::Pending;
-use super::session::{Permit, Session, queued, undelivered};
+use super::session::{Permit, Session, undelivered};
 use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, ImageData, Message, Prompt, Setting,
@@ -128,6 +128,10 @@ pub(crate) enum Action {
     Answer(String, Decision),
     /// Mark what has this ID read.
     Read(String),
+    /// Replace the queued prompt with this ID.
+    Edit(i64, Message<ImageData>),
+    /// Drop the queued prompt with this ID.
+    Remove(i64),
 }
 
 enum Input {
@@ -624,7 +628,7 @@ impl Sessions {
             (to.id, Author::Session(sender.name.clone()))
         };
         let images = Vec::new();
-        self.send(to, &Message { from, text, images })
+        self.send(to, &Message { from, text, images }, false)
     }
 
     /// End the turn of the child `name` of the session whose agent holds `token`, drop what it
@@ -639,7 +643,7 @@ impl Sessions {
         self.request(child, Action::Cancel)?;
         if let Some(text) = text {
             let images = Vec::new();
-            self.send(child, &Message { from, text, images })?;
+            self.send(child, &Message { from, text, images }, false)?;
         }
         Ok(())
     }
@@ -725,12 +729,18 @@ impl Sessions {
         Ok(first)
     }
 
-    /// Save a message for session `id` and have its agent take it, starting one if none runs.
-    pub fn send(self: &Arc<Self>, id: i64, message: &Message<ImageData>) -> Result<()> {
+    /// Save a message for session `id` and have its agent take it, in a turn of its own if
+    /// `queued`, starting one if none runs.
+    pub fn send(
+        self: &Arc<Self>,
+        id: i64,
+        message: &Message<ImageData>,
+        queued: bool,
+    ) -> Result<()> {
         let slot = self.slot(id)?;
         let mut agent = slot.lock().unwrap();
         // Under the lock, so a session that is ending finds the message or is gone.
-        let (prompt, paused) = self.store.enqueue(id, message)?;
+        let (prompt, paused) = self.store.enqueue(id, message, queued)?;
         if let Some(session) = agent.clone() {
             drop(agent);
             let _ = session.send(Input::Prompted);
@@ -810,6 +820,14 @@ impl Sessions {
                     Ok(())
                 }
                 Action::Stop => self.stop_parked(id),
+                Action::Edit(prompt, message) => {
+                    self.store.edit(id, prompt, &message)?;
+                    self.publish_waiting(id)
+                }
+                Action::Remove(prompt) => {
+                    self.store.remove(id, prompt)?;
+                    self.publish_waiting(id)
+                }
                 Action::Interrupt(_) | Action::Answer(..) => bail!(NOT_RUNNING),
             };
         };
@@ -826,8 +844,14 @@ impl Sessions {
         ensure!(self.abandon_processes(id, None), NOT_RUNNING);
         self.store.pause(id)?;
         self.publish(id, |info| info.paused = true);
+        self.publish_waiting(id)
+    }
+
+    /// Tell those watching session `id`, whose locked slot is empty, what waits for its agent.
+    fn publish_waiting(&self, id: i64) -> Result<()> {
+        let prompts = self.store.waiting(id)?;
         if let Some(watchers) = self.stopped.lock().unwrap().get_mut(&id) {
-            Watch::publish(watchers, &Arc::from([queued(&[])]));
+            Watch::publish(watchers, &Arc::from([ResponseBody::Waiting { prompts }]));
         }
         Ok(())
     }
@@ -1079,6 +1103,16 @@ impl Conversation {
             }
             Action::Configure(setting, value) => {
                 self.session.choose(setting.clone(), value.clone())?;
+                return Ok(None);
+            }
+            Action::Edit(prompt, message) => {
+                sessions.store.edit(id, *prompt, message)?;
+                self.session.wait(sessions.store.waiting(id)?);
+                return Ok(None);
+            }
+            Action::Remove(prompt) => {
+                sessions.store.remove(id, *prompt)?;
+                self.session.wait(sessions.store.waiting(id)?);
                 return Ok(None);
             }
             Action::Interrupt(work) => self.interrupt(*work),

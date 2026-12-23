@@ -14,11 +14,11 @@ use std::sync::Barrier;
 use std::thread;
 
 use rusqlite::Connection;
-use rustix::process::{Signal, test_kill_process};
+use rustix::process::{Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
     ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Output, Paths,
-    RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop,
+    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop,
 };
 
 use common::{Client, Daemon, HANG, called, pid, prompt, request, roots, until, urd};
@@ -389,8 +389,9 @@ fn user(text: &str) -> Value {
     json!({"Message":from_user(text)})
 }
 
-fn texts(messages: Vec<Message>) -> Vec<String> {
-    messages.into_iter().map(|message| message.text).collect()
+fn texts(prompts: Vec<Prompt>) -> Vec<String> {
+    let messages = prompts.into_iter().map(|prompt| prompt.message);
+    messages.map(|message| message.text).collect()
 }
 
 fn work(prompt: &str, outcome: &str) -> [Value; 3] {
@@ -571,7 +572,7 @@ fn waiting(paths: &Paths, session: i64) -> Vec<String> {
     let mut waiting = Vec::new();
     loop {
         match view.reply(1) {
-            ResponseBody::Queued { messages } => waiting = texts(messages),
+            ResponseBody::Waiting { prompts } => waiting = texts(prompts),
             ResponseBody::SnapshotEnd => return waiting,
             _ => (),
         }
@@ -581,8 +582,8 @@ fn waiting(paths: &Paths, session: i64) -> Vec<String> {
 /// The next change to the prompts waiting that `view` shows.
 fn next_queue(view: &mut Client) -> Vec<String> {
     loop {
-        if let ResponseBody::Queued { messages } = view.reply(1) {
-            return texts(messages);
+        if let ResponseBody::Waiting { prompts } = view.reply(1) {
+            return texts(prompts);
         }
     }
 }
@@ -670,6 +671,84 @@ fn prompts_sent_during_startup_and_interruption_arrive_once_in_order() {
         ["begin", "one", "two", "stream", "three", "four"]
     );
     assert_eq!(waiting(&paths, session), [] as [&str; 0]);
+}
+
+#[test]
+fn queued_prompts_change_until_their_turns_begin_with_or_without_an_agent() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let session = server.begin("queue");
+    let open = || {
+        let mut view = Client::new(&paths);
+        view.send(1, RequestBody::OpenConversation { session });
+        while view.reply(1) != ResponseBody::SnapshotEnd {}
+        view
+    };
+    // Sends `text` to be queued and returns its ID, as `view` hears of it.
+    let queue = |view: &mut Client, text: &str| {
+        let send = RequestBody::Send {
+            session,
+            text: text.into(),
+            images: Attachments::default(),
+            queued: true,
+        };
+        assert_eq!(request(&paths, send), ResponseBody::Accepted);
+        loop {
+            if let ResponseBody::Waiting { prompts } = view.reply(1) {
+                return prompts.last().unwrap().id;
+            }
+        }
+    };
+    let edit = |prompt, text: &str| {
+        let edit = RequestBody::EditPrompt {
+            session,
+            prompt,
+            text: text.into(),
+            images: Attachments::default(),
+        };
+        request(&paths, edit)
+    };
+    let remove = |prompt| request(&paths, RequestBody::RemovePrompt { session, prompt });
+
+    server.send(session, "stream");
+    let mut view = open();
+    let [one, two, three] = ["one", "two", "three"].map(|text| queue(&mut view, text));
+    assert_eq!(edit(two, "dos"), ResponseBody::Accepted);
+    assert_eq!(next_queue(&mut view), ["one", "dos", "three"]);
+    assert_eq!(remove(three), ResponseBody::Accepted);
+    assert_eq!(next_queue(&mut view), ["one", "dos"]);
+    fs::write(paths.state().join("queue/finish"), []).unwrap();
+    until("the queued prompts arriving", || {
+        (received(&paths, "queue").len() == 4).then_some(())
+    });
+    server.ready(session);
+    for reply in [edit(one, "late"), remove(two)] {
+        assert!(matches!(reply, ResponseBody::Error { .. }), "{reply:?}");
+    }
+    let items = server.items(session);
+    assert_eq!(items[6..9], work("one", "Completed"));
+    assert_eq!(items[9..], work("dos", "Completed"));
+
+    // An agent that dies leaves the queue to the next.
+    server.send(session, "wait");
+    until("the agent beginning", || {
+        (received(&paths, "queue").len() == 5).then_some(())
+    });
+    let mut view = open();
+    let [four, five] = ["four", "five"].map(|text| queue(&mut view, text));
+    kill_process(pid(agent(&paths, "queue", "wait")), Signal::KILL).unwrap();
+    until("the agent dying", || {
+        (server.state(session) == json!({"Stopped":{"Exited":{"signal":9}}})).then_some(())
+    });
+    assert_eq!(edit(four, "cuatro"), ResponseBody::Accepted);
+    assert_eq!(next_queue(&mut view), ["cuatro", "five"]);
+    assert_eq!(remove(five), ResponseBody::Accepted);
+    assert_eq!(next_queue(&mut view), ["cuatro"]);
+    accept(&paths, session, "again");
+    until("the prompts arriving", || {
+        (received(&paths, "queue").len() == 7).then_some(())
+    });
+    assert_eq!(received(&paths, "queue")[5..], ["again", "cuatro"]);
 }
 
 #[test]
@@ -976,6 +1055,7 @@ impl<'a> Agent<'a> {
             session: self.id,
             text: text.into(),
             images: Attachments::try_from(vec![image.to_owned()]).unwrap(),
+            queued: false,
         };
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
     }

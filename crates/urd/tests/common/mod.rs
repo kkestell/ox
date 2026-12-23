@@ -232,6 +232,7 @@ pub fn prompt(session: i64, text: &str) -> RequestBody {
         session,
         text: text.into(),
         images: Attachments::default(),
+        queued: false,
     }
 }
 

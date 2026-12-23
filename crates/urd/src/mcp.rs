@@ -411,12 +411,16 @@ fn read(urd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
             // one, so the last state here is the transcript's.
             ResponseBody::Session { session: update } if update.id == session => info = update,
             ResponseBody::Item { item, .. } => items.push(item),
-            ResponseBody::Queued { messages } => waiting = messages,
+            ResponseBody::Waiting { prompts } => waiting = prompts,
             _ => (),
         }
     }
     let mut parts = vec![transcript::page(&items, before)];
-    parts.extend(waiting.iter().map(transcript::waiting));
+    parts.extend(
+        waiting
+            .iter()
+            .map(|prompt| transcript::waiting(&prompt.message)),
+    );
     parts.push(format!("State: {}", transcript::state(&info)));
     Ok(parts.join("\n\n"))
 }

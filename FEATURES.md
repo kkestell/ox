@@ -56,8 +56,17 @@ stopping the work.
   - See pending inputs and distinguish your prompts from messages sent by Ur
     or another session.
   - Ur saves pending inputs until the agent takes them or you cancel them.
+- Queue prompts for after a running turn instead, with the button beside Stop or
+  Command-Return (Control-Return elsewhere).
+  - They run in order, one per turn, whether or not the turn before succeeded.
+    Steers and agent messages still waiting when a turn ends go first.
+  - See them numbered above the composer, with their image counts. Edit or
+    remove one, including its images. What you were typing comes back after.
+  - A prompt whose turn begins while you edit it goes as it was. Saving then says
+    so and keeps your text to copy.
 - Interrupt a turn without losing the conversation. Stopping drops waiting
-  user prompts and pauses incoming agent messages until you prompt again.
+  user prompts, queued ones included, and pauses incoming agent messages until
+  you prompt again.
 
 ### Agents and settings
 
@@ -213,9 +222,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 - Save unsent images across reloads and browser restarts.
 - Keep typing during a send and recover failed sends alongside newer edits.
-- Separate **Steer now** from **Queue for after this turn**.
-  - Deliver queued prompts in order, one per turn.
-  - Number, collapse, edit, and remove follow-ups, including their images.
 - Add **Stop and Send** for replacement instructions and **Resume** to lift
   a user pause without sending a prompt.
 

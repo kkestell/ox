@@ -8,8 +8,8 @@ use ur_harness::Change;
 pub(super) use ur_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
-pub(super) use ur_protocol::Stop;
 use ur_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState};
+pub(super) use ur_protocol::{Prompt, Stop};
 
 use super::pending::Pending;
 use crate::server::Watch;
@@ -54,14 +54,6 @@ impl State {
             Self::Stopping { .. } => SessionState::Stopping,
             Self::Stopped(stop) => SessionState::Stopped(stop.clone()),
         }
-    }
-}
-
-pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
-    ResponseBody::Queued {
-        messages: (waiting.iter())
-            .map(|prompt| prompt.message.clone())
-            .collect(),
     }
 }
 
@@ -192,13 +184,6 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
         _ => return false,
     }
     true
-}
-
-/// A message a session accepted and its agent has not taken.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Prompt {
-    pub id: i64,
-    pub message: Message,
 }
 
 /// What the next save writes besides the state, settings and conversation.
@@ -386,7 +371,7 @@ impl Session {
                 .enumerate()
                 .map(|(position, item)| ResponseBody::Item { position, item })
                 .chain(called(&self.outputs))
-                .chain((!self.waiting.is_empty()).then(|| queued(&self.waiting)))
+                .chain((!self.waiting.is_empty()).then(|| self.untaken()))
                 .chain(self.asking().then(|| self.approvals()))
                 .collect(),
         );
@@ -414,7 +399,7 @@ impl Session {
         let requeued = self.published != self.waiting;
         changed
             .chain(called(&self.fresh))
-            .chain(requeued.then(|| queued(&self.waiting)))
+            .chain(requeued.then(|| self.untaken()))
             .chain(self.asked.then(|| self.approvals()))
     }
 
@@ -429,6 +414,12 @@ impl Session {
         self.fresh.clear();
         self.published.clone_from(&self.waiting);
         self.asked = false;
+    }
+
+    fn untaken(&self) -> ResponseBody {
+        ResponseBody::Waiting {
+            prompts: self.waiting.clone(),
+        }
     }
 
     fn asking(&self) -> bool {
@@ -561,24 +552,26 @@ impl Session {
         self.pending.ask(&self.settings)
     }
 
-    /// Begin work on the oldest prompt waiting, if the agent is ready and on the settings chosen.
+    /// Begin work on the oldest prompt waiting, a queued one only if there is no other, if the
+    /// agent is ready and on the settings chosen.
     pub fn prompt(&mut self) -> Option<Prompt> {
         if self.state != State::Ready || !self.pending.is_empty() {
             return None;
         }
-        let prompt = self.waiting.first()?.clone();
+        let prompt = (self.waiting.iter().min_by_key(|prompt| prompt.queued))?.clone();
         self.begin();
         self.take(prompt.clone());
         Some(prompt)
     }
 
-    /// Offer the working agent the oldest prompt waiting that it does not hold.
+    /// Offer the working agent the oldest prompt waiting that is not queued and it does not hold.
     pub fn steer(&mut self) -> Option<Prompt> {
         if !matches!(self.state, State::Working(_)) {
             return None;
         }
         let held = |prompt: &&Prompt| !self.offered.iter().any(|steer| steer.id == prompt.id);
-        let steer = self.waiting.iter().find(held)?.clone();
+        let mut steers = self.waiting.iter().filter(|prompt| !prompt.queued);
+        let steer = steers.find(held)?.clone();
         self.offered.push(steer.clone());
         Some(steer)
     }

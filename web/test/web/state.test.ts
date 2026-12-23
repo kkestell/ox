@@ -40,7 +40,7 @@ const watched: SessionSnapshot = {
   entries: [],
   outputs: new Map(),
   approvals: [],
-  steers: [],
+  waiting: [],
   processes: [],
 };
 
