@@ -5,7 +5,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use tempfile::NamedTempFile;
 
 use crate::{BUDGET, clip};
 
@@ -80,16 +79,6 @@ pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> 
     Ok(text)
 }
 
-/// A file in `folder` to fill and put in place. Only the user can read one that `replaces`
-/// another, whose permissions it has yet to get.
-pub(crate) fn draft(folder: &Path, replaces: bool) -> io::Result<NamedTempFile> {
-    let mode = if replaces { 0o600 } else { 0o666 };
-    tempfile::Builder::new()
-        .prefix(".ur-")
-        .permissions(Permissions::from_mode(mode))
-        .tempfile_in(folder)
-}
-
 /// Put `contents` at `path` in one step, so no reader finds part of them.
 fn replace(path: &Path, contents: &str) -> Result<()> {
     let folder = path.parent().context("a directory is not a file")?;
@@ -105,7 +94,10 @@ fn replace(path: &Path, contents: &str) -> Result<()> {
             Some(permissions)
         }
     };
-    let mut file = draft(folder, existing.is_some())?;
+    let mut file = tempfile::Builder::new()
+        .prefix(".ur-")
+        .permissions(Permissions::from_mode(0o666))
+        .tempfile_in(folder)?;
     file.write_all(contents.as_bytes())?;
     if let Some(permissions) = existing {
         file.as_file().set_permissions(permissions)?;

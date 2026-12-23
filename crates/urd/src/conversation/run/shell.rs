@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use ur_protocol::{ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
 use ur_shell::Shell;
 
-use super::{Author, Folder, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit};
+use super::{Author, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit};
 
 /// How long a call waits for its command to end.
 const INLINE: Duration = Duration::from_secs(5);
@@ -116,7 +116,6 @@ impl Sessions {
         let (id, input) = self.holder(token)?;
         let directory = self.directory(id);
         let directory = Path::new(&directory);
-        let folder = Folder::nearest(directory)?;
         let approval = if self.manual(id) {
             let arguments = serde_json::to_value(&call)?;
             Some(approval("shell", directory, arguments))
@@ -124,7 +123,6 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        folder.check()?;
         let (caller, result) = mpsc::channel();
         let caller = (!call.background).then_some(caller);
         let process = self.start_process(id, &turn, directory, call, caller)?;
@@ -148,14 +146,12 @@ impl Sessions {
         let mut list = processes.list.lock().unwrap();
         // Under the lock, so what ends the turn's commands finds this one or stops it here.
         ensure!(!turn.ended(), ENDED);
-        let oldest = if list.len() == KEPT {
+        if list.len() == KEPT {
             let ended = list.iter().position(|process| !process.running());
-            Some(ended.with_context(|| {
+            list.remove(ended.with_context(|| {
                 format!("{KEPT} commands are running: stop one before starting another")
-            })?)
-        } else {
-            None
-        };
+            })?);
+        }
         let process = uuid::Uuid::new_v4().to_string();
         let mut bash = self.program("bash", directory)?;
         bash.args(["-c", "--", &call.command]);
@@ -165,9 +161,6 @@ impl Sessions {
             sessions.process_ended(id, &ended, exit(status));
         })
         .with_context(|| format!("running bash in {}", directory.display()))?;
-        if let Some(oldest) = oldest {
-            list.remove(oldest);
-        }
         list.push(Process {
             info: ProcessInfo {
                 id: process.clone(),
@@ -334,22 +327,7 @@ impl Sessions {
     /// return whether there are any. No message tells of their end.
     pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) -> bool {
         let processes = self.processes(id);
-        self.abandon(id, &mut processes.list.lock().unwrap(), work)
-    }
-
-    /// Stop the running commands of session `id` as [`abandon_processes`] does, if it is still
-    /// archived. Then no command has started since.
-    ///
-    /// [`abandon_processes`]: Self::abandon_processes
-    pub(super) fn abandon_archived(&self, id: i64) {
-        let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
-        if self.archived(id) {
-            self.abandon(id, &mut list, None);
-        }
-    }
-
-    fn abandon(&self, id: i64, list: &mut MutexGuard<Vec<Process>>, work: Option<usize>) -> bool {
         let mut stopping = false;
         for process in list.iter_mut() {
             if process.running() && work.is_none_or(|work| work == process.work) {
@@ -359,7 +337,7 @@ impl Sessions {
             }
         }
         if stopping {
-            self.publish_processes(id, list);
+            self.publish_processes(id, &list);
         }
         stopping
     }

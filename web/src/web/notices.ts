@@ -3,7 +3,6 @@
 
 import { sessionTitle } from "./groups";
 import type { State } from "./model";
-import { type View, viewOf } from "./pages";
 import type { SessionId, SessionSummary } from "./session";
 
 export type Notice = {
@@ -19,14 +18,9 @@ export type Notice = {
 /** Shows `notice` for `session`, and returns what withdraws it. */
 export type Show = (notice: Notice, session: SessionId) => () => void;
 
-/** What the user views, in this page or another. */
-function views(state: State): readonly View[] {
-  const here = viewOf(state);
-  return here ? [here, ...state.elsewhere] : state.elsewhere;
-}
-
-function waits({ id, asking }: SessionSummary, viewed: readonly View[]) {
-  return asking && !viewed.some(({ session }) => session === id);
+function waits(session: SessionSummary, { focused, route }: State) {
+  const viewed = focused && route.kind === "session" && route.id === session.id;
+  return session.asking && !viewed;
 }
 
 export class Notices {
@@ -38,8 +32,8 @@ export class Notices {
   /**
    * Shows what the user should hear of the change from `before` to `after`: a
    * call that began to wait for approval, unless in the session they view, and
-   * what became unread, unless they use Ur. Withdraws the notices that no
-   * longer hold.
+   * what became unread, unless they use the page. Withdraws the notices that
+   * no longer hold.
    */
   follow(before: State, after: State) {
     const known = before.server?.sessions;
@@ -47,19 +41,17 @@ export class Notices {
     if (
       known === listed &&
       before.focused === after.focused &&
-      before.elsewhere === after.elsewhere &&
       before.route === after.route
     ) {
       return;
     }
-    const viewed = views(after);
     const holding = new Set<string>();
     const notices: [Notice, SessionId][] = [];
     for (const session of listed?.values() ?? []) {
       const { id, asking, unread, failure } = session;
       const title = sessionTitle(session);
       const last = known?.get(id);
-      if (waits(session, viewed)) {
+      if (waits(session, after)) {
         const tag = `approval:${id}`;
         holding.add(tag);
         if (asking !== last?.asking) {
@@ -69,7 +61,7 @@ export class Notices {
       if (unread !== null) {
         const tag = `unread:${unread}`;
         holding.add(tag);
-        if (unread !== last?.unread && viewed.length === 0) {
+        if (unread !== last?.unread && !after.focused) {
           notices.push([{ tag, title, body: failure ?? "Turn ended" }, id]);
         }
       }

@@ -90,15 +90,14 @@ impl Pending {
         }
     }
 
-    /// The setting and value to ask the idle agent for now: the model first, as it decides the
-    /// efforts, and then in the agent's order.
+    /// The setting and value to ask the idle agent for now, in the agent's order, as one
+    /// setting's choices can depend on those before it.
     pub fn ask(&mut self, settings: &[Setting]) -> Option<(String, String)> {
         if self.asked.is_some() {
             return None;
         }
-        let mut ids = [MODEL].into_iter().chain(settings.iter().map(|s| &*s.id));
-        self.asked = ids.find_map(|id| {
-            let (id, value) = self.values.get_key_value(id)?;
+        self.asked = settings.iter().find_map(|s| {
+            let (id, value) = self.values.get_key_value(&s.id)?;
             Some((id.clone(), value.clone()))
         });
         self.asked.clone()

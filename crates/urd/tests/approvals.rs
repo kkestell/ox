@@ -178,14 +178,6 @@ fn a_child_takes_its_parents_mode_and_manual_asks_to_start_one_outside() {
         sessions.any(|session| session.name == name)
     };
     assert!(!named("outside"));
-    // The answer is for the directory the user saw.
-    let swapped = agent.decide(("create_session", &outside), Decision::Allow, |_| {
-        fs::rename(&other, paths.state().join("moved")).unwrap();
-        fs::create_dir(&other).unwrap();
-    });
-    let swapped = swapped.unwrap_err();
-    assert!(swapped.contains("was replaced"), "{swapped}");
-    assert!(!named("outside"));
     let started = agent.decide(("create_session", &outside), Decision::Allow, |_| ());
     started.unwrap();
     assert!(named("outside"));

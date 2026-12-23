@@ -1,5 +1,5 @@
-// The page's one model, on the browser's history, storage, notifications, other
-// pages, and WebSocket.
+// The page's one model, on the browser's history, storage, notifications, and
+// WebSocket.
 // Components read it with `useStore` and call its actions on `store`.
 
 import { useMemo, useSyncExternalStore } from "react";
@@ -8,7 +8,6 @@ import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
 import { Model, type State } from "./model";
-import { type PageMessage, Pages } from "./pages";
 import { stored } from "./storage";
 
 export type { Dialog, State } from "./model";
@@ -42,26 +41,6 @@ export const store = new Model({
       open();
     };
     return () => notification.close();
-  },
-  join(listener) {
-    const channel = new BroadcastChannel("ur.pages");
-    const pages = new Pages(
-      (message) => channel.postMessage(message),
-      listener,
-    );
-    channel.onmessage = ({ data }: MessageEvent<PageMessage>) =>
-      pages.receive(data);
-    // Closing a page need not take its focus first.
-    const hide = () => pages.show(null);
-    addEventListener("pagehide", hide);
-    return {
-      show: (view) => pages.show(view),
-      leave() {
-        removeEventListener("pagehide", hide);
-        hide();
-        channel.close();
-      },
-    };
   },
   connect: (events) =>
     new Connection(

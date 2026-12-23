@@ -47,19 +47,16 @@ CREATE TABLE inbox (
     session INTEGER NOT NULL REFERENCES sessions(id),
     message TEXT NOT NULL
 ) STRICT;
--- The contents of messages' images. An inbox row takes its images with it, except those of a
--- message the agent took, which are the conversation's, and of a dropped one it may still take,
--- which are held, by the ID the row had, until the agent no longer can.
+-- The contents of messages' images. An inbox row takes its images with it unless the agent took
+-- the message, which leaves them to the conversation.
 CREATE TABLE images (
     id TEXT PRIMARY KEY,
     inbox INTEGER REFERENCES inbox(id) ON DELETE CASCADE,
-    held INTEGER,
     data TEXT NOT NULL
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
-CREATE INDEX held ON images(held);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 19;";
+PRAGMA user_version = 20;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -100,8 +97,6 @@ pub(super) struct NewSession<'a> {
     pub mode: ApprovalMode,
     pub state: State,
     pub settings: &'a [Setting],
-    /// The values chosen for the settings with these IDs, for its agent to apply once started.
-    pub pending: &'a BTreeMap<String, String>,
     /// The conversation its agent reported it saved, to resume.
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
@@ -114,7 +109,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 19,
+        version == 20,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -212,7 +207,7 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>) -> Result<Prompt>
     let prompt = db.last_insert_rowid();
     for (image, contents) in saved.images.iter().zip(&message.images) {
         db.execute(
-            "INSERT INTO images(id, inbox, data) VALUES (?, ?, ?)",
+            "INSERT INTO images VALUES (?, ?, ?)",
             params![image.id, prompt, contents.base64],
         )?;
     }
@@ -270,8 +265,8 @@ fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
 impl Store {
     /// Open the database and mark the sessions the previous `urd` left running interrupted.
     /// Returns those with messages to take, which include one to continue any work it stopped,
-    /// except where the agent last failed: only a child's report, the end of a shell command or
-    /// a new message tries that one again.
+    /// except where the agent last failed: only a child's report or a new message tries that
+    /// one again.
     pub fn open(path: &Path) -> Result<(Self, Vec<i64>)> {
         let mut db = Connection::open(path)?;
         db.pragma_update(None, "foreign_keys", true)?;
@@ -279,8 +274,6 @@ impl Store {
         if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
         }
-        // No agent is left to take their messages.
-        tx.execute("DELETE FROM images WHERE held IS NOT NULL", [])?;
         {
             let mut query = tx.prepare(
                 "SELECT id, state FROM sessions WHERE json_type(state, '$.Stopped') IS NULL",
@@ -359,7 +352,6 @@ impl Store {
                     WHERE NOT paused AND NOT archived
                     AND (COALESCE(json_type(state, '$.Stopped.Failed'),
                             json_type(state, '$.Stopped.Exited')) IS NULL
-                        OR json_type(message, '$.from.Command') IS NOT NULL
                         OR parent IS NULL AND json_type(message, '$.from.Session') IS NOT NULL)",
             )?
             .query_map([], |row| row.get(0))?
@@ -468,7 +460,7 @@ impl Store {
         };
         tx.execute(
             "INSERT INTO sessions(id, parent, name, origin, directory, harness, state, settings,
-                pending, conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                conversation, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 new.id,
                 new.child.map(|(parent, _)| parent),
@@ -478,7 +470,6 @@ impl Store {
                 new.harness,
                 serde_json::to_string(&new.state)?,
                 serde_json::to_string(new.settings)?,
-                serde_json::to_string(new.pending)?,
                 new.conversation,
                 serde_json::to_string(&new.mode)?
             ],
@@ -668,21 +659,11 @@ impl Store {
             )?;
         }
         for prompt in &unsaved.taken {
-            tx.execute(
-                "UPDATE images SET inbox=NULL, held=NULL WHERE inbox=?1 OR held=?1",
-                [prompt],
-            )?;
+            tx.execute("UPDATE images SET inbox=NULL WHERE inbox=?", [prompt])?;
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
         if unsaved.paused {
-            for steer in session.offered() {
-                let sql = "UPDATE images SET inbox=NULL, held=?1 WHERE inbox=?1";
-                tx.execute(sql, [steer.id])?;
-            }
             pause(&tx, id)?;
-        }
-        for prompt in &unsaved.left {
-            tx.execute("DELETE FROM images WHERE held=?", [prompt])?;
         }
         for text in &unsaved.reports {
             report(&tx, id, text)?;
@@ -709,7 +690,6 @@ fn a_session_saves_while_another_loads() {
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
-        pending: &BTreeMap::new(),
         conversation: None,
         message: &message,
     };

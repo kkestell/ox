@@ -137,12 +137,12 @@ fn manual_asks_before_leaving_the_current_directory() {
 }
 
 #[test]
-fn an_approval_holds_only_where_the_command_runs() {
+fn an_approval_shows_where_a_running_command_started() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
     let mut agent = Agent::working(&paths, ApprovalMode::Manual);
     let project = folder(&paths, "project");
-    let sub = folder(&paths, "project/sub");
+    folder(&paths, "project/sub");
     let here = |approval: &Approval| assert_eq!(approval.path, project.display().to_string());
 
     // A command stays where it started when its session moves.
@@ -155,15 +155,4 @@ fn an_approval_holds_only_where_the_command_runs() {
     let write = json!({"action":"write", "process_id":id, "text":"red"});
     let written = agent.decide(("shell_process", &write), Decision::Allow, here);
     assert_eq!(written.unwrap(), "Done.");
-
-    // Another directory put at the same path is not the one the user saw.
-    let touches = json!({"command":"touch ran", "description":"Touch"});
-    let refused = agent.decide(("shell", &touches), Decision::Allow, |approval| {
-        assert_eq!(approval.path, sub.display().to_string());
-        fs::rename(&sub, project.join("aside")).unwrap();
-        fs::create_dir(&sub).unwrap();
-    });
-    let replaced = format!("{} was replaced while this call waited", sub.display());
-    assert_eq!(refused.unwrap_err(), replaced);
-    assert!(!sub.join("ran").exists());
 }

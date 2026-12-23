@@ -135,38 +135,6 @@ fn a_path_redirected_after_planning_is_refused() {
 }
 
 #[test]
-fn a_directory_replaced_after_planning_is_refused() {
-    let place = place();
-    let folder = place.project.join("folder");
-    fs::create_dir(&folder).unwrap();
-    place.put("folder/a.txt", "old");
-    let calls = || {
-        [
-            read("folder/a.txt"),
-            write("folder/new/b.txt", "b"),
-            glob("*", Some("folder")),
-            grep("n", Some("folder"), None),
-        ]
-    };
-    let run = |plan: &Plan| Tools::default().run(plan, || false);
-    let plans = calls().map(|call| place.plan(call));
-    fs::rename(&folder, place.project.join("moved")).unwrap();
-    fs::create_dir(&folder).unwrap();
-    place.put("folder/a.txt", "new");
-    for plan in &plans {
-        let error = run(plan).unwrap_err().to_string();
-        assert!(error.contains("folder was replaced"), "{error}");
-    }
-    assert!(!folder.join("new").exists());
-
-    // Its files can change, as in an editor that saves by replacing them.
-    let plan = place.plan(read("folder/a.txt"));
-    place.put("folder/b.txt", "newer");
-    fs::rename(folder.join("b.txt"), folder.join("a.txt")).unwrap();
-    assert_eq!(run(&plan).unwrap(), "1\tnewer\n");
-}
-
-#[test]
 fn a_change_cancelled_as_it_waits_for_another_never_happens() {
     let place = place();
     place.put("a.txt", "old");
@@ -254,22 +222,6 @@ fn write_creates_directories_and_replaces_files_in_place() {
 }
 
 #[test]
-fn a_replacement_is_private_until_it_has_the_files_permissions() {
-    let place = place();
-    let mode = |replaces| {
-        let draft = files::draft(&place.project, replaces).unwrap();
-        draft.as_file().metadata().unwrap().permissions().mode() & 0o777
-    };
-    assert_eq!(mode(true), 0o600);
-    let plain = place.project.join("plain");
-    fs::write(&plain, "").unwrap();
-    assert_eq!(
-        mode(false),
-        plain.metadata().unwrap().permissions().mode() & 0o777
-    );
-}
-
-#[test]
 fn edit_replaces_only_text_that_occurs_once() {
     let place = place();
     place.put("a.txt", "aaa b é");
@@ -346,18 +298,6 @@ fn search_results_are_bounded_and_say_what_is_missing() {
         refused.starts_with("nothing found, but closed.txt: "),
         "{refused}"
     );
-
-    place.put("src/a.txt", "red");
-    place.put("src/.ignore", "{a\n");
-    let run = |pattern| place.run(grep(pattern, Some("src"), None)).unwrap();
-    for (pattern, found) in [("red", "src/a.txt:1:red\n["), ("blue", "Nothing matches.")] {
-        let told = run(pattern);
-        assert!(told.starts_with(found), "{told}");
-        assert!(
-            told.contains("[An ignore rule was not followed: "),
-            "{told}"
-        );
-    }
 
     let plan = place.plan(glob("*", None));
     Tools::default().run(&plan, || true).unwrap_err();

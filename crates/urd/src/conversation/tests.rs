@@ -1,6 +1,5 @@
 mod pi;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -201,7 +200,6 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
-        pending: &BTreeMap::new(),
         conversation: None,
         message,
     };
@@ -335,58 +333,6 @@ fn an_image_lasts_as_long_as_its_message() {
 }
 
 #[test]
-fn a_dropped_steers_image_lasts_until_the_agent_can_no_longer_take_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("ur.db");
-    let (store, _) = store::Store::open(&path).unwrap();
-    let look = Message {
-        images: vec![png()],
-        ..from_user("look")
-    };
-    // Interrupts work whose agent holds two steers, each with an image.
-    let interrupted = || {
-        let id = create(&store, None, &from_user("one"));
-        let first = store.waiting(id).unwrap();
-        let mut s = Session::new(
-            None,
-            Vec::new(),
-            Pending::default(),
-            None,
-            Vec::new(),
-            first,
-        );
-        s.apply(startup()).unwrap();
-        s.prompt().unwrap();
-        save(&store, id, &mut s);
-        store.enqueue(id, &look).unwrap();
-        store.enqueue(id, &look).unwrap();
-        s.wait(store.waiting(id).unwrap());
-        let steers = [(); 2].map(|()| s.steer().unwrap());
-        assert!(s.interrupt(1));
-        save(&store, id, &mut s);
-        assert_eq!(store.waiting(id).unwrap(), []);
-        (id, s, steers)
-    };
-    let image = |store: &store::Store, steer: &Prompt| store.image(&steer.message.images[0].id);
-
-    let (id, mut s, [taken, left]) = interrupted();
-    s.apply(Change::Taken(taken.id)).unwrap();
-    save(&store, id, &mut s);
-    assert_eq!(image(&store, &left).unwrap(), png().base64);
-    s.apply(Change::Finish(Outcome::Interrupted)).unwrap();
-    save(&store, id, &mut s);
-    image(&store, &left).unwrap_err();
-
-    // This urd stops before the other work ends.
-    let (_, _, [lost, _]) = interrupted();
-    image(&store, &lost).unwrap();
-    drop(store);
-    let (store, _) = store::Store::open(&path).unwrap();
-    image(&store, &lost).unwrap_err();
-    assert_eq!(image(&store, &taken).unwrap(), png().base64);
-}
-
-#[test]
 fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
@@ -491,7 +437,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
 }
 
 #[test]
-fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
+fn reopen_leaves_a_failed_session_until_a_child_reports() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
     let (store, _) = store::Store::open(&path).unwrap();
@@ -534,18 +480,6 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
     assert_eq!(save(&store, child, &mut s), Some(id));
     let (_, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
-    let ended = Message {
-        from: Author::Command {
-            work: 1,
-            description: "Build".into(),
-            succeeded: true,
-        },
-        text: "built".into(),
-        images: Vec::new(),
-    };
-    store.notify(child, &ended).unwrap();
-    let (_, resume) = store::Store::open(&path).unwrap();
-    assert_eq!(resume, [id, child]);
 }
 
 fn from_session<I>(name: &str, text: &str) -> Message<I> {
@@ -630,45 +564,6 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     let ours = woken(asked.clone(), user("me"));
     assert_eq!(ours.unwrap(), "Turn completed.\n\nb");
     assert_eq!(woken(user("me"), asked), None);
-}
-
-#[test]
-fn a_failure_concerns_whoever_the_next_turn_was_for() {
-    let hears = |parent, items: &[Item], message| {
-        let waiting = [Prompt { id: 1, message }];
-        let (user, report) = super::session::undelivered(parent, items, &waiting, "no login");
-        let told = report.is_some();
-        assert!(!told || report.unwrap() == "Stopped before its next turn: no login");
-        (user, told)
-    };
-    let asked = || from_session("project-1", "go");
-    let interrupted = Item::Outcome(Outcome::Interrupted);
-    let continued = || Message {
-        from: Author::Ur,
-        text: "continue".into(),
-        images: Vec::new(),
-    };
-    let ended = Message {
-        from: Author::Command {
-            work: 1,
-            description: "Build".into(),
-            succeeded: true,
-        },
-        text: "built".into(),
-        images: Vec::new(),
-    };
-    let theirs = [Item::Message(asked()), interrupted.clone()];
-    let ours = [user("go"), interrupted];
-    let [user, parent] = [(true, false), (false, true)];
-    assert_eq!(hears(None, &[], from_session("tests", "done")), user);
-    assert_eq!(hears(Some(1), &[], from_user("go")), user);
-    assert_eq!(hears(Some(1), &[], asked()), parent);
-    // Work a restart cut off stays whoever's it was.
-    assert_eq!(hears(Some(1), &ours, continued()), user);
-    assert_eq!(hears(Some(1), &theirs, continued()), parent);
-    // A command's end is for whoever had it run, no matter whose turn came last.
-    let between = [&theirs[..], &ours].concat();
-    assert_eq!(hears(Some(1), &between, ended), parent);
 }
 
 #[test]

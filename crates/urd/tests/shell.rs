@@ -245,33 +245,6 @@ fn a_daemon_that_stops_during_a_call_tells_the_agent_of_its_command() {
 }
 
 #[test]
-fn a_command_that_cannot_start_costs_none_that_ended() {
-    let (_dir, paths) = roots();
-    let _daemon = scripted(&paths, &[]);
-    let agent = Agent::working(&paths, ApprovalMode::Yolo);
-    let run = |command: &str| {
-        let arguments = json!({"command":command, "description":"Try it"});
-        agent.call("shell", &arguments)
-    };
-    for _ in 0..16 {
-        run("true").unwrap();
-    }
-    let kept = || {
-        let list = agent.call("shell_process", &json!({"action":"list"}));
-        let list = list.unwrap();
-        let lines = list.lines().map(|line| serde_json::from_str(line).unwrap());
-        lines
-            .map(|line: Value| line["process_id"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    };
-    let before = kept();
-    run("a\0b").unwrap_err();
-    assert_eq!(kept(), before);
-    run("true").unwrap();
-    assert_eq!(kept()[..15], before[1..]);
-}
-
-#[test]
 fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);

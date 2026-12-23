@@ -20,7 +20,7 @@ use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
     Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
 };
-use ur_tools::{Folder, Plan, Tools};
+use ur_tools::{Plan, Tools};
 
 use super::pending::Pending;
 use super::session::{Permit, Session, queued, undelivered};
@@ -142,8 +142,6 @@ enum Input {
     Output(Vec<u8>),
     Eof(io::Result<()>),
     WriteFailed(io::Error),
-    /// The session was archived, and may have been unarchived since.
-    Archived,
     Park,
 }
 
@@ -209,22 +207,6 @@ fn approval(tool: &str, path: &Path, arguments: Value) -> Approval {
     }
 }
 
-/// Remove the output of the last urd's commands from `shells`, as no command outlives its urd.
-/// Anything else there is not Ur's to remove.
-fn clear(shells: &Path) -> Result<()> {
-    fs::create_dir_all(shells)?;
-    for entry in fs::read_dir(shells)? {
-        let path = entry?.path();
-        let id = path.file_stem().and_then(OsStr::to_str);
-        if path.extension() == Some(OsStr::new("log"))
-            && id.is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-        {
-            fs::remove_file(path)?;
-        }
-    }
-    Ok(())
-}
-
 impl Sessions {
     pub fn open(
         paths: &Paths,
@@ -234,8 +216,14 @@ impl Sessions {
     ) -> Result<Arc<Self>> {
         let (store, resume) = Store::open(&paths.database()).context("opening ur.db")?;
         let rows = store.summaries()?;
+        // No command outlives its urd, so neither does any output.
         let shells = paths.shell();
-        clear(&shells).context("removing old shell output")?;
+        if let Err(error) = fs::remove_dir_all(&shells)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error).context("removing old shell output");
+        }
+        fs::create_dir(&shells)?;
         let sessions = Arc::new(Self {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
@@ -426,7 +414,6 @@ impl Sessions {
                 mode,
                 state: session.state.clone(),
                 settings: &session.settings,
-                pending: session.pending.values(),
                 conversation: session.conversation.as_deref(),
                 message,
             };
@@ -496,19 +483,17 @@ impl Sessions {
         let call = ("create_session", arguments);
         let path = directory.unwrap_or_default();
         let (directory, turn) = self.reach((id, &input), &parent.directory, &path, call)?;
-        let (mut settings, mut pending) = if harness == parent.harness {
-            (parent.settings, parent.pending)
+        let mut settings = if harness == parent.harness {
+            parent.settings
         } else {
-            (Vec::new(), BTreeMap::new())
+            Vec::new()
         };
-        // What stays pending is for settings that only the model pending can have.
         for setting in &mut settings {
-            if let Some(value) = pending.remove(&setting.id) {
-                setting.value = value;
+            if let Some(value) = parent.pending.get(&setting.id) {
+                setting.value.clone_from(value);
             }
         }
         settings.retain(|setting| !chosen.contains_key(&setting.id));
-        pending.retain(|id, _| !chosen.contains_key(id));
         settings.extend(required(chosen));
         let harness = self::harness(&harness)?;
         let slot = Arc::<Slot>::default();
@@ -526,7 +511,6 @@ impl Sessions {
             mode: list.rows[&id].mode,
             state: State::Stopped(Stop::Parked),
             settings: &settings,
-            pending: &pending,
             conversation: None,
             message: &Message {
                 from: Author::Session(list.rows[&id].name.clone()),
@@ -552,10 +536,8 @@ impl Sessions {
         (tool, arguments): (&str, Value),
     ) -> Result<(String, Permit)> {
         let directory = existing(&Path::new(current).join(path))?;
-        let folder = Folder::nearest(&directory)?;
         let asks = self.manual(id) && !directory.starts_with(current);
         let turn = permit(input, asks.then(|| approval(tool, &directory, arguments)))?;
-        folder.check()?;
         let directory = directory.to_str().context("directory is not UTF-8")?;
         Ok((directory.into(), turn))
     }
@@ -612,10 +594,6 @@ impl Sessions {
 
     fn manual(&self, id: i64) -> bool {
         self.summaries.lock().unwrap().rows[&id].mode == ApprovalMode::Manual
-    }
-
-    fn archived(&self, id: i64) -> bool {
-        self.summaries.lock().unwrap().rows[&id].archived
     }
 
     /// Change when session `id`'s tool calls need approval, from the next call on.
@@ -685,13 +663,12 @@ impl Sessions {
             Watch::publish(&mut list.watchers, &rows);
             family
         };
-        // Each step looks again, as a session unarchived meanwhile can have begun new work.
         for id in family.into_iter().filter(|_| archived) {
-            self.abandon_archived(id);
+            self.abandon_processes(id, None);
             let slot = self.slot(id)?;
             let agent = slot.lock().unwrap().clone();
             if let Some(agent) = agent {
-                let _ = agent.send(Input::Archived);
+                let _ = agent.send(Input::Park);
             }
         }
         Ok(())
@@ -730,7 +707,7 @@ impl Sessions {
             harness: new.harness.into(),
             title: String::new(),
             settings: new.settings.to_vec(),
-            pending: new.pending.clone(),
+            pending: BTreeMap::new(),
             refused: None,
             archived: false,
             paused: false,
@@ -974,19 +951,16 @@ impl Sessions {
     /// starting an agent for the messages waiting: its parent by a report, and the user by
     /// marking it unread.
     fn undelivered(self: &Arc<Self>, id: i64, failure: &str) -> Result<()> {
-        let Stopped {
-            setup: Setup { parent, .. },
-            items,
-            waiting,
-            ..
-        } = self.store.load(id)?;
-        let (user, report) = undelivered(parent, &items, &waiting, failure);
+        let waiting = self.store.waiting(id)?;
+        let mut list = self.summaries.lock().unwrap();
+        let parent = list.rows[&id].parent;
+        let (user, report) = undelivered(parent, &waiting, failure);
         if user {
             let unread = uuid::Uuid::new_v4().to_string();
-            let mut list = self.summaries.lock().unwrap();
             self.store.set_unread(id, Some(&unread))?;
             list.update(id, |info| info.unread = Some(unread));
         }
+        drop(list);
         if let (Some(parent), Some(report)) = (parent, report) {
             self.store.report(id, &report)?;
             self.wake(parent);
@@ -1086,7 +1060,6 @@ impl Conversation {
                 return Ok(None);
             }
             Action::Configure(setting, value) => {
-                ensure!(!sessions.archived(id), "session is archived");
                 self.session.choose(setting.clone(), value.clone())?;
                 return Ok(None);
             }
@@ -1203,7 +1176,6 @@ impl Conversation {
                         self.exited(exit);
                         return Ok(());
                     }
-                    Input::Archived => sessions.archived(id).then(|| self.park()).flatten(),
                     Input::Park => self.park(),
                 }
             };

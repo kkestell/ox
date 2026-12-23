@@ -8,7 +8,7 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState};
 
 use common::{
-    Agent, break_pi, prompt, received, request, roots, scripted, session, started, starting, until,
+    Agent, prompt, received, request, roots, scripted, session, started, starting, until,
 };
 
 fn accepted(paths: &Paths, body: RequestBody) {
@@ -92,24 +92,6 @@ fn child(agent: &Agent, message: &str) -> i64 {
     let kid = json!({"name":"kid", "message":message, "harness":"pi", "directory":"../kid"});
     agent.call("create_session", &kid).unwrap();
     session(agent.paths, "kid").id
-}
-
-#[test]
-fn a_childs_work_for_the_user_that_cannot_go_on_leaves_it_unread() {
-    let (_dir, paths) = roots();
-    let daemon = scripted(&paths, &[]);
-    let agent = Agent::working(&paths, ApprovalMode::Yolo);
-    fs::create_dir(paths.state().join("kid")).unwrap();
-    let kid = child(&agent, "one");
-    received(&paths, "kid", 1);
-    common::idle(&paths, kid);
-    assert_eq!(session(&paths, "kid").unread, None);
-    send(&paths, kid, "wait");
-    received(&paths, "kid", 2);
-    drop(daemon);
-    break_pi(&paths);
-    let _daemon = scripted(&paths, &[]);
-    unread(&paths, "kid", None);
 }
 
 #[test]

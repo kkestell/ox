@@ -34,9 +34,8 @@ stopping the work.
 - The sidebar marks unread sessions, those waiting for approval, and those with
   shell commands running, each with its own icon and label.
 - Get a browser notification when a call waits for approval in a session you
-  aren't viewing, or a turn ends while you aren't using Ur. Click it to open the
-  session. It goes away once it no longer applies.
-  - A page in the background knows what you view in the browser's other pages.
+  aren't viewing, or a turn ends while the page is in the background. Click it
+  to open the session. It goes away once it no longer applies.
   - The browser asks for permission when you first send a prompt.
 
 ### Drafts and prompts
@@ -117,8 +116,7 @@ stopping the work.
   write to or stop a shell command, and before they read, search, move, or start
   a child session outside the session's current directory. It resolves symlinks
   to decide what is outside.
-- An allowed call is refused if the turn ends or another directory takes the
-  place of the one you saw before the call runs.
+- An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
 - Stopping the turn withdraws the calls that wait.

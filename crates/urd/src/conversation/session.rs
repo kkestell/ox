@@ -4,10 +4,10 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
+use ur_harness::Change;
 pub(super) use ur_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
-use ur_harness::{Change, MODEL};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
 
@@ -142,28 +142,22 @@ pub(super) fn report(items: &[Item]) -> Option<String> {
     Some(report)
 }
 
-/// Who `failure` concerns, which kept the agent of a session with `parent` and `items` from the
-/// messages in `waiting`: whether the user, who also hears for a session without a parent, and
-/// what to tell the parent. Each hears for the turn the messages would have begun.
+/// Who hears that `failure` kept the agent of a session with `parent` from the messages in
+/// `waiting`: whether the user, who also hears for a session without a parent, and what to tell
+/// the parent, whom any message but the user's concerns.
 pub(super) fn undelivered(
     parent: Option<i64>,
-    items: &[Item],
     waiting: &[Prompt],
     failure: &str,
 ) -> (bool, Option<String>) {
-    if waiting.is_empty() {
-        return (false, None);
-    }
-    let messages = waiting.iter().map(|prompt| &prompt.message);
-    let next: Vec<_> = messages.cloned().map(Item::Message).collect();
-    let mut turns = turns(items);
-    // Without an agent no turn is under way, so the last is empty.
-    turns.pop();
-    turns.push(&next);
-    let part = parts(&turns).pop().unwrap_or_default();
-    let tells = parent.is_some() && part.parent;
+    let mut authors = waiting.iter().map(|prompt| &prompt.message.from);
+    let user = match parent {
+        Some(_) => authors.clone().any(|from| *from == Author::User),
+        None => !waiting.is_empty(),
+    };
+    let tells = parent.is_some() && authors.any(|from| *from != Author::User);
     (
-        parent.is_none() || part.user,
+        user,
         tells.then(|| format!("Stopped before its next turn: {failure}")),
     )
 }
@@ -201,8 +195,6 @@ pub(super) struct Unsaved {
     pub items: BTreeSet<usize>,
     /// IDs of prompts the agent took, to delete.
     pub taken: Vec<i64>,
-    /// IDs of steers the agent held as its work ended, which it never takes.
-    pub left: Vec<i64>,
     /// Whether to delete the user's prompts waiting and record a pause.
     pub paused: bool,
     /// Reports of ended turns, to give the parent.
@@ -560,11 +552,6 @@ impl Session {
         Some(steer)
     }
 
-    /// The steers the agent holds, including any cancelled since.
-    pub fn offered(&self) -> &[Prompt] {
-        &self.offered
-    }
-
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.unsaved.taken.push(prompt.id);
@@ -695,12 +682,10 @@ impl Session {
 
     /// Ask the started agent for the next stored value it offers and lacks, or end startup.
     fn apply_stored(&mut self) -> Result<()> {
-        // The model first, as it decides the efforts, and then in the agent's order, as one
-        // setting's choices can depend on those before it.
+        // In the agent's order, as one setting's choices can depend on those before it.
         let next = |session: &Self| {
-            let reported = session.reported.iter().map(|s| &*s.id);
-            let mut ids = [MODEL].into_iter().chain(reported);
-            ids.find_map(|next| session.unapplied.iter().position(|(id, _)| id == next))
+            let mut reported = session.reported.iter();
+            reported.find_map(|s| session.unapplied.iter().position(|(id, _)| *id == s.id))
         };
         while let Some(index) = next(self) {
             let (id, value) = self.unapplied.remove(index);
@@ -763,8 +748,7 @@ impl Session {
     }
 
     fn finish(&mut self, outcome: Outcome) {
-        let left = self.offered.drain(..).map(|steer| steer.id);
-        self.unsaved.left.extend(left);
+        self.offered.clear();
         self.close_items();
         let notify = self.turn.as_ref().is_some_and(|turn| turn.notify);
         let failed = self.parent.is_none() && matches!(outcome, Outcome::Failed(_));
@@ -839,7 +823,7 @@ impl Session {
             State::Stopped(Stop::Exited(exit)) => format!("the agent exited: {exit:?}"),
             _ => return false,
         };
-        let (user, report) = undelivered(self.parent, &self.items, &self.waiting, &failure);
+        let (user, report) = undelivered(self.parent, &self.waiting, &failure);
         if user {
             self.mark();
         }

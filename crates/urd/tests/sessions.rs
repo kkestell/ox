@@ -1542,25 +1542,6 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
 }
 
 #[test]
-fn an_archived_session_refuses_settings_while_its_agent_stops() {
-    let (_dir, paths) = roots();
-    let server = serve(&paths);
-    // Its agent stays after SIGTERM until released.
-    let session = server.begin("crash");
-    let archived = true;
-    let archive = RequestBody::ArchiveSession { session, archived };
-    assert_eq!(request(&paths, archive), ResponseBody::Accepted);
-    let checkout = paths.state().join("crash");
-    until("agent receiving SIGTERM", || {
-        checkout.join("terminated").exists().then_some(())
-    });
-    let configured = configure(&paths, session, "model", "test/reflect");
-    fs::write(checkout.join("release"), []).unwrap();
-    let message = "session is archived".into();
-    assert_eq!(configured, ResponseBody::Error { message });
-}
-
-#[test]
 fn a_refused_setting_says_why_to_every_client() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
