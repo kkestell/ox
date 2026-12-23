@@ -49,7 +49,7 @@ Every commit that changes code, tests, build files or data the build reads passe
 Also run, when the change touches:
 
 - The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
-- The Claude adapter or session rules: `make test-claude`. Needs Claude Code. If `claude` on the path needs your home directory, set `CLAUDE` to the executable it runs.
+- The Claude adapter or session rules: `make test-claude`. Needs Claude Code.
 
 ## Verification
 
