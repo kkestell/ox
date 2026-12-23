@@ -3,10 +3,9 @@
 use std::sync::mpsc::{self, SyncSender};
 
 use anyhow::{Result, bail, ensure};
-use ur_agents::Listing;
-use ur_harness::{Listed, Model};
+use ur_harness::Model;
 
-use super::{Input, Pipes, Sessions};
+use super::{Harness, Input, Pipes, Sessions, harness};
 
 /// Bytes one line of the answer may have. Pi puts every model of every provider in one.
 const MAX_LINE: usize = 16 << 20;
@@ -29,14 +28,18 @@ impl Sessions {
         harness: &str,
         interest: impl FnOnce(Interest),
     ) -> Result<Vec<Model>> {
-        let harness = self.harness(harness)?;
+        let harness = self::harness(harness)?;
         let home = self.home(harness)?;
-        let (mut listing, launch) = Listing::start(harness, &home);
         let (tx, rx) = mpsc::sync_channel(4);
         interest(Interest(tx.clone()));
-        let ask = |_, pipes: &Pipes| answer(&mut listing, pipes);
-        let (models, mut child, pipes) =
-            self.attempt(harness.name(), launch, &home, (tx, rx), ask)?;
+        let ask = |_, pipes: &Pipes| answer(harness, pipes);
+        let (models, mut child, pipes) = self.attempt(
+            harness.name(),
+            harness.list_models(&home),
+            &home,
+            (tx, rx),
+            ask,
+        )?;
         // So an interest that ends now doesn't wait for this to read it.
         drop(pipes);
         let _ = child.kill();
@@ -45,8 +48,8 @@ impl Sessions {
     }
 }
 
-/// The models `listing` reads from the agent, or none if the agent closes a pipe first.
-fn answer(listing: &mut Listing, pipes: &Pipes) -> Result<Option<Vec<Model>>> {
+/// The models `harness` answers with, or none if it closes a pipe first.
+fn answer(harness: Harness, pipes: &Pipes) -> Result<Option<Vec<Model>>> {
     let mut line = Vec::new();
     loop {
         let bytes = match pipes.rx.recv()? {
@@ -61,12 +64,8 @@ fn answer(listing: &mut Listing, pipes: &Pipes) -> Result<Option<Vec<Model>>> {
             if !part.ends_with(b"\n") {
                 continue;
             }
-            match listing.read(str::from_utf8(&line)?)? {
-                Some(Listed::Models(models)) => return Ok(Some(models)),
-                Some(Listed::Write(bytes)) => {
-                    let _ = pipes.write.send(bytes);
-                }
-                None => (),
+            if let Some(models) = harness.listed(str::from_utf8(&line)?)? {
+                return Ok(Some(models));
             }
             line.clear();
         }

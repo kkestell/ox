@@ -1,5 +1,5 @@
 // The page's model and connection against the relay and a real urd, which runs
-// the scripted ACP agent of its own tests.
+// the scripted agents of its own tests.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
@@ -43,17 +43,8 @@ function start() {
 
 beforeAll(() => {
   const fixtures = join(crates, "urd/tests/fixtures");
-  copyFileSync(join(fixtures, "acp/agent"), join(home, "agent"));
-  copyFileSync(join(fixtures, "claude/agent"), join(home, "claude"));
-  // Before one installed here, which urd would find.
-  writeFileSync(join(home, "pi"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  mkdirSync(join(home, ".config/ur"), { recursive: true });
-  writeFileSync(
-    join(home, ".config/ur/config.json"),
-    JSON.stringify({
-      agents: [{ id: "fixture", name: "Fixture", command: ["agent"] }],
-    }),
-  );
+  for (const agent of ["pi", "claude"])
+    copyFileSync(join(fixtures, agent, "agent"), join(home, agent));
   urd = start();
   server = startServer({ urd: urdSocket(env), page, port: 0 });
 });
@@ -147,7 +138,7 @@ class Page {
   async start(
     name: string,
     prompt: string,
-    agent = "fixture",
+    agent = "pi",
     settings: Record<string, string> = {},
   ) {
     const folder = await this.draft(name, prompt, agent, settings);
@@ -194,32 +185,28 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   expect(page.model.state.server?.agents.map(({ id }) => id)).toEqual([
     "pi",
     "claude",
-    "fixture",
   ]);
-  const picked = { model: "reflect", effort: "high" };
-  const { id, folder } = await page.start("work", "Hello", "fixture", picked);
+  const picked = { model: "test/reflect", effort: "high" };
+  const { id, folder } = await page.start("work", "Hello", "pi", picked);
   await page.until(settled(id));
   expect(page.watched).toMatchObject({
-    agent: "fixture",
+    agent: "pi",
     cwd: folder,
     title: "Hello",
   });
   const turn = [["user", "Hello"], ["agent", "Hello"], ["end"]];
   expect(shown(page.watched?.entries)).toEqual(turn);
   expect(page.watched?.settings).toMatchObject([
-    { id: "model", value: "reflect" },
+    { id: "model", value: "test/reflect" },
     { id: "effort", value: "high" },
   ]);
 
-  await page.model.configure(id, "model", "fixture");
+  await page.model.configure(id, "model", "test/fixture");
   expect(page.model.state.dialog).toBeNull();
   await page.until(
-    ({ server }) => server?.watched?.settings[0]?.value === "fixture",
+    ({ server }) => server?.watched?.settings[0]?.value === "test/fixture",
   );
-  expect(page.watched?.settings[1]).toMatchObject({
-    id: "effort",
-    value: "off",
-  });
+  expect(page.watched?.settings).toHaveLength(1);
 
   // Another page finds it all, and a closed session opens for a prompt.
   await page.model.stop(id);
@@ -279,18 +266,18 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   other.model.navigate({ kind: "session", id });
   await other.until((state) => state.server?.watched?.id === id);
 
-  await page.model.configure(id, "model", "reflect");
+  await page.model.configure(id, "model", "test/reflect");
   page.model.compose(id, "Next");
   await page.model.send(id);
   await other.until((state) => state.server?.watched?.steers.length === 1);
   expect(other.watched).toMatchObject({
     phase: "running",
-    settings: [{ value: "fixture" }, { value: "off" }],
-    pending: { model: "reflect" },
+    settings: [{ value: "test/fixture" }],
+    pending: { model: "test/reflect" },
   });
   await other.model.cancel(id);
   await page.until(
-    ({ server }) => server?.watched?.settings[0]?.value === "reflect",
+    ({ server }) => server?.watched?.settings[0]?.value === "test/reflect",
   );
   expect(page.watched).toMatchObject({ pending: {}, refused: null });
   page.stop();
@@ -362,7 +349,7 @@ test("a child nests under its parent, and each shows the other’s messages", as
   // A turn that ends with its answer to the child's report.
   const { id, folder } = await page.start("family", "wait", "claude");
   await page.until((state) => state.server?.watched?.phase === "running");
-  const child = { name: "tests", message: "Run", harness: "fixture" };
+  const child = { name: "tests", message: "Run", harness: "pi" };
   await callTool(folder, "create_session", child);
 
   await page.until(settled(id));
@@ -387,11 +374,11 @@ test("a child nests under its parent, and each shows the other’s messages", as
 test("a session whose agent fails to start says why and leaves its draft", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const folder = await page.draft("startup", "Hello", "fixture");
+  const folder = await page.draft("startup", "Hello", "pi");
   const { dialog, drafts, server } = page.model.state;
   expect(dialog).toMatchObject({
     title: "Can’t Start Session",
-    message: "Fixture exited during startup: Code(1) fixture startup failed",
+    message: "Pi exited during startup: Code(1) fixture startup failed",
   });
   expect([...drafts.values()]).toMatchObject([
     { cwd: folder, text: "Hello", pending: false },
@@ -425,11 +412,13 @@ test("a prompt to continue after a restart waits as Ur’s", async () => {
   urd.kill();
   await page.until(({ link }) => link === "connecting");
   await urd.exited;
-  // The agent can't start, so the prompt stays waiting.
-  renameSync(join(home, "agent"), join(home, "missing-agent"));
+  // The agent can't start, so the prompt stays waiting. Without a file in its
+  // place, urd would find a Pi installed here.
+  renameSync(join(home, "pi"), join(home, "aside"));
+  writeFileSync(join(home, "pi"), "#!/no/such/interpreter\n", { mode: 0o755 });
   urd = start();
   await page.until(({ server }) => server?.watched?.steers.length === 1);
-  renameSync(join(home, "missing-agent"), join(home, "agent"));
+  renameSync(join(home, "aside"), join(home, "pi"));
   expect(page.watched?.id).toBe(id);
   expect(page.watched?.steers[0]?.from).toBe("Ur");
   page.stop();

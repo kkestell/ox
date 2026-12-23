@@ -9,15 +9,9 @@ use super::{
     choose, holding, pending, queued, read_call, send, text, tools, user, values, written,
 };
 
-fn start() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(
-        &Harness::Pi,
-        1,
-        None,
-        Path::new("/project"),
-        Path::new("/pi"),
-        &tools(),
-    );
+/// Pi starting in a session with the settings `stored`.
+pub(super) fn start_with(stored: Vec<Setting>) -> (Conversation, Command) {
+    let (agent, launch) = Agent::start(Harness::Pi, 1, None, Path::new("/pi"), &tools());
     assert_eq!(
         launch.args[launch.args.len() - 2..],
         ["--session", "/pi/sessions/1.jsonl"]
@@ -26,7 +20,7 @@ fn start() -> (Conversation, Command) {
         launch.env.last().unwrap(),
         &("PI_CODING_AGENT_DIR".into(), Some("/pi".into()))
     );
-    (holding(agent, Vec::new()), Command::Write(launch.first))
+    (holding(agent, stored), Command::Write(launch.first))
 }
 
 /// Asserts that `command` clears Pi's queue with `id`, then aborts with the next ID.
@@ -51,27 +45,63 @@ fn clears_and_aborts(command: Command, id: u64) {
 
 const RECORDING: &str = include_str!("../../../tests/fixtures/pi/1.10.0.jsonl");
 
-/// Pi's models: one that doesn't reason, one that does, and one two providers offer.
+/// Pi's models: one that doesn't reason, one that does, and one two providers offer,
+/// which reasons only on the second.
 const MODELS: &str = r#"{"type":"response","id":"models","command":"get_available_models","success":true,"data":{"models":[
     {"provider":"loopback","id":"fixture","name":"fixture","reasoning":false},
     {"provider":"loopback","id":"reflect","name":"Reflect","reasoning":true,"thinkingLevelMap":{"minimal":null,"xhigh":"max"}},
     {"provider":"a","id":"shared","name":"Shared","reasoning":false},
-    {"provider":"b","id":"shared","name":"Shared","reasoning":false}]}}"#;
+    {"provider":"b","id":"shared","name":"Shared","reasoning":true}]}}"#;
 
-fn ready() -> Conversation {
-    let (mut c, _) = start();
-    event(&mut c, &MODELS.replace('\n', ""));
+/// Answers Pi's startup commands: it is on Fixture.
+pub(super) fn begin(c: &mut Conversation) -> Option<Command> {
+    event(c, &MODELS.replace('\n', ""));
     assert_eq!(c.session.state, State::Starting);
-    let reply = RECORDING.split_inclusive('\n').nth(1).unwrap();
-    assert_eq!(c.feed(reply.as_bytes()), None);
+    c.feed(RECORDING.split_inclusive('\n').nth(1).unwrap().as_bytes())
+}
+
+pub(super) fn ready() -> Conversation {
+    let (mut c, _) = start_with(Vec::new());
+    assert_eq!(begin(&mut c), None);
     assert_eq!(c.session.state, State::Ready);
     c
 }
 
-fn working() -> Conversation {
+/// Working on the prompt "hi", which has the ID 2.
+pub(super) fn working() -> Conversation {
     let mut c = ready();
     send(&mut c, "hi").unwrap();
     c
+}
+
+/// Ends the work of [`working`].
+pub(super) fn finish(c: &mut Conversation) {
+    for record in [STARTED, ANSWER, SETTLED] {
+        event(c, record);
+    }
+}
+
+/// Has Pi carry out the change `id` and report that it is on `model` and `level`. The reply names
+/// `set_model` for either setting, as Ur goes by the ID.
+pub(super) fn took(c: &mut Conversation, id: u64, model: &str, level: &str) -> Option<Command> {
+    let done = json!({"type":"response", "id":id.to_string(), "command":"set_model",
+        "success":true});
+    let read = written(reply(c, &done).unwrap());
+    assert_eq!(read, json!({"id":(id + 1).to_string(), "type":"get_state"}));
+    let (provider, model) = model.split_once('/').unwrap();
+    let state = json!({"model":{"provider":provider, "id":model}, "thinkingLevel":level});
+    reply(
+        c,
+        &json!({"type":"response", "id":read["id"], "command":"get_state",
+            "success":true, "data":state}),
+    )
+}
+
+/// Has Pi refuse the model it was asked for with `id`, for the reason `error`.
+pub(super) fn refuse(c: &mut Conversation, id: u64, error: &str) {
+    let refused = json!({"type":"response", "id":id.to_string(), "command":"set_model",
+        "success":false, "error":error});
+    assert_eq!(reply(c, &refused), None);
 }
 
 fn event(c: &mut Conversation, record: &str) {
@@ -81,7 +111,7 @@ fn event(c: &mut Conversation, record: &str) {
 #[test]
 fn recorded_reads() {
     let mut lines = RECORDING.split_inclusive('\n');
-    let (_, start) = start();
+    let (_, start) = start_with(Vec::new());
     let Command::Write(start) = start else {
         panic!("unexpected Stop")
     };
@@ -480,7 +510,7 @@ fn unavailable_model_or_invalid_output_fails_startup() {
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{}}"#,
         r#"{"type":"response","id":"1","command":"get_state","success":true,"data":{"model":{"provider":"unknown","id":"unknown"}}}"#,
     ] {
-        let (mut c, _) = start();
+        let (mut c, _) = start_with(Vec::new());
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.stop(), None);
@@ -549,9 +579,7 @@ fn settings_name_shared_models_by_provider_and_list_levels_of_reasoning_ones() {
 fn refusing_a_model_keeps_the_settings() {
     let mut c = ready();
     choose(&mut c, "model", "a/shared").unwrap();
-    let refused = json!({"type":"response", "id":"2", "command":"set_model", "success":false,
-        "error":"Model not found: a/shared"});
-    assert_eq!(reply(&mut c, &refused), None);
+    refuse(&mut c, 2, "Model not found: a/shared");
     assert_eq!(pending(&c), (vec![], Some("Model not found: a/shared")));
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 }

@@ -517,16 +517,8 @@ impl Session {
             }
             Change::Settings(settings) if self.state == State::Starting => {
                 self.reported = settings;
-                // Not asked for yet, and perhaps no longer offered.
-                if let Some(next) = self.next.take() {
-                    self.unapplied.push(next);
-                    self.apply_stored()?;
-                }
             }
-            Change::Settings(settings) => {
-                self.settings = settings;
-                self.pending.settle(&self.settings);
-            }
+            Change::Settings(settings) => self.settings = settings,
             // A stored value the agent refuses at startup is dropped, unless it was chosen.
             Change::Configured(result) if self.state == State::Starting => {
                 self.refused = result.err().or(self.refused.take());

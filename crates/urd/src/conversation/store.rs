@@ -609,7 +609,7 @@ fn a_session_saves_while_another_loads() {
         id,
         child: None,
         directory: "/project",
-        harness: "goose",
+        harness: "pi",
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],

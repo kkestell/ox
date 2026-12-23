@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -56,15 +57,13 @@ pub struct Daemon(pub Child);
 
 pub fn scripted(paths: &Paths, args: &[&str]) -> Daemon {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let config = paths.state().join(".config/ur");
-    fs::create_dir_all(&config).unwrap();
-    let agent = paths.state().join("agent");
-    if !agent.exists() {
-        fs::copy(fixtures.join("acp/agent"), agent).unwrap();
-        fs::copy(fixtures.join("claude/agent"), paths.state().join("claude")).unwrap();
+    fs::create_dir_all(paths.state()).unwrap();
+    if !paths.state().join("pi").exists() {
+        for harness in ["pi", "claude"] {
+            let agent = fixtures.join(harness).join("agent");
+            fs::copy(agent, paths.state().join(harness)).unwrap();
+        }
     }
-    let agents = r#"{"agents":[{"id":"fixture","name":"Fixture","command":["agent"]}]}"#;
-    fs::write(config.join("config.json"), agents).unwrap();
     let mut daemon = Daemon(
         Command::new(urd())
             .args(args)
@@ -183,6 +182,16 @@ pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     let mut client = Client::new(paths);
     client.send(1, body);
     client.reply(1)
+}
+
+/// Has urd fail to run Pi until the returned path is moved back to `pi`. Without a `pi` there,
+/// urd would find one installed here.
+pub fn break_pi(paths: &Paths) -> PathBuf {
+    let [pi, aside] = ["pi", "aside"].map(|name| paths.state().join(name));
+    fs::rename(&pi, &aside).unwrap();
+    fs::write(&pi, "#!/no/such/interpreter\n").unwrap();
+    fs::set_permissions(pi, fs::Permissions::from_mode(0o700)).unwrap();
+    aside
 }
 
 /// A request for a session on `harness` in `folder`, which this creates.

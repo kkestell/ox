@@ -17,7 +17,7 @@ fn until(what: &str, mut probe: impl FnMut() -> bool) {
     }
 }
 
-/// Sessions on the scripted ACP agent, each in a directory of its own.
+/// Sessions on the scripted Pi, each in a directory of its own.
 struct Urd {
     sessions: Arc<Sessions>,
     root: PathBuf,
@@ -35,16 +35,14 @@ impl Drop for Urd {
 impl Urd {
     fn open(root: &TempDir) -> Self {
         let root = root.path().to_owned();
-        let agent = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/acp/agent");
-        let fixture = Harness::Acp {
-            id: "fixture".into(),
-            name: "Fixture".into(),
-            command: vec![agent.into()],
-            env: BTreeMap::new(),
-        };
+        let programs = root.join("bin");
+        fs::create_dir(&programs).unwrap();
+        let agent = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pi/agent");
+        std::os::unix::fs::symlink(agent, programs.join("pi")).unwrap();
+        let path = format!("{}:/usr/bin:/bin", programs.display());
         let log = Log::open(&root.join("log")).unwrap();
         let paths = Paths::new(&root, &root);
-        let sessions = Sessions::open(&paths, vec![fixture], log, HANG).unwrap();
+        let sessions = Sessions::open(&paths, path.into(), log, HANG).unwrap();
         Self { sessions, root }
     }
 
@@ -55,7 +53,7 @@ impl Urd {
         let directory = directory.to_str().unwrap();
         let started = (self.sessions).start(
             directory,
-            "fixture",
+            "pi",
             BTreeMap::new(),
             ApprovalMode::Yolo,
             "begin".into(),
@@ -164,7 +162,7 @@ fn an_archive_under_way_leaves_what_begins_once_it_is_undone() {
         id: child,
         child: Some((parent, &name)),
         directory: directory.to_str().unwrap(),
-        harness: "fixture",
+        harness: "pi",
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
@@ -263,7 +261,7 @@ fn a_child_starts_on_choices_its_parents_model_has_no_setting_for() {
     let sessions = &urd.sessions;
     sessions.send(parent, &from_user("wait")).unwrap();
     urd.takes("plain", &["begin", "wait"]);
-    for (setting, value) in [("model", "reflect"), ("effort", "high")] {
+    for (setting, value) in [("model", "test/reflect"), ("effort", "high")] {
         let configure = Action::Configure(setting.into(), value.into());
         sessions.request(parent, configure).unwrap();
     }
@@ -279,5 +277,5 @@ fn a_child_starts_on_choices_its_parents_model_has_no_setting_for() {
     urd.takes("plain", &["begin", "wait", "one"]);
     let settings = sessions.store.load(child.unwrap()).unwrap().setup.settings;
     let values: Vec<_> = settings.iter().map(|s| (&*s.id, &*s.value)).collect();
-    assert_eq!(values, [("model", "reflect"), ("effort", "high")]);
+    assert_eq!(values, [("model", "test/reflect"), ("effort", "high")]);
 }

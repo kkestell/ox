@@ -18,7 +18,7 @@ use ur_protocol::{
 
 use crate::{
     BUILD_ID,
-    conversation::{Action, Interest, Sessions},
+    conversation::{Action, Harness, Interest, Sessions},
     log::Log,
 };
 
@@ -171,13 +171,13 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     requests(client, clients, reader)
 }
 
-fn harnesses(sessions: &Sessions) -> ResponseBody {
-    let harnesses = sessions.harnesses().iter().map(|harness| HarnessInfo {
+fn harnesses() -> ResponseBody {
+    let harnesses = Harness::ALL.map(|harness| HarnessInfo {
         id: harness.id().into(),
         name: harness.name().into(),
     });
     ResponseBody::Harnesses {
-        harnesses: harnesses.collect(),
+        harnesses: harnesses.into(),
     }
 }
 
@@ -231,7 +231,7 @@ fn requests(
                 streams.as_mut().unwrap().subscribe(client, id, session)?;
                 continue;
             }
-            RequestBody::ListHarnesses => Ok(harnesses(sessions)),
+            RequestBody::ListHarnesses => Ok(harnesses()),
             RequestBody::ListModels { harness } => {
                 let client = Arc::clone(client);
                 later(replies, id, move || client.models(id, &harness))?;

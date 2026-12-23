@@ -1,4 +1,4 @@
-//! Exercise session commands through a real daemon and a scripted ACP agent.
+//! Exercise session commands through a real daemon and a scripted Pi.
 
 mod common;
 #[path = "common/loopback.rs"]
@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Barrier;
@@ -44,10 +43,10 @@ fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
     }
 }
 
-/// A request for a session of the scripted agent in `checkout`.
+/// A request for a session of the scripted Pi in `checkout`.
 fn starting(paths: &Paths, checkout: &str, settings: &[(&str, &str)], prompt: &str) -> RequestBody {
     let mode = ApprovalMode::Yolo;
-    common::starting(paths, checkout, "fixture", settings, mode, prompt)
+    common::starting(paths, checkout, "pi", settings, mode, prompt)
 }
 
 /// The ID and value of each setting.
@@ -189,10 +188,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     };
     let ready = summary();
     assert_eq!(ready.state, SessionState::Ready);
-    assert_eq!(
-        values(&ready.settings),
-        [("model", "fixture"), ("effort", "off")]
-    );
+    assert_eq!(values(&ready.settings), [("model", "test/fixture")]);
     let working = summary();
     assert_eq!(working.title, "begin");
     assert_eq!(working.state, SessionState::Working { work: 1 });
@@ -327,8 +323,8 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     let id = server.begin("big");
     let dir = paths.state().join("big");
     let huge = "\u{1}\n\\\"🌲".repeat(160_000);
-    let message = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"s",
-        "update":{"sessionUpdate":"agent_message_chunk", "content":{"type":"text", "text":huge}}}});
+    let message = json!({"type":"message_update",
+        "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":huge}});
     fs::write(dir.join("events"), format!("{message}\n")).unwrap();
     fs::write(dir.join("answer"), format!("{message}\n")).unwrap();
     let mut stalled = Client::new(&paths);
@@ -446,10 +442,7 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
     }
     assert_eq!(
         reopened.stored(c),
-        [
-            ("model".into(), "fixture".into()),
-            ("effort".into(), "off".into())
-        ]
+        [("model".into(), "test/fixture".into())]
     );
     assert_eq!(reopened.items(c), work("third", "Completed"));
 }
@@ -823,7 +816,7 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
         server.stopped(bad)["Failed"]
             .as_str()
             .unwrap()
-            .contains("ACP")
+            .contains("Pi")
     );
     let quit = server.start("unexpected", "quit");
     assert_eq!(server.stopped(quit), json!({"Exited":{"code":7}}));
@@ -884,21 +877,6 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert_eq!(items[7..], continued());
 }
 
-fn goose_daemon(root: &Path, paths: &Paths, listener: &TcpListener, args: &[&str]) -> Daemon {
-    let mut daemon = Daemon(
-        Command::new(urd())
-            .args(args)
-            .env_clear()
-            .envs(loopback::environment(root, listener))
-            .env("UR_STATE_DIR", paths.state())
-            .env("UR_DATA_DIR", paths.data())
-            .spawn()
-            .unwrap(),
-    );
-    daemon.connect(paths);
-    daemon
-}
-
 struct Agent<'a> {
     paths: &'a Paths,
     listener: TcpListener,
@@ -937,7 +915,10 @@ impl<'a> Agent<'a> {
     fn accept(&self) -> (TcpStream, Value) {
         until("waiting for a provider request", || {
             match self.listener.accept() {
-                Ok((mut stream, _)) => loopback::request(&mut stream).map(|body| (stream, body)),
+                Ok((mut stream, _)) => {
+                    let body = loopback::request(&mut stream);
+                    Some((stream, body))
+                }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => None,
                 Err(e) => panic!("{e}"),
             }
@@ -955,16 +936,8 @@ impl<'a> Agent<'a> {
 
     fn stream(&self, stream: &mut TcpStream, answer: &str) {
         match self.harness {
-            "goose" | "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
+            "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
             _ => anthropic(stream, &json!({"type":"text", "text":answer})),
-        }
-    }
-
-    /// What the model knows Ur's `tool` as.
-    fn tool(&self, tool: &str) -> String {
-        match self.harness {
-            "goose" => format!("ur__{tool}"),
-            _ => format!("mcp__ur__{tool}"),
         }
     }
 
@@ -972,8 +945,8 @@ impl<'a> Agent<'a> {
     fn call(&self, stream: &mut TcpStream, tool: &str, input: &Value) {
         // Unique, as a provider's call IDs are.
         let id = format!("call_{tool}");
-        let name = self.tool(tool);
-        if matches!(self.harness, "goose" | "pi") {
+        let name = format!("mcp__ur__{tool}");
+        if self.harness == "pi" {
             let call = json!({"index":0, "id":id, "type":"function",
                 "function":{"name":name, "arguments":input.to_string()}});
             chunk(stream, &json!({"tool_calls":[call]}), None);
@@ -1034,90 +1007,6 @@ impl<'a> Agent<'a> {
             ]
         );
     }
-}
-
-#[test]
-#[ignore = "requires Goose"]
-fn goose_resumes_its_context() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    loopback::configure(root);
-    let daemon = goose_daemon(root, &paths, &listener, &[]);
-    let (goose, _) = Agent::start(&paths, listener, root, "goose", &[]);
-    let session = goose.id;
-    let (path, contents) = loopback::FILES[0];
-    let (mut stream, _) = goose.send(&format!("Read {path}."));
-    let call = json!({"index":0, "id":"call_0", "type":"function",
-        "function":{"name":"shell", "arguments":json!({"command":format!("cat {path}")}).to_string()}});
-    chunk(&mut stream, &json!({"tool_calls":[call]}), None);
-    chunk(&mut stream, &json!({}), Some("tool_calls"));
-    let (mut stream, body) = goose.accept();
-    assert_eq!(body["model"], "fixture");
-    assert!(has(&body, contents), "{body}");
-    goose.answer(&mut stream, "Red maple.");
-    assert!(root.join("goose/data/sessions/sessions.db").exists());
-    let context = |body: &Value, answer| has(body, answer) && has(body, contents);
-    let mut list = watch(&paths);
-    let stop = RequestBody::StopSession { session };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
-    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
-    let body = goose.ask("Which tree?", "A maple.");
-    assert!(context(&body, "Red maple."), "{body}");
-    // The running agent takes chosen settings for its next request, and a stopped one
-    // starts with them.
-    let configure = |model: &str| {
-        let (setting, value) = ("model".into(), model.into());
-        request(
-            &paths,
-            RequestBody::Configure {
-                session,
-                setting,
-                value,
-            },
-        )
-    };
-    assert_eq!(configure("reflect"), ResponseBody::Accepted);
-    let body = goose.ask("Think a little.", "Done.");
-    assert_eq!(body["model"], "reflect", "{body}");
-    let stop = RequestBody::StopSession { session };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
-    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
-    assert_eq!(configure("fixture"), ResponseBody::Accepted);
-    let body = goose.ask("Think more.", "Done.");
-    assert_eq!(body["model"], "fixture", "{body}");
-    drop(daemon);
-
-    let _daemon = goose_daemon(root, &paths, &goose.listener, &["--park-after", "100"]);
-    let mut list = watch(&paths);
-    let body = goose.ask("Which color?", "Red.");
-    assert!(context(&body, "A maple."), "{body}");
-    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
-    let body = goose.ask("Again?", "Red maple.");
-    assert!(context(&body, "Red."), "{body}");
-    assert_eq!(next_stop(&mut list, session), (Stop::Parked, false));
-    let archive = |archived| request(&paths, RequestBody::ArchiveSession { session, archived });
-    assert_eq!(archive(true), ResponseBody::Accepted);
-    let refused = RequestBody::Send {
-        session,
-        text: "refused".into(),
-    };
-    assert!(matches!(
-        request(&paths, refused),
-        ResponseBody::Error { .. }
-    ));
-    let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
-    let mut items = 0;
-    while let ResponseBody::Item { .. } = view.reply(1) {
-        items += 1;
-    }
-    assert_eq!(items, 22);
-    assert_eq!(archive(false), ResponseBody::Accepted);
-    let body = goose.ask("And the color?", "Red.");
-    assert!(context(&body, "Red maple."), "{body}");
-    goose.steer("Count to two.", "Skip the comma.");
 }
 
 /// A daemon whose own environment carries an override Ur must keep from Pi.
@@ -1392,10 +1281,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
         }
     };
     let (mut stream, body) = parent.send("Delegate.");
-    let tools = body["tools"].to_string();
-    for tool in TOOLS {
-        assert!(tools.contains(&parent.tool(tool)), "{tools}");
-    }
+    has_only_urs_tools(&body);
     assert!(
         body.to_string()
             .contains(&format!("You are session {}.", parent.id)),
@@ -1440,15 +1326,6 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     parent.answer(&mut stream, "Done.");
 }
 
-/// The models `harness` lists.
-fn models(paths: &Paths, harness: &str) -> Vec<Model> {
-    let harness = harness.into();
-    match request(paths, RequestBody::ListModels { harness }) {
-        ResponseBody::Models { models } => models,
-        reply => panic!("expected models: {reply:?}"),
-    }
-}
-
 /// `model` and `effort` as settings, once `harness` lists them.
 fn listed<'a>(
     paths: &Paths,
@@ -1456,31 +1333,14 @@ fn listed<'a>(
     model: &'a str,
     effort: &'a str,
 ) -> [(&'static str, &'a str); 2] {
-    let models = models(paths, harness);
+    let harness = harness.into();
+    let models = match request(paths, RequestBody::ListModels { harness }) {
+        ResponseBody::Models { models } => models,
+        reply => panic!("expected models: {reply:?}"),
+    };
     let takes = |m: &Model| m.id == model && m.efforts.iter().any(|e| e.value == effort);
     assert!(models.iter().any(takes), "{models:?}");
     [("model", model), ("effort", effort)]
-}
-
-#[test]
-#[ignore = "requires Goose"]
-fn goose_starts_a_child_and_hears_from_it() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    loopback::configure(root);
-    let _daemon = goose_daemon(root, &paths, &listener, &[]);
-    let models = models(&paths, "goose");
-    // Goose asks a model that takes effort through an API the loopback provider doesn't speak.
-    let plain = |model: &&Model| model.efforts.iter().all(|effort| effort.value == "off");
-    let model = &*models.iter().rfind(plain).unwrap().id;
-    assert_ne!(model, "fixture", "{models:?}");
-    let settings = [("model", model), ("effort", "off")];
-    let (agent, body) = Agent::start(&paths, listener, root, "goose", &settings);
-    assert_eq!(body["model"], model, "{body}");
-    starts_a_child_and_hears_from_it(&agent);
-    hears_of_a_commands_end(&agent, root);
 }
 
 #[test]
@@ -1588,12 +1448,10 @@ fn pairs<const N: usize>(pairs: [(&str, &str); N]) -> [(String, String); N] {
 /// The setting and value of each change the scripted agent in `checkout` applied.
 fn configured(paths: &Paths, checkout: &str) -> Vec<(String, String)> {
     let configured = fs::read_to_string(paths.state().join(checkout).join("configured")).unwrap();
-    let changes = configured.lines().map(|line| {
-        let line: Value = serde_json::from_str(line).unwrap();
-        let param = |name: &str| line["params"][name].as_str().unwrap().to_owned();
-        (param("configId"), param("value"))
-    });
-    changes.collect()
+    let changes = configured.lines().map(|line| line.split_once(' ').unwrap());
+    changes
+        .map(|(id, value)| (id.into(), value.into()))
+        .collect()
 }
 
 #[test]
@@ -1606,20 +1464,20 @@ fn settings_chosen_during_a_turn_show_to_every_client_and_hold_messages_until_it
     let mut other = watch(&paths);
     let accepted = ResponseBody::Accepted;
     // The agent answers nothing until its turn ends, and only Reflect takes these efforts.
-    assert_eq!(configure(&paths, id, "model", "reflect"), accepted);
+    assert_eq!(configure(&paths, id, "model", "test/reflect"), accepted);
     assert_eq!(configure(&paths, id, "effort", "low"), accepted);
     assert_eq!(configure(&paths, id, "effort", "high"), accepted);
     accept(&paths, id, "next");
-    let chosen = BTreeMap::from(pairs([("model", "reflect"), ("effort", "high")]));
+    let chosen = BTreeMap::from(pairs([("model", "test/reflect"), ("effort", "high")]));
     let shown = summary_when(&mut other, id, |s| s.pending == chosen);
     assert_eq!(shown.state, SessionState::Working { work: 2 });
-    let before = [("model", "fixture"), ("effort", "off")];
+    let before = [("model", "test/fixture")];
     assert_eq!(values(&shown.settings), before);
 
     fs::write(checkout.join("finish"), []).unwrap();
     server.takes(id, "next");
     server.ready(id);
-    let after = pairs([("model", "reflect"), ("effort", "high")]);
+    let after = pairs([("model", "test/reflect"), ("effort", "high")]);
     assert_eq!(configured(&paths, "chosen"), after);
     assert_eq!(server.stored(id), after);
     assert_eq!(server.field(id, "pending"), "{}");
@@ -1637,13 +1495,10 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
         ResponseBody::Error { .. }
     ));
     let accepted = ResponseBody::Accepted;
-    assert_eq!(configure(&paths, id, "model", "reflect"), accepted);
-    assert_eq!(
-        server.stored(id),
-        pairs([("model", "fixture"), ("effort", "off")])
-    );
+    assert_eq!(configure(&paths, id, "model", "test/reflect"), accepted);
+    assert_eq!(server.stored(id), pairs([("model", "test/fixture")]));
     server.send(id, "wait");
-    let reflect = pairs([("model", "reflect"), ("effort", "off")]);
+    let reflect = pairs([("model", "test/reflect"), ("effort", "off")]);
     assert_eq!(server.stored(id), reflect);
     assert_eq!(configure(&paths, id, "effort", "medium"), accepted);
     common::received(&paths, "chosen", 2);
@@ -1651,7 +1506,7 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
 
     let server = serve(&paths);
     assert!(common::received(&paths, "chosen", 3)[2].ends_with(CONTINUE));
-    let medium = pairs([("model", "reflect"), ("effort", "medium")]);
+    let medium = pairs([("model", "test/reflect"), ("effort", "medium")]);
     assert_eq!(server.stored(id), medium);
     let [first, second] = medium;
     // The second agent starts on what the first ran on, then takes the choice it missed.
@@ -1671,7 +1526,7 @@ fn an_archived_session_refuses_settings_while_its_agent_stops() {
     until("agent receiving SIGTERM", || {
         checkout.join("terminated").exists().then_some(())
     });
-    let configured = configure(&paths, session, "model", "reflect");
+    let configured = configure(&paths, session, "model", "test/reflect");
     fs::write(checkout.join("release"), []).unwrap();
     let message = "session is archived".into();
     assert_eq!(configured, ResponseBody::Error { message });
@@ -1684,13 +1539,13 @@ fn a_refused_setting_says_why_to_every_client() {
     let id = server.begin("refuse");
     let mut other = watch(&paths);
     assert_eq!(
-        configure(&paths, id, "model", "reflect"),
+        configure(&paths, id, "model", "test/reflect"),
         ResponseBody::Accepted
     );
     let session = summary_when(&mut other, id, |s| s.refused.is_some());
     assert_eq!(session.refused.as_deref(), Some("Model refused"));
     assert_eq!(session.pending, BTreeMap::new());
-    let kept = [("model", "fixture"), ("effort", "off")];
+    let kept = [("model", "test/fixture")];
     assert_eq!(values(&session.settings), kept);
     server.send(id, "next");
 }
@@ -1700,15 +1555,15 @@ fn a_session_starts_on_what_the_user_chose() {
     let (_dir, paths) = roots();
     let _daemon = common::scripted(&paths, &[]);
     // Only Reflect takes a high effort.
-    let settings = [("effort", "high"), ("model", "reflect")];
+    let settings = [("effort", "high"), ("model", "test/reflect")];
     let mode = ApprovalMode::Manual;
-    let start = common::starting(&paths, "chosen", "fixture", &settings, mode, "one");
+    let start = common::starting(&paths, "chosen", "pi", &settings, mode, "one");
     common::started(request(&paths, start));
     assert_eq!(common::received(&paths, "chosen", 1).len(), 1);
     let session = common::session(&paths, "chosen-1");
     assert_eq!(
         values(&session.settings),
-        [("model", "reflect"), ("effort", "high")]
+        [("model", "test/reflect"), ("effort", "high")]
     );
     assert_eq!((session.mode, &*session.title), (mode, "one"));
 }
@@ -1728,21 +1583,18 @@ fn a_session_that_cannot_start_as_chosen_leaves_nothing() {
     };
     assert_eq!(
         refused("startup", &[]),
-        "Fixture exited during startup: Code(1) fixture startup failed"
+        "Pi exited during startup: Code(1) fixture startup failed"
     );
     assert_eq!(
         refused("other", &[("effort", "high")]),
-        "the agent set effort to off, not high. It offers off"
+        "the agent has no setting effort"
     );
     assert_eq!(
-        refused("refuse", &[("model", "reflect")]),
-        "the agent set model to fixture, not reflect. It offers fixture, reflect. \
-            It refused: Model refused"
+        refused("refuse", &[("model", "test/reflect")]),
+        "the agent set model to test/fixture, not test/reflect. \
+            It offers test/fixture, test/reflect. It refused: Model refused"
     );
-    let broken_exe = paths.state().join("broken-exe");
-    fs::write(&broken_exe, "#!/no/such/interpreter\n").unwrap();
-    fs::set_permissions(&broken_exe, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::rename(broken_exe, paths.state().join("agent")).unwrap();
+    common::break_pi(&paths);
     refused("interpreter", &[]);
 }
 

@@ -47,8 +47,8 @@ const STDERR_TAIL: usize = 4096;
 
 pub(crate) struct Sessions {
     store: Store,
-    /// The harnesses this urd runs, the default first.
-    harnesses: Vec<Harness>,
+    /// Where to find programs, as `PATH` lists directories.
+    path: OsString,
     data: PathBuf,
     socket: PathBuf,
     park_after: Duration,
@@ -142,7 +142,8 @@ enum Input {
     Park,
 }
 
-fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
+/// The directories of `path` and those where users install programs, as `PATH` lists directories.
+pub(crate) fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
     let dirs = env::split_paths(path).filter(|dir| dir.is_absolute());
     let home = home.filter(|dir| dir.is_absolute());
     Ok(env::join_paths(
@@ -156,9 +157,6 @@ fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString> {
 }
 
 fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
-    if Path::new(program).is_absolute() {
-        return Ok(program.into());
-    }
     env::split_paths(path)
         .map(|dir| dir.join(program))
         .find(|file| {
@@ -166,34 +164,6 @@ fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
         .with_context(|| format!("{program} not found on PATH"))
-}
-
-/// The command that runs `program` in `directory`.
-fn program(program: &str, directory: &Path) -> Result<process::Command> {
-    let path = search_path(
-        &env::var_os("PATH").unwrap_or_default(),
-        env::home_dir().as_deref(),
-    )?;
-    let mut command = process::Command::new(find(&path, program)?);
-    command.current_dir(directory).env("PATH", path);
-    Ok(command)
-}
-
-/// The command that runs `launch` in `directory`, with piped standard streams.
-fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
-    let mut command = program(&launch.program, directory)?;
-    command
-        .args(&launch.args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for (key, value) in &launch.env {
-        match value {
-            Some(value) => command.env(key, value),
-            None => command.env_remove(key),
-        };
-    }
-    Ok(command)
 }
 
 /// `chosen` as settings an agent must start with, which ones without choices are.
@@ -204,6 +174,17 @@ fn required(chosen: BTreeMap<String, String>) -> impl Iterator<Item = Setting> {
         value,
         choices: Vec::new(),
     })
+}
+
+/// The harness with ID `id`, if there is one.
+fn harness(id: &str) -> Result<Harness> {
+    let mut harnesses = Harness::ALL.into_iter();
+    harnesses
+        .find(|harness| harness.id() == id)
+        .with_context(|| {
+            let ids = Harness::ALL.map(Harness::id);
+            format!("no agent {id}, only {}", ids.join(", "))
+        })
 }
 
 /// The existing directory at `path`, with symlinks resolved.
@@ -242,7 +223,7 @@ fn clear(shells: &Path) -> Result<()> {
 impl Sessions {
     pub fn open(
         paths: &Paths,
-        harnesses: Vec<Harness>,
+        path: OsString,
         log: Log,
         park_after: Duration,
     ) -> Result<Arc<Self>> {
@@ -257,7 +238,7 @@ impl Sessions {
                 watchers: Vec::new(),
             }),
             store,
-            harnesses,
+            path,
             data: paths.data().into(),
             socket: paths.socket(),
             park_after,
@@ -306,10 +287,34 @@ impl Sessions {
     }
 
     /// The directory `harness` keeps its files in, its own.
-    fn home(&self, harness: &Harness) -> Result<PathBuf> {
+    fn home(&self, harness: Harness) -> Result<PathBuf> {
         let home = self.data.join(harness.id());
         fs::create_dir_all(&home)?;
         Ok(home)
+    }
+
+    /// The command that runs `program` in `directory`.
+    fn program(&self, program: &str, directory: &Path) -> Result<process::Command> {
+        let mut command = process::Command::new(find(&self.path, program)?);
+        command.current_dir(directory).env("PATH", &self.path);
+        Ok(command)
+    }
+
+    /// The command that runs `launch` in `directory`, with piped standard streams.
+    fn command(&self, launch: &Launch, directory: &Path) -> Result<process::Command> {
+        let mut command = self.program(&launch.program, directory)?;
+        command
+            .args(&launch.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, value) in &launch.env {
+            match value {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
+        }
+        Ok(command)
     }
 
     /// Run `launch` in `directory`, for the session of `holder` if it serves one. The caller
@@ -319,7 +324,7 @@ impl Sessions {
             fs::create_dir_all(path.parent().context("file has no directory")?)?;
             fs::write(path, contents)?;
         }
-        let mut command = command(launch, directory)?;
+        let mut command = self.command(launch, directory)?;
         let _spawning = self.spawning.read().unwrap();
         let child = command.spawn()?;
         let pid = Pid::from_child(&child);
@@ -371,20 +376,6 @@ impl Sessions {
         }
     }
 
-    /// The harnesses this urd runs, the default first.
-    pub fn harnesses(&self) -> &[Harness] {
-        &self.harnesses
-    }
-
-    /// The harness with ID `id`, which the configuration may no longer list.
-    fn harness(&self, id: &str) -> Result<&Harness> {
-        let harness = self.harnesses.iter().find(|harness| harness.id() == id);
-        harness.with_context(|| {
-            let ids: Vec<_> = self.harnesses.iter().map(Harness::id).collect();
-            format!("no agent {id} is configured, only {}", ids.join(", "))
-        })
-    }
-
     /// Start an agent in `directory` with the `chosen` settings, and create a session of the
     /// user's for it to take `text` in. Until the agent runs on them there is no session.
     pub fn start(
@@ -397,10 +388,10 @@ impl Sessions {
     ) -> Result<i64> {
         let directory = existing(Path::new(directory))?;
         let path = directory.to_str().context("directory is not UTF-8")?;
-        let harness = self.harness(harness)?;
+        let harness = self::harness(harness)?;
         let name = harness.name();
         let id = self.store.reserve()?;
-        let (agent, launch, token) = self.agent(harness, id, None, &directory)?;
+        let (agent, launch, token) = self.agent(harness, id, None)?;
         let settings = required(chosen).collect();
         let mut conversation = Conversation {
             session: Session::new(None, settings, Pending::default(), Vec::new(), Vec::new()),
@@ -516,7 +507,7 @@ impl Sessions {
         settings.retain(|setting| !chosen.contains_key(&setting.id));
         pending.retain(|id, _| !chosen.contains_key(id));
         settings.extend(required(chosen));
-        let harness = self.harness(&harness)?;
+        let harness = self::harness(&harness)?;
         let slot = Arc::<Slot>::default();
         // Until the agent starts, so nothing else can reach the session first.
         let mut agent = slot.lock().unwrap();
@@ -788,14 +779,13 @@ impl Sessions {
         Ok(())
     }
 
-    /// How to run `harness` in `directory` for session `id`, resuming `conversation` if it has
+    /// How to run `harness` for session `id`, resuming `conversation` if it has
     /// one, and the token its tool server shows to act for the session.
     fn agent(
         &self,
-        harness: &Harness,
+        harness: Harness,
         id: i64,
         conversation: Option<&str>,
-        directory: &Path,
     ) -> Result<(Agent, Launch, String)> {
         let home = self.home(harness)?;
         let token = uuid::Uuid::new_v4().to_string();
@@ -806,7 +796,7 @@ impl Sessions {
             instructions: mcp::instructions(&session),
             args: vec!["mcp".into(), socket.into(), session, token.clone()],
         };
-        let (agent, launch) = Agent::start(harness, id, conversation, directory, &home, &tools);
+        let (agent, launch) = Agent::start(harness, id, conversation, &home, &tools);
         Ok((agent, launch, token))
     }
 
@@ -825,9 +815,9 @@ impl Sessions {
             settings,
             pending,
         } = setup;
-        let harness = self.harness(&harness)?;
+        let harness = self::harness(&harness)?;
         let directory = Path::new(&directory);
-        let (agent, launch, token) = self.agent(harness, id, conversation.as_deref(), directory)?;
+        let (agent, launch, token) = self.agent(harness, id, conversation.as_deref())?;
         let (tx, rx) = mpsc::sync_channel(4);
         let holder = Holder {
             session: id,

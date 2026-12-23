@@ -1,10 +1,9 @@
 //! Exercise child sessions through a real daemon, the tools it gives a scripted Claude Code
-//! and scripted children.
+//! and scripted Pi children.
 
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::thread;
 
 use rusqlite::Connection;
@@ -58,12 +57,12 @@ fn working<T>(paths: &Paths, calls: impl FnOnce() -> T) -> T {
     result
 }
 
-/// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`, and
+/// Has the Claude in `parent` start `name` on the scripted Pi in the folder `name`, and
 /// returns what it is told.
 fn child(paths: &Paths, name: &str, message: &str) -> String {
     fs::create_dir_all(paths.state().join(name)).unwrap();
     let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
-        "harness":"fixture"});
+        "harness":"pi"});
     working(paths, || {
         call(paths, "parent", "create_session", &arguments).unwrap()
     })
@@ -101,7 +100,7 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     let tests = session(&paths, "tests");
     assert_eq!(tests.parent, Some(parent));
     assert_eq!(session(&paths, "parent-1").parent, None);
-    start(&paths, "parent", "fixture");
+    start(&paths, "parent", "pi");
     session(&paths, "parent-2");
 
     working(&paths, || {
@@ -115,7 +114,7 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
         }
         refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
         let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
-        assert!(unknown.ends_with("only pi, claude, fixture"), "{unknown}");
+        assert!(unknown.ends_with("only pi, claude"), "{unknown}");
     });
     message(&paths, "parent-2", "three").unwrap_err();
     assert_eq!(sessions(&paths).len(), 3);
@@ -129,34 +128,35 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     let create = |name: &str, settings: Value| {
         fs::create_dir(paths.state().join(name)).unwrap();
         let arguments = json!({"name":name, "message":"one", "directory":format!("../{name}"),
-            "harness":"fixture", "settings":settings});
+            "harness":"pi", "settings":settings});
         working(&paths, || {
             call(&paths, "parent", "create_session", &arguments).unwrap()
         });
     };
     // Only Reflect takes a high effort.
-    create("chosen", json!({"effort":"high", "model":"reflect"}));
+    create("chosen", json!({"effort":"high", "model":"test/reflect"}));
     let completed = report("chosen", "Turn completed.\\n\\none");
     assert_eq!(told(&paths, 1), [completed]);
     let listed = call(&paths, "parent", "list_sessions", &json!({})).unwrap();
-    let chosen = r#""settings":{"effort":"high","model":"reflect"}"#;
+    let chosen = r#""settings":{"effort":"high","model":"test/reflect"}"#;
     assert!(listed.contains(chosen), "{listed}");
-    // Ahead of any real one on the search path.
-    let broken = paths.state().join("pi");
-    fs::write(&broken, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
-    fs::set_permissions(broken, fs::Permissions::from_mode(0o700)).unwrap();
-    let agents = call(&paths, "parent", "list_agents", &json!({})).unwrap();
-    let agents: Vec<Value> = (agents.lines())
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let agents = || -> Vec<Value> {
+        let agents = call(&paths, "parent", "list_agents", &json!({})).unwrap();
+        let agents = agents.lines().map(serde_json::from_str);
+        agents.collect::<Result<_, _>>().unwrap()
+    };
+    let model = json!({"id":"test/reflect", "name":"Reflect",
+        "efforts":["off", "minimal", "low", "medium", "high"]});
+    assert_eq!(agents()[0]["models"][1], model);
+    // One that can't run hides no other.
+    fs::write(paths.data().join("pi/fail"), "broken").unwrap();
     let failed = "Pi exited during startup: Code(1) broken";
-    assert_eq!(agents[0], json!({"id":"pi", "name":"Pi", "error":failed}));
-    let model = json!({"id":"fixture", "name":"fixture", "efforts":["off"]});
-    assert_eq!(agents[2]["models"][0], model);
+    let claude = json!({"id":"claude", "name":"Claude Code", "models":[]});
+    let pi = json!({"id":"pi", "name":"Pi", "error":failed});
+    assert_eq!(agents(), [pi, claude]);
 
     create("wrong", json!({"effort":"high"}));
-    let refused = "Stopped before taking your message: the agent set effort to off, not high. \
-        It offers off";
+    let refused = "Stopped before taking your message: the agent has no setting effort";
     assert_eq!(told(&paths, 2)[1], report("wrong", refused));
     // It runs as its agent started once it gets another message.
     message(&paths, "wrong", "two").unwrap();
@@ -180,7 +180,7 @@ fn an_agent_lists_and_reads_the_other_sessions() {
     message(&paths, "slow", "next").unwrap();
     let call = |tool, arguments| call(&paths, "parent", tool, &arguments);
 
-    let archived = start(&paths, "old", "fixture");
+    let archived = start(&paths, "old", "pi");
     let archive = RequestBody::ArchiveSession {
         session: archived,
         archived: true,
@@ -225,7 +225,7 @@ fn a_child_that_cannot_start_reports_why() {
     // The next urd finds a message for an agent it can't run.
     child(&paths, "delayed", "two");
     drop(daemon);
-    fs::write(paths.state().join("agent"), []).unwrap();
+    common::break_pi(&paths);
     let _daemon = scripted(&paths, &[]);
     let failed = report("delayed", "Stopped before taking your message:");
     until("the delayed child's failure reaching its parent", || {
@@ -302,15 +302,13 @@ fn a_stopped_session_refuses_messages_and_holds_reports_until_the_user_prompts_i
         let state = session(&paths, "tests").state;
         (state == SessionState::Stopped(Stop::User)).then_some(())
     });
-    let agent = paths.state().join("agent");
-    let aside = paths.state().join("aside");
-    fs::rename(&agent, &aside).unwrap();
+    let aside = common::break_pi(&paths);
     assert!(matches!(
         send(&paths, tests, "go on"),
         ResponseBody::Error { .. }
     ));
     message(&paths, "tests", "more").unwrap_err();
-    fs::rename(&aside, &agent).unwrap();
+    fs::rename(aside, paths.state().join("pi")).unwrap();
     assert_eq!(send(&paths, tests, "go on"), ResponseBody::Accepted);
     message(&paths, "tests", "more").unwrap();
 }

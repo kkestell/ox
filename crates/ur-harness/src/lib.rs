@@ -154,15 +154,6 @@ pub struct Model {
     pub efforts: Vec<Choice>,
 }
 
-/// What an agent asked for its models gives in answer to one line of its output.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Listed {
-    /// Bytes to write to the agent before it says more.
-    Write(Vec<u8>),
-    /// Every model it offers, in its order. None if it offers no choice.
-    Models(Vec<Model>),
-}
-
 /// ID of every agent's setting for the model.
 pub const MODEL: &str = "model";
 
@@ -201,7 +192,7 @@ impl Setting {
 pub enum Change {
     /// Startup succeeded with these settings.
     Ready(Vec<Setting>),
-    /// The agent reports its settings changed to these.
+    /// The settings the last configuration left, which [`Change::Configured`] follows.
     Settings(Vec<Setting>),
     /// The agent applied the setting last configured, or refused it for this reason.
     Configured(Result<(), String>),
@@ -254,7 +245,7 @@ pub fn tool_name(name: &str) -> &str {
 /// How to run one agent.
 #[derive(Debug)]
 pub struct Launch {
-    /// Executable, found on the search path unless absolute.
+    /// Executable to find on the search path.
     pub program: String,
     /// Arguments.
     pub args: Vec<OsString>,

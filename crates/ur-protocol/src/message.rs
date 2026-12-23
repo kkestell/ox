@@ -76,8 +76,7 @@ pub struct HarnessInfo {
     pub name: String,
 }
 
-/// When a session's agent needs the user's approval to use Ur's tools. It doesn't limit tools an
-/// ACP agent brings.
+/// When a session's agent needs the user's approval to use Ur's tools.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalMode {
@@ -952,17 +951,17 @@ mod tests {
         response(
             ResponseBody::Harnesses {
                 harnesses: vec![HarnessInfo {
-                    id: "goose".into(),
-                    name: "Goose".into(),
+                    id: "pi".into(),
+                    name: "Pi".into(),
                 }],
             },
-            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"}]}"#,
+            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"}]}"#,
         );
         request(
             RequestBody::ListModels {
-                harness: "goose".into(),
+                harness: "pi".into(),
             },
-            r#"{"id":1,"type":"list_models","harness":"goose"}"#,
+            r#"{"id":1,"type":"list_models","harness":"pi"}"#,
         );
         response(
             ResponseBody::Models {
@@ -985,7 +984,7 @@ mod tests {
                     parent: Some(7),
                     name: "tests".into(),
                     directory: "/tmp".into(),
-                    harness: "goose".into(),
+                    harness: "pi".into(),
                     title: "Read".into(),
                     settings: vec![Setting {
                         id: "model".into(),
@@ -1006,7 +1005,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

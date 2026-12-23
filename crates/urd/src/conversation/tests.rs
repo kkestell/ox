@@ -5,21 +5,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice, ToolServer};
+use ur_harness::{Change, ToolServer};
 use ur_protocol::ApprovalMode;
+
+use pi::{begin, finish, ready, refuse, start_with, took, working};
 
 use super::pending::Pending;
 use super::session::{Item, Outcome, ToolStatus};
 use super::*;
-
-fn goose() -> Harness {
-    Harness::Acp {
-        id: "goose".into(),
-        name: "Goose".into(),
-        command: vec!["goose".into(), "acp".into()],
-        env: [("GOOSE_PATH_ROOT".into(), "/goose".into())].into(),
-    }
-}
 
 pub(super) fn tools() -> ToolServer {
     ToolServer {
@@ -29,12 +22,6 @@ pub(super) fn tools() -> ToolServer {
             .into(),
         instructions: "You are session 1.".into(),
     }
-}
-
-/// The tool server of `tools`, as ACP lists it.
-fn servers() -> Value {
-    json!([{"name":"ur", "command":"/bin/urd", "env":[],
-        "args":["mcp", "/state/urd.sock", "1", "token"]}])
 }
 
 pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
@@ -53,30 +40,6 @@ fn from_user(text: &str) -> Message {
 
 pub(super) fn user(text: &str) -> Item {
     Item::Message(from_user(text))
-}
-
-fn start_with(conversation: Option<&str>, stored: Vec<Setting>) -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(
-        &goose(),
-        1,
-        conversation,
-        Path::new("/project"),
-        Path::new("/goose"),
-        &tools(),
-    );
-    assert_eq!(
-        (&*launch.program, &*launch.args),
-        ("goose", &["acp".into()][..])
-    );
-    assert_eq!(
-        launch.env,
-        [("GOOSE_PATH_ROOT".into(), Some("/goose".into()))]
-    );
-    (holding(agent, stored), Command::Write(launch.first))
-}
-
-fn start() -> (Conversation, Command) {
-    start_with(None, Vec::new())
 }
 
 /// Save `text` for the agent and return the command that gives it to the agent, if it can take it.
@@ -107,73 +70,6 @@ fn written(command: Command) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn event(c: &mut Conversation, record: &Value) {
-    assert_eq!(c.feed(format!("{record}\n").as_bytes()), None, "{record}");
-}
-
-fn reply(c: &mut Conversation, id: u64, result: &Value) -> Option<Command> {
-    let record = json!({"jsonrpc":"2.0", "id":id, "result":result});
-    c.feed(format!("{record}\n").as_bytes())
-}
-
-fn refuse(c: &mut Conversation, id: u64, message: &str) -> Option<Command> {
-    let record = json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32603, "message":message}});
-    c.feed(format!("{record}\n").as_bytes())
-}
-
-fn update(c: &mut Conversation, update: &Value) {
-    let params = json!({"sessionId":"s", "update":update});
-    event(
-        c,
-        &json!({"jsonrpc":"2.0", "method":"session/update", "params":params}),
-    );
-}
-
-fn chunk(c: &mut Conversation, kind: &str, text: &str) {
-    update(
-        c,
-        &json!({"sessionUpdate":kind, "content":{"type":"text", "text":text}}),
-    );
-}
-
-/// Configuration options with the model `model`, offering `efforts`, at the first effort.
-fn options(model: &str, efforts: &[&str]) -> Value {
-    let values = |values: &[&str]| -> Vec<Value> {
-        values
-            .iter()
-            .map(|v| json!({"value":v, "name":v}))
-            .collect()
-    };
-    json!([
-        {"id":"model", "name":"Model", "category":"model", "type":"select",
-            "currentValue":model, "options":values(&["fixture", "reflect"])},
-        {"id":"effort", "name":"Effort", "category":"thought_level", "type":"select",
-            "currentValue":efforts[0], "options":values(efforts)},
-    ])
-}
-
-const INITIALIZED: &str = r#"{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}"#;
-
-fn initialized() -> Value {
-    serde_json::from_str(INITIALIZED).unwrap()
-}
-
-fn ready() -> Conversation {
-    let (mut c, _) = start();
-    reply(&mut c, 1, &initialized()).unwrap();
-    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
-    assert_eq!(reply(&mut c, 2, &new), None);
-    assert_eq!(c.session.state, State::Ready);
-    c
-}
-
-/// Working on the prompt "hi", which has the ID 3.
-fn working() -> Conversation {
-    let mut c = ready();
-    send(&mut c, "hi").unwrap();
-    c
-}
-
 fn text(text: &str, complete: bool) -> Item {
     Item::Text {
         text: text.into(),
@@ -191,371 +87,14 @@ fn read_call(status: ToolStatus) -> Item {
     }
 }
 
-fn requested(c: &mut Conversation) {
-    let call = json!({"sessionUpdate":"tool_call", "toolCallId":"a", "title":"read",
-        "rawInput":{"path":"file.txt"}});
-    update(c, &call);
-}
-
-const END: &str = r#"{"stopReason":"end_turn"}"#;
-const CANCELLED: &str = r#"{"stopReason":"cancelled"}"#;
-
-fn end(c: &mut Conversation, id: u64, result: &str) -> Option<Command> {
-    reply(c, id, &serde_json::from_str(result).unwrap())
-}
-
-const RECORDING: &str = include_str!("../../tests/fixtures/goose/1.63.0.jsonl");
-
-#[test]
-fn recorded_reads() {
-    let (mut c, start) = start();
-    let mut sent = Some(written(start));
-    for line in RECORDING.split_inclusive('\n') {
-        let mut message: Value = serde_json::from_str(line).unwrap();
-        if message.get("id").is_some() && message.get("method").is_some() {
-            // The recording predates the tool server.
-            if message["method"] == "session/new" {
-                message["params"]["mcpServers"] = servers();
-            }
-            let prompt = &message["params"]["prompt"][0]["text"];
-            let sent = sent
-                .take()
-                .unwrap_or_else(|| written(send(&mut c, prompt.as_str().unwrap()).unwrap()));
-            assert_eq!(sent, message);
-            continue;
-        }
-        if let Some(command) = c.feed(line.as_bytes()) {
-            sent = Some(written(command));
-        }
-    }
-    let session = c.session;
-    assert_eq!(session.conversation.as_deref(), Some("20261218_3"));
-    assert_eq!(
-        values(&session.settings),
-        [
-            ("provider", "openai"),
-            ("model", "fixture"),
-            ("effort", "off")
-        ]
-    );
-    let read = |file: &str, result: &str| Item::Tool {
-        name: format!("shell · cat {file}"),
-        arguments: json!({"command":format!("cat {file}")}),
-        status: ToolStatus::Succeeded,
-        result: vec![json!({"type":"text","text":result})],
-    };
-    assert_eq!(
-        session.items,
-        [
-            user("Read first.txt and second.txt."),
-            read("first.txt", "part"),
-            read("second.txt", "two"),
-            text("part two", true),
-            Item::Outcome(Outcome::Completed)
-        ]
-    );
-    assert_eq!(session.state, State::Ready);
-}
-
-#[test]
-fn thoughts_answers_and_calls_take_turns() {
-    let mut c = working();
-    chunk(&mut c, "agent_thought_chunk", "look");
-    chunk(&mut c, "agent_thought_chunk", "ing");
-    chunk(&mut c, "agent_message_chunk", "an");
-    requested(&mut c);
-    chunk(&mut c, "agent_message_chunk", "swer");
-    // A user message is the prompt echoed, which the session already holds.
-    chunk(&mut c, "user_message_chunk", "hi");
-    assert_eq!(end(&mut c, 3, END), None);
-    assert_eq!(
-        c.session.items,
-        [
-            user("hi"),
-            Item::Text {
-                text: "looking".into(),
-                thinking: true,
-                complete: true
-            },
-            text("an", true),
-            read_call(ToolStatus::NotRun),
-            text("swer", true),
-            Item::Outcome(Outcome::Completed),
-        ]
-    );
-}
-
-#[test]
-fn tool_updates_track_each_call() {
-    let mut c = working();
-    let call = |id: &str, status: &str| {
-        json!({"sessionUpdate":"tool_call", "toolCallId":id, "title":"read",
-            "rawInput":{"path":"file.txt"}, "status":status})
-    };
-    let progress = |id: &str, fields: Value| {
-        let mut update = json!({"sessionUpdate":"tool_call_update", "toolCallId":id});
-        update
-            .as_object_mut()
-            .unwrap()
-            .extend(fields.as_object().unwrap().clone());
-        update
-    };
-    let output = |text: &str| json!([{"type":"content", "content":{"type":"text", "text":text}}]);
-    update(&mut c, &call("a", "pending"));
-    update(&mut c, &call("b", "in_progress"));
-    update(&mut c, &progress("a", json!({"status":"in_progress"})));
-    update(&mut c, &progress("b", json!({"content":output("partial")})));
-    update(
-        &mut c,
-        &progress("a", json!({"status":"failed", "content":output("first")})),
-    );
-    assert!(matches!(
-        c.session.items[2],
-        Item::Tool {
-            status: ToolStatus::Running,
-            ..
-        }
-    ));
-    let diff = json!({"type":"diff", "path":"/project/file.txt", "newText":"x"});
-    update(
-        &mut c,
-        &progress("b", json!({"status":"completed", "content":[diff]})),
-    );
-    update(&mut c, &call("c", "pending"));
-    update(&mut c, &call("d", "pending"));
-    update(
-        &mut c,
-        &progress(
-            "d",
-            json!({"status":"in_progress", "content":output("partial")}),
-        ),
-    );
-    c.interrupt(1).unwrap();
-    assert_eq!(end(&mut c, 3, CANCELLED), None);
-    for (item, expected, result) in [
-        (
-            1,
-            ToolStatus::Failed,
-            json!([{"type":"text", "text":"first"}]),
-        ),
-        (2, ToolStatus::Succeeded, json!([diff])),
-        (3, ToolStatus::NotRun, json!([])),
-        (
-            4,
-            ToolStatus::Unknown,
-            json!([{"type":"text", "text":"partial"}]),
-        ),
-    ] {
-        let Item::Tool {
-            status,
-            result: actual,
-            ..
-        } = &c.session.items[item]
-        else {
-            panic!()
-        };
-        assert_eq!((*status, json!(actual)), (expected, result));
-    }
-    assert_eq!(
-        c.session.items.last(),
-        Some(&Item::Outcome(Outcome::Interrupted))
-    );
-}
-
-#[test]
-fn interrupt_cancels_and_leaves_the_answer_incomplete() {
-    let mut c = working();
-    chunk(&mut c, "agent_message_chunk", "Partial");
-    assert_eq!(
-        written(c.interrupt(1).unwrap()),
-        json!({"jsonrpc":"2.0", "method":"session/cancel", "params":{"sessionId":"s"}})
-    );
-    assert_eq!(c.session.state, State::Interrupting(1));
-    assert_eq!(send(&mut c, "too soon"), None);
-    assert_eq!(end(&mut c, 3, CANCELLED), None);
-    assert_eq!(
-        c.session.items[1..],
-        [text("Partial", false), Item::Outcome(Outcome::Interrupted)]
-    );
-    c.deliver().unwrap();
-    assert_eq!(c.session.items[3], user("too soon"));
-    assert_eq!(c.interrupt(1), None);
-    assert_eq!(c.session.state, State::Working(2));
-}
-
-#[test]
-fn steers_follow_the_turn_in_order_and_interrupt_drops_the_rest() {
-    let mut c = working();
-    for steer in ["left", "right"] {
-        assert_eq!(send(&mut c, steer), Some(Command::Write(Vec::new())));
-    }
-    assert_eq!(queued(&c), ["left", "right"]);
-    chunk(&mut c, "agent_message_chunk", "done");
-    let next = written(end(&mut c, 3, END).unwrap());
-    assert_eq!(
-        next,
-        json!({"jsonrpc":"2.0", "id":4, "method":"session/prompt",
-            "params":{"sessionId":"s", "prompt":[{"type":"text", "text":"left"}]}})
-    );
-    assert_eq!(queued(&c), ["right"]);
-    assert_eq!(c.session.state, State::Working(1));
-    c.interrupt(1).unwrap();
-    // The turn ended before the agent saw the cancellation.
-    assert_eq!(end(&mut c, 4, END), None);
-    assert_eq!(queued(&c), [] as [&str; 0]);
-    assert_eq!(
-        c.session.items,
-        [
-            user("hi"),
-            text("done", true),
-            user("left"),
-            Item::Outcome(Outcome::Completed)
-        ]
-    );
-    assert_eq!(c.session.state, State::Ready);
-}
-
-#[test]
-fn turns_end_with_the_stop_reason_or_error() {
-    for (result, outcome) in [
-        (json!({"stopReason":"max_tokens"}), Outcome::Truncated),
-        (
-            json!({"stopReason":"refusal"}),
-            Outcome::Failed("The agent refused".into()),
-        ),
-    ] {
-        let mut c = working();
-        assert_eq!(reply(&mut c, 3, &result), None);
-        assert_eq!(c.session.items[1], Item::Outcome(outcome));
-    }
-    let mut c = working();
-    let error = json!({"jsonrpc":"2.0", "id":3,
-        "error":{"code":-32603, "message":"Internal error", "data":"HTTP 429"}});
-    event(&mut c, &error);
-    assert_eq!(
-        c.session.items[1],
-        Item::Outcome(Outcome::Failed("Internal error: HTTP 429".into()))
-    );
-    assert_eq!(c.session.state, State::Ready);
-}
-
-#[test]
-fn permission_requests_are_allowed_and_other_requests_refused() {
-    let mut c = working();
-    let options = json!([{"optionId":"no", "kind":"reject_once"},
-        {"optionId":"always", "kind":"allow_always"}, {"optionId":"yes", "kind":"allow_once"}]);
-    let ask = json!({"jsonrpc":"2.0", "id":"p", "method":"session/request_permission",
-        "params":{"sessionId":"s", "options":options, "toolCall":{"toolCallId":"a"}}});
-    let read = json!({"jsonrpc":"2.0", "id":7, "method":"fs/read_text_file", "params":{}});
-    let bytes = format!("{ask}\n{read}\n");
-    let Some(Command::Write(answers)) = c.feed(bytes.as_bytes()) else {
-        panic!("no answers")
-    };
-    let answers: Vec<Value> = answers
-        .trim_ascii_end()
-        .split(|&b| b == b'\n')
-        .map(|line| serde_json::from_slice(line).unwrap())
-        .collect();
-    assert_eq!(
-        answers,
-        [
-            json!({"jsonrpc":"2.0", "id":"p",
-                "result":{"outcome":{"outcome":"selected", "optionId":"yes"}}}),
-            json!({"jsonrpc":"2.0", "id":7,
-                "error":{"code":-32601, "message":"Method not found"}}),
-        ]
-    );
-}
-
-#[test]
-fn fragmented_records() {
-    let records = concat!(
-        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"a\uD83D\uDE03"}}}}"#,
-        "\r\n",
-        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"café\n"}}}}"#,
-        "\n",
-    );
-    let mut c = working();
-    for byte in records.as_bytes() {
-        assert_eq!(c.feed(&[*byte]), None);
-    }
-    assert_eq!(c.session.items[1], text("a😃café\n", false));
-    let mut together = working();
-    assert_eq!(together.feed(records.as_bytes()), None);
-    assert_eq!(together.session.items, c.session.items);
-}
-
-#[test]
-fn malformed_work_stops_the_agent() {
-    for input in [
-        "not JSON",
-        "[]",
-        r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"bored"}}"#,
-        r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"missing"}}}"#,
-    ] {
-        let mut c = working();
-        requested(&mut c);
-        assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
-        c.exited(ChildExit::Code(1));
-        assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
-        assert_eq!(c.session.items[1], read_call(ToolStatus::Unknown));
-    }
-}
-
-#[test]
-fn failed_or_unresumable_startup_stops_the_agent() {
-    let refused = |c: &mut Conversation| refuse(c, 1, "Authentication required");
-    let version = |c: &mut Conversation| reply(c, 1, &json!({"protocolVersion":2}));
-    let unresumable = |c: &mut Conversation| reply(c, 1, &json!({"protocolVersion":1}));
-    let unknown = |c: &mut Conversation| {
-        reply(c, 1, &initialized()).unwrap();
-        refuse(c, 2, "Resource not found")
-    };
-    for (conversation, input) in [
-        (None, refused as fn(&mut Conversation) -> Option<Command>),
-        (None, version),
-        (Some("s"), unresumable),
-        (Some("s"), unknown),
-    ] {
-        let (mut c, _) = start_with(conversation, Vec::new());
-        assert_eq!(input(&mut c), Some(Command::Stop));
-        assert_eq!(send(&mut c, "no"), None);
-        assert_eq!(c.stop(), None);
-        c.exited(ChildExit::Code(0));
-        assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
-    }
-}
-
-#[test]
-fn resuming_loads_the_conversation_without_replaying_it() {
-    let (mut c, _) = start_with(Some("s"), Vec::new());
-    let load = written(reply(&mut c, 1, &initialized()).unwrap());
-    assert_eq!(
-        load,
-        json!({"jsonrpc":"2.0", "id":2, "method":"session/load",
-            "params":{"sessionId":"s", "cwd":"/project", "mcpServers":servers()}})
-    );
-    chunk(&mut c, "user_message_chunk", "earlier");
-    chunk(&mut c, "agent_message_chunk", "reply");
-    let loaded = json!({"configOptions":options("reflect", &["low", "high"])});
-    assert_eq!(reply(&mut c, 2, &loaded), None);
-    assert_eq!(c.session.state, State::Ready);
-    assert_eq!(c.session.items, []);
-    assert_eq!(c.session.conversation, None);
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "reflect"), ("effort", "low")]
-    );
-}
-
 #[test]
 fn stop_is_final_even_if_replies_arrive_before_exit() {
     let mut interrupted = working();
     interrupted.interrupt(1).unwrap();
-    for mut c in [start().0, ready(), working(), interrupted] {
+    for mut c in [start_with(Vec::new()).0, ready(), working(), interrupted] {
         assert_eq!(c.stop(), Some(Command::Stop));
         assert!(matches!(c.session.state, State::Stopping { .. }));
-        assert_eq!(end(&mut c, 3, END), None);
+        finish(&mut c);
         assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.interrupt(1), None);
         c.exited(ChildExit::Code(0));
@@ -638,7 +177,7 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message) -> i64 {
         id,
         child: parent.map(|parent| (parent, &name)),
         directory: "/project",
-        harness: "goose",
+        harness: "pi",
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
@@ -717,7 +256,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let (store, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
     let summary = &store.summaries().unwrap()[&id];
-    assert_eq!(summary.harness, "goose");
+    assert_eq!(summary.harness, "pi");
     assert_eq!(
         summary.state,
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
@@ -941,144 +480,45 @@ fn values(settings: &[Setting]) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// The settings `options` reports.
-fn reported(options: &Value) -> Vec<Setting> {
+/// The settings of Pi on `model` and `effort`.
+fn on(model: &str, effort: &str) -> Vec<Setting> {
     let mut c = ready();
-    let changed = json!({"sessionUpdate":"config_option_update", "configOptions":options});
-    update(&mut c, &changed);
+    choose(&mut c, "model", model).unwrap();
+    assert_eq!(took(&mut c, 2, model, effort), None);
     c.session.settings
 }
 
 #[test]
-fn settings_are_the_select_options_but_the_mode() {
-    let options = json!([
-        {"id":"provider", "name":"Provider", "type":"select", "currentValue":"local",
-            "options":[{"value":"local", "name":"Local"}]},
-        {"id":"mode", "name":"Mode", "category":"mode", "type":"select", "currentValue":"auto",
-            "options":[{"value":"auto", "name":"Auto"}]},
-        {"id":"fast", "name":"Fast", "type":"boolean", "currentValue":false},
-        {"id":"model", "name":"Model", "category":"model", "type":"select", "currentValue":"terra",
-            "options":[{"group":"a", "name":"A", "options":[{"value":"opus", "name":"Opus"}]},
-                {"group":"o", "name":"O", "options":[{"value":"terra", "name":"Terra"}]}]},
-    ]);
-    let choice = |value: &str, name: &str| Choice {
-        value: value.into(),
-        name: name.into(),
-    };
-    assert_eq!(
-        reported(&options),
-        [
-            Setting {
-                id: "provider".into(),
-                name: "Provider".into(),
-                value: "local".into(),
-                choices: vec![choice("local", "Local")],
-            },
-            Setting {
-                id: "model".into(),
-                name: "Model".into(),
-                value: "terra".into(),
-                choices: vec![choice("opus", "Opus"), choice("terra", "Terra")],
-            },
-        ]
-    );
-}
-
-#[test]
 fn startup_applies_the_stored_values_the_agent_offers_in_order() {
-    let mut stored = reported(&options("reflect", &["off", "high"]));
-    stored[1].value = "high".into();
-    let (mut c, _) = start_with(None, stored);
-    reply(&mut c, 1, &initialized()).unwrap();
-    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
-    let model = written(reply(&mut c, 2, &new).unwrap());
-    assert_eq!(
-        model,
-        json!({"jsonrpc":"2.0", "id":3, "method":"session/set_config_option",
-            "params":{"sessionId":"s", "configId":"model", "value":"reflect"}})
-    );
+    let (mut c, _) = start_with(on("loopback/reflect", "high"));
+    assert_eq!(asked(begin(&mut c)), ("model", "loopback/reflect".into()));
     assert_eq!(c.session.state, State::Starting);
     // An agent that ends startup now leaves the stored values to apply next time.
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "reflect"), ("effort", "high")]
-    );
-    let selected = json!({"configOptions":options("reflect", &["low", "high"])});
-    let effort = written(reply(&mut c, 3, &selected).unwrap());
-    assert_eq!(
-        effort,
-        json!({"jsonrpc":"2.0", "id":4, "method":"session/set_config_option",
-            "params":{"sessionId":"s", "configId":"effort", "value":"high"}})
-    );
+    let stored = [("model", "loopback/reflect"), ("effort", "high")];
+    assert_eq!(values(&c.session.settings), stored);
+    let effort = took(&mut c, 2, "loopback/reflect", "medium");
+    assert_eq!(asked(effort), ("effort", "high".into()));
     assert_eq!(c.session.state, State::Starting);
-    let selected = json!({"configOptions":options("reflect", &["high", "low"])});
-    assert_eq!(reply(&mut c, 4, &selected), None);
+    assert_eq!(took(&mut c, 4, "loopback/reflect", "high"), None);
     assert_eq!(c.session.state, State::Ready);
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "reflect"), ("effort", "high")]
-    );
+    assert_eq!(values(&c.session.settings), stored);
 
-    // The agent refuses the stored model, and its own doesn't offer the stored effort.
-    let stored = reported(&options("reflect", &["max"]));
-    let (mut c, _) = start_with(None, stored);
-    reply(&mut c, 1, &initialized()).unwrap();
-    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
-    reply(&mut c, 2, &new).unwrap();
-    assert_eq!(refuse(&mut c, 3, "Invalid params"), None);
+    // The agent refuses the stored model, and its own takes no effort.
+    let (mut c, _) = start_with(on("loopback/reflect", "high"));
+    begin(&mut c).unwrap();
+    refuse(&mut c, 2, "Model not found");
     assert_eq!(c.session.state, State::Ready);
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "fixture"), ("effort", "off")]
-    );
+    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 }
 
 #[test]
-fn startup_applies_the_model_before_the_effort_whatever_the_agents_order() {
-    let effort_first = |model, efforts: &[&str]| {
-        let mut options = options(model, efforts);
-        options.as_array_mut().unwrap().reverse();
-        options
-    };
-    let mut c = choosing("reflect", "high");
-    let new = json!({"sessionId":"s", "configOptions":effort_first("fixture", &["off"])});
-    let model = written(reply(&mut c, 2, &new).unwrap());
-    assert_eq!(model["params"]["value"], "reflect");
-    let selected = json!({"configOptions":effort_first("reflect", &["low", "high"])});
-    let effort = written(reply(&mut c, 3, &selected).unwrap());
-    assert_eq!(effort["params"]["value"], "high");
-}
-
-#[test]
-fn an_agent_that_drops_a_chosen_setting_fails_to_start() {
-    let mut c = choosing("reflect", "off");
-    let offered = options("fixture", &["off"]);
-    let effort = [&offered[1]];
-    // In one read, it offers the model and takes it back.
-    let new = json!({"jsonrpc":"2.0", "id":2,
-        "result":{"sessionId":"s", "configOptions":offered}});
-    let dropped = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"s",
-        "update":{"sessionUpdate":"config_option_update", "configOptions":effort}}});
-    c.feed(format!("{new}\n{dropped}\n").as_bytes());
-    let State::Stopping { reason, .. } = &c.session.state else {
-        panic!("{:?}", c.session.state)
-    };
-    let missing = "the agent has no setting model";
-    assert_eq!(*reason, Stop::Failed(missing.into()));
-}
-
-/// An initialized agent that must start on `model` and `effort`.
-fn choosing(model: &str, effort: &str) -> Conversation {
-    let chosen = |(id, value): (&str, &str)| Setting {
-        id: id.into(),
-        name: id.into(),
-        value: value.into(),
-        choices: Vec::new(),
-    };
-    let stored = [("effort", effort), ("model", model)].map(chosen);
-    let (mut c, _) = start_with(None, stored.into());
-    reply(&mut c, 1, &initialized()).unwrap();
-    c
+fn startup_applies_the_model_before_the_effort_whatever_their_order() {
+    let mut stored = on("loopback/reflect", "high");
+    stored.reverse();
+    let (mut c, _) = start_with(stored);
+    assert_eq!(asked(begin(&mut c)).0, "model");
+    let effort = took(&mut c, 2, "loopback/reflect", "medium");
+    assert_eq!(asked(effort), ("effort", "high".into()));
 }
 
 /// Choose `value` for `setting` and return what the agent is then sent.
@@ -1101,161 +541,131 @@ fn next() -> Prompt {
     }
 }
 
-/// The setting and value `command` asks the agent for.
-fn asked(command: Option<Command>) -> (Value, Value) {
-    let mut request = written(command.unwrap());
-    assert_eq!(request["method"], "session/set_config_option");
-    let params = &mut request["params"];
-    (params["configId"].take(), params["value"].take())
+/// The setting and value `command` asks Pi for.
+fn asked(command: Option<Command>) -> (&'static str, String) {
+    let request = written(command.unwrap());
+    let field = |name: &str| request[name].as_str().unwrap();
+    match field("type") {
+        "set_model" => (
+            "model",
+            format!("{}/{}", field("provider"), field("modelId")),
+        ),
+        "set_thinking_level" => ("effort", field("level").into()),
+        other => panic!("{other}"),
+    }
 }
 
 #[test]
 fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
     let mut c = working();
     // The effort is one only Reflect takes.
-    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
     assert_eq!(choose(&mut c, "effort", "low"), None);
     assert_eq!(choose(&mut c, "effort", "high"), None);
     c.session.wait(vec![next()]);
     assert_eq!(c.deliver(), None, "a message for the new settings steers");
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "fixture"), ("effort", "off")]
-    );
+    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
 
-    reply(&mut c, 3, &json!({"stopReason":"end_turn"}));
-    assert_eq!(asked(c.deliver()), (json!("model"), json!("reflect")));
+    finish(&mut c);
+    let model = ("model", "loopback/reflect".into());
+    assert_eq!(asked(c.deliver()), model);
     assert_eq!(c.deliver(), None, "one change at a time");
-    let on = |effort: &str| {
-        let mut on = options("reflect", &["low", "high"]);
-        on[1]["currentValue"] = effort.into();
-        json!({"configOptions":on})
-    };
-    reply(&mut c, 4, &on("low"));
-    assert_eq!(asked(c.deliver()), (json!("effort"), json!("high")));
+    assert_eq!(took(&mut c, 3, "loopback/reflect", "medium"), None);
+    assert_eq!(asked(c.deliver()), ("effort", "high".into()));
     assert_eq!(c.deliver(), None);
-    reply(&mut c, 5, &on("high"));
+    assert_eq!(took(&mut c, 5, "loopback/reflect", "high"), None);
     assert_eq!(pending(&c), (vec![], None));
     assert_eq!(
         values(&c.session.settings),
-        [("model", "reflect"), ("effort", "high")]
+        [("model", "loopback/reflect"), ("effort", "high")]
     );
     let next = written(c.deliver().unwrap());
-    assert_eq!(next["method"], "session/prompt");
+    assert_eq!(next["type"], "prompt");
 }
 
 #[test]
 fn the_latest_choice_wins_even_over_one_the_agent_is_applying() {
     let mut c = working();
-    choose(&mut c, "model", "reflect");
-    choose(&mut c, "model", "fixture");
+    choose(&mut c, "model", "loopback/reflect");
+    choose(&mut c, "model", "loopback/fixture");
     assert_eq!(pending(&c), (vec![], None), "the agent is on it");
 
     let mut c = ready();
-    let first = choose(&mut c, "model", "reflect");
-    assert_eq!(asked(first), (json!("model"), json!("reflect")));
-    assert_eq!(choose(&mut c, "model", "fixture"), None);
-    assert_eq!(pending(&c), (vec![("model", "fixture")], None));
-    let reflect = json!({"configOptions":options("reflect", &["low", "high"])});
-    reply(&mut c, 3, &reflect);
-    assert_eq!(asked(c.deliver()), (json!("model"), json!("fixture")));
+    let first = choose(&mut c, "model", "loopback/reflect");
+    assert_eq!(asked(first), ("model", "loopback/reflect".into()));
+    assert_eq!(choose(&mut c, "model", "loopback/fixture"), None);
+    assert_eq!(pending(&c), (vec![("model", "loopback/fixture")], None));
+    assert_eq!(took(&mut c, 2, "loopback/reflect", "medium"), None);
+    assert_eq!(asked(c.deliver()), ("model", "loopback/fixture".into()));
 }
 
 #[test]
 fn an_answer_for_the_last_model_leaves_the_effort_chosen_for_the_next() {
-    let on = |model: &str, effort: &str| {
-        let mut on = options(model, &["low", "high"]);
-        on[1]["currentValue"] = effort.into();
-        json!({"configOptions":on})
-    };
     let mut c = ready();
-    choose(&mut c, "model", "reflect").unwrap();
-    reply(&mut c, 3, &on("reflect", "low"));
-    let high = (json!("effort"), json!("high"));
+    choose(&mut c, "model", "loopback/reflect").unwrap();
+    assert_eq!(took(&mut c, 2, "loopback/reflect", "low"), None);
+    let high = ("effort", "high".into());
     assert_eq!(asked(choose(&mut c, "effort", "high")), high);
-    assert_eq!(choose(&mut c, "model", "fixture"), None);
+    assert_eq!(choose(&mut c, "model", "b/shared"), None);
     assert_eq!(choose(&mut c, "effort", "high"), None);
     c.session.wait(vec![next()]);
 
-    reply(&mut c, 4, &on("reflect", "high"));
-    assert_eq!(asked(c.deliver()), (json!("model"), json!("fixture")));
-    reply(&mut c, 5, &on("fixture", "low"));
+    assert_eq!(took(&mut c, 4, "loopback/reflect", "high"), None);
+    assert_eq!(asked(c.deliver()), ("model", "b/shared".into()));
+    assert_eq!(took(&mut c, 6, "b/shared", "low"), None);
     assert_eq!(asked(c.deliver()), high);
 }
 
 #[test]
 fn a_choice_the_agent_accepts_without_applying_is_refused() {
     let mut c = ready();
-    choose(&mut c, "model", "reflect").unwrap();
-    let kept = json!({"configOptions":options("fixture", &["off"])});
-    reply(&mut c, 3, &kept);
-    let refused = "the agent accepted reflect for model but didn’t apply it";
+    choose(&mut c, "model", "loopback/reflect").unwrap();
+    assert_eq!(took(&mut c, 2, "loopback/fixture", "off"), None);
+    let refused = "the agent accepted loopback/reflect for model but didn’t apply it";
     assert_eq!(pending(&c), (vec![], Some(refused)));
 }
 
 #[test]
 fn a_refused_choice_leaves_the_settings_and_says_why_until_the_next() {
     let mut c = working();
-    choose(&mut c, "model", "reflect");
+    choose(&mut c, "model", "loopback/reflect");
     choose(&mut c, "effort", "high");
-    reply(&mut c, 3, &json!({"stopReason":"end_turn"}));
+    finish(&mut c);
     c.deliver().unwrap();
-    refuse(&mut c, 4, "Invalid params");
+    refuse(&mut c, 3, "Model not found");
     // The effort was for the model refused.
-    assert_eq!(pending(&c), (vec![], Some("Invalid params")));
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "fixture"), ("effort", "off")]
-    );
+    assert_eq!(pending(&c), (vec![], Some("Model not found")));
+    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
     c.session.wait(vec![next()]);
     let next = written(c.deliver().unwrap());
-    assert_eq!(next["method"], "session/prompt");
+    assert_eq!(next["type"], "prompt");
 
-    choose(&mut c, "model", "reflect");
-    assert_eq!(pending(&c), (vec![("model", "reflect")], None));
+    choose(&mut c, "model", "loopback/reflect");
+    let reflect = || (vec![("model", "loopback/reflect")], None);
+    assert_eq!(pending(&c), reflect());
     let unknown = c.session.choose("model".into(), "other".into());
     let unknown = unknown.unwrap_err().to_string();
     assert_eq!(unknown, "the agent doesn’t offer other for model");
-    assert_eq!(pending(&c), (vec![("model", "reflect")], None));
-}
-
-#[test]
-fn a_choice_the_agent_withdraws_is_dropped() {
-    let mut c = working();
-    choose(&mut c, "model", "reflect");
-    let withdrawn = json!({"sessionUpdate":"config_option_update", "configOptions":[]});
-    update(&mut c, &withdrawn);
-    let refused = "the agent doesn’t offer reflect for model";
-    assert_eq!(pending(&c), (vec![], Some(refused)));
+    assert_eq!(pending(&c), reflect());
 }
 
 #[test]
 fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
-    let stored = reported(&options("fixture", &["off"]));
-    let (mut c, _) = start_with(None, stored);
-    assert_eq!(choose(&mut c, "model", "reflect"), None);
-    reply(&mut c, 1, &initialized()).unwrap();
-    let new = json!({"sessionId":"s", "configOptions":options("fixture", &["off"])});
-    assert_eq!(reply(&mut c, 2, &new), None);
-    assert_eq!(asked(c.deliver()), (json!("model"), json!("reflect")));
+    let (mut c, _) = start_with(ready().session.settings);
+    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
+    assert_eq!(begin(&mut c), None);
+    assert_eq!(asked(c.deliver()), ("model", "loopback/reflect".into()));
 
     c.stop().unwrap();
-    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
     c.exited(ChildExit::Code(0));
-    assert_eq!(pending(&c).0, [("model", "reflect")]);
+    assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);
 }
 
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
 
 fn start_claude() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(
-        &Harness::Claude,
-        1,
-        None,
-        Path::new("/project"),
-        Path::new("/claude"),
-        &tools(),
-    );
+    let (agent, launch) = Agent::start(Harness::Claude, 1, None, Path::new("/claude"), &tools());
     assert_eq!(
         launch.args.last().unwrap(),
         "--session-id=00000000-0000-4000-8000-000000000001"

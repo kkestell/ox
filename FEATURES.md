@@ -38,15 +38,11 @@ stopping the work.
 
 ### Agents and settings
 
-- Choose a harness for each session, and the model, reasoning effort, and
-  approval mode it starts on.
+- Choose a harness, Pi or Claude Code, for each session, and the model,
+  reasoning effort, and approval mode it starts on.
   - Ur asks the harness which models it offers and which efforts each takes.
     It suggests what you last used with that harness.
   - A session that can't start as chosen says why and leaves its draft.
-  - Pi and Claude Code are built in.
-  - Add Agent Client Protocol (ACP) agents in `~/.config/ur/config.json` by
-    specifying a name, ID, command, arguments, and environment variables.
-    Ur has integration tests for Goose.
 - Change the model, reasoning effort, or other settings the harness offers at
   any time.
   - During a turn, a change waits for the turn to end, and messages sent after
@@ -60,7 +56,6 @@ stopping the work.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
   - Pi and Claude Code get no other tools but Ur's.
-  - ACP agents get them beside the tools they bring.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 
@@ -96,12 +91,9 @@ stopping the work.
 - Stopping the turn withdraws the calls that wait.
 - Children start in their parent's mode.
 
-**Manual doesn't restrict the tools an ACP agent brings.** The ACP adapter
-selects an allow option whenever such an agent asks for permission.
-
 ### Delegation and coordination
 
-Pi, Claude Code, and configured ACP agents have eight Ur session tools:
+Pi and Claude Code have eight Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -206,8 +198,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Ur-owned tools
 
-- Replace the tools ACP agents bring, and verify every agent's tool list before
-  its first prompt.
+- Verify every agent's tool list before its first prompt.
 - Bind each call to its turn and transcript entry, and cancel one the agent
   gives up on.
 - Reject edits of files that changed since the agent read them, and return

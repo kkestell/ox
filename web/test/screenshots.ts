@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer, urdSocket } from "../src/server";
@@ -8,51 +8,54 @@ const fixtures = resolve(import.meta.dir, "../../crates/urd/tests/fixtures");
 
 type Capture = (name: string, ready: Locator) => Promise<void>;
 
-/** Feed the scripted ACP agent a transcript with a gate before its last chunk. */
+/** Feed the scripted Pi a transcript with a gate before its last chunk. */
 async function prepareTranscript(directory: string) {
-  const text = (sessionUpdate: string, text: string) => ({
-    sessionUpdate,
-    content: { type: "text", text },
+  const delta = (type: string, delta: string) => ({
+    type: "message_update",
+    assistantMessageEvent: { type, contentIndex: 0, delta },
   });
-  const update = (update: object) =>
-    `${JSON.stringify({
-      jsonrpc: "2.0",
-      method: "session/update",
-      params: { sessionId: "s", update },
-    })}\n`;
+  const thinking =
+    "Check which targets the project requires before suggesting a command.";
+  const toolCallId = "makefile";
   const events = [
-    text(
-      "agent_thought_chunk",
-      "Check which targets the project requires before suggesting a command.",
-    ),
+    delta("thinking_delta", thinking),
     {
-      sessionUpdate: "tool_call",
-      toolCallId: "makefile",
-      title: "read",
-      rawInput: { path: "Makefile" },
+      type: "message_end",
+      message: {
+        role: "assistant",
+        stopReason: "toolUse",
+        content: [
+          { type: "thinking", thinking },
+          {
+            type: "toolCall",
+            id: toolCallId,
+            name: "read",
+            arguments: { path: "Makefile" },
+          },
+        ],
+      },
     },
+    { type: "tool_execution_start", toolCallId },
     {
-      sessionUpdate: "tool_call_update",
-      toolCallId: "makefile",
-      status: "completed",
-      content: [
-        {
-          type: "content",
-          content: { type: "text", text: "Targets: lint, test" },
-        },
-      ],
+      type: "tool_execution_end",
+      toolCallId,
+      result: { content: [{ type: "text", text: "Targets: lint, test" }] },
+      isError: false,
+      durationMs: 1,
     },
-    text(
-      "agent_message_chunk",
+    delta(
+      "text_delta",
       "### Build checks\n\nRun the two checks from the workspace root.\n\n```sh\nmake lint\nmake test\n```\n\n",
     ),
   ];
-  const last = text(
-    "agent_message_chunk",
+  const last = delta(
+    "text_delta",
     "[Ur's project rules](https://example.com/project-rules) call for both checks.",
   );
-  await Bun.write(join(directory, "events"), events.map(update).join(""));
-  await Bun.write(join(directory, "answer"), update(last));
+  const lines = (records: object[]) =>
+    records.map((record) => `${JSON.stringify(record)}\n`).join("");
+  await Bun.write(join(directory, "events"), lines(events));
+  await Bun.write(join(directory, "answer"), lines([last]));
 }
 
 /** Have the scripted Claude in `directory` call `name` through the tool server an agent uses. */
@@ -92,7 +95,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     await tab.getByRole("textbox", { name: "Absolute path" }).fill(path);
     await button("Add").click();
   };
-  const draft = async (folder: string, text: string, agent = "fixture") => {
+  const draft = async (folder: string, text: string, agent = "pi") => {
     const directory = join(root, folder);
     await mkdir(directory);
     await add.click();
@@ -121,7 +124,9 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const title = "inspect the build configuration";
   const workspace = await draft("switchyard", title);
   await prepareTranscript(workspace);
-  await tab.getByRole("combobox", { name: "Model" }).selectOption("reflect");
+  await tab
+    .getByRole("combobox", { name: "Model" })
+    .selectOption("test/reflect");
   await tab.getByRole("combobox", { name: "Effort" }).selectOption("high");
   await capture("05-draft", heading(title));
   await button("Send").click();
@@ -151,7 +156,9 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByRole("region", { name: "Steers waiting" })
       .getByText("Focus on startup failures."),
   );
-  await tab.getByRole("combobox", { name: "Model" }).selectOption("fixture");
+  await tab
+    .getByRole("combobox", { name: "Model" })
+    .selectOption("test/fixture");
   await capture(
     "10-settings-pending",
     tab.getByPlaceholder("Ask anything after this turn"),
@@ -187,8 +194,11 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Send").click();
   await capture("16-agent-failure", tab.getByRole("alertdialog"));
   await button("OK").click();
-  await draft("unlisted", "Check the model list", "pi");
+  const fail = join(root, "data/pi/fail");
+  await Bun.write(fail, "Not logged in\n");
+  await draft("unlisted", "Check the model list");
   await capture("17-models-error", button("Retry"));
+  await rm(fail);
 
   const family = await draft("checks", "Review the test plan", "claude");
   await button("Send").click();
@@ -199,7 +209,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await callTool(family, "create_session", {
     name: "test-review",
     message: "Check that the build runs the test suite.",
-    harness: "fixture",
+    harness: "pi",
   });
   await capture(
     "18-child-report",
@@ -256,19 +266,8 @@ async function captureTheme(
     UR_DATA_DIR: join(root, "data"),
   };
   try {
-    const config = join(root, ".config", "ur");
-    await mkdir(config, { recursive: true });
-    await Bun.write(
-      join(config, "config.json"),
-      JSON.stringify({
-        agents: [{ id: "fixture", name: "Fixture", command: ["agent"] }],
-      }),
-    );
-    await copyFile(join(fixtures, "acp/agent"), join(root, "agent"));
-    await copyFile(join(fixtures, "claude/agent"), join(root, "claude"));
-    // Before one installed here, which urd would find.
-    const pi = "#!/bin/sh\necho Not logged in >&2\nexit 1\n";
-    await writeFile(join(root, "pi"), pi, { mode: 0o755 });
+    for (const agent of ["pi", "claude"])
+      await copyFile(join(fixtures, agent, "agent"), join(root, agent));
     const server = startServer({ urd: urdSocket(env), page, port: 0 });
     try {
       await using tab = await browser.newPage({

@@ -16,9 +16,9 @@ fn ask(harness: &str) -> RequestBody {
     }
 }
 
-/// The directory of the scripted ACP agent, where it runs to list its models.
+/// The directory of the scripted Pi, where it runs to list its models.
 fn home(paths: &Paths) -> PathBuf {
-    let home = paths.data().join("fixture");
+    let home = paths.data().join("pi");
     fs::create_dir_all(&home).unwrap();
     home
 }
@@ -28,7 +28,7 @@ fn unanswered(paths: &Paths) -> (Client, u32) {
     let home = home(paths);
     fs::write(home.join("hang"), []).unwrap();
     let client = Client::new(paths);
-    client.send(1, ask("fixture"));
+    client.send(1, ask("pi"));
     let agent = until("the agent hanging", || {
         fs::read_to_string(home.join("hanging"))
             .ok()?
@@ -53,28 +53,19 @@ fn an_agent_lists_its_models_with_the_efforts_of_each() {
         id: id.into(),
         name: name.into(),
         efforts: (efforts.iter())
-            .map(|&effort| Choice {
-                value: effort.into(),
-                name: effort.into(),
-            })
+            .map(|effort| Choice::effort(effort))
             .collect(),
     };
     let models = vec![
-        model("fixture", "fixture", &["off"]),
+        model("test/fixture", "Fixture", &[]),
         model(
-            "reflect",
+            "test/reflect",
             "Reflect",
             &["off", "minimal", "low", "medium", "high"],
         ),
     ];
-    assert_eq!(
-        request(&paths, ask("fixture")),
-        ResponseBody::Models { models }
-    );
-    // It leaves neither a session nor a conversation.
+    assert_eq!(request(&paths, ask("pi")), ResponseBody::Models { models });
     assert_eq!(sessions(&paths), []);
-    let deleted = fs::read_to_string(home(&paths).join("deleted")).unwrap();
-    assert_eq!(deleted.lines().count(), 1);
 }
 
 #[test]
@@ -86,8 +77,8 @@ fn an_agent_that_cannot_list_its_models_says_why() {
         reply => panic!("unexpected reply: {reply:?}"),
     };
     assert!(refused("missing").starts_with("no agent missing"));
-    fs::write(home(&paths).join("fail"), []).unwrap();
-    let failure = refused("fixture");
+    fs::write(home(&paths).join("fail"), "fixture failed").unwrap();
+    let failure = refused("pi");
     assert!(failure.contains("Code(1) fixture failed"), "{failure}");
 }
 

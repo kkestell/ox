@@ -126,8 +126,7 @@ compared, not necessarily the latest versions.
 ## Harnesses, settings, and skills
 
 - [x] Run Pi and Claude Code, select a harness, change a session’s model and
-  effort, and retain settings when parked or restarted. Ur also runs configured
-  ACP agents; that alone does not provide Ox’s Antigravity integration.
+  effort, and retain settings when parked or restarted.
   - **Taikonaut** `driver.ts` separates saved conversation identity from the
     process and checks actual startup settings. Holon’s `README.md` describes
     a narrower ACP setup for Claude alone.
@@ -189,9 +188,8 @@ compared, not necessarily the latest versions.
 - [x] Disable the built-in tools of Claude and Pi, including the shell, and
   exclude tools from user extensions and other MCP servers. Expose only Ur’s
   tools through a session-bound MCP server.
-- [ ] Do the same for ACP agents, which keep their own tools and are not limited
-  by Manual. Before the first prompt of each run, verify the exact tool list
-  and fail startup if any tool is missing or extra.
+- [ ] Before the first prompt of each run, verify the exact tool list and fail
+  startup if any tool is missing or extra.
   - **Taikonaut** `src/server/drivers/` and `docs/agents.md` check the tools
     actually exposed by Claude and Pi. Holon restricts Claude’s native tools
     instead; XO’s `agy` exception above would fail the exact-list check.

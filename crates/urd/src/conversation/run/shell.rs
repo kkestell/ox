@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use ur_protocol::{ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
 use ur_shell::Shell;
 
-use super::{Author, Message, Path, Permit, Sessions, approval, exit, permit, program};
+use super::{Author, Message, Path, Permit, Sessions, approval, exit, permit};
 
 /// How long a call waits for its command to end.
 const INLINE: Duration = Duration::from_secs(5);
@@ -153,7 +153,7 @@ impl Sessions {
             None
         };
         let process = uuid::Uuid::new_v4().to_string();
-        let mut bash = program("bash", directory)?;
+        let mut bash = self.program("bash", directory)?;
         bash.args(["-c", "--", &call.command]);
         let log = self.shells.join(format!("{process}.log"));
         let (sessions, ended) = (Arc::clone(self), process.clone());
