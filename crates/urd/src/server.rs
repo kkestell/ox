@@ -416,6 +416,7 @@ fn carry_out(
             archived,
         } => accepted(sessions.archive_child(&token, &name, archived)),
         RequestBody::CallTool { caller, call } => did(sessions.call_tool(&caller, call)),
+        RequestBody::CallWeb { caller, call } => did(sessions.call_web(&caller, &call)),
         RequestBody::RunShell { caller, call } => did(sessions.run_shell(&caller, call)),
         RequestBody::ManageProcess { caller, call } => did(sessions.manage_process(&caller, &call)),
         RequestBody::SetDirectory { caller, directory } => {

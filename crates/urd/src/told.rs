@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
 use serde_json::json;
-use ur_protocol::{ChildExit, ChildModel, Output, ProcessInfo, ProcessState};
+use ur_protocol::{ChildExit, ChildModel, Output, Page, ProcessInfo, ProcessState};
 
 /// Milliseconds since the Unix epoch.
 pub(crate) fn now() -> u64 {
@@ -96,6 +96,32 @@ fn read(first: usize, lines: &[String], cut: bool, next: Option<usize>) -> Resul
     Ok(text)
 }
 
+/// The `pages` a web search found.
+fn pages(pages: &[Page]) -> String {
+    if pages.is_empty() {
+        return "Nothing found.".into();
+    }
+    let pages = pages.iter().map(|page| {
+        let Page {
+            url,
+            title,
+            excerpt,
+        } = page;
+        format!("# {title}\n{url}\n\n{excerpt}")
+    });
+    pages.collect::<Vec<_>>().join("\n\n---\n\n")
+}
+
+fn fetched(url: &str, text: &str, next: Option<usize>) -> String {
+    let text = if text.trim().is_empty() {
+        "[There is no text here. The page may need its scripts to run.]"
+    } else {
+        text
+    };
+    let next = next.map(|next| format!("\n[There is more. Continue with offset {next}.]"));
+    format!("{url}\n\n{text}{}", next.unwrap_or_default())
+}
+
 /// What the agent whose call did `output` is told.
 ///
 /// # Errors
@@ -124,6 +150,8 @@ pub(crate) fn output(output: &Output) -> Result<String> {
             let rows = rows.map(|found| format!("{}:{}:{}", found.path, found.line, found.text));
             self::found(rows, *more, skipped.as_deref())
         }
+        Output::Pages { pages } => self::pages(pages),
+        Output::Fetched { url, text, next } => fetched(url, text, *next),
         Output::Ran {
             process: info,
             printed,
@@ -199,4 +227,26 @@ fn the_agent_hears_what_it_got_and_what_is_missing() {
         skipped: None,
     };
     assert_eq!(told(matches), "a:7:red\n");
+
+    let page = |url: &str| Page {
+        url: url.into(),
+        title: "Red".into(),
+        excerpt: "It is red.".into(),
+    };
+    let pages = vec![page("https://a.example/"), page("https://b.example/")];
+    assert_eq!(
+        told(Output::Pages { pages }),
+        "# Red\nhttps://a.example/\n\nIt is red.\n\n---\n\n\
+         # Red\nhttps://b.example/\n\nIt is red."
+    );
+    let fetched = |text: &str, next| Output::Fetched {
+        url: "https://a.example/".into(),
+        text: text.into(),
+        next,
+    };
+    assert_eq!(
+        told(fetched("red\n", Some(4))),
+        "https://a.example/\n\nred\n\n[There is more. Continue with offset 4.]"
+    );
+    assert!(told(fetched("\n", None)).contains("no text"));
 }

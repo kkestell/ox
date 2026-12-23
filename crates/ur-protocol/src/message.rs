@@ -7,7 +7,7 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 31;
+pub const PROTOCOL: u32 = 32;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +145,33 @@ pub enum ToolCall {
     },
 }
 
+/// A call of one of Ur's web tools.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum WebCall {
+    /// Search the web.
+    WebSearch {
+        /// What to find.
+        query: String,
+        /// The only domains to search, or none for all.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        domains: Vec<String>,
+    },
+    /// Read a page.
+    WebFetch {
+        /// Its URL.
+        url: String,
+        /// Where in its text to start, in bytes, if not at the beginning.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<usize>,
+    },
+}
+
 /// A shell command to run in the session's directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -277,6 +304,20 @@ pub enum Output {
         /// Why part was not searched, if any was not.
         skipped: Option<String>,
     },
+    /// The pages a web search found.
+    Pages {
+        /// Each page, the best first.
+        pages: Vec<Page>,
+    },
+    /// Text of a web page.
+    Fetched {
+        /// Its URL, after any redirects.
+        url: String,
+        /// The part asked for, in Markdown if the page was HTML.
+        text: String,
+        /// Where the next part starts, if there is more.
+        next: Option<usize>,
+    },
     /// A shell command ran, and may run on.
     Ran {
         /// The command as the call returned.
@@ -329,6 +370,17 @@ pub struct Match {
     pub text: String,
 }
 
+/// A page that a web search found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    /// Its URL.
+    pub url: String,
+    /// Its title, or empty.
+    pub title: String,
+    /// What it says about the query.
+    pub excerpt: String,
+}
+
 /// The tool call that a request of an agent's carries out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Caller {
@@ -347,7 +399,7 @@ pub struct Approval {
     pub call: String,
     /// The tool's name.
     pub tool: String,
-    /// The file or directory it would use, with symlinks resolved.
+    /// The file or directory it would use, with symlinks resolved, or empty if it uses none.
     pub path: String,
     /// The call's arguments, with the command and its description if they only name a process.
     pub arguments: Value,
@@ -619,6 +671,14 @@ pub enum RequestBody {
         /// What to do.
         call: ToolCall,
     },
+    /// Search the web or read a page for the session whose agent is `caller`, as `CallTool` does.
+    /// In `Manual` the user must first approve either, as both send what they ask for elsewhere.
+    CallWeb {
+        /// The agent that asks, and its call.
+        caller: Caller,
+        /// What to do.
+        call: WebCall,
+    },
     /// Run a shell command for the session whose agent is `caller`, as `CallTool` does. The
     /// response comes once it ends, or with its ID once it runs on. Then a message tells the
     /// agent of its end.
@@ -873,13 +933,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":31,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":32,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":31,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":32,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 31,
+                protocol: 32,
                 ..hello
             }
         );
@@ -889,7 +949,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":31,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":32,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -1339,6 +1399,46 @@ mod tests {
         wire(
             &Output::Started { session: 7 },
             r#"{"type":"started","session":7}"#,
+        );
+    }
+
+    #[test]
+    fn web_messages_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 3, body }, json);
+        request(
+            RequestBody::CallWeb {
+                caller: caller(),
+                call: WebCall::WebSearch {
+                    query: "red".into(),
+                    domains: vec!["a.example".into()],
+                },
+            },
+            r#"{"id":3,"type":"call_web","caller":{"token":"<token>","call":"<call>"},"call":{"name":"web_search","arguments":{"query":"red","domains":["a.example"]}}}"#,
+        );
+        wire(
+            &WebCall::WebFetch {
+                url: "https://a.example/".into(),
+                offset: None,
+            },
+            r#"{"name":"web_fetch","arguments":{"url":"https://a.example/"}}"#,
+        );
+        wire(
+            &Output::Pages {
+                pages: vec![Page {
+                    url: "https://a.example/".into(),
+                    title: "A".into(),
+                    excerpt: "red".into(),
+                }],
+            },
+            r#"{"type":"pages","pages":[{"url":"https://a.example/","title":"A","excerpt":"red"}]}"#,
+        );
+        wire(
+            &Output::Fetched {
+                url: "https://a.example/".into(),
+                text: "red".into(),
+                next: Some(3),
+            },
+            r#"{"type":"fetched","url":"https://a.example/","text":"red","next":3}"#,
         );
     }
 

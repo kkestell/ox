@@ -11,6 +11,7 @@ export type ToolIcon =
   | "edit"
   | "files"
   | "search"
+  | "web"
   | "shell"
   | "directory"
   | "session"
@@ -36,6 +37,8 @@ export type Body =
   | { kind: "matches"; path: string; matches: readonly Match[] }
   | { kind: "text"; text: string }
   | { kind: "markdown"; text: string }
+  /** A page on the web and what it says. */
+  | { kind: "page"; url: string; title: string; text: string }
   /** A link to a session. */
   | { kind: "session"; id: SessionId };
 
@@ -268,6 +271,44 @@ const grep: Show = (input, output, short) => {
   };
 };
 
+const webSearch: Show = (input, output) => {
+  const domains = input.get("domains");
+  const view = {
+    icon: "web",
+    verb: "Search the web for",
+    subject: text(input, "query"),
+    note: Array.isArray(domains) ? `on ${domains.join(", ")}` : "",
+  } as const;
+  if (output?.type !== "pages") return view;
+  return {
+    ...view,
+    detail: count(output.pages.length, "page"),
+    bodies: output.pages.map(({ url, title, excerpt }): Body => ({
+      kind: "page",
+      url,
+      title: title || url,
+      text: excerpt,
+    })),
+  };
+};
+
+const webFetch: Show = (input, output) => {
+  const fetched = output?.type === "fetched" ? output : null;
+  const url = fetched?.url ?? text(input, "url");
+  const part = input.has("offset") || (fetched?.next ?? null) !== null;
+  return {
+    icon: "web",
+    verb: "Read",
+    subject: url,
+    code: true,
+    detail: fetched !== null && part ? "part" : "",
+    bodies:
+      fetched === null
+        ? []
+        : [{ kind: "page", url, title: url, text: fetched.text }],
+  };
+};
+
 const shell: Show = (input, output) => {
   const ran = output?.type === "ran" ? output : null;
   const state = ran?.process.state;
@@ -385,6 +426,8 @@ const tools = new Map<string, Show>([
   ["edit", edit],
   ["glob", glob],
   ["grep", grep],
+  ["web_search", webSearch],
+  ["web_fetch", webFetch],
   ["shell", shell],
   ["shell_process", shellProcess],
   ["set_directory", setDirectory],
@@ -491,6 +534,8 @@ const shown = new Map([
   ["edit", ["path", "old_string", "new_string"]],
   ["glob", ["pattern", "path"]],
   ["grep", ["pattern", "path", "glob"]],
+  ["web_search", ["query", "domains"]],
+  ["web_fetch", ["url"]],
   ["shell", ["command", "description"]],
   ["shell_process", ["action", "description", "text"]],
   ["set_directory", ["directory"]],

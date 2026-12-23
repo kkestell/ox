@@ -233,6 +233,10 @@ compared, not necessarily the latest versions.
   - **Taikonaut** `search.ts` streams `rg -Hn` with the pattern as a separate
     argument. Mer `tools/grep.go` uses Go regexes and adds count and file-only
     modes that Ur doesn’t need for this format.
+- [x] `web_search` and `web_fetch`: Search the web without an account or a key, and
+  read pages as Markdown.
+  - **pi-web-access** `exa.ts` (npm) calls Exa's MCP server without a key. Its
+    `extract.ts` also reads PDFs and pages that need scripts, which Ur doesn’t.
 - [x] Respect ripgrep’s ignore rules. Bound reads and search results
   to 16 KiB each and indicate truncation. Distinguish no matches from errors.
   - **Ur JS** `test/search.test.ts` covers partial failures and broad globs

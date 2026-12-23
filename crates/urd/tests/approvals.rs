@@ -3,7 +3,10 @@
 mod common;
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::symlink;
+use std::thread;
 
 use serde_json::json;
 use ur_protocol::{ApprovalMode, Decision, RequestBody, ResponseBody};
@@ -59,6 +62,39 @@ fn manual_asks_before_changes_and_before_reading_outside() {
     assert_eq!(read.unwrap(), "1\tsecret\n");
     let search = json!({"pattern":"*", "path":".."});
     agent.decide(("glob", &search), no(""), |_| ()).unwrap_err();
+}
+
+#[test]
+fn manual_asks_before_anything_goes_to_the_web() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let site = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a", site.local_addr().unwrap());
+    let mut agent = Agent::working(&paths, ApprovalMode::Manual);
+    let search = json!({"query":"red"});
+    agent
+        .decide(("web_search", &search), no(""), |_| ())
+        .unwrap_err();
+
+    let fetch = json!({"url":url});
+    let read = agent.decide(("web_fetch", &fetch), Decision::Allow, |approval| {
+        assert_eq!(approval.path, "");
+        assert_eq!(approval.arguments, fetch);
+        site.set_nonblocking(true).unwrap();
+        site.accept().unwrap_err();
+        site.set_nonblocking(false).unwrap();
+        thread::spawn(move || {
+            let (mut stream, _) = site.accept().unwrap();
+            let mut request = BufReader::new(&stream).lines().map(Result::unwrap);
+            assert!(request.any(|line| line.is_empty()));
+            write!(
+                stream,
+                "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nred"
+            )
+            .unwrap();
+        });
+    });
+    assert_eq!(read.unwrap(), format!("{url}\n\nred"));
 }
 
 #[test]

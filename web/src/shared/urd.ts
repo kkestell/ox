@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 31;
+export const protocol = 32;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -194,6 +194,9 @@ export type Prompt = {
 /** A line that a search found. */
 export type Match = { path: string; line: number; text: string };
 
+/** A page that a web search found. */
+export type Page = { url: string; title: string; excerpt: string };
+
 /** What a tool call did. */
 export type Output =
   | {
@@ -228,6 +231,16 @@ export type Output =
       matches: readonly Match[];
       more: boolean;
       skipped: string | null;
+    }
+  | { type: "pages"; pages: readonly Page[] }
+  | {
+      type: "fetched";
+      /** After any redirects. */
+      url: string;
+      /** In Markdown if the page was HTML. */
+      text: string;
+      /** Where the next part starts, if there is more. */
+      next: number | null;
     }
   /** A shell command as its call returned, and what it had printed. */
   | { type: "ran"; process: ProcessInfo; printed: string }

@@ -39,6 +39,19 @@ function Part({ body }: { body: Body }) {
       );
     case "markdown":
       return <Markdown text={body.text} streaming={false} />;
+    case "page":
+      return (
+        <section aria-label={body.title}>
+          <p className={styles.page}>
+            <a href={body.url} target="_blank" rel="noreferrer">
+              {body.title}
+            </a>
+          </p>
+          <div className={classNames(styles.box, styles.prose)}>
+            <pre>{body.text}</pre>
+          </div>
+        </section>
+      );
     case "session":
       return (
         <div>

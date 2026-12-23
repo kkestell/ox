@@ -14,6 +14,7 @@ base64 = { version = "0.23.1", default-features = false }
 graviola = { version = "0.4.6", default-features = false }
 grep-regex = { version = "0.1.15", default-features = false }
 grep-searcher = { version = "0.1.18", default-features = false }
+htmd = { version = "0.8.1", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
 libc = { version = "0.2.191", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
@@ -34,6 +35,8 @@ ur-pi = { path = "crates/ur-pi", version = "0.1.0", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 ur-shell = { path = "crates/ur-shell", version = "0.1.0", default-features = false }
 ur-tools = { path = "crates/ur-tools", version = "0.1.0", default-features = false }
+ur-web = { path = "crates/ur-web", version = "0.1.0", default-features = false }
+ureq = { version = "3.6.0", default-features = false }
 uuid = { version = "1.29.3", default-features = false }
 
 [workspace.lints.rust]

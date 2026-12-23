@@ -15,13 +15,15 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
+use serde::Serialize;
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
     Approval, ApprovalMode, Caller, ChildModel, ChildName, Decision, Output, Paths, ResponseBody,
-    SessionInfo, ToolCall,
+    SessionInfo, ToolCall, WebCall,
 };
 use ur_tools::{Plan, Tools};
+use ur_web::Web;
 
 use super::children;
 use super::pending::Pending;
@@ -63,6 +65,7 @@ pub(crate) struct Sessions {
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
     tools: Tools,
+    web: Web,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
     /// Where the commands' output goes, with symlinks resolved.
@@ -225,6 +228,14 @@ fn approval(call: &str, tool: &str, path: &Path, arguments: Value) -> Approval {
     }
 }
 
+/// An approval of `tool`, which names itself beside its arguments.
+fn named_approval(call: &str, tool: &impl Serialize, path: &Path) -> Result<Approval> {
+    let mut tool = serde_json::to_value(tool)?;
+    let arguments = tool["arguments"].take();
+    let name = tool["name"].as_str().expect("a call has a name");
+    Ok(approval(call, name, path, arguments))
+}
+
 impl Sessions {
     pub fn open(
         paths: &Paths,
@@ -259,6 +270,7 @@ impl Sessions {
             agents: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashMap::new()),
             tools: Tools::default(),
+            web: Web::default(),
             processes: Mutex::default(),
             shells,
             log,
@@ -598,15 +610,26 @@ impl Sessions {
         let plan = Plan::new(call, Path::new(&self.directory(id)))?;
         let asks = plan.needs_approval() && !self.reads_output(id, &plan);
         let approval = if self.manual(id) && asks {
-            let mut call = serde_json::to_value(plan.call())?;
-            let arguments = call["arguments"].take();
-            let tool = call["name"].as_str().expect("a call has a name");
-            Some(approval(&caller.call, tool, plan.target(), arguments))
+            Some(named_approval(&caller.call, plan.call(), plan.target())?)
         } else {
             None
         };
         let turn = permit(&input, approval)?;
         let output = self.tools.run(&plan, || turn.ended())?;
+        Ok(record(&input, &turn, caller, output))
+    }
+
+    /// Search the web or read a page for the agent that is `caller`. In Manual, the user must
+    /// allow it.
+    pub fn call_web(&self, caller: &Caller, call: &WebCall) -> Result<Output> {
+        let (id, input) = self.holder(&caller.token)?;
+        let approval = if self.manual(id) {
+            Some(named_approval(&caller.call, call, Path::new(""))?)
+        } else {
+            None
+        };
+        let turn = permit(&input, approval)?;
+        let output = self.web.run(call, || turn.ended())?;
         Ok(record(&input, &turn, caller, output))
     }
 

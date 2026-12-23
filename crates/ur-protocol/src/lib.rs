@@ -3,7 +3,7 @@
 //! Clients can start sessions, change their settings, send prompts, interrupt work,
 //! stop, archive and resume sessions.
 //! They can also list clients, and answer the tool calls that wait for the user's approval. An
-//! agent can call Ur's file and search tools, start child sessions of its own and exchange
+//! agent can call Ur's file, search and web tools, start child sessions of its own and exchange
 //! messages with them.
 //!
 //! # Examples
@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 31, one JSON line per message:
+//! Session requests and successful replies in protocol 32, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -85,9 +85,9 @@ pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
     Approval, ApprovalMode, Caller, ChildModel, ClientInfo, Decision, HarnessInfo, Hello,
-    HelloReply, Match, Output, PROTOCOL, ProcessCall, ProcessInfo, ProcessState, Prompt, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, Stop, ToolCall,
-    Welcome,
+    HelloReply, Match, Output, PROTOCOL, Page, ProcessCall, ProcessInfo, ProcessState, Prompt,
+    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, Stop,
+    ToolCall, WebCall, Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;

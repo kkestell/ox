@@ -108,6 +108,26 @@ test("matches are grouped by file", () => {
   ]);
 });
 
+test("a search of the web shows its pages, and a fetch where it ended up", () => {
+  const url = "https://a.example/";
+  const found = { url, title: "", excerpt: "red" };
+  const input = { query: "red", domains: ["a.example", "b.example"] };
+  expect(
+    show("web_search", input, { type: "pages", pages: [found] }),
+  ).toMatchObject({
+    subject: "red",
+    note: "on a.example, b.example",
+    detail: "1 page",
+    // A page without a title goes by its URL.
+    bodies: [{ kind: "page", url, title: url, text: "red" }],
+  });
+  const fetched = { type: "fetched", url, text: "red" } as const;
+  const asked = { url: "http://a.example" };
+  const whole = show("web_fetch", asked, { ...fetched, next: null });
+  expect(whole).toMatchObject({ subject: url, detail: "" });
+  expect(show("web_fetch", asked, { ...fetched, next: 3 }).detail).toBe("part");
+});
+
 test("a command is named by its description, and only a bad exit is told", () => {
   const input = { command: "make", description: "Build" };
   const ran = (state: ProcessInfo["state"]) => {

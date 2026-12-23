@@ -51,7 +51,7 @@ function Card({
         {view.verb} {view.code ? <code>{view.subject}</code> : view.subject}
         {view.note !== "" && ` ${view.note}`}
       </p>
-      <p className={styles.path}>{path}</p>
+      {path !== "" && <p className={styles.path}>{path}</p>}
       <ToolBodies bodies={view.bodies} />
       {others.length > 0 && (
         <dl className={styles.fields}>

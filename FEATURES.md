@@ -101,6 +101,14 @@ stopping the work.
   - Each change saves at once and applies to the next child session, in every
     session. Sessions already started keep their models.
 
+### Web
+
+- `web_search` finds pages with Exa's free public search, without an account or a
+  key. It can keep to some domains. A search waits its turn when Exa is busy.
+- `web_fetch` reads a page as Markdown, straight from its site, and any other text
+  as it is. A long page comes a part at a time.
+  - It runs no scripts and reads no PDFs.
+
 ### Shell commands
 
 - `shell` runs a labeled Bash command in the session's directory. After five
@@ -136,7 +144,8 @@ stopping the work.
   default, never asks.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
   write to or stop a shell command, and before they read, search, move, or start
-  a child session outside the session's current directory. It resolves symlinks
+  a child session outside the session's current directory. It asks before every
+  web search and fetch, which send data off the machine. It resolves symlinks
   to decide what is outside. Reading the full output of the session's own
   commands never asks.
 - An allowed call is refused if the turn ends before the call runs.

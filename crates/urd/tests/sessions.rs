@@ -1411,12 +1411,14 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-const TOOLS: [&str; 17] = [
+const TOOLS: [&str; 19] = [
     "read",
     "write",
     "edit",
     "glob",
     "grep",
+    "web_search",
+    "web_fetch",
     "shell",
     "shell_process",
     "set_directory",
