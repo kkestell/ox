@@ -8,8 +8,8 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use ur_harness::{
-    Change, Choice, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer, ToolStatus,
-    tool_name,
+    Change, Choice, ImageData, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer,
+    ToolStatus, tool_name,
 };
 
 /// Ur's ID for Claude Code, also the name of its directory.
@@ -92,6 +92,19 @@ fn write(command: &Value) -> Vec<u8> {
     let mut line = command.to_string().into_bytes();
     line.push(b'\n');
     line
+}
+
+/// The content of a user message. Claude refuses a blank text block.
+fn content(text: &str, images: &[ImageData]) -> Value {
+    if images.is_empty() {
+        return text.into();
+    }
+    let images = images.iter().map(|image| {
+        json!({"type":"image", "source":{"type":"base64", "media_type":image.media_type,
+            "data":image.base64}})
+    });
+    let text = (!text.trim().is_empty()).then(|| json!({"type":"text", "text":text}));
+    images.chain(text).collect()
 }
 
 fn error_text(result: &Value) -> String {
@@ -277,20 +290,20 @@ impl Claude {
         std::mem::take(&mut self.deferred)
     }
 
-    /// Encode a prompt.
+    /// Encode a prompt with its images.
     #[must_use]
-    pub fn prompt(&self, prompt: &str) -> Vec<u8> {
+    pub fn prompt(&self, prompt: &str, images: &[ImageData]) -> Vec<u8> {
         write(&json!({"type":"user", "session_id":"",
-            "message":{"role":"user", "content":prompt}}))
+            "message":{"role":"user", "content":content(prompt, images)}}))
     }
 
-    /// Encode the steer `id`, which Claude takes into the work at its next opportunity, and
-    /// remember it until Claude takes or drops it.
-    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
+    /// Encode the steer `id` with its images, which Claude takes into the work at its next
+    /// opportunity, and remember it until Claude takes or drops it.
+    pub fn steer(&mut self, id: i64, steer: &str, images: &[ImageData]) -> Vec<u8> {
         // The UUID names the message in the conversation, which outlives this process.
         let uuid = uuid::Uuid::new_v4().to_string();
         let command = json!({"type":"user", "session_id":"", "uuid":uuid, "priority":"next",
-            "message":{"role":"user", "content":steer}});
+            "message":{"role":"user", "content":content(steer, images)}});
         self.steers.insert(uuid, id);
         write(&command)
     }

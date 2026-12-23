@@ -1,15 +1,22 @@
 @import "./tokens.css";
 
 .surface {
+  --icon-button-color: var(--color-label-secondary);
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  padding: var(--space-4);
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-lg);
   background: var(--color-composer);
   box-shadow: var(--shadow-md);
+}
+
+/* What is attached has a row of its own over the rest. */
+.surface > ul {
+  width: 100%;
 }
 
 /* The editor grows with its text up to a few lines, then scrolls. */

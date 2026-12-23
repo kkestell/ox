@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use ur_claude::Claude;
-use ur_harness::{Change, Item, Launch, Model, Phase, ToolServer};
+use ur_harness::{Change, ImageData, Item, Launch, Model, Phase, ToolServer};
 use ur_pi::Pi;
 
 /// An agent program this build runs.
@@ -103,20 +103,21 @@ impl Agent {
         }
     }
 
-    /// Encode a prompt.
-    pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
+    /// Encode a prompt with its images.
+    pub fn prompt(&mut self, prompt: &str, images: &[ImageData]) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.prompt(prompt),
-            Self::Claude(claude) => claude.prompt(prompt),
+            Self::Pi(pi) => pi.prompt(prompt, images),
+            Self::Claude(claude) => claude.prompt(prompt, images),
         }
     }
 
-    /// Encode the steer `id` for the running work. The agent reports [`Change::Taken`] with
-    /// `id` when it takes the steer; [`Change::Finish`] drops steers not taken.
-    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
+    /// Encode the steer `id` with its images for the running work. The agent reports
+    /// [`Change::Taken`] with `id` when it takes the steer; [`Change::Finish`] drops steers not
+    /// taken.
+    pub fn steer(&mut self, id: i64, steer: &str, images: &[ImageData]) -> Vec<u8> {
         match self {
-            Self::Pi(pi) => pi.steer(id, steer),
-            Self::Claude(claude) => claude.steer(id, steer),
+            Self::Pi(pi) => pi.steer(id, steer, images),
+            Self::Claude(claude) => claude.steer(id, steer, images),
         }
     }
 

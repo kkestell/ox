@@ -1,16 +1,26 @@
 // A session's conversation: an ordered list of entries, one for each of urd's
 // items, and the changes that keep it current.
 
+import type { Image } from "./urd";
+
 /** The entry's position in its transcript, which only grows. */
 export type EntryId = number;
 
 /** `cancelled`: the call never ran, or how it ended is unknown. */
 export type ToolStatus = "running" | "completed" | "failed" | "cancelled";
 
+/** What the user said. */
+export type UserEntry = {
+  id: EntryId;
+  kind: "user";
+  text: string;
+  images: readonly Image[];
+};
+
 export type TextEntry = {
   id: EntryId;
   /** `agent` and `thought` text is Markdown; the rest is plain text. */
-  kind: "user" | "agent" | "thought" | "notice" | "error";
+  kind: "agent" | "thought" | "notice" | "error";
   text: string;
 };
 
@@ -38,7 +48,7 @@ export type ToolEntry = {
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
 
-export type Entry = TextEntry | MessageEntry | ToolEntry | EndEntry;
+export type Entry = UserEntry | TextEntry | MessageEntry | ToolEntry | EndEntry;
 
 export type TranscriptChange =
   /** An entry whole: a new one at the end of the transcript, or one's new state. */

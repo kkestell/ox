@@ -8,7 +8,8 @@ pub(crate) use run::{Action, Interest, Sessions, search_path};
 #[cfg(test)]
 mod tests;
 
-use session::{Author, Message, Prompt, Session, Setting, State, Stop};
+use anyhow::Result;
+use session::{Author, Image, ImageData, Message, Prompt, Session, Setting, State, Stop};
 use ur_agents::Agent;
 pub(crate) use ur_agents::Harness;
 use ur_harness::Phase;
@@ -27,22 +28,35 @@ struct Conversation {
 
 impl Conversation {
     /// Give the agent what it can take now: a setting to apply, or else the oldest message
-    /// waiting that it lacks, to begin work if it is ready or as a steer if it is working.
-    fn deliver(&mut self) -> Option<Command> {
+    /// waiting that it lacks, to begin work if it is ready or as a steer if it is working. `read`
+    /// gives the contents of the image with an ID.
+    fn deliver(&mut self, read: impl Fn(&str) -> Result<String>) -> Result<Option<Command>> {
+        let contents = |images: &[Image]| -> Result<Vec<_>> {
+            let images = images.iter().map(|image| {
+                Ok(ImageData {
+                    media_type: image.media_type,
+                    base64: read(&image.id)?,
+                })
+            });
+            images.collect()
+        };
         let bytes = if let Some((setting, value)) = self.session.ask() {
             self.agent.configure(&setting, &value)
         } else if let Some(Prompt { message, .. }) = self.session.prompt() {
-            self.agent.prompt(&self.addressed(message))
+            let images = contents(&message.images)?;
+            self.agent.prompt(&self.addressed(message), &images)
+        } else if let Some(Prompt { id, message }) = self.session.steer() {
+            let images = contents(&message.images)?;
+            self.agent.steer(id, &self.addressed(message), &images)
         } else {
-            let Prompt { id, message } = self.session.steer()?;
-            self.agent.steer(id, &self.addressed(message))
+            return Ok(None);
         };
-        Some(Command::Write(bytes))
+        Ok(Some(Command::Write(bytes)))
     }
 
     /// `message` as the agent reads it: under a heading if another session sent it or it tells
     /// of a command, so it can't pass for the user's.
-    fn addressed(&self, Message { from, text }: Message) -> String {
+    fn addressed(&self, Message { from, text, .. }: Message) -> String {
         let name = match from {
             Author::User | Author::Ur => return text,
             Author::Command { description, .. } => {

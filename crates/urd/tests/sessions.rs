@@ -17,11 +17,11 @@ use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
-    ApprovalMode, Author, Decision, Item, Message, Model, Outcome, Paths, RequestBody,
+    ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Paths, RequestBody,
     ResponseBody, SessionInfo, SessionState, Setting, Stop,
 };
 
-use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
+use common::{Client, Daemon, HANG, pid, prompt, request, roots, until, urd};
 use loopback::{chunk, has};
 
 struct Server<'a> {
@@ -129,10 +129,7 @@ impl Server<'_> {
     }
 
     fn send(&self, session: i64, text: &str) {
-        let send = RequestBody::Send {
-            session,
-            text: text.into(),
-        };
+        let send = prompt(session, text);
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
         self.takes(session, text);
     }
@@ -200,8 +197,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         begun.push(item);
     }
     assert_eq!(begun.len(), 3);
-    let text = "stream".into();
-    let send = RequestBody::Send { session: id, text };
+    let send = prompt(id, "stream");
     assert_eq!(request(&paths, send), ResponseBody::Accepted);
     assert_eq!(summary().state, SessionState::Working { work: 2 });
     let user = ResponseBody::Item {
@@ -384,6 +380,7 @@ fn from_user(text: &str) -> Message {
     Message {
         from: Author::User,
         text: text.into(),
+        images: Vec::new(),
     }
 }
 
@@ -499,10 +496,7 @@ fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
         .unwrap();
     assert_eq!(archived, 1);
     exited(agent(&paths, "resume", "one"));
-    let send = RequestBody::Send {
-        session,
-        text: "refused".into(),
-    };
+    let send = prompt(session, "refused");
     let ResponseBody::Error { message } = request(&paths, send) else {
         panic!("archived session accepted Send")
     };
@@ -566,8 +560,7 @@ fn received(paths: &Paths, checkout: &str) -> Vec<String> {
 }
 
 fn accept(paths: &Paths, session: i64, text: &str) {
-    let text = text.into();
-    let send = RequestBody::Send { session, text };
+    let send = prompt(session, text);
     assert_eq!(request(paths, send), ResponseBody::Accepted);
 }
 
@@ -742,7 +735,7 @@ fn a_send_racing_with_parking_or_archiving_is_delivered_or_refused() {
             });
             barrier.wait();
             let text = text.clone();
-            request(&paths, RequestBody::Send { session, text })
+            request(&paths, prompt(session, &text))
         });
         match reply {
             ResponseBody::Accepted => sent.push(text),
@@ -900,6 +893,7 @@ impl<'a> Agent<'a> {
             settings: common::chosen(settings),
             mode: ApprovalMode::Yolo,
             text: "Say hello.".into(),
+            images: Attachments::default(),
         };
         let agent = Self {
             paths,
@@ -926,10 +920,7 @@ impl<'a> Agent<'a> {
     }
 
     fn send(&self, text: &str) -> (TcpStream, Value) {
-        let send = RequestBody::Send {
-            session: self.id,
-            text: text.into(),
-        };
+        let send = prompt(self.id, text);
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
         self.accept()
     }
@@ -973,6 +964,20 @@ impl<'a> Agent<'a> {
         body
     }
 
+    /// Sends an image without text, which the model gets.
+    fn look(&self) {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
+        let send = RequestBody::Send {
+            session: self.id,
+            text: String::new(),
+            images: Attachments::try_from(vec![png.to_owned()]).unwrap(),
+        };
+        assert_eq!(request(self.paths, send), ResponseBody::Accepted);
+        let (mut stream, body) = self.accept();
+        assert!(has(&body, "image/png"), "{body}");
+        self.answer(&mut stream, "A dot.");
+    }
+
     /// Steers work whose answer is held, after choosing a low effort in place of a high one.
     /// Whether the agent reads the steer before or after that answer ends its turn, it answers
     /// the steer in the same work, and the effort changes after it.
@@ -985,10 +990,7 @@ impl<'a> Agent<'a> {
         assert_eq!(effort(&body), "high", "{body}");
         let accepted = ResponseBody::Accepted;
         assert_eq!(configure(self.paths, self.id, "effort", "low"), accepted);
-        let send = RequestBody::Send {
-            session: self.id,
-            text: steer.into(),
-        };
+        let send = prompt(self.id, steer);
         assert_eq!(request(self.paths, send), ResponseBody::Accepted);
         self.stream(&mut stream, "One.");
         let (mut stream, body) = self.accept();
@@ -1047,7 +1049,8 @@ fn configure_pi(root: &Path, paths: &Paths) -> TcpListener {
     let models = json!({"providers":{"loopback":{
         "baseUrl":format!("http://{}/v1", listener.local_addr().unwrap()),
         "api":"openai-completions", "apiKey":"fixture-key",
-        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true}]}}});
+        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true,
+            "input":["text", "image"]}]}}});
     let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
         "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
     fs::create_dir_all(&home).unwrap();
@@ -1121,6 +1124,7 @@ fn pi_resumes_its_context() {
     let _daemon = pi_daemon(root, &paths);
     let body = pi.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
+    pi.look();
     pi.steer("Count to two.", "Skip the comma.");
     writes_once_allowed(&pi, root);
 }
@@ -1440,6 +1444,7 @@ fn claude_resumes_its_context() {
     let _daemon = claude_daemon(root, &paths);
     let body = claude.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
+    claude.look();
     claude.steer("Count to two.", "Skip the comma.");
     writes_once_allowed(&claude, root);
 }

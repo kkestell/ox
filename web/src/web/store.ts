@@ -6,6 +6,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { folderPath, socketPath } from "../shared/api";
 import { Connection } from "./connection";
 import { groups } from "./groups";
+import { encode } from "./encode";
 import { Model, type State } from "./model";
 import { type PageMessage, Pages } from "./pages";
 import { stored } from "./storage";
@@ -68,6 +69,7 @@ export const store = new Model({
       // Relative to the page, in ws: or wss: as the page is in http: or https:.
       () => new WebSocket(socketPath),
       (path) => fetch(folderPath, { method: "POST", body: path }),
+      encode,
       stored("local", "ur.workspaces"),
     ),
   layout: stored("local", "ur.layout"),

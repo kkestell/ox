@@ -1,14 +1,27 @@
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, ImagePlus, Square } from "lucide-react";
+import { useRef } from "react";
 import { IconButton } from "./Button";
 import styles from "./Composer.module.css";
+import { Previews } from "./Images";
 
 /**
- * Where the user writes a prompt. Return sends it and Shift-Return starts a
- * new line. Given `onStop`, as while a turn runs, Stop shows beside the send
- * button, which `sendLabel` names.
+ * The files a paste brings, unless it is of rich text, which some apps copy
+ * with a picture of it.
+ */
+function pasted(data: DataTransfer) {
+  const text = ["text/plain", "text/html"];
+  return text.every((type) => data.types.includes(type)) ? [] : [...data.files];
+}
+
+/**
+ * Where the user writes a prompt and attaches images, by picking or pasting
+ * them. Return sends it and Shift-Return starts a new line. Given `onStop`, as
+ * while a turn runs, Stop shows beside the send button, which `sendLabel`
+ * names.
  */
 export function Composer({
   text,
+  images,
   placeholder,
   readOnly = false,
   sendLabel = "Send",
@@ -18,17 +31,21 @@ export function Composer({
   onStop,
 }: {
   text: string;
+  images: readonly File[];
   placeholder: string;
-  /** Whether the text cannot change, as while it is being sent. */
+  /** Whether the prompt cannot change, as while it is being sent. */
   readOnly?: boolean;
   sendLabel?: string;
-  /** Whether a prompt cannot be sent now; the text stays editable. */
+  /** Whether a prompt cannot be sent now; it stays editable. */
   sendDisabled: boolean;
-  onChange: (text: string) => void;
+  onChange: (change: { text: string } | { images: readonly File[] }) => void;
   onSubmit: () => void;
   onStop?: (() => void) | undefined;
 }) {
-  const sendable = !sendDisabled && text.trim() !== "";
+  const picker = useRef<HTMLInputElement>(null);
+  const sendable = !sendDisabled && (text.trim() !== "" || images.length > 0);
+  const attach = (files: readonly File[]) =>
+    onChange({ images: [...images, ...files] });
   return (
     <form
       className={styles.surface}
@@ -37,6 +54,29 @@ export function Composer({
         if (sendable) onSubmit();
       }}
     >
+      <Previews
+        files={images}
+        onChange={readOnly ? undefined : (left) => onChange({ images: left })}
+      />
+      <input
+        ref={picker}
+        type="file"
+        aria-label="Images"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={({ currentTarget: input }) => {
+          attach([...(input.files ?? [])]);
+          // So that picking the same file again is a change.
+          input.value = "";
+        }}
+      />
+      <IconButton
+        icon={ImagePlus}
+        label="Attach Images"
+        disabled={readOnly}
+        onClick={() => picker.current?.click()}
+      />
       <textarea
         className={styles.editor}
         aria-label="Prompt"
@@ -45,7 +85,13 @@ export function Composer({
         rows={1}
         readOnly={readOnly}
         autoFocus
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange({ text: event.target.value })}
+        onPaste={(event) => {
+          const files = pasted(event.clipboardData);
+          if (files.length === 0) return;
+          event.preventDefault();
+          if (!readOnly) attach(files);
+        }}
         onKeyDown={(event) => {
           if (
             event.key !== "Enter" ||

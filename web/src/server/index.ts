@@ -77,7 +77,9 @@ export function startServer({
         urd.setEncoding("utf8");
         let partial = "";
         urd.on("data", (chunk) => {
-          const lines = (partial + String(chunk)).split("\n");
+          // Only what is new: a line with an image takes many chunks.
+          const lines = String(chunk).split("\n");
+          lines[0] = partial + (lines[0] ?? "");
           partial = lines.pop() ?? "";
           for (const line of lines) {
             // Past its limit Bun drops messages, so stop reading until it drains.

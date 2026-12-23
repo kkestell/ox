@@ -16,8 +16,10 @@ import { join, resolve } from "node:path";
 import { startServer, urdSocket } from "../src/server";
 import { folderPath, socketPath } from "../src/shared/api";
 import { Connection } from "../src/web/connection";
+import { encode } from "../src/web/encode";
 import type { Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
+import { imagesLimit } from "../src/web/urd";
 import page from "./fixtures/css-module/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
@@ -55,6 +57,18 @@ afterAll(async () => {
   await urd.exited;
   rmSync(home, { recursive: true });
 });
+
+/** Has Pi exit as it starts, until `mendPi`, so prompts to it stay waiting. */
+function breakPi() {
+  renameSync(join(home, "pi"), join(home, "aside"));
+  // Without a file in its place, urd would find a Pi installed here.
+  const dies = "#!/bin/sh\nread -r line\nexit 1\n";
+  writeFileSync(join(home, "pi"), dies, { mode: 0o755 });
+}
+
+function mendPi() {
+  renameSync(join(home, "aside"), join(home, "pi"));
+}
 
 function kept(value: string | null = null): Stored {
   return {
@@ -99,6 +113,7 @@ class Page {
           events,
           () => socket(server.url.origin),
           (path) => folder(server.url.origin, path),
+          encode,
           kept(),
         ),
       layout: kept(),
@@ -237,7 +252,7 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   other.model.navigate({ kind: "session", id });
   await other.until((state) => state.server?.watched?.id === id);
   expect(shown(other.watched?.entries)).toEqual(turn);
-  other.model.compose(id, "Again");
+  other.model.compose(id, { text: "Again" });
   await other.model.send(id);
   await page.until(
     (state) =>
@@ -262,10 +277,12 @@ test("a working session shows its steers and stops on request", async () => {
   await page.until(
     (state) => state.server?.watched?.entries.at(-1)?.kind === "agent",
   );
-  page.model.compose(id, "Skip it");
+  page.model.compose(id, { text: "Skip it" });
   await page.model.send(id);
   await page.until((state) => state.server?.watched?.steers.length === 1);
-  expect(page.watched?.steers).toEqual([{ from: "User", text: "Skip it" }]);
+  expect(page.watched?.steers).toEqual([
+    { from: "User", text: "Skip it", images: [] },
+  ]);
   await page.model.cancel(id);
   await page.until((state) => state.server?.watched?.phase === "ready");
   expect(page.model.state.dialog).toBeNull();
@@ -288,7 +305,7 @@ test("a setting chosen during a turn shows on every page and applies after it", 
   await other.until((state) => state.server?.watched?.id === id);
 
   await page.model.configure(id, "model", "test/reflect");
-  page.model.compose(id, "Next");
+  page.model.compose(id, { text: "Next" });
   await page.model.send(id);
   await other.until((state) => state.server?.watched?.steers.length === 1);
   expect(other.watched).toMatchObject({
@@ -327,7 +344,7 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
   expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
   await page.model.setMode(id, "manual");
   expect(page.watched?.mode).toBe("manual");
-  page.model.compose(id, "wait");
+  page.model.compose(id, { text: "wait" });
   await page.model.send(id);
   await page.until((state) => state.server?.watched?.phase === "running");
 
@@ -375,7 +392,7 @@ test("a turn's end is unread on every page until the user sees it on one", async
   await page.until((state) => unread(state) === null);
 
   page.focus(false);
-  page.model.compose(id, "Again");
+  page.model.compose(id, { text: "Again" });
   await page.model.send(id);
   await page.until((state) => unread(state) !== null);
   const ended = unread(page.model.state);
@@ -461,6 +478,53 @@ test("the page reconnects to a restarted urd and shows its session again", async
   page.stop();
 });
 
+/** A PNG file of `size` bytes, as far as urd looks. */
+function png(size: number) {
+  const signature = "\x89PNG\r\n\x1a\n";
+  const bytes = new Uint8Array(size).fill(1);
+  bytes.set(Uint8Array.from(signature, (each) => each.charCodeAt(0)));
+  return new File([bytes], "image.png");
+}
+
+test("images as large as a prompt takes reach every page, and larger ones stay unsent", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("pictured", "Hello");
+  await page.until(settled(id));
+  await page.model.stop(id);
+  await page.until(({ server }) => server?.watched?.phase === "stored");
+  // The scripted Pi would be slow to read as much.
+  breakPi();
+  const images = [png(8), png(imagesLimit - 8)];
+  page.model.compose(id, { images });
+  await page.model.send(id);
+  expect(page.model.state.dialog).toBeNull();
+  const other = new Page();
+  await other.until(({ link }) => link === "open");
+  other.model.navigate({ kind: "session", id });
+  await other.until(({ server }) => server?.watched?.steers.length === 1);
+  mendPi();
+  const sent = other.watched?.steers[0]?.images ?? [];
+  expect(sent.map(({ media_type }) => media_type)).toEqual([
+    "image/png",
+    "image/png",
+  ]);
+  const read = await Promise.all(
+    sent.map((image) => other.model.image(image.id)),
+  );
+  expect(read).toEqual(await encode(images));
+
+  page.model.compose(id, { images: [...images, png(8)] });
+  await page.model.send(id);
+  expect(page.model.state).toMatchObject({
+    link: "open",
+    dialog: { title: "Can’t Send" },
+  });
+  expect(page.model.state.composing.get(id)?.images).toHaveLength(3);
+  page.stop();
+  other.stop();
+});
+
 test("a prompt to continue after a restart waits as Ur’s", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
@@ -471,13 +535,10 @@ test("a prompt to continue after a restart waits as Ur’s", async () => {
   urd.kill();
   await page.until(({ link }) => link === "connecting");
   await urd.exited;
-  // The agent can't start, so the prompt stays waiting. Without a file in its
-  // place, urd would find a Pi installed here.
-  renameSync(join(home, "pi"), join(home, "aside"));
-  writeFileSync(join(home, "pi"), "#!/no/such/interpreter\n", { mode: 0o755 });
+  breakPi();
   urd = start();
   await page.until(({ server }) => server?.watched?.steers.length === 1);
-  renameSync(join(home, "aside"), join(home, "pi"));
+  mendPi();
   expect(page.watched?.id).toBe(id);
   expect(page.watched?.steers[0]?.from).toBe("Ur");
   page.stop();

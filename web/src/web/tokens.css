@@ -129,6 +129,9 @@
   --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
   --tool-detail-max-height: 320px;
+  --sent-image-size: 160px;
+  --preview-image-size: 64px;
+  --remove-image-size: 20px;
   /* Steers and calls waiting for approval take at most this much together,
      so the composer and Stop stay in reach. */
   --waiting-max-height: 50vh;

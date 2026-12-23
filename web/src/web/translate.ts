@@ -138,8 +138,8 @@ function blockText(block: unknown) {
 export function entryOf(position: number, item: Item): Entry {
   const id = position;
   if ("Message" in item) {
-    const { from, text } = item.Message;
-    if (from === "User") return { id, kind: "user", text };
+    const { from, text, images } = item.Message;
+    if (from === "User") return { id, kind: "user", text, images };
     if (from === "Ur") return { id, kind: "notice", text };
     if ("Session" in from) {
       return { id, kind: "message", from: from.Session, text };

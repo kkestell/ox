@@ -98,9 +98,11 @@ compared, not necessarily the latest versions.
   - **Ox Web** `composer.ts` and `composer.spec.ts` cover refusal after more
     typing. Taikonaut freezes outgoing text instead; Ox Web also locks a
     new-session draft during creation, unlike its existing-session composer.
-- [ ] Attach multiple images by picker, paste, or drop, with removable previews
+- [x] Attach multiple images by picker, paste, or drop, with removable previews
   and image-only sends. Accept PNG, JPEG, GIF, and WebP up to 10 MiB combined;
-  convert imports such as HEIC photos and clipboard TIFFs.
+  convert the other formats the browser reads.
+- [ ] Convert HEIC and TIFF attachments in browsers that can't read them, such
+  as Chrome, which now refuse to send them.
   - **Ox Web** `attachment.ts` checks file signatures and budgets successive
     batches together. Ox `ImportedImages.swift` is the reference for conversion
     behavior, not a browser decoder.

@@ -56,7 +56,7 @@ impl Urd {
             "pi",
             BTreeMap::new(),
             ApprovalMode::Yolo,
-            "begin".into(),
+            &from_user("begin"),
         );
         let id = started.unwrap();
         until("the agent answering", || {
@@ -103,10 +103,11 @@ impl Urd {
     }
 }
 
-fn from_user(text: &str) -> Message {
+fn from_user(text: &str) -> Message<ImageData> {
     Message {
         from: Author::User,
         text: text.into(),
+        images: Vec::new(),
     }
 }
 
@@ -171,6 +172,7 @@ fn an_archive_under_way_leaves_what_begins_once_it_is_undone() {
         message: &Message {
             from: Author::Session("parent-1".into()),
             text: "one".into(),
+            images: Vec::new(),
         },
     };
     let slot = Arc::default();

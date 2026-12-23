@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
-use ur_harness::{Change, ToolServer};
+use ur_harness::{Change, ImageType, ToolServer};
 use ur_protocol::ApprovalMode;
 
 use pi::{begin, finish, ready, refuse, start_with, took, working};
@@ -38,10 +38,11 @@ pub(super) fn holding(agent: Agent, settings: Vec<Setting>) -> Conversation {
     }
 }
 
-fn from_user(text: &str) -> Message {
+fn from_user<I>(text: &str) -> Message<I> {
     Message {
         from: Author::User,
         text: text.into(),
+        images: Vec::new(),
     }
 }
 
@@ -49,16 +50,27 @@ pub(super) fn user(text: &str) -> Item {
     Item::Message(from_user(text))
 }
 
+/// Have `c` deliver what waits, none of which has an image.
+pub(super) fn deliver(c: &mut Conversation) -> Option<Command> {
+    c.deliver(|image| anyhow::bail!("no image {image}"))
+        .unwrap()
+}
+
 /// Save `text` for the agent and return the command that gives it to the agent, if it can take it.
 pub(super) fn send(c: &mut Conversation, text: &str) -> Option<Command> {
+    wait(c, from_user(text));
+    deliver(c)
+}
+
+/// Save `message` for the agent.
+fn wait(c: &mut Conversation, message: Message) {
     static ID: AtomicI64 = AtomicI64::new(1);
     let mut waiting = c.session.waiting().to_vec();
     waiting.push(Prompt {
         id: ID.fetch_add(1, Ordering::Relaxed),
-        message: from_user(text),
+        message,
     });
     c.session.wait(waiting);
-    c.deliver()
 }
 
 fn queued(c: &Conversation) -> Vec<&str> {
@@ -178,7 +190,7 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
 }
 
 /// Adds a session without an agent for `message`, a child called `tests` if it has a `parent`.
-fn create(store: &store::Store, parent: Option<i64>, message: &Message) -> i64 {
+fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData>) -> i64 {
     let name = "tests".to_owned().try_into().unwrap();
     let id = store.reserve().unwrap();
     let new = store::NewSession {
@@ -235,6 +247,95 @@ fn a_failed_save_leaves_a_report_for_the_next_which_gives_it_once() {
     );
 }
 
+fn png() -> ImageData {
+    ImageData {
+        media_type: ImageType::Png,
+        base64: "iVBORw0KGgo=".into(),
+    }
+}
+
+/// A prompt or steer of an image and `text`, as written to the agent.
+fn written_with_image(c: &mut Conversation, text: &str) -> Value {
+    let image = Image {
+        id: "a".into(),
+        media_type: ImageType::Png,
+    };
+    let images = vec![image];
+    wait(
+        c,
+        Message {
+            images,
+            ..from_user(text)
+        },
+    );
+    let read = |id: &str| {
+        assert_eq!(id, "a");
+        Ok(png().base64)
+    };
+    written(c.deliver(read).unwrap().unwrap())
+}
+
+#[test]
+fn pi_and_claude_get_a_messages_images() {
+    let mut pi = ready();
+    let mut claude = claude_ready();
+    let image = json!({"type":"image", "mimeType":"image/png", "data":"iVBORw0KGgo="});
+    let block = json!({"type":"image",
+        "source":{"type":"base64", "media_type":"image/png", "data":"iVBORw0KGgo="}});
+    // A prompt, then a steer.
+    for _ in 0..2 {
+        let sent = written_with_image(&mut pi, "look");
+        assert_eq!(sent["message"], "look");
+        assert_eq!(sent["images"], json!([image]));
+        let sent = written_with_image(&mut claude, "look");
+        let text = json!({"type":"text", "text":"look"});
+        assert_eq!(sent["message"]["content"], json!([block, text]));
+    }
+    // Claude refuses a blank text block.
+    let sent = written_with_image(&mut claude, " ");
+    assert_eq!(sent["message"]["content"], json!([block]));
+}
+
+#[test]
+fn an_image_lasts_as_long_as_its_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ur.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let message = |text| Message {
+        images: vec![png()],
+        ..from_user(text)
+    };
+    let id = create(&store, None, &message(""));
+    for text in ["withdrawn", "dropped"] {
+        store.enqueue(id, &message(text)).unwrap();
+    }
+    let waiting = store.waiting(id).unwrap();
+    let images: Vec<_> = (waiting.iter())
+        .map(|prompt| prompt.message.images[0].id.clone())
+        .collect();
+    let mut s = Session::new(
+        None,
+        Vec::new(),
+        Pending::default(),
+        None,
+        Vec::new(),
+        waiting.clone(),
+    );
+    s.apply(startup()).unwrap();
+    s.prompt().unwrap();
+    save(&store, id, &mut s);
+    store.withdraw(id, waiting[1].id, false).unwrap();
+    assert_eq!(store.image(&images[2]).unwrap(), png().base64);
+    store.pause(id).unwrap();
+    drop(store);
+    let (store, _) = store::Store::open(&path).unwrap();
+    assert_eq!(store.image(&images[0]).unwrap(), png().base64);
+    store.image(&images[1]).unwrap_err();
+    store.image(&images[2]).unwrap_err();
+    // A prompt with only an image gives no title.
+    assert_eq!(store.summaries().unwrap()[&id].title, "");
+}
+
 #[test]
 fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let dir = tempfile::tempdir().unwrap();
@@ -289,6 +390,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
                     Message {
                         from: Author::Ur,
                         text: "Ur restarted during your work. Continue where you left off.".into(),
+                        images: Vec::new(),
                     },
                     from_user("third"),
                 ],
@@ -348,16 +450,18 @@ fn reopen_leaves_a_failed_session_until_a_child_reports_or_a_command_ends() {
             succeeded: true,
         },
         text: "built".into(),
+        images: Vec::new(),
     };
     store.notify(child, &ended).unwrap();
     let (_, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id, child]);
 }
 
-fn from_session(name: &str, text: &str) -> Message {
+fn from_session<I>(name: &str, text: &str) -> Message<I> {
     Message {
         from: Author::Session(name.into()),
         text: text.into(),
+        images: Vec::new(),
     }
 }
 
@@ -367,6 +471,7 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     let continued = Item::Message(Message {
         from: Author::Ur,
         text: "continue".into(),
+        images: Vec::new(),
     });
     let thought = Item::Text {
         text: "hm".into(),
@@ -417,6 +522,7 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
                 succeeded: true,
             },
             text: "built".into(),
+            images: Vec::new(),
         });
         report(&[
             by,
@@ -449,6 +555,7 @@ fn a_failure_concerns_whoever_the_next_turn_was_for() {
     let continued = || Message {
         from: Author::Ur,
         text: "continue".into(),
+        images: Vec::new(),
     };
     let ended = Message {
         from: Author::Command {
@@ -457,6 +564,7 @@ fn a_failure_concerns_whoever_the_next_turn_was_for() {
             succeeded: true,
         },
         text: "built".into(),
+        images: Vec::new(),
     };
     let theirs = [Item::Message(asked()), interrupted.clone()];
     let ours = [user("go"), interrupted];
@@ -643,7 +751,7 @@ fn startup_applies_the_model_before_the_effort_whatever_their_order() {
 /// Choose `value` for `setting` and return what the agent is then sent.
 pub(super) fn choose(c: &mut Conversation, setting: &str, value: &str) -> Option<Command> {
     c.session.choose(setting.into(), value.into()).unwrap();
-    c.deliver()
+    deliver(c)
 }
 
 /// The settings pending, and why one was refused.
@@ -686,18 +794,18 @@ fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
     finish(&mut c);
     c.session.wait(vec![next()]);
     let model = ("model", "loopback/reflect".into());
-    assert_eq!(asked(c.deliver()), model);
-    assert_eq!(c.deliver(), None, "one change at a time");
+    assert_eq!(asked(deliver(&mut c)), model);
+    assert_eq!(deliver(&mut c), None, "one change at a time");
     assert_eq!(took(&mut c, 3, "loopback/reflect", "medium"), None);
-    assert_eq!(asked(c.deliver()), ("effort", "high".into()));
-    assert_eq!(c.deliver(), None);
+    assert_eq!(asked(deliver(&mut c)), ("effort", "high".into()));
+    assert_eq!(deliver(&mut c), None);
     assert_eq!(took(&mut c, 5, "loopback/reflect", "high"), None);
     assert_eq!(pending(&c), (vec![], None));
     assert_eq!(
         values(&c.session.settings),
         [("model", "loopback/reflect"), ("effort", "high")]
     );
-    let next = written(c.deliver().unwrap());
+    let next = written(deliver(&mut c).unwrap());
     assert_eq!(next["type"], "prompt");
 }
 
@@ -723,7 +831,7 @@ fn the_latest_choice_wins_even_over_one_the_agent_is_applying() {
     assert_eq!(choose(&mut c, "model", "loopback/fixture"), None);
     assert_eq!(pending(&c), (vec![("model", "loopback/fixture")], None));
     assert_eq!(took(&mut c, 2, "loopback/reflect", "medium"), None);
-    assert_eq!(asked(c.deliver()), ("model", "loopback/fixture".into()));
+    assert_eq!(asked(deliver(&mut c)), ("model", "loopback/fixture".into()));
 }
 
 #[test]
@@ -738,9 +846,9 @@ fn an_answer_for_the_last_model_leaves_the_effort_chosen_for_the_next() {
     c.session.wait(vec![next()]);
 
     assert_eq!(took(&mut c, 4, "loopback/reflect", "high"), None);
-    assert_eq!(asked(c.deliver()), ("model", "b/shared".into()));
+    assert_eq!(asked(deliver(&mut c)), ("model", "b/shared".into()));
     assert_eq!(took(&mut c, 6, "b/shared", "low"), None);
-    assert_eq!(asked(c.deliver()), high);
+    assert_eq!(asked(deliver(&mut c)), high);
 }
 
 #[test]
@@ -758,13 +866,13 @@ fn a_refused_choice_leaves_the_settings_and_says_why_until_the_next() {
     choose(&mut c, "model", "loopback/reflect");
     choose(&mut c, "effort", "high");
     finish(&mut c);
-    c.deliver().unwrap();
+    deliver(&mut c).unwrap();
     refuse(&mut c, 3, "Model not found");
     // The effort was for the model refused.
     assert_eq!(pending(&c), (vec![], Some("Model not found")));
     assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
     c.session.wait(vec![next()]);
-    let next = written(c.deliver().unwrap());
+    let next = written(deliver(&mut c).unwrap());
     assert_eq!(next["type"], "prompt");
 
     choose(&mut c, "model", "loopback/reflect");
@@ -781,7 +889,7 @@ fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
     let (mut c, _) = start_with(ready().session.settings);
     assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
     assert_eq!(begin(&mut c), None);
-    assert_eq!(asked(c.deliver()), ("model", "loopback/reflect".into()));
+    assert_eq!(asked(deliver(&mut c)), ("model", "loopback/reflect".into()));
 
     c.stop().unwrap();
     assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);

@@ -68,6 +68,8 @@ export class Connection implements Socket {
     private readonly open: () => WebSocket,
     /** Posts a path to `folderPath`. */
     private readonly folder: (path: string) => Promise<globalThis.Response>,
+    /** The images `files` are, each in base64 as urd takes it. */
+    private readonly encode: (files: readonly File[]) => Promise<string[]>,
     /** The workspaces, which this browser keeps: urd has no list of them. */
     private readonly kept: Stored,
   ) {
@@ -76,8 +78,12 @@ export class Connection implements Socket {
   }
 
   async send<T extends Command>(command: T): Promise<Result<T["type"]>> {
-    if (!this.ready) throw new Error("Ur is not connected.");
+    this.check();
     return (await this.execute(command)) as Result<T["type"]>;
+  }
+
+  private check() {
+    if (!this.ready) throw new Error("Ur is not connected.");
   }
 
   /** Closes the link for good. */
@@ -113,6 +119,7 @@ export class Connection implements Socket {
           settings: command.settings,
           mode: command.mode,
           text: command.text,
+          images: await this.encode(command.images),
         });
         if (reply.type !== "session_started") throw new Error(reply.type);
         return { session: String(reply.session) };
@@ -121,8 +128,16 @@ export class Connection implements Socket {
         return this.openConversation(command.session);
       case "session.prompt": {
         const session = Number(command.session);
-        await this.request({ type: "send", session, text: command.text });
+        const { text } = command;
+        const images = await this.encode(command.images);
+        await this.request({ type: "send", session, text, images });
         return null;
+      }
+      case "session.image": {
+        const { image } = command;
+        const reply = await this.request({ type: "read_image", image });
+        if (reply.type !== "image") throw new Error(reply.type);
+        return { data: reply.data };
       }
       case "session.configure": {
         const { setting, value } = command;
@@ -220,6 +235,8 @@ export class Connection implements Socket {
 
   /** Sends `body` and resolves with its one response, or rejects with urd's reason. */
   private request(body: RequestBody) {
+    // The link can close while a command prepares its request.
+    this.check();
     return new Promise<Response>((resolve, reject) => {
       this.pending.set(this.post(body), { resolve, reject });
     });
@@ -368,6 +385,7 @@ export class Connection implements Socket {
         break;
       case "harnesses":
       case "models":
+      case "image":
       case "session":
       case "session_started":
       case "accepted":

@@ -6,7 +6,9 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{ApprovalMode, ChildName, ResponseBody, SessionInfo};
 
-use super::session::{Author, Item, Message, Outcome, Prompt, Session, Setting, State, Stop};
+use super::session::{
+    Author, Image, ImageData, Item, Message, Outcome, Prompt, Session, Setting, State, Stop,
+};
 
 /// Why another session can't reach a paused one.
 const PAUSED: &str = "the user stopped this session; it takes no messages until they prompt it";
@@ -45,8 +47,16 @@ CREATE TABLE inbox (
     session INTEGER NOT NULL REFERENCES sessions(id),
     message TEXT NOT NULL
 ) STRICT;
+-- The contents of messages' images. An inbox row takes its images with it unless the agent took
+-- the message, which leaves them to the conversation.
+CREATE TABLE images (
+    id TEXT PRIMARY KEY,
+    inbox INTEGER REFERENCES inbox(id) ON DELETE CASCADE,
+    data TEXT NOT NULL
+) STRICT;
+CREATE INDEX untaken ON images(inbox);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 17;";
+PRAGMA user_version = 18;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -92,7 +102,7 @@ pub(super) struct NewSession<'a> {
     /// The conversation its agent reported it saved, to resume.
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
-    pub message: &'a Message,
+    pub message: &'a Message<ImageData>,
 }
 
 fn needs_schema(db: &Connection) -> Result<bool> {
@@ -101,7 +111,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 17,
+        version == 18,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -174,19 +184,39 @@ fn report(db: &Connection, id: i64, text: &str) -> Result<()> {
         let message = Message {
             from: Author::Session(name),
             text: text.into(),
+            images: Vec::new(),
         };
         add(db, parent, &message)?;
     }
     Ok(())
 }
 
-/// Save `message` for session `id` to take, and return the message's ID.
-fn add(db: &Connection, id: i64, message: &Message) -> Result<i64> {
+/// Save `message` and the contents of its images for session `id` to take.
+fn add(db: &Connection, id: i64, message: &Message<ImageData>) -> Result<Prompt> {
+    let images = message.images.iter().map(|image| Image {
+        id: uuid::Uuid::new_v4().to_string(),
+        media_type: image.media_type,
+    });
+    let saved = Message {
+        from: message.from.clone(),
+        text: message.text.clone(),
+        images: images.collect(),
+    };
     db.execute(
         "INSERT INTO inbox(session, message) VALUES (?, ?)",
-        params![id, serde_json::to_string(message)?],
+        params![id, serde_json::to_string(&saved)?],
     )?;
-    Ok(db.last_insert_rowid())
+    let prompt = db.last_insert_rowid();
+    for (image, contents) in saved.images.iter().zip(&message.images) {
+        db.execute(
+            "INSERT INTO images VALUES (?, ?, ?)",
+            params![image.id, prompt, contents.base64],
+        )?;
+    }
+    Ok(Prompt {
+        id: prompt,
+        message: saved,
+    })
 }
 
 /// Whether session `id` is paused, unless it is archived.
@@ -225,6 +255,7 @@ impl Store {
     /// a new message tries that one again.
     pub fn open(path: &Path) -> Result<(Self, Vec<i64>)> {
         let mut db = Connection::open(path)?;
+        db.pragma_update(None, "foreign_keys", true)?;
         let tx = db.transaction()?;
         if needs_schema(&tx)? {
             tx.execute_batch(SCHEMA)?;
@@ -242,9 +273,10 @@ impl Store {
                 let state = serde_json::from_str::<State>(&state)?;
                 if matches!(state, State::Working(_)) {
                     // Ahead of the messages that were waiting for the agent.
-                    let message = Message {
+                    let message: Message = Message {
                         from: Author::Ur,
                         text: CONTINUE.into(),
+                        images: Vec::new(),
                     };
                     tx.execute(
                         "INSERT INTO inbox SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
@@ -328,6 +360,7 @@ impl Store {
             "SELECT id, directory, harness, state, settings,
                 (SELECT json_extract(body,'$.Message.text') FROM items
                  WHERE session=id AND json_extract(body,'$.Message.from')='User'
+                 AND trim(json_extract(body,'$.Message.text'), char(9,10,13,32))<>''
                  ORDER BY position LIMIT 1), archived, parent, name, paused, mode, pending,
                 unread, origin
                 FROM sessions",
@@ -435,10 +468,7 @@ impl Store {
                 serde_json::to_string(&new.mode)?
             ],
         )?;
-        let first = Prompt {
-            id: add(&tx, new.id, new.message)?,
-            message: new.message.clone(),
-        };
+        let first = add(&tx, new.id, new.message)?;
         tx.commit()?;
         Ok((name, first))
     }
@@ -463,7 +493,7 @@ impl Store {
 
     /// Save a message for session `id` to take, and return the message's ID and whether the
     /// session was paused. The user's ends a pause, and another's is refused during one.
-    pub fn enqueue(&self, id: i64, message: &Message) -> Result<(i64, bool)> {
+    pub fn enqueue(&self, id: i64, message: &Message<ImageData>) -> Result<(i64, bool)> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         let paused = paused(&tx, id)?;
@@ -474,7 +504,16 @@ impl Store {
         }
         let prompt = add(&tx, id, message)?;
         tx.commit()?;
-        Ok((prompt, paused))
+        Ok((prompt.id, paused))
+    }
+
+    /// The contents of image `id` in base64.
+    pub fn image(&self, id: &str) -> Result<String> {
+        let sql = "SELECT data FROM images WHERE id=?";
+        (self.db.lock().unwrap())
+            .query_row(sql, [id], |row| row.get(0))
+            .optional()?
+            .with_context(|| format!("no image {id}"))
     }
 
     /// Drop the messages waiting for session `id` from other sessions, unless it is paused.
@@ -497,7 +536,7 @@ impl Store {
     }
 
     /// Save a message of Ur's own for session `id`, which a pause or archiving only holds back.
-    pub fn notify(&self, id: i64, message: &Message) -> Result<()> {
+    pub fn notify(&self, id: i64, message: &Message<ImageData>) -> Result<()> {
         add(&self.db.lock().unwrap(), id, message).map(|_| ())
     }
 
@@ -614,6 +653,7 @@ impl Store {
             )?;
         }
         for prompt in &unsaved.taken {
+            tx.execute("UPDATE images SET inbox=NULL WHERE inbox=?", [prompt])?;
             tx.execute("DELETE FROM inbox WHERE id=?", [prompt])?;
         }
         if unsaved.paused {
@@ -633,6 +673,7 @@ fn a_session_saves_while_another_loads() {
     let message = Message {
         from: Author::User,
         text: "hello".into(),
+        images: Vec::new(),
     };
     let id = store.reserve().unwrap();
     let new = NewSession {

@@ -10,8 +10,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use ur_harness::{
-    Change, Choice, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer, ToolStatus,
-    tool_name,
+    Change, Choice, ImageData, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer,
+    ToolStatus, tool_name,
 };
 
 /// Ur's ID for Pi, also the name of its directory.
@@ -119,6 +119,17 @@ fn write(command: &Value) -> Vec<u8> {
     let mut line = command.to_string().into_bytes();
     line.push(b'\n');
     line
+}
+
+/// The command `id` that gives Pi `message` and its images.
+fn prompt(id: &str, message: &str, images: &[ImageData]) -> Value {
+    let mut command = json!({"id":id, "type":"prompt", "message":message});
+    if !images.is_empty() {
+        command["images"] = (images.iter())
+            .map(|image| json!({"type":"image", "mimeType":image.media_type, "data":image.base64}))
+            .collect();
+    }
+    command
 }
 
 /// Why Pi can't run: it is logged in to no provider and configured with no model.
@@ -295,20 +306,23 @@ impl Pi {
         write(&command)
     }
 
-    /// Encode a prompt and remember the reply to expect.
-    pub fn prompt(&mut self, prompt: &str) -> Vec<u8> {
+    /// Encode a prompt with its images and remember the reply to expect.
+    pub fn prompt(&mut self, text: &str, images: &[ImageData]) -> Vec<u8> {
         self.serial += 1;
-        self.prompt = Some(self.serial.to_string());
+        let id = self.serial.to_string();
+        let command = prompt(&id, text, images);
+        self.prompt = Some(id);
         self.echo = true;
-        write(&json!({"id":self.prompt, "type":"prompt", "message":prompt}))
+        write(&command)
     }
 
-    /// Encode the steer `id`, which Pi queues during a run and which starts a run when Pi is idle.
-    pub fn steer(&mut self, id: i64, steer: &str) -> Vec<u8> {
+    /// Encode the steer `id` with its images, which Pi queues during a run and which starts a run
+    /// when Pi is idle.
+    pub fn steer(&mut self, id: i64, steer: &str, images: &[ImageData]) -> Vec<u8> {
         self.serial += 1;
         let serial = self.serial.to_string();
-        let command = json!({"id":serial, "type":"prompt", "message":steer,
-            "streamingBehavior":"steer"});
+        let mut command = prompt(&serial, steer, images);
+        command["streamingBehavior"] = "steer".into();
         self.steering.push(serial);
         self.steers.push_back(id);
         write(&command)

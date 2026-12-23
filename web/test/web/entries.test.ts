@@ -22,12 +22,12 @@ function apply(...changes: TranscriptChange[]) {
 
 test("adds entries in order and appends streamed text to one", () => {
   const entries = apply(
-    { type: "set", entry: { id: 0, kind: "user", text: "hi" } },
+    { type: "set", entry: { id: 0, kind: "user", text: "hi", images: [] } },
     { type: "set", entry: { id: 1, kind: "agent", text: "Hel" } },
     { type: "append", id: 1, text: "lo" },
   );
   expect(entries).toEqual([
-    { id: 0, kind: "user", text: "hi" },
+    { id: 0, kind: "user", text: "hi", images: [] },
     { id: 1, kind: "agent", text: "Hello" },
   ]);
 });

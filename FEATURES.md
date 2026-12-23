@@ -44,7 +44,12 @@ stopping the work.
 - Keep multiple text drafts. Each takes its label from its first line.
   - Choose or add a workspace before sending.
   - Discard a draft or send it to create a session.
-- Keep unsent session text across switches, reconnects, and refused sends.
+- Attach images by picker, paste, or drop, up to 10 MiB in a prompt.
+  - Preview or remove them, and send them without text.
+  - Send PNG, JPEG, GIF, and WebP files as they are. Any other format the
+    browser reads becomes a JPEG: Safari reads HEIC and TIFF, and Chrome
+    doesn't.
+- Keep unsent text and images across switches, reconnects, and refused sends.
 - Press Return to send or Shift-Return to insert a line break.
 - Send while the agent starts, or steer it during a running turn.
   - See pending inputs and distinguish your prompts from messages sent by Ur
@@ -158,6 +163,7 @@ cannot message each other.
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - Expand reasoning and thinking summaries where the agent provides them.
+- See the images of your prompts, and open one full size in its own tab.
 - Inspect tool calls.
   - See the tool, its subject, and whether it is running, completed, failed,
     or cancelled.
@@ -204,9 +210,6 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 - Save drafts across reloads and browser restarts, including workspace,
   settings, text, and images.
-- Attach images by picker, paste, or drop.
-  - Convert unsupported imports, preview or remove attachments, and send
-    images without text.
 - Keep typing during a send and recover failed sends alongside newer edits.
 - Separate **Steer now** from **Queue for after this turn**.
   - Deliver queued prompts in order, one per turn.
@@ -248,7 +251,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 ### Transcript, usage, and notifications
 
 - Render Markdown in user prompts, highlight TOML, preview reasoning, and
-  display prompt and tool images on demand.
+  display tool images on demand.
 - Show consistent tool labels, icons, relative paths, approval state, elapsed
   turn time, and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.

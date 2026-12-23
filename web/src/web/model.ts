@@ -29,10 +29,11 @@ import type { ApprovalMode } from "./urd";
  */
 export type Link = "connecting" | "open" | "stopped";
 
-/** Text the user has typed for a session and not yet sent. */
+/** What the user has composed for a session and not yet sent. */
 type Composed = {
   text: string;
-  /** The session's folder, where the text goes as a draft if it disappears. */
+  images: readonly File[];
+  /** The session's folder, where it goes as a draft if the session disappears. */
   cwd: string;
   /**
    * Set while it is on its way as a prompt. It cannot change until urd
@@ -135,17 +136,18 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function blank(text: string) {
-  return text.trim() === "";
+/** Whether there is nothing in a prompt to send. */
+function blank({ text, images }: Pick<Composed, "text" | "images">) {
+  return text.trim() === "" && images.length === 0;
 }
 
 /**
- * Whether a draft can be sent: it has text, its agent is one of `agents` and
- * has said what it offers, and nothing of it is on its way.
+ * Whether a draft can be sent: it has text or an image, its agent is one of
+ * `agents` and has said what it offers, and nothing of it is on its way.
  */
 export function sendable(draft: Draft, agents: readonly Agent[] | undefined) {
   return (
-    !blank(draft.text) &&
+    !blank(draft) &&
     !draft.pending &&
     draft.offer.state === "offered" &&
     agents?.some(({ id }) => id === draft.agent) === true
@@ -231,7 +233,7 @@ export class Model {
   }
 
   /**
-   * Turns text composed for sessions urd does not list, as after its data
+   * Turns what is composed for sessions urd does not list, as after its data
    * was wiped, into drafts in their folders, so it stays
    * somewhere the user can find it.
    */
@@ -239,13 +241,14 @@ export class Model {
     const { server, composing, route } = this.state;
     if (server === null) return;
     const orphans = [...composing].filter(
-      ([session, { text }]) => !server.sessions.has(session) && !blank(text),
+      ([session, composed]) =>
+        !server.sessions.has(session) && !blank(composed),
     );
     if (orphans.length === 0) return;
     const left = new Map(composing);
-    for (const [session, { text, cwd }] of orphans) {
+    for (const [session, { text, images, cwd }] of orphans) {
       left.delete(session);
-      const draft = this.addDraft(cwd, text);
+      const draft = this.addDraft(cwd, text, images);
       if (route.kind === "session" && route.id === session) {
         this.navigate({ kind: "draft", id: draft.id });
       }
@@ -285,12 +288,11 @@ export class Model {
     });
   }
 
-  /** Whether a draft or a composer holds text the user has not sent. */
+  /** Whether a draft or a composer holds anything the user has not sent. */
   private unsent() {
     const { drafts, composing } = this.state;
-    return (
-      [...drafts.values()].some((draft) => !blank(draft.text)) ||
-      [...composing.values()].some(({ text }) => !blank(text))
+    return [...drafts.values(), ...composing.values()].some(
+      (prompt) => !blank(prompt),
     );
   }
 
@@ -398,15 +400,15 @@ export class Model {
     const unused = [...this.state.drafts.values()].find(
       (draft) =>
         draft.cwd === cwd &&
-        blank(draft.text) &&
+        blank(draft) &&
         !draft.customized &&
         !draft.pending,
     );
-    const draft = unused ?? this.addDraft(cwd, "");
+    const draft = unused ?? this.addDraft(cwd, "", []);
     this.navigate({ kind: "draft", id: draft.id });
   }
 
-  private addDraft(cwd: string, text: string) {
+  private addDraft(cwd: string, text: string, images: readonly File[]) {
     const agent = this.state.server?.agents[0];
     if (agent === undefined) throw new Error("urd runs no agents");
     const draft: Draft = {
@@ -417,6 +419,7 @@ export class Model {
       agent: agent.id,
       offer: { state: "asking" },
       text,
+      images,
       mode: "yolo",
       customized: false,
       pending: false,
@@ -448,7 +451,10 @@ export class Model {
   }
 
   /** Changes a draft, unless it is pending. */
-  editDraft(id: string, change: Partial<Pick<Draft, "cwd" | "text" | "mode">>) {
+  editDraft(
+    id: string,
+    change: Partial<Pick<Draft, "cwd" | "text" | "images" | "mode">>,
+  ) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
     const customized = draft.customized || change.mode !== undefined;
@@ -490,14 +496,14 @@ export class Model {
   /**
    * Starts a session with the draft as its first prompt, showing the session
    * if the draft is still what the page shows. The draft stays until urd has
-   * a session for it, so a refused one keeps its text.
+   * a session for it, so a refused one keeps its prompt.
    */
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);
     if (!draft || !sendable(draft, this.state.server?.agents)) return;
     this.host.askToNotify();
     this.hold(id, "starting");
-    const { agent, cwd, text, mode } = draft;
+    const { agent, cwd, text, images, mode } = draft;
     const picked = settingsOf(draft.offer).map(({ id, value }) => [id, value]);
     const started = await this.run("Can’t Start Session", {
       type: "session.create",
@@ -506,6 +512,7 @@ export class Model {
       settings: Object.fromEntries(picked) as Record<string, string>,
       mode,
       text,
+      images,
     });
     if (started === undefined) {
       this.release(id);
@@ -549,10 +556,21 @@ export class Model {
    * Changes what is composed for `session`, a listed session, unless it is
    * being sent.
    */
-  compose(session: SessionId, text: string) {
+  compose(
+    session: SessionId,
+    change: Partial<Pick<Composed, "text" | "images">>,
+  ) {
     const listed = this.state.server?.sessions.get(session);
-    if (!listed || this.state.composing.get(session)?.pending) return;
-    this.putComposed(session, { text, cwd: listed.origin, pending: false });
+    const composed = this.state.composing.get(session);
+    if (!listed || composed?.pending) return;
+    this.putComposed(session, {
+      text: "",
+      images: [],
+      ...composed,
+      ...change,
+      cwd: listed.origin,
+      pending: false,
+    });
   }
 
   /**
@@ -562,23 +580,31 @@ export class Model {
    */
   async send(session: SessionId) {
     const composed = this.state.composing.get(session);
-    if (!composed || blank(composed.text) || composed.pending) return;
+    if (!composed || blank(composed) || composed.pending) return;
     this.host.askToNotify();
     this.putComposed(session, { ...composed, pending: true });
     const sent = await this.run("Can’t Send", {
       type: "session.prompt",
       session,
       text: composed.text,
+      images: composed.images,
     });
     this.putComposed(session, sent === undefined ? composed : null);
   }
 
-  /** Keeps what is composed for `session`; nothing for null or no text. */
+  /** Keeps what is composed for `session`; nothing for null or an empty prompt. */
   private putComposed(session: SessionId, composed: Composed | null) {
     const composing = new Map(this.state.composing);
-    if (composed && composed.text !== "") composing.set(session, composed);
+    const empty = !composed?.text && !composed?.images.length;
+    if (composed && !empty) composing.set(session, composed);
     else composing.delete(session);
     this.set({ composing });
+  }
+
+  /** The contents of a message's `image`, in base64. */
+  async image(image: string) {
+    const { data } = await this.request({ type: "session.image", image });
+    return data;
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */

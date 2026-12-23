@@ -13,6 +13,7 @@ import type { SessionId } from "./session";
 import type { Entry, ToolEntry, ToolStatus } from "./entries";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
+import { SentImages } from "./Images";
 import { Markdown } from "./Markdown";
 import { useStore } from "./store";
 import styles from "./Transcript.module.css";
@@ -93,7 +94,14 @@ const Row = memo(function Row({
 }) {
   switch (entry.kind) {
     case "user":
-      return <div className={styles.user}>{entry.text}</div>;
+      return (
+        <div className={styles.user}>
+          <SentImages images={entry.images} />
+          {entry.text.trim() !== "" && (
+            <div className={styles.bubble}>{entry.text}</div>
+          )}
+        </div>
+      );
     case "message":
       return (
         <section
@@ -174,6 +182,7 @@ const noEntries: readonly Entry[] = [];
 
 /** Whether an entry has anything to show: agents can leave a block empty. */
 function visible(entry: Entry) {
+  if (entry.kind === "user" && entry.images.length > 0) return true;
   return "text" in entry ? entry.text.trim() !== "" : entry.kind !== "end";
 }
 

@@ -128,8 +128,18 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     .getByRole("combobox", { name: "Model" })
     .selectOption("test/reflect");
   await tab.getByRole("combobox", { name: "Effort" }).selectOption("high");
+  const chart = await tab.screenshot();
+  await tab.getByLabel("Images", { exact: true }).setInputFiles([
+    { name: "before.png", mimeType: "image/png", buffer: chart },
+    { name: "after.png", mimeType: "image/png", buffer: chart },
+  ]);
+  await button("Remove after.png").waitFor();
   await capture("05-draft", heading(title));
   await button("Send").click();
+  await transcript
+    .getByRole("img", { name: "Attached to the prompt" })
+    .nth(1)
+    .waitFor();
   await capture(
     "06-streaming",
     transcript.getByRole("heading", { name: "Build checks" }),

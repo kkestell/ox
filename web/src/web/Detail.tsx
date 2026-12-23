@@ -1,5 +1,5 @@
 import { ChevronsUpDown, Folder, FolderPlus, LoaderCircle } from "lucide-react";
-import { useId } from "react";
+import { type DragEvent, useId } from "react";
 import type { SessionId, SessionPhase } from "./session";
 import { Approvals } from "./Approvals";
 import { Button } from "./Button";
@@ -21,6 +21,25 @@ const placeholders: Record<SessionPhase, string> = {
   running: "Steer this turn",
   closing: "Closing…",
 };
+
+/**
+ * Makes an element take the files dropped on it, or none without `onDrop`.
+ * Left to the browser, a dropped file would replace the page.
+ */
+function dropTarget(onDrop: ((files: readonly File[]) => void) | undefined) {
+  const withFiles =
+    (then: (data: DataTransfer) => void) => (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      then(event.dataTransfer);
+    };
+  return {
+    onDragOver: withFiles((data) => {
+      data.dropEffect = onDrop ? "copy" : "none";
+    }),
+    onDrop: withFiles((data) => onDrop?.([...data.files])),
+  };
+}
 
 /** The detail while what it shows is on its way. */
 function DetailLoading() {
@@ -55,6 +74,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const link = useStore((state) => state.link);
   const linked = link === "open";
   const composed = useStore((state) => state.composing.get(id));
+  const images = composed?.images ?? [];
   const sending = composed?.pending ?? false;
   const settings = useStore(
     (state) => state.server?.sessions.get(id)?.settings,
@@ -67,8 +87,13 @@ export function SessionDetail({ id }: { id: SessionId }) {
     return null;
   }
   const running = phase === "running";
+  const drop = dropTarget(
+    sending
+      ? undefined
+      : (files) => store.compose(id, { images: [...images, ...files] }),
+  );
   return (
-    <div className={styles.detail}>
+    <div className={styles.detail} {...drop}>
       {history === null ? (
         // A stopped page never gets it, and says so over the detail.
         link === "stopped" ? (
@@ -109,13 +134,14 @@ export function SessionDetail({ id }: { id: SessionId }) {
         </div>
         <Composer
           text={composed?.text ?? ""}
+          images={images}
           placeholder={
             archived ? "This session is archived." : placeholders[phase]
           }
           readOnly={sending}
           sendLabel={running ? "Steer" : "Send"}
           sendDisabled={archived || !linked || sending}
-          onChange={(text) => store.compose(id, text)}
+          onChange={(change) => store.compose(id, change)}
           onSubmit={() => void store.send(id)}
           onStop={running && linked ? () => void store.cancel(id) : undefined}
         />
@@ -133,8 +159,14 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const current = places.find((place) => place.path === draft.cwd);
   const { offer } = draft;
   const pending = draft.pending !== false;
+  const drop = dropTarget(
+    pending
+      ? undefined
+      : (files) =>
+          store.editDraft(draft.id, { images: [...draft.images, ...files] }),
+  );
   return (
-    <div className={styles.detail}>
+    <div className={styles.detail} {...drop}>
       <div className={styles.spacer} />
       <div className={styles.bottom}>
         {offer.state === "failed" && (
@@ -219,10 +251,11 @@ export function DraftDetail({ draft }: { draft: Draft }) {
         </div>
         <Composer
           text={draft.text}
+          images={draft.images}
           placeholder="What should this session do?"
           readOnly={pending}
           sendDisabled={!sendable(draft, agents) || !linked}
-          onChange={(text) => store.editDraft(draft.id, { text })}
+          onChange={(change) => store.editDraft(draft.id, change)}
           onSubmit={() => void store.submitDraft(draft.id)}
         />
       </div>

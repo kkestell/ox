@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ur_harness::{Item, Message, Model, Setting};
 
-use crate::ChildName;
+use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 24;
+pub const PROTOCOL: u32 = 25;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,6 +377,8 @@ pub enum RequestBody {
         mode: ApprovalMode,
         /// The user's first prompt.
         text: String,
+        /// The images attached to it.
+        images: Attachments,
     },
     /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
     /// work on it, a working one is steered, and any other takes it once it can.
@@ -385,6 +387,13 @@ pub enum RequestBody {
         session: i64,
         /// User's prompt.
         text: String,
+        /// The images attached to it.
+        images: Attachments,
+    },
+    /// Read the contents of an image attached to a message.
+    ReadImage {
+        /// The image's ID.
+        image: String,
     },
     /// Start a child of the session whose agent holds `token` and send it its first message.
     /// Each of the child's turns reports to its parent, whose approval mode it starts in. In
@@ -601,6 +610,11 @@ pub enum ResponseBody {
         /// Each message.
         messages: Vec<Message>,
     },
+    /// The contents of an image.
+    Image {
+        /// The file in base64.
+        data: String,
+    },
     /// Replace the tool calls waiting for the user's approval, oldest first. The snapshot
     /// includes them only when there are some.
     Approvals {
@@ -633,7 +647,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::{Author, Choice};
+    use ur_harness::{Author, Choice, Image, ImageType};
 
     use super::*;
 
@@ -652,13 +666,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":24,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":25,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":24,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":25,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 24,
+                protocol: 25,
                 ..hello
             }
         );
@@ -668,7 +682,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":24,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":25,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -718,9 +732,10 @@ mod tests {
                     settings: [("effort".into(), "high".into())].into(),
                     mode: ApprovalMode::Manual,
                     text: "Read README.md".into(),
+                    images: Attachments::default(),
                 },
             },
-            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"effort":"high"},"mode":"manual","text":"Read README.md"}"#,
+            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"effort":"high"},"mode":"manual","text":"Read README.md","images":[]}"#,
         );
         wire(
             &Response {
@@ -735,9 +750,10 @@ mod tests {
                 body: RequestBody::Send {
                     session: 42,
                     text: "Read README.md".into(),
+                    images: vec!["/9j/".to_owned()].try_into().unwrap(),
                 },
             },
-            r#"{"id":2,"type":"send","session":42,"text":"Read README.md"}"#,
+            r#"{"id":2,"type":"send","session":42,"text":"Read README.md","images":["/9j/"]}"#,
         );
         wire(
             &Response {
@@ -791,6 +807,28 @@ mod tests {
         wire(
             &Stop::Exited(ChildExit::Signal(15)),
             r#"{"Exited":{"signal":15}}"#,
+        );
+    }
+
+    #[test]
+    fn an_image_has_its_wire_form() {
+        wire(
+            &Request {
+                id: 1,
+                body: RequestBody::ReadImage {
+                    image: "<id>".into(),
+                },
+            },
+            r#"{"id":1,"type":"read_image","image":"<id>"}"#,
+        );
+        wire(
+            &Response {
+                id: 1,
+                body: ResponseBody::Image {
+                    data: "/9j/".into(),
+                },
+            },
+            r#"{"id":1,"type":"image","data":"/9j/"}"#,
         );
     }
 
@@ -1078,9 +1116,13 @@ mod tests {
                 item: Item::Message(Message {
                     from: Author::User,
                     text: "Read".into(),
+                    images: vec![Image {
+                        id: "<id>".into(),
+                        media_type: ImageType::Jpeg,
+                    }],
                 }),
             },
-            r#"{"id":1,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read"}}}"#,
+            r#"{"id":1,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read","images":[{"id":"<id>","media_type":"image/jpeg"}]}}}"#,
         );
         response(
             ResponseBody::Append {
@@ -1095,9 +1137,10 @@ mod tests {
                 messages: vec![Message {
                     from: Author::Session("tests".into()),
                     text: "Done".into(),
+                    images: Vec::new(),
                 }],
             },
-            r#"{"id":1,"type":"queued","messages":[{"from":{"Session":"tests"},"text":"Done"}]}"#,
+            r#"{"id":1,"type":"queued","messages":[{"from":{"Session":"tests"},"text":"Done","images":[]}]}"#,
         );
     }
 }

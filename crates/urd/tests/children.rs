@@ -74,8 +74,7 @@ fn message(paths: &Paths, to: &str, text: &str) -> Result<String, String> {
 }
 
 fn send(paths: &Paths, session: i64, text: &str) -> ResponseBody {
-    let text = text.into();
-    request(paths, RequestBody::Send { session, text })
+    request(paths, common::prompt(session, text))
 }
 
 /// What the parent's agent reads when `name` reports `text`.

@@ -1,0 +1,71 @@
+@import "./tokens.css";
+
+.images,
+.previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.images {
+  justify-content: flex-end;
+}
+
+.previews {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Square whatever the image, so the transcript holds still as it arrives. */
+.sent,
+.preview {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-md);
+  background: var(--color-bubble);
+  color: var(--color-label-secondary);
+}
+
+.sent {
+  width: var(--sent-image-size);
+  height: var(--sent-image-size);
+}
+
+.sent svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.preview {
+  position: relative;
+  width: var(--preview-image-size);
+  height: var(--preview-image-size);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.sent img,
+.preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.remove {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  width: var(--remove-image-size);
+  height: var(--remove-image-size);
+  border-radius: var(--radius-full);
+  background: var(--color-floating);
+  box-shadow: var(--shadow-sm);
+}
+
+.remove svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}

@@ -14,6 +14,7 @@ export type Draft = {
   /** What that agent offers, and what of it the session will start on. */
   offer: Offer;
   text: string;
+  images: readonly File[];
   /** The approval mode the session will start in. */
   mode: ApprovalMode;
   /** Whether the user picked its agent, a model, an effort, or its mode. */

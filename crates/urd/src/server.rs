@@ -12,8 +12,8 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    Author, ClientInfo, HarnessInfo, Hello, HelloReply, Message, PROTOCOL, Paths, Request,
-    RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
+    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, PROTOCOL,
+    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
 };
 
 use crate::{
@@ -189,6 +189,10 @@ fn started(result: anyhow::Result<i64>) -> anyhow::Result<ResponseBody> {
     result.map(|session| ResponseBody::SessionStarted { session })
 }
 
+fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
+    result.map(|data| ResponseBody::Image { data })
+}
+
 fn told(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|text| ResponseBody::ToolResult { text })
 }
@@ -222,6 +226,15 @@ fn subscribe(
     streams.subscribe(client, id, session)
 }
 
+/// The user's prompt of `text` and `images`.
+fn prompt(text: String, images: Attachments) -> Message<ImageData> {
+    Message {
+        from: Author::User,
+        text,
+        images: images.into(),
+    }
+}
+
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
@@ -229,101 +242,114 @@ fn requests(
 ) -> io::Result<()> {
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
-        let sessions = &client.sessions;
-        let replies = Replies::new(client, streams.as_ref());
-        let act = |session, action| accepted(sessions.request(session, action));
-        let result = match body {
-            RequestBody::ListClients => Ok(ResponseBody::Clients {
-                clients: clients.lock().unwrap().list(),
-            }),
-            RequestBody::WatchSessions => {
-                subscribe(client, &mut streams, id, None)?;
-                continue;
-            }
-            RequestBody::OpenConversation { session } => {
-                subscribe(client, &mut streams, id, Some(session))?;
-                continue;
-            }
-            RequestBody::ListHarnesses => Ok(harnesses()),
-            RequestBody::ListModels { harness } => {
-                let client = Arc::clone(client);
-                later(replies, id, move || client.models(id, &harness))?;
-                continue;
-            }
-            RequestBody::Configure {
-                session,
-                setting,
-                value,
-            } => act(session, Action::Configure(setting, value)),
-            RequestBody::StartSession {
-                directory,
-                harness,
-                settings,
-                mode,
-                text,
-            } => {
-                let sessions = Arc::clone(sessions);
-                later(replies, id, move || {
-                    started(sessions.start(&directory, &harness, settings, mode, text))
-                })?;
-                continue;
-            }
-            RequestBody::Send { session, text } => {
-                let from = Author::User;
-                accepted(sessions.send(session, &Message { from, text }))
-            }
-            RequestBody::StartChild {
-                token,
-                name,
-                message,
-                directory,
-                harness,
-                settings,
-            } => {
-                started(sessions.start_child(&token, &name, message, directory, harness, settings))
-            }
-            RequestBody::SendMessage { token, to, text } => {
-                accepted(sessions.send_from(&token, &to, text))
-            }
-            RequestBody::InterruptChild {
-                token,
-                name,
-                message,
-            } => accepted(sessions.interrupt_child(&token, &name, message)),
-            RequestBody::ArchiveChild {
-                token,
-                name,
-                archived,
-            } => accepted(sessions.archive_child(&token, &name, archived)),
-            RequestBody::CallTool { token, call } => told(sessions.call_tool(&token, call)),
-            RequestBody::RunShell { token, call } => told(sessions.run_shell(&token, call)),
-            RequestBody::ManageProcess { token, call } => {
-                told(sessions.manage_process(&token, &call))
-            }
-            RequestBody::SetDirectory { token, directory } => {
-                told(sessions.set_directory(&token, &directory))
-            }
-            RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
-            RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),
-            RequestBody::StopProcess { session, process } => {
-                accepted(sessions.stop_process(session, &process))
-            }
-            RequestBody::AnswerApproval {
-                session,
-                approval,
-                decision,
-            } => act(session, Action::Answer(approval, decision)),
-            RequestBody::SetApprovalMode { session, mode } => {
-                accepted(sessions.set_mode(session, mode))
-            }
-            RequestBody::Interrupt { session, work } => act(session, Action::Interrupt(work)),
-            RequestBody::StopSession { session } => act(session, Action::Stop),
-            RequestBody::ArchiveSession { session, archived } => {
-                accepted(sessions.archive(session, archived))
-            }
-        };
-        let body = result.unwrap_or_else(|error| refusal(&error));
-        replies.send(id, body)?;
+        if let Some(result) = carry_out(client, clients, &mut streams, id, body)? {
+            let body = result.unwrap_or_else(|error| refusal(&error));
+            Replies::new(client, streams.as_ref()).send(id, body)?;
+        }
     }
     Ok(())
+}
+
+/// Carry out request `id` and return its outcome, or nothing if its replies come later.
+fn carry_out(
+    client: &Arc<Client>,
+    clients: &Mutex<Clients>,
+    streams: &mut Option<Streams>,
+    id: u64,
+    body: RequestBody,
+) -> io::Result<Option<anyhow::Result<ResponseBody>>> {
+    let sessions = &client.sessions;
+    let replies = Replies::new(client, streams.as_ref());
+    let act = |session, action| accepted(sessions.request(session, action));
+    let result = match body {
+        RequestBody::ListClients => Ok(ResponseBody::Clients {
+            clients: clients.lock().unwrap().list(),
+        }),
+        RequestBody::WatchSessions => {
+            subscribe(client, streams, id, None)?;
+            return Ok(None);
+        }
+        RequestBody::OpenConversation { session } => {
+            subscribe(client, streams, id, Some(session))?;
+            return Ok(None);
+        }
+        RequestBody::ListHarnesses => Ok(harnesses()),
+        RequestBody::ListModels { harness } => {
+            let client = Arc::clone(client);
+            later(replies, id, move || client.models(id, &harness))?;
+            return Ok(None);
+        }
+        RequestBody::Configure {
+            session,
+            setting,
+            value,
+        } => act(session, Action::Configure(setting, value)),
+        RequestBody::StartSession {
+            directory,
+            harness,
+            settings,
+            mode,
+            text,
+            images,
+        } => {
+            let sessions = Arc::clone(sessions);
+            later(replies, id, move || {
+                let message = prompt(text, images);
+                started(sessions.start(&directory, &harness, settings, mode, &message))
+            })?;
+            return Ok(None);
+        }
+        RequestBody::Send {
+            session,
+            text,
+            images,
+        } => accepted(sessions.send(session, &prompt(text, images))),
+        RequestBody::ReadImage { image } => contents(sessions.image(&image)),
+        RequestBody::StartChild {
+            token,
+            name,
+            message,
+            directory,
+            harness,
+            settings,
+        } => started(sessions.start_child(&token, &name, message, directory, harness, settings)),
+        RequestBody::SendMessage { token, to, text } => {
+            accepted(sessions.send_from(&token, &to, text))
+        }
+        RequestBody::InterruptChild {
+            token,
+            name,
+            message,
+        } => accepted(sessions.interrupt_child(&token, &name, message)),
+        RequestBody::ArchiveChild {
+            token,
+            name,
+            archived,
+        } => accepted(sessions.archive_child(&token, &name, archived)),
+        RequestBody::CallTool { token, call } => told(sessions.call_tool(&token, call)),
+        RequestBody::RunShell { token, call } => told(sessions.run_shell(&token, call)),
+        RequestBody::ManageProcess { token, call } => told(sessions.manage_process(&token, &call)),
+        RequestBody::SetDirectory { token, directory } => {
+            told(sessions.set_directory(&token, &directory))
+        }
+        RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
+        RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),
+        RequestBody::StopProcess { session, process } => {
+            accepted(sessions.stop_process(session, &process))
+        }
+        RequestBody::AnswerApproval {
+            session,
+            approval,
+            decision,
+        } => act(session, Action::Answer(approval, decision)),
+        RequestBody::SetApprovalMode { session, mode } => {
+            accepted(sessions.set_mode(session, mode))
+        }
+        RequestBody::Interrupt { session, work } => act(session, Action::Interrupt(work)),
+        RequestBody::StopSession { session } => act(session, Action::Stop),
+        RequestBody::ArchiveSession { session, archived } => {
+            accepted(sessions.archive(session, archived))
+        }
+    };
+    Ok(Some(result))
 }

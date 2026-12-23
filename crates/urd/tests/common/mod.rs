@@ -14,8 +14,9 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Connection, Decision, Hello, HelloReply, PROTOCOL, Paths, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message, write_message,
+    Approval, ApprovalMode, Attachments, Connection, Decision, Hello, HelloReply, PROTOCOL, Paths,
+    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message,
+    write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -211,6 +212,16 @@ pub fn starting(
         settings: chosen(settings),
         mode,
         text: text.into(),
+        images: Attachments::default(),
+    }
+}
+
+/// A request to send `text` to `session`.
+pub fn prompt(session: i64, text: &str) -> RequestBody {
+    RequestBody::Send {
+        session,
+        text: text.into(),
+        images: Attachments::default(),
     }
 }
 
@@ -314,9 +325,7 @@ impl<'a> Agent<'a> {
     /// interrupted.
     pub fn work(&self, count: usize) {
         idle(self.paths, self.id);
-        let text = "wait".into();
-        let session = self.id;
-        self.accepted(RequestBody::Send { session, text });
+        self.accepted(prompt(self.id, "wait"));
         received(self.paths, "project", count);
     }
 

@@ -6,7 +6,7 @@ use ur_protocol::ResponseBody;
 use super::super::session::{Item, Outcome, ToolStatus};
 use super::super::*;
 use super::{
-    choose, holding, pending, queued, read_call, send, text, tools, user, values, written,
+    choose, deliver, holding, pending, queued, read_call, send, text, tools, user, values, written,
 };
 
 /// Pi starting in a session with the settings `stored`.
@@ -206,7 +206,7 @@ fn interrupt_waits_for_the_right_reply_and_settlement() {
             c.session.items.last(),
             Some(&Item::Outcome(Outcome::Interrupted))
         );
-        c.deliver().unwrap();
+        deliver(&mut c).unwrap();
         assert_eq!(c.session.items.last(), Some(&user("too soon")));
         assert_eq!(c.interrupt(1), None);
         assert_eq!(c.session.state, State::Working(2));

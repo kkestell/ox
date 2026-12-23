@@ -277,9 +277,9 @@ test("unsent text for a session a snapshot does not list becomes a draft", () =>
       cwd: "/work/checkout",
     }),
   );
-  page.model.compose("b", "Background");
+  page.model.compose("b", { text: "Background" });
   page.model.navigate({ kind: "session", id: "a" });
-  page.model.compose("a", "Shown");
+  page.model.compose("a", { text: "Shown" });
   page.disconnect();
 
   // The server's data was wiped meanwhile.
@@ -298,10 +298,49 @@ test("unsent text for a session a snapshot does not list becomes a draft", () =>
   );
 });
 
+const image = new File(["image"], "image.png");
+
+test("an image alone is a prompt, and is kept like text", async () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a", "ready")));
+  page.model.compose("a", { images: [image] });
+  const refused = page.model.send("a");
+  expect(page.last("session.prompt").command).toEqual({
+    type: "session.prompt",
+    session: "a",
+    text: "",
+    images: [image],
+  });
+  page.last("session.prompt").reject(new Error("Too large"));
+  await refused;
+  page.model.compose("a", { text: "With words" });
+  expect(page.state.composing.get("a")?.images).toEqual([image]);
+  page.model.compose("a", { text: "" });
+  page.disconnect();
+
+  // The server's data was wiped meanwhile.
+  page.connect(snapshot());
+  const { route } = page.state;
+  if (route.kind !== "draft") throw new Error("expected a draft");
+  await answer(page);
+  expect(shown(page, route.id).images).toEqual([image]);
+  page.model.newDraft(work);
+  expect(page.state.route).not.toEqual(route);
+  void page.model.submitDraft(route.id);
+  expect(page.last("session.create").command).toMatchObject({
+    text: "",
+    images: [image],
+  });
+
+  page.disconnect();
+  page.incompatible();
+  expect(page.reloads).toBe(0);
+});
+
 test("a session listed again keeps its unsent text", () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "ready")));
-  page.model.compose("a", "Keep");
+  page.model.compose("a", { text: "Keep" });
   page.disconnect();
   page.connect(snapshot(summary("a", "ready")));
   expect(page.state.drafts.size).toBe(0);
@@ -311,7 +350,7 @@ test("a session listed again keeps its unsent text", () => {
 test("a mismatch leaves unsent text where it was, to copy", () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "ready")));
-  page.model.compose("a", "Mine");
+  page.model.compose("a", { text: "Mine" });
   page.disconnect();
   page.incompatible();
   expect(page.reloads).toBe(0);
@@ -381,6 +420,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
     settings: { model: "small", effort: "low" },
     mode: "yolo",
     text: "Fix the bug",
+    images: [],
   });
 
   // While on its way it cannot change, be discarded, or be sent again.
@@ -642,7 +682,7 @@ test("a prompt can follow a setting change at once, and a change the server refu
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "running")));
   const refused = page.model.configure("a", "model", "plain");
-  page.model.compose("a", "Next");
+  page.model.compose("a", { text: "Next" });
   void page.model.send("a");
   // In order, so the server holds the prompt until the change applies.
   expect(page.commands().slice(-2)).toEqual([
@@ -652,7 +692,7 @@ test("a prompt can follow a setting change at once, and a change the server refu
       setting: "model",
       value: "plain",
     },
-    { type: "session.prompt", session: "a", text: "Next" },
+    { type: "session.prompt", session: "a", text: "Next", images: [] },
   ]);
   page.last("session.configure").reject(new Error("Plain is gone"));
   await refused;
@@ -665,14 +705,15 @@ test("a prompt can follow a setting change at once, and a change the server refu
 test("a prompt cannot change on its way, clears once sent, and stays if refused", async () => {
   const page = new Page("/session/s1");
   page.connect(snapshot(summary("s1", "ready")));
-  page.model.compose("s1", "Hello");
+  page.model.compose("s1", { text: "Hello" });
   const refused = page.model.send("s1");
-  page.model.compose("s1", "Changed");
+  page.model.compose("s1", { text: "Changed" });
   void page.model.send("s1");
   expect(page.last("session.prompt").command).toEqual({
     type: "session.prompt",
     session: "s1",
     text: "Hello",
+    images: [],
   });
   expect(page.state.composing.get("s1")?.text).toBe("Hello");
 
@@ -725,7 +766,7 @@ test("a page holding unsent text never reloads by itself", async () => {
 
   const composing = new Page("/session/s1");
   composing.connect(snapshot(summary("s1", "ready")));
-  composing.model.compose("s1", "Unsent");
+  composing.model.compose("s1", { text: "Unsent" });
   composing.incompatible();
   expect(composing.reloads).toBe(0);
   expect(composing.state.composing.get("s1")?.text).toBe("Unsent");
@@ -970,7 +1011,7 @@ test("the page asks to notify the user when they send a prompt", () => {
   const page = new Page("/session/a");
   page.connect(snapshot(listed("a")));
   expect(page.asks).toBe(0);
-  page.model.compose("a", "Go");
+  page.model.compose("a", { text: "Go" });
   void page.model.send("a");
   expect(page.asks).toBe(1);
 });

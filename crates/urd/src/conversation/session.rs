@@ -4,7 +4,9 @@ use std::sync::{Arc, Weak};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
-pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
+pub(super) use ur_harness::{
+    Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
+};
 use ur_harness::{Change, MODEL};
 pub(super) use ur_protocol::Stop;
 use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
@@ -346,6 +348,7 @@ impl Session {
             && let Some(Item::Message(Message {
                 from: Author::User,
                 text,
+                ..
             })) = self.items.last()
         {
             info.title = title(text);

@@ -80,7 +80,10 @@ test("each applied reset counts as a new history; appends and snapshots do not",
   const append: SessionEvent = {
     type: "transcript",
     session: "s1",
-    change: { type: "set", entry: { id: 0, kind: "user", text: "hi" } },
+    change: {
+      type: "set",
+      entry: { id: 0, kind: "user", text: "hi", images: [] },
+    },
   };
   expect(after([snapshot])?.resets).toBe(0);
   expect(after([snapshot, reset, append])?.resets).toBe(1);
@@ -97,18 +100,24 @@ test("summaries and transcript changes reach the watched session", () => {
     {
       type: "transcript",
       session: "s1",
-      change: { type: "set", entry: { id: 0, kind: "user", text: "hi" } },
+      change: {
+        type: "set",
+        entry: { id: 0, kind: "user", text: "hi", images: [] },
+      },
     },
     {
       type: "transcript",
       session: "s2",
-      change: { type: "set", entry: { id: 0, kind: "user", text: "no" } },
+      change: {
+        type: "set",
+        entry: { id: 0, kind: "user", text: "no", images: [] },
+      },
     },
   ]);
   expect(state?.sessions.get("s1")?.phase).toBe("running");
   expect(state?.watched).toMatchObject({
     phase: "running",
-    entries: [{ id: 0, kind: "user", text: "hi" }],
+    entries: [{ id: 0, kind: "user", text: "hi", images: [] }],
   });
 });
 

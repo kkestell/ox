@@ -1,5 +1,6 @@
 import { Info } from "lucide-react";
 import type { SessionId } from "./session";
+import { SentImages } from "./Images";
 import styles from "./Steers.module.css";
 import { useStore } from "./store";
 import type { Message } from "./urd";
@@ -18,11 +19,16 @@ export function Steers({ session }: { session: SessionId }) {
   if (steers.length === 0) return null;
   return (
     <section className={styles.list} aria-label="Steers waiting">
-      {steers.map(({ from, text }, index) =>
+      {steers.map(({ from, text, images }, index) =>
         from === "User" || (from !== "Ur" && "Session" in from) ? (
-          <p key={index} className={styles.steer}>
-            {from === "User" ? text : `From ${from.Session}: ${text}`}
-          </p>
+          <div key={index} className={styles.steer}>
+            <SentImages images={images} />
+            {text.trim() !== "" && (
+              <p className={styles.bubble}>
+                {from === "User" ? text : `From ${from.Session}: ${text}`}
+              </p>
+            )}
+          </div>
         ) : (
           <p key={index} className={styles.notice}>
             <Info role="img" aria-label="Notice from Ur" />

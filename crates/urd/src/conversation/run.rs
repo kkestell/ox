@@ -26,7 +26,8 @@ use super::pending::Pending;
 use super::session::{Permit, Session, queued, undelivered};
 use super::store::{NewSession, Setup, Stopped, Store};
 use super::{
-    Agent, Author, ChildExit, Command, Conversation, Harness, Message, Prompt, Setting, State, Stop,
+    Agent, Author, ChildExit, Command, Conversation, Harness, ImageData, Message, Prompt, Setting,
+    State, Stop,
 };
 use crate::log::Log;
 use crate::mcp;
@@ -381,14 +382,14 @@ impl Sessions {
     }
 
     /// Start an agent in `directory` with the `chosen` settings, and create a session of the
-    /// user's for it to take `text` in. Until the agent runs on them there is no session.
+    /// user's for it to take `message` in. Until the agent runs on them there is no session.
     pub fn start(
         self: &Arc<Self>,
         directory: &str,
         harness: &str,
         chosen: BTreeMap<String, String>,
         mode: ApprovalMode,
-        text: String,
+        message: &Message<ImageData>,
     ) -> Result<i64> {
         let directory = existing(Path::new(directory))?;
         let path = directory.to_str().context("directory is not UTF-8")?;
@@ -427,10 +428,7 @@ impl Sessions {
                 settings: &session.settings,
                 pending: session.pending.values(),
                 conversation: session.conversation.as_deref(),
-                message: &Message {
-                    from: Author::User,
-                    text,
-                },
+                message,
             };
             let slot = Arc::new(Mutex::new(Some(input.clone())));
             let first = self.create(&mut self.summaries.lock().unwrap(), &new, &slot)?;
@@ -533,6 +531,7 @@ impl Sessions {
             message: &Message {
                 from: Author::Session(list.rows[&id].name.clone()),
                 text: message,
+                images: Vec::new(),
             },
         };
         self.create(&mut list, &new, &slot)?;
@@ -641,7 +640,8 @@ impl Sessions {
                 .with_context(|| format!("you have no parent or child named {to}"))?;
             (to.id, Author::Session(sender.name.clone()))
         };
-        self.send(to, &Message { from, text })
+        let images = Vec::new();
+        self.send(to, &Message { from, text, images })
     }
 
     /// End the turn of the child `name` of the session whose agent holds `token`, drop what it
@@ -655,7 +655,8 @@ impl Sessions {
         let (child, from) = self.child(token, name)?;
         self.request(child, Action::Cancel)?;
         if let Some(text) = text {
-            self.send(child, &Message { from, text })?;
+            let images = Vec::new();
+            self.send(child, &Message { from, text, images })?;
         }
         Ok(())
     }
@@ -743,7 +744,7 @@ impl Sessions {
     }
 
     /// Save a message for session `id` and have its agent take it, starting one if none runs.
-    pub fn send(self: &Arc<Self>, id: i64, message: &Message) -> Result<()> {
+    pub fn send(self: &Arc<Self>, id: i64, message: &Message<ImageData>) -> Result<()> {
         let slot = self.slot(id)?;
         let mut agent = slot.lock().unwrap();
         // Under the lock, so a session that is ending finds the message or is gone.
@@ -758,6 +759,11 @@ impl Sessions {
             self.store.withdraw(id, prompt, paused)?;
         }
         started
+    }
+
+    /// The contents of image `id` in base64.
+    pub fn image(&self, id: &str) -> Result<String> {
+        self.store.image(id)
     }
 
     /// Have session `id`'s agent take what waits for it, starting one if none runs.
@@ -1136,10 +1142,11 @@ impl Conversation {
         Pipes { write, rx, stderr }: Pipes,
     ) -> Result<()> {
         let mut stderr = Some(stderr);
+        let read = |image: &str| sessions.store.image(image);
         loop {
             let before = self.session.shown();
             let mut reply = None;
-            let command = if let Some(command) = self.deliver() {
+            let command = if let Some(command) = self.deliver(read)? {
                 Some(command)
             } else {
                 let input = if self.session.state == State::Ready {
@@ -1176,7 +1183,7 @@ impl Conversation {
                     }
                     Input::Prompted => {
                         self.session.wait(sessions.store.waiting(id)?);
-                        self.deliver()
+                        self.deliver(read)?
                     }
                     Input::Output(bytes) => self.feed(&bytes),
                     Input::WriteFailed(error) => self

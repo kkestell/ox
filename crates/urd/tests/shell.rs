@@ -11,7 +11,7 @@ use ur_protocol::{
     SessionState, Stop,
 };
 
-use common::{Agent, call, no, received, request, roots, scripted, session, until};
+use common::{Agent, call, no, prompt, received, request, roots, scripted, session, until};
 
 /// Runs until the file `name` appears in the session's directory, then says so.
 fn waits_for(name: &str) -> Value {
@@ -39,8 +39,7 @@ fn ended(paths: &Paths, index: usize) -> (ChildExit, bool) {
 
 /// Lets the agent end its turn, its message number `count`.
 fn finish(agent: &Agent, count: usize) {
-    let (session, text) = (agent.id, "finish".into());
-    agent.accepted(RequestBody::Send { session, text });
+    agent.accepted(prompt(agent.id, "finish"));
     received(agent.paths, "project", count);
 }
 

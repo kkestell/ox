@@ -6,9 +6,9 @@ await() {
     while [ ! -f "$1" ]; do /bin/sleep 0.05; done
 }
 
-# The string field $1 of the command in $line.
+# The string field $1 of the command in $line, whose images come before its own type.
 field() {
-    value=${line#*\"$1\":\"}
+    value=${line##*\"$1\":\"}
     printf '%s' "${value%%\"*}"
 }
 
@@ -41,6 +41,7 @@ run() {
     echo '{"type":"agent_start"}'
     echo '{"type":"message_start","message":{"role":"user"}}'
     working=1
+    case $line in *'"images":[{'*) printf '%s\n' "$line" >> images ;; esac
     prompt=$(field message)
     # Without the heading of another session's message.
     prompt=${prompt##*\\n\\n}

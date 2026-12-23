@@ -158,9 +158,9 @@ export type Command =
   /** Asks an agent which models it offers. */
   | { type: "agent.models"; agent: AgentId }
   /**
-   * Creates a session on `agent` in `cwd`, an absolute path, with `text` as
-   * its first prompt, once its agent runs on `settings`, values by setting ID.
-   * If it can't, there is no session.
+   * Creates a session on `agent` in `cwd`, an absolute path, with `text` and
+   * `images` as its first prompt, once its agent runs on `settings`, values by
+   * setting ID. If it can't, there is no session.
    */
   | {
       type: "session.create";
@@ -169,6 +169,7 @@ export type Command =
       settings: Record<string, string>;
       mode: ApprovalMode;
       text: string;
+      images: readonly File[];
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a
@@ -180,7 +181,14 @@ export type Command =
    * it has none, or steers the turn running. Otherwise urd keeps it until the
    * process can take it.
    */
-  | { type: "session.prompt"; session: SessionId; text: string }
+  | {
+      type: "session.prompt";
+      session: SessionId;
+      text: string;
+      images: readonly File[];
+    }
+  /** Asks for the contents of a message's image. */
+  | { type: "session.image"; image: string }
   /** Changes one of an idle session's settings. */
   | {
       type: "session.configure";
@@ -217,6 +225,8 @@ type Values = {
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
   "session.create": { session: SessionId };
+  /** The image's file in base64. */
+  "session.image": { data: string };
 };
 
 export type Result<T extends Command["type"]> = T extends keyof Values

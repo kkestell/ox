@@ -2,7 +2,10 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 24;
+export const protocol = 25;
+
+/** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
+export const imagesLimit = 10 * 2 ** 20;
 
 export type Hello = {
   protocol: number;
@@ -124,6 +127,9 @@ export type SessionInfo = {
   state: SessionState;
 };
 
+/** An image of a message, whose contents `read_image` gets. */
+export type Image = { id: string; media_type: string };
+
 export type Message = {
   /**
    * The user, Ur itself, a parent or child by its name, or Ur telling of the
@@ -137,6 +143,7 @@ export type Message = {
         Command: { work: number; description: string; succeeded: boolean };
       };
   text: string;
+  images: readonly Image[];
 };
 
 export type Item =
@@ -168,8 +175,11 @@ export type RequestBody =
       settings: Record<string, string>;
       mode: ApprovalMode;
       text: string;
+      /** Files in base64. */
+      images: string[];
     }
-  | { type: "send"; session: number; text: string }
+  | { type: "send"; session: number; text: string; images: string[] }
+  | { type: "read_image"; image: string }
   | { type: "configure"; session: number; setting: string; value: string }
   | {
       type: "answer_approval";
@@ -193,6 +203,8 @@ export type Response = { id: number } & (
   | { type: "item"; position: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }
   | { type: "queued"; messages: Message[] }
+  /** An image's file in base64. */
+  | { type: "image"; data: string }
   | { type: "approvals"; approvals: Approval[] }
   | { type: "session_started"; session: number }
   | { type: "accepted" }

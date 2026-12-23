@@ -211,7 +211,8 @@ An idle `prompt` with a string `message` and no `streamingBehavior` returned
 The user `message_start` followed it and carried the submitted content.
 With `images` containing an object with `type: "image"`, `mimeType: "image/png"`
 and base64 `data`, that content was a text block and an image block. The
-provider received text and an `image_url` with a PNG data URL.
+provider received text and an `image_url` with a PNG data URL. Pi also took an
+empty `message` with an image, and the provider got the image.
 
 With a text response held open after its first delta:
 

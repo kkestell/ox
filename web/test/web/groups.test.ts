@@ -38,6 +38,7 @@ const draft = (cwd: string, text = ""): Draft => ({
   cwd,
   agent: "test",
   offer: { state: "asking" },
+  images: [],
   text,
   mode: "manual",
   customized: false,

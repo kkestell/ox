@@ -68,13 +68,51 @@ pub enum Author {
     },
 }
 
-/// A message to an agent, which begins or steers its work.
+/// A format of image that every agent reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImageType {
+    /// PNG.
+    #[serde(rename = "image/png")]
+    Png,
+    /// JPEG.
+    #[serde(rename = "image/jpeg")]
+    Jpeg,
+    /// GIF.
+    #[serde(rename = "image/gif")]
+    Gif,
+    /// WebP.
+    #[serde(rename = "image/webp")]
+    Webp,
+}
+
+/// An image of a message, without its contents, which only those that show it need.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Message {
+pub struct Image {
+    /// ID to read its contents by, never used for another.
+    pub id: String,
+    /// Its format.
+    pub media_type: ImageType,
+}
+
+/// The contents of an image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageData {
+    /// Their format.
+    pub media_type: ImageType,
+    /// The file in base64, as agents and clients exchange it.
+    pub base64: String,
+}
+
+/// A message to an agent, which begins or steers its work. One yet to be saved holds the contents
+/// of its images, `Message<ImageData>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message<I = Image> {
     /// Its author.
     pub from: Author,
-    /// What it says.
+    /// What it says, which can be nothing if it has images.
     pub text: String,
+    /// The images attached to it.
+    pub images: Vec<I>,
 }
 
 /// One conversation item, identified by its position within the session.

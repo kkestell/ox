@@ -8,7 +8,7 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState};
 
 use common::{
-    Agent, break_pi, received, request, roots, scripted, session, started, starting, until,
+    Agent, break_pi, prompt, received, request, roots, scripted, session, started, starting, until,
 };
 
 fn accepted(paths: &Paths, body: RequestBody) {
@@ -16,8 +16,7 @@ fn accepted(paths: &Paths, body: RequestBody) {
 }
 
 fn send(paths: &Paths, session: i64, text: &str) {
-    let text = text.into();
-    accepted(paths, RequestBody::Send { session, text });
+    accepted(paths, prompt(session, text));
 }
 
 fn read(paths: &Paths, session: i64, unread: &str) {

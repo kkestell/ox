@@ -233,6 +233,7 @@ impl Sessions {
                     succeeded,
                 },
                 text: process.describe(),
+                images: Vec::new(),
             };
             match self.store.notify(id, &message) {
                 Ok(()) => wake = true,
