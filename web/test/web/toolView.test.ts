@@ -133,6 +133,19 @@ test("a call that did nothing shows what the agent was told", () => {
     detail: "a.ts: No such file",
     bodies: [body],
   });
+  // The row names the file already.
+  const why = (result: string) =>
+    callView(
+      call("edit", { input: { path: "a.ts" }, status: "failed", result }),
+      null,
+      "/work",
+    ).detail;
+  expect(why("/work/a.ts: No such file")).toBe("No such file");
+  expect(why("reading /work/a.ts: No such file")).toBe("No such file");
+  expect(why("/work/a.ts is not a file")).toBe("is not a file");
+  expect(why("old_string is not in the file")).toBe(
+    "old_string is not in the file",
+  );
   const unknown = call("fetch", { input: null, result });
   expect(callView(unknown, null, "/work")).toMatchObject({
     verb: "fetch",
