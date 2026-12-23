@@ -127,27 +127,70 @@ pub struct Setting {
     pub choices: Vec<Choice>,
 }
 
-impl Setting {
-    /// The effort setting, at `value`, of a model that takes `levels`, if it takes any.
+impl Choice {
+    /// The effort level `level`, as agents name it.
     #[must_use]
-    pub fn effort(value: String, levels: &[String]) -> Option<Self> {
-        let name = |level: &String| {
-            let mut chars = level.chars();
-            let first = chars.next().map(|c| c.to_uppercase().to_string());
-            first.unwrap_or_default() + chars.as_str()
-        };
-        let choices: Vec<_> = (levels.iter())
-            .map(|level| Choice {
-                value: level.clone(),
-                name: name(level),
-            })
-            .collect();
-        (!choices.is_empty()).then(|| Self {
-            id: "effort".into(),
+    pub fn effort(level: &str) -> Self {
+        let mut chars = level.chars();
+        let first = chars.next().map(|c| c.to_uppercase().to_string());
+        Self {
+            value: level.into(),
+            name: first.unwrap_or_default() + chars.as_str(),
+        }
+    }
+}
+
+/// A model an agent offers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Model {
+    /// ID to choose it by, as the value of the setting [`MODEL`].
+    pub id: String,
+    /// Name to show.
+    pub name: String,
+    /// Values the setting [`EFFORT`] takes on it, in the agent's order. None if it takes no
+    /// effort.
+    pub efforts: Vec<Choice>,
+}
+
+/// What an agent asked for its models gives in answer to one line of its output.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Listed {
+    /// Bytes to write to the agent before it says more.
+    Write(Vec<u8>),
+    /// Every model it offers, in its order. None if it offers no choice.
+    Models(Vec<Model>),
+}
+
+/// ID of every agent's setting for the model.
+pub const MODEL: &str = "model";
+
+/// ID of every agent's setting for the model's reasoning effort.
+pub const EFFORT: &str = "effort";
+
+impl Setting {
+    /// The settings of a conversation on `model` at `effort`, with an agent that offers
+    /// `models`. The effort is left out if the model takes none.
+    #[must_use]
+    pub fn on_model(models: &[Model], model: String, effort: String) -> Vec<Self> {
+        let on = models.iter().find(|offered| offered.id == model);
+        let efforts = on.map_or(&[][..], |on| &on.efforts);
+        let choices = models.iter().map(|offered| Choice {
+            value: offered.id.clone(),
+            name: offered.name.clone(),
+        });
+        let effort = (!efforts.is_empty()).then(|| Self {
+            id: EFFORT.into(),
             name: "Effort".into(),
-            value,
-            choices,
-        })
+            value: effort,
+            choices: efforts.into(),
+        });
+        let model = Self {
+            id: MODEL.into(),
+            name: "Model".into(),
+            value: model,
+            choices: choices.collect(),
+        };
+        [model].into_iter().chain(effort).collect()
     }
 }
 

@@ -108,7 +108,7 @@ impl Streams {
         if let Some(session) = session {
             self.conversation = None;
             if let Err(error) = sessions.open_conversation(session, &watch) {
-                return self.reply(id, refusal(&error));
+                return Replies::new(client, Some(self)).send(id, refusal(&error));
             }
             self.conversation = Some(watch);
         } else {
@@ -118,11 +118,31 @@ impl Streams {
         }
         Ok(())
     }
+}
 
-    pub fn reply(&self, id: u64, body: ResponseBody) -> io::Result<()> {
-        self.tx
-            .try_send(Delivery::Reply(Response { id, body }))
-            .map_err(|_closed| io::ErrorKind::BrokenPipe.into())
+/// The way to answer a connection's requests, in order with its streams if it has any.
+pub(super) struct Replies {
+    client: Arc<Client>,
+    streams: Option<SyncSender<Delivery>>,
+}
+
+impl Replies {
+    pub fn new(client: &Arc<Client>, streams: Option<&Streams>) -> Self {
+        Self {
+            client: Arc::clone(client),
+            streams: streams.map(|streams| streams.tx.clone()),
+        }
+    }
+
+    pub fn send(&self, id: u64, body: ResponseBody) -> io::Result<()> {
+        let Some(tx) = &self.streams else {
+            return self.client.send(id, body);
+        };
+        let sent = tx.try_send(Delivery::Reply(Response { id, body }));
+        if sent.is_err() {
+            let _ = self.client.stream.shutdown(Shutdown::Both);
+        }
+        sent.map_err(|_closed| io::ErrorKind::BrokenPipe.into())
     }
 }
 

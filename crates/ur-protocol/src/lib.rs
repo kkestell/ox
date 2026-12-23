@@ -24,11 +24,13 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 18, one JSON line per message:
+//! Session requests and successful replies in protocol 20, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
 //! {"id":0,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"},{"id":"claude","name":"Claude Code"}]}
+//! {"id":9,"type":"list_models","harness":"claude"}
+//! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
 //! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","mode":"yolo"}
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"high"}
@@ -78,4 +80,6 @@ pub use name::ChildName;
 #[doc(inline)]
 pub use paths::Paths;
 #[doc(inline)]
-pub use ur_harness::{Author, Choice, Item, Message, Outcome, Setting, ToolStatus};
+pub use ur_harness::{
+    Author, Choice, EFFORT, Item, MODEL, Message, Model, Outcome, Setting, ToolStatus,
+};

@@ -32,10 +32,12 @@ use crate::log::Log;
 use crate::mcp;
 use crate::server::Watch;
 
+mod models;
 mod shell;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use models::Interest;
 use shell::Processes;
 
 /// Bytes of an agent's standard error kept to explain a failed start.
@@ -52,8 +54,8 @@ pub(crate) struct Sessions {
     slots: Mutex<HashMap<i64, Arc<Slot>>>,
     /// Read to start an agent or a shell command and list it, written to start no more.
     spawning: RwLock<()>,
-    /// Agents not yet reaped, by session.
-    agents: Mutex<HashMap<i64, Running>>,
+    /// The agent processes not yet reaped, with the session each serves, if it serves one.
+    agents: Mutex<HashMap<Pid, Option<Holder>>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
     tools: Tools,
@@ -69,10 +71,10 @@ pub(crate) struct Sessions {
 /// waits for no other session's.
 type Slot = Mutex<Option<SyncSender<Input>>>;
 
-/// An agent process.
-struct Running {
-    pid: Pid,
-    /// What its tool server shows to act for its session.
+/// The session an agent process serves.
+struct Holder {
+    session: i64,
+    /// What the agent's tool server shows to act for the session.
     token: String,
     /// Reaches the session for as long as this agent runs, never a later one.
     input: SyncSender<Input>,
@@ -249,13 +251,13 @@ impl Sessions {
     pub fn stop_all(&self) {
         let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
-        for agent in agents.values() {
-            let _ = kill_process(agent.pid, Signal::TERM);
+        for &agent in agents.keys() {
+            let _ = kill_process(agent, Signal::TERM);
         }
         // Leave each exit for its thread to reap.
-        for agent in agents.values() {
+        for &agent in agents.keys() {
             let _ = waitid(
-                WaitId::Pid(agent.pid),
+                WaitId::Pid(agent),
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
@@ -270,8 +272,31 @@ impl Sessions {
         Ok(Arc::clone(slot))
     }
 
-    fn reap(&self, id: i64, child: &mut Child) -> io::Result<ExitStatus> {
-        self.agents.lock().unwrap().remove(&id);
+    /// The directory `harness` keeps its files in, its own.
+    fn home(&self, harness: &Harness) -> Result<PathBuf> {
+        let home = self.data.join(harness.id());
+        fs::create_dir_all(&home)?;
+        Ok(home)
+    }
+
+    /// Run `launch` in `directory`, for the session of `holder` if it serves one. The caller
+    /// must [`reap`](Self::reap) the process.
+    fn spawn(&self, launch: &Launch, directory: &Path, holder: Option<Holder>) -> Result<Child> {
+        if let Some((path, contents)) = &launch.file {
+            fs::create_dir_all(path.parent().context("file has no directory")?)?;
+            fs::write(path, contents)?;
+        }
+        let mut command = command(launch, directory)?;
+        let _spawning = self.spawning.read().unwrap();
+        let child = command.spawn()?;
+        let pid = Pid::from_child(&child);
+        self.agents.lock().unwrap().insert(pid, holder);
+        Ok(child)
+    }
+
+    /// Wait for `child` to exit, which must not have been reaped before.
+    fn reap(&self, child: &mut Child) -> io::Result<ExitStatus> {
+        self.agents.lock().unwrap().remove(&Pid::from_child(child));
         child.wait()
     }
 
@@ -506,9 +531,10 @@ impl Sessions {
     /// The session whose running agent holds `token`, and the way to it.
     fn holder(&self, token: &str) -> Result<(i64, SyncSender<Input>)> {
         let agents = self.agents.lock().unwrap();
-        let holder = agents.iter().find(|(_, agent)| agent.token == token);
-        let (&id, agent) = holder.context("this agent has been stopped")?;
-        Ok((id, agent.input.clone()))
+        let mut holders = agents.values().flatten();
+        let holder = holders.find(|holder| holder.token == token);
+        let holder = holder.context("this agent has been stopped")?;
+        Ok((holder.session, holder.input.clone()))
     }
 
     /// Create a session in `directory`, from [`existing`], and start its agent.
@@ -671,9 +697,7 @@ impl Sessions {
             settings,
         } = setup;
         let harness = self.harness(&harness)?;
-        // Each harness keeps its files in a directory of its own.
-        let home = self.data.join(harness.id());
-        fs::create_dir_all(&home)?;
+        let home = self.home(harness)?;
         let token = uuid::Uuid::new_v4().to_string();
         let socket = self.socket.to_str().context("socket path is not UTF-8")?;
         let session = id.to_string();
@@ -690,21 +714,13 @@ impl Sessions {
             &home,
             &tools,
         );
-        if let Some((path, contents)) = &launch.file {
-            fs::create_dir_all(path.parent().context("file has no directory")?)?;
-            fs::write(path, contents)?;
-        }
-        let mut command = command(&launch, Path::new(&directory))?;
         let (tx, rx) = mpsc::sync_channel(4);
-        let mut child = {
-            let _spawning = self.spawning.read().unwrap();
-            let child = command.spawn()?;
-            let pid = Pid::from_child(&child);
-            let input = tx.clone();
-            let running = Running { pid, token, input };
-            self.agents.lock().unwrap().insert(id, running);
-            child
+        let holder = Holder {
+            session: id,
+            token,
+            input: tx.clone(),
         };
+        let mut child = self.spawn(&launch, Path::new(&directory), Some(holder))?;
         let mut conversation = Conversation {
             session: Session::new(parent, settings, items, waiting),
             agent,
@@ -729,7 +745,7 @@ impl Sessions {
                     sessions.log.line(&format!("session {id}: {error:#}"));
                 }
                 let _ = child.kill();
-                let _ = sessions.reap(id, &mut child);
+                let _ = sessions.reap(&mut child);
             }
             if let Err(error) = sessions.ended(id, &mut conversation.session) {
                 sessions.log.line(&format!("session {id}: {error:#}"));
@@ -941,7 +957,7 @@ impl Conversation {
                         .then_some(Command::Stop),
                     Input::Eof(result) => {
                         result?;
-                        let exit = exit(sessions.reap(id, child)?);
+                        let exit = exit(sessions.reap(child)?);
                         if self.session.state == State::Starting {
                             let stderr = stderr.take().expect("one end of output").join();
                             self.session.fail(format!(

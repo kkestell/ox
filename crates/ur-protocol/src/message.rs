@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_harness::{Item, Message, Setting};
+use ur_harness::{Item, Message, Model, Setting};
 
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -340,6 +340,12 @@ pub enum RequestBody {
     ListClients,
     /// List the agent programs `urd` can run.
     ListHarnesses,
+    /// Ask an agent program which models it offers now. Other requests don't wait for the
+    /// answer, and closing the connection ends the asking.
+    ListModels {
+        /// ID of an agent program from `Harnesses`.
+        harness: String,
+    },
     /// List sessions, then report new and changed summaries.
     WatchSessions,
     /// Replace this connection's item stream with a fresh snapshot and updates.
@@ -522,6 +528,11 @@ pub enum ResponseBody {
         /// One entry per program.
         harnesses: Vec<HarnessInfo>,
     },
+    /// The models an agent program offers, in its order. None if it offers no choice.
+    Models {
+        /// One entry per model.
+        models: Vec<Model>,
+    },
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -602,13 +613,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":19,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":20,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":20,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":21,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 20,
+                protocol: 21,
                 ..hello
             }
         );
@@ -618,7 +629,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":19,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":20,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -932,6 +943,22 @@ mod tests {
                 }],
             },
             r#"{"id":1,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"}]}"#,
+        );
+        request(
+            RequestBody::ListModels {
+                harness: "goose".into(),
+            },
+            r#"{"id":1,"type":"list_models","harness":"goose"}"#,
+        );
+        response(
+            ResponseBody::Models {
+                models: vec![Model {
+                    id: "gpt".into(),
+                    name: "GPT".into(),
+                    efforts: vec![Choice::effort("high")],
+                }],
+            },
+            r#"{"id":1,"type":"models","models":[{"id":"gpt","name":"GPT","efforts":[{"value":"high","name":"High"}]}]}"#,
         );
         request(
             RequestBody::WatchSessions,

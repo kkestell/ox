@@ -25,8 +25,8 @@ struct Urd {
 // Leaves each agent for its session's thread to reap.
 impl Drop for Urd {
     fn drop(&mut self) {
-        for agent in self.sessions.agents.lock().unwrap().values() {
-            let _ = kill_process(agent.pid, Signal::TERM);
+        for &agent in self.sessions.agents.lock().unwrap().keys() {
+            let _ = kill_process(agent, Signal::TERM);
         }
     }
 }
@@ -144,7 +144,7 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     let held = slot.lock().unwrap();
     held.as_ref().unwrap().send(Input::Park).unwrap();
     until("the agent exiting", || {
-        !urd.sessions.agents.lock().unwrap().contains_key(&id)
+        urd.sessions.agents.lock().unwrap().is_empty()
     });
     urd.sessions.store.enqueue(id, &from_user("late")).unwrap();
     drop(held);

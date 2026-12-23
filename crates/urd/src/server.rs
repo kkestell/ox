@@ -1,14 +1,14 @@
 mod watch;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{self, BufReader};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use watch::Streams;
 pub(crate) use watch::Watch;
+use watch::{Replies, Streams};
 
 use anyhow::{Context, Result};
 use ur_protocol::{
@@ -18,7 +18,7 @@ use ur_protocol::{
 
 use crate::{
     BUILD_ID,
-    conversation::{Action, Sessions},
+    conversation::{Action, Interest, Sessions},
     log::Log,
 };
 
@@ -47,6 +47,7 @@ pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io
         let client = Arc::new(Client {
             stream,
             writer: Mutex::new(()),
+            interests: Mutex::new(Some(HashMap::new())),
             sessions: Arc::clone(sessions),
         });
         if let Err(error) = thread::Builder::new().spawn(move || {
@@ -54,6 +55,8 @@ pub fn serve(listener: &UnixListener, log: &Log, sessions: &Arc<Sessions>) -> io
                 log.line(&format!("dropping a client: {error}"));
             }
             let _ = client.stream.shutdown(Shutdown::Both);
+            let interests = client.interests.lock().unwrap().take();
+            drop(interests);
         }) {
             return error;
         }
@@ -105,10 +108,25 @@ struct Client {
     stream: UnixStream,
     // Serialize lines, not shutdown: a blocked write must be interruptible.
     writer: Mutex<()>,
+    /// The lists of models the client waits for, by request. None once it is gone.
+    interests: Mutex<Option<HashMap<u64, Interest>>>,
     sessions: Arc<Sessions>,
 }
 
 impl Client {
+    /// The models of `harness`, for request `id`.
+    fn models(&self, id: u64, harness: &str) -> Result<ResponseBody> {
+        let models = self.sessions.list_models(harness, |interest| {
+            if let Some(interests) = &mut *self.interests.lock().unwrap() {
+                interests.insert(id, interest);
+            }
+        });
+        if let Some(interests) = &mut *self.interests.lock().unwrap() {
+            interests.remove(&id);
+        }
+        models.map(|models| ResponseBody::Models { models })
+    }
+
     fn send(&self, id: u64, body: ResponseBody) -> io::Result<()> {
         let _writer = self.writer.lock().unwrap();
         let result = write_message(&self.stream, &Response { id, body });
@@ -169,6 +187,20 @@ fn told(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|text| ResponseBody::ToolResult { text })
 }
 
+/// Answer request `id` with the outcome of `work`, which delays no other request.
+fn later(
+    replies: Replies,
+    id: u64,
+    work: impl FnOnce() -> Result<ResponseBody> + Send + 'static,
+) -> io::Result<()> {
+    thread::Builder::new().spawn(move || {
+        let body = work().unwrap_or_else(|error| refusal(&error));
+        // Fails only once the client is gone.
+        let _ = replies.send(id, body);
+    })?;
+    Ok(())
+}
+
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
@@ -177,6 +209,7 @@ fn requests(
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
         let sessions = &client.sessions;
+        let replies = Replies::new(client, streams.as_ref());
         let result = match body {
             RequestBody::ListClients => Ok(ResponseBody::Clients {
                 clients: clients.lock().unwrap().list(),
@@ -195,6 +228,11 @@ fn requests(
             RequestBody::ListHarnesses => Ok(ResponseBody::Harnesses {
                 harnesses: harnesses(sessions),
             }),
+            RequestBody::ListModels { harness } => {
+                let client = Arc::clone(client);
+                later(replies, id, move || client.models(id, &harness))?;
+                continue;
+            }
             RequestBody::Configure {
                 session,
                 setting,
@@ -261,11 +299,7 @@ fn requests(
             }
         };
         let body = result.unwrap_or_else(|error| refusal(&error));
-        if let Some(streams) = &streams {
-            streams.reply(id, body)?;
-        } else {
-            client.send(id, body)?;
-        }
+        replies.send(id, body)?;
     }
     Ok(())
 }

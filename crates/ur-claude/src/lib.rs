@@ -5,10 +5,11 @@ use std::env;
 use std::ffi::OsString;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use ur_harness::{
-    Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus, tool_name,
+    Change, Choice, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer, ToolStatus,
+    tool_name,
 };
 
 /// Ur's ID for Claude Code, also the name of its directory.
@@ -44,15 +45,6 @@ const ARGS: &[&str] = &[
 
 // Tool results can carry base64 images.
 const MAX_RECORD: usize = 64 << 20;
-
-/// A model Claude offers.
-#[derive(Debug)]
-struct Model {
-    id: String,
-    name: String,
-    /// Effort levels it takes, none if it takes no effort.
-    efforts: Vec<String>,
-}
 
 /// Live stream-json state for one Claude process.
 #[derive(Debug, Default)]
@@ -130,14 +122,91 @@ fn applied(reply: &Value) -> Result<(String, String)> {
     ))
 }
 
+/// The models in an `initialize` reply.
+fn models(reply: &Value) -> Result<Vec<Model>> {
+    let mut models: Vec<Model> = Vec::new();
+    for entry in reply["response"]["models"]
+        .as_array()
+        .context("missing Claude models")?
+    {
+        let text = |key| entry[key].as_str().context("invalid Claude model");
+        // An alias such as `opus` lists the model it resolves to, which a session
+        // reports. Aliases share models: `default`, then `opus`, name Opus.
+        let id = text("resolvedModel").or_else(|_| text("value"))?;
+        let name = text("displayName")?.to_owned();
+        let efforts: Vec<String> = if entry["supportsEffort"] == true {
+            serde_json::from_value(entry["supportedEffortLevels"].clone())?
+        } else {
+            Vec::new()
+        };
+        match models.iter_mut().find(|model| model.id == id) {
+            Some(model) => model.name = name,
+            None => models.push(Model {
+                id: id.into(),
+                name,
+                efforts: efforts.iter().map(|level| Choice::effort(level)).collect(),
+            }),
+        }
+    }
+    Ok(models)
+}
+
+/// The variables to launch Claude with, so it keeps its files in `home` and ignores the user's
+/// Claude settings and the inherited `ANTHROPIC_*` and `CLAUDE*` variables.
+fn environment(home: &Path) -> Vec<(OsString, Option<OsString>)> {
+    env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| {
+            key.to_str()
+                .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
+        })
+        .map(|key| (key, None))
+        .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
+        .collect()
+}
+
+/// How to ask Claude, with its files in `home`, for its models. [`listed`] reads the answer.
+#[must_use]
+pub fn list_models(home: &Path) -> Launch {
+    let args = ARGS.iter().chain(&["--no-session-persistence"]);
+    Launch {
+        program: PROGRAM.into(),
+        args: args.map(OsString::from).collect(),
+        env: environment(home),
+        file: None,
+        first: control("1", &json!({"subtype":"initialize"})),
+    }
+}
+
+/// The models Claude offers, if `line` of its output has them.
+///
+/// # Errors
+/// Invalid output or a refusal.
+pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
+    let record = record(line)?;
+    if record["type"] != "control_response" {
+        return Ok(None);
+    }
+    let reply = &record["response"];
+    ensure!(
+        reply["subtype"] == "success",
+        "Claude didn't list its models: {}",
+        reply["error"].as_str().unwrap_or_default()
+    );
+    models(reply).map(Some)
+}
+
+fn record(line: &str) -> Result<Value> {
+    // Claude can report a failure as plain text.
+    serde_json::from_str(line).map_err(|_invalid| anyhow!("Claude: {}", line.trim()))
+}
+
 impl Claude {
     /// Start the conversation of `session`, resuming it once an earlier run reported
     /// [`Change::Saved`].
     ///
     /// Claude keeps its configuration, login and conversations in `home`, a directory of its
-    /// own, and ignores the user's Claude settings and the inherited `ANTHROPIC_*` and
-    /// `CLAUDE*` variables. The conversation ID is a UUID made from `session`. `tools` is its
-    /// only MCP server.
+    /// own. The conversation ID is a UUID made from `session`. `tools` is its only MCP server.
     #[must_use]
     pub fn start(session: i64, saved: bool, home: &Path, tools: &ToolServer) -> (Self, Launch) {
         let conversation = format!("00000000-0000-4000-8000-{session:012x}");
@@ -156,10 +225,6 @@ impl Claude {
             serial: 2,
             ..Self::default()
         };
-        let inherited = env::vars_os().map(|(key, _)| key).filter(|key| {
-            key.to_str()
-                .is_some_and(|k| k.starts_with("ANTHROPIC_") || k.starts_with("CLAUDE"))
-        });
         let launch = Launch {
             program: PROGRAM.into(),
             args: ARGS
@@ -167,41 +232,17 @@ impl Claude {
                 .map(OsString::from)
                 .chain([servers.into(), name.into()])
                 .collect(),
-            env: inherited
-                .map(|key| (key, None))
-                .chain([("CLAUDE_CONFIG_DIR".into(), Some(home.into()))])
-                .collect(),
+            env: environment(home),
             file: None,
             first,
         };
         (claude, launch)
     }
 
-    /// The effort levels `model` takes.
-    fn efforts(&self, model: &str) -> &[String] {
-        let mut models = self.models.iter().flatten();
-        models.find(|m| m.id == model).map_or(&[], |m| &m.efforts)
-    }
-
     /// The model and, if it takes one, the effort, as Claude last reported them.
     fn settings(&self) -> Vec<Setting> {
         let (model, effort) = self.applied.clone().expect("reported at startup");
-        let choices = self.models.iter().flatten();
-        let efforts = self.efforts(&model);
-        let model = Setting {
-            id: "model".into(),
-            name: "Model".into(),
-            choices: (choices.map(|m| Choice {
-                value: m.id.clone(),
-                name: m.name.clone(),
-            }))
-            .collect(),
-            value: model.clone(),
-        };
-        [model]
-            .into_iter()
-            .chain(Setting::effort(effort, efforts))
-            .collect()
+        Setting::on_model(self.models.as_deref().unwrap_or_default(), model, effort)
     }
 
     /// Encode a change of `setting`, the model or the effort, to `value`. A new model keeps
@@ -213,8 +254,10 @@ impl Claude {
     /// If Claude has not reported [`Change::Ready`].
     pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
         let (model, effort) = self.applied.as_ref().expect("reported at startup");
-        let (model, effort) = if setting == "model" {
-            let kept = self.efforts(value).contains(effort);
+        let (model, effort) = if setting == MODEL {
+            let mut models = self.models.iter().flatten();
+            let new = models.find(|model| model.id == value);
+            let kept = new.is_some_and(|new| new.efforts.iter().any(|e| e.value == *effort));
             (value, if kept { effort.as_str() } else { "" })
         } else {
             (model.as_str(), value)
@@ -302,10 +345,7 @@ impl Claude {
 
     fn record(&mut self, line: &[u8], phase: Phase, out: &mut Record<'_>) -> Result<()> {
         let line = str::from_utf8(line)?;
-        // Claude can report a failure as plain text.
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            bail!("Claude: {}", line.trim());
-        };
+        let record = self::record(line)?;
         match record["type"]
             .as_str()
             .context("missing Claude record type")?
@@ -379,31 +419,7 @@ impl Claude {
             if id == "1" {
                 self.applied = Some(applied(reply)?);
             } else {
-                let mut models: Vec<Model> = Vec::new();
-                for entry in reply["response"]["models"]
-                    .as_array()
-                    .context("missing Claude models")?
-                {
-                    let text = |key| entry[key].as_str().context("invalid Claude model");
-                    // An alias such as `opus` lists the model it resolves to, which a session
-                    // reports. Aliases share models: `default`, then `opus`, name Opus.
-                    let id = text("resolvedModel").or_else(|_| text("value"))?;
-                    let name = text("displayName")?.to_owned();
-                    let efforts = if entry["supportsEffort"] == true {
-                        serde_json::from_value(entry["supportedEffortLevels"].clone())?
-                    } else {
-                        Vec::new()
-                    };
-                    match models.iter_mut().find(|model| model.id == id) {
-                        Some(model) => model.name = name,
-                        None => models.push(Model {
-                            id: id.into(),
-                            name,
-                            efforts,
-                        }),
-                    }
-                }
-                self.models = Some(models);
+                self.models = Some(models(reply)?);
             }
             if self.applied.is_some() && self.models.is_some() {
                 out.changes.push(Change::Ready(self.settings()));

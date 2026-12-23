@@ -10,7 +10,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use ur_harness::{
-    Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus, tool_name,
+    Change, Choice, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer, ToolStatus,
+    tool_name,
 };
 
 /// Ur's ID for Pi, also the name of its directory.
@@ -40,16 +41,17 @@ const ARGS: &[&str] = &[
 // Pi repeats the entire run in one agent_end record.
 const MAX_RECORD: usize = 64 << 20;
 
-/// A model Pi offers.
-#[derive(Debug)]
-struct Model {
-    /// The provider and the provider's ID for it, as `provider/id`.
-    id: String,
-    provider: String,
-    name: String,
-    /// Thinking levels it takes, none if it doesn't reason.
-    levels: Vec<String>,
-}
+/// Launch arguments over RPC to ask Pi for its models, without tools or a conversation.
+const LISTING_ARGS: &[&str] = &[
+    "--mode",
+    "rpc",
+    "--no-extensions",
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-mcp",
+    "--no-tools",
+    "--no-session",
+];
 
 /// Live RPC state for one Pi process.
 #[derive(Debug, Default)]
@@ -58,6 +60,7 @@ pub struct Pi {
     serial: u64,
     /// The model and thinking level Pi last reported.
     applied: Option<(String, String)>,
+    /// The models Pi offers, with IDs of the form `provider/id`.
     models: Option<Vec<Model>>,
     prompt: Option<String>,
     /// Whether Pi has yet to echo the prompt as a user message.
@@ -118,19 +121,37 @@ fn write(command: &Value) -> Vec<u8> {
     line
 }
 
+/// Why Pi can't run: it is logged in to no provider and configured with no model.
+const NO_MODEL: &str = "Pi has no model";
+
 /// The model, as `provider/id`, and thinking level in a `get_state` reply.
 fn applied(state: &Value) -> Result<(String, String)> {
     let available = |key| {
         state["model"][key]
             .as_str()
             .filter(|v| !v.is_empty() && *v != "unknown")
-            .context("Pi has no model")
+            .context(NO_MODEL)
     };
     let level = state["thinkingLevel"].as_str().unwrap_or_default();
     Ok((
         format!("{}/{}", available("provider")?, available("id")?),
         level.into(),
     ))
+}
+
+/// The models in a `get_available_models` reply.
+fn models(reply: &Value) -> Result<Vec<Model>> {
+    let listed = reply["models"].as_array().context("missing Pi models")?;
+    let mut models = (listed.iter().map(model)).collect::<Result<Vec<_>>>()?;
+    let names: Vec<_> = models.iter().map(|model| model.name.clone()).collect();
+    for (model, entry) in models.iter_mut().zip(listed) {
+        // Providers can offer the same model.
+        if names.iter().filter(|name| **name == model.name).count() > 1 {
+            let provider = entry["provider"].as_str().unwrap_or_default();
+            model.name = format!("{} · {provider}", model.name);
+        }
+    }
+    Ok(models)
 }
 
 /// A model Pi lists, with the thinking levels Pi's `getSupportedThinkingLevels` gives it.
@@ -147,10 +168,9 @@ fn model(model: &Value) -> Result<Model> {
         });
     Ok(Model {
         id: format!("{provider}/{id}"),
-        provider: provider.into(),
         name: field("name").unwrap_or(id).into(),
-        levels: if model["reasoning"] == true {
-            levels.map(String::from).collect()
+        efforts: if model["reasoning"] == true {
+            levels.map(Choice::effort).collect()
         } else {
             Vec::new()
         },
@@ -177,11 +197,54 @@ fn extension(tools: &ToolServer) -> String {
     )
 }
 
+/// The variables to launch Pi with, so it keeps its files in `home` and ignores the user's Pi
+/// configuration and the inherited `PI_*` variables.
+fn environment(home: &Path) -> Vec<(OsString, Option<OsString>)> {
+    env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")))
+        .map(|key| (key, None))
+        .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
+        .collect()
+}
+
+/// How to ask Pi, with its files in `home`, for its models. [`listed`] reads the answer.
+#[must_use]
+pub fn list_models(home: &Path) -> Launch {
+    Launch {
+        program: PROGRAM.into(),
+        args: LISTING_ARGS.iter().map(OsString::from).collect(),
+        env: environment(home),
+        file: None,
+        first: write(&json!({"id":"models", "type":"get_available_models"})),
+    }
+}
+
+/// The models Pi offers, if `line` of its output has them.
+///
+/// # Errors
+/// Invalid output, a refusal, or no model to offer.
+pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
+    let event: Event = serde_json::from_str(line).context("invalid Pi record")?;
+    if event.r#type != "response" {
+        return Ok(None);
+    }
+    let reply: Reply = serde_json::from_str(line)?;
+    ensure!(
+        reply.success,
+        "Pi didn't list its models: {}",
+        reply.error.unwrap_or_default()
+    );
+    let models = models(&reply.data)?;
+    ensure!(!models.is_empty(), NO_MODEL);
+    Ok(Some(models))
+}
+
 impl Pi {
     /// Start or resume the conversation of `session`. `tools` is its server of Ur's tools.
     ///
     /// Pi keeps its settings, logins, models and conversations in `home`, a directory of its
-    /// own, and ignores the user's Pi configuration and the inherited `PI_*` variables.
+    /// own.
     #[must_use]
     pub fn start(session: i64, home: &Path, tools: &ToolServer) -> (Self, Launch) {
         let mut first = write(&json!({"id":"1", "type":"get_state"}));
@@ -195,18 +258,12 @@ impl Pi {
         let sessions = home.join("sessions");
         let file = sessions.join(format!("{session}.jsonl"));
         let ur = sessions.join(format!("{session}.js"));
-        let inherited = env::vars_os()
-            .map(|(key, _)| key)
-            .filter(|key| key.to_str().is_some_and(|k| k.starts_with("PI_")));
         let launch = Launch {
             program: PROGRAM.into(),
             args: (ARGS.iter().map(OsString::from))
                 .chain([ur.clone().into(), "--session".into(), file.into()])
                 .collect(),
-            env: inherited
-                .map(|key| (key, None))
-                .chain([("PI_CODING_AGENT_DIR".into(), Some(home.into()))])
-                .collect(),
+            env: environment(home),
             file: Some((ur, extension(tools))),
             first,
         };
@@ -216,30 +273,7 @@ impl Pi {
     /// The model and, if it reasons, the thinking level, as Pi last reported them.
     fn settings(&self) -> Vec<Setting> {
         let (model, level) = self.applied.clone().expect("reported at startup");
-        let models = self.models.as_deref().unwrap_or_default();
-        let levels = (models.iter().find(|m| m.id == model)).map_or(&[][..], |m| &m.levels);
-        let choices = models.iter().map(|m| {
-            // Providers can offer the same model.
-            let shared = models.iter().filter(|other| other.name == m.name).count() > 1;
-            Choice {
-                value: m.id.clone(),
-                name: if shared {
-                    format!("{} · {}", m.name, m.provider)
-                } else {
-                    m.name.clone()
-                },
-            }
-        });
-        let model = Setting {
-            id: "model".into(),
-            name: "Model".into(),
-            value: model,
-            choices: choices.collect(),
-        };
-        [model]
-            .into_iter()
-            .chain(Setting::effort(level, levels))
-            .collect()
+        Setting::on_model(self.models.as_deref().unwrap_or_default(), model, level)
     }
 
     /// Encode a change of `setting`, the model or the effort, to `value`. Pi chooses the
@@ -251,7 +285,7 @@ impl Pi {
     pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
         self.serial += 1;
         let id = self.serial.to_string();
-        let command = if setting == "model" {
+        let command = if setting == MODEL {
             let (provider, model) = value.split_once('/').expect("Pi model IDs name a provider");
             json!({"id":id, "type":"set_model", "provider":provider, "modelId":model})
         } else {
@@ -447,9 +481,7 @@ impl Pi {
                 if reply.command == "get_state" {
                     self.applied = Some(applied(&reply.data)?);
                 } else {
-                    let models = reply.data["models"].as_array();
-                    let models = models.context("missing Pi models")?.iter().map(model);
-                    self.models = Some(models.collect::<Result<_>>()?);
+                    self.models = Some(models(&reply.data)?);
                 }
                 if self.applied.is_some() && self.models.is_some() {
                     out.changes.push(Change::Ready(self.settings()));

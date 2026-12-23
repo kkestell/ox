@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
+use ur_harness::{
+    Change, Choice, EFFORT, Item, Launch, Listed, MODEL, Model, Outcome, Phase, Setting,
+    ToolServer, ToolStatus,
+};
 
 /// The protocol version Ur speaks.
 const VERSION: u64 = 1;
@@ -35,6 +38,8 @@ pub struct Acp {
     servers: Value,
     /// The conversation to resume, or the one the agent started.
     session: Option<String>,
+    /// The agent's own ID for each setting it last reported, by Ur's.
+    ids: HashMap<String, String>,
     pending: HashMap<u64, Pending>,
     /// Messages to write after the entire read.
     deferred: Vec<u8>,
@@ -76,8 +81,10 @@ fn error_text(error: &Value) -> String {
 }
 
 /// The select options among the configuration `options`, except the mode, which sets how
-/// the agent asks for permission. Grouped values are listed in their groups' order.
-fn settings(options: &Value) -> Result<Vec<Setting>> {
+/// the agent asks for permission, and the agent's own ID for each by Ur's. Agents name the
+/// model's option and the effort's as they like. Grouped values are listed in their groups'
+/// order.
+fn settings(options: &Value) -> Result<(Vec<Setting>, HashMap<String, String>)> {
     let text = |value: &Value| {
         value
             .as_str()
@@ -85,6 +92,7 @@ fn settings(options: &Value) -> Result<Vec<Setting>> {
             .context("invalid ACP option")
     };
     let mut settings = Vec::new();
+    let mut ids = HashMap::new();
     for option in options.as_array().context("missing ACP options")? {
         if option["type"] != "select" || option["category"] == "mode" {
             continue;
@@ -99,14 +107,70 @@ fn settings(options: &Value) -> Result<Vec<Setting>> {
                 });
             }
         }
+        let own = text(&option["id"])?;
+        let id = match option["category"].as_str() {
+            Some("model") => MODEL.into(),
+            Some("thought_level") => EFFORT.into(),
+            _ => own.clone(),
+        };
+        let first = ids.insert(id.clone(), own).is_none();
+        ensure!(first, "the agent has two settings for {id}");
         settings.push(Setting {
-            id: text(&option["id"])?,
+            id,
             name: text(&option["name"])?,
             value: text(&option["currentValue"])?,
             choices,
         });
     }
-    Ok(settings)
+    Ok((settings, ids))
+}
+
+/// How to run the agent `command` runs, up to its first request, which has the ID 1.
+fn launch(command: &[String]) -> Launch {
+    let (program, args) = command.split_first().expect("a command names its program");
+    Launch {
+        program: program.clone(),
+        args: args.iter().map(OsString::from).collect(),
+        env: Vec::new(),
+        file: None,
+        first: line(&json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
+            "params":{"protocolVersion":VERSION, "clientCapabilities":{}}})),
+    }
+}
+
+/// The agent's capabilities in its reply to `initialize`.
+fn capabilities(result: &Value) -> Result<&Value> {
+    let version = &result["protocolVersion"];
+    ensure!(
+        *version == VERSION,
+        "the agent speaks ACP version {version}"
+    );
+    Ok(&result["agentCapabilities"])
+}
+
+fn started(result: &Value) -> Result<&str> {
+    let session = result["sessionId"].as_str();
+    session.context("missing ACP session ID")
+}
+
+/// The answer to a request from the agent.
+fn answer(id: &Value, method: &str, params: &Value) -> Vec<u8> {
+    let response = if method == "session/request_permission" {
+        // Ur runs agents without asking, as it runs Claude Code.
+        let options = params["options"].as_array().map(Vec::as_slice);
+        let allow = ["allow_once", "allow_always"].into_iter().find_map(|kind| {
+            (options.unwrap_or_default().iter()).find(|option| option["kind"] == kind)
+        });
+        let outcome = match allow {
+            Some(option) => json!({"outcome":"selected", "optionId":option["optionId"]}),
+            None => json!({"outcome":"cancelled"}),
+        };
+        json!({"jsonrpc":"2.0", "id":id, "result":{"outcome":outcome}})
+    } else {
+        json!({"jsonrpc":"2.0", "id":id,
+            "error":{"code":-32601, "message":"Method not found"}})
+    };
+    line(&response)
 }
 
 fn status(update: &Value) -> Result<Option<ToolStatus>> {
@@ -183,16 +247,7 @@ impl Acp {
             pending,
             ..Self::default()
         };
-        let (program, args) = command.split_first().expect("a command names its program");
-        let launch = Launch {
-            program: program.clone(),
-            args: args.iter().map(OsString::from).collect(),
-            env: Vec::new(),
-            file: None,
-            first: line(&json!({"jsonrpc":"2.0", "id":1, "method":"initialize",
-                "params":{"protocolVersion":VERSION, "clientCapabilities":{}}})),
-        };
-        (acp, launch)
+        (acp, launch(command))
     }
 
     fn request(&mut self, pending: Pending, method: &str, params: &Value) -> Vec<u8> {
@@ -203,8 +258,12 @@ impl Acp {
 
     /// Encode a change of `setting` to `value`. The agent reports [`Change::Configured`]
     /// once it applies or refuses it.
+    ///
+    /// # Panics
+    /// If the agent has not reported `setting`.
     pub fn configure(&mut self, setting: &str, value: &str) -> Vec<u8> {
-        let params = json!({"sessionId":self.session, "configId":setting, "value":value});
+        let id = &self.ids[setting];
+        let params = json!({"sessionId":self.session, "configId":id, "value":value});
         self.request(Pending::Configure, "session/set_config_option", &params)
     }
 
@@ -275,7 +334,9 @@ impl Acp {
         let message: Value = serde_json::from_slice(line).context("invalid ACP message")?;
         ensure!(message.is_object(), "invalid ACP message");
         match (message.get("id"), message["method"].as_str()) {
-            (Some(id), Some(method)) => self.answer(id, method, &message["params"]),
+            (Some(id), Some(method)) => {
+                self.deferred.extend(answer(id, method, &message["params"]));
+            }
             (None, Some("session/update")) => {
                 self.update(&message["params"]["update"], phase, out)?;
             }
@@ -294,24 +355,11 @@ impl Acp {
         Ok(())
     }
 
-    /// Answer a request from the agent.
-    fn answer(&mut self, id: &Value, method: &str, params: &Value) {
-        let response = if method == "session/request_permission" {
-            // Ur runs agents without asking, as it runs Claude Code.
-            let options = params["options"].as_array().map(Vec::as_slice);
-            let allow = ["allow_once", "allow_always"].into_iter().find_map(|kind| {
-                (options.unwrap_or_default().iter()).find(|option| option["kind"] == kind)
-            });
-            let outcome = match allow {
-                Some(option) => json!({"outcome":"selected", "optionId":option["optionId"]}),
-                None => json!({"outcome":"cancelled"}),
-            };
-            json!({"jsonrpc":"2.0", "id":id, "result":{"outcome":outcome}})
-        } else {
-            json!({"jsonrpc":"2.0", "id":id,
-                "error":{"code":-32601, "message":"Method not found"}})
-        };
-        self.deferred.extend(line(&response));
+    /// The settings among the configuration `options`, whose IDs it keeps.
+    fn settings(&mut self, options: &Value) -> Result<Vec<Setting>> {
+        let (settings, ids) = settings(options)?;
+        self.ids = ids;
+        Ok(settings)
     }
 
     fn reply(
@@ -323,16 +371,12 @@ impl Acp {
         match pending {
             Pending::Initialize => {
                 let result = result.map_err(anyhow::Error::msg)?;
-                let version = &result["protocolVersion"];
-                ensure!(
-                    *version == VERSION,
-                    "the agent speaks ACP version {version}"
-                );
+                let capabilities = capabilities(result)?;
                 let mut params = json!({"cwd":self.directory, "mcpServers":self.servers});
                 let method = match &self.session {
                     Some(session) => {
                         ensure!(
-                            result["agentCapabilities"]["loadSession"] == true,
+                            capabilities["loadSession"] == true,
                             "the agent can't resume conversations"
                         );
                         params["sessionId"] = session.as_str().into();
@@ -346,9 +390,7 @@ impl Acp {
             Pending::Session => {
                 let result = result.map_err(anyhow::Error::msg)?;
                 if self.session.is_none() {
-                    let session = result["sessionId"]
-                        .as_str()
-                        .context("missing ACP session ID")?;
+                    let session = started(result)?;
                     self.session = Some(session.into());
                     out.changes.push(Change::Saved(session.into()));
                 }
@@ -357,13 +399,13 @@ impl Acp {
                 let settings = if options.is_null() {
                     Vec::new()
                 } else {
-                    settings(options)?
+                    self.settings(options)?
                 };
                 out.changes.push(Change::Ready(settings));
             }
             Pending::Configure => match result {
                 Ok(result) => {
-                    let settings = settings(&result["configOptions"])?;
+                    let settings = self.settings(&result["configOptions"])?;
                     out.changes.push(Change::Settings(settings));
                     out.changes.push(Change::Configured(Ok(())));
                 }
@@ -410,7 +452,7 @@ impl Acp {
     fn update(&mut self, update: &Value, phase: Phase, out: &mut Record<'_>) -> Result<()> {
         match update["sessionUpdate"].as_str() {
             Some("config_option_update") => {
-                let settings = settings(&update["configOptions"])?;
+                let settings = self.settings(&update["configOptions"])?;
                 out.changes.push(Change::Settings(settings));
             }
             // A resumed conversation replays its history before startup ends.
@@ -468,6 +510,123 @@ impl Acp {
         if let Some((ix, _)) = self.text.take() {
             out.changes.push(Change::CompleteText(ix));
         }
+    }
+}
+
+/// What the last request of a [`Listing`] is for.
+#[derive(Debug, Clone, Copy)]
+enum Asked {
+    Initialize,
+    /// Starting a conversation.
+    Session,
+    /// Choosing the model at this position.
+    Model(usize),
+    /// Deleting the conversation.
+    Delete,
+}
+
+/// An agent asked only for its models. ACP tells the efforts of a conversation's model alone, so
+/// this chooses each model in turn in a conversation it then deletes, if the agent can.
+#[derive(Debug)]
+pub struct Listing {
+    directory: PathBuf,
+    serial: u64,
+    asked: Asked,
+    deletes: bool,
+    session: String,
+    /// The agent's own ID for its model setting.
+    setting: String,
+    /// The models, whose efforts are known up to the one asked for.
+    models: Vec<Model>,
+}
+
+impl Listing {
+    /// Ask the agent `command` runs for its models, with `directory` as the conversation's.
+    ///
+    /// # Panics
+    /// If `command` is empty.
+    #[must_use]
+    pub fn start(command: &[String], directory: &Path) -> (Self, Launch) {
+        let listing = Self {
+            directory: directory.into(),
+            serial: 1,
+            asked: Asked::Initialize,
+            deletes: false,
+            session: String::new(),
+            setting: String::new(),
+            models: Vec::new(),
+        };
+        (listing, launch(command))
+    }
+
+    fn ask(&mut self, asked: Asked, method: &str, params: &Value) -> Listed {
+        self.serial += 1;
+        self.asked = asked;
+        Listed::Write(line(
+            &json!({"jsonrpc":"2.0", "id":self.serial, "method":method, "params":params}),
+        ))
+    }
+
+    /// Ask for the efforts of the model at `position`, or finish after the last.
+    fn choose(&mut self, position: usize) -> Listed {
+        if let Some(model) = self.models.get(position) {
+            let params = json!({"sessionId":self.session, "configId":self.setting,
+                "value":model.id});
+            self.ask(Asked::Model(position), "session/set_config_option", &params)
+        } else if self.deletes {
+            let params = json!({"sessionId":self.session});
+            self.ask(Asked::Delete, "session/delete", &params)
+        } else {
+            Listed::Models(std::mem::take(&mut self.models))
+        }
+    }
+
+    /// Read one line of the agent's output, and return what to do about it, if anything.
+    ///
+    /// # Errors
+    /// Invalid output or a refusal.
+    pub fn read(&mut self, line: &str) -> Result<Option<Listed>> {
+        let message: Value = serde_json::from_str(line).context("invalid ACP message")?;
+        if let Some(method) = message["method"].as_str() {
+            let request = message.get("id");
+            return Ok(request.map(|id| Listed::Write(answer(id, method, &message["params"]))));
+        }
+        ensure!(message["id"] == self.serial, "unexpected ACP reply");
+        if let Some(error) = message.get("error") {
+            bail!(error_text(error));
+        }
+        let result = &message["result"];
+        Ok(Some(match self.asked {
+            Asked::Initialize => {
+                let delete = &capabilities(result)?["sessionCapabilities"]["delete"];
+                self.deletes = !delete.is_null();
+                let params = json!({"cwd":self.directory, "mcpServers":[]});
+                self.ask(Asked::Session, "session/new", &params)
+            }
+            Asked::Session => {
+                self.session = started(result)?.into();
+                // An agent without options may omit them.
+                if !result["configOptions"].is_null() {
+                    let (settings, mut ids) = settings(&result["configOptions"])?;
+                    self.setting = ids.remove(MODEL).unwrap_or_default();
+                    let models = settings.into_iter().filter(|setting| setting.id == MODEL);
+                    let model = |choice: Choice| Model {
+                        id: choice.value,
+                        name: choice.name,
+                        efforts: Vec::new(),
+                    };
+                    self.models = models.flat_map(|s| s.choices).map(model).collect();
+                }
+                self.choose(0)
+            }
+            Asked::Model(position) => {
+                let (settings, _) = settings(&result["configOptions"])?;
+                let effort = settings.into_iter().find(|setting| setting.id == EFFORT);
+                self.models[position].efforts = effort.map_or_else(Vec::new, |s| s.choices);
+                self.choose(position + 1)
+            }
+            Asked::Delete => Listed::Models(std::mem::take(&mut self.models)),
+        }))
     }
 }
 

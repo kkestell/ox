@@ -233,7 +233,7 @@ fn recorded_reads() {
         [
             ("provider", "openai"),
             ("model", "fixture"),
-            ("thinking_effort", "off")
+            ("effort", "off")
         ]
     );
     let read = |file: &str, result: &str| Item::Tool {

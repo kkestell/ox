@@ -260,10 +260,9 @@ fn session_tools() -> Vec<Value> {
     vec![
         tool(
             "list_agents",
-            "List the agent programs a child session can run: each one’s ID, name \
-                and settings, with the values and choices its newest session has. It has no \
-                settings here until a session has run it. A model can take other efforts than \
-                those listed, which are for the model shown.",
+            "List the agent programs a child session can run: each one’s ID and name, and its \
+                models with the efforts each takes, or why it can’t list them. A model’s ID and \
+                an effort are values for the settings model and effort of create_session.",
             &json!({}),
             &[],
         ),
@@ -317,25 +316,39 @@ fn sessions(urd: &mut Connection) -> Result<Vec<SessionInfo>> {
 
 fn agents(urd: &mut Connection) -> Result<String> {
     let body = RequestBody::ListHarnesses;
-    urd.send(&Request { id: 1, body })?;
+    urd.send(&Request { id: 0, body })?;
     let ResponseBody::Harnesses { harnesses } = urd.receive()?.context("Ur stopped")?.body else {
         bail!("Ur didn’t list its agent programs")
     };
-    let sessions = sessions(urd)?;
-    let lines = harnesses.iter().map(|harness| {
-        // A session whose agent has yet to start can have settings without choices.
-        let mut ran = sessions.iter().filter(|s| {
-            s.harness == harness.name && s.settings.iter().any(|s| !s.choices.is_empty())
+    for (id, harness) in (0..).zip(&harnesses) {
+        let harness = harness.id.clone();
+        let body = RequestBody::ListModels { harness };
+        urd.send(&Request { id, body })?;
+    }
+    let mut answers = BTreeMap::new();
+    while answers.len() < harnesses.len() {
+        let answer = urd.receive()?.context("Ur stopped")?;
+        answers.insert(answer.id, answer.body);
+    }
+    let lines = harnesses
+        .iter()
+        .zip(answers.values())
+        .map(|(harness, answer)| {
+            let mut line = json!({"id":harness.id, "name":harness.name});
+            match answer {
+                ResponseBody::Models { models } => {
+                    let models = models.iter().map(|model| {
+                        let efforts: Vec<_> = model.efforts.iter().map(|e| &e.value).collect();
+                        json!({"id":model.id, "name":model.name, "efforts":efforts})
+                    });
+                    line["models"] = models.collect();
+                }
+                ResponseBody::Error { message } => line["error"] = json!(message),
+                _ => bail!("Ur didn’t list the models of {}", harness.name),
+            }
+            Ok(line.to_string())
         });
-        let settings = ran.next_back().map_or(&[][..], |s| &s.settings);
-        let settings = settings.iter().map(|s| {
-            let choices: Vec<_> = s.choices.iter().map(|c| &c.value).collect();
-            json!({"id":s.id, "value":s.value, "choices":choices})
-        });
-        let settings: Vec<_> = settings.collect();
-        json!({"id":harness.id, "name":harness.name, "settings":settings}).to_string()
-    });
-    Ok(lines.collect::<Vec<_>>().join("\n"))
+    Ok(lines.collect::<Result<Vec<_>>>()?.join("\n"))
 }
 
 fn list(urd: &mut Connection) -> Result<String> {

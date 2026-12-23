@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::thread;
 
 use rusqlite::Connection;
@@ -94,13 +95,18 @@ fn a_parent_chooses_a_childs_settings_from_those_its_agent_offers() {
     let listed = call(&paths, "parent", "list_sessions", &json!({})).unwrap();
     let chosen = r#""settings":{"effort":"high","model":"reflect"}"#;
     assert!(listed.contains(chosen), "{listed}");
+    // Ahead of any real one on the search path.
+    let broken = paths.state().join("pi");
+    fs::write(&broken, "#!/bin/sh\necho broken >&2\nexit 1\n").unwrap();
+    fs::set_permissions(broken, fs::Permissions::from_mode(0o700)).unwrap();
     let agents = call(&paths, "parent", "list_agents", &json!({})).unwrap();
     let agents: Vec<Value> = (agents.lines())
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(agents[0], json!({"id":"pi", "name":"Pi", "settings":[]}));
-    let model = json!({"id":"model", "value":"reflect", "choices":["fixture", "reflect"]});
-    assert_eq!(agents[2]["settings"][0], model);
+    let failed = "Pi exited before it listed its models: Code(1) broken";
+    assert_eq!(agents[0], json!({"id":"pi", "name":"Pi", "error":failed}));
+    let model = json!({"id":"fixture", "name":"fixture", "efforts":["off"]});
+    assert_eq!(agents[2]["models"][0], model);
 
     create("wrong", json!({"effort":"high"}));
     let refused = "Stopped before taking your message: the agent set effort to off, not high. \

@@ -1,6 +1,7 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
@@ -8,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use ur_acp::Acp;
 use ur_claude::Claude;
-use ur_harness::{Change, Item, Launch, Phase, ToolServer};
+use ur_harness::{Change, Item, Launch, Listed, Phase, ToolServer};
 use ur_pi::Pi;
 
 /// An agent program this build runs.
@@ -118,6 +119,53 @@ impl Harness {
     }
 }
 
+/// `env` as a launch sets it.
+fn variables(env: &BTreeMap<String, String>) -> Vec<(OsString, Option<OsString>)> {
+    env.iter()
+        .map(|(key, value)| (key.into(), Some(value.into())))
+        .collect()
+}
+
+/// Live protocol state for one agent process that is asked for its models and does no work.
+#[derive(Debug)]
+pub enum Listing {
+    /// Pi's, which answers at once.
+    Pi,
+    /// Claude Code's, which answers at once.
+    Claude,
+    /// An ACP agent's state.
+    Acp(ur_acp::Listing),
+}
+
+impl Listing {
+    /// Ask `harness` which models it offers and what efforts each takes, outside any project.
+    /// `home` is the harness's own directory, where it runs.
+    #[must_use]
+    pub fn start(harness: &Harness, home: &Path) -> (Self, Launch) {
+        match harness {
+            Harness::Pi => (Self::Pi, ur_pi::list_models(home)),
+            Harness::Claude => (Self::Claude, ur_claude::list_models(home)),
+            Harness::Acp { command, env, .. } => {
+                let (listing, launch) = ur_acp::Listing::start(command, home);
+                let env = variables(env);
+                (Self::Acp(listing), Launch { env, ..launch })
+            }
+        }
+    }
+
+    /// Read one line of the agent's output, and return what to do about it, if anything.
+    ///
+    /// # Errors
+    /// Invalid output, or the agent can't list its models.
+    pub fn read(&mut self, line: &str) -> Result<Option<Listed>> {
+        match self {
+            Self::Pi => Ok(ur_pi::listed(line)?.map(Listed::Models)),
+            Self::Claude => Ok(ur_claude::listed(line)?.map(Listed::Models)),
+            Self::Acp(listing) => listing.read(line),
+        }
+    }
+}
+
 /// Live protocol state for one agent process.
 #[derive(Debug)]
 pub enum Agent {
@@ -153,8 +201,7 @@ impl Agent {
             }
             Harness::Acp { command, env, .. } => {
                 let (acp, launch) = Acp::start(command, conversation, directory, tools);
-                let variable = |(key, value): (&String, &String)| (key.into(), Some(value.into()));
-                let env = env.iter().map(variable).collect();
+                let env = variables(env);
                 (Self::Acp(acp), Launch { env, ..launch })
             }
         }

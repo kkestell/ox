@@ -2,7 +2,7 @@ mod run;
 mod session;
 mod store;
 
-pub(crate) use run::{Action, Sessions};
+pub(crate) use run::{Action, Interest, Sessions};
 
 #[cfg(test)]
 mod live;
