@@ -1,13 +1,8 @@
 import { ChevronsUpDown } from "lucide-react";
-import {
-  approvalModes,
-  type Agent,
-  type AgentId,
-  type ApprovalMode,
-} from "./session";
+import type { Agent, AgentId } from "./session";
 import type { Configured } from "./model";
 import styles from "./Pickers.module.css";
-import type { Setting } from "./urd";
+import type { ApprovalMode, Setting } from "./urd";
 
 type Choice = { value: string; name: string; disabled?: boolean };
 
@@ -118,10 +113,10 @@ export function AgentPicker({
   );
 }
 
-const modeNames: Record<ApprovalMode, string> = {
-  manual: "Manual",
-  yolo: "YOLO",
-};
+const modes: readonly { value: ApprovalMode; name: string }[] = [
+  { value: "manual", name: "Manual" },
+  { value: "yolo", name: "YOLO" },
+];
 
 /** The picker for a session's approval mode, which is Ur's, not the agent's. */
 export function ModePicker({
@@ -136,7 +131,7 @@ export function ModePicker({
   return (
     <label
       className={styles.picker}
-      title="Manual asks before tool calls that change files, run commands, reach the network, or leave the session’s directory. YOLO runs every call."
+      title="Manual asks before Ur’s tools change a file, or read, search, or start a session outside this session’s directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do."
     >
       <span className={styles.name}>Approvals</span>
       <span className={styles.control}>
@@ -145,15 +140,15 @@ export function ModePicker({
           value={mode}
           disabled={disabled}
           onChange={(event) => {
-            const picked = approvalModes.find(
-              (each) => each === event.target.value,
+            const picked = modes.find(
+              ({ value }) => value === event.target.value,
             );
-            if (picked !== undefined) onPick(picked);
+            if (picked !== undefined) onPick(picked.value);
           }}
         >
-          {approvalModes.map((each) => (
-            <option key={each} value={each}>
-              {modeNames[each]}
+          {modes.map(({ value, name }) => (
+            <option key={value} value={value}>
+              {name}
             </option>
           ))}
         </select>

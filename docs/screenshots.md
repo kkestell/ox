@@ -20,7 +20,7 @@ PNGs to `target/screenshots/light/` and `target/screenshots/dark/`. Set
 images with the same names.
 
 The gallery covers connection and workspace states, errors, drafts, transcripts,
-interruption and pending steers, the sample approvals and Processes panel,
+interruption and pending steers, the sample Processes panel, approvals,
 archived sessions, and parent/child conversations. It captures selected desktop
 states, not every combination of menus and panels. It does not compare the
 images to golden files.

@@ -2,7 +2,8 @@
 //!
 //! Clients can start sessions, change their settings, send prompts, interrupt work,
 //! stop, archive and resume sessions.
-//! They can also list clients. An agent can start child sessions of its own and exchange
+//! They can also list clients, and answer the tool calls that wait for the user's approval. An
+//! agent can call Ur's file and search tools, start child sessions of its own and exchange
 //! messages with them.
 //!
 //! # Examples
@@ -23,12 +24,12 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 17, one JSON line per message:
+//! Session requests and successful replies in protocol 18, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
 //! {"id":0,"type":"harnesses","harnesses":[{"id":"goose","name":"Goose"},{"id":"claude","name":"Claude Code"}]}
-//! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude"}
+//! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","mode":"yolo"}
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"high"}
 //! {"id":8,"type":"accepted"}
@@ -39,7 +40,7 @@
 //! {"id":4,"type":"stop_session","session":42}
 //! {"id":4,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"high","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"state":{"Stopped":"User"}}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","directory":"/tmp/my project","harness":"Claude Code","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"high","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"archived":false,"paused":true,"mode":"yolo","asking":false,"state":{"Stopped":"User"}}}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42}
 //! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md"}}}
@@ -68,8 +69,9 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    ChildExit, ClientInfo, HarnessInfo, Hello, HelloReply, PROTOCOL, Request, RequestBody,
-    Response, ResponseBody, SessionInfo, SessionState, Stop, Welcome,
+    Approval, ApprovalMode, ChildExit, ClientInfo, Decision, HarnessInfo, Hello, HelloReply,
+    PROTOCOL, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop,
+    ToolCall, Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;

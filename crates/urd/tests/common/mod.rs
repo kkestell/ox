@@ -1,18 +1,19 @@
 #![allow(dead_code, reason = "each test file uses part of this module")]
 
 use std::fs;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    read_message, write_message,
+    ApprovalMode, Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -181,4 +182,73 @@ pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     let mut client = Client::new(paths);
     client.send(1, body);
     client.reply(1)
+}
+
+/// Creates a session on `harness` in `folder`.
+pub fn start(paths: &Paths, folder: &str, harness: &str, mode: ApprovalMode) -> i64 {
+    let directory = paths.state().join(folder);
+    fs::create_dir_all(&directory).unwrap();
+    let start = RequestBody::StartSession {
+        directory: directory.display().to_string(),
+        harness: harness.into(),
+        mode,
+    };
+    let ResponseBody::SessionStarted { session } = request(paths, start) else {
+        panic!("start failed")
+    };
+    session
+}
+
+/// Runs the tool server that the Claude in `folder` was last given and calls `tool`.
+pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<String, String> {
+    let file = paths.state().join(folder).join("tools");
+    let servers: Value = until("the agent recording its tools", || {
+        serde_json::from_slice(&fs::read(&file).ok()?).ok()
+    });
+    let server = &servers["mcpServers"]["ur"];
+    let args: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
+    let mut urd = Command::new(server["command"].as_str().unwrap())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
+        "params":{"name":tool, "arguments":arguments}});
+    writeln!(urd.stdin.take().unwrap(), "{call}").unwrap();
+    let output = urd.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    let text = text.to_owned();
+    if reply["result"]["isError"] == true {
+        Err(text)
+    } else {
+        Ok(text)
+    }
+}
+
+pub fn sessions(paths: &Paths) -> Vec<SessionInfo> {
+    let mut list = Client::new(paths);
+    list.send(1, RequestBody::WatchSessions);
+    let mut sessions = Vec::new();
+    while let ResponseBody::Session { session } = list.reply(1) {
+        sessions.push(session);
+    }
+    sessions
+}
+
+pub fn session(paths: &Paths, name: &str) -> SessionInfo {
+    let mut sessions = sessions(paths).into_iter();
+    sessions.find(|session| session.name == name).unwrap()
+}
+
+/// Waits for the agent in `folder` to have taken `count` messages and returns them.
+pub fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
+    let file = paths.state().join(folder).join("received");
+    until(&format!("{count} messages reaching {folder}"), || {
+        let received = fs::read_to_string(&file).ok()?;
+        let lines: Vec<_> = received.lines().map(String::from).collect();
+        (lines.len() >= count).then_some(lines)
+    })
 }

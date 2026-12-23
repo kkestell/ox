@@ -26,7 +26,7 @@ compared, not necessarily the latest versions.
 | Ox Harness | `~/src/ox-harness` | `8f491681` | Standalone ACP agent, not the Ox daemon: `internal/tools/` |
 
 Ur’s web client uses [sample data](web/src/web/samples.ts) for draft model and
-effort choices, permission modes, approvals, and processes.
+effort choices and processes.
 Those controls don’t affect real agents yet.
 
 ## Workspaces and sessions
@@ -189,51 +189,56 @@ Those controls don’t affect real agents yet.
 
 ## Ur-owned agent tools
 
-- [ ] Disable every harness’s built-in tools, including its shell, and exclude
-  tools from user extensions and other MCP servers. Expose only Ur’s tools
-  through a session-bound MCP server. Before the first prompt of each run,
-  verify the exact tool list and fail startup if any tool is missing or extra.
+- [x] Disable the built-in tools of Claude and Pi, including the shell, and
+  exclude tools from user extensions and other MCP servers. Expose only Ur’s
+  tools through a session-bound MCP server.
+- [ ] Do the same for ACP agents, which keep their own tools and are not limited
+  by Manual. Before the first prompt of each run, verify the exact tool list
+  and fail startup if any tool is missing or extra.
   - **Taikonaut** `src/server/drivers/` and `docs/agents.md` check the tools
     actually exposed by Claude and Pi. Holon restricts Claude’s native tools
     instead; XO’s `agy` exception above would fail the exact-list check.
-- [ ] Route calls through `urd` for approval, execution, cancellation, and
-  transcript updates. Bind calls to the current session and turn. Resolve
+- [x] Route calls through `urd` for approval and execution. Refuse calls
+  outside a turn, and end those that wait when their turn does.
+- [ ] Bind each call to its turn and transcript row, so one that arrives late
+  can’t run in the next turn, and cancel one the agent gives up on. Resolve
   relative file and search paths from the same working directory as the shell.
   - **Ur JS** `calls.ts` pairs the MCP request with the turn’s transcript row
     even when the two channels arrive out of order. Taikonaut `bridge.ts`
     identifies the launch, not the turn. Ur Old’s `AbortHandle` cancels an
     in-process loop; it doesn’t address late calls from a reused process.
-- [ ] `read`: Return numbered UTF-8 lines with a one-based offset, line limit,
+- [x] `read`: Return numbered UTF-8 lines with a one-based offset, line limit,
   and next offset when more text remains. Flag truncated lines.
   - **Taikonaut** `files.ts` distinguishes an empty file, a past-end offset
     and a line too long to retrieve in full. Mer `tools/read.go` defaults to
     2,000 lines rather than Taikonaut’s 1,000.
-- [ ] `write`: Create a file and missing parent directories or replace the
+- [x] `write`: Create a file and missing parent directories or replace the
   entire contents of an existing file.
   - **Ur JS** `files.ts` replaces via a same-directory temporary file and
     rename. Taikonaut `files.ts` writes existing files in place but uses
     exclusive creation so it won’t overwrite a file that just appeared.
-- [ ] `edit`: Replace exact text only when it occurs once. Explain missing or
+- [x] `edit`: Replace exact text only when it occurs once. Explain missing or
   ambiguous matches without changing the file.
   - **Taikonaut** `files.ts` counts overlapping matches (`aa` in `aaa`).
     Mer `tools/edit.go` also reports matching line numbers so the agent can
     choose better context.
-- [ ] Serialize writes and edits across sessions. Require the session to have
-  read or written the current version before changing an existing file. Refuse
-  stale changes, ask for a reread, and return a unified diff on success.
+- [x] Serialize writes and edits across sessions.
+- [ ] Require the session to have read or written the current version before
+  changing an existing file. Refuse stale changes, ask for a reread, and
+  return a unified diff on success.
   - **Ur JS** `files.ts` and `test/files.test.ts` check content hashes again
     after approval. Taikonaut `tools/index.ts` serializes mutations globally
     and tracks metadata; neither scheme locks out external writers.
-- [ ] `glob`: List files matching a ripgrep glob within an optional search path.
+- [x] `glob`: List files matching a ripgrep glob within an optional search path.
   - **Ur JS** `search.ts` runs ripgrep from the search root and prefixes
     results so `read` can use them directly. Mer `tools/glob.go` walks files
     and applies its own glob matcher instead.
-- [ ] `grep`: Search by regular expression with an optional path and filename
+- [x] `grep`: Search by regular expression with an optional path and filename
   glob. Return `path:line:text` matches.
   - **Taikonaut** `search.ts` streams `rg -Hn` with the pattern as a separate
     argument. Mer `tools/grep.go` uses Go regexes and adds count and file-only
     modes that Ur doesn’t need for this format.
-- [ ] Respect ripgrep’s ignore rules. Bound reads, search results, and diffs
+- [x] Respect ripgrep’s ignore rules. Bound reads and search results
   to 16 KiB each and indicate truncation. Distinguish no matches from errors.
   - **Ur JS** `test/search.test.ts` covers partial failures and broad globs
     that override ignores. Unlike Taikonaut, it sorts paths before truncating
@@ -241,13 +246,13 @@ Those controls don’t affect real agents yet.
 
 ## Permissions and questions
 
-- [ ] Provide per-session Manual, Auto, and YOLO modes across harnesses.
-  Manual asks about non-exempt actions; YOLO skips permission prompts.
-  Explicit user questions still require an answer in every mode.
+- [x] Provide per-session Manual and YOLO modes for Ur’s tools. A child starts
+  in its parent’s.
+- [ ] Add Auto. Explicit user questions still require an answer in every mode.
   - **Ox** `internal/autocheck/route.go` handles three modes; `question.go`
     requests user input separately. Taikonaut has only Manual and YOLO, but
     applies them to its own tools rather than harness-specific requests.
-- [ ] In Manual, ask before writes and edits, and before reads or searches
+- [x] In Manual, ask before writes and edits, and before reads or searches
   outside the session directory. Resolve symlinks when deciding what’s outside.
   - **Ur JS** `paths.ts` resolves the target again on Allow. Taikonaut
     `docs/tools.md` describes the simpler location rule; checking only the
@@ -264,9 +269,11 @@ Those controls don’t affect real agents yet.
   - **Ox Web** `SettingsDialog.tsx` and `openrouter.spec.ts` cover save,
     removal and failed saves. Ox `internal/openrouter/key.go` separates the
     server interface from its Mac-specific Keychain backend.
-- [ ] Show pending approvals oldest first, with the tool, subject, full shell
-  command or proposed top-level session details. Allow, deny, or deny with a
-  reply. Keep the composer usable and queue prompts behind the decision.
+- [x] Show pending approvals oldest first, with the tool, its target and its
+  arguments. Allow, deny, or deny with a reply. Keep the composer usable and
+  queue prompts behind the decision.
+- [ ] Show the full shell command or proposed top-level session details once
+  Ur has those tools.
   - **Taikonaut** `Approvals.tsx` stacks cards above the composer. Ox Web
     `ApprovalCard.tsx` has richer action details but replaces the composer
     with the oldest request. Use its details, not that placement.

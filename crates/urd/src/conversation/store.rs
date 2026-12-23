@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ChildName, ResponseBody, SessionInfo};
+use ur_protocol::{ApprovalMode, ChildName, ResponseBody, SessionInfo};
 
 use super::session::{Author, Item, Message, Outcome, Prompt, Session, Setting, State, Stop};
 
@@ -26,7 +26,8 @@ CREATE TABLE sessions (
     settings TEXT NOT NULL DEFAULT '[]',
     conversation TEXT,
     archived INTEGER NOT NULL DEFAULT 0,
-    paused INTEGER NOT NULL DEFAULT 0
+    paused INTEGER NOT NULL DEFAULT 0,
+    mode TEXT NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX names ON sessions(COALESCE(parent, 0), name);
 CREATE TABLE items (
@@ -40,7 +41,7 @@ CREATE TABLE inbox (
     session INTEGER NOT NULL REFERENCES sessions(id),
     message TEXT NOT NULL
 ) STRICT;
-PRAGMA user_version = 11;";
+PRAGMA user_version = 12;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -76,7 +77,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 11,
+        version == 12,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -283,7 +284,7 @@ impl Store {
             "SELECT id, directory, harness, state, settings,
                 (SELECT json_extract(body,'$.Message.text') FROM items
                  WHERE session=id AND json_extract(body,'$.Message.from')='User'
-                 ORDER BY position LIMIT 1), archived, parent, name, paused FROM sessions",
+                 ORDER BY position LIMIT 1), archived, parent, name, paused, mode FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -302,6 +303,8 @@ impl Store {
                 settings,
                 archived: row.get(6)?,
                 paused: row.get(9)?,
+                mode: serde_json::from_str(&row.get::<_, String>(10)?)?,
+                asking: false,
                 state: state.summary(),
             };
             result.insert(id, info);
@@ -342,6 +345,7 @@ impl Store {
         directory: &str,
         harness: &str,
         settings: &[Setting],
+        mode: ApprovalMode,
         child: Option<&NewChild>,
     ) -> Result<(i64, String)> {
         let mut db = self.db.lock().unwrap();
@@ -365,15 +369,16 @@ impl Store {
             format!("{folder}-{number}")
         };
         tx.execute(
-            "INSERT INTO sessions(parent, name, directory, harness, state, settings)
-                VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sessions(parent, name, directory, harness, state, settings, mode)
+                VALUES (?, ?, ?, ?, ?, ?, ?)",
             params![
                 child.map(|child| child.parent),
                 name,
                 directory,
                 harness,
                 serde_json::to_string(&State::Stopped(Stop::Parked))?,
-                serde_json::to_string(settings)?
+                serde_json::to_string(settings)?,
+                serde_json::to_string(&mode)?
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -462,6 +467,15 @@ impl Store {
         Ok(())
     }
 
+    pub fn set_mode(&self, id: i64, mode: ApprovalMode) -> Result<()> {
+        let changed = self.db.lock().unwrap().execute(
+            "UPDATE sessions SET mode=? WHERE id=? AND NOT archived",
+            params![serde_json::to_string(&mode)?, id],
+        )?;
+        ensure!(changed == 1, "session is archived");
+        Ok(())
+    }
+
     /// Archive session `id` and its children, unless one is busy, or unarchive them, unless
     /// its parent is archived. Returns their IDs.
     pub fn archive(&self, id: i64, archived: bool) -> Result<Vec<i64>> {
@@ -537,7 +551,8 @@ impl Store {
 fn a_session_saves_while_another_loads() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = Store::open(&dir.path().join("ur.db")).unwrap();
-    let id = store.create("/project", "goose", &[], None).unwrap().0;
+    let created = store.create("/project", "goose", &[], ApprovalMode::Yolo, None);
+    let id = created.unwrap().0;
     let mut loading = Connection::open(&store.path).unwrap();
     let loading = loading.transaction().unwrap();
     setup(&loading, id).unwrap();

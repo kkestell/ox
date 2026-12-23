@@ -86,6 +86,9 @@ pub fn state(session: &SessionInfo) -> String {
     let state = match &session.state {
         SessionState::Starting => "starting".into(),
         SessionState::Ready => "idle".into(),
+        SessionState::Working { .. } if session.asking => {
+            "waiting for the user to allow a tool call".into()
+        }
         SessionState::Working { .. } => "working".into(),
         SessionState::Interrupting(_) => "being interrupted".into(),
         SessionState::Stopping => "stopping".into(),

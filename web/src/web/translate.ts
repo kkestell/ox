@@ -1,8 +1,8 @@
 // urd's sessions and items as the page shows them.
 
-import type { Agent, SessionPhase, SessionSummary } from "./session";
+import type { Agent, Approval, SessionPhase, SessionSummary } from "./session";
 import type { Entry, ToolStatus } from "./entries";
-import type { Item, SessionInfo, SessionState } from "./urd";
+import type { Approval as Asked, Item, SessionInfo, SessionState } from "./urd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";
@@ -25,7 +25,7 @@ function failureOf(state: SessionState) {
 export function summaryOf(
   info: SessionInfo,
   agents: readonly Agent[],
-): Omit<SessionSummary, "mode" | "asking" | "processStarts"> {
+): Omit<SessionSummary, "processStarts"> {
   return {
     id: String(info.id),
     agent: agents.find(({ name }) => name === info.harness)?.id ?? info.harness,
@@ -39,8 +39,23 @@ export function summaryOf(
     label: info.parent === null ? null : info.name,
     archived: info.archived,
     stopped: info.paused,
+    mode: info.mode,
+    asking: info.asking,
     settings: info.settings,
   };
+}
+
+export function approvalOf({
+  id,
+  tool,
+  path,
+  arguments: input,
+}: Asked): Approval {
+  const fields = Object.entries(input).map(([name, value]) => ({
+    name,
+    value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
+  }));
+  return { id, tool, path, fields };
 }
 
 /** The arguments that name what a call is about, in the order tried. */

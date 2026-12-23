@@ -8,7 +8,6 @@
 import type {
   Agent,
   AgentId,
-  ApprovalMode,
   Command,
   Result,
   SessionEvent,
@@ -19,7 +18,7 @@ import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import { receive, type ServerState } from "./state";
-import type { Setting } from "./urd";
+import type { ApprovalMode, Setting } from "./urd";
 
 /**
  * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
@@ -377,7 +376,6 @@ export class Model {
       agent: null,
       text,
       settings: null,
-      // What urd does: its agents run every call.
       mode: "yolo",
       pending: false,
     };

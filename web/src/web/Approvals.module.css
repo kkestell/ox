@@ -29,12 +29,12 @@
   font-family: var(--font-mono);
 }
 
-.directory {
+.path {
   color: var(--color-label-secondary);
 }
 
 /* The arguments scroll past the height a tool's details take in the transcript. */
-.input {
+.fields {
   max-height: var(--tool-detail-max-height);
   margin: 0;
   padding: var(--space-4);
@@ -46,6 +46,18 @@
   line-height: var(--leading-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.fields dt {
+  color: var(--color-label-secondary);
+}
+
+.fields dd {
+  margin: 0;
+}
+
+.fields > div + div {
+  margin-top: var(--space-4);
 }
 
 .actions {

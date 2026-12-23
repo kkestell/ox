@@ -1,8 +1,8 @@
 // Stand-ins for what the page shows and urd does not have yet: a draft's
-// settings, approvals, and shell commands. They live in this page and never
+// settings and shell commands. They live in this page and never
 // reach urd. Each goes when urd gains the real thing.
 
-import type { Approval, ApprovalMode, ProcessRow, SessionId } from "./session";
+import type { ProcessRow, SessionId } from "./session";
 import type { Setting } from "./urd";
 
 /**
@@ -31,41 +31,11 @@ export const sampleSettings: readonly Setting[] = [
   },
 ];
 
-/** This page's sample approvals and commands, by session. */
+/** This page's sample commands, by session. */
 export class Samples {
   private readonly began = Date.now();
-  private readonly modes = new Map<SessionId, ApprovalMode>();
-  private readonly answered = new Set<SessionId>();
   /** When the user stopped each session's running command. */
   private readonly stops = new Map<SessionId, number>();
-
-  /** YOLO unless picked otherwise, since urd's agents run every call. */
-  mode(session: SessionId): ApprovalMode {
-    return this.modes.get(session) ?? "yolo";
-  }
-
-  setMode(session: SessionId, mode: ApprovalMode) {
-    this.modes.set(session, mode);
-  }
-
-  /** One call, waiting in Manual until answered. */
-  approvals(session: SessionId, directory: string): Approval[] {
-    if (this.mode(session) === "yolo" || this.answered.has(session)) return [];
-    const note =
-      "Sample data. urd does not ask for approval yet: agents run every call.";
-    return [
-      {
-        id: `sample-${session}`,
-        tool: "sample",
-        directory,
-        input: JSON.stringify({ note }, null, 2),
-      },
-    ];
-  }
-
-  answer(session: SessionId) {
-    this.answered.add(session);
-  }
 
   /** One command running until stopped, and one finished. */
   processes(session: SessionId): ProcessRow[] {

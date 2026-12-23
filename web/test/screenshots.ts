@@ -55,8 +55,8 @@ async function prepareTranscript(directory: string) {
   await Bun.write(join(directory, "answer"), update(last));
 }
 
-/** Ask the scripted Claude parent to delegate through the same MCP tool an agent uses. */
-async function delegate(directory: string) {
+/** Have the scripted Claude in `directory` call `name` through the tool server an agent uses. */
+async function callTool(directory: string, name: string, input: object) {
   const config = (await Bun.file(join(directory, "tools")).json()) as {
     mcpServers: { ur: { command: string; args: string[] } };
   };
@@ -64,14 +64,7 @@ async function delegate(directory: string) {
   const request = {
     id: 1,
     method: "tools/call",
-    params: {
-      name: "create_session",
-      arguments: {
-        name: "test-review",
-        message: "Check that the build runs the test suite.",
-        harness: "fixture",
-      },
-    },
+    params: { name, arguments: input },
   };
   const tool = Bun.spawn([command, ...args], {
     stdin: new Blob([`${JSON.stringify(request)}\n`]),
@@ -79,8 +72,7 @@ async function delegate(directory: string) {
     stderr: "inherit",
     timeout: 10_000,
   });
-  if ((await tool.exited) !== 0)
-    throw new Error("Couldn't invoke create_session");
+  if ((await tool.exited) !== 0) throw new Error(`Couldn't invoke ${name}`);
 }
 
 /** Drive the real page; wait for rendered states rather than elapsed time. */
@@ -162,24 +154,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     tab.getByText(/^Stopped\. It takes no messages/),
   );
 
-  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
-  const approval = tab.getByRole("region", { name: "Approve sample" });
-  await capture("11-approval-sample", approval);
-  await approval.getByRole("button", { name: "Allow" }).click();
   const processes = tab.getByRole("button", { name: /^Processes\b/ });
   await processes.click();
   await button("Sample: running command").click();
   await capture(
-    "12-processes-sample",
+    "11-processes-sample",
     tab.getByText("sleep 86400 # sample data", { exact: true }),
   );
   await processes.click();
 
   await button("Session").click();
-  await capture("13-session-menu", menuItem("Archive"));
+  await capture("12-session-menu", menuItem("Archive"));
   await menuItem("Close Session").click();
   await capture(
-    "14-closed",
+    "13-closed",
     sidebar
       .getByRole("button", { name: title })
       .getByRole("img", { name: "Closed" }),
@@ -188,20 +176,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture(
-    "15-archived",
+    "14-archived",
     tab.getByPlaceholder("This session is archived."),
   );
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
-  await capture("16-opening-session", tab.getByPlaceholder("Opening…"));
+  await capture("15-opening-session", tab.getByPlaceholder("Opening…"));
   await Bun.write(join(delayed, "start"), "");
   await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
   await capture(
-    "17-agent-failure",
+    "16-agent-failure",
     tab.getByRole("status").filter({ hasText: "fixture startup failed" }),
   );
 
@@ -209,11 +197,29 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Send").click();
   await transcript.getByText("ok", { exact: true }).waitFor();
   await ready.waitFor();
-  await delegate(family);
+  await callTool(family, "create_session", {
+    name: "test-review",
+    message: "Check that the build runs the test suite.",
+    harness: "fixture",
+  });
   await capture(
-    "18-child-report",
+    "17-child-report",
     transcript.getByRole("region", { name: "Message from test-review" }),
   );
+  await ready.waitFor();
+  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  const written = callTool(family, "write", {
+    path: "docs/test-plan.md",
+    content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
+  });
+  const approval = tab.getByRole("region", { name: "Approve write" });
+  await capture("18-approval", approval);
+  await approval.getByRole("button", { name: "Allow" }).click();
+  await written;
+  await button("Stop").click();
+  await ready.waitFor();
   await button("test-review").click();
   await ready.waitFor();
   await capture(

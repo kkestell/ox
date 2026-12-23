@@ -2,7 +2,7 @@
 // JSON. Those the page does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 17;
+export const protocol = 18;
 
 export type Hello = {
   protocol: number;
@@ -43,6 +43,18 @@ export type SessionState =
   | { Interrupting: number }
   | { Stopped: Stop };
 
+/** When a session's agent needs the user's approval to use Ur's tools. */
+export type ApprovalMode = "manual" | "yolo";
+
+/** A tool call waiting for the user's approval. */
+export type Approval = {
+  id: string;
+  tool: string;
+  /** The file or directory it would use, with symlinks resolved. */
+  path: string;
+  arguments: Record<string, unknown>;
+};
+
 export type SessionInfo = {
   id: number;
   /** The session that started it, if one did. */
@@ -58,6 +70,9 @@ export type SessionInfo = {
   archived: boolean;
   /** Whether the user stopped it and has not prompted it since. */
   paused: boolean;
+  mode: ApprovalMode;
+  /** Whether one of its tool calls waits for approval. */
+  asking: boolean;
   state: SessionState;
 };
 
@@ -87,9 +102,21 @@ export type RequestBody =
   | { type: "list_harnesses" }
   | { type: "watch_sessions" }
   | { type: "open_conversation"; session: number }
-  | { type: "start_session"; directory: string; harness: string }
+  | {
+      type: "start_session";
+      directory: string;
+      harness: string;
+      mode: ApprovalMode;
+    }
   | { type: "send"; session: number; text: string }
   | { type: "configure"; session: number; setting: string; value: string }
+  | {
+      type: "answer_approval";
+      session: number;
+      approval: string;
+      decision: "allow" | { deny: { reason: string } };
+    }
+  | { type: "set_approval_mode"; session: number; mode: ApprovalMode }
   | { type: "interrupt"; session: number; work: number }
   | { type: "stop_session"; session: number }
   | { type: "archive_session"; session: number; archived: boolean };
@@ -102,6 +129,7 @@ export type Response = { id: number } & (
   | { type: "item"; position: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }
   | { type: "queued"; messages: Message[] }
+  | { type: "approvals"; approvals: Approval[] }
   | { type: "session_started"; session: number }
   | { type: "accepted" }
   | { type: "error"; message: string }

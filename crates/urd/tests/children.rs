@@ -4,57 +4,17 @@
 mod common;
 
 use std::fs;
-use std::io::Write;
-use std::process::{Command, Stdio};
 use std::thread;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use ur_protocol::{Paths, RequestBody, ResponseBody, SessionInfo, SessionState, Stop};
+use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState, Stop};
 
-use common::{Client, request, roots, scripted, until};
+use common::{Client, call, received, request, roots, scripted, session, sessions, until};
 
 /// Creates a session on `harness` in `folder`.
 fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
-    let directory = paths.state().join(folder);
-    fs::create_dir_all(&directory).unwrap();
-    let start = RequestBody::StartSession {
-        directory: directory.display().to_string(),
-        harness: harness.into(),
-    };
-    let ResponseBody::SessionStarted { session } = request(paths, start) else {
-        panic!("start failed")
-    };
-    session
-}
-
-/// Runs the tool server that the Claude in `folder` was last given and calls `tool`.
-fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<String, String> {
-    let file = paths.state().join(folder).join("tools");
-    let servers: Value = until("the agent recording its tools", || {
-        serde_json::from_slice(&fs::read(&file).ok()?).ok()
-    });
-    let server = &servers["mcpServers"]["ur"];
-    let args: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
-    let mut urd = Command::new(server["command"].as_str().unwrap())
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
-        "params":{"name":tool, "arguments":arguments}});
-    writeln!(urd.stdin.take().unwrap(), "{call}").unwrap();
-    let output = urd.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
-    let text = text.to_owned();
-    if reply["result"]["isError"] == true {
-        Err(text)
-    } else {
-        Ok(text)
-    }
+    common::start(paths, folder, harness, ApprovalMode::Yolo)
 }
 
 /// Has the Claude in `parent` start `name` on the scripted agent in the folder `name`, and
@@ -74,31 +34,6 @@ fn message(paths: &Paths, to: &str, text: &str) -> Result<String, String> {
 fn send(paths: &Paths, session: i64, text: &str) -> ResponseBody {
     let text = text.into();
     request(paths, RequestBody::Send { session, text })
-}
-
-fn sessions(paths: &Paths) -> Vec<SessionInfo> {
-    let mut list = Client::new(paths);
-    list.send(1, RequestBody::WatchSessions);
-    let mut sessions = Vec::new();
-    while let ResponseBody::Session { session } = list.reply(1) {
-        sessions.push(session);
-    }
-    sessions
-}
-
-fn session(paths: &Paths, name: &str) -> SessionInfo {
-    let mut sessions = sessions(paths).into_iter();
-    sessions.find(|session| session.name == name).unwrap()
-}
-
-/// Waits for the agent in `folder` to have taken `count` messages and returns them.
-fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
-    let file = paths.state().join(folder).join("received");
-    until(&format!("{count} messages reaching {folder}"), || {
-        let received = fs::read_to_string(&file).ok()?;
-        let lines: Vec<_> = received.lines().map(String::from).collect();
-        (lines.len() >= count).then_some(lines)
-    })
 }
 
 /// What the parent's agent reads when `name` reports `text`.

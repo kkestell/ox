@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ur_harness::{Item, Message, Setting};
 
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 17;
+pub const PROTOCOL: u32 = 18;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +76,102 @@ pub struct HarnessInfo {
     pub name: String,
 }
 
+/// When a session's agent needs the user's approval to use Ur's tools. It doesn't limit tools an
+/// ACP agent brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalMode {
+    /// To write or edit a file, and to read, search or start a child outside the session's
+    /// directory.
+    Manual,
+    /// Never.
+    Yolo,
+}
+
+/// A call of one of Ur's file and search tools. A relative path starts at the session's
+/// directory, which is also where a search without one starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum ToolCall {
+    /// Read numbered lines of a text file.
+    Read {
+        /// The file.
+        path: String,
+        /// The first line to read, counted from 1, if not the first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<usize>,
+        /// The most lines to read, if not as many as fit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
+    /// Create a file, with any missing parent directories, or replace all of one.
+    Write {
+        /// The file.
+        path: String,
+        /// Its new contents.
+        content: String,
+    },
+    /// Replace text that occurs once in a file.
+    Edit {
+        /// The file.
+        path: String,
+        /// The text to replace.
+        old_string: String,
+        /// The text to put there.
+        new_string: String,
+    },
+    /// List files whose paths match a glob.
+    Glob {
+        /// The glob, as ripgrep takes it.
+        pattern: String,
+        /// The directory to search.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
+    /// List lines that match a regular expression.
+    Grep {
+        /// The regular expression, as ripgrep takes it.
+        pattern: String,
+        /// The file or directory to search.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// The glob that the files' paths match, if not all are searched.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glob: Option<String>,
+    },
+}
+
+/// A tool call waiting for the user's approval.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approval {
+    /// ID to answer it by, never used for another.
+    pub id: String,
+    /// The tool's name.
+    pub tool: String,
+    /// The file or directory it would use, with symlinks resolved.
+    pub path: String,
+    /// The call's arguments.
+    pub arguments: Value,
+}
+
+/// The user's answer to an [`Approval`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    /// Run the call.
+    Allow,
+    /// Refuse it.
+    Deny {
+        /// What to tell the agent, empty for no reason.
+        reason: String,
+    },
+}
+
 /// One session in the list, including the state that controls its actions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
@@ -98,6 +195,10 @@ pub struct SessionInfo {
     /// The user stopped its agent or work and has not prompted it since: it refuses other
     /// sessions' messages, and those waiting stay until the user does.
     pub paused: bool,
+    /// When its agent's tool calls need approval.
+    pub mode: ApprovalMode,
+    /// Whether one of its tool calls waits for approval.
+    pub asking: bool,
     /// Current state and available actions.
     pub state: SessionState,
 }
@@ -168,6 +269,8 @@ pub enum RequestBody {
         directory: String,
         /// ID of an agent program from `Harnesses`.
         harness: String,
+        /// When its agent's tool calls need approval.
+        mode: ApprovalMode,
     },
     /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
     /// work on it, a working one is steered, and any other takes it once it can.
@@ -178,7 +281,8 @@ pub enum RequestBody {
         text: String,
     },
     /// Start a child of the session whose agent holds `token` and send it its first message.
-    /// Each of the child's turns reports to its parent.
+    /// Each of the child's turns reports to its parent, whose approval mode it starts in. In
+    /// `Manual` the user must first approve a directory outside the parent's.
     StartChild {
         /// The secret of the agent process that asks.
         token: String,
@@ -224,6 +328,31 @@ pub enum RequestBody {
         name: String,
         /// Whether the child becomes archived.
         archived: bool,
+    },
+    /// Call a file or search tool for the session whose agent holds `token`, once the user
+    /// approves it if the session's mode requires that. Refused unless the agent is working, and
+    /// if its work ends before the user answers.
+    CallTool {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// What to do.
+        call: ToolCall,
+    },
+    /// Allow or deny a tool call waiting for approval.
+    AnswerApproval {
+        /// Session ID.
+        session: i64,
+        /// The approval's ID.
+        approval: String,
+        /// The answer.
+        decision: Decision,
+    },
+    /// Change when a session's tool calls need approval, from the next call on.
+    SetApprovalMode {
+        /// Session ID.
+        session: i64,
+        /// The new mode.
+        mode: ApprovalMode,
     },
     /// Change a setting of a session that is not starting or stopping: a stopped one applies
     /// it when its agent next starts, if the agent still offers it, and a running one passes
@@ -313,13 +442,25 @@ pub enum ResponseBody {
         /// Each message.
         messages: Vec<Message>,
     },
+    /// Replace the tool calls waiting for the user's approval, oldest first. The snapshot
+    /// includes them only when there are some.
+    Approvals {
+        /// Each call.
+        approvals: Vec<Approval>,
+    },
+    /// What a tool call returned.
+    ToolResult {
+        /// The text for the agent.
+        text: String,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
         session: i64,
     },
     /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop,
-    /// `ArchiveSession` or `ArchiveChild`, or applied Configure.
+    /// `ArchiveSession`, `ArchiveChild`, `AnswerApproval` or `SetApprovalMode`, or applied
+    /// Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -352,13 +493,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":17,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":18,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":18,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":19,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 18,
+                protocol: 19,
                 ..hello
             }
         );
@@ -368,7 +509,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":17,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":18,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -415,9 +556,10 @@ mod tests {
                 body: RequestBody::StartSession {
                     directory: "/tmp/my project".into(),
                     harness: "claude".into(),
+                    mode: ApprovalMode::Manual,
                 },
             },
-            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude"}"#,
+            r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","mode":"manual"}"#,
         );
         wire(
             &Response {
@@ -543,6 +685,65 @@ mod tests {
     }
 
     #[test]
+    fn tool_calls_and_approvals_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 3, body }, json);
+        request(
+            RequestBody::CallTool {
+                token: "<token>".into(),
+                call: ToolCall::Read {
+                    path: "a.txt".into(),
+                    offset: Some(2),
+                    limit: None,
+                },
+            },
+            r#"{"id":3,"type":"call_tool","token":"<token>","call":{"name":"read","arguments":{"path":"a.txt","offset":2}}}"#,
+        );
+        let unknown = r#"{"name":"read","arguments":{"path":"a.txt","lines":2}}"#;
+        serde_json::from_str::<ToolCall>(unknown).unwrap_err();
+        request(
+            RequestBody::AnswerApproval {
+                session: 42,
+                approval: "<id>".into(),
+                decision: Decision::Allow,
+            },
+            r#"{"id":3,"type":"answer_approval","session":42,"approval":"<id>","decision":"allow"}"#,
+        );
+        request(
+            RequestBody::AnswerApproval {
+                session: 42,
+                approval: "<id>".into(),
+                decision: Decision::Deny {
+                    reason: "No".into(),
+                },
+            },
+            r#"{"id":3,"type":"answer_approval","session":42,"approval":"<id>","decision":{"deny":{"reason":"No"}}}"#,
+        );
+        request(
+            RequestBody::SetApprovalMode {
+                session: 42,
+                mode: ApprovalMode::Manual,
+            },
+            r#"{"id":3,"type":"set_approval_mode","session":42,"mode":"manual"}"#,
+        );
+        let response = |body, json: &str| wire(&Response { id: 3, body }, json);
+        response(
+            ResponseBody::Approvals {
+                approvals: vec![Approval {
+                    id: "<id>".into(),
+                    tool: "write".into(),
+                    path: "/tmp/a.txt".into(),
+                    arguments: serde_json::json!({"content":"", "path":"a.txt"}),
+                }],
+            },
+            r#"{"id":3,"type":"approvals","approvals":[{"id":"<id>","tool":"write","path":"/tmp/a.txt","arguments":{"content":"","path":"a.txt"}}]}"#,
+        );
+        response(
+            ResponseBody::ToolResult { text: "red".into() },
+            r#"{"id":3,"type":"tool_result","text":"red"}"#,
+        );
+    }
+
+    #[test]
     fn watch_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
@@ -583,10 +784,12 @@ mod tests {
                     }],
                     archived: false,
                     paused: false,
+                    mode: ApprovalMode::Yolo,
+                    asking: false,
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","directory":"/tmp","harness":"Goose","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"archived":false,"paused":false,"mode":"yolo","asking":false,"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

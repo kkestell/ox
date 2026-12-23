@@ -1,12 +1,7 @@
 // How the sidebar lays out sessions: grouped by workspace. No DOM here.
 
-import type {
-  AgentId,
-  ApprovalMode,
-  SessionPhase,
-  SessionSummary,
-} from "./session";
-import type { Setting } from "./urd";
+import type { AgentId, SessionPhase, SessionSummary } from "./session";
+import type { ApprovalMode, Setting } from "./urd";
 
 /** A session this browser is composing, not yet started. */
 export type Draft = {

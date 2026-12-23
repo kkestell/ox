@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     if let [command, socket, session, token] = args.as_slice()
         && command == "mcp"
     {
-        let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+        let (input, output) = (std::io::stdin().lock(), std::io::stdout());
         return match mcp::serve(Path::new(socket), session, token, input, output) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {

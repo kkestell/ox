@@ -5,6 +5,8 @@ mod transcript;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
+use std::sync::Mutex;
+use std::thread;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -64,6 +66,74 @@ struct ReadSession {
 fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
     json!({"name":name, "description":description, "inputSchema":{"type":"object",
         "properties":properties, "required":required, "additionalProperties":false}})
+}
+
+/// The tools for files.
+fn file_tools() -> Vec<Value> {
+    let text = |description: &str| json!({"type":"string", "description":description});
+    let count =
+        |description: &str| json!({"type":"integer", "minimum":1, "description":description});
+    let file = "The file’s path, absolute or relative to your working directory.";
+    let reading = |mut tool: Value| {
+        // Lets an agent program run it beside other calls.
+        tool["annotations"] = json!({"readOnlyHint":true});
+        tool
+    };
+    vec![
+        reading(tool(
+            "read",
+            "Read a UTF-8 text file. Each line comes after its number and a tab, which are not \
+                part of the file. A long file comes a part at a time, each naming the offset of \
+                the next.",
+            &json!({
+                "path":text(file),
+                "offset":count("The number of the first line to read. 1 if omitted."),
+                "limit":count("The most lines to read. As many as fit if omitted."),
+            }),
+            &["path"],
+        )),
+        tool(
+            "write",
+            "Create a file, with any missing parent directories, or replace all of an existing \
+                one. To change part of a file, use edit.",
+            &json!({"path":text(file), "content":text("The whole contents.")}),
+            &["path", "content"],
+        ),
+        tool(
+            "edit",
+            "Replace text in a file. Refused unless the text is in the file exactly once.",
+            &json!({
+                "path":text(file),
+                "old_string":text("The text to replace, exactly as in the file, without the \
+                    line numbers read adds. Include enough around it to make it unique."),
+                "new_string":text("The text to put there."),
+            }),
+            &["path", "old_string", "new_string"],
+        ),
+        reading(tool(
+            "glob",
+            "List the files whose paths match a glob, in order. Hidden files and those that \
+                .gitignore and the like exclude are left out, as in ripgrep.",
+            &json!({
+                "pattern":text("The glob, as for ripgrep: *.rs matches at any depth, /*.rs \
+                    only directly in the directory searched, src/**/*.rs under its src."),
+                "path":text("The directory to search. Your working directory if omitted."),
+            }),
+            &["pattern"],
+        )),
+        reading(tool(
+            "grep",
+            "Search files for lines that match a regular expression. Each result is \
+                path:line:text. Hidden, ignored and binary files are left out, as in ripgrep.",
+            &json!({
+                "pattern":text("The regular expression, in ripgrep’s syntax."),
+                "path":text("The file or directory to search. Your working directory if \
+                    omitted."),
+                "glob":text("Search only the files whose paths match this glob, such as *.rs."),
+            }),
+            &["pattern"],
+        )),
+    ]
 }
 
 /// The tools that act on the agent's parent and children.
@@ -140,8 +210,8 @@ fn family_tools() -> Vec<Value> {
     ]
 }
 
-/// The tools that only read.
-fn reading_tools() -> Vec<Value> {
+/// The tools that read what other sessions do.
+fn session_tools() -> Vec<Value> {
     let number = |description: &str| json!({"type":"integer", "description":description});
     vec![
         tool(
@@ -307,11 +377,15 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
             return read(&mut urd, session, before);
         }
-        _ => bail!("unknown tool"),
+        _ => RequestBody::CallTool {
+            token,
+            call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
+        },
     };
     urd.send(&Request { id: 1, body })?;
     match urd.receive()?.context("Ur stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
+        ResponseBody::ToolResult { text } => Ok(text),
         ResponseBody::SessionStarted { session } => Ok(format!(
             "Started session {session}. Its answers will arrive as a message."
         )),
@@ -320,53 +394,61 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
 }
 
 /// Answer the MCP requests in `input`, one JSON line each, for the agent of session `session`,
-/// which holds `token`.
+/// which holds `token`. A tool call delays no other request, as it can wait for the user.
 pub fn serve(
     socket: &Path,
     session: &str,
     token: &str,
     input: impl BufRead,
-    mut output: impl Write,
+    output: impl Write + Send,
 ) -> Result<()> {
-    for line in input.lines() {
-        let message: Value = serde_json::from_str(&line?)?;
-        // Notifications need no answer.
-        let Some(id) = message.get("id") else {
-            continue;
-        };
-        let params = &message["params"];
-        let result = match message["method"].as_str() {
-            Some("initialize") => json!({
-                "protocolVersion":params["protocolVersion"],
-                "capabilities":{"tools":{}},
-                "serverInfo":{"name":"ur", "version":BUILD_ID},
-                "instructions":instructions(session),
-            }),
-            Some("tools/list") => json!({"tools":([family_tools(), reading_tools()].concat())}),
-            Some("tools/call") => {
-                let (text, failed) = match call(socket, token, params) {
-                    Ok(text) => (text, false),
-                    Err(error) => (format!("{error:#}"), true),
-                };
-                json!({"content":[{"type":"text", "text":text}], "isError":failed})
-            }
-            _ => {
-                let error = json!({"code":-32601, "message":"Method not found"});
-                writeln!(
-                    output,
-                    "{}",
-                    json!({"jsonrpc":"2.0", "id":id, "error":error})
-                )?;
+    let output = Mutex::new(output);
+    let answer = |id: &Value, outcome: &str, value: &Value| {
+        let answer = json!({"jsonrpc":"2.0", "id":id, outcome:value});
+        writeln!(output.lock().unwrap(), "{answer}")
+    };
+    thread::scope(|scope| {
+        for line in input.lines() {
+            let message: Value = serde_json::from_str(&line?)?;
+            // Notifications need no answer.
+            let Some(id) = message.get("id").cloned() else {
                 continue;
+            };
+            let params = message["params"].clone();
+            match message["method"].as_str() {
+                Some("initialize") => {
+                    let result = json!({
+                        "protocolVersion":params["protocolVersion"],
+                        "capabilities":{"tools":{}},
+                        "serverInfo":{"name":"ur", "version":BUILD_ID},
+                        "instructions":instructions(session),
+                    });
+                    answer(&id, "result", &result)?;
+                }
+                Some("tools/list") => {
+                    let tools = [file_tools(), family_tools(), session_tools()].concat();
+                    answer(&id, "result", &json!({"tools":tools}))?;
+                }
+                Some("tools/call") => {
+                    scope.spawn(move || {
+                        let (text, failed) = match call(socket, token, &params) {
+                            Ok(text) => (text, false),
+                            Err(error) => (format!("{error:#}"), true),
+                        };
+                        let content = json!([{"type":"text", "text":text}]);
+                        let result = json!({"content":content, "isError":failed});
+                        // Fails only once the agent is gone, which the input's end also tells.
+                        let _ = answer(&id, "result", &result);
+                    });
+                }
+                _ => {
+                    let error = json!({"code":-32601, "message":"Method not found"});
+                    answer(&id, "error", &error)?;
+                }
             }
-        };
-        writeln!(
-            output,
-            "{}",
-            json!({"jsonrpc":"2.0", "id":id, "result":result})
-        )?;
-    }
-    Ok(())
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -401,6 +483,11 @@ fn requests_get_one_answer_each_and_notifications_none() {
     let tools = list["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
     let expected = [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep",
         "create_session",
         "send_message",
         "interrupt_session",
@@ -420,8 +507,8 @@ fn a_transcript_comes_with_the_state_it_shows() {
     use std::thread;
 
     use ur_protocol::{
-        Hello, HelloReply, Item, Outcome, PROTOCOL, Response, SessionState, Welcome, read_message,
-        write_message,
+        ApprovalMode, Hello, HelloReply, Item, Outcome, PROTOCOL, Response, SessionState, Welcome,
+        read_message, write_message,
     };
 
     let dir = tempfile::tempdir_in("/tmp").unwrap();
@@ -438,6 +525,8 @@ fn a_transcript_comes_with_the_state_it_shows() {
             settings: Vec::new(),
             archived: false,
             paused: false,
+            mode: ApprovalMode::Yolo,
+            asking: false,
             state,
         },
     };

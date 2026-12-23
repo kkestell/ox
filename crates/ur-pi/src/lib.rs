@@ -9,7 +9,9 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
+use ur_harness::{
+    Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus, tool_name,
+};
 
 /// Ur's ID for Pi, also the name of its directory.
 pub const ID: &str = "pi";
@@ -20,7 +22,8 @@ pub const NAME: &str = "Pi";
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "pi";
 
-/// Launch arguments over RPC, before those that name Ur's extension and the conversation.
+/// Launch arguments over RPC, before those that name Ur's extension and the conversation. They
+/// leave Pi no tools but Ur's.
 const ARGS: &[&str] = &[
     "--mode",
     "rpc",
@@ -28,7 +31,7 @@ const ARGS: &[&str] = &[
     "--no-skills",
     "--no-prompt-templates",
     "--tools",
-    "read,bash,edit,write,mcp__ur__*",
+    "mcp__ur__*",
     "--extension",
     "builtin:mcp",
     "--extension",
@@ -154,10 +157,14 @@ fn model(model: &Value) -> Result<Model> {
     })
 }
 
+/// Seconds Pi waits for a tool: a week, as a call can wait for the user.
+const TOOL_TIMEOUT: u32 = 7 * 24 * 60 * 60;
+
 /// A Pi extension that gives the model the tools of `tools` and its instructions, which Pi
 /// leaves out for a server whose tools it declares to the model.
 fn extension(tools: &ToolServer) -> String {
-    let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct"});
+    let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct",
+        "timeout":TOOL_TIMEOUT});
     let instructions = json!(tools.instructions);
     format!(
         r#"export default (pi) => {{
@@ -548,7 +555,7 @@ impl Pi {
 
     fn tool(&mut self, out: &mut Record<'_>, index: usize, call: &Value) -> Result<()> {
         let id = call["id"].as_str().context("missing Pi tool ID")?;
-        let name = call["name"].as_str().context("missing Pi tool name")?;
+        let name = tool_name(call["name"].as_str().context("missing Pi tool name")?);
         let arguments = call.get("arguments").context("missing Pi tool arguments")?;
         if let Some(&ix) = self.blocks.get(&index) {
             ensure!(self.calls.get(id) == Some(&ix), "Pi changed tool ID");

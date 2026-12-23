@@ -17,7 +17,8 @@ use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
-    Author, Item, Message, Outcome, Paths, RequestBody, ResponseBody, SessionState, Setting, Stop,
+    ApprovalMode, Author, Decision, Item, Message, Outcome, Paths, RequestBody, ResponseBody,
+    SessionState, Setting, Stop,
 };
 
 use common::{Client, Daemon, HANG, pid, request, roots, until, urd};
@@ -51,6 +52,7 @@ fn create(paths: &Paths, checkout: &str) -> ResponseBody {
         RequestBody::StartSession {
             directory: dir.display().to_string(),
             harness: "fixture".into(),
+            mode: ApprovalMode::Yolo,
         },
     )
 }
@@ -917,6 +919,7 @@ impl<'a> Agent<'a> {
         let start = RequestBody::StartSession {
             directory,
             harness: harness.into(),
+            mode: ApprovalMode::Yolo,
         };
         let ResponseBody::SessionStarted { session } = request(paths, start) else {
             panic!("start failed")
@@ -1168,11 +1171,9 @@ fn pi_resumes_its_context() {
     let session = pi.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = pi.send(&format!("Read {path}."));
-    let call = json!({"index":0, "id":"call_0", "type":"function",
-        "function":{"name":"read", "arguments":json!({"path":path}).to_string()}});
-    chunk(&mut stream, &json!({"tool_calls":[call]}), None);
-    chunk(&mut stream, &json!({}), Some("tool_calls"));
+    pi.call(&mut stream, "read", &json!({"path":path}));
     let (mut stream, body) = pi.accept();
+    has_only_urs_tools(&body);
     assert_eq!(body["model"], "fixture");
     assert!(has(&body, contents), "{body}");
     pi.answer(&mut stream, "Red maple.");
@@ -1225,6 +1226,7 @@ fn pi_resumes_its_context() {
     let body = pi.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
     pi.steer("Count to two.", "Skip the comma.");
+    writes_once_allowed(&pi, root);
 }
 
 /// Streams one Anthropic message holding `block` and ends the response.
@@ -1302,6 +1304,66 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
+const TOOLS: [&str; 13] = [
+    "read",
+    "write",
+    "edit",
+    "glob",
+    "grep",
+    "create_session",
+    "send_message",
+    "interrupt_session",
+    "archive_session",
+    "unarchive_session",
+    "list_agents",
+    "list_sessions",
+    "read_session",
+];
+
+/// Checks that a request of Claude's or Pi's offers the model Ur's tools and no others.
+fn has_only_urs_tools(body: &Value) {
+    let tools = body["tools"].as_array().unwrap().iter();
+    let name = |tool: &Value| {
+        let name = tool["name"].as_str().or(tool["function"]["name"].as_str());
+        name.unwrap().to_owned()
+    };
+    let mut names: Vec<_> = tools.map(name).collect();
+    names.sort();
+    let mut expected = TOOLS.map(|tool| format!("mcp__ur__{tool}"));
+    expected.sort();
+    assert_eq!(names, expected);
+}
+
+/// Has `agent` write a file in Manual, which the user allows.
+fn writes_once_allowed(agent: &Agent, root: &Path) {
+    let session = agent.id;
+    let mode = ApprovalMode::Manual;
+    let manual = RequestBody::SetApprovalMode { session, mode };
+    assert_eq!(request(agent.paths, manual), ResponseBody::Accepted);
+    let mut watch = Client::new(agent.paths);
+    watch.send(1, RequestBody::OpenConversation { session });
+    let (mut stream, _) = agent.send("Write it down.");
+    let input = json!({"path":"new.txt", "content":"red"});
+    agent.call(&mut stream, "write", &input);
+    let approval = loop {
+        if let ResponseBody::Approvals { mut approvals } = watch.reply(1) {
+            break approvals.remove(0);
+        }
+    };
+    let file = root.join("project/new.txt");
+    assert!(!file.exists());
+    let answer = RequestBody::AnswerApproval {
+        session,
+        approval: approval.id,
+        decision: Decision::Allow,
+    };
+    assert_eq!(request(agent.paths, answer), ResponseBody::Accepted);
+    let (mut stream, body) = agent.accept();
+    assert!(has(&body, "Wrote "), "{body}");
+    assert_eq!(fs::read_to_string(file).unwrap(), "red");
+    agent.answer(&mut stream, "Done.");
+}
+
 /// Has `parent` start a child on its own harness, hear its answer and send it a message.
 fn starts_a_child_and_hears_from_it(parent: &Agent) {
     // The next requests of the parent and its child, which come in either order.
@@ -1315,16 +1377,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     };
     let (mut stream, body) = parent.send("Delegate.");
     let tools = body["tools"].to_string();
-    for tool in [
-        "create_session",
-        "send_message",
-        "interrupt_session",
-        "archive_session",
-        "unarchive_session",
-        "list_agents",
-        "list_sessions",
-        "read_session",
-    ] {
+    for tool in TOOLS {
         assert!(tools.contains(&parent.tool(tool)), "{tools}");
     }
     assert!(
@@ -1413,12 +1466,10 @@ fn claude_resumes_its_context() {
     let claude = Agent::start(&paths, listener, root, "claude");
     let session = claude.id;
     let (path, contents) = loopback::FILES[0];
-    let file = root.join("project").join(path).canonicalize().unwrap();
     let (mut stream, _) = claude.send(&format!("Read {path}."));
-    let call = json!({"type":"tool_use", "id":"toolu_0", "name":"Read",
-        "input":{"file_path":file}});
-    anthropic(&mut stream, &call);
+    claude.call(&mut stream, "read", &json!({"path":path}));
     let (mut stream, body) = claude.accept();
+    has_only_urs_tools(&body);
     assert!(body["messages"].to_string().contains(contents), "{body}");
     claude.answer(&mut stream, "Red maple.");
     // The daemon's `CLAUDE_CODE_EFFORT_LEVEL=low` never reached Claude.
@@ -1460,6 +1511,7 @@ fn claude_resumes_its_context() {
     let body = claude.ask("Which color?", "Red.");
     assert!(context(&body, "A maple."), "{body}");
     claude.steer("Count to two.", "Skip the comma.");
+    writes_once_allowed(&claude, root);
 }
 
 #[test]

@@ -234,27 +234,72 @@ test("a working session shows its steers and stops on request", async () => {
   page.stop();
 });
 
+/** Calls one of the tools urd gave the scripted Claude in `folder`, and returns its result. */
+async function callTool(folder: string, name: string, input: object) {
+  const tools = (await Bun.file(join(folder, "tools")).json()) as {
+    mcpServers: { ur: { command: string; args: string[] } };
+  };
+  const { command, args } = tools.mcpServers.ur;
+  const params = { name, arguments: input };
+  const call = { id: 1, method: "tools/call", params };
+  const tool = Bun.spawn([command, ...args], {
+    stdin: new Blob([`${JSON.stringify(call)}\n`]),
+  });
+  return (await new globalThis.Response(tool.stdout).json()) as unknown;
+}
+
+test("in Manual a call waits for an answer, which every page sees", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("asking", "Hello", "claude");
+  await page.until(settled(id));
+  expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
+  await page.model.setMode(id, "manual");
+  expect(page.watched?.mode).toBe("manual");
+  page.model.compose(id, "wait");
+  await page.model.send(id);
+  await page.until((state) => state.server?.watched?.phase === "running");
+
+  const file = join(folder, "new.txt");
+  const write = { path: "new.txt", content: "one\ntwo" };
+  const asked = (state: State) => state.server?.watched?.asking === true;
+  const denied = callTool(folder, "write", write);
+  await page.until(asked);
+  const [approval] = page.watched?.approvals ?? [];
+  expect(approval).toMatchObject({
+    tool: "write",
+    path: file,
+    fields: [
+      { name: "content", value: "one\ntwo" },
+      { name: "path", value: "new.txt" },
+    ],
+  });
+  const other = new Page();
+  await other.until(({ link }) => link === "open");
+  other.model.navigate({ kind: "session", id });
+  await other.until((state) => state.server?.watched?.id === id);
+  expect(other.watched?.approvals).toEqual(page.watched?.approvals);
+  await other.model.deny(id, approval?.id ?? "", "Not yet");
+  await page.until((state) => !asked(state));
+  expect(page.watched?.approvals).toEqual([]);
+  expect(JSON.stringify(await denied)).toContain("denied this call: Not yet");
+
+  const allowed = callTool(folder, "write", write);
+  await page.until(asked);
+  await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
+  await allowed;
+  expect(await Bun.file(file).text()).toBe("one\ntwo");
+  page.stop();
+  other.stop();
+});
+
 test("a child nests under its parent, and each shows the other’s messages", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
   const { id, folder } = await page.start("family", "Hello", "claude");
   await page.until(settled(id));
-  const tools = (await Bun.file(join(folder, "tools")).json()) as {
-    mcpServers: { ur: { command: string; args: string[] } };
-  };
-  const { command, args } = tools.mcpServers.ur;
-  const call = {
-    id: 1,
-    method: "tools/call",
-    params: {
-      name: "create_session",
-      arguments: { name: "tests", message: "Run", harness: "fixture" },
-    },
-  };
-  const tool = Bun.spawn([command, ...args], {
-    stdin: new Blob([`${JSON.stringify(call)}\n`]),
-  });
-  expect(await tool.exited).toBe(0);
+  const child = { name: "tests", message: "Run", harness: "fixture" };
+  await callTool(folder, "create_session", child);
 
   await page.until(
     (state) =>
@@ -265,10 +310,10 @@ test("a child nests under its parent, and each shows the other’s messages", as
     from: "tests",
   });
   const sessions = [...(page.model.state.server?.sessions.values() ?? [])];
-  const child = sessions.find(({ parent }) => parent === id);
-  expect(child).toMatchObject({ label: "tests", stopped: false });
-  page.model.navigate({ kind: "session", id: child?.id ?? "" });
-  await page.until(settled(child?.id ?? ""));
+  const started = sessions.find(({ parent }) => parent === id);
+  expect(started).toMatchObject({ label: "tests", stopped: false });
+  page.model.navigate({ kind: "session", id: started?.id ?? "" });
+  await page.until(settled(started?.id ?? ""));
   expect(page.watched?.entries[0]).toEqual({
     id: 0,
     kind: "message",
@@ -340,12 +385,6 @@ test("samples stand in for what urd lacks and stay in the page", async () => {
   expect(page.watched?.processStarts).toHaveLength(1);
   await page.model.stopProcess(id, "sample-running");
   expect(page.watched?.processStarts).toEqual([]);
-
-  expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
-  await page.model.setMode(id, "manual");
-  expect(page.watched?.asking).toBeTrue();
-  await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
-  expect(page.watched).toMatchObject({ asking: false, approvals: [] });
   page.stop();
 });
 

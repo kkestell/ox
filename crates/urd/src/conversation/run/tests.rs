@@ -52,7 +52,8 @@ impl Urd {
         let directory = self.root.join(directory);
         fs::create_dir(&directory).unwrap();
         let directory = directory.to_str().unwrap();
-        let id = self.sessions.start(directory, "fixture").unwrap();
+        let started = (self.sessions).start(directory, "fixture", ApprovalMode::Yolo);
+        let id = started.unwrap();
         self.reaches(id, &SessionState::Ready);
         id
     }

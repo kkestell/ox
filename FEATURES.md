@@ -48,8 +48,27 @@ stopping the work.
   while an existing session is idle or stopped.
   - Ur saves your choices across parking and restarts.
   - Agents resume saved conversations where the harness supports it.
-- Use the harness's own file and shell tools. Pi and Claude Code provide
-  read, write, edit, and shell commands.
+- Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
+  and `grep`.
+  - Pi and Claude Code get no other tools but Ur's, so they have no shell yet.
+  - ACP agents get them beside the tools they bring.
+  - Searches respect ripgrep's ignore rules. Reads and results come in bounded
+    parts.
+
+### Approvals
+
+- Run each session in Manual or YOLO, and switch at any time. YOLO, the
+  default, never asks.
+- In Manual, Ur asks before its tools write or edit any file, and before they
+  read, search, or start a child session outside the session's directory. It
+  resolves symlinks to decide what is outside.
+- See what a call would do and to which file. Allow it, or deny it with a reason
+  the agent reads. Any open page can answer, once.
+- Stopping the turn withdraws the calls that wait.
+- Children start in their parent's mode.
+
+**Manual doesn't restrict the tools an ACP agent brings.** The ACP adapter
+selects an allow option whenever such an agent asks for permission.
 
 ### Delegation and coordination
 
@@ -123,12 +142,7 @@ control real agents or processes:
 
 - Model and effort pickers for **new drafts**. The harness picker and settings
   for existing sessions are live.
-- Manual, Auto, and YOLO permission modes, approval requests, and responses.
 - The Processes panel, running-command indicators, and process stop controls.
-
-**Do not rely on the permission controls to restrict an agent.** Ur launches
-Claude Code with permission checks bypassed. The ACP adapter automatically
-selects an allow option when the agent offers one.
 
 ## Planned
 
@@ -175,26 +189,19 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Ur-owned tools
 
-- Replace harness-provided tools with a verified, session-bound set of Ur tools.
-  Route approvals, execution, cancellation, and transcript updates through `urd`.
-- Read and change files.
-  - `read` — return numbered, paginated text.
-  - `write` — create files and parent directories or replace whole files.
-  - `edit` — replace an exact, unique match.
-  - Serialize changes across sessions, reject stale edits, and return unified diffs.
-- Search files with `glob` and `grep`, respecting ripgrep ignore rules.
-- Bound reads, search results, and diffs, and indicate truncation.
+- Replace the tools ACP agents bring, and verify every agent's tool list before
+  its first prompt.
+- Bind each call to its turn and transcript entry, and cancel one the agent
+  gives up on.
+- Reject edits of files that changed since the agent read them, and return
+  unified diffs.
 
 ### Permissions and user questions
 
-- Enforce per-session permission modes across harnesses.
-  - **Manual:** ask before changes and before reading or searching outside the
-    working directory, accounting for symlinks.
-  - **Auto:** apply local rules, send ambiguous cases to an OpenRouter decision
-    model with redacted context, and ask the user if uncertain or unavailable.
-  - **YOLO:** skip permission prompts, but still ask explicit user questions.
+- Add an Auto mode: apply local rules, send ambiguous cases to an OpenRouter
+  decision model with redacted context, and ask the user if uncertain or
+  unavailable.
 - Manage the server-side OpenRouter key from web settings.
-- Present approvals oldest first. Allow, deny, or deny with feedback.
 - Present structured questions with single or multiple choices, descriptions,
   previews, custom answers, and navigation between pages.
   - Preserve unfinished answers across session switches and reconnects.

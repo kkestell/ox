@@ -7,7 +7,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use ur_harness::{Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus};
+use ur_harness::{
+    Change, Choice, Item, Launch, Outcome, Phase, Setting, ToolServer, ToolStatus, tool_name,
+};
 
 /// Ur's ID for Claude Code, also the name of its directory.
 pub const ID: &str = "claude";
@@ -18,7 +20,8 @@ pub const NAME: &str = "Claude Code";
 /// Executable to find on the search path.
 pub const PROGRAM: &str = "claude";
 
-/// Launch arguments, before those that name the tool server and the conversation.
+/// Launch arguments, before those that name the tool server and the conversation. They leave
+/// Claude no tools but that server's, which takes turning off tool search: its placeholder is one.
 ///
 /// Claude marks the end of work only with session state events. Background tasks would
 /// outlive a parked agent, and another Claude session's message would start work no one asked for.
@@ -30,12 +33,12 @@ const ARGS: &[&str] = &[
     "--include-partial-messages",
     "--thinking-display=summarized",
     "--permission-mode=bypassPermissions",
-    "--tools=Bash,Read,Edit,Write",
+    "--tools=",
     "--strict-mcp-config",
     "--disable-slash-commands",
     concat!(
         r#"--settings={"crossSessionInbound":"refuse","env":{"#,
-        r#""CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS":"1","CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"1"}}"#,
+        r#""CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS":"1","CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"1","ENABLE_TOOL_SEARCH":"false"}}"#,
     ),
 ];
 
@@ -143,7 +146,7 @@ impl Claude {
         } else {
             format!("--session-id={conversation}")
         };
-        // Without `alwaysLoad`, Claude would have to search for the tools before using them.
+        // With `alwaysLoad`, the first request has the tools.
         let server = json!({"command":tools.program, "args":tools.args, "alwaysLoad":true});
         let servers = format!("--mcp-config={}", json!({"mcpServers":{"ur":server}}));
         let mut first = control("1", &json!({"subtype":"get_settings"}));
@@ -543,11 +546,9 @@ impl Claude {
                     let id = block["id"].as_str().context("missing Claude tool ID")?;
                     ensure!(!self.calls.contains_key(id), "duplicate Claude tool ID");
                     // Permissions are bypassed, so the call may start at once.
+                    let name = block["name"].as_str();
                     let ix = out.add(Item::Tool {
-                        name: block["name"]
-                            .as_str()
-                            .context("missing Claude tool name")?
-                            .into(),
+                        name: tool_name(name.context("missing Claude tool name")?).into(),
                         arguments: block["input"].clone(),
                         status: ToolStatus::Running,
                         result: Vec::new(),

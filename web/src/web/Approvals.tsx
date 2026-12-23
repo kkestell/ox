@@ -9,7 +9,7 @@ const none: readonly Approval[] = [];
 
 /**
  * The session's tool calls waiting for approval, oldest first, each with
- * what it would do and where, and Allow and Deny. Only the watched session's
+ * what it would do and to what, and Allow and Deny. Only the watched session's
  * are known.
  */
 export function Approvals({ session }: { session: SessionId }) {
@@ -43,9 +43,16 @@ function Card({
     <section className={styles.card} aria-label={`Approve ${approval.tool}`}>
       <p className={styles.title}>
         Allow <code>{approval.tool}</code>
-        <span className={styles.directory}> in {approval.directory}</span>
+        <span className={styles.path}> {approval.path}</span>
       </p>
-      <pre className={styles.input}>{approval.input}</pre>
+      <dl className={styles.fields}>
+        {approval.fields.map(({ name, value }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
       <div className={styles.actions}>
         <input
           className={styles.reason}

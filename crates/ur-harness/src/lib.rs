@@ -192,6 +192,13 @@ pub struct ToolServer {
     pub instructions: String,
 }
 
+/// Ur's name for the tool that an agent program calls `name`, if it prefixes the tools of an MCP
+/// server named `ur` as Claude and Pi do.
+#[must_use]
+pub fn tool_name(name: &str) -> &str {
+    name.strip_prefix("mcp__ur__").unwrap_or(name)
+}
+
 /// How to run one agent.
 #[derive(Debug)]
 pub struct Launch {

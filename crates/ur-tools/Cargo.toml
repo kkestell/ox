@@ -1,0 +1,17 @@
+[package]
+name = "ur-tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true, features = ["std"] }
+grep-regex.workspace = true
+grep-searcher.workspace = true
+ignore.workspace = true
+tempfile.workspace = true
+ur-protocol.workspace = true
+
+[lints]
+workspace = true

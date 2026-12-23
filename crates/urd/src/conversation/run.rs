@@ -15,10 +15,15 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
+use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer};
-use ur_protocol::{ChildName, Paths, ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{
+    Approval, ApprovalMode, ChildName, Decision, Paths, ResponseBody, SessionInfo, SessionState,
+    ToolCall,
+};
+use ur_tools::{Plan, Tools};
 
-use super::session::Session;
+use super::session::{Permit, Session};
 use super::store::{NewChild, Setup, Stopped, Store};
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, Message, Setting, State, Stop,
@@ -48,6 +53,7 @@ pub(crate) struct Sessions {
     agents: Mutex<HashMap<i64, Running>>,
     stopped: Mutex<HashMap<i64, Vec<Weak<Watch>>>>,
     summaries: Mutex<Summaries>,
+    tools: Tools,
     log: Log,
 }
 
@@ -61,11 +67,32 @@ struct Running {
     pid: Pid,
     /// What its tool server shows to act for its session.
     token: String,
+    /// Reaches the session for as long as this agent runs, never a later one.
+    input: SyncSender<Input>,
 }
 
 struct Summaries {
     rows: BTreeMap<i64, SessionInfo>,
     watchers: Vec<Weak<Watch>>,
+}
+
+impl Summaries {
+    /// Change the row of session `id`, which exists, and tell the watchers.
+    fn update(&mut self, id: i64, update: impl FnOnce(&mut SessionInfo)) {
+        let info = self.rows.get_mut(&id).expect("every session has a row");
+        update(info);
+        let row = ResponseBody::Session {
+            session: info.clone(),
+        };
+        Watch::publish(&mut self.watchers, &Arc::from([row]));
+    }
+}
+
+/// Who creates a session, which decides its approval mode.
+enum Creator<'a> {
+    User(ApprovalMode),
+    /// The child takes the parent's.
+    Parent(&'a NewChild),
 }
 
 pub(crate) enum Action {
@@ -74,11 +101,15 @@ pub(crate) enum Action {
     /// Interrupt any work and drop the messages waiting, for the session's parent.
     Cancel,
     Stop,
+    /// Allow or deny the tool call waiting for the approval with this ID.
+    Answer(String, Decision),
 }
 
 enum Input {
     Open(Arc<Watch>, Sender<()>),
     Request(Action, Sender<Result<()>>),
+    /// The agent wants to run a tool call, if the user allows any approval it needs.
+    Call(Option<Approval>, Sender<Result<Permit>>),
     /// A message was saved for the session.
     Prompted,
     Output(Vec<u8>),
@@ -136,6 +167,23 @@ fn command(launch: &Launch, directory: &Path) -> Result<process::Command> {
     Ok(command)
 }
 
+/// The existing directory at `path`, with symlinks resolved.
+fn existing(path: &Path) -> Result<PathBuf> {
+    ensure!(path.is_absolute(), "expected an absolute directory");
+    let directory = (path.canonicalize()).with_context(|| format!("opening {}", path.display()))?;
+    ensure!(directory.is_dir(), "not a directory");
+    Ok(directory)
+}
+
+fn approval(tool: &str, path: &Path, arguments: Value) -> Approval {
+    Approval {
+        id: uuid::Uuid::new_v4().to_string(),
+        tool: tool.into(),
+        path: path.display().to_string(),
+        arguments,
+    }
+}
+
 impl Sessions {
     pub fn open(
         paths: &Paths,
@@ -163,6 +211,7 @@ impl Sessions {
             spawning: RwLock::new(()),
             agents: Mutex::new(HashMap::new()),
             stopped: Mutex::new(HashMap::new()),
+            tools: Tools::default(),
             log,
         });
         for id in resume {
@@ -217,13 +266,7 @@ impl Sessions {
     }
 
     fn publish(&self, id: i64, update: impl FnOnce(&mut SessionInfo)) {
-        let mut list = self.summaries.lock().unwrap();
-        let info = list.rows.get_mut(&id).expect("every session has a row");
-        update(info);
-        let row = ResponseBody::Session {
-            session: info.clone(),
-        };
-        Watch::publish(&mut list.watchers, &Arc::from([row]));
+        self.summaries.lock().unwrap().update(id, update);
     }
 
     pub fn open_conversation(&self, id: i64, watch: &Arc<Watch>) -> Result<()> {
@@ -261,12 +304,19 @@ impl Sessions {
     }
 
     /// Create a session of the user's and start its agent.
-    pub fn start(self: &Arc<Self>, directory: &str, harness: &str) -> Result<i64> {
-        self.create(Path::new(directory), harness, &[], None)
+    pub fn start(
+        self: &Arc<Self>,
+        directory: &str,
+        harness: &str,
+        mode: ApprovalMode,
+    ) -> Result<i64> {
+        let directory = existing(Path::new(directory))?;
+        self.create(&directory, harness, &[], &Creator::User(mode))
     }
 
     /// Create a child of the session whose agent holds `token`, in `directory` and on
-    /// `harness` if not on its parent's, and start its agent with `chosen` settings on `message`.
+    /// `harness` if not on its parent's, and start its agent with `chosen` settings on
+    /// `message`. In Manual, the user must allow a directory outside the parent's.
     pub fn start_child(
         self: &Arc<Self>,
         token: &str,
@@ -276,14 +326,23 @@ impl Sessions {
         harness: Option<String>,
         chosen: BTreeMap<String, String>,
     ) -> Result<i64> {
-        let id = self.holder(token)?;
+        let (id, input) = self.holder(token)?;
         let parent = self.store.setup(id)?;
         ensure!(
             parent.parent.is_none(),
             "a child session can’t start sessions"
         );
-        let directory = Path::new(&parent.directory).join(directory.unwrap_or_default());
+        let directory =
+            existing(&Path::new(&parent.directory).join(directory.unwrap_or_default()))?;
         let harness = harness.unwrap_or_else(|| parent.harness.clone());
+        if self.manual(id) && !directory.starts_with(&parent.directory) {
+            let arguments = json!({"name":name.as_str(), "message":message, "harness":harness,
+                "settings":chosen});
+            permit(
+                &input,
+                Some(approval("create_session", &directory, arguments)),
+            )?;
+        }
         let mut settings = if harness == parent.harness {
             parent.settings
         } else {
@@ -305,12 +364,44 @@ impl Sessions {
                 text: message,
             },
         };
-        self.create(&directory, &harness, &settings, Some(&child))
+        self.create(&directory, &harness, &settings, &Creator::Parent(&child))
+    }
+
+    /// Carry out `call` for the agent that holds `token`, once the user allows it if its
+    /// session's mode requires that.
+    pub fn call_tool(&self, token: &str, call: ToolCall) -> Result<String> {
+        let (id, input) = self.holder(token)?;
+        let directory = self.summaries.lock().unwrap().rows[&id].directory.clone();
+        let plan = Plan::new(call, Path::new(&directory))?;
+        let approval = if self.manual(id) && plan.needs_approval() {
+            let mut call = serde_json::to_value(plan.call())?;
+            let arguments = call["arguments"].take();
+            let tool = call["name"].as_str().expect("a call has a name");
+            Some(approval(tool, plan.target(), arguments))
+        } else {
+            None
+        };
+        let turn = permit(&input, approval)?;
+        self.tools.run(&plan, || turn.strong_count() == 0)
+    }
+
+    fn manual(&self, id: i64) -> bool {
+        self.summaries.lock().unwrap().rows[&id].mode == ApprovalMode::Manual
+    }
+
+    /// Change when session `id`'s tool calls need approval, from the next call on.
+    pub fn set_mode(&self, id: i64, mode: ApprovalMode) -> Result<()> {
+        let mut list = self.summaries.lock().unwrap();
+        ensure!(list.rows.contains_key(&id), "no session {id}");
+        // Under the lock, so changes are published in the order they are saved.
+        self.store.set_mode(id, mode)?;
+        list.update(id, |info| info.mode = mode);
+        Ok(())
     }
 
     /// Send `text` from the session whose agent holds `token` to its parent or child `to`.
     pub fn send_from(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
-        let id = self.holder(token)?;
+        let (id, _) = self.holder(token)?;
         let (to, from) = {
             let list = self.summaries.lock().unwrap();
             let sender = &list.rows[&id];
@@ -374,7 +465,7 @@ impl Sessions {
 
     /// The child `name` of the session whose agent holds `token`, and that session as an author.
     fn child(&self, token: &str, name: &str) -> Result<(i64, Author)> {
-        let id = self.holder(token)?;
+        let (id, _) = self.holder(token)?;
         let list = self.summaries.lock().unwrap();
         let mut rows = list.rows.values();
         let child = rows
@@ -383,31 +474,33 @@ impl Sessions {
         Ok((child.id, Author::Session(list.rows[&id].name.clone())))
     }
 
-    /// The session whose running agent holds `token`.
-    fn holder(&self, token: &str) -> Result<i64> {
+    /// The session whose running agent holds `token`, and the way to it.
+    fn holder(&self, token: &str) -> Result<(i64, SyncSender<Input>)> {
         let agents = self.agents.lock().unwrap();
         let holder = agents.iter().find(|(_, agent)| agent.token == token);
-        Ok(*holder.context("this agent has been stopped")?.0)
+        let (&id, agent) = holder.context("this agent has been stopped")?;
+        Ok((id, agent.input.clone()))
     }
 
+    /// Create a session in `directory`, from [`existing`], and start its agent.
     fn create(
         self: &Arc<Self>,
         directory: &Path,
         harness: &str,
         settings: &[Setting],
-        child: Option<&NewChild>,
+        creator: &Creator,
     ) -> Result<i64> {
         let harness = self.harness(harness)?;
-        ensure!(directory.is_absolute(), "expected an absolute directory");
-        let dir = (directory.canonicalize())
-            .with_context(|| format!("opening {}", directory.display()))?;
-        ensure!(dir.is_dir(), "not a directory");
-        let directory = dir.to_str().context("directory is not UTF-8")?;
+        let directory = directory.to_str().context("directory is not UTF-8")?;
         let slot = Arc::<Slot>::default();
         // Until the agent starts, so nothing else can reach the session first.
         let mut agent = slot.lock().unwrap();
         let mut list = self.summaries.lock().unwrap();
-        let (id, name) = (self.store).create(directory, harness.id(), settings, child)?;
+        let (mode, child) = match creator {
+            Creator::User(mode) => (*mode, None),
+            Creator::Parent(child) => (list.rows[&child.parent].mode, Some(*child)),
+        };
+        let (id, name) = (self.store).create(directory, harness.id(), settings, mode, child)?;
         let info = SessionInfo {
             id,
             parent: child.map(|child| child.parent),
@@ -418,6 +511,8 @@ impl Sessions {
             settings: settings.to_vec(),
             archived: false,
             paused: false,
+            mode,
+            asking: false,
             state: SessionState::Stopped(Stop::Parked),
         };
         let row = ResponseBody::Session {
@@ -518,7 +613,9 @@ impl Sessions {
                     Ok(())
                 }
                 Action::Cancel => self.store.recall(id),
-                Action::Interrupt(_) | Action::Stop => bail!("session is not running"),
+                Action::Interrupt(_) | Action::Stop | Action::Answer(..) => {
+                    bail!("session is not running")
+                }
             };
         };
         drop(agent);
@@ -568,11 +665,13 @@ impl Sessions {
             fs::write(path, contents)?;
         }
         let mut command = command(&launch, Path::new(&directory))?;
+        let (tx, rx) = mpsc::sync_channel(4);
         let mut child = {
             let _spawning = self.spawning.read().unwrap();
             let child = command.spawn()?;
             let pid = Pid::from_child(&child);
-            let running = Running { pid, token };
+            let input = tx.clone();
+            let running = Running { pid, token, input };
             self.agents.lock().unwrap().insert(id, running);
             child
         };
@@ -580,7 +679,6 @@ impl Sessions {
             session: Session::new(parent, settings, items, waiting),
             agent,
         };
-        let (tx, rx) = mpsc::sync_channel(4);
         *slot = Some(tx.clone());
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
@@ -654,6 +752,16 @@ impl Sessions {
     }
 }
 
+/// Leave from the session `input` reaches for its agent to run a tool call, once the user
+/// allows any `approval` it needs.
+fn permit(input: &SyncSender<Input>, approval: Option<Approval>) -> Result<Permit> {
+    let (reply, answer) = mpsc::channel();
+    let _ = input.send(Input::Call(approval, reply));
+    answer
+        .recv()
+        .context("your turn ended before this call could run")?
+}
+
 fn pipes(
     child: &mut Child,
     tx: SyncSender<Input>,
@@ -698,6 +806,13 @@ fn pipes(
     Ok((write, tail))
 }
 
+fn exit(status: ExitStatus) -> ChildExit {
+    match status.code() {
+        Some(code) => ChildExit::Code(code),
+        None => ChildExit::Signal(status.signal().expect("terminated by a signal")),
+    }
+}
+
 impl Conversation {
     fn act(&mut self, sessions: &Sessions, id: i64, action: Action) -> Result<Option<Command>> {
         let command = match action {
@@ -705,6 +820,11 @@ impl Conversation {
                 sessions.store.recall(id)?;
                 self.session.wait(sessions.store.waiting(id)?);
                 return Ok(self.cancel());
+            }
+            Action::Answer(approval, decision) => {
+                let answered = self.session.answer(&approval, decision);
+                ensure!(answered, "the call no longer waits for approval");
+                return Ok(None);
             }
             Action::Configure(setting, value) => self.configure(&setting, &value),
             Action::Interrupt(work) => self.interrupt(work),
@@ -764,6 +884,10 @@ impl Conversation {
                             }
                         }
                     }
+                    Input::Call(approval, caller) => {
+                        self.session.call(approval, caller);
+                        None
+                    }
                     Input::Prompted => {
                         self.session.wait(sessions.store.waiting(id)?);
                         self.deliver()
@@ -775,13 +899,7 @@ impl Conversation {
                         .then_some(Command::Stop),
                     Input::Eof(result) => {
                         result?;
-                        let status = sessions.reap(id, child)?;
-                        let exit = match status.code() {
-                            Some(code) => ChildExit::Code(code),
-                            None => {
-                                ChildExit::Signal(status.signal().expect("terminated by a signal"))
-                            }
-                        };
+                        let exit = exit(sessions.reap(id, child)?);
                         if self.session.state == State::Starting {
                             let stderr = stderr.take().expect("one end of output").join();
                             self.session.fail(format!(

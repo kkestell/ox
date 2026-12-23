@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use ur_harness::Change;
 pub(super) use ur_harness::{Author, Item, Message, Outcome, Setting, ToolStatus};
 pub(super) use ur_protocol::Stop;
-use ur_protocol::{ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
 
 use crate::server::Watch;
 
@@ -136,10 +137,26 @@ pub(super) struct Unsaved {
     pub reports: Vec<String>,
 }
 
+/// Leave for a tool call to run, which its turn takes back by ending.
+pub(super) type Permit = Weak<()>;
+
+/// The work under way, which the agent's tool calls belong to.
+#[derive(Default)]
+struct Turn {
+    alive: Arc<()>,
+    /// Calls waiting for the user's approval, oldest first. Ending the turn drops them, which
+    /// tells their callers.
+    asking: Vec<(Approval, Sender<Result<Permit>>)>,
+}
+
 pub(super) struct Session {
     /// The session to report each turn to.
     pub parent: Option<i64>,
     pub state: State,
+    /// Present while the state is `Working`.
+    turn: Option<Turn>,
+    /// Whether the calls waiting for approval changed since the last publish.
+    asked: bool,
     /// Stored settings until startup ends, then those the agent reports.
     pub settings: Vec<Setting>,
     /// Settings the agent reported during startup.
@@ -184,6 +201,8 @@ impl Session {
         Self {
             parent,
             state: State::Starting,
+            turn: None,
+            asked: false,
             unapplied: (settings.iter())
                 .map(|s| (s.id.clone(), s.value.clone()))
                 .collect(),
@@ -206,8 +225,9 @@ impl Session {
     }
 
     /// What the session's summary shows that can change once it has a title.
-    pub fn shown(&self) -> (State, Vec<Setting>, bool) {
-        (self.state.clone(), self.settings.clone(), self.paused)
+    pub fn shown(&self) -> (State, Vec<Setting>, bool, bool) {
+        let settings = self.settings.clone();
+        (self.state.clone(), settings, self.paused, self.asking())
     }
 
     pub fn unsaved(&self) -> &Unsaved {
@@ -224,6 +244,7 @@ impl Session {
     pub fn summarize(&self, info: &mut SessionInfo) {
         info.state = self.state.summary();
         info.paused = self.paused;
+        info.asking = self.asking();
         info.settings.clone_from(&self.settings);
         if info.title.is_empty()
             && let Some(Item::Message(Message {
@@ -243,6 +264,7 @@ impl Session {
                 .enumerate()
                 .map(|(position, item)| ResponseBody::Item { position, item })
                 .chain((!self.waiting.is_empty()).then(|| queued(&self.waiting)))
+                .chain(self.asking().then(|| self.approvals()))
                 .collect(),
         );
         self.watchers.retain(|w| w.strong_count() > 0);
@@ -267,7 +289,9 @@ impl Session {
             }
         });
         let requeued = self.published != self.waiting;
-        changed.chain(requeued.then(|| queued(&self.waiting)))
+        changed
+            .chain(requeued.then(|| queued(&self.waiting)))
+            .chain(self.asked.then(|| self.approvals()))
     }
 
     pub fn publish(&mut self) {
@@ -279,6 +303,63 @@ impl Session {
         }
         self.changed.clear();
         self.published.clone_from(&self.waiting);
+        self.asked = false;
+    }
+
+    fn asking(&self) -> bool {
+        self.turn
+            .as_ref()
+            .is_some_and(|turn| !turn.asking.is_empty())
+    }
+
+    fn approvals(&self) -> ResponseBody {
+        let asking = self.turn.iter().flat_map(|turn| &turn.asking);
+        ResponseBody::Approvals {
+            approvals: asking.map(|(approval, _)| approval.clone()).collect(),
+        }
+    }
+
+    /// Give `caller` leave to run a tool call in the turn under way: at once, or if the user
+    /// allows `approval`.
+    pub fn call(&mut self, approval: Option<Approval>, caller: Sender<Result<Permit>>) {
+        let Some(turn) = &mut self.turn else {
+            let _ = caller.send(Err(anyhow!("tools only run during your turn")));
+            return;
+        };
+        if let Some(approval) = approval {
+            turn.asking.push((approval, caller));
+            self.asked = true;
+        } else {
+            let _ = caller.send(Ok(Arc::downgrade(&turn.alive)));
+        }
+    }
+
+    /// Allow or deny the call waiting for `approval`, if it still does.
+    pub fn answer(&mut self, approval: &str, decision: Decision) -> bool {
+        let Some(turn) = &mut self.turn else {
+            return false;
+        };
+        let mut asking = turn.asking.iter();
+        let Some(index) = asking.position(|(asked, _)| asked.id == approval) else {
+            return false;
+        };
+        let (_, caller) = turn.asking.remove(index);
+        let _ = caller.send(match decision {
+            Decision::Allow => Ok(Arc::downgrade(&turn.alive)),
+            Decision::Deny { reason } if reason.is_empty() => {
+                Err(anyhow!("the user denied this call"))
+            }
+            Decision::Deny { reason } => Err(anyhow!("the user denied this call: {reason}")),
+        });
+        self.asked = true;
+        true
+    }
+
+    /// Change the state, which ends any turn under way and, to work, starts one.
+    fn enter(&mut self, state: State) {
+        self.asked |= self.asking();
+        self.turn = matches!(state, State::Working(_)).then(Turn::default);
+        self.state = state;
     }
 
     /// Replace the messages waiting with those saved, none of which are held by a pause.
@@ -330,7 +411,7 @@ impl Session {
     }
 
     fn begin(&mut self) {
-        self.state = State::Working(self.next_work);
+        self.enter(State::Working(self.next_work));
         self.next_work += 1;
     }
 
@@ -348,7 +429,7 @@ impl Session {
         let State::Working(work) = self.state else {
             return false;
         };
-        self.state = State::Interrupting(work);
+        self.enter(State::Interrupting(work));
         true
     }
 
@@ -379,7 +460,7 @@ impl Session {
             }
             Change::InterruptFailed => {
                 if let State::Interrupting(work) = self.state {
-                    self.state = State::Working(work);
+                    self.enter(State::Working(work));
                 }
             }
             Change::Taken(id) => {
@@ -516,7 +597,7 @@ impl Session {
         if let State::Stopping { working, .. } = &mut self.state {
             *working = false;
         } else {
-            self.state = State::Ready;
+            self.enter(State::Ready);
         }
     }
 
@@ -545,7 +626,7 @@ impl Session {
             State::Working(_) | State::Interrupting(_) => true,
             State::Starting | State::Ready => false,
         };
-        self.state = State::Stopping { reason, working };
+        self.enter(State::Stopping { reason, working });
         true
     }
 

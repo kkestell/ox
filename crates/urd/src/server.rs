@@ -66,6 +66,12 @@ struct Clients {
     connected: BTreeMap<u64, ClientInfo>,
 }
 
+impl Clients {
+    fn list(&self) -> Vec<ClientInfo> {
+        self.connected.values().cloned().collect()
+    }
+}
+
 /// Removes this connection on every exit, including a failed write of the welcome.
 struct Registration<'a> {
     clients: &'a Mutex<Clients>,
@@ -147,6 +153,14 @@ fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     requests(client, clients, reader)
 }
 
+fn harnesses(sessions: &Sessions) -> Vec<HarnessInfo> {
+    let harnesses = sessions.harnesses().iter().map(|harness| HarnessInfo {
+        id: harness.id().into(),
+        name: harness.name().into(),
+    });
+    harnesses.collect()
+}
+
 fn requests(
     client: &Arc<Client>,
     clients: &Mutex<Clients>,
@@ -157,13 +171,7 @@ fn requests(
         let sessions = &client.sessions;
         let result = match body {
             RequestBody::ListClients => Ok(ResponseBody::Clients {
-                clients: clients
-                    .lock()
-                    .unwrap()
-                    .connected
-                    .values()
-                    .cloned()
-                    .collect(),
+                clients: clients.lock().unwrap().list(),
             }),
             RequestBody::WatchSessions | RequestBody::OpenConversation { .. } => {
                 if streams.is_none() {
@@ -177,12 +185,7 @@ fn requests(
                 continue;
             }
             RequestBody::ListHarnesses => Ok(ResponseBody::Harnesses {
-                harnesses: (sessions.harnesses().iter())
-                    .map(|harness| HarnessInfo {
-                        id: harness.id().into(),
-                        name: harness.name().into(),
-                    })
-                    .collect(),
+                harnesses: harnesses(sessions),
             }),
             RequestBody::Configure {
                 session,
@@ -191,8 +194,12 @@ fn requests(
             } => sessions
                 .configure(session, setting, value)
                 .map(|()| ResponseBody::Accepted),
-            RequestBody::StartSession { directory, harness } => sessions
-                .start(&directory, &harness)
+            RequestBody::StartSession {
+                directory,
+                harness,
+                mode,
+            } => sessions
+                .start(&directory, &harness, mode)
                 .map(|session| ResponseBody::SessionStarted { session }),
             RequestBody::Send { session, text } => {
                 let from = Author::User;
@@ -225,6 +232,19 @@ fn requests(
                 archived,
             } => sessions
                 .archive_child(&token, &name, archived)
+                .map(|()| ResponseBody::Accepted),
+            RequestBody::CallTool { token, call } => sessions
+                .call_tool(&token, call)
+                .map(|text| ResponseBody::ToolResult { text }),
+            RequestBody::AnswerApproval {
+                session,
+                approval,
+                decision,
+            } => sessions
+                .request(session, Action::Answer(approval, decision))
+                .map(|()| ResponseBody::Accepted),
+            RequestBody::SetApprovalMode { session, mode } => sessions
+                .set_mode(session, mode)
                 .map(|()| ResponseBody::Accepted),
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))

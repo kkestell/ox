@@ -150,6 +150,10 @@ With `--tools Bash,Read,Edit,Write,Glob,Grep --strict-mcp-config`:
 - The `init` line listed exactly `Bash`, `Edit`, `Glob`, `Grep`, `Read` and
   `Write`, and `mcp_servers` was empty.
 - The API request carried those six and `DeferredToolPlaceholder`.
+- With `--tools=` and one `alwaysLoad` MCP server, the request carried that
+  server's tools and `DeferredToolPlaceholder`. With `ENABLE_TOOL_SEARCH` set to
+  `false` in the `env` of `--settings`, it carried only the server's tools
+  (2.1.356).
 - `init` still listed skills from Claude Code's built-in plugins, though it
   offered no `Skill` tool.
 

@@ -3,7 +3,7 @@
 // urd does not have yet.
 
 import type { Entry, TranscriptChange } from "./entries";
-import type { Message, Setting } from "./urd";
+import type { ApprovalMode, Message, Setting } from "./urd";
 
 /** urd's session ID in decimal, or a sample's name. */
 export type SessionId = string;
@@ -39,24 +39,15 @@ export type SessionPhase =
   /** Its process is ending. */
   | "closing";
 
-/**
- * How a session's tool calls run: in `manual`, those that change files, run
- * commands, reach the network, or leave the session's directory wait for
- * the user's approval; in `yolo`, every call runs.
- */
-export const approvalModes = ["manual", "yolo"] as const;
-
-export type ApprovalMode = (typeof approvalModes)[number];
-
 /** A tool call waiting for the user's approval. */
 export type Approval = {
   id: string;
-  /** The tool's name, such as `shell`. */
+  /** The tool's name, such as `write`. */
   tool: string;
-  /** The directory the call would run in. */
-  directory: string;
-  /** Its arguments, as indented JSON. */
-  input: string;
+  /** The file or directory the call would use. */
+  path: string;
+  /** Its arguments, each value as text. */
+  fields: readonly { name: string; value: string }[];
 };
 
 /**

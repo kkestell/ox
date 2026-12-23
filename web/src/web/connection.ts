@@ -6,15 +6,15 @@ import type { ConnectionEvents, Socket, Stored } from "./model";
 import { Samples, sampleSettings } from "./samples";
 import type {
   Agent,
+  Approval,
   Command,
   Result,
   SessionEvent,
   SessionId,
-  SessionSnapshot,
   SessionSummary,
 } from "./session";
 import type { Entry } from "./entries";
-import { entryOf, summaryOf } from "./translate";
+import { approvalOf, entryOf, summaryOf } from "./translate";
 import {
   type Hello,
   type HelloReply,
@@ -33,13 +33,19 @@ type Pending<T> = {
   reject: (error: Error) => void;
 };
 
+type History = {
+  entries: Entry[];
+  steers: readonly Message[];
+  approvals: readonly Approval[];
+};
+
 /** The conversation the connection has open. */
 type Watch = Pending<null> & {
   /** Its request's ID, which every message about it carries. */
   id: number;
   session: SessionId;
   /** What has arrived of its history, until all of it has. */
-  history: { entries: Entry[]; steers: Message[] } | null;
+  history: History | null;
 };
 
 export class Connection implements Socket {
@@ -103,12 +109,10 @@ export class Connection implements Socket {
           type: "start_session",
           directory: command.cwd,
           harness: command.agent,
+          mode: command.mode,
         });
         if (reply.type !== "session_started") throw new Error(reply.type);
-        const session = String(reply.session);
-        this.samples.setMode(session, command.mode);
-        this.publish(session);
-        return { session };
+        return { session: String(reply.session) };
       }
       case "session.watch":
         return this.openConversation(command.session);
@@ -148,13 +152,23 @@ export class Connection implements Socket {
         });
         return null;
       case "session.mode":
-        this.samples.setMode(command.session, command.mode);
-        this.publish(command.session);
+        await this.request({
+          type: "set_approval_mode",
+          session: Number(command.session),
+          mode: command.mode,
+        });
         return null;
       case "session.allow":
       case "session.deny":
-        this.samples.answer(command.session);
-        this.publish(command.session);
+        await this.request({
+          type: "answer_approval",
+          session: Number(command.session),
+          approval: command.approval,
+          decision:
+            command.type === "session.allow"
+              ? "allow"
+              : { deny: { reason: command.reason.trim() } },
+        });
         return null;
       case "session.stopProcess":
         this.samples.stopProcess(command.session);
@@ -176,8 +190,6 @@ export class Connection implements Socket {
     const known = summaryOf(info, this.agents);
     return {
       ...known,
-      mode: this.samples.mode(session),
-      asking: this.samples.approvals(session, info.directory).length > 0,
       processStarts: this.processes(known)
         .filter(({ finishedAt }) => finishedAt === undefined)
         .map(({ startedAt }) => Date.parse(startedAt)),
@@ -188,28 +200,13 @@ export class Connection implements Socket {
     return phase === "stored" ? [] : this.samples.processes(id);
   }
 
-  private snapshot(
-    summary: SessionSummary,
-    entries: readonly Entry[],
-    steers: readonly Message[],
-  ): SessionSnapshot {
-    return {
-      ...summary,
-      entries,
-      steers,
-      approvals: this.samples.approvals(summary.id, summary.cwd),
-      processes: this.processes(summary),
-    };
-  }
-
   /** Tells the page how `id` stands, with the samples it shows if it is watched. */
   private publish(id: SessionId) {
     const summary = this.summary(id);
     if (!this.ready || summary === null) return;
-    const { approvals, processes } = this.snapshot(summary, [], []);
+    const processes = this.processes(summary);
     const events: SessionEvent[] = [
       { type: "session", session: summary },
-      { type: "session.approvals", session: id, approvals },
       { type: "session.processes", session: id, processes },
     ];
     for (const event of events) this.events.onMessage(event);
@@ -225,7 +222,7 @@ export class Connection implements Socket {
         type: "open_conversation",
         session: Number(session),
       });
-      const history = { entries: [], steers: [] };
+      const history = { entries: [], steers: [], approvals: [] };
       this.watch = { id, session, history, resolve, reject };
     });
   }
@@ -356,14 +353,25 @@ export class Connection implements Socket {
         else this.events.onMessage({ type: "session.steers", session, steers });
         break;
       }
+      case "approvals": {
+        const approvals = response.approvals.map(approvalOf);
+        if (history !== null) history.approvals = approvals;
+        else {
+          this.events.onMessage({
+            type: "session.approvals",
+            session,
+            approvals,
+          });
+        }
+        break;
+      }
       case "snapshot_end": {
         const summary = this.summary(session);
         if (history === null || summary === null) break;
         watch.history = null;
-        this.events.onMessage({
-          type: "session.reset",
-          session: this.snapshot(summary, history.entries, history.steers),
-        });
+        const processes = this.processes(summary);
+        const snapshot = { ...summary, ...history, processes };
+        this.events.onMessage({ type: "session.reset", session: snapshot });
         watch.resolve(null);
         break;
       }
