@@ -322,3 +322,36 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
         Some(())
     });
 }
+
+#[test]
+fn a_parent_interrupts_its_child_and_gives_it_other_work() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    start(&paths, "parent", "claude");
+    let interrupt = |arguments: Value| call(&paths, "parent", "interrupt_session", &arguments);
+    child(&paths, "tests", "wait one");
+    received(&paths, "tests", 1);
+    message(&paths, "tests", "never").unwrap();
+    let tests = session(&paths, "tests").id;
+    assert_eq!(send(&paths, tests, "user"), ResponseBody::Accepted);
+    interrupt(json!({"name":"tests", "message":"two"})).unwrap();
+    let taken = received(&paths, "tests", 3);
+    let taken = taken.iter().map(|line| line.split_once(' ').unwrap().1);
+    assert_eq!(taken.collect::<Vec<_>>(), ["wait one", "user", "two"]);
+    // The user's prompt and the parent's message make one turn.
+    let ended = "Turn ended. The user took part, so the answer went to them.";
+    let reports = ["Turn interrupted.", ended].map(|text| report("tests", text));
+    assert_eq!(received(&paths, "parent", 2), reports);
+    assert!(!session(&paths, "tests").paused);
+
+    // One without work takes the message, and one the user stopped refuses.
+    interrupt(json!({"name":"tests", "message":"three"})).unwrap();
+    let completed = report("tests", "Turn completed.\\n\\nthree");
+    assert_eq!(received(&paths, "parent", 3)[2], completed);
+    let stop = RequestBody::StopSession { session: tests };
+    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    let refused = interrupt(json!({"name":"tests"})).unwrap_err();
+    assert!(refused.contains("the user stopped"), "{refused}");
+    let unknown = interrupt(json!({"name":"parent-1"})).unwrap_err();
+    assert_eq!(unknown, "you have no child named parent-1");
+}

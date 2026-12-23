@@ -62,6 +62,11 @@ impl Conversation {
         Some(Command::Write(self.agent.interrupt()))
     }
 
+    fn cancel(&mut self) -> Option<Command> {
+        let cancelled = self.session.cancel();
+        cancelled.then(|| Command::Write(self.agent.interrupt()))
+    }
+
     /// Ask a running agent that is not applying another setting to change `setting` to
     /// `value`, which it offers. The session reports the outcome in `configured`.
     fn configure(&mut self, setting: &str, value: &str) -> Option<Command> {

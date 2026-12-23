@@ -39,6 +39,13 @@ struct SendMessage {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct InterruptSession {
+    name: String,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReadSession {
     session: i64,
     before: Option<usize>,
@@ -85,6 +92,23 @@ fn tools() -> Value {
                     "message":text("What to say."),
                 },
                 "required":["to", "message"],
+                "additionalProperties":false,
+            },
+        },
+        {
+            "name":"interrupt_session",
+            "description":"End the turn of a child session you started and drop your messages it \
+                has not taken, then, if you give one, send it a message to work on instead. Use \
+                it when a child is on the wrong track; to add to its work, use send_message. The \
+                interrupted turn still reports to you. Refused while the user has the child \
+                stopped.",
+            "inputSchema":{
+                "type":"object",
+                "properties":{
+                    "name":text("The child’s name."),
+                    "message":text("What to do instead. The child remembers its conversation."),
+                },
+                "required":["name"],
                 "additionalProperties":false,
             },
         },
@@ -194,6 +218,14 @@ fn call(socket: &Path, token: &str, params: &Value) -> Result<String> {
             let SendMessage { to, message: text } = serde_json::from_value(arguments)?;
             RequestBody::SendMessage { token, to, text }
         }
+        Some("interrupt_session") => {
+            let InterruptSession { name, message } = serde_json::from_value(arguments)?;
+            RequestBody::InterruptChild {
+                token,
+                name,
+                message,
+            }
+        }
         Some("list_sessions") => return list(&mut urd),
         Some("read_session") => {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
@@ -295,6 +327,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
     let expected = [
         "create_session",
         "send_message",
+        "interrupt_session",
         "list_sessions",
         "read_session",
     ];

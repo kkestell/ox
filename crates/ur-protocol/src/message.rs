@@ -4,7 +4,7 @@ use ur_harness::{Item, Message, Setting};
 use crate::ChildName;
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 14;
+pub const PROTOCOL: u32 = 15;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +199,17 @@ pub enum RequestBody {
         /// What to say.
         text: String,
     },
+    /// End the turn of a child of the session whose agent holds `token`, if it is working, drop
+    /// the messages from its parent that its agent has not taken, then send it `message`. Unlike
+    /// `Interrupt`, this pauses nothing. Refused while the child is paused.
+    InterruptChild {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The child's name.
+        name: String,
+        /// What to do instead, if anything.
+        message: Option<String>,
+    },
     /// Change a setting of a session that is not starting or stopping: a stopped one applies
     /// it when its agent next starts, if the agent still offers it, and a running one passes
     /// it to its agent at once.
@@ -291,7 +302,8 @@ pub enum ResponseBody {
         /// Session ID.
         session: i64,
     },
-    /// A session accepted Send, `SendMessage`, Interrupt, Stop or Archive, or applied Configure.
+    /// A session accepted Send, `SendMessage`, Interrupt, `InterruptChild`, Stop or Archive, or
+    /// applied Configure.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -324,13 +336,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":14,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":15,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":15,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":16,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 15,
+                protocol: 16,
                 ..hello
             }
         );
@@ -340,7 +352,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":14,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":15,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -488,6 +500,17 @@ mod tests {
                 },
             },
             r#"{"id":2,"type":"send_message","token":"<token>","to":"tests","text":"Stop at one"}"#,
+        );
+        wire(
+            &Request {
+                id: 2,
+                body: RequestBody::InterruptChild {
+                    token: "<token>".into(),
+                    name: "tests".into(),
+                    message: Some("Start over".into()),
+                },
+            },
+            r#"{"id":2,"type":"interrupt_child","token":"<token>","name":"tests","message":"Start over"}"#,
         );
     }
 

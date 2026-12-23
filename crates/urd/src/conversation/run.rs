@@ -70,6 +70,8 @@ struct Summaries {
 pub(crate) enum Action {
     Configure(String, String),
     Interrupt(usize),
+    /// Interrupt any work and drop the messages waiting, for the session's parent.
+    Cancel,
     Stop,
     Archive(bool),
 }
@@ -312,6 +314,30 @@ impl Sessions {
         self.send(to, &Message { from, text })
     }
 
+    /// End the turn of the child `name` of the session whose agent holds `token`, drop what it
+    /// has yet to take from that session, and send it `text`.
+    pub fn interrupt_child(
+        self: &Arc<Self>,
+        token: &str,
+        name: &str,
+        text: Option<String>,
+    ) -> Result<()> {
+        let id = self.holder(token)?;
+        let (child, from) = {
+            let list = self.summaries.lock().unwrap();
+            let mut rows = list.rows.values();
+            let child = rows
+                .find(|s| s.name == name && s.parent == Some(id))
+                .with_context(|| format!("you have no child named {name}"))?;
+            (child.id, Author::Session(list.rows[&id].name.clone()))
+        };
+        self.request(child, Action::Cancel)?;
+        if let Some(text) = text {
+            self.send(child, &Message { from, text })?;
+        }
+        Ok(())
+    }
+
     /// The session whose running agent holds `token`.
     fn holder(&self, token: &str) -> Result<i64> {
         let agents = self.agents.lock().unwrap();
@@ -451,6 +477,7 @@ impl Sessions {
                     self.publish(id, |info| info.archived = archived);
                     Ok(())
                 }
+                Action::Cancel => self.store.recall(id),
                 Action::Interrupt(_) | Action::Stop => bail!("session is not running"),
             };
         };
@@ -632,8 +659,13 @@ fn pipes(
 }
 
 impl Conversation {
-    fn act(&mut self, sessions: &Sessions, id: i64, action: Action) -> Result<Command> {
+    fn act(&mut self, sessions: &Sessions, id: i64, action: Action) -> Result<Option<Command>> {
         let command = match action {
+            Action::Cancel => {
+                sessions.store.recall(id)?;
+                self.session.wait(sessions.store.waiting(id)?);
+                return Ok(self.cancel());
+            }
             Action::Configure(setting, value) => self.configure(&setting, &value),
             Action::Interrupt(work) => self.interrupt(work),
             Action::Stop => self.stop(),
@@ -643,7 +675,8 @@ impl Conversation {
             }
             Action::Archive(false) => None,
         };
-        command.context("action not available for this session and work")
+        let command = command.context("action not available for this session and work")?;
+        Ok(Some(command))
     }
 
     fn run(
@@ -688,7 +721,7 @@ impl Conversation {
                                 } else {
                                     reply = Some(result);
                                 }
-                                Some(command)
+                                command
                             }
                             Err(error) => {
                                 let _ = result.send(Err(error));

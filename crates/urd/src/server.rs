@@ -211,6 +211,13 @@ fn requests(
             RequestBody::SendMessage { token, to, text } => sessions
                 .send_from(&token, &to, text)
                 .map(|()| ResponseBody::Accepted),
+            RequestBody::InterruptChild {
+                token,
+                name,
+                message,
+            } => sessions
+                .interrupt_child(&token, &name, message)
+                .map(|()| ResponseBody::Accepted),
             RequestBody::Interrupt { session, work } => sessions
                 .request(session, Action::Interrupt(work))
                 .map(|()| ResponseBody::Accepted),

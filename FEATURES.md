@@ -52,7 +52,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Pi, Claude Code, and configured ACP agents have four Ur session tools:
+Pi, Claude Code, and configured ACP agents have five Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -63,6 +63,9 @@ Pi, Claude Code, and configured ACP agents have four Ur session tools:
   - Messages identify their sender and wake idle or parked recipients.
   - A user-stopped session refuses new messages and holds waiting messages
     and reports until the user sends another prompt.
+- `interrupt_session` — end a child's current turn and drop the parent's untaken
+  messages, with an optional replacement instruction.
+  - Your own waiting prompts stay, and a session you stopped refuses it.
 - `list_sessions` — discover non-archived sessions, their parent relationships,
   directories, harnesses, and current states.
 - `read_session` — page through another session's messages, answers, and tool
@@ -240,8 +243,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 - Let top-level agents start independent sessions and message one another.
 - Show child activity through collapsed families and distinguish held, queued,
   and taken messages.
-- Let parents interrupt children, send replacement instructions, and archive
-  or restore families without overriding a user pause.
+- Let parents archive or restore families without overriding a user pause.
 
 ### Deployment and remote access
 

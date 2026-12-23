@@ -337,12 +337,21 @@ impl Session {
         self.next_work += 1;
     }
 
+    /// Interrupt `work` for the user.
     pub fn interrupt(&mut self, work: usize) -> bool {
-        if self.state != State::Working(work) {
-            return false;
+        let interrupting = self.state == State::Working(work) && self.cancel();
+        if interrupting {
+            self.pause();
         }
+        interrupting
+    }
+
+    /// Interrupt any work under way, which pauses nothing.
+    pub fn cancel(&mut self) -> bool {
+        let State::Working(work) = self.state else {
+            return false;
+        };
         self.state = State::Interrupting(work);
-        self.pause();
         true
     }
 

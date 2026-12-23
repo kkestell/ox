@@ -8,6 +8,9 @@ use ur_protocol::{ChildName, ResponseBody, SessionInfo};
 
 use super::session::{Author, Item, Message, Outcome, Prompt, Session, Setting, State, Stop};
 
+/// Why another session can't reach a paused one.
+const PAUSED: &str = "the user stopped this session; it takes no messages until they prompt it";
+
 /// The prompt that continues work the previous `urd` stopped.
 const CONTINUE: &str = "Ur restarted during your work. Continue where you left off.";
 
@@ -152,6 +155,17 @@ fn add(db: &Connection, id: i64, message: &Message) -> Result<i64> {
         params![id, serde_json::to_string(message)?],
     )?;
     Ok(db.last_insert_rowid())
+}
+
+/// Whether session `id` is paused, unless it is archived.
+fn paused(db: &Connection, id: i64) -> Result<bool> {
+    let sql = "SELECT archived, paused FROM sessions WHERE id=?";
+    let (archived, paused): (bool, bool) = db
+        .query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?
+        .with_context(|| format!("no session {id}"))?;
+    ensure!(!archived, "session is archived");
+    Ok(paused)
 }
 
 /// Whether `parent`, or no session, has a child called `name`.
@@ -393,26 +407,26 @@ impl Store {
     pub fn enqueue(&self, id: i64, message: &Message) -> Result<(i64, bool)> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        let (archived, paused): (bool, bool) = tx
-            .query_row(
-                "SELECT archived, paused FROM sessions WHERE id=?",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .with_context(|| format!("no session {id}"))?;
-        ensure!(!archived, "session is archived");
+        let paused = paused(&tx, id)?;
         if message.from == Author::User {
             tx.execute("UPDATE sessions SET paused=0 WHERE id=?", [id])?;
         } else {
-            ensure!(
-                !paused,
-                "the user stopped this session; it takes no messages until they prompt it"
-            );
+            ensure!(!paused, PAUSED);
         }
         let prompt = add(&tx, id, message)?;
         tx.commit()?;
         Ok((prompt, paused))
+    }
+
+    /// Drop the messages waiting for session `id` from other sessions, unless it is paused.
+    pub fn recall(&self, id: i64) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        ensure!(!paused(&db, id)?, PAUSED);
+        db.execute(
+            "DELETE FROM inbox WHERE session=? AND json_type(message,'$.from.Session') IS NOT NULL",
+            [id],
+        )?;
+        Ok(())
     }
 
     /// Give the parent of session `id` a report no turn of the session made.
