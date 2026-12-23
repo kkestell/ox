@@ -72,7 +72,7 @@ impl Place {
         Plan::new(call, &self.project).unwrap()
     }
 
-    fn run(&self, call: ToolCall) -> Result<String, String> {
+    fn run(&self, call: ToolCall) -> Result<Output, String> {
         let result = Tools::default().run(&self.plan(call), || false);
         result.map_err(|error| format!("{error:#}"))
     }
@@ -85,6 +85,19 @@ impl Place {
 
     fn get(&self, path: &str) -> String {
         fs::read_to_string(self.project.join(path)).unwrap()
+    }
+}
+
+/// What a search found, as the agent reads it, and whether there is more.
+fn found(output: Output) -> (Vec<String>, bool) {
+    match output {
+        Output::Files { paths, more, .. } => (paths, more),
+        Output::Matches { matches, more, .. } => {
+            let rows = matches.iter();
+            let rows = rows.map(|found| format!("{}:{}:{}", found.path, found.line, found.text));
+            (rows.collect(), more)
+        }
+        output => panic!("not a search: {output:?}"),
     }
 }
 
@@ -140,17 +153,30 @@ fn read_numbers_lines_and_says_where_to_continue() {
     let place = place();
     place.put("a.txt", "red\n\nblue");
     let run = |call| place.run(call);
-    assert_eq!(run(read("a.txt")).unwrap(), "1\tred\n2\t\n3\tblue\n");
+    let shown = |first, lines: &[&str], next| {
+        let lines = lines.iter().copied().map(Into::into).collect();
+        let cut = false;
+        Ok(Output::Read {
+            first,
+            lines,
+            cut,
+            next,
+        })
+    };
+    assert_eq!(run(read("a.txt")), shown(1, &["red", "", "blue"], None));
     assert_eq!(
-        run(lines("a.txt", Some(2), Some(1))).unwrap(),
-        "2\t\n[More lines. Continue with offset 3.]"
+        run(lines("a.txt", Some(2), Some(1))),
+        shown(2, &[""], Some(3))
     );
-    assert_eq!(run(lines("a.txt", Some(3), Some(1))).unwrap(), "3\tblue\n");
+    assert_eq!(
+        run(lines("a.txt", Some(3), Some(1))),
+        shown(3, &["blue"], None)
+    );
     let past = run(lines("a.txt", Some(4), None)).unwrap_err();
     assert_eq!(past, "there is no line 4: the file has 3");
     run(lines("a.txt", Some(0), None)).unwrap_err();
     place.put("empty", "");
-    assert_eq!(run(read("empty")).unwrap(), "[The file is empty.]");
+    assert_eq!(run(read("empty")), shown(1, &[], None));
     place.put("binary", [b'a', 0xff]);
     assert!(
         run(read("binary"))
@@ -166,32 +192,42 @@ fn a_long_file_reads_whole_in_bounded_pages() {
     let place = place();
     let long = "é".repeat(BUDGET);
     place.put("long.txt", format!("{long}\n{}", "line\n".repeat(3000)));
-    let first = place.run(read("long.txt")).unwrap();
-    assert!(first.starts_with("1\té"));
-    let end = "[Line 1 is too long to show whole.]\n[More lines. Continue with offset 2.]";
-    assert!(first.ends_with(end));
-    let mut offset = 2;
-    loop {
-        let page = place.run(lines("long.txt", Some(offset), None)).unwrap();
-        assert!(page.len() < BUDGET + 100);
-        assert!(page.starts_with(&format!("{offset}\tline\n")));
-        let Some((_, next)) = page.split_once("[More lines. Continue with offset ") else {
-            assert!(page.ends_with("3001\tline\n"));
-            break;
-        };
-        offset = next.trim_end_matches(".]").parse().unwrap();
+    let page = |offset| match place.run(lines("long.txt", Some(offset), None)) {
+        Ok(Output::Read {
+            first,
+            lines,
+            cut,
+            next,
+        }) => {
+            assert_eq!(first, offset);
+            assert!(lines.concat().len() <= BUDGET);
+            (lines, cut, next)
+        }
+        result => panic!("{result:?}"),
+    };
+    let (first, cut, mut next) = page(1);
+    assert!(first.len() == 1 && first[0].starts_with('é') && cut);
+    let mut read = 1;
+    while let Some(offset) = next {
+        assert_eq!(offset, read + 1);
+        let (lines, cut, after) = page(offset);
+        assert!(!cut && lines.iter().all(|line| line == "line"));
+        read += lines.len();
+        next = after;
     }
+    assert_eq!(read, 3001);
 }
 
 #[test]
 fn write_creates_directories_and_replaces_files_in_place() {
     let place = place();
-    place.run(write("new/deep/a.txt", "one")).unwrap();
+    let created = |output| matches!(output, Output::Written { created: true, .. });
+    assert!(created(place.run(write("new/deep/a.txt", "one")).unwrap()));
     assert_eq!(place.get("new/deep/a.txt"), "one");
     let file = place.project.join("new/deep/a.txt");
     fs::set_permissions(&file, Permissions::from_mode(0o750)).unwrap();
     symlink(&file, place.project.join("link")).unwrap();
-    place.run(write("link", "two")).unwrap();
+    assert!(!created(place.run(write("link", "two")).unwrap()));
     assert_eq!(place.get("new/deep/a.txt"), "two");
     assert!(place.project.join("link").is_symlink());
     assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o750);
@@ -223,6 +259,26 @@ fn edit_replaces_only_text_that_occurs_once() {
 }
 
 #[test]
+fn an_edit_shows_the_whole_lines_it_changed() {
+    let place = place();
+    place.put("a.txt", "one\ntwo three\nfour five\nsix\n");
+    let shown = |old, new| match place.run(edit("a.txt", old, new)).unwrap() {
+        Output::Edited {
+            line,
+            before,
+            after,
+            ..
+        } => (line, before, after),
+        output => panic!("{output:?}"),
+    };
+    let expected = (2, "two three\nfour five".into(), "two 3\n4 five".into());
+    assert_eq!(shown("three\nfour", "3\n4"), expected);
+    // Without its newline, the text would join the next line, which shows too.
+    assert_eq!(shown("one\n", ""), (1, "one\ntwo 3".into(), "two 3".into()));
+    assert_eq!(shown("six\n", "6"), (3, "six\n".into(), "6".into()));
+}
+
+#[test]
 fn concurrent_edits_of_one_file_all_land() {
     let place = place();
     let names: Vec<_> = (0..16).map(|n| format!("<{n}>")).collect();
@@ -247,23 +303,23 @@ fn searches_skip_hidden_and_ignored_files_whatever_the_glob() {
     place.put(".rgignore", "target\n");
     fs::write(place.other.join("e.rs"), "tree").unwrap();
     symlink(&place.other, place.project.join("link")).unwrap();
-    let run = |call| place.run(call).unwrap();
-    assert_eq!(run(glob("*.rs", None)), "b.rs\nsrc/a.rs\n");
-    assert_eq!(run(glob("**", None)), "b.rs\nsrc/a.rs\nsrc/a.txt\n");
-    assert_eq!(run(glob("*.txt", Some("src"))), "src/a.txt\n");
-    assert_eq!(run(glob("*", Some(".git"))), ".git/d.rs\n");
-    assert!(run(glob("*.md", None)).starts_with("Nothing matches."));
+    let run = |call| found(place.run(call).unwrap()).0;
+    assert_eq!(run(glob("*.rs", None)), ["b.rs", "src/a.rs"]);
+    assert_eq!(run(glob("**", None)), ["b.rs", "src/a.rs", "src/a.txt"]);
+    assert_eq!(run(glob("*.txt", Some("src"))), ["src/a.txt"]);
+    assert_eq!(run(glob("*", Some(".git"))), [".git/d.rs"]);
+    assert_eq!(run(glob("*.md", None)), Vec::<String>::new());
     place.run(glob("[", None)).unwrap_err();
     place.run(glob("*", Some("b.rs"))).unwrap_err();
     place.run(glob("*", Some("missing"))).unwrap_err();
 
-    let expected = "b.rs:1:let tree = 1;\nsrc/a.rs:1:let tree = 1;\n";
+    let expected = ["b.rs:1:let tree = 1;", "src/a.rs:1:let tree = 1;"];
     assert_eq!(run(grep("tree", None, Some("*.rs"))), expected);
     assert_eq!(
         run(grep("^let T", Some("b.rs"), None)),
-        "b.rs:2:let Tree = 2;\n"
+        ["b.rs:2:let Tree = 2;"]
     );
-    assert!(run(grep("shrub", None, None)).starts_with("Nothing matches."));
+    assert_eq!(run(grep("shrub", None, None)), Vec::<String>::new());
     place.run(grep("(", None, None)).unwrap_err();
     place.run(grep("tree", Some("missing"), None)).unwrap_err();
 }
@@ -272,10 +328,9 @@ fn searches_skip_hidden_and_ignored_files_whatever_the_glob() {
 fn search_results_are_bounded_and_say_what_is_missing() {
     let place = place();
     place.put("long.txt", format!("{}\n", "é".repeat(LINES)).repeat(100));
-    let found = place.run(grep("é", None, None)).unwrap();
-    assert!(found.len() < BUDGET + 100);
-    assert!(found.starts_with("long.txt:1:é"));
-    assert!(found.ends_with("[There is more. Narrow the search with a path or glob.]\n"));
+    let (rows, more) = found(place.run(grep("é", None, None)).unwrap());
+    assert!(rows.concat().len() <= BUDGET && more);
+    assert!(rows[0].starts_with("long.txt:1:é") && rows[0].ends_with('…'));
 
     place.put("closed.txt", "é");
     let closed = place.project.join("closed.txt");

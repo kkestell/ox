@@ -12,8 +12,9 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result};
 use ur_protocol::{
-    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, PROTOCOL,
-    Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message, write_message,
+    Attachments, Author, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData, Message, Output,
+    PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
+    write_message,
 };
 
 use crate::{
@@ -175,8 +176,8 @@ fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|data| ResponseBody::Image { data })
 }
 
-fn told(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
-    result.map(|text| ResponseBody::ToolResult { text })
+fn did(result: anyhow::Result<Output>) -> anyhow::Result<ResponseBody> {
+    result.map(|output| ResponseBody::ToolResult { output })
 }
 
 /// Answer request `id` with the outcome of `work`, which delays no other request.
@@ -297,7 +298,7 @@ fn carry_out(
             directory,
             harness,
             settings,
-        } => started(sessions.start_child(&caller, &name, message, directory, harness, settings)),
+        } => did(sessions.start_child(&caller, &name, message, directory, harness, settings)),
         RequestBody::SendMessage { token, to, text } => {
             accepted(sessions.send_from(&token, &to, text))
         }
@@ -311,13 +312,11 @@ fn carry_out(
             name,
             archived,
         } => accepted(sessions.archive_child(&token, &name, archived)),
-        RequestBody::CallTool { caller, call } => told(sessions.call_tool(&caller, call)),
-        RequestBody::RunShell { caller, call } => told(sessions.run_shell(&caller, call)),
-        RequestBody::ManageProcess { caller, call } => {
-            told(sessions.manage_process(&caller, &call))
-        }
+        RequestBody::CallTool { caller, call } => did(sessions.call_tool(&caller, call)),
+        RequestBody::RunShell { caller, call } => did(sessions.run_shell(&caller, call)),
+        RequestBody::ManageProcess { caller, call } => did(sessions.manage_process(&caller, &call)),
         RequestBody::SetDirectory { caller, directory } => {
-            told(sessions.set_directory(&caller, &directory))
+            did(sessions.set_directory(&caller, &directory))
         }
         RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
         RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),

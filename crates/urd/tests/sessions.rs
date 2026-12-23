@@ -17,11 +17,11 @@ use rusqlite::Connection;
 use rustix::process::{Signal, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
-    ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Paths, RequestBody,
-    ResponseBody, SessionInfo, SessionState, Setting, Stop,
+    ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Output, Paths,
+    RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop,
 };
 
-use common::{Client, Daemon, HANG, pid, prompt, request, roots, until, urd};
+use common::{Client, Daemon, HANG, called, pid, prompt, request, roots, until, urd};
 use loopback::{chunk, has};
 
 struct Server<'a> {
@@ -1274,7 +1274,8 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
         }
     }
     let approval = approval.unwrap();
-    assert_eq!(item.unwrap(), approval.call);
+    let item = item.unwrap();
+    assert_eq!(item, approval.call);
     let file = root.join("project/new.txt");
     assert!(!file.exists());
     let answer = RequestBody::AnswerApproval {
@@ -1286,6 +1287,9 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
     let (mut stream, body) = agent.accept();
     assert!(has(&body, "Wrote "), "{body}");
     assert_eq!(fs::read_to_string(file).unwrap(), "red");
+    let (_, call, output) = called(&mut watch);
+    assert_eq!(call, item);
+    assert!(matches!(output, Output::Written { created: true, .. }));
     agent.answer(&mut stream, "Done.");
 }
 

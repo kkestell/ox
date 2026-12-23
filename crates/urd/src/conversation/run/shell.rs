@@ -3,14 +3,15 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, ensure};
-use serde_json::{Value, json};
-use ur_protocol::{Caller, ChildExit, ProcessCall, ProcessInfo, ProcessState, ShellCall};
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use ur_protocol::{Caller, ChildExit, Output, ProcessCall, ProcessInfo, ProcessState, ShellCall};
 use ur_shell::Shell;
 
-use super::{Author, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit};
+use super::{Author, Message, Path, PathBuf, Permit, Sessions, approval, exit, permit, record};
+use crate::told::now;
 
 /// How long a call waits for its command to end.
 const INLINE: Duration = Duration::from_secs(5);
@@ -29,7 +30,7 @@ struct Process {
     work: usize,
     shell: Arc<Shell>,
     /// The call that waits for its result. Without one, its end becomes a message.
-    caller: Option<Sender<Result<String>>>,
+    caller: Option<Sender<Output>>,
     /// Whether the user ended the work it was for, so its end becomes no message.
     abandoned: bool,
 }
@@ -49,10 +50,11 @@ impl Process {
         }
     }
 
-    fn describe(&self) -> String {
-        let id = &self.info.id;
-        let state = state(&self.info.state);
-        format!("Process {id}, {state}:\n{}", self.shell.output())
+    fn ran(&self) -> Output {
+        Output::Ran {
+            process: self.info.clone(),
+            printed: self.shell.output(),
+        }
     }
 }
 
@@ -64,22 +66,6 @@ pub(super) struct Processes {
     ended: Condvar,
 }
 
-fn state(state: &ProcessState) -> String {
-    let ProcessState::Ended { exit, stopped, .. } = state else {
-        let stopping = *state == ProcessState::Stopping;
-        return if stopping { "stopping" } else { "running" }.into();
-    };
-    let how = match exit {
-        ChildExit::Code(code) => format!("exit code {code}"),
-        ChildExit::Signal(signal) => format!("signal {signal}"),
-    };
-    if *stopped {
-        format!("stopped, {how}")
-    } else {
-        how
-    }
-}
-
 fn find<'a>(list: &'a mut [Process], id: &str) -> Result<&'a mut Process> {
     let process = list.iter_mut().find(|process| process.info.id == id);
     process.with_context(|| format!("no process {id}"))
@@ -89,13 +75,6 @@ fn find_running<'a>(list: &'a mut [Process], id: &str) -> Result<&'a mut Process
     let process = find(list, id)?;
     ensure!(process.running(), "the command has ended");
     Ok(process)
-}
-
-/// Milliseconds since the Unix epoch.
-fn now() -> u64 {
-    let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    let time = time.expect("the clock is past 1970").as_millis();
-    u64::try_from(time).expect("the clock is before the year 584 million")
 }
 
 impl Sessions {
@@ -110,8 +89,7 @@ impl Sessions {
     }
 
     /// Run a shell command for the agent that is `caller`, once the user allows it in Manual.
-    /// Returns its result, or its process ID if it runs on.
-    pub fn run_shell(self: &Arc<Self>, caller: &Caller, call: ShellCall) -> Result<String> {
+    pub fn run_shell(self: &Arc<Self>, caller: &Caller, call: ShellCall) -> Result<Output> {
         ensure!(!call.description.trim().is_empty(), "description is blank");
         let (id, input) = self.holder(&caller.token)?;
         let directory = self.directory(id);
@@ -123,14 +101,15 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        let (caller, result) = mpsc::channel();
-        let caller = (!call.background).then_some(caller);
-        let process = self.start_process(id, &turn, directory, call, caller)?;
-        // Fails at once without a caller to answer.
-        match result.recv_timeout(INLINE) {
-            Ok(result) => result,
-            Err(_) => self.detach(id, &process, &result),
-        }
+        let (reply, result) = mpsc::channel();
+        let reply = (!call.background).then_some(reply);
+        let process = self.start_process(id, &turn, directory, call, reply)?;
+        // Fails at once without a call to answer.
+        let output = match result.recv_timeout(INLINE) {
+            Ok(output) => output,
+            Err(_) => self.detach(id, &process, &result)?,
+        };
+        Ok(record(&input, &turn, caller, output))
     }
 
     fn start_process(
@@ -139,7 +118,7 @@ impl Sessions {
         turn: &Permit,
         directory: &Path,
         call: ShellCall,
-        caller: Option<Sender<Result<String>>>,
+        caller: Option<Sender<Output>>,
     ) -> Result<String> {
         let _spawning = self.spawning.read().unwrap();
         let processes = self.processes(id);
@@ -180,52 +159,45 @@ impl Sessions {
     }
 
     /// Have the end of `process` become a message, unless its call already has the `result`.
-    fn detach(&self, id: i64, process: &str, result: &Receiver<Result<String>>) -> Result<String> {
+    fn detach(&self, id: i64, process: &str, result: &Receiver<Output>) -> Result<Output> {
         let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
-        if let Ok(result) = result.try_recv() {
-            return result;
+        if let Ok(output) = result.try_recv() {
+            return Ok(output);
         }
         let process = find(&mut list, process)?;
         process.caller = None;
         if process.info.state == ProcessState::Waiting {
             process.info.state = ProcessState::Background;
         }
-        let described = process.describe();
+        let output = process.ran();
         self.publish_processes(id, &list);
-        Ok(format!("{described}\n[A message tells you when it ends.]"))
+        Ok(output)
     }
 
     fn process_ended(self: &Arc<Self>, id: i64, process: &str, exit: ChildExit) {
         let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
         let process = find(&mut list, process).expect("a running command is kept");
+        let stopped = process.info.state == ProcessState::Stopping;
         process.info.state = ProcessState::Ended {
             at: now(),
             exit,
-            stopped: process.info.state == ProcessState::Stopping,
+            stopped,
         };
-        let succeeded = exit == ChildExit::Code(0);
         let mut wake = false;
         if let Some(caller) = process.caller.take() {
-            let mut result = process.shell.output();
-            if !result.is_empty() && !result.ends_with('\n') {
-                result.push('\n');
-            }
-            let result = format!("{result}[{}]", state(&process.info.state));
-            let _ = caller.send(if succeeded {
-                Ok(result)
-            } else {
-                Err(anyhow!(result))
-            });
+            let _ = caller.send(process.ran());
         } else if !process.abandoned {
             let message = Message {
                 from: Author::Command {
                     work: process.work,
                     description: process.info.description.clone(),
-                    succeeded,
+                    process: process.info.id.clone(),
+                    exit,
+                    stopped,
                 },
-                text: process.describe(),
+                text: process.shell.output(),
                 images: Vec::new(),
             };
             match self.store.notify(id, &message) {
@@ -245,7 +217,7 @@ impl Sessions {
 
     /// List, read, write to or stop the commands of the session whose agent is `caller`. In
     /// Manual, the user must allow a write or a stop.
-    pub fn manage_process(&self, caller: &Caller, call: &ProcessCall) -> Result<String> {
+    pub fn manage_process(&self, caller: &Caller, call: &ProcessCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let processes = self.processes(id);
         let changed = match call {
@@ -284,40 +256,40 @@ impl Sessions {
         };
         let turn = permit(&input, approval)?;
         let mut list = processes.list.lock().unwrap();
-        match call {
-            ProcessCall::List => {
-                let lines = list.iter().map(|process| {
-                    let info = &process.info;
-                    let end = match info.state {
-                        ProcessState::Ended { at, .. } => at,
-                        _ => now(),
-                    };
-                    let line = json!({"process_id":info.id, "description":info.description,
-                        "command":info.command, "state":state(&info.state),
-                        "seconds":end.saturating_sub(info.started) / 1000});
-                    line.to_string()
-                });
-                Ok(lines.collect::<Vec<_>>().join("\n"))
+        let output = match call {
+            ProcessCall::List => Output::Commands {
+                processes: list.iter().map(|process| process.info.clone()).collect(),
+            },
+            ProcessCall::Read { process_id } => {
+                let process = find(&mut list, process_id)?;
+                Output::Checked {
+                    process: process.info.clone(),
+                    printed: process.shell.output(),
+                }
             }
-            ProcessCall::Read { process_id } => Ok(find(&mut list, process_id)?.describe()),
             ProcessCall::Write {
                 process_id,
                 text,
                 close_stdin,
             } => {
-                let shell = Arc::clone(&find_running(&mut list, process_id)?.shell);
+                let process = find_running(&mut list, process_id)?;
+                let shell = Arc::clone(&process.shell);
+                let description = process.info.description.clone();
                 drop(list);
                 shell.write(text, *close_stdin, || turn.ended())?;
-                Ok("Done.".into())
+                return Ok(record(&input, &turn, caller, Output::Sent { description }));
             }
             ProcessCall::Stop { process_id } => {
                 let process = find_running(&mut list, process_id)?;
                 ensure!(!turn.ended(), ENDED);
                 process.stop();
+                let description = process.info.description.clone();
                 self.publish_processes(id, &list);
-                Ok("Stopping it. A message tells you when it ends.".into())
+                Output::Stopping { description }
             }
-        }
+        };
+        drop(list);
+        Ok(record(&input, &turn, caller, output))
     }
 
     /// Stop a command of session `id`, unless it has ended.

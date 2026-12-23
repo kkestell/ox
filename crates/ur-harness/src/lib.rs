@@ -48,6 +48,16 @@ pub enum ToolStatus {
     Unknown,
 }
 
+/// How a process ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChildExit {
+    /// Normal exit with this code.
+    Code(i32),
+    /// Termination by this signal.
+    Signal(i32),
+}
+
 /// Who wrote a message to an agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Author {
@@ -57,14 +67,18 @@ pub enum Author {
     Ur,
     /// The session with this name, a parent or child of the one that gets the message.
     Session(String),
-    /// Ur, telling that a shell command of the agent's ended.
+    /// Ur, telling that a shell command of the agent's ended. The text is what it printed.
     Command {
         /// The work that started it.
         work: usize,
         /// The label the agent gave the command.
         description: String,
-        /// Whether it exited with code 0.
-        succeeded: bool,
+        /// The command's ID.
+        process: String,
+        /// How it ended.
+        exit: ChildExit,
+        /// Whether it was asked to stop.
+        stopped: bool,
     },
 }
 

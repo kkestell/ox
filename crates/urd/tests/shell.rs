@@ -7,11 +7,13 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use ur_protocol::{
-    ApprovalMode, ChildExit, Decision, Paths, ProcessInfo, ProcessState, RequestBody, ResponseBody,
-    SessionState, Stop,
+    ApprovalMode, ChildExit, Decision, Output, Paths, ProcessInfo, ProcessState, RequestBody,
+    ResponseBody, SessionState, Stop,
 };
 
-use common::{Agent, call, no, prompt, received, request, roots, scripted, session, until};
+use common::{
+    Agent, Client, call, called, no, prompt, received, request, roots, scripted, session, until,
+};
 
 /// Runs until the file `name` appears in the session's directory, then says so.
 fn waits_for(name: &str) -> Value {
@@ -73,6 +75,30 @@ fn a_command_answers_its_call_in_the_sessions_directory() {
     let blank = json!({"command":"true", "description":" "});
     let blank = agent.call("shell", &blank).unwrap_err();
     assert_eq!(blank, "description is blank");
+}
+
+#[test]
+fn what_a_call_did_reaches_the_user_and_outlives_the_daemon() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    let mut agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let fail = json!({"command":"printf no; exit 3", "description":"Fail"});
+    agent.call("shell", &fail).unwrap_err();
+    let heard = agent.called();
+    let (1, id, Output::Ran { process, printed }) = &heard else {
+        panic!("{heard:?}")
+    };
+    assert_eq!((&**id, &**printed), ("call_shell", "no"));
+    assert_eq!(process.description, "Fail");
+    let exit = ChildExit::Code(3);
+    assert!(matches!(process.state, ProcessState::Ended { exit: how, .. } if how == exit));
+
+    let session = agent.id;
+    drop(daemon);
+    let _daemon = scripted(&paths, &[]);
+    let mut watch = Client::new(&paths);
+    watch.send(1, RequestBody::OpenConversation { session });
+    assert_eq!(called(&mut watch), heard);
 }
 
 #[test]
@@ -271,7 +297,7 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     received(&paths, "project", 2);
     let transcript = json!({"session":agent.id});
     let transcript = call(&paths, "other", "read_session", &transcript).unwrap();
-    let told = "Shell command “Echo” ended: succeeded\n";
+    let told = "Shell command “Echo” ended: exit code 0\n";
     assert!(transcript.contains(told), "{transcript}");
     assert!(!transcript.contains("\nred"), "{transcript}");
     agent.work(3);

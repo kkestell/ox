@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, ensure};
-use ur_protocol::ToolCall;
+use ur_protocol::{Output, ToolCall};
 
 /// Bytes of a file or of search results that one call returns.
 const BUDGET: usize = 16 * 1024;
@@ -97,7 +97,7 @@ pub struct Tools {
 }
 
 impl Tools {
-    /// Carry out `plan` and describe the result. Nothing begins once `cancelled`, and a search
+    /// Carry out `plan`. Nothing begins once `cancelled`, and a search
     /// ends early.
     ///
     /// # Errors
@@ -105,7 +105,7 @@ impl Tools {
     ///
     /// # Panics
     /// If an earlier change panicked.
-    pub fn run(&self, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<String> {
+    pub fn run(&self, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<Output> {
         let Plan { call, target, .. } = plan;
         let given = path(call);
         let changes = matches!(call, ToolCall::Write { .. } | ToolCall::Edit { .. });

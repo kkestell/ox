@@ -145,7 +145,8 @@ export function entryOf(position: number, item: Item): Entry {
     if ("Session" in from) {
       return { id, kind: "message", from: from.Session, text };
     }
-    const { description, succeeded } = from.Command;
+    const { description, exit, stopped } = from.Command;
+    const succeeded = stopped || ("code" in exit && exit.code === 0);
     return {
       id,
       kind: "tool",

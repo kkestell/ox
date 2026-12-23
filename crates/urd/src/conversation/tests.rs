@@ -545,7 +545,9 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
             from: Author::Command {
                 work: 1,
                 description: "Build".into(),
-                succeeded: true,
+                process: "p".into(),
+                exit: ChildExit::Code(0),
+                stopped: false,
             },
             text: "built".into(),
             images: Vec::new(),

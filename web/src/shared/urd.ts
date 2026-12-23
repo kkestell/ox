@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 26;
+export const protocol = 27;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -40,12 +40,11 @@ export type Setting = {
   choices: readonly Choice[];
 };
 
+/** How a process ended. */
+export type Exit = { code: number } | { signal: number };
+
 export type Stop =
-  | "Parked"
-  | "User"
-  | "Interrupted"
-  | { Failed: string }
-  | { Exited: { code: number } | { signal: number } };
+  "Parked" | "User" | "Interrupted" | { Failed: string } | { Exited: Exit };
 
 export type SessionState =
   | "Starting"
@@ -82,7 +81,7 @@ export type ProcessInfo = {
     | {
         ended: {
           at: number;
-          exit: { code: number } | { signal: number };
+          exit: Exit;
           stopped: boolean;
         };
       };
@@ -142,7 +141,13 @@ export type Message = {
     | "Ur"
     | { Session: string }
     | {
-        Command: { work: number; description: string; succeeded: boolean };
+        Command: {
+          work: number;
+          description: string;
+          exit: Exit;
+          /** Whether it was asked to stop. */
+          stopped: boolean;
+        };
       };
   text: string;
   images: readonly Image[];

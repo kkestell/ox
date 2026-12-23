@@ -1,10 +1,10 @@
-use std::fmt::Write as _;
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
+use ur_protocol::Output;
 
 use crate::{BUDGET, clip};
 
@@ -37,14 +37,17 @@ fn next_line(reader: &mut impl BufRead) -> io::Result<Option<(Vec<u8>, bool)>> {
     Ok(Some((line, cut)))
 }
 
-pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> Result<String> {
+pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> Result<Output> {
     let (offset, limit) = (offset.unwrap_or(1), limit.unwrap_or(LINES));
     ensure!(offset > 0 && limit > 0, "offset and limit start at 1");
     require_file(path)?;
     let mut reader = BufReader::new(File::open(path)?);
-    let mut text = String::new();
+    let mut lines = Vec::new();
+    let mut size = 0;
+    let mut cut = false;
+    let mut next = None;
     let mut number = 0;
-    while let Some((line, cut)) = next_line(&mut reader)? {
+    while let Some((line, partial)) = next_line(&mut reader)? {
         number += 1;
         if number < offset {
             continue;
@@ -52,35 +55,37 @@ pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> 
         let line = match str::from_utf8(&line) {
             Ok(line) => line,
             // The cut can fall inside a character.
-            Err(error) if cut && error.error_len().is_none() => {
+            Err(error) if partial && error.error_len().is_none() => {
                 str::from_utf8(&line[..error.valid_up_to()])?
             }
             Err(_) => bail!("{} is not UTF-8 text", path.display()),
         };
-        let row = format!("{number}\t{line}\n");
-        if number - offset == limit || (!text.is_empty() && text.len() + row.len() > BUDGET) {
-            write!(text, "[More lines. Continue with offset {number}.]")?;
-            return Ok(text);
+        // The agent gets each line after its number and a tab.
+        let around = number.to_string().len() + 2;
+        let row = around + line.len();
+        if number - offset == limit || (!lines.is_empty() && size + row > BUDGET) {
+            next = Some(number);
+            break;
         }
-        if row.len() > BUDGET {
-            text.push_str(clip(&row, BUDGET));
-            write!(text, "\n[Line {number} is too long to show whole.]\n")?;
-        } else {
-            text.push_str(&row);
-        }
+        cut = row > BUDGET;
+        size += row;
+        lines.push(clip(line, BUDGET - around).to_owned());
     }
-    if text.is_empty() {
-        ensure!(
-            offset == 1,
-            "there is no line {offset}: the file has {number}"
-        );
-        return Ok("[The file is empty.]".into());
-    }
-    Ok(text)
+    ensure!(
+        offset == 1 || !lines.is_empty(),
+        "there is no line {offset}: the file has {number}"
+    );
+    Ok(Output::Read {
+        first: offset,
+        lines,
+        cut,
+        next,
+    })
 }
 
-/// Put `contents` at `path` in one step, so no reader finds part of them.
-fn replace(path: &Path, contents: &str) -> Result<()> {
+/// Put `contents` at `path` in one step, so no reader finds part of them. Returns whether there
+/// was no file before.
+fn replace(path: &Path, contents: &str) -> Result<bool> {
     let folder = path.parent().context("a directory is not a file")?;
     let existing = match fs::metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -99,19 +104,23 @@ fn replace(path: &Path, contents: &str) -> Result<()> {
         .permissions(Permissions::from_mode(0o666))
         .tempfile_in(folder)?;
     file.write_all(contents.as_bytes())?;
+    let created = existing.is_none();
     if let Some(permissions) = existing {
         file.as_file().set_permissions(permissions)?;
     }
     file.persist(path)?;
-    Ok(())
+    Ok(created)
 }
 
-pub(crate) fn write(path: &Path, content: &str) -> Result<String> {
-    replace(path, content).with_context(|| format!("writing {}", path.display()))?;
-    Ok(format!("Wrote {}.", path.display()))
+pub(crate) fn write(path: &Path, content: &str) -> Result<Output> {
+    let created = replace(path, content).with_context(|| format!("writing {}", path.display()))?;
+    Ok(Output::Written {
+        path: path.display().to_string(),
+        created,
+    })
 }
 
-pub(crate) fn edit(path: &Path, old: &str, new: &str) -> Result<String> {
+pub(crate) fn edit(path: &Path, old: &str, new: &str) -> Result<Output> {
     let first = old.chars().next().context("old_string is empty")?;
     require_file(path)?;
     let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -121,7 +130,15 @@ pub(crate) fn edit(path: &Path, old: &str, new: &str) -> Result<String> {
         !text[at + first.len_utf8()..].contains(old),
         "old_string is in the file more than once: include more of the text around it"
     );
-    let text = [&text[..at], new, &text[at + old.len()..]].concat();
-    replace(path, &text).with_context(|| format!("writing {}", path.display()))?;
-    Ok(format!("Edited {}.", path.display()))
+    let (head, tail) = (&text[..at], &text[at + old.len()..]);
+    replace(path, &[head, new, tail].concat())
+        .with_context(|| format!("writing {}", path.display()))?;
+    let start = &head[head.rfind('\n').map_or(0, |newline| newline + 1)..];
+    let end = tail.split('\n').next().unwrap_or_default();
+    Ok(Output::Edited {
+        path: path.display().to_string(),
+        line: 1 + head.matches('\n').count(),
+        before: [start, old, end].concat(),
+        after: [start, new, end].concat(),
+    })
 }

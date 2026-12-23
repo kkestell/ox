@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_harness::{Item, Message, Model, Setting};
+use ur_harness::{ChildExit, Item, Message, Model, Setting};
 
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 26;
+pub const PROTOCOL: u32 = 27;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,16 +55,6 @@ pub struct ClientInfo {
     pub build: String,
     /// Client process ID.
     pub pid: u32,
-}
-
-/// How a process ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChildExit {
-    /// Normal exit with this code.
-    Code(i32),
-    /// Termination by this signal.
-    Signal(i32),
 }
 
 /// An agent program `urd` can run.
@@ -224,6 +214,109 @@ pub enum ProcessState {
         /// Whether it was asked to stop.
         stopped: bool,
     },
+}
+
+/// What a tool call did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Output {
+    /// Lines of a file.
+    Read {
+        /// The number of the first, counted from 1.
+        first: usize,
+        /// Each without its newline. None if the file is empty.
+        lines: Vec<String>,
+        /// Whether the only line is too long and its end is left out.
+        cut: bool,
+        /// The number of the next line, if there are more.
+        next: Option<usize>,
+    },
+    /// A file was written.
+    Written {
+        /// The file, with symlinks resolved.
+        path: String,
+        /// Whether there was none before.
+        created: bool,
+    },
+    /// Text in a file was replaced.
+    Edited {
+        /// The file, with symlinks resolved.
+        path: String,
+        /// The number of the first line that `before` and `after` show, counted from 1.
+        line: usize,
+        /// The whole lines around the text replaced, as they were.
+        before: String,
+        /// Those lines as they are now.
+        after: String,
+    },
+    /// The files a search found.
+    Files {
+        /// Their paths, in order.
+        paths: Vec<String>,
+        /// Whether there are more.
+        more: bool,
+        /// Why part was not searched, if any was not.
+        skipped: Option<String>,
+    },
+    /// The lines a search found.
+    Matches {
+        /// Each line, in order.
+        matches: Vec<Match>,
+        /// Whether there are more.
+        more: bool,
+        /// Why part was not searched, if any was not.
+        skipped: Option<String>,
+    },
+    /// A shell command ran, and may run on.
+    Ran {
+        /// The command as the call returned.
+        process: ProcessInfo,
+        /// What it had printed. The middle of a long output is left out.
+        printed: String,
+    },
+    /// A shell command was looked at.
+    Checked {
+        /// The command as it was then.
+        process: ProcessInfo,
+        /// What it had printed. The middle of a long output is left out.
+        printed: String,
+    },
+    /// The session's shell commands.
+    Commands {
+        /// Each as it was then.
+        processes: Vec<ProcessInfo>,
+    },
+    /// A shell command got input.
+    Sent {
+        /// The command's label.
+        description: String,
+    },
+    /// A shell command was asked to stop.
+    Stopping {
+        /// The command's label.
+        description: String,
+    },
+    /// The session works in another directory.
+    Moved {
+        /// The directory, with symlinks resolved.
+        directory: String,
+    },
+    /// A child session started.
+    Started {
+        /// Its ID.
+        session: i64,
+    },
+}
+
+/// A line that a search found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Match {
+    /// Its file.
+    pub path: String,
+    /// Its number, counted from 1.
+    pub line: u64,
+    /// What it says, ending in an ellipsis if it is cut.
+    pub text: String,
 }
 
 /// The tool call that a request of an agent's carries out.
@@ -632,10 +725,21 @@ pub enum ResponseBody {
         /// Each call.
         approvals: Vec<Approval>,
     },
-    /// What a tool call returned.
+    /// What the tool call that was asked for did.
     ToolResult {
-        /// The text for the agent.
-        text: String,
+        /// What it did.
+        output: Output,
+    },
+    /// What a tool call of the open conversation did. It can come before the call's item. A call
+    /// that failed has none, unless it ran a command.
+    Called {
+        /// The work the call belongs to: the session's first is 1, and each ends in an
+        /// `Item::Outcome`.
+        work: usize,
+        /// The ID of the call's `Item::Tool` in that work.
+        call: String,
+        /// What it did.
+        output: Output,
     },
     /// A new session was created.
     SessionStarted {
@@ -684,13 +788,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":26,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":27,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":26,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":27,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 26,
+                protocol: 27,
                 ..hello
             }
         );
@@ -700,7 +804,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":26,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":27,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -975,9 +1079,116 @@ mod tests {
             },
             r#"{"id":3,"type":"approvals","approvals":[{"id":"<id>","call":"<call>","tool":"write","path":"/tmp/a.txt","arguments":{"content":"","path":"a.txt"}}]}"#,
         );
+        let written = Output::Written {
+            path: "/tmp/a.txt".into(),
+            created: true,
+        };
         response(
-            ResponseBody::ToolResult { text: "red".into() },
-            r#"{"id":3,"type":"tool_result","text":"red"}"#,
+            ResponseBody::ToolResult {
+                output: written.clone(),
+            },
+            r#"{"id":3,"type":"tool_result","output":{"type":"written","path":"/tmp/a.txt","created":true}}"#,
+        );
+        response(
+            ResponseBody::Called {
+                work: 2,
+                call: "<call>".into(),
+                output: written,
+            },
+            r#"{"id":3,"type":"called","work":2,"call":"<call>","output":{"type":"written","path":"/tmp/a.txt","created":true}}"#,
+        );
+    }
+
+    #[test]
+    fn outputs_have_their_wire_form() {
+        wire(
+            &Output::Read {
+                first: 2,
+                lines: vec!["red".into()],
+                cut: false,
+                next: Some(3),
+            },
+            r#"{"type":"read","first":2,"lines":["red"],"cut":false,"next":3}"#,
+        );
+        wire(
+            &Output::Edited {
+                path: "/a".into(),
+                line: 4,
+                before: "red".into(),
+                after: "blue".into(),
+            },
+            r#"{"type":"edited","path":"/a","line":4,"before":"red","after":"blue"}"#,
+        );
+        wire(
+            &Output::Files {
+                paths: vec!["a".into()],
+                more: true,
+                skipped: None,
+            },
+            r#"{"type":"files","paths":["a"],"more":true,"skipped":null}"#,
+        );
+        wire(
+            &Output::Matches {
+                matches: vec![Match {
+                    path: "a".into(),
+                    line: 7,
+                    text: "red".into(),
+                }],
+                more: false,
+                skipped: Some("b: closed".into()),
+            },
+            r#"{"type":"matches","matches":[{"path":"a","line":7,"text":"red"}],"more":false,"skipped":"b: closed"}"#,
+        );
+        let process = || ProcessInfo {
+            id: "<id>".into(),
+            command: "make".into(),
+            description: "Build".into(),
+            started: 5,
+            state: ProcessState::Background,
+        };
+        let shown = r#"{"id":"<id>","command":"make","description":"Build","started":5,"state":"background"}"#;
+        wire(
+            &Output::Ran {
+                process: process(),
+                printed: "red".into(),
+            },
+            &format!(r#"{{"type":"ran","process":{shown},"printed":"red"}}"#),
+        );
+        wire(
+            &Output::Checked {
+                process: process(),
+                printed: "red".into(),
+            },
+            &format!(r#"{{"type":"checked","process":{shown},"printed":"red"}}"#),
+        );
+        wire(
+            &Output::Commands {
+                processes: vec![process()],
+            },
+            &format!(r#"{{"type":"commands","processes":[{shown}]}}"#),
+        );
+        let description = || "Build".into();
+        wire(
+            &Output::Sent {
+                description: description(),
+            },
+            r#"{"type":"sent","description":"Build"}"#,
+        );
+        wire(
+            &Output::Stopping {
+                description: description(),
+            },
+            r#"{"type":"stopping","description":"Build"}"#,
+        );
+        wire(
+            &Output::Moved {
+                directory: "/a".into(),
+            },
+            r#"{"type":"moved","directory":"/a"}"#,
+        );
+        wire(
+            &Output::Started { session: 7 },
+            r#"{"type":"started","session":7}"#,
         );
     }
 
@@ -1040,9 +1251,11 @@ mod tests {
             &Author::Command {
                 work: 3,
                 description: "Build".into(),
-                succeeded: true,
+                process: "<id>".into(),
+                exit: ChildExit::Code(0),
+                stopped: false,
             },
-            r#"{"Command":{"work":3,"description":"Build","succeeded":true}}"#,
+            r#"{"Command":{"work":3,"description":"Build","process":"<id>","exit":{"code":0},"stopped":false}}"#,
         );
     }
 

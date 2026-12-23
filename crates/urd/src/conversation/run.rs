@@ -18,7 +18,8 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, waitid};
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer};
 use ur_protocol::{
-    Approval, ApprovalMode, Caller, ChildName, Decision, Paths, ResponseBody, SessionInfo, ToolCall,
+    Approval, ApprovalMode, Caller, ChildName, Decision, Output, Paths, ResponseBody, SessionInfo,
+    ToolCall,
 };
 use ur_tools::{Plan, Tools};
 
@@ -134,6 +135,8 @@ enum Input {
     Request(Action, Sender<Result<()>>),
     /// The agent wants to run a tool call, if the user allows any approval it needs.
     Call(Option<Approval>, Sender<Result<Permit>>),
+    /// The tool call with this ID, of this work, did this.
+    Called(usize, String, Output),
     /// The agent wants the user to hear of its turn's end.
     Notify(Sender<Result<()>>),
     /// A message was saved for the session.
@@ -470,7 +473,7 @@ impl Sessions {
         directory: Option<String>,
         harness: Option<String>,
         chosen: BTreeMap<String, String>,
-    ) -> Result<i64> {
+    ) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let parent = self.store.setup(id)?;
         ensure!(
@@ -522,7 +525,9 @@ impl Sessions {
         drop(list);
         self.start_agent(&mut agent, child)
             .context("the session exists, but its agent did not start")?;
-        Ok(child)
+        drop(agent);
+        let output = Output::Started { session: child };
+        Ok(record(&input, &turn, caller, output))
     }
 
     /// The existing directory at `path` from `current`, the directory of session `id`, once the
@@ -548,7 +553,7 @@ impl Sessions {
 
     /// Move the session whose agent is `caller` to the directory at `path`, for the calls it
     /// makes from then on. In Manual, the user must allow one outside its current directory.
-    pub fn set_directory(&self, caller: &Caller, path: &str) -> Result<String> {
+    pub fn set_directory(&self, caller: &Caller, path: &str) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let current = self.directory(id);
         let call = (&*caller.call, "set_directory", json!({}));
@@ -557,14 +562,14 @@ impl Sessions {
         ensure!(!turn.ended(), ENDED);
         // Under the lock, so changes are published in the order they are saved.
         self.store.set_directory(id, &directory)?;
-        let told = format!("Your working directory is now {directory}.");
-        list.update(id, |info| info.directory = directory);
-        Ok(told)
+        list.update(id, |info| info.directory.clone_from(&directory));
+        drop(list);
+        Ok(record(&input, &turn, caller, Output::Moved { directory }))
     }
 
     /// Carry out `call` for the agent that is `caller`, once the user allows it if its
     /// session's mode requires that.
-    pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<String> {
+    pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
         let plan = Plan::new(call, Path::new(&self.directory(id)))?;
         let approval = if self.manual(id) && plan.needs_approval() {
@@ -576,7 +581,8 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        self.tools.run(&plan, || turn.ended())
+        let output = self.tools.run(&plan, || turn.ended())?;
+        Ok(record(&input, &turn, caller, output))
     }
 
     /// Mark the session whose agent holds `token` unread once its turn ends.
@@ -853,6 +859,7 @@ impl Sessions {
             setup,
             conversation,
             items,
+            outputs,
             waiting,
         } = self.store.load(id)?;
         let Setup {
@@ -885,6 +892,7 @@ impl Sessions {
             agent,
         };
         *slot = Some(tx.clone());
+        conversation.session.outputs = outputs;
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
         conversation.session.publish();
@@ -976,6 +984,17 @@ fn permit(input: &SyncSender<Input>, approval: Option<Approval>) -> Result<Permi
     answer
         .recv()
         .context("your turn ended before this call could run")?
+}
+
+/// Have the session `input` reaches record that the call of `caller`, which ran with leave
+/// `turn`, did `output`, and return that. Without its agent, whose call it was, none does.
+fn record(input: &SyncSender<Input>, turn: &Permit, caller: &Caller, output: Output) -> Output {
+    let _ = input.send(Input::Called(
+        turn.work,
+        caller.call.clone(),
+        output.clone(),
+    ));
+    output
 }
 
 impl Pipes {
@@ -1149,6 +1168,10 @@ impl Conversation {
                         self.session.call(approval, caller);
                         None
                     }
+                    Input::Called(work, call, output) => {
+                        self.session.called(work, call, output);
+                        None
+                    }
                     Input::Notify(reply) => {
                         let _ = reply.send(self.session.notify());
                         continue;
@@ -1179,7 +1202,8 @@ impl Conversation {
                 }
             };
             let summary = self.session.shown() != before;
-            if summary || !self.session.unsaved().items.is_empty() {
+            let unsaved = self.session.unsaved();
+            if summary || !unsaved.items.is_empty() || !unsaved.outputs.is_empty() {
                 sessions.save(id, &mut self.session)?;
             }
             self.session.publish();

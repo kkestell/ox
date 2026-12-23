@@ -5,6 +5,7 @@ mod lock;
 mod log;
 mod mcp;
 mod server;
+mod told;
 
 use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};

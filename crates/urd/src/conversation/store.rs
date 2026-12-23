@@ -4,10 +4,11 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ApprovalMode, ChildName, ResponseBody, SessionInfo};
+use ur_protocol::{ApprovalMode, ChildName, Output, ResponseBody, SessionInfo};
 
 use super::session::{
-    Author, Image, ImageData, Item, Message, Outcome, Prompt, Session, Setting, State, Stop,
+    Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
+    Stop,
 };
 
 /// Why another session can't reach a paused one.
@@ -42,6 +43,14 @@ CREATE TABLE items (
     body TEXT NOT NULL,
     PRIMARY KEY(session, position)
 ) STRICT, WITHOUT ROWID;
+-- What the tool calls in the items did, by the work and ID of each.
+CREATE TABLE outputs (
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    work INTEGER NOT NULL,
+    call TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session, work, call)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session INTEGER NOT NULL REFERENCES sessions(id),
@@ -56,7 +65,7 @@ CREATE TABLE images (
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 21;";
+PRAGMA user_version = 22;";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -82,6 +91,7 @@ pub(super) struct Stopped {
     pub setup: Setup,
     pub conversation: Option<String>,
     pub items: Vec<Item>,
+    pub outputs: Outputs,
     pub waiting: Vec<Prompt>,
 }
 
@@ -109,7 +119,7 @@ fn needs_schema(db: &Connection) -> Result<bool> {
         return Ok(true);
     }
     ensure!(
-        version == 21,
+        version == 22,
         "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
     );
     Ok(false)
@@ -122,6 +132,18 @@ fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
         items.push(serde_json::from_str(&row?)?);
     }
     Ok(items)
+}
+
+fn outputs(db: &Connection, id: i64) -> Result<Outputs> {
+    let mut query = db.prepare("SELECT work, call, body FROM outputs WHERE session=?")?;
+    let mut rows = query.query([id])?;
+    let mut outputs = Outputs::new();
+    while let Some(row) = rows.next()? {
+        let work = usize::try_from(row.get::<_, i64>(0)?)?;
+        let output = serde_json::from_str::<Output>(&row.get::<_, String>(2)?)?;
+        outputs.insert((work, row.get(1)?), output);
+    }
+    Ok(outputs)
 }
 
 fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
@@ -422,6 +444,7 @@ impl Store {
                 item: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });
         }
+        result.extend(super::session::called(&outputs(&db, id)?));
         let waiting = waiting(&db, id)?;
         if !waiting.is_empty() {
             result.push(super::session::queued(&waiting));
@@ -493,6 +516,7 @@ impl Store {
             setup: setup(&db, id)?,
             conversation: db.query_row(sql, [id], |row| row.get(0))?,
             items: items(&db, id)?,
+            outputs: outputs(&db, id)?,
             waiting: waiting(&db, id)?,
         })
     }
@@ -655,6 +679,17 @@ impl Store {
                     id,
                     i64::try_from(index)?,
                     serde_json::to_string(&session.items[index])?
+                ],
+            )?;
+        }
+        for key @ (work, call) in &unsaved.outputs {
+            tx.execute(
+                "INSERT OR REPLACE INTO outputs VALUES (?, ?, ?, ?)",
+                params![
+                    id,
+                    i64::try_from(*work)?,
+                    call,
+                    serde_json::to_string(&session.outputs[key])?
                 ],
             )?;
         }

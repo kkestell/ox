@@ -2,6 +2,8 @@
 
 use ur_protocol::{Author, Item, Message, SessionInfo, SessionState, Stop, ToolStatus};
 
+use crate::told;
+
 /// Characters of entries in a page.
 const PAGE: usize = 20_000;
 /// Characters shown of a tool call's arguments or of a message waiting.
@@ -26,10 +28,11 @@ fn said(Message { from, text, images }: &Message) -> String {
         // Its output is a tool's result, which stays the agent's own.
         Author::Command {
             description,
-            succeeded,
+            exit,
+            stopped,
             ..
         } => {
-            let how = if *succeeded { "succeeded" } else { "failed" };
+            let how = told::ended(*exit, *stopped);
             format!("Shell command “{description}” ended: {how}")
         }
     }

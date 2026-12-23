@@ -9,7 +9,7 @@ pub(super) use ur_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
 pub(super) use ur_protocol::Stop;
-use ur_protocol::{Approval, Decision, ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState};
 
 use super::pending::Pending;
 use crate::server::Watch;
@@ -63,6 +63,19 @@ pub(super) fn queued(waiting: &[Prompt]) -> ResponseBody {
             .map(|prompt| prompt.message.clone())
             .collect(),
     }
+}
+
+/// What tool calls did, by the work and ID of each.
+pub(super) type Outputs = BTreeMap<(usize, String), Output>;
+
+pub(super) fn called(outputs: &Outputs) -> impl Iterator<Item = ResponseBody> {
+    outputs
+        .iter()
+        .map(|((work, call), output)| ResponseBody::Called {
+            work: *work,
+            call: call.clone(),
+            output: output.clone(),
+        })
 }
 
 /// Who takes part in a turn.
@@ -193,6 +206,8 @@ pub(super) struct Prompt {
 pub(super) struct Unsaved {
     /// Positions of new and changed items.
     pub items: BTreeSet<usize>,
+    /// Keys of new outputs.
+    pub outputs: Vec<(usize, String)>,
     /// IDs of prompts the agent took, to delete.
     pub taken: Vec<i64>,
     /// Whether to delete the user's prompts waiting and record a pause.
@@ -260,6 +275,9 @@ pub(super) struct Session {
     /// Empty before the user's first prompt with text.
     title: String,
     pub items: Vec<Item>,
+    pub outputs: Outputs,
+    /// The outputs watchers have yet to hear of.
+    fresh: Outputs,
     // First unsent byte for growing text; None replaces the whole item.
     changed: BTreeMap<usize, Option<usize>>,
     pub watchers: Vec<Weak<Watch>>,
@@ -311,6 +329,8 @@ impl Session {
             unread,
             title,
             items,
+            outputs: Outputs::new(),
+            fresh: Outputs::new(),
             changed: BTreeMap::new(),
             watchers: Vec::new(),
             paused: false,
@@ -365,6 +385,7 @@ impl Session {
                 .cloned()
                 .enumerate()
                 .map(|(position, item)| ResponseBody::Item { position, item })
+                .chain(called(&self.outputs))
                 .chain((!self.waiting.is_empty()).then(|| queued(&self.waiting)))
                 .chain(self.asking().then(|| self.approvals()))
                 .collect(),
@@ -392,6 +413,7 @@ impl Session {
         });
         let requeued = self.published != self.waiting;
         changed
+            .chain(called(&self.fresh))
             .chain(requeued.then(|| queued(&self.waiting)))
             .chain(self.asked.then(|| self.approvals()))
     }
@@ -404,6 +426,7 @@ impl Session {
             }
         }
         self.changed.clear();
+        self.fresh.clear();
         self.published.clone_from(&self.waiting);
         self.asked = false;
     }
@@ -434,6 +457,14 @@ impl Session {
         } else {
             let _ = caller.send(Ok(turn.permit()));
         }
+    }
+
+    /// Record what the tool call `call` of `work`, which may have ended since, did.
+    pub fn called(&mut self, work: usize, call: String, output: Output) {
+        let key = (work, call);
+        self.unsaved.outputs.push(key.clone());
+        self.fresh.insert(key.clone(), output.clone());
+        self.outputs.insert(key, output);
     }
 
     pub fn unread(&self) -> Option<&str> {

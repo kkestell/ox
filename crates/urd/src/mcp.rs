@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use ur_protocol::{Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
 
-use crate::BUILD_ID;
+use crate::{BUILD_ID, told};
 
 /// What the agent of session `session` must know to use the tools.
 pub fn instructions(session: &str) -> String {
@@ -500,10 +500,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
     urd.send(&Request { id: 1, body })?;
     match urd.receive()?.context("Ur stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
-        ResponseBody::ToolResult { text } => Ok(text),
-        ResponseBody::SessionStarted { session } => Ok(format!(
-            "Started session {session}. Its answers will arrive as a message."
-        )),
+        ResponseBody::ToolResult { output } => told::output(&output),
         _ => Ok("Done.".into()),
     }
 }

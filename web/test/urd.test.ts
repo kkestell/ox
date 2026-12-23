@@ -598,7 +598,7 @@ test("a page shows a session's commands, stops one and shows its end", async () 
         (entry) =>
           entry.kind === "tool" &&
           entry.title === title &&
-          entry.status === "failed",
+          entry.status === "completed",
       ) === true,
   );
   page.stop();

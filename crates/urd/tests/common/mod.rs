@@ -14,8 +14,8 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, Connection, Decision, Hello, HelloReply, PROTOCOL, Paths,
-    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message,
+    Approval, ApprovalMode, Attachments, Connection, Decision, Hello, HelloReply, Output, PROTOCOL,
+    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, read_message,
     write_message,
 };
 
@@ -176,6 +176,16 @@ impl Client {
             .expect("urd closed connection");
         assert_eq!(response.id, id);
         response.body
+    }
+}
+
+/// The work, ID and output of the next call that `watch`, whose request 1 opened a conversation,
+/// hears did something.
+pub fn called(watch: &mut Client) -> (usize, String, Output) {
+    loop {
+        if let ResponseBody::Called { work, call, output } = watch.reply(1) {
+            return (work, call, output);
+        }
     }
 }
 
@@ -343,6 +353,11 @@ impl<'a> Agent<'a> {
     pub fn calling(&self, tool: &str, arguments: &Value) -> JoinHandle<Result<String, String>> {
         let (paths, tool, arguments) = (self.paths.clone(), tool.to_owned(), arguments.clone());
         thread::spawn(move || call(&paths, "project", &tool, &arguments))
+    }
+
+    /// The work, ID and output of the next call that did something.
+    pub fn called(&mut self) -> (usize, String, Output) {
+        called(&mut self.watch)
     }
 
     /// The calls waiting, once they change.
