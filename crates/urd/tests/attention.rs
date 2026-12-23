@@ -87,13 +87,6 @@ fn a_prompt_no_agent_could_take_leaves_the_session_unread() {
     assert_eq!(current(), Some(failed));
 }
 
-/// Has `agent` start a child called `kid` on Pi, in a folder of that name, on `message`.
-fn child(agent: &Agent, message: &str) -> i64 {
-    let kid = json!({"name":"kid", "message":message, "harness":"pi", "directory":"../kid"});
-    agent.call("create_session", &kid).unwrap();
-    session(agent.paths, "kid").id
-}
-
 #[test]
 fn an_agent_notifies_the_user_only_during_a_turn() {
     let (_dir, paths) = roots();
@@ -105,7 +98,8 @@ fn an_agent_notifies_the_user_only_during_a_turn() {
     let answer = json!({"type":"message_update",
         "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":"now wait"}});
     fs::write(folder.join("answer"), format!("{answer}\n")).unwrap();
-    child(&agent, "inspect");
+    let kid = json!({"name":"kid", "message":"inspect", "harness":"pi", "directory":"../kid"});
+    agent.call("create_session", &kid).unwrap();
     send(&paths, agent.id, "two");
     let first = unread(&paths, "project-1", None);
 
