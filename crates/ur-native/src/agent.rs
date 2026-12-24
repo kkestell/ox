@@ -327,7 +327,14 @@ impl<W: Write> Agent<W> {
         let request = Request {
             provider,
             conversation: self.id.clone(),
-            body: responses::body(model, &self.id, &self.instructions, &self.tools.list, input),
+            body: responses::body(
+                provider,
+                model,
+                &self.id,
+                &self.instructions,
+                &self.tools.list,
+                input,
+            ),
         };
         self.serial += 1;
         let serial = self.serial;

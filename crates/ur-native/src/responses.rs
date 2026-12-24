@@ -46,6 +46,7 @@ enum Failure {
 
 /// The body that asks `model` at `effort`, if it takes one, to continue `input`.
 pub fn body(
+    provider: Provider,
     (model, effort): (&str, &str),
     conversation: &str,
     instructions: &str,
@@ -63,6 +64,18 @@ pub fn body(
         "stream":true,
         "prompt_cache_key":conversation,
     });
+    // ChatGPT requires every property of a strict tool. Have it supply the shell's
+    // two flags explicitly so it cannot leave out the command's description.
+    if provider == Provider::ChatGpt {
+        for tool in body["tools"].as_array_mut().expect("tools is a list") {
+            if tool["name"] == "shell" {
+                let schema = &mut tool["parameters"];
+                let properties = schema["properties"].as_object().expect("shell arguments");
+                schema["required"] = json!(properties.keys().collect::<Vec<_>>());
+                tool["strict"] = json!(true);
+            }
+        }
+    }
     if !effort.is_empty() {
         body["reasoning"] = json!({"effort":effort, "summary":"auto"});
         body["include"] = json!(["reasoning.encrypted_content"]);

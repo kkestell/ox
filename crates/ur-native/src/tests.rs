@@ -14,7 +14,30 @@ use ur_harness::{Change, ImageData, ImageType, Item, Outcome, ToolStatus};
 use self::provider::{Fake, model};
 use self::session::Session;
 use crate::accounts::{Accounts, ChatGpt, Vault};
-use crate::provider::Providers;
+use crate::provider::{Provider, Providers};
+use crate::responses;
+
+#[test]
+fn only_chatgpt_requires_every_shell_argument() {
+    let tools = [
+        json!({"name":"shell", "strict":false, "parameters":{
+        "properties":{"command":{"type":"string"}, "description":{"type":"string"},
+            "background":{"type":"boolean"}, "stdin":{"type":"boolean"}},
+        "required":["command", "description"]}}),
+        json!({"name":"read", "strict":false}),
+    ];
+    let request = |provider| responses::body(provider, ("one", ""), "id", "", &tools, &[]);
+    let chat = request(Provider::ChatGpt);
+    let shell = &chat["tools"][0];
+    assert_eq!(shell["strict"], true);
+    let mut required = shell["parameters"]["required"].as_array().unwrap().clone();
+    required.sort_by_key(Value::to_string);
+    assert_eq!(required, ["background", "command", "description", "stdin"]);
+    assert_eq!(chat["tools"][1], tools[1]);
+    for provider in [Provider::OpenCodeGo, Provider::OpenRouter] {
+        assert_eq!(request(provider)["tools"], json!(tools));
+    }
+}
 
 /// Give the harness with its files in `home` an account with `OpenCode` Go.
 fn subscribe(home: &Path) {
