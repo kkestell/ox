@@ -1,5 +1,11 @@
 @import "./tokens.css";
 
+/* A press that opens a menu selects no text. Safari knows only the prefix. */
+[data-opens-menu] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .menu {
   min-width: var(--menu-min-width);
   padding: var(--space-2);
