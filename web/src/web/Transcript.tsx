@@ -35,7 +35,8 @@ import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { SentImages } from "./Images";
 import { Markdown } from "./Markdown";
-import { useStore } from "./store";
+import { useStore, useWaiting } from "./store";
+import { pendingNotices } from "./translate";
 import { ToolBodies } from "./ToolBodies";
 import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
 import styles from "./Transcript.module.css";
@@ -311,12 +312,18 @@ export function Transcript({ session }: { session: SessionId }) {
       : noEntries,
   );
   const entries = useMemo(() => all.filter(visible), [all]);
+  const waiting = useWaiting(session);
+  const notices = useMemo(
+    () => pendingNotices(waiting, all.length).filter(visible),
+    [waiting, all.length],
+  );
   const calls = useMemo(() => callKeys(all), [all]);
   const running = useStore(
     (state) =>
       state.server?.watched?.id === session &&
       state.server.watched.phase === "running",
   );
+  // Only recorded entries count toward the history window and its streaming tail.
   const follow = useTranscriptFollow(entries.length);
   const last = entries.at(-1);
   return (
@@ -329,22 +336,29 @@ export function Transcript({ session }: { session: SessionId }) {
         className={styles.transcript}
       >
         <ol ref={follow.content} className={styles.content}>
-          {entries.slice(follow.first).map((entry) => (
-            <li
-              key={entry.id}
-              className={classNames(
-                (entry.kind === "tool" || entry.kind === "ended") &&
-                  styles.call,
-              )}
-            >
-              <Row
-                entry={entry}
-                call={calls.get(entry.id) ?? ""}
-                streaming={running && entry === last}
-                onDisclosure={follow.disclosed}
-              />
-            </li>
-          ))}
+          {entries
+            .slice(follow.first)
+            .concat(notices)
+            .map((entry) => (
+              <li
+                key={
+                  entry.prompt === undefined
+                    ? entry.id
+                    : `prompt:${entry.prompt}`
+                }
+                className={classNames(
+                  (entry.kind === "tool" || entry.kind === "ended") &&
+                    styles.call,
+                )}
+              >
+                <Row
+                  entry={entry}
+                  call={calls.get(entry.id) ?? ""}
+                  streaming={running && entry === last}
+                  onDisclosure={follow.disclosed}
+                />
+              </li>
+            ))}
         </ol>
       </section>
       {follow.show && (

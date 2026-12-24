@@ -234,6 +234,16 @@ impl Turn {
     }
 }
 
+/// What to send watchers for a changed transcript position.
+#[derive(Clone, Copy)]
+enum Update {
+    Whole,
+    /// First unsent byte of growing text.
+    Append(usize),
+    /// A new message, with the ID it had while waiting.
+    Taken(i64),
+}
+
 pub(super) struct Session {
     /// The session to report each turn to.
     pub parent: Option<i64>,
@@ -263,8 +273,7 @@ pub(super) struct Session {
     pub outputs: Outputs,
     /// The outputs watchers have yet to hear of.
     fresh: Outputs,
-    // First unsent byte for growing text; None replaces the whole item.
-    changed: BTreeMap<usize, Option<usize>>,
+    changed: BTreeMap<usize, Update>,
     pub watchers: Vec<Weak<Watch>>,
     /// Whether the user stopped the agent or its work and has not prompted it since.
     paused: bool,
@@ -372,7 +381,11 @@ impl Session {
                 .iter()
                 .cloned()
                 .enumerate()
-                .map(|(position, item)| ResponseBody::Item { position, item })
+                .map(|(position, item)| ResponseBody::Item {
+                    position,
+                    item,
+                    prompt: None,
+                })
                 .chain(called(&self.outputs))
                 .chain((!self.waiting.is_empty()).then(|| self.untaken()))
                 .chain(self.asking().then(|| self.approvals()))
@@ -384,9 +397,9 @@ impl Session {
 
     /// What watchers have yet to hear.
     pub fn updates(&self) -> impl Iterator<Item = ResponseBody> {
-        let changed = self.changed.iter().map(|(&position, &offset)| {
+        let changed = self.changed.iter().map(|(&position, &update)| {
             let item = &self.items[position];
-            if let (Item::Text { text, complete, .. }, Some(start)) = (item, offset) {
+            if let (Item::Text { text, complete, .. }, Update::Append(start)) = (item, update) {
                 ResponseBody::Append {
                     position,
                     text: text[start..].into(),
@@ -395,6 +408,10 @@ impl Session {
             } else {
                 ResponseBody::Item {
                     position,
+                    prompt: match update {
+                        Update::Taken(id) => Some(id),
+                        Update::Whole | Update::Append(_) => None,
+                    },
                     item: item.clone(),
                 }
             }
@@ -591,7 +608,7 @@ impl Session {
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.unsaved.taken.push(prompt.id);
-        self.add(Item::Message(prompt.message));
+        self.add(Item::Message(prompt.message), Update::Taken(prompt.id));
     }
 
     /// Drop the user's prompts waiting and hold the other messages until the user's next
@@ -660,12 +677,14 @@ impl Session {
                 let steer = self.offered.remove(held.expect("offered to the agent"));
                 self.take(steer);
             }
-            Change::Add(item) => self.add(item),
+            Change::Add(item) => self.add(item, Update::Whole),
             Change::Append(index, delta) => {
                 let Item::Text { text, .. } = &mut self.items[index] else {
                     unreachable!()
                 };
-                self.changed.entry(index).or_insert(Some(text.len()));
+                self.changed
+                    .entry(index)
+                    .or_insert(Update::Append(text.len()));
                 text.push_str(&delta);
             }
             Change::ReplaceText(index, content) => {
@@ -673,15 +692,19 @@ impl Session {
                     unreachable!()
                 };
                 if content.starts_with(text.as_str()) {
-                    self.changed.entry(index).or_insert(Some(text.len()));
+                    self.changed
+                        .entry(index)
+                        .or_insert(Update::Append(text.len()));
                 } else {
-                    self.changed.insert(index, None);
+                    self.changed.insert(index, Update::Whole);
                 }
                 *text = content;
             }
             Change::CompleteText(index) => {
                 if let Item::Text { text, complete, .. } = &mut self.items[index] {
-                    self.changed.entry(index).or_insert(Some(text.len()));
+                    self.changed
+                        .entry(index)
+                        .or_insert(Update::Append(text.len()));
                     *complete = true;
                     self.unsaved.items.insert(index);
                 }
@@ -691,7 +714,7 @@ impl Session {
                     unreachable!()
                 };
                 *status = ToolStatus::Running;
-                self.changed.insert(index, None);
+                self.changed.insert(index, Update::Whole);
                 self.unsaved.items.insert(index);
             }
             Change::ToolFinished(index, outcome, content) => {
@@ -700,7 +723,7 @@ impl Session {
                 };
                 *status = outcome;
                 *result = content;
-                self.changed.insert(index, None);
+                self.changed.insert(index, Update::Whole);
                 self.unsaved.items.insert(index);
             }
             Change::Finish(outcome) => self.finish(outcome),
@@ -746,12 +769,12 @@ impl Session {
         Ok(())
     }
 
-    fn add(&mut self, item: Item) {
+    fn add(&mut self, item: Item, update: Update) {
         let index = self.items.len();
         if !matches!(item, Item::Text { .. }) {
             self.unsaved.items.insert(index);
         }
-        self.changed.insert(index, None);
+        self.changed.insert(index, update);
         if self.title.is_empty() {
             self.title = titled(&item);
         }
@@ -769,7 +792,7 @@ impl Session {
             }
             if close(item, stop) {
                 if matches!(item, Item::Tool { .. }) {
-                    self.changed.insert(index, None);
+                    self.changed.insert(index, Update::Whole);
                 }
                 self.unsaved.items.insert(index);
             }
@@ -785,7 +808,7 @@ impl Session {
         if !self.stopped && (notify || failed || self.part().user) {
             self.mark();
         }
-        self.add(Item::Outcome(outcome));
+        self.add(Item::Outcome(outcome), Update::Whole);
         if self.parent.is_some() {
             self.unsaved.reports.extend(report(&self.items));
         }

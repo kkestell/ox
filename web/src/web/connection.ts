@@ -360,7 +360,11 @@ export class Connection implements Socket {
     const { session, history } = watch;
     switch (response.type) {
       case "item": {
-        const entry = entryOf(response.position, response.item);
+        const entry = entryOf(
+          response.position,
+          response.item,
+          response.prompt,
+        );
         if (history !== null) history.entries.push(entry);
         else {
           const change = { type: "set", entry } as const;

@@ -791,6 +791,9 @@ pub enum ResponseBody {
     Item {
         /// Stable item ID.
         position: usize,
+        /// The prompt this live message takes out of the waiting list, absent on replay.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prompt: Option<i64>,
         /// Full current contents.
         item: Item,
     },
@@ -1502,6 +1505,7 @@ mod tests {
         );
         response(
             ResponseBody::Item {
+                prompt: None,
                 position: 0,
                 item: Item::Message(Message {
                     from: Author::User,

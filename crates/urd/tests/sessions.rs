@@ -168,6 +168,15 @@ fn exited(agent: u32) {
     });
 }
 
+/// A transcript item as it appears on replay, without a live prompt ID.
+fn recorded(position: usize, item: Item) -> ResponseBody {
+    ResponseBody::Item {
+        position,
+        item,
+        prompt: None,
+    }
+}
+
 #[test]
 fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let (_dir, paths) = roots();
@@ -200,11 +209,9 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let send = prompt(id, "stream");
     assert_eq!(request(&paths, send), ResponseBody::Accepted);
     assert_eq!(summary().state, SessionState::Working { work: 2 });
-    let user = ResponseBody::Item {
-        position: 3,
-        item: Item::Message(from_user("stream")),
-    };
+    let user = recorded(3, Item::Message(from_user("stream")));
     let text = |s: &str, complete| ResponseBody::Item {
+        prompt: None,
         position: 4,
         item: Item::Text {
             text: s.into(),
@@ -212,7 +219,15 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
             complete,
         },
     };
-    assert_eq!(view.reply(10), user);
+    let ResponseBody::Item {
+        position: 3,
+        prompt: Some(_),
+        item,
+    } = view.reply(10)
+    else {
+        panic!("expected the live message with its prompt ID")
+    };
+    assert_eq!(item, Item::Message(from_user("stream")));
     assert_eq!(view.reply(10), text("prefix ", false));
     let mut switched = Client::new(&paths);
     switched.send(11, RequestBody::OpenConversation { session: id });
@@ -222,10 +237,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     fs::write(paths.state().join("watched/finish"), []).unwrap();
     assert_eq!(switched.reply(11), text("prefix ", false));
     assert_eq!(switched.reply(11), ResponseBody::SnapshotEnd);
-    let outcome = ResponseBody::Item {
-        position: 5,
-        item: Item::Outcome(Outcome::Completed),
-    };
+    let outcome = recorded(5, Item::Outcome(Outcome::Completed));
     for (mut reader, request) in [(view, 10), (switched, 11)] {
         let mut tail = String::new();
         loop {
@@ -348,6 +360,7 @@ fn stalled_conversation_does_not_block_output_or_commands() {
         ));
     }
     let ResponseBody::Item {
+        prompt: None,
         position: 4,
         item: Item::Text { text, .. },
     } = fast.reply(2)

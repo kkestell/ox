@@ -5,6 +5,7 @@ import {
   type SessionSummary,
   type Snapshot,
 } from "../../src/web/session";
+import { entryOf, pendingNotices } from "../../src/web/translate";
 import { receive, type ServerState } from "../../src/web/state";
 
 const summary = (id: string): SessionSummary => ({
@@ -166,4 +167,51 @@ test("an event that changes nothing keeps the state's identity", () => {
     "s1",
   );
   expect(same).toBe(state);
+});
+
+test("waiting notices use their transcript rows, without queued prompts or steers", () => {
+  const command = {
+    from: {
+      Command: {
+        work: 1,
+        description: "Build",
+        exit: { code: 0 },
+        stopped: false,
+      },
+    },
+    text: "done",
+    images: [],
+  };
+  const notice = { from: "Ur", text: "Restarted", images: [] } as const;
+  const rows = pendingNotices(
+    [
+      { id: 10, queued: false, message: command },
+      { id: 11, queued: false, message: { ...notice, from: "User" } },
+      {
+        id: 12,
+        queued: false,
+        message: { ...notice, from: { Session: "child" } },
+      },
+      { id: 13, queued: true, message: { ...notice, from: "User" } },
+      { id: 14, queued: false, message: notice },
+    ],
+    5,
+  );
+  expect(rows).toEqual([
+    { ...entryOf(5, { Message: command }), prompt: 10 },
+    { ...entryOf(6, { Message: notice }), prompt: 14 },
+  ]);
+});
+
+test("taking one of two identical notices replaces only its own waiting row immediately", () => {
+  const message = { from: "Ur", text: "Restarted", images: [] } as const;
+  const waiting = [10, 11].map((id) => ({ id, queued: false, message }));
+  const entry = entryOf(0, { Message: message }, 10);
+  const state = after([
+    snapshot,
+    { type: "session.reset", session: { ...watched, waiting } },
+    { type: "transcript", session: "s1", change: { type: "set", entry } },
+  ]);
+  expect(state?.watched?.entries).toEqual([entry]);
+  expect(state?.watched?.waiting).toEqual(waiting.slice(1));
 });

@@ -201,6 +201,7 @@ fn corrected_text_supersedes_what_was_added_since_the_last_update() {
     s.apply(Change::ReplaceText(1, "done".into())).unwrap();
     s.apply(Change::CompleteText(1)).unwrap();
     let replaced = ResponseBody::Item {
+        prompt: None,
         position: 1,
         item: text("done", true),
     };
@@ -468,12 +469,21 @@ fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
         store.enqueue(id, &from_user(text), false).unwrap();
     }
     s.wait(store.waiting(id).unwrap());
+    s.publish();
     let before = s.shown();
     let [first, second] = [(); 2].map(|()| s.steer().unwrap());
     s.apply(Change::Taken(first.id)).unwrap();
     // So the change is published.
     assert!(s.shown() != before);
     s.apply(Change::Taken(second.id)).unwrap();
+    let taken: Vec<_> = s
+        .updates()
+        .filter_map(|update| match update {
+            ResponseBody::Item { prompt, .. } => prompt,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(taken, [first.id, second.id]);
     save(&store, id, &mut s);
     let mut info = store.summaries().unwrap().remove(&id).unwrap();
     assert_eq!(info.title, "Look closer");
@@ -530,7 +540,11 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         expected
             .into_iter()
             .enumerate()
-            .map(|(position, item)| ur_protocol::ResponseBody::Item { position, item })
+            .map(|(position, item)| ur_protocol::ResponseBody::Item {
+                position,
+                item,
+                prompt: None
+            })
             .chain([ur_protocol::ResponseBody::Waiting {
                 prompts: vec![
                     Prompt {

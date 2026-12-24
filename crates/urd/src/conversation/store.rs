@@ -451,6 +451,7 @@ impl Store {
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
             result.push(ResponseBody::Item {
+                prompt: None,
                 position: usize::try_from(row.get::<_, i64>(0)?)?,
                 item: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });

@@ -90,10 +90,16 @@ export function receive(
     }
     case "transcript": {
       if (watched?.id !== message.session) return state;
-      const entries = applyChange(watched.entries, message.change);
-      return entries === watched.entries
-        ? state
-        : { ...state, watched: { ...watched, entries } };
+      const { change } = message;
+      const entries = applyChange(watched.entries, change);
+      if (entries === watched.entries) return state;
+      // The item arrives before the next waiting list. Move it in one render.
+      const prompt = change.type === "set" ? change.entry.prompt : undefined;
+      const waiting =
+        prompt === undefined
+          ? watched.waiting
+          : watched.waiting.filter(({ id }) => id !== prompt);
+      return { ...state, watched: { ...watched, entries, waiting } };
     }
   }
 }

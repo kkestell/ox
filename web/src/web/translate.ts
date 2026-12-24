@@ -10,6 +10,8 @@ import type { Entry, ToolStatus } from "./entries";
 import type {
   Approval as Asked,
   Item,
+  Message,
+  Prompt,
   ProcessInfo,
   SessionInfo,
   SessionState,
@@ -110,18 +112,32 @@ function blockText(block: unknown) {
     : JSON.stringify(block, null, 2);
 }
 
-/** The item at `position` in its session. */
-export function entryOf(position: number, item: Item): Entry {
-  const id = position;
+/** While waiting, notifications belong in the transcript, not among the steers. */
+export function isNotification(from: Message["from"]) {
+  return from === "Ur" || (typeof from === "object" && "Command" in from);
+}
+
+/** The provisional tail of a transcript with `count` recorded items. */
+export function pendingNotices(waiting: readonly Prompt[], count: number) {
+  return waiting
+    .filter(({ queued, message }) => !queued && isNotification(message.from))
+    .map(({ id, message }, index) =>
+      entryOf(count + index, { Message: message }, id),
+    );
+}
+
+/** The item at `id` in its session. */
+export function entryOf(id: number, item: Item, prompt?: number): Entry {
   if ("Message" in item) {
     const { from, text, images } = item.Message;
     if (from === "User") return { id, kind: "user", text, images };
-    if (from === "Ur") return { id, kind: "notice", text };
+    const identity = prompt === undefined ? { id } : { id, prompt };
+    if (from === "Ur") return { ...identity, kind: "notice", text };
     if ("Session" in from) {
       return { id, kind: "message", from: from.Session, text };
     }
     const { description, exit, stopped } = from.Command;
-    return { id, kind: "ended", description, exit, stopped, text };
+    return { ...identity, kind: "ended", description, exit, stopped, text };
   }
   if ("Text" in item) {
     const { text, thinking } = item.Text;

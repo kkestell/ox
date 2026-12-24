@@ -680,6 +680,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
         },
     };
     let ended = ResponseBody::Item {
+        prompt: None,
         position: 0,
         item: Item::Outcome(Outcome::Completed),
     };

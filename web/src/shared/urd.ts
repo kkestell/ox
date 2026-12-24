@@ -328,7 +328,7 @@ export type Response = { id: number } & (
   /** Replaces what was said of the same `harness` and `models`. */
   | { type: "usage"; usage: Usage }
   | { type: "snapshot_end" }
-  | { type: "item"; position: number; item: Item }
+  | { type: "item"; position: number; prompt?: number; item: Item }
   | { type: "append"; position: number; text: string; complete: boolean }
   | { type: "waiting"; prompts: Prompt[] }
   /** An image's file in base64. */

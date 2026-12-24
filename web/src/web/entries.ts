@@ -65,8 +65,12 @@ export type EndedEntry = {
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
 
-export type Entry =
-  UserEntry | TextEntry | MessageEntry | ToolEntry | EndedEntry | EndEntry;
+export type Entry = (
+  UserEntry | TextEntry | MessageEntry | ToolEntry | EndedEntry | EndEntry
+) & {
+  /** A live message keeps its waiting prompt's identity when the agent takes it. */
+  prompt?: number;
+};
 
 /** What names a call in its session: its turn, the first being 1, and its ID. */
 export function callKey(work: number, call: string) {
