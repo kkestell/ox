@@ -39,7 +39,6 @@
   line-height: var(--composer-line);
   field-sizing: content;
   resize: none;
-  outline: none;
 }
 
 .editor::placeholder {
@@ -69,4 +68,11 @@
 .action:disabled {
   color: var(--color-on-accent);
   opacity: var(--opacity-muted);
+}
+
+/* As tall as the buttons beside it there. */
+@media (pointer: coarse) {
+  .editor {
+    padding-block: var(--space-5);
+  }
 }

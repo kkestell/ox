@@ -137,3 +137,9 @@
 .error {
   color: var(--color-error);
 }
+
+@media (pointer: coarse) {
+  .effort {
+    min-height: var(--row-height);
+  }
+}

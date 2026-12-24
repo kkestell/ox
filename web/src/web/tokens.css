@@ -86,7 +86,6 @@
   --leading-code: 1.4;
 
   /* Border; a 1px border is written in place. */
-  --focus-ring-width: 3px;
   --quote-rule-width: 3px;
 
   /* Shadow */
@@ -115,6 +114,8 @@
   --detail-min-width: 320px;
   --detail-column-width: 832px;
   --opacity-muted: 0.5;
+  /* What an on-screen keyboard leaves of the window; keyboard.ts sets it. */
+  --visible-height: 100%;
 
   /* Controls */
   --button-color: var(--color-label);
@@ -158,4 +159,28 @@
   --composer-line: 1.4em;
   --composer-lines: 8;
   --composer-action-disc: 24px;
+}
+
+/* Under a finger. Controls are 44px tall, Apple's minimum, and text is at
+   least 16px in every field, as iOS zooms the page into a smaller one. Styles
+   that make one column of the page ask for portrait too: a phone on its side
+   has room for two. */
+@media (pointer: coarse) {
+  :root {
+    --text-xs: 12px;
+    --text-sm: 14px;
+    --text-md: 16px;
+    --text-lg: 17px;
+    --text-xl: 20px;
+
+    --switch-width: 52px;
+    --switch-height: 32px;
+    --slider-thumb-size: 28px;
+    --row-height: 44px;
+    --icon-button-size: 44px;
+    --icon-size: 22px;
+    --icon-sm: 16px;
+    --remove-image-size: 28px;
+    --composer-action-disc: 32px;
+  }
 }

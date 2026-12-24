@@ -16,10 +16,15 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* One focus ring for every control. A control that shows focus another way,
-   such as a row or a menu item, overrides it. */
+/* No focus rings: Ur is not used by tabbing through it. */
 :where(:focus-visible) {
-  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline: none;
+}
+
+/* Centered in what a keyboard leaves of the window, and no taller. */
+dialog:modal {
+  bottom: calc(100% - var(--visible-height));
+  max-height: calc(var(--visible-height) - var(--space-7));
 }
 
 /* An icon is a block, so the element that holds it alone places it. */

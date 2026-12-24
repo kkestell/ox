@@ -13,7 +13,6 @@
   background: var(--color-popover);
   color: var(--color-label);
   box-shadow: var(--shadow-md);
-  outline: none;
 }
 
 /* One from a button opens above or below it, wherever there is more room,

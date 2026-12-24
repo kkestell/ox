@@ -179,3 +179,9 @@
 .status.asking {
   color: var(--color-accent);
 }
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .content {
+    padding-inline: var(--space-6);
+  }
+}

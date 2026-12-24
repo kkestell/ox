@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Setting } from "../../src/shared/urd";
-import { limitAt, limitName, limitsOf } from "../../src/web/usage";
+import { limitAt, limitName, limitsOf, shortest } from "../../src/web/usage";
 
 const minute = 60;
 const hour = 60 * minute;
@@ -33,6 +33,12 @@ test("a session shows the subscription that pays for its model", () => {
 test("a limit is named for its length", () => {
   const name = (seconds: number) => limitName({ seconds, used: 0, resets: 0 });
   expect([5 * hour, 7 * day, 30 * day].map(name)).toEqual(["5h", "7d", "30d"]);
+});
+
+test("the shortest limit is found in any order", () => {
+  const limit = (seconds: number) => ({ seconds, used: 0, resets: 0 });
+  expect(shortest([limit(7 * day), limit(5 * hour)])?.seconds).toBe(5 * hour);
+  expect(shortest([])).toBeUndefined();
 });
 
 test("pace compares use with the time gone", () => {

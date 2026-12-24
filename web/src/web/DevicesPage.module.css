@@ -42,3 +42,9 @@
   color: var(--color-error);
   overflow-wrap: anywhere;
 }
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .rows li {
+    flex-wrap: wrap;
+  }
+}

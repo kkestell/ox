@@ -4,6 +4,7 @@
   position: fixed;
   inset: 0;
   display: flex;
+  max-height: var(--visible-height);
   background: var(--color-background);
 }
 
@@ -95,6 +96,11 @@
   min-width: var(--detail-min-width);
 }
 
+/* Only a phone has it, whose sessions are a page of their own. */
+.back {
+  display: none;
+}
+
 .header {
   border-bottom: 1px solid var(--color-pane-separator);
   background: var(--color-header);
@@ -158,4 +164,47 @@
   width: var(--icon-slot);
   height: var(--icon-slot);
   color: var(--color-label-secondary);
+}
+
+/* A phone shows one pane at a time: the sessions while none is open, and
+   otherwise the one that is, whose processes cover it below its header. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .corner,
+  .window > [role="separator"],
+  .window:not([data-route="none"]) .sidebar,
+  .sidebar[hidden] + .detail .header::before {
+    display: none;
+  }
+
+  .back {
+    display: inline-grid;
+  }
+
+  .detail {
+    min-width: 0;
+  }
+
+  /* Its width there is the user's, for a wider window. */
+  .window[data-route="none"] .sidebar,
+  .processes {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    min-width: 100%;
+  }
+
+  .processes {
+    top: var(--header-height);
+  }
+
+  /* The connection's status shows over the sessions too. */
+  .window[data-route="none"] .detail {
+    visibility: hidden;
+  }
+
+  .status {
+    visibility: visible;
+    width: max-content;
+    max-width: 90%;
+  }
 }

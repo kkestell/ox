@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  ChevronLeft,
   Ellipsis,
   FolderPlus,
   LoaderCircle,
@@ -174,6 +175,7 @@ export function App() {
   useEffect(() => store.start(), []);
   const link = useStore((state) => state.link);
   const title = useStore(titleOf);
+  const route = useStore((state) => state.route.kind);
   const dialog = useStore((state) => state.dialog);
   const settings = useStore((state) => state.settings);
   const agents = useStore((state) => state.server?.agents);
@@ -193,7 +195,7 @@ export function App() {
     document.title = title === "Ur" ? title : `${title} – Ur`;
   }, [title]);
   return (
-    <div className={styles.window}>
+    <div className={styles.window} data-route={route}>
       <div className={styles.corner}>
         <IconButton
           icon={PanelLeft}
@@ -236,6 +238,12 @@ export function App() {
       )}
       <main className={styles.detail}>
         <header className={styles.header}>
+          <IconButton
+            icon={ChevronLeft}
+            label="Sessions"
+            className={styles.back}
+            onClick={() => store.navigate({ kind: "none" })}
+          />
           <h1 className={styles.title}>{title}</h1>
           {sessionId !== null && (
             <>

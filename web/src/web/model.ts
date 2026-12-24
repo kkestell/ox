@@ -520,7 +520,8 @@ export class Model {
     const agent = this.state.server?.agents[0];
     if (agent === undefined) throw new Error("urd runs no agents");
     const draft: Draft = {
-      id: crypto.randomUUID(),
+      // Not randomUUID, which a page from another computer lacks without TLS.
+      id: crypto.getRandomValues(new Uint8Array(16)).toHex(),
       cwd,
       agent: agent.id,
       offers: new Map(),

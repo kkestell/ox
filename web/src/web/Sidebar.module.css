@@ -165,3 +165,9 @@
 .stored svg {
   fill: none;
 }
+
+@media (pointer: coarse) {
+  .newSession {
+    width: var(--icon-button-size);
+  }
+}

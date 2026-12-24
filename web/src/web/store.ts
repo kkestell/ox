@@ -30,12 +30,15 @@ export const store = new Model({
       removeEventListener("blur", listener);
     };
   },
+  // Safari on an iPhone has notifications only for pages on the Home Screen.
   askToNotify() {
+    if (!("Notification" in window)) return;
     if (Notification.permission === "default") {
       void Notification.requestPermission();
     }
   },
   notify({ tag, title, body }, open) {
+    if (!("Notification" in window)) return () => {};
     const notification = new Notification(title, { tag, body });
     notification.onclick = () => {
       window.focus();

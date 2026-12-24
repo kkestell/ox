@@ -1,4 +1,7 @@
 import { ChevronsUpDown } from "lucide-react";
+import { useId } from "react";
+import { Button } from "./Button";
+import { Menu } from "./Menu";
 import styles from "./ModePicker.module.css";
 import type { ApprovalMode } from "../shared/urd";
 
@@ -17,32 +20,33 @@ export function ModePicker({
   disabled: boolean;
   onPick: (mode: ApprovalMode) => void;
 }) {
+  const id = useId();
+  const current = modes.find(({ value }) => value === mode)?.name;
   return (
-    <label
-      className={styles.picker}
-      title="Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do."
-    >
-      <span className={styles.name}>Approvals</span>
-      <span className={styles.control}>
-        <select
-          aria-label="Approvals"
-          value={mode}
-          disabled={disabled}
-          onChange={(event) => {
-            const picked = modes.find(
-              ({ value }) => value === event.target.value,
-            );
-            if (picked !== undefined) onPick(picked.value);
-          }}
-        >
-          {modes.map(({ value, name }) => (
-            <option key={value} value={value}>
-              {name}
-            </option>
-          ))}
-        </select>
+    <>
+      <Button
+        className={styles.picker}
+        aria-label={`Approvals: ${current}`}
+        aria-haspopup="menu"
+        popoverTarget={id}
+        disabled={disabled}
+        title="Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do."
+      >
+        <span className={styles.name}>Approvals</span>
+        {current}
         <ChevronsUpDown aria-hidden />
-      </span>
-    </label>
+      </Button>
+      <Menu
+        id={id}
+        label="Approvals"
+        align="start"
+        items={modes.map(({ value, name }) => ({
+          id: value,
+          label: name,
+          checked: value === mode,
+          onSelect: () => onPick(value),
+        }))}
+      />
+    </>
   );
 }

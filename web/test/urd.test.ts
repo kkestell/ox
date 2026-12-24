@@ -789,3 +789,20 @@ test("another site’s page cannot reach urd", async () => {
   expect((await folder("http://example.com", home)).status).toBe(403);
   expect((await image("any", "example.com")).status).toBe(403);
 });
+
+test("a server at another address answers by its own name alone", async () => {
+  using other = startServer({
+    urd: urdSocket(env),
+    page,
+    hostname: "::1",
+    port: 0,
+  });
+  const ask = (name: string) =>
+    fetch(new URL(folderPath, other.url), {
+      method: "POST",
+      headers: { Host: name, Origin: `http://${name}` },
+      body: home,
+    });
+  expect(await (await ask(other.url.host)).text()).toBe(home);
+  expect((await ask(server.url.host)).status).toBe(403);
+});

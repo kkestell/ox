@@ -229,15 +229,22 @@ cannot message each other.
   - Each limit shows the share used, how that compares with the time gone, and
     how long until it resets. Sessions on one subscription share the latest
     reading.
+  - A phone shows the shortest limit. Tap it for all of them.
   - ChatGPT's comes through the `openai-codex` login of your own Pi, in
     `~/.pi/agent`, because OpenAI doesn't tell the login Ur's Pi runs on.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
+- Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
+  the open one, and on its side both.
 
 ### Daemon, persistence, and recovery
 
 - Run the web server on localhost. It connects to the per-user daemon, `urd`,
   over a private Unix socket.
+  - Reach it from your other devices over a VPN: `UR_WEB_HOST=<name> make dev`
+    also serves it at that name or address of this computer. Open it by exactly
+    that name. It asks for no password, so anyone who can reach the address can
+    run commands as you.
   - The daemon checks client protocol versions and serves multiple clients.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.

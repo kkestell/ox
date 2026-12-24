@@ -24,6 +24,11 @@ export function limitsOf(
   )?.limits;
 }
 
+/** The limit that lasts the shortest, if there are any. */
+export function shortest(limits: readonly UsageLimit[]) {
+  return limits.toSorted((a, b) => a.seconds - b.seconds)[0];
+}
+
 /** What a limit is called: how long it lasts, such as "5h". */
 export function limitName({ seconds }: UsageLimit) {
   return compact(seconds, 1);

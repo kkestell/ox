@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { UsageLimit } from "../shared/urd";
-import { limitAt, limitName, type Pace } from "./usage";
+import { classNames } from "./classNames";
+import popover from "./Popover.module.css";
+import { limitAt, limitName, type Pace, shortest } from "./usage";
 import styles from "./UsageBars.module.css";
 
 const paces: Record<Pace, string> = {
@@ -13,30 +15,58 @@ const paces: Record<Pace, string> = {
 
 const percent = (value: number) => `${value}%`;
 
-/** A subscription's limits: how much of each is used, and when it resets. */
+/**
+ * A subscription's limits: how much of each is used, and when it resets. A
+ * phone has room for the shortest alone, which opens the rest.
+ */
 export function UsageBars({ limits }: { limits: readonly UsageLimit[] }) {
+  const id = useId();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  const first = shortest(limits);
+  if (first === undefined) return null;
+  const all = limits.map((limit) => (
+    <li key={limit.seconds}>
+      <Limit limit={limit} now={now} />
+    </li>
+  ));
   return (
-    <ul aria-label="Subscription usage" className={styles.usage}>
-      {limits.map((limit) => (
-        <Limit key={limit.seconds} limit={limit} now={now} />
-      ))}
-    </ul>
+    <>
+      <ul aria-label="Subscription usage" className={styles.usage}>
+        {all}
+      </ul>
+      <button type="button" className={styles.shortest} popoverTarget={id}>
+        <Limit limit={first} now={now} />
+      </button>
+      <div
+        id={id}
+        popover="auto"
+        role="dialog"
+        aria-label="Subscription usage"
+        data-anchor="start"
+        className={classNames(popover.popover, styles.popover)}
+      >
+        <ul className={styles.stack}>{all}</ul>
+      </div>
+    </>
   );
 }
 
 function Limit({ limit, now }: { limit: UsageLimit; now: number }) {
   const name = limitName(limit);
   const current = limitAt(limit, now);
-  if (current === null) return <li>{name} reset</li>;
+  if (current === null) return <span>{name} reset</span>;
   const { elapsed, pace, left } = current;
   return (
-    <li data-pace={pace} title={`${paces[pace]}. Resets in ${left}.`}>
-      {name}
+    <span
+      className={styles.limit}
+      data-pace={pace}
+      title={`${paces[pace]}. Resets in ${left}.`}
+    >
+      <span>{name}</span>
       <span aria-hidden className={styles.bar}>
         <span
           className={styles.used}
@@ -46,6 +76,6 @@ function Limit({ limit, now }: { limit: UsageLimit; now: number }) {
       </span>
       <span className={styles.percent}>{percent(limit.used)}</span>
       <span>{left}</span>
-    </li>
+    </span>
   );
 }

@@ -59,17 +59,24 @@ async function ask(path: string, body: RequestBody) {
 
 type Relay = { urd: Socket | null };
 
+/**
+ * Serves `page` at `hostname`, a name or address of this computer, and answers
+ * only requests made to it by that name. Whoever reaches it can do all that
+ * the user can in Ur.
+ */
 export function startServer({
   urd: path,
   page,
+  hostname = "127.0.0.1",
   port,
 }: {
   urd: string;
   page: HTMLBundle;
-  port?: number;
+  hostname?: string;
+  port?: number | undefined;
 }) {
   return serve({
-    hostname: "127.0.0.1",
+    hostname,
     ...(port === undefined ? {} : { port }),
     // Browser hot reloading stays off: with it, Bun's dev server drops CSS
     // module imports (https://github.com/oven-sh/bun/issues/18258).

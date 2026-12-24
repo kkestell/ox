@@ -298,7 +298,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await processes.click();
   await button("Stop").click();
   await ready.waitFor();
-  await tab.getByRole("combobox", { name: "Approvals" }).selectOption("manual");
+  await button("Approvals: YOLO").click();
+  await tab.getByRole("menuitemradio", { name: "Manual", exact: true }).click();
   const input = {
     path: "docs/test-plan.md",
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",

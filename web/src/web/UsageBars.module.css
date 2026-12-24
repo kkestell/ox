@@ -13,7 +13,7 @@
   list-style: none;
 }
 
-.usage li {
+.limit {
   --pace-color: var(--color-label-secondary);
 
   display: flex;
@@ -21,19 +21,19 @@
   gap: var(--space-3);
 }
 
-.usage li[data-pace="very-under"] {
+.limit[data-pace="very-under"] {
   --pace-color: var(--color-accent);
 }
 
-.usage li[data-pace="under"] {
+.limit[data-pace="under"] {
   --pace-color: var(--color-under-pace);
 }
 
-.usage li[data-pace="over"] {
+.limit[data-pace="over"] {
   --pace-color: var(--color-over-pace);
 }
 
-.usage li[data-pace="very-over"] {
+.limit[data-pace="very-over"] {
   --pace-color: var(--color-error);
 }
 
@@ -61,4 +61,52 @@
 
 .percent {
   color: var(--pace-color);
+}
+
+/* Only a phone has it. */
+.shortest {
+  display: none;
+}
+
+.popover {
+  padding: var(--space-5) var(--space-6);
+}
+
+/* A limit to a line, their parts in columns. */
+.stack {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: var(--space-5);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.stack li,
+.stack .limit {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+@media (pointer: coarse) {
+  .usage {
+    display: none;
+  }
+
+  .shortest {
+    display: block;
+    min-height: var(--row-height);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-label-secondary);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
 }

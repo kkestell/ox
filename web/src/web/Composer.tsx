@@ -108,7 +108,8 @@ export function Composer({
         value={text}
         rows={1}
         readOnly={readOnly}
-        autoFocus
+        // Not on a phone, where the keyboard would cover the conversation.
+        autoFocus={!matchMedia("(pointer: coarse)").matches}
         onChange={(event) => onChange({ text: event.target.value })}
         onPaste={(event) => {
           const files = pasted(event.clipboardData);

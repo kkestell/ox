@@ -48,3 +48,9 @@
 :where(.button:disabled, .iconButton:disabled) {
   color: var(--color-label-tertiary);
 }
+
+@media (pointer: coarse) {
+  :where(.button) {
+    min-height: var(--row-height);
+  }
+}

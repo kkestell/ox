@@ -39,6 +39,5 @@
 }
 
 .menu button:is(:hover, :focus-visible):enabled {
-  outline: none;
   background: var(--color-fill);
 }
