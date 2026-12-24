@@ -117,7 +117,16 @@
   text-overflow: ellipsis;
 }
 
-.moved {
+.heading,
+.actions {
+  display: contents;
+}
+
+.directory[data-moved="false"] {
+  display: none;
+}
+
+.directory {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -178,6 +187,43 @@
     display: inline-grid;
   }
 
+  .window[data-route="session"] .detail {
+    --header-height: var(--phone-session-header-height);
+  }
+
+  /* Center short titles on the screen. Long ones can use all the space
+     between the back button and the two actions. */
+  .window[data-route="session"] .detail .header {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, max-content) 1fr;
+  }
+
+  .window[data-route="session"] .heading {
+    display: block;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .window[data-route="session"] .heading .title {
+    padding-inline: 0;
+  }
+
+  .heading .directory {
+    display: block;
+    margin-block-start: var(--space-1);
+    font-size: var(--text-xs);
+  }
+
+  .directory span {
+    display: none;
+  }
+
+  .actions {
+    display: flex;
+    justify-self: end;
+    gap: var(--space-4);
+  }
+
   .detail {
     min-width: 0;
   }
@@ -192,7 +238,7 @@
   }
 
   .processes {
-    top: var(--header-height);
+    top: var(--phone-session-header-height);
   }
 
   .window:not([data-route="none"]) .sidebar {

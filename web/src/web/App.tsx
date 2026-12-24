@@ -88,16 +88,18 @@ function Main() {
   );
 }
 
-/** Beside a session's title: the directory its agent moved it to, if it did. */
-function Moved({ id }: { id: SessionId }) {
-  const moved = useStore((state) => {
-    const session = state.server?.sessions.get(id);
-    return session && session.cwd !== session.origin ? session.cwd : null;
-  });
-  if (moved === null) return null;
+/** A phone shows the current directory even when it is still the workspace. */
+function Directory({ id }: { id: SessionId }) {
+  const session = useStore((state) => state.server?.sessions.get(id));
+  if (!session) return null;
   return (
-    <p className={styles.moved} title={moved}>
-      in {folderName(moved)}
+    <p
+      className={styles.directory}
+      data-moved={session.cwd !== session.origin}
+      title={session.cwd}
+    >
+      <span>in </span>
+      {folderName(session.cwd)}
     </p>
   );
 }
@@ -233,13 +235,15 @@ export function App() {
             className={styles.back}
             onClick={() => store.navigate({ kind: "none" })}
           />
-          <h1 className={styles.title}>{title}</h1>
+          <div className={styles.heading}>
+            <h1 className={styles.title}>{title}</h1>
+            {sessionId !== null && <Directory id={sessionId} />}
+          </div>
           {sessionId !== null && (
-            <>
-              <Moved id={sessionId} />
+            <div className={styles.actions}>
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
-            </>
+            </div>
           )}
         </header>
         {link === "open" ? (
