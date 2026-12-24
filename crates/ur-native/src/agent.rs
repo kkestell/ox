@@ -23,9 +23,9 @@ use crate::wire::{Command, Event, Model, Prompt, Start};
 
 /// Asks for the summary that replaces a conversation the model can soon read no longer.
 const SUMMARIZE: &str = "\
-The conversation so far will be replaced by your summary, followed by the user's last message \
-word for word. A model that sees only those and what comes after must be able to continue the \
-work without asking the user to repeat anything.
+The conversation so far will be replaced by the user's last message, word for word, followed by \
+your summary. A model that sees only those and what comes after must be able to continue the work \
+without asking the user to repeat anything.
 
 Write the summary. Include:
 
@@ -34,6 +34,9 @@ Write the summary. Include:
 - Decisions made and the reasons for them.
 - The current state of the work and what remains to be done.
 - Facts the work depends on: file paths, names, errors, and values.
+
+Tool results that end in [cut] were shortened for this request only. You read them whole before, so \
+what you said of them holds. If the work still needs more of one, say to call the tool again.
 
 Leave out anything the rest of the work does not need. Write plain text, not a reply to the user. \
 Do not call tools.";

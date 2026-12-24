@@ -222,7 +222,7 @@ fn a_long_conversation_goes_on_from_a_summary() {
     fake.answer("They said First.");
     let request = fake.request();
     let messages = inputs(&request, "message");
-    let [summary, prompt] = &*messages else {
+    let [prompt, summary] = &*messages else {
         panic!("{messages:?}")
     };
     let summary = summary["content"][0]["text"].as_str().unwrap();

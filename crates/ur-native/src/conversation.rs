@@ -150,15 +150,17 @@ impl Conversation {
                     input.push(output(call, text));
                 }
                 Entry::Summary { text, prompt } => {
+                    // Last, or the model takes the prompt for a new one and begins it again.
                     let summary = format!(
-                        "The conversation before this was replaced by a summary:\n\n{text}\n\n\
-                         The last message before the summary follows, word for word."
+                        "The conversation up to here was replaced by this summary, except for the \
+                         user's last message, which is above:\n\n{text}\n\n\
+                         Continue from where the summary ends. Do not repeat what it says is done."
                     );
                     let summary = Prompt {
                         text: summary,
                         images: Vec::new(),
                     };
-                    input.extend([message(&summary, model), message(prompt, model)]);
+                    input.extend([message(prompt, model), message(&summary, model)]);
                 }
             }
         }
