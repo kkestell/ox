@@ -246,8 +246,13 @@ cannot message each other.
 
 ### Daemon, persistence, and recovery
 
-- Run Ur with `make dev`. It serves the page on localhost and runs the per-user
-  daemon, `urd`, which the page reaches over a private Unix socket.
+- Run Ur with `make install`. It serves the page on localhost and runs the
+  per-user daemon, `urd`, which the page reaches over a private Unix socket. Run
+  it again to update and restart both, even from a session in Ur.
+  - It installs `ur`, `urd` and `ur-agent` in `~/.local/bin`, and has launchd run
+    the first two from each login. It needs macOS.
+  - Run Ur from a checkout with `make dev`. While Ur is installed, set
+    `UR_STATE_DIR`, `UR_DATA_DIR` and `PORT` to keep the two apart.
   - Open it on your other devices, as over a VPN, by choosing one of this
     computer's networks in Settings. Ur remembers the choice, and waits for the
     VPN if it isn't connected. It asks for no password, so anyone who can reach
@@ -256,7 +261,7 @@ cannot message each other.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.
 - Pair devices on the local network from Settings, once `urd` runs with
-  `--remote-port 17841`. Without it, `urd` listens for none.
+  `--remote-port 17841`, as it does installed. Without it, `urd` listens for none.
   - A device scans one code. Both ends prove they hold its secret, over TLS 1.3
     with a post-quantum key exchange.
   - A paired device can do all that the web page can, except read or replace the

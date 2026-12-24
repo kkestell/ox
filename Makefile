@@ -16,6 +16,15 @@ screenshots: web-deps
 	cargo build --locked -p urd -p ur-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun run test/screenshots.ts "$(abspath $(CARGO_TARGET_DIR))/debug/urd" "$(abspath $(SCREENSHOTS_DIR))"
 
+# Install Ur in ~/.local/bin and have launchd run it, restarting it if it is running. Needs macOS.
+.PHONY: install
+install: web-deps
+	cargo build --release --locked -p urd -p ur-native --target-dir "$(CARGO_TARGET_DIR)"
+	cd web && bun build --compile --production src/index.ts --outfile "$(abspath $(CARGO_TARGET_DIR))/release/ur"
+	mkdir -p ~/.local/bin
+	cd "$(CARGO_TARGET_DIR)/release" && install -S ur urd ur-agent ~/.local/bin
+	python3 scripts/install.py
+
 # Install the iOS app on the iPhone paired with this Mac. Needs Xcode.
 .PHONY: install-ios
 install-ios:
