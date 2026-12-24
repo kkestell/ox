@@ -33,6 +33,10 @@ pub const CODEX: &str = "/codex";
 /// The version of the Codex CLI to list models for, above any there is so that none is left out.
 pub const MODELS: &str = "/codex/models?client_version=99.0.0";
 
+/// The efforts that models run at. The list of models also has modes of `OpenAI`'s own agent among
+/// them, such as `ultra`, which models refuse.
+const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 /// Seconds before a token expires to renew it, so none expires during a request.
 const MARGIN: u64 = 60;
 
@@ -218,7 +222,10 @@ pub fn models(answer: Value) -> Result<Vec<Model>> {
         .filter(|model| model.visibility == "list");
     let models = shown.map(|model| {
         let levels = model.supported_reasoning_levels.into_iter();
-        let efforts: Vec<_> = levels.map(|level| level.effort).collect();
+        let efforts = levels.map(|level| level.effort);
+        let efforts: Vec<_> = efforts
+            .filter(|effort| EFFORTS.contains(&&**effort))
+            .collect();
         Model {
             id: model.slug,
             name: model.display_name,
@@ -261,4 +268,13 @@ pub fn limits(answer: Value) -> Result<Vec<UsageLimit>> {
         .collect();
     ensure!(!limits.is_empty(), "ChatGPT told no usage");
     Ok(limits)
+}
+
+#[test]
+fn only_efforts_that_models_run_at_are_offered() {
+    let levels = serde_json::json!([{"effort":"low"}, {"effort":"max"}, {"effort":"ultra"}]);
+    let model = serde_json::json!({"slug":"gpt", "display_name":"GPT", "visibility":"list",
+        "supported_reasoning_levels":levels, "default_reasoning_level":"low"});
+    let models = models(serde_json::json!({"models":[model]})).unwrap();
+    assert_eq!(models[0].efforts, ["low", "max"]);
 }
