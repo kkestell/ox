@@ -165,7 +165,7 @@ stopping the work.
   a child session outside the session's current directory. It asks before every
   web search and fetch, which send data off the machine. It resolves symlinks
   to decide what is outside. Reading the full output of the session's own
-  commands never asks.
+  commands, or the skills in `~/.config/ur/skills`, never asks.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.

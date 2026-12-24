@@ -70,11 +70,16 @@ impl Plan {
         &self.target
     }
 
+    /// Whether it changes a file.
+    #[must_use]
+    pub fn changes(&self) -> bool {
+        matches!(self.call, ToolCall::Write { .. } | ToolCall::Edit { .. })
+    }
+
     /// Whether it changes a file or leaves the session's directory.
     #[must_use]
     pub fn needs_approval(&self) -> bool {
-        matches!(self.call, ToolCall::Write { .. } | ToolCall::Edit { .. })
-            || !self.target.starts_with(&self.directory)
+        self.changes() || !self.target.starts_with(&self.directory)
     }
 }
 
@@ -108,8 +113,7 @@ impl Tools {
     pub fn run(&self, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<Output> {
         let Plan { call, target, .. } = plan;
         let given = path(call);
-        let changes = matches!(call, ToolCall::Write { .. } | ToolCall::Edit { .. });
-        let _changing = changes.then(|| self.changing.lock().unwrap());
+        let _changing = plan.changes().then(|| self.changing.lock().unwrap());
         // Only now, as the wait for another change can outlast the turn.
         ensure!(!cancelled(), "your turn ended before this call could run");
         match call {

@@ -104,6 +104,22 @@ impl Skills {
         }))
     }
 
+    /// Whether `path`, with its symlinks resolved, is in the user's own directory of skills or a
+    /// folder linked from it.
+    #[must_use]
+    pub fn personal(&self, path: &Path) -> bool {
+        let [_, personal] = &self.directories;
+        let within = |directory: &Path| {
+            let directory = directory.canonicalize();
+            directory.is_ok_and(|directory| path.starts_with(directory))
+        };
+        let entries = fs::read_dir(personal).into_iter().flatten().flatten();
+        within(personal)
+            || entries
+                .map(|entry| entry.path())
+                .any(|entry| within(&entry))
+    }
+
     fn read(&self) -> Result<Vec<Skill>> {
         let mut skills = BTreeMap::new();
         for directory in &self.directories {

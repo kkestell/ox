@@ -615,9 +615,13 @@ impl Sessions {
     /// session's mode requires that.
     pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
-        let plan = Plan::new(call, Path::new(&self.directory(id)?))?;
-        let asks = plan.needs_approval() && !self.reads_output(id, &plan);
-        let approval = if self.manual(id) && asks {
+        let directory = self.directory(id)?;
+        let plan = Plan::new(call, Path::new(&directory))?;
+        let asks = self.manual(id)
+            && plan.needs_approval()
+            && !self.reads_skill(&directory, &plan)
+            && !self.reads_output(id, &plan);
+        let approval = if asks {
             Some(named_approval(&caller.call, plan.call(), plan.target())?)
         } else {
             None
@@ -660,6 +664,11 @@ impl Sessions {
     /// The skills for work in `directory`.
     fn skills(&self, directory: &str) -> Skills {
         Skills::new(Path::new(directory), &self.skills)
+    }
+
+    /// Whether `plan` only reads the user's own skills, which they installed for agents to read.
+    fn reads_skill(&self, directory: &str, plan: &Plan) -> bool {
+        !plan.changes() && self.skills(directory).personal(plan.target())
     }
 
     /// The skills the user can run in `directory`.

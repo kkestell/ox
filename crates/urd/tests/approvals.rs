@@ -11,7 +11,9 @@ use std::thread;
 use serde_json::json;
 use ur_protocol::{ApprovalMode, Decision, RequestBody, ResponseBody};
 
-use common::{Agent, Client, no, received, request, roots, scripted, session, until};
+use common::{
+    Agent, Client, install_skill, no, received, request, roots, scripted, session, until,
+};
 
 #[test]
 fn manual_asks_before_changes_and_before_reading_outside() {
@@ -62,6 +64,38 @@ fn manual_asks_before_changes_and_before_reading_outside() {
     assert_eq!(read.unwrap(), "1\tsecret\n");
     let search = json!({"pattern":"*", "path":".."});
     agent.decide(("glob", &search), no(""), |_| ()).unwrap_err();
+}
+
+#[test]
+fn manual_lets_agents_read_the_users_skills_but_not_change_them() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let skills = paths.skills();
+    install_skill(&skills, "plan", "Plan it.");
+    let elsewhere = paths.state().join("elsewhere");
+    install_skill(&elsewhere, "ship", "Ship it.");
+    symlink(elsewhere.join("ship"), skills.join("ship")).unwrap();
+    fs::write(elsewhere.join("secret.txt"), "secret").unwrap();
+    symlink("../../../../elsewhere/secret.txt", skills.join("plan/leak")).unwrap();
+    let mut agent = Agent::working(&paths, ApprovalMode::Manual);
+
+    for (name, text) in [("plan", "Plan it."), ("ship", "Ship it.")] {
+        let folder = skills.join(name);
+        let file = json!({"path":folder.join("SKILL.md")});
+        let read = agent.call("read", &file).unwrap();
+        assert!(read.contains(text), "{read}");
+        let search = json!({"pattern":"it", "path":folder});
+        agent.call("grep", &search).unwrap();
+        let search = json!({"pattern":"*", "path":folder});
+        agent.call("glob", &search).unwrap();
+        let write = json!({"path":folder.join("SKILL.md"), "content":""});
+        agent.decide(("write", &write), no(""), |_| ()).unwrap_err();
+    }
+    // Neither a link out of a skill nor what is beside a linked one is the skill's.
+    for path in [skills.join("plan/leak"), elsewhere.join("secret.txt")] {
+        let read = json!({"path":path});
+        agent.decide(("read", &read), no(""), |_| ()).unwrap_err();
+    }
 }
 
 #[test]
