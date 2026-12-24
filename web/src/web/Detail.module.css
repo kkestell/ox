@@ -14,8 +14,9 @@
 
 /* The composer, and the pickers around it, in the reading column.
    It may shrink, so in a short window what waits gives up its room before
-   the composer does. */
+   the composer does. What is in it can go by its width. */
 .bottom {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: stretch;

@@ -5,6 +5,8 @@ or {
   CssRegularDimension() as $d where {
     $d <: r"(?i)[-+]?[0-9.]+(?:e[-+]?[0-9]+)?(?:px|em|rem|ex|rex|ch|rch|ic|ric|cap|rcap|lh|rlh|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|pt|pc|cm|mm|in|q)",
     not $d <: r"[-+]?(?:0+\.?0*|\.0+)[a-zA-Z]+",
+    // A container's size condition can't use var().
+    not $d <: within CssContainerSizeFeatureInParens(),
     not and {
       $d <: r"1px",
       not $d <: within CssFunction(),

@@ -72,6 +72,16 @@ test("raw values, including var fallbacks, require tokens; references must resol
   );
 });
 
+test("only the size a container is asked for may be raw", async () => {
+  const css = `@import './tokens.css';
+    @container (width < 540px) { .card { width: 8px; color: red; } }
+    @container (300px < width < 400px) { .card { height: 9px; } }
+    @media (width < 640px) { .card { color: var(--fg); } }`;
+  expect(await flagged("Card.module.css", css)).toEqual(
+    ["8px", "red", "9px", "640px"].sort(),
+  );
+});
+
 test("spacing uses the defined scale and exact structural exceptions", async () => {
   const css = `@import './tokens.css';
     .card {

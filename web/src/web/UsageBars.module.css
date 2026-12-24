@@ -63,9 +63,19 @@
   color: var(--pace-color);
 }
 
-/* Only a phone has it. */
+/* In place of the bars, on a phone or in a narrow pane. */
 .shortest {
   display: none;
+  flex: none;
+  min-height: var(--row-height);
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-label-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 /* What it opens shows these. */
@@ -105,15 +115,16 @@
 
   .shortest {
     display: block;
-    flex: none;
-    min-height: var(--row-height);
-    margin-inline-start: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-label-secondary);
-    font: inherit;
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Too narrow for three limits on a line. */
+@container (width < 540px) {
+  .usage {
+    display: none;
+  }
+
+  .shortest {
+    display: block;
   }
 }

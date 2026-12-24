@@ -17,7 +17,8 @@ const percent = (value: number) => `${value}%`;
 
 /**
  * A subscription's limits: how much of each is used, and when it resets. A
- * phone has room for how much of the shortest is used, which opens the rest.
+ * phone or a narrow pane has room for how much of the shortest is used, which
+ * opens the rest.
  */
 export function UsageBars({ limits }: { limits: readonly UsageLimit[] }) {
   const id = useId();
