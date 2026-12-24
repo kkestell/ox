@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import styles from "./Button.module.css";
 import { classNames } from "./classNames";
 
@@ -43,5 +43,20 @@ export function IconButton({
     >
       <Icon aria-hidden />
     </button>
+  );
+}
+
+/** Icon buttons side by side in a header. A phone draws one shape around them. */
+export function HeaderButtons({
+  className,
+  children,
+}: {
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div className={classNames(styles.headerButtons, className)}>
+      {children}
+    </div>
   );
 }

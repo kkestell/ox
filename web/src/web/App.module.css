@@ -117,8 +117,7 @@
   text-overflow: ellipsis;
 }
 
-.heading,
-.actions {
+.heading {
   display: contents;
 }
 
@@ -177,6 +176,10 @@
 /* A phone shows one pane at a time: the sessions while none is open, and
    otherwise the one that is, whose processes cover it below its header. */
 @media (pointer: coarse) and (orientation: portrait) {
+  .window {
+    --header-height: var(--phone-header-height);
+  }
+
   .corner,
   .window > [role="separator"],
   .sidebar[hidden] + .detail .header::before {
@@ -184,11 +187,7 @@
   }
 
   .back {
-    display: inline-grid;
-  }
-
-  .window[data-route="session"] .detail {
-    --header-height: var(--phone-session-header-height);
+    display: flex;
   }
 
   /* Center short titles on the screen. Long ones can use all the space
@@ -219,9 +218,7 @@
   }
 
   .actions {
-    display: flex;
     justify-self: end;
-    gap: var(--space-4);
   }
 
   .detail {
@@ -238,7 +235,7 @@
   }
 
   .processes {
-    top: var(--phone-session-header-height);
+    top: var(--header-height);
   }
 
   .window:not([data-route="none"]) .sidebar {

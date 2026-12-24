@@ -14,7 +14,7 @@ import {
 import { useEffect, useId } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
-import { Button, IconButton } from "./Button";
+import { Button, HeaderButtons, IconButton } from "./Button";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
@@ -204,17 +204,19 @@ export function App() {
         style={{ width: width ?? undefined }}
       >
         <header className={styles.sidebarHeader}>
-          <IconButton
-            icon={Settings}
-            label="Settings"
-            disabled={link !== "open"}
-            onClick={() => store.showSettings()}
-          />
-          <IconButton
-            icon={FolderPlus}
-            label="Add Workspace"
-            onClick={() => store.showAddWorkspace()}
-          />
+          <HeaderButtons>
+            <IconButton
+              icon={Settings}
+              label="Settings"
+              disabled={link !== "open"}
+              onClick={() => store.showSettings()}
+            />
+            <IconButton
+              icon={FolderPlus}
+              label="Add Workspace"
+              onClick={() => store.showAddWorkspace()}
+            />
+          </HeaderButtons>
         </header>
         <nav aria-label="Sessions" className={styles.sessions}>
           <Sidebar />
@@ -229,21 +231,22 @@ export function App() {
       )}
       <main className={styles.detail}>
         <header className={styles.header}>
-          <IconButton
-            icon={ChevronLeft}
-            label="Sessions"
-            className={styles.back}
-            onClick={() => store.navigate({ kind: "none" })}
-          />
+          <HeaderButtons className={styles.back}>
+            <IconButton
+              icon={ChevronLeft}
+              label="Sessions"
+              onClick={() => store.navigate({ kind: "none" })}
+            />
+          </HeaderButtons>
           <div className={styles.heading}>
             <h1 className={styles.title}>{title}</h1>
             {sessionId !== null && <Directory id={sessionId} />}
           </div>
           {sessionId !== null && (
-            <div className={styles.actions}>
+            <HeaderButtons className={styles.actions}>
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
-            </div>
+            </HeaderButtons>
           )}
         </header>
         {link === "open" ? (

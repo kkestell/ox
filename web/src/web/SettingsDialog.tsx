@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { IconButton } from "./Button";
+import { HeaderButtons, IconButton } from "./Button";
 import { DevicesPage } from "./DevicesPage";
 import { ChildSessionsPage, ModelsPage } from "./ModelsPage";
 import { Row } from "./Row";
@@ -37,11 +37,13 @@ export function SettingsDialog({
     >
       <header className={styles.header}>
         <h2>Settings</h2>
-        <IconButton
-          icon={X}
-          label="Close"
-          onClick={() => ref.current?.close()}
-        />
+        <HeaderButtons>
+          <IconButton
+            icon={X}
+            label="Close"
+            onClick={() => ref.current?.close()}
+          />
+        </HeaderButtons>
       </header>
       <nav aria-label="Settings Pages" className={styles.pages}>
         {pages.map((page) => (

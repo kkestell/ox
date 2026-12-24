@@ -10,6 +10,9 @@
   --color-header: var(--color-background);
   --color-popover: light-dark(#fff, #171717);
   --color-floating: light-dark(#fff, #3a3a3c);
+  --color-header-buttons: light-dark(#fff, #262626);
+  --color-header-buttons-rim: light-dark(#e0e0e0, rgb(255 255 255 / 14%));
+  --color-header-button-pressed: light-dark(#e9e9eb, #0c0c0c);
   --color-composer: light-dark(#fff, oklch(0.269 0 0));
   --color-composer-border: light-dark(oklch(0.922 0 0), rgb(255 255 255 / 10%));
   --color-bubble: light-dark(oklch(0.96 0 0), oklch(0.269 0 0));
@@ -93,6 +96,9 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
+  /* The rim is inside, so it takes no room from the buttons. */
+  --shadow-header-buttons:
+    inset 0 0 0 1px var(--color-header-buttons-rim), 0 1px 4px rgb(0 0 0 / 8%);
 
   /* Motion */
   --duration-loop: 1s;
@@ -106,7 +112,7 @@
 
   /* Layout */
   --header-height: 52px;
-  --phone-session-header-height: 60px;
+  --phone-header-height: 60px;
   --sidebar-width: 280px;
   --sidebar-min-width: 220px;
   --sidebar-max-width: 400px;

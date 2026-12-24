@@ -49,8 +49,32 @@
   color: var(--color-label-tertiary);
 }
 
+:where(.headerButtons) {
+  display: contents;
+}
+
 @media (pointer: coarse) {
   :where(.button) {
     min-height: var(--row-height);
+  }
+}
+
+/* A circle around one button, and a capsule around several. */
+@media (pointer: coarse) and (orientation: portrait) {
+  :where(.headerButtons) {
+    --icon-button-color: var(--button-color);
+    display: flex;
+    flex: none;
+    width: fit-content;
+    border-radius: var(--radius-full);
+    background: var(--color-header-buttons);
+    box-shadow: var(--shadow-header-buttons);
+  }
+
+  /* A disc within the shape, behind the icon of one that is on. */
+  .headerButtons > button[aria-pressed="true"] {
+    padding: var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-header-button-pressed) content-box;
   }
 }
