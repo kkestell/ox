@@ -106,6 +106,7 @@ class Page {
   readonly previous: string[] = [];
   readonly sent: Sent[] = [];
   readonly model: Model;
+  readonly initialRoute;
   private events: ConnectionEvents | undefined;
   private onNavigate = () => {};
   private onFocus = () => {};
@@ -167,6 +168,7 @@ class Page {
       unsent,
     };
     this.model = new Model(host);
+    this.initialRoute = this.model.state.route;
     this.model.start();
   }
 
@@ -231,6 +233,11 @@ class Page {
 const watch = (session: string | null): Command => ({
   type: "session.watch",
   session,
+});
+
+test("a reload renders the session before the page starts listening for navigation", () => {
+  const page = new Page("/session/a");
+  expect(page.initialRoute).toEqual({ kind: "session", id: "a" });
 });
 
 test("leaving a session releases its watch, even for an address nothing is listed at", () => {

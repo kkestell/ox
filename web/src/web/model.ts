@@ -176,7 +176,7 @@ export class Model {
     this.state = {
       link: "connecting",
       server: null,
-      route: { kind: "none" },
+      route: routeOf(host.path()),
       focused: host.focused(),
       watching: null,
       answering: new Set(),
@@ -199,7 +199,6 @@ export class Model {
 
   /** Connects and follows the address bar. Returns a function that stops. */
   start(): () => void {
-    this.arrive(routeOf(this.host.path()));
     const stopNavigating = this.host.onNavigate(() =>
       this.arrive(routeOf(this.host.path())),
     );

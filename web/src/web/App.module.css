@@ -208,7 +208,11 @@
     }
 
     .window:not([data-route="none"]) .sidebar {
-      transition: visibility 0s var(--open-duration);
+      /* The list recedes behind the incoming session, as in swipe-back. */
+      translate: -30% 0;
+      transition:
+        translate var(--open-duration) ease-out,
+        visibility 0s var(--open-duration);
     }
 
     .window:not([data-route="none"]) .detail {
