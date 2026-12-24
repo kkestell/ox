@@ -1,0 +1,66 @@
+---
+name: ur-feature
+description: Take an Ur feature from a short plan the user approves, through building and code review, to a one-page report. Use only when the user asks for this skill.
+argument-hint: "[feature]"
+---
+
+# Build an Ur feature
+
+The checkout's `AGENTS.md` governs. This skill adds a plan before the code and a report after the review. Write both in your reply, not in files, and leave out any heading that has nothing under it.
+
+## 1. Plan
+
+Read `AGENTS.md` and the code the feature touches. Then reply with a plan of at most half a page and stop until the user approves it.
+
+```markdown
+**You'll be able to:** what the user can do afterwards that they can't now.
+
+**Out of scope:** what they might expect but won't get.
+
+**Choices**
+
+| Choice | I recommend | Why |
+| --- | --- | --- |
+| What happens to queued prompts when a turn fails? | Hold them until you send another prompt. | Otherwise a usage limit fails every one in turn. |
+
+**Approach:** two to five sentences on where the code goes, what it reuses and what it deletes.
+```
+
+List each choice the user would notice in normal use: what they see and press, what an existing shortcut or default now does, what happens to their work, and any saved data they'd lose. Settle everything else yourself. Don't list rare cases to say you won't handle them.
+
+## 2. Build
+
+Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a way the user would notice, ask. Otherwise do the sensible thing and mention it in the report. Commit in the task workspace. Don't merge or push.
+
+## 3. Review
+
+Start the review the way `AGENTS.md` says, on `openai/gpt-6.3-astra` at high effort. Give it the choices the user made. Fix nothing when the review comes back.
+
+## 4. Report
+
+Reply with a report of at most one page and stop.
+
+```markdown
+**Built:** one or two sentences.
+
+**Different from the plan:** what changed and why.
+
+**Choices you haven't seen:** anything you decided along the way that the user would notice.
+
+**Checks:** what you ran and whether it passed.
+
+**Not checked:** what you couldn't or didn't try.
+
+**Review**
+
+| Finding | Judge | My view |
+| --- | --- | --- |
+| What happens to the user, in a sentence. | Skip | Fix. It happens every time you reopen a draft. |
+| What a cleanup, test or docs change would improve. | Not a bug | Fix. It removes 15 lines. |
+
+**To merge:** anything the user has to do or lose.
+```
+
+List every finding from the review, including the bugs the judge skipped or marked incomplete, and say where you disagree. The judge sees only the bug reports. You know the code and what the user asked for.
+
+Fix only what the user chooses, and merge only when they say so.
