@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
 
@@ -8,7 +9,7 @@ pub(super) use ur_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
 use ur_harness::{Change, Usage};
-use ur_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState};
+use ur_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, Span};
 pub(super) use ur_protocol::{Prompt, Stop};
 
 use super::pending::Pending;
@@ -60,14 +61,62 @@ impl State {
 /// What tool calls did, by the work and ID of each.
 pub(super) type Outputs = BTreeMap<(usize, String), Output>;
 
-pub(super) fn called(outputs: &Outputs) -> impl Iterator<Item = ResponseBody> {
-    outputs
-        .iter()
-        .map(|((work, call), output)| ResponseBody::Called {
-            work: *work,
-            call: call.clone(),
-            output: output.clone(),
-        })
+fn called(((work, call), output): (&(usize, String), &Output)) -> ResponseBody {
+    ResponseBody::Called {
+        work: *work,
+        call: call.clone(),
+        output: output.clone(),
+    }
+}
+
+/// The work each of `items`, a conversation's from its first, belongs to.
+fn works(items: &[Item]) -> impl Iterator<Item = usize> {
+    items.iter().scan(1, |next, item| {
+        let work = *next;
+        *next += usize::from(matches!(item, Item::Outcome(_)));
+        Some(work)
+    })
+}
+
+/// The positions of `span` in a conversation of `length` items.
+fn positions(span: Span, length: usize) -> Range<usize> {
+    let (end, count) = match span {
+        Span::Newest(count) => (length, count.unwrap_or(length)),
+        Span::Earlier { before, count } => (before.min(length), count),
+    };
+    end.saturating_sub(count)..end
+}
+
+/// The rows that show `span` of a conversation's `items`, and what their calls did according to
+/// `outputs`. A call without an item yet counts as one of them.
+pub(super) fn rows(items: &[Item], outputs: &Outputs, span: Span) -> Vec<ResponseBody> {
+    let positions = positions(span, items.len());
+    let mut elsewhere = BTreeSet::new();
+    let mut rows = Vec::new();
+    for (position, (item, work)) in items.iter().zip(works(items)).enumerate() {
+        if positions.contains(&position) {
+            rows.push(ResponseBody::Item {
+                position,
+                work,
+                prompt: None,
+                item: item.clone(),
+            });
+        } else if let Item::Tool { id, .. } = item {
+            elsewhere.insert((work, id.as_str()));
+        }
+    }
+    let shown = |((work, call), _): &(&(usize, String), &Output)| {
+        !elsewhere.contains(&(*work, call.as_str()))
+    };
+    rows.extend(outputs.iter().filter(shown).map(called));
+    rows
+}
+
+/// The row that shows the messages `waiting` in a snapshot, if there are any.
+pub(super) fn untaken(waiting: &[Prompt]) -> Option<ResponseBody> {
+    (!waiting.is_empty()).then(|| ResponseBody::Waiting {
+        prompts: waiting.into(),
+    })
 }
 
 /// Who takes part in a turn.
@@ -375,24 +424,16 @@ impl Session {
         info.title.clone_from(&self.title);
     }
 
-    pub fn watch(&mut self, watch: &Arc<Watch>) {
-        watch.snapshot(
-            self.items
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(position, item)| ResponseBody::Item {
-                    position,
-                    item,
-                    prompt: None,
-                })
-                .chain(called(&self.outputs))
-                .chain((!self.waiting.is_empty()).then(|| self.untaken()))
-                .chain(self.asking().then(|| self.approvals()))
-                .collect(),
-        );
-        self.watchers.retain(|w| w.strong_count() > 0);
-        self.watchers.push(Arc::downgrade(watch));
+    /// Send `watch` the items in `span`, and every change from then on if it has the newest.
+    pub fn watch(&mut self, watch: &Arc<Watch>, span: Span) {
+        let mut rows = rows(&self.items, &self.outputs, span);
+        if let Span::Newest(_) = span {
+            rows.extend(untaken(&self.waiting));
+            rows.extend(self.asking().then(|| self.approvals()));
+            self.watchers.retain(|w| w.strong_count() > 0);
+            self.watchers.push(Arc::downgrade(watch));
+        }
+        watch.snapshot(rows);
     }
 
     /// What watchers have yet to hear.
@@ -408,6 +449,9 @@ impl Session {
             } else {
                 ResponseBody::Item {
                     position,
+                    work: works(&self.items)
+                        .nth(position)
+                        .expect("an item's position"),
                     prompt: match update {
                         Update::Taken(id) => Some(id),
                         Update::Whole | Update::Append(_) => None,
@@ -418,8 +462,10 @@ impl Session {
         });
         let requeued = self.published != self.waiting;
         changed
-            .chain(called(&self.fresh))
-            .chain(requeued.then(|| self.untaken()))
+            .chain(self.fresh.iter().map(called))
+            .chain(requeued.then(|| ResponseBody::Waiting {
+                prompts: self.waiting.clone(),
+            }))
             .chain(self.asked.then(|| self.approvals()))
     }
 
@@ -434,12 +480,6 @@ impl Session {
         self.fresh.clear();
         self.published.clone_from(&self.waiting);
         self.asked = false;
-    }
-
-    fn untaken(&self) -> ResponseBody {
-        ResponseBody::Waiting {
-            prompts: self.waiting.clone(),
-        }
     }
 
     fn asking(&self) -> bool {

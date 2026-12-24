@@ -13,6 +13,7 @@ import type {
   Message,
   Prompt,
   ProcessInfo,
+  Response,
   SessionInfo,
   SessionState,
 } from "../shared/urd";
@@ -117,28 +118,37 @@ export function isNotification(from: Message["from"]) {
   return from === "Ur" || (typeof from === "object" && "Command" in from);
 }
 
-/** The provisional tail of a transcript with `count` recorded items. */
+/** The provisional tail of a transcript with `count` recorded items in all. */
 export function pendingNotices(waiting: readonly Prompt[], count: number) {
   return waiting
     .filter(({ queued, message }) => !queued && isNotification(message.from))
-    .map(({ id, message }, index) =>
-      entryOf(count + index, { Message: message }, id),
-    );
+    .map(({ id, message }, index) => messageOf(count + index, message, id));
 }
 
-/** The item at `id` in its session. */
-export function entryOf(id: number, item: Item, prompt?: number): Entry {
-  if ("Message" in item) {
-    const { from, text, images } = item.Message;
-    if (from === "User") return { id, kind: "user", text, images };
-    const identity = prompt === undefined ? { id } : { id, prompt };
-    if (from === "Ur") return { ...identity, kind: "notice", text };
-    if ("Session" in from) {
-      return { id, kind: "message", from: from.Session, text };
-    }
-    const { description, exit, stopped } = from.Command;
-    return { ...identity, kind: "ended", description, exit, stopped, text };
+/** The message at `id` in its session. */
+function messageOf(id: number, message: Message, prompt?: number): Entry {
+  const { from, text, images } = message;
+  if (from === "User") return { id, kind: "user", text, images };
+  const identity = prompt === undefined ? { id } : { id, prompt };
+  if (from === "Ur") return { ...identity, kind: "notice", text };
+  if ("Session" in from) {
+    return { id, kind: "message", from: from.Session, text };
   }
+  const { description, exit, stopped } = from.Command;
+  return { ...identity, kind: "ended", description, exit, stopped, text };
+}
+
+/** An item of a session. */
+export function entryOf({
+  position: id,
+  work,
+  item,
+  prompt,
+}: Pick<
+  Extract<Response, { type: "item" }>,
+  "position" | "work" | "item" | "prompt"
+>): Entry {
+  if ("Message" in item) return messageOf(id, item.Message, prompt);
   if ("Text" in item) {
     const { text, thinking } = item.Text;
     return { id, kind: thinking ? "thought" : "agent", text };
@@ -148,6 +158,7 @@ export function entryOf(id: number, item: Item, prompt?: number): Entry {
     return {
       id,
       kind: "tool",
+      work,
       call,
       name,
       status: toolStatus[status],

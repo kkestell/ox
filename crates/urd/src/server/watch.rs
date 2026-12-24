@@ -4,16 +4,25 @@ use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
-use ur_protocol::{Response, ResponseBody};
+use ur_protocol::{Response, ResponseBody, Span};
 
 use super::{Client, refusal};
 
-/// A connection's session list and open conversation. Both go through one queue, so the client
-/// gets their snapshots and changes in the order they were made, each snapshot uninterrupted.
+/// A connection's session list, open conversation and the earlier items it is reading. All go
+/// through one queue, so the client gets their snapshots and changes in the order they were made,
+/// each snapshot uninterrupted.
 pub(super) struct Streams {
     tx: SyncSender<Delivery>,
     sessions: Option<Arc<Watch>>,
     conversation: Option<Arc<Watch>>,
+    earlier: Option<Arc<Watch>>,
+}
+
+/// What a client asks to be sent as a stream.
+#[derive(Clone, Copy)]
+pub(super) enum Subject {
+    Sessions,
+    Conversation(i64, Span),
 }
 
 // Queued snapshot markers don't keep superseded conversations alive.
@@ -89,15 +98,11 @@ impl Streams {
             tx,
             sessions: None,
             conversation: None,
+            earlier: None,
         })
     }
 
-    pub fn subscribe(
-        &mut self,
-        client: &Arc<Client>,
-        id: u64,
-        session: Option<i64>,
-    ) -> io::Result<()> {
+    pub fn subscribe(&mut self, client: &Arc<Client>, id: u64, subject: Subject) -> io::Result<()> {
         let watch = Arc::new(Watch {
             id,
             client: Arc::clone(client),
@@ -105,16 +110,25 @@ impl Streams {
             snapshot: Mutex::default(),
         });
         let sessions = &client.sessions;
-        if let Some(session) = session {
-            self.conversation = None;
-            if let Err(error) = sessions.open_conversation(session, &watch) {
-                return Replies::new(client, Some(self)).send(id, refusal(&error));
+        match subject {
+            Subject::Sessions => {
+                self.sessions = None;
+                sessions.watch(&watch);
+                self.sessions = Some(watch);
             }
-            self.conversation = Some(watch);
-        } else {
-            self.sessions = None;
-            sessions.watch(&watch);
-            self.sessions = Some(watch);
+            Subject::Conversation(session, span) => {
+                self.earlier = None;
+                if let Span::Newest(_) = span {
+                    self.conversation = None;
+                }
+                if let Err(error) = sessions.open_conversation(session, span, &watch) {
+                    return Replies::new(client, Some(self)).send(id, refusal(&error));
+                }
+                match span {
+                    Span::Newest(_) => self.conversation = Some(watch),
+                    Span::Earlier { .. } => self.earlier = Some(watch),
+                }
+            }
         }
         Ok(())
     }

@@ -45,6 +45,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Above the first row, as the box is laid out from the bottom. */
+.earlier {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding-block-start: var(--space-6);
+  color: var(--color-label-secondary);
+}
+
+.earlier svg {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
 .content > * + * {
   margin-block-start: var(--space-6);
 }

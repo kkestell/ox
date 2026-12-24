@@ -21,7 +21,7 @@ function view() {
     box = { ...box, ...change };
     const action = follow.measure(box, cause, growthBelow);
     if (action.write !== undefined) write(action.write);
-    return action;
+    return { write: action.write, show: action.show };
   };
   return { step, write };
 }
@@ -30,6 +30,17 @@ const still = { write: undefined, show: false };
 const away = { write: undefined, show: true };
 const stay = (write: number) => ({ write, show: true });
 const pin = { write: 0, show: false };
+
+test("near the start is within three boxes of it, once the box is where it belongs", () => {
+  const follow = transcriptFollow();
+  const near = (minTop: number, top: number) =>
+    follow.measure({ width: 320, height: 200, minTop, top }, "measure", 0)
+      .nearStart;
+  expect(near(-600, 0)).toBe(true);
+  expect(near(-601, 0)).toBe(false);
+  expect(near(-1000, -399)).toBe(false);
+  expect(near(-1000, -400)).toBe(true);
+});
 
 describe("following", () => {
   test("opens and streams at the end, including when short content first overflows", () => {

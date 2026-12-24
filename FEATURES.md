@@ -230,6 +230,8 @@ cannot message each other.
   - Open a child session from the call that started it.
 - See messages from other agents, interruptions, output limits, failures,
   and agent exits.
+- Open a long session at once at its latest entries. Older ones load as you
+  scroll up.
 - Follow live output automatically.
   - Scroll up to pause following, then jump back to the latest entry.
   - Keep your reading position when expanding entries or revealing older history.

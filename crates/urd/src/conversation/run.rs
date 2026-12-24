@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildModel, ChildName, Decision, Output, Paths,
-    ResponseBody, SessionInfo, SkillInfo, ToolCall, WebCall,
+    ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall,
 };
 use ur_skills::Skills;
 use ur_tools::{Plan, Tools};
@@ -153,7 +153,7 @@ pub(crate) enum Action {
 }
 
 enum Input {
-    Open(Arc<Watch>, Sender<()>),
+    Open(Arc<Watch>, Span, Sender<()>),
     Request(Action, Sender<Result<()>>),
     /// The agent wants to run a tool call, if the user allows any approval it needs.
     Call(Option<Approval>, Sender<Result<Permit>>),
@@ -385,21 +385,26 @@ impl Sessions {
         self.summaries.lock().unwrap().update(id, update);
     }
 
-    pub fn open_conversation(&self, id: i64, watch: &Arc<Watch>) -> Result<()> {
+    /// Send `watch` the items in `span` of session `id`'s conversation, and every change from then
+    /// on if it has the newest.
+    pub fn open_conversation(&self, id: i64, span: Span, watch: &Arc<Watch>) -> Result<()> {
         let slot = self.slot(id)?;
         loop {
             let agent = slot.lock().unwrap();
             let Some(live) = agent.clone() else {
-                watch.snapshot(self.store.history(id)?);
-                let mut stopped = self.stopped.lock().unwrap();
-                let watchers = stopped.entry(id).or_default();
-                watchers.retain(|w| w.strong_count() > 0);
-                watchers.push(Arc::downgrade(watch));
+                watch.snapshot(self.store.history(id, span)?);
+                if let Span::Newest(_) = span {
+                    let mut stopped = self.stopped.lock().unwrap();
+                    let watchers = stopped.entry(id).or_default();
+                    watchers.retain(|w| w.strong_count() > 0);
+                    watchers.push(Arc::downgrade(watch));
+                }
                 return Ok(());
             };
             drop(agent);
             let (reply, attached) = mpsc::channel();
-            if live.send(Input::Open(Arc::clone(watch), reply)).is_ok() && attached.recv().is_ok() {
+            let open = Input::Open(Arc::clone(watch), span, reply);
+            if live.send(open).is_ok() && attached.recv().is_ok() {
                 return Ok(());
             }
         }
@@ -1299,8 +1304,8 @@ impl Conversation {
                     rx.recv()?
                 };
                 match input {
-                    Input::Open(watch, reply) => {
-                        self.session.watch(&watch);
+                    Input::Open(watch, span, reply) => {
+                        self.session.watch(&watch, span);
                         let _ = reply.send(());
                         continue;
                     }

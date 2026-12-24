@@ -478,6 +478,21 @@ pub struct Request {
     pub body: RequestBody,
 }
 
+/// Which items of a conversation to send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Span {
+    /// The newest, at most this many of them if given.
+    Newest(Option<usize>),
+    /// The newest of those before others.
+    Earlier {
+        /// The position they come before.
+        before: usize,
+        /// The most to send.
+        count: usize,
+    },
+}
+
 /// Operations accepted by `urd`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -517,10 +532,14 @@ pub enum RequestBody {
     UnpairDevices,
     /// List sessions and the usage of subscriptions, then report new and changed ones.
     WatchSessions,
-    /// Replace this connection's item stream with a fresh snapshot and updates.
+    /// Send items of a conversation, and what their calls did, up to a `SnapshotEnd`. The newest
+    /// replace this connection's item stream, and updates follow them. Earlier ones leave it as it
+    /// is, but the connection's next `OpenConversation` replaces them if they are still coming.
     OpenConversation {
         /// Session ID.
         session: i64,
+        /// Which items.
+        span: Span,
     },
     /// Create a session in a trusted directory once its agent runs on `settings`, and give the
     /// agent its first prompt. If the agent doesn't start or apply them all, there is no session.
@@ -791,6 +810,8 @@ pub enum ResponseBody {
     Item {
         /// Stable item ID.
         position: usize,
+        /// The work it belongs to, as `Called` numbers it.
+        work: usize,
         /// The prompt this live message takes out of the waiting list, absent on replay.
         #[serde(skip_serializing_if = "Option::is_none")]
         prompt: Option<i64>,
@@ -1456,6 +1477,23 @@ mod tests {
     }
 
     #[test]
+    fn spans_have_their_wire_form() {
+        let open = |span, json: &str| {
+            let body = RequestBody::OpenConversation { session: 42, span };
+            let json =
+                format!(r#"{{"id":1,"type":"open_conversation","session":42,"span":{json}}}"#);
+            wire(&Request { id: 1, body }, &json);
+        };
+        open(Span::Newest(None), r#"{"newest":null}"#);
+        open(Span::Newest(Some(32)), r#"{"newest":32}"#);
+        let earlier = Span::Earlier {
+            before: 64,
+            count: 32,
+        };
+        open(earlier, r#"{"earlier":{"before":64,"count":32}}"#);
+    }
+
+    #[test]
     fn watch_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
@@ -1499,14 +1537,11 @@ mod tests {
             ResponseBody::SnapshotEnd,
             r#"{"id":1,"type":"snapshot_end"}"#,
         );
-        request(
-            RequestBody::OpenConversation { session: 42 },
-            r#"{"id":1,"type":"open_conversation","session":42}"#,
-        );
         response(
             ResponseBody::Item {
                 prompt: None,
                 position: 0,
+                work: 1,
                 item: Item::Message(Message {
                     from: Author::User,
                     text: "Read".into(),
@@ -1517,7 +1552,7 @@ mod tests {
                     skill: None,
                 }),
             },
-            r#"{"id":1,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read","images":[{"id":"<id>","media_type":"image/jpeg"}]}}}"#,
+            r#"{"id":1,"type":"item","position":0,"work":1,"item":{"Message":{"from":"User","text":"Read","images":[{"id":"<id>","media_type":"image/jpeg"}]}}}"#,
         );
         response(
             ResponseBody::Append {

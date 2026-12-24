@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { type Cause, transcriptFollow } from "./follow";
-import { extendRows, firstRow } from "./rowWindow";
 
 /** The index of the first of `rows` whose bottom is below `edge`. */
 function leadingRow(rows: HTMLCollection, edge: number) {
@@ -15,21 +14,18 @@ function leadingRow(rows: HTMLCollection, edge: number) {
 }
 
 /**
- * Keeps a transcript of `count` rows following its end while the reader is
- * there, holds the reader's row still while it is not, and mounts older rows
- * as the reader nears them. Attach `viewport` to the scrolling box and
- * `content` to the element whose children are the mounted rows, from
- * `first` on. Call `disclosed` once a row the reader opened or closed has
- * changed in the DOM.
+ * Keeps a transcript following its end while the reader is there, holds the
+ * reader's row still while it is not, and calls `onNearStart` at each change
+ * while the reader is near the first row, for older ones to go before it.
+ * Attach `viewport` to the scrolling box and `content` to the element whose
+ * children are the rows. Call `disclosed` once a row the reader opened or
+ * closed has changed in the DOM.
  */
-export function useTranscriptFollow(count: number) {
+export function useTranscriptFollow(onNearStart: () => void) {
   const viewport = useRef<HTMLElement>(null);
   const content = useRef<HTMLOListElement>(null);
   const apply = useRef<(cause: Cause) => void>(undefined);
   const [show, setShow] = useState(false);
-  // A history only grows while shown, so only the reader moves this.
-  const [first, setFirst] = useState(() => firstRow(count));
-  const committed = useRef(first);
   const disclosed = useCallback(() => apply.current?.("disclosure"), []);
   useLayoutEffect(() => {
     const box = viewport.current;
@@ -49,7 +45,7 @@ export function useTranscriptFollow(count: number) {
       }
       const growthBelow = passage ? below(passage.row) - passage.below : 0;
       const minTop = height - box.scrollHeight;
-      const { write, show } = follow.measure(
+      const { write, show, nearStart } = follow.measure(
         { height, width: box.clientWidth, minTop, top: box.scrollTop },
         hidden ? "reveal" : cause,
         growthBelow,
@@ -64,18 +60,13 @@ export function useTranscriptFollow(count: number) {
       const edge = box.getBoundingClientRect().top;
       const row = list.children.item(leadingRow(list.children, edge));
       passage = row ? { row, below: below(row) } : undefined;
-      const next = extendRows(
-        committed.current,
-        box.scrollTop - minTop,
-        height,
-      );
-      if (next < committed.current) setFirst(next);
+      if (nearStart) onNearStart();
     };
     apply.current = measure;
     const sample = () => measure("measure");
     sample();
     box.addEventListener("scroll", sample);
-    // Every mounted row, and not just the list: one row can grow as much as
+    // Every row, and not just the list: one row can grow as much as
     // another shrinks, moving the reader's row without resizing the list.
     // Border boxes, so padding and borders count as well as content.
     const observer = new ResizeObserver(sample);
@@ -97,16 +88,10 @@ export function useTranscriptFollow(count: number) {
       box.removeEventListener("scroll", sample);
       apply.current = undefined;
     };
-  }, []);
-  useLayoutEffect(() => {
-    if (first === committed.current) return;
-    committed.current = first;
-    apply.current?.("measure");
-  }, [first]);
+  }, [onNearStart]);
   return {
     viewport,
     content,
-    first,
     /** Whether the reader is away from the end. */
     show,
     jump: () => apply.current?.("jump"),

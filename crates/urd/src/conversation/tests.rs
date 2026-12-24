@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 use ur_harness::{Change, ImageType, ToolServer, Usage, UsageLimit};
-use ur_protocol::{ApprovalMode, ResponseBody};
+use ur_protocol::{ApprovalMode, Output, ResponseBody, Span};
 
 use native::{begin, finish, ready, start_with, took, working};
 
 use super::pending::Pending;
-use super::session::{Item, Outcome, ToolStatus};
+use super::session::{Item, Outcome, Outputs, ToolStatus, rows};
 use super::*;
 
 pub(super) fn tools() -> ToolServer {
@@ -203,6 +203,7 @@ fn corrected_text_supersedes_what_was_added_since_the_last_update() {
     let replaced = ResponseBody::Item {
         prompt: None,
         position: 1,
+        work: 1,
         item: text("done", true),
     };
     assert_eq!(s.updates().collect::<Vec<_>>(), [replaced]);
@@ -493,6 +494,62 @@ fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
 }
 
 #[test]
+fn spans_give_each_item_and_output_once_and_the_newest_a_call_without_an_item() {
+    let items = [
+        user("first"),
+        read_call(ToolStatus::Succeeded),
+        Item::Outcome(Outcome::Completed),
+        user("second"),
+        read_call(ToolStatus::Succeeded),
+    ];
+    let Item::Tool { id, .. } = &items[1] else {
+        panic!("expected a call")
+    };
+    let output = |directory: &str| Output::Moved {
+        directory: directory.into(),
+    };
+    // Both turns use the same ID.
+    let outputs = Outputs::from([
+        ((1, id.clone()), output("/one")),
+        ((2, id.clone()), output("/two")),
+        ((2, "to come".into()), output("/three")),
+    ]);
+    // The position and work of each item, and the work and ID of each output.
+    let shown = |span| {
+        let (mut shown, mut did) = (Vec::new(), Vec::new());
+        for row in rows(&items, &outputs, span) {
+            match row {
+                ResponseBody::Item {
+                    position,
+                    work,
+                    item,
+                    prompt: None,
+                } => {
+                    assert_eq!(item, items[position]);
+                    shown.push((position, work));
+                }
+                ResponseBody::Called { work, call, output } => {
+                    assert_eq!(output, outputs[&(work, call.clone())]);
+                    did.push((work, call));
+                }
+                row => panic!("unexpected {row:?}"),
+            }
+        }
+        (shown, did)
+    };
+    let earlier = |before, count| shown(Span::Earlier { before, count });
+    let newest = shown(Span::Newest(Some(2)));
+    assert_eq!(newest.0, [(3, 2), (4, 2)]);
+    assert_eq!(newest.1, [(2, id.clone()), (2, "to come".into())]);
+    let before = earlier(3, 2);
+    assert_eq!(before.0, [(1, 1), (2, 1)]);
+    assert!(before.1.contains(&(1, id.clone())));
+    assert!(!before.1.contains(&(2, id.clone())));
+    assert_eq!(earlier(1, 2).0, [(0, 1)]);
+    assert_eq!(shown(Span::Newest(None)).0.len(), items.len());
+}
+
+#[test]
 fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ur.db");
@@ -529,19 +586,20 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
     );
     let expected = [
-        user("first"),
-        Item::Outcome(Outcome::Completed),
-        user("second"),
-        read_call(ToolStatus::Unknown),
-        Item::Outcome(Outcome::Interrupted),
+        (1, user("first")),
+        (1, Item::Outcome(Outcome::Completed)),
+        (2, user("second")),
+        (2, read_call(ToolStatus::Unknown)),
+        (2, Item::Outcome(Outcome::Interrupted)),
     ];
     assert_eq!(
-        store.history(id).unwrap(),
+        store.history(id, Span::Newest(None)).unwrap(),
         expected
             .into_iter()
             .enumerate()
-            .map(|(position, item)| ur_protocol::ResponseBody::Item {
+            .map(|(position, (work, item))| ur_protocol::ResponseBody::Item {
                 position,
+                work,
                 item,
                 prompt: None
             })

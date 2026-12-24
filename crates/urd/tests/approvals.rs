@@ -12,7 +12,7 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Decision, RequestBody, ResponseBody};
 
 use common::{
-    Agent, Client, install_skill, no, received, request, roots, scripted, session, until,
+    Agent, Client, install_skill, no, open, received, request, roots, scripted, session, until,
 };
 
 #[test]
@@ -161,7 +161,7 @@ fn a_call_ends_with_its_turn_and_is_answered_once() {
     // One who opens the conversation now sees the call too.
     let mut late = Client::new(&paths);
     let session = agent.id;
-    late.send(1, RequestBody::OpenConversation { session });
+    late.send(1, open(session));
     while late.reply(1)
         != (ResponseBody::Approvals {
             approvals: vec![withdrawn.clone()],

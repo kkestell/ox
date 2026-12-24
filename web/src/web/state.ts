@@ -71,6 +71,17 @@ export function receive(
       return message.session.id === watching
         ? { ...state, watched: message.session, resets: state.resets + 1 }
         : state;
+    case "session.earlier":
+      return watched?.id === message.session
+        ? {
+            ...state,
+            watched: {
+              ...watched,
+              entries: [...message.entries, ...watched.entries],
+              outputs: new Map([...message.outputs, ...watched.outputs]),
+            },
+          }
+        : state;
     case "session.approvals":
       return watched?.id === message.session
         ? { ...state, watched: { ...watched, approvals: message.approvals } }

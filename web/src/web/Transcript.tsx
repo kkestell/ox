@@ -26,7 +26,7 @@ import { memo, type ReactNode, useId, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { SessionId } from "./session";
 import {
-  callKeys,
+  callKey,
   type Entry,
   type ToolEntry,
   type ToolStatus,
@@ -35,7 +35,7 @@ import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { SentImages } from "./Images";
 import { Markdown } from "./Markdown";
-import { useStore, useWaiting } from "./store";
+import { store, useStore, useWaiting } from "./store";
 import { pendingNotices } from "./translate";
 import { ToolBodies } from "./ToolBodies";
 import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
@@ -163,16 +163,7 @@ function ToolRow({
   );
 }
 
-/** A tool call, whose output is listed under `call`. */
-function Call({
-  entry,
-  call,
-  onToggle,
-}: {
-  entry: ToolEntry;
-  call: string;
-  onToggle: () => void;
-}) {
+function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
   const running = entry.status === "running";
   // Only a call of the turn under way runs, and an ID is unique within one.
   const asking = useStore(
@@ -183,7 +174,7 @@ function Call({
       ) === true,
   );
   const output = useStore(
-    (state) => state.server?.watched?.outputs.get(call) ?? null,
+    (state) => state.server?.watched?.outputs.get(callKey(entry)) ?? null,
   );
   const directory = useStore((state) => state.server?.watched?.cwd ?? "");
   const view = useMemo(
@@ -207,13 +198,10 @@ function Call({
  */
 const Row = memo(function Row({
   entry,
-  call,
   streaming,
   onDisclosure,
 }: {
   entry: Entry;
-  /** The `callKey` of a tool call, else empty. */
-  call: string;
   streaming: boolean;
   onDisclosure: () => void;
 }) {
@@ -275,7 +263,7 @@ const Row = memo(function Row({
     case "end":
       return null;
     case "tool":
-      return <Call entry={entry} call={call} onToggle={onDisclosure} />;
+      return <Call entry={entry} onToggle={onDisclosure} />;
     case "ended": {
       const { exit, stopped } = entry;
       const good = stopped || ("code" in exit && exit.code === 0);
@@ -292,6 +280,8 @@ const Row = memo(function Row({
 
 const noEntries: readonly Entry[] = [];
 
+const readEarlier = () => void store.readEarlier();
+
 /** Whether an entry has anything to show: agents can leave a block empty. */
 function visible(entry: Entry) {
   if (entry.kind === "user" && entry.images.length > 0) return true;
@@ -302,7 +292,7 @@ function visible(entry: Entry) {
 /**
  * The watched session's entries, newest at the bottom. It follows the newest
  * while the reader is at the end, holds still while the reader is not, and
- * mounts only the newest rows until the reader scrolls up toward older ones.
+ * has older ones read as the reader scrolls up toward them.
  * Key it by session and history, so each history starts at its end.
  */
 export function Transcript({ session }: { session: SessionId }) {
@@ -313,18 +303,18 @@ export function Transcript({ session }: { session: SessionId }) {
   );
   const entries = useMemo(() => all.filter(visible), [all]);
   const waiting = useWaiting(session);
+  const earlier = (all[0]?.id ?? 0) > 0;
+  const count = (all.at(-1)?.id ?? -1) + 1;
   const notices = useMemo(
-    () => pendingNotices(waiting, all.length).filter(visible),
-    [waiting, all.length],
+    () => pendingNotices(waiting, count).filter(visible),
+    [waiting, count],
   );
-  const calls = useMemo(() => callKeys(all), [all]);
   const running = useStore(
     (state) =>
       state.server?.watched?.id === session &&
       state.server.watched.phase === "running",
   );
-  // Only recorded entries count toward the history window and its streaming tail.
-  const follow = useTranscriptFollow(entries.length);
+  const follow = useTranscriptFollow(readEarlier);
   const last = entries.at(-1);
   return (
     <div className={styles.frame}>
@@ -336,30 +326,34 @@ export function Transcript({ session }: { session: SessionId }) {
         className={styles.transcript}
       >
         <ol ref={follow.content} className={styles.content}>
-          {entries
-            .slice(follow.first)
-            .concat(notices)
-            .map((entry) => (
-              <li
-                key={
-                  entry.prompt === undefined
-                    ? entry.id
-                    : `prompt:${entry.prompt}`
-                }
-                className={classNames(
-                  (entry.kind === "tool" || entry.kind === "ended") &&
-                    styles.call,
-                )}
-              >
-                <Row
-                  entry={entry}
-                  call={calls.get(entry.id) ?? ""}
-                  streaming={running && entry === last}
-                  onDisclosure={follow.disclosed}
-                />
-              </li>
-            ))}
+          {entries.concat(notices).map((entry) => (
+            <li
+              key={
+                entry.prompt === undefined ? entry.id : `prompt:${entry.prompt}`
+              }
+              className={classNames(
+                (entry.kind === "tool" || entry.kind === "ended") &&
+                  styles.call,
+              )}
+            >
+              <Row
+                entry={entry}
+                streaming={running && entry === last}
+                onDisclosure={follow.disclosed}
+              />
+            </li>
+          ))}
         </ol>
+        {/* Not a row, so it is never the one held still. */}
+        {earlier && (
+          <div className={styles.earlier}>
+            <LoaderCircle
+              role="img"
+              aria-label="Loading earlier messages"
+              className="spin"
+            />
+          </div>
+        )}
       </section>
       {follow.show && (
         <IconButton

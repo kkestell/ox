@@ -12,8 +12,8 @@ use ur_protocol::{
 };
 
 use common::{
-    Agent, Client, HARNESS, call, called, no, prompt, received, request, roots, scripted, session,
-    until,
+    Agent, Client, HARNESS, call, called, no, open, prompt, received, request, roots, scripted,
+    session, until,
 };
 
 /// Runs until the file `name` appears in the session's directory, then says so.
@@ -98,7 +98,7 @@ fn what_a_call_did_reaches_the_user_and_outlives_the_daemon() {
     drop(daemon);
     let _daemon = scripted(&paths, &[]);
     let mut watch = Client::new(&paths);
-    watch.send(1, RequestBody::OpenConversation { session });
+    watch.send(1, open(session));
     assert_eq!(called(&mut watch), heard);
 }
 

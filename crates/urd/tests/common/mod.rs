@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
     Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Model, Output,
-    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop,
+    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Span, Stop,
     read_message, write_message,
 };
 
@@ -183,6 +183,12 @@ pub fn called(watch: &mut Client) -> (usize, String, Output) {
             return (work, call, output);
         }
     }
+}
+
+/// Opens all of `session`'s conversation.
+pub fn open(session: i64) -> RequestBody {
+    let span = Span::Newest(None);
+    RequestBody::OpenConversation { session, span }
 }
 
 pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
@@ -368,8 +374,7 @@ impl<'a> Agent<'a> {
         let start = starting(paths, "project", HARNESS, &[], mode, "wait");
         let id = started(request(paths, start));
         let mut watch = Client::new(paths);
-        let open = RequestBody::OpenConversation { session: id };
-        watch.send(1, open);
+        watch.send(1, open(id));
         while watch.reply(1) != ResponseBody::SnapshotEnd {}
         received(paths, "project", 1);
         Self { paths, id, watch }

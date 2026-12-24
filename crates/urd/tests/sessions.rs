@@ -18,10 +18,13 @@ use rustix::process::{Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use ur_protocol::{
     ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Output, Paths,
-    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop, Usage, UsageLimit,
+    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Span, Stop, Usage,
+    UsageLimit,
 };
 
-use common::{Client, Daemon, HANG, HARNESS, called, pid, prompt, request, roots, until, urd};
+use common::{
+    Client, Daemon, HANG, HARNESS, called, open, pid, prompt, request, roots, until, urd,
+};
 use loopback::has;
 
 struct Server<'a> {
@@ -169,9 +172,10 @@ fn exited(agent: u32) {
 }
 
 /// A transcript item as it appears on replay, without a live prompt ID.
-fn recorded(position: usize, item: Item) -> ResponseBody {
+fn recorded(position: usize, work: usize, item: Item) -> ResponseBody {
     ResponseBody::Item {
         position,
+        work,
         item,
         prompt: None,
     }
@@ -200,19 +204,19 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     assert_eq!(working.state, SessionState::Working { work: 1 });
     assert_eq!(summary().state, SessionState::Ready);
     let mut view = Client::new(&paths);
-    view.send(10, RequestBody::OpenConversation { session: id });
+    view.send(10, open(id));
     let mut begun = Vec::new();
     while let item @ ResponseBody::Item { .. } = view.reply(10) {
         begun.push(item);
     }
     assert_eq!(begun.len(), 3);
-    let send = prompt(id, "stream");
-    assert_eq!(request(&paths, send), ResponseBody::Accepted);
+    server.send(id, "stream");
     assert_eq!(summary().state, SessionState::Working { work: 2 });
-    let user = recorded(3, Item::Message(from_user("stream")));
+    let user = recorded(3, 2, Item::Message(from_user("stream")));
     let text = |s: &str, complete| ResponseBody::Item {
         prompt: None,
         position: 4,
+        work: 2,
         item: Item::Text {
             text: s.into(),
             thinking: false,
@@ -221,6 +225,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     };
     let ResponseBody::Item {
         position: 3,
+        work: 2,
         prompt: Some(_),
         item,
     } = view.reply(10)
@@ -230,14 +235,14 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     assert_eq!(item, Item::Message(from_user("stream")));
     assert_eq!(view.reply(10), text("prefix ", false));
     let mut switched = Client::new(&paths);
-    switched.send(11, RequestBody::OpenConversation { session: id });
+    switched.send(11, open(id));
     for expected in begun.iter().chain([&user]) {
         assert_eq!(switched.reply(11), *expected);
     }
     fs::write(paths.state().join("watched/finish"), []).unwrap();
     assert_eq!(switched.reply(11), text("prefix ", false));
     assert_eq!(switched.reply(11), ResponseBody::SnapshotEnd);
-    let outcome = recorded(5, Item::Outcome(Outcome::Completed));
+    let outcome = recorded(5, 2, Item::Outcome(Outcome::Completed));
     for (mut reader, request) in [(view, 10), (switched, 11)] {
         let mut tail = String::new();
         loop {
@@ -268,7 +273,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     history.send(5, RequestBody::WatchSessions);
     assert_eq!(history.reply(5), ResponseBody::Session { session: stopped });
     assert_eq!(history.reply(5), ResponseBody::SnapshotEnd);
-    history.send(6, RequestBody::OpenConversation { session: id });
+    history.send(6, open(id));
     let done = [
         user,
         text("prefix middle end", true),
@@ -278,6 +283,43 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     for expected in begun.into_iter().chain(done) {
         assert_eq!(history.reply(6), expected);
     }
+}
+
+#[test]
+fn a_conversation_opens_at_its_newest_items_and_reads_earlier_ones_live_or_stopped() {
+    let (_dir, paths) = roots();
+    let server = serve(&paths);
+    let id = server.begin("long");
+    let mut client = Client::new(&paths);
+    let mut positions = |request, body| {
+        client.send(request, body);
+        let mut positions = Vec::new();
+        loop {
+            match client.reply(request) {
+                ResponseBody::Item { position, .. } => positions.push(position),
+                ResponseBody::SnapshotEnd => return positions,
+                body => panic!("unexpected {body:?}"),
+            }
+        }
+    };
+    let mut read = |request| {
+        let newest = RequestBody::OpenConversation {
+            session: id,
+            span: Span::Newest(Some(1)),
+        };
+        assert_eq!(positions(request, newest), [2]);
+        for (index, (before, expected)) in [(2, vec![1]), (1, vec![0])].into_iter().enumerate() {
+            let span = Span::Earlier { before, count: 1 };
+            let earlier = RequestBody::OpenConversation { session: id, span };
+            assert_eq!(positions(request + 1 + index as u64, earlier), expected);
+        }
+    };
+    read(1);
+    common::park(&paths, id);
+    read(4);
+    // The conversation is still open: reading earlier items didn't end its updates.
+    server.send(id, "one");
+    while !matches!(client.reply(4), ResponseBody::Item { position: 3, .. }) {}
 }
 
 #[test]
@@ -295,7 +337,7 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
         json!({"Outcome":"Completed"}),
     ];
     let mut open = |request, states: &[SessionState]| {
-        client.send(request, RequestBody::OpenConversation { session: id });
+        client.send(request, open(id));
         for state in states {
             let ResponseBody::Session { session } = client.reply(1) else {
                 panic!("expected a summary")
@@ -340,7 +382,7 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     fs::write(dir.join("events"), format!("{message}\n")).unwrap();
     fs::write(dir.join("answer"), format!("{message}\n")).unwrap();
     let mut stalled = Client::new(&paths);
-    stalled.send(1, RequestBody::OpenConversation { session: id });
+    stalled.send(1, open(id));
     while stalled.reply(1) != ResponseBody::SnapshotEnd {}
     server.send(id, "inspect");
     assert!(matches!(
@@ -352,7 +394,7 @@ fn stalled_conversation_does_not_block_output_or_commands() {
         ResponseBody::Item { position: 4, .. }
     ));
     let mut fast = Client::new(&paths);
-    fast.send(2, RequestBody::OpenConversation { session: id });
+    fast.send(2, open(id));
     for expected in 0..4 {
         assert!(matches!(
             fast.reply(2),
@@ -363,6 +405,7 @@ fn stalled_conversation_does_not_block_output_or_commands() {
         prompt: None,
         position: 4,
         item: Item::Text { text, .. },
+        ..
     } = fast.reply(2)
     else {
         panic!("missing answer")
@@ -555,7 +598,7 @@ fn sessions_resume_after_archive_restart_and_park() {
     };
     assert!(message.contains("archived"), "{message}");
     let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     let mut history = Vec::new();
     while let ResponseBody::Item { item, .. } = view.reply(1) {
         history.push(serde_json::to_value(item).unwrap());
@@ -620,7 +663,7 @@ fn accept(paths: &Paths, session: i64, text: &str) {
 /// The prompts waiting for `session`'s agent, as a new view of the conversation shows them.
 fn waiting(paths: &Paths, session: i64) -> Vec<String> {
     let mut view = Client::new(paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     let mut waiting = Vec::new();
     loop {
         match view.reply(1) {
@@ -664,7 +707,7 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     };
     assert_eq!(queue.len(), 2);
     let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     while view.reply(1) != ResponseBody::SnapshotEnd {}
     fs::write(&start, []).unwrap();
     assert_eq!(next_queue(&mut view), [second]);
@@ -731,7 +774,7 @@ fn queued_prompts_change_until_their_turns_begin_with_or_without_an_agent() {
     let session = server.begin("queue");
     let open = || {
         let mut view = Client::new(&paths);
-        view.send(1, RequestBody::OpenConversation { session });
+        view.send(1, open(session));
         while view.reply(1) != ResponseBody::SnapshotEnd {}
         view
     };
@@ -891,7 +934,7 @@ fn a_failed_start_keeps_its_prompt_for_the_next_send() {
     let server = serve(&paths);
     let session = server.stalled("startup");
     let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     while view.reply(1) != ResponseBody::SnapshotEnd {}
     let mut list = watch(&paths);
     accept(&paths, session, "kept");
@@ -1275,7 +1318,7 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
     let manual = RequestBody::SetApprovalMode { session, mode };
     assert_eq!(request(agent.paths, manual), ResponseBody::Accepted);
     let mut watch = Client::new(agent.paths);
-    watch.send(1, RequestBody::OpenConversation { session });
+    watch.send(1, open(session));
     let (mut stream, _) = agent.send("Write it down.");
     let input = json!({"path":"new.txt", "content":"red"});
     use_tool(&mut stream, "write", &input);

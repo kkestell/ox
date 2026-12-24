@@ -26,6 +26,12 @@ export type Cause = "measure" | "reveal" | "disclosure" | "jump";
 /** How close to the end, in pixels, still counts as at the end. */
 const band = 8;
 
+/**
+ * How close to the start, in heights of the box, is near it: far enough that
+ * older rows arrive before the reader does.
+ */
+const lead = 3;
+
 /** One per visible transcript. */
 export function transcriptFollow() {
   let previous: Sample | undefined;
@@ -42,7 +48,8 @@ export function transcriptFollow() {
   /**
    * Where to scroll, if anywhere, after `sample`, given `growthBelow`, how
    * much the content below the reader's row grew since the last sample; and
-   * whether to show the jump to the end.
+   * whether to show the jump to the end, and whether the reader is near the
+   * start.
    */
   function measure(sample: Sample, cause: Cause, growthBelow: number) {
     const clamp = (value: number) =>
@@ -79,7 +86,11 @@ export function transcriptFollow() {
     previous = { ...sample, top };
     owed = 0;
     requested = target;
-    return { write: target !== top ? target : undefined, show: !following };
+    return {
+      write: target !== top ? target : undefined,
+      show: !following,
+      nearStart: target - sample.minTop <= lead * sample.height,
+    };
   }
 
   /**

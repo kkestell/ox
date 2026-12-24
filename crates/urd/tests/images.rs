@@ -6,7 +6,7 @@ use std::fs;
 
 use ur_protocol::{ApprovalMode, Attachments, Item, RequestBody, ResponseBody};
 
-use common::{Client, received, request, roots, scripted, started, starting};
+use common::{Client, open, received, request, roots, scripted, started, starting};
 
 /// The start of a PNG file, in base64.
 const PNG: &str = "iVBORw0KGgo=";
@@ -27,7 +27,7 @@ fn an_image_reaches_the_agent_and_whoever_opens_the_conversation() {
         assert!(agent.contains(PNG), "{agent}");
 
         let mut watch = Client::new(&paths);
-        watch.send(1, RequestBody::OpenConversation { session });
+        watch.send(1, open(session));
         let ResponseBody::Item {
             item: Item::Message(message),
             ..

@@ -7,7 +7,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 pub(crate) use watch::Watch;
-use watch::{Replies, Streams};
+use watch::{Replies, Streams, Subject};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
@@ -214,19 +214,18 @@ fn later(
     Ok(None)
 }
 
-/// Have request `id` watch `session`, or the list without one, on the client's `streams`, which
-/// its first watch starts.
+/// Have request `id` get `subject` on the client's `streams`, which the first such request starts.
 fn subscribe(
     client: &Arc<Client>,
     streams: &mut Option<Streams>,
     id: u64,
-    session: Option<i64>,
+    subject: Subject,
 ) -> io::Result<Outcome> {
     let streams = match streams {
         Some(streams) => streams,
         none => none.insert(Streams::new(client)?),
     };
-    streams.subscribe(client, id, session)?;
+    streams.subscribe(client, id, subject)?;
     Ok(None)
 }
 
@@ -257,9 +256,9 @@ fn carry_out(
     let replies = Replies::new(client, streams.as_ref());
     let act = |session, action| accepted(sessions.request(session, action));
     let result = match body {
-        RequestBody::WatchSessions => return subscribe(client, streams, id, None),
-        RequestBody::OpenConversation { session } => {
-            return subscribe(client, streams, id, Some(session));
+        RequestBody::WatchSessions => return subscribe(client, streams, id, Subject::Sessions),
+        RequestBody::OpenConversation { session, span } => {
+            return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
