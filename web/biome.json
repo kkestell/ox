@@ -76,26 +76,7 @@
                   }
                 ]
               }
-            },
-            "noRestrictedGlobals": {
-              "level": "error",
-              "options": {
-                "deniedGlobals": {
-                  "localStorage": "Use storage.ts: storage a browser refuses throws.",
-                  "sessionStorage": "Use storage.ts: storage a browser refuses throws."
-                }
-              }
             }
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/web/storage.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedGlobals": "off"
           }
         }
       }

@@ -4,12 +4,6 @@
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
 
-export type Hello = {
-  name: string;
-  build: string;
-  pid: number;
-};
-
 export type HarnessInfo = { id: string; name: string };
 
 export type Choice = { value: string; name: string };

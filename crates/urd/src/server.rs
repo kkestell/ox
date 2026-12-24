@@ -1,6 +1,5 @@
 mod watch;
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufReader};
 use std::net::{Shutdown, TcpStream};
@@ -12,12 +11,11 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
-    ChildModel, ClientInfo, HarnessInfo, Hello, Model, Output, Paths, Request, RequestBody,
-    Response, ResponseBody, SkillInfo, Welcome, read_message, write_message,
+    ChildModel, HarnessInfo, Model, Output, Paths, Request, RequestBody, Response, ResponseBody,
+    SkillInfo, read_message, write_message,
 };
 
 use crate::{
-    BUILD_ID,
     conversation::{Action, Harness, Sessions},
     log::Log,
     remote::Remote,
@@ -41,7 +39,6 @@ pub struct Server {
     log: Log,
     sessions: Arc<Sessions>,
     remote: Option<Arc<Remote>>,
-    clients: Mutex<Clients>,
 }
 
 impl Server {
@@ -50,7 +47,6 @@ impl Server {
             log,
             sessions,
             remote,
-            clients: Mutex::default(),
         })
     }
 
@@ -103,7 +99,7 @@ impl Server {
             pairing,
         });
         thread::Builder::new().spawn(move || {
-            if let Err(error) = handle(&client, &server.clients) {
+            if let Err(error) = requests(&client) {
                 server.log.line(&format!("dropping a client: {error}"));
             }
             let _ = client.stream.shutdown(Shutdown::Both);
@@ -140,47 +136,6 @@ impl PairingAccess {
     }
 }
 
-#[derive(Default)]
-struct Clients {
-    next: u64,
-    connected: BTreeMap<u64, ClientInfo>,
-}
-
-impl Clients {
-    fn list(&self) -> Vec<ClientInfo> {
-        self.connected.values().cloned().collect()
-    }
-}
-
-/// Removes this connection on every exit, including a failed write of the welcome.
-struct Registration<'a> {
-    clients: &'a Mutex<Clients>,
-    key: u64,
-}
-
-impl<'a> Registration<'a> {
-    fn add(clients: &'a Mutex<Clients>, hello: Hello) -> Self {
-        let mut registry = clients.lock().unwrap();
-        let key = registry.next;
-        registry.next += 1;
-        registry.connected.insert(
-            key,
-            ClientInfo {
-                name: hello.name,
-                build: hello.build,
-                pid: hello.pid,
-            },
-        );
-        Self { clients, key }
-    }
-}
-
-impl Drop for Registration<'_> {
-    fn drop(&mut self) {
-        self.clients.lock().unwrap().connected.remove(&self.key);
-    }
-}
-
 struct Client {
     stream: UnixStream,
     // Serialize lines, not shutdown: a blocked write must be interruptible.
@@ -203,27 +158,6 @@ impl Client {
 fn refusal(error: &anyhow::Error) -> ResponseBody {
     ResponseBody::Error {
         message: format!("{error:#}"),
-    }
-}
-
-fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
-    let stream = &client.stream;
-    let mut reader = BufReader::new(stream);
-    let Some(hello) = read_message(&mut reader)? else {
-        return Ok(());
-    };
-    let _registration = Registration::add(clients, hello);
-    let welcome = Welcome {
-        build: BUILD_ID.to_owned(),
-        pid: std::process::id(),
-    };
-    write_message(stream, &welcome)?;
-    requests(client, clients, reader)
-}
-
-fn connected(clients: &Mutex<Clients>) -> ResponseBody {
-    ResponseBody::Clients {
-        clients: clients.lock().unwrap().list(),
     }
 }
 
@@ -300,14 +234,11 @@ fn skills(result: anyhow::Result<Vec<SkillInfo>>) -> anyhow::Result<ResponseBody
     result.map(|skills| ResponseBody::Skills { skills })
 }
 
-fn requests(
-    client: &Arc<Client>,
-    clients: &Mutex<Clients>,
-    mut reader: BufReader<&UnixStream>,
-) -> io::Result<()> {
+fn requests(client: &Arc<Client>) -> io::Result<()> {
+    let mut reader = BufReader::new(&client.stream);
     let mut streams = None;
     while let Some(Request { id, body }) = read_message(&mut reader)? {
-        if let Some(result) = carry_out(client, clients, &mut streams, id, body)? {
+        if let Some(result) = carry_out(client, &mut streams, id, body)? {
             let body = result.unwrap_or_else(|error| refusal(&error));
             Replies::new(client, streams.as_ref()).send(id, body)?;
         }
@@ -318,7 +249,6 @@ fn requests(
 /// Carry out request `id`.
 fn carry_out(
     client: &Arc<Client>,
-    clients: &Mutex<Clients>,
     streams: &mut Option<Streams>,
     id: u64,
     body: RequestBody,
@@ -327,7 +257,6 @@ fn carry_out(
     let replies = Replies::new(client, streams.as_ref());
     let act = |session, action| accepted(sessions.request(session, action));
     let result = match body {
-        RequestBody::ListClients => Ok(connected(clients)),
         RequestBody::WatchSessions => return subscribe(client, streams, id, None),
         RequestBody::OpenConversation { session } => {
             return subscribe(client, streams, id, Some(session));

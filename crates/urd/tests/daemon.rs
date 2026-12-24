@@ -1,109 +1,56 @@
 //! Exercise the daemon as a separate process with private state and data roots.
 
 use std::fs;
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::ExitStatusExt;
 
 use rustix::process::Signal;
-use ur_protocol::{
-    ClientInfo, Connection, Hello, Request, RequestBody, ResponseBody, Welcome, read_message,
-    write_message,
-};
+use ur_protocol::{Connection, Request, RequestBody, Response, ResponseBody, read_message};
 
 mod common;
-use common::{Daemon, connect, raw, roots, until};
+use common::{Daemon, raw, roots, until};
 
-fn list(connection: &mut Connection) -> Vec<ClientInfo> {
-    connection
-        .send(&Request {
-            id: 9,
-            body: RequestBody::ListClients,
-        })
-        .unwrap();
+/// Checks that `connection` still gets answers.
+fn answers(connection: &mut Connection) {
+    let body = RequestBody::ListHarnesses;
+    connection.send(&Request { id: 9, body }).unwrap();
     let response = connection.receive().unwrap().unwrap();
     assert_eq!(response.id, 9);
-    let ResponseBody::Clients { clients } = response.body else {
-        panic!("expected client list")
-    };
-    clients
-}
-
-fn client(name: &str) -> ClientInfo {
-    ClientInfo {
-        name: name.to_owned(),
-        build: format!("build-{name}"),
-        pid: std::process::id(),
-    }
+    assert!(matches!(response.body, ResponseBody::Harnesses { .. }));
 }
 
 #[test]
-fn handshake_reports_build_and_pid() {
+fn only_the_user_can_open_urds_directories() {
     let (_dir, paths) = roots();
     for dir in [paths.state(), paths.data()] {
         fs::create_dir(dir).unwrap();
         fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let mut daemon = Daemon::start(&paths);
-    let connection = daemon.connect(&paths);
-    assert_eq!(
-        connection.urd(),
-        &Welcome {
-            build: "dev".into(),
-            pid: daemon.pid()
-        }
-    );
+    daemon.connect(&paths);
     for dir in [paths.state(), paths.data()] {
         let mode = fs::metadata(dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
     }
 }
 
-fn reply(reader: &mut BufReader<UnixStream>) -> Option<Welcome> {
-    read_message(reader).expect("test hung or failed reading a handshake reply")
-}
-
 #[test]
-fn a_malformed_hello_or_request_drops_only_its_sender() {
+fn a_malformed_request_drops_only_its_sender() {
     let (_dir, paths) = roots();
     let mut daemon = Daemon::start(&paths);
     let mut connection = daemon.connect(&paths);
     let mut reader = raw(&paths);
-    reader.get_ref().write_all(b"not json\n").unwrap();
-    assert_eq!(reply(&mut reader), None);
-    let mut reader = raw(&paths);
-    write_message(
-        reader.get_ref(),
-        &Hello {
-            name: "bad".into(),
-            build: "test".into(),
-            pid: 123,
-        },
-    )
-    .unwrap();
-    assert!(reply(&mut reader).is_some());
     reader
         .get_ref()
         .write_all(b"{\"id\":7,\"type\":\"bad\\nrequest\"}\n")
         .unwrap();
-    assert_eq!(reply(&mut reader), None);
-    assert_eq!(list(&mut connection), [client("a")]);
+    let reply = read_message::<Response>(&mut reader).expect("test hung or failed reading");
+    assert_eq!(reply, None);
+    answers(&mut connection);
     let log = fs::read_to_string(paths.log()).unwrap();
     assert!(log.contains("dropping a client:"), "{log}");
-}
-
-#[test]
-fn client_list_shows_each_connected_client() {
-    let (_dir, paths) = roots();
-    let mut daemon = Daemon::start(&paths);
-    let mut a = daemon.connect(&paths);
-    let b = connect(&paths, "b").expect("test hung or failed connecting client b");
-    assert_eq!(list(&mut a), [client("a"), client("b")]);
-    drop(b);
-    until("waiting for client b to be removed", || {
-        (list(&mut a) == [client("a")]).then_some(())
-    });
 }
 
 #[test]
@@ -120,9 +67,9 @@ fn second_urd_takes_over_when_the_first_exits() {
             .any(|line| line.ends_with(&waiting))
             .then_some(())
     });
-    assert_eq!(list(&mut a), [client("a")]);
-    let probe = connect(&paths, "probe").expect("test hung or failed probing the first urd");
-    assert_eq!(probe.urd().pid, first.pid());
+    answers(&mut a);
+    answers(&mut first.connect(&paths));
+    assert!(!second.serves(&paths));
     assert_eq!(second.0.try_wait().unwrap(), None);
     first.signal(Signal::TERM);
     assert_eq!(first.wait().code(), Some(0));

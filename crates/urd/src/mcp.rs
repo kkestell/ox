@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use ur_protocol::{Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
 
-use crate::{BUILD_ID, told};
+use crate::told;
 
 /// What the agent of session `session` must know to use the tools.
 pub fn instructions(session: &str) -> String {
@@ -439,7 +439,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
         call: ur_agents::take_call_id(&mut params)?,
     };
     let arguments = params["arguments"].take();
-    let mut urd = Connection::connect(socket, "ur-mcp", BUILD_ID).context("connecting to Ur")?;
+    let mut urd = Connection::connect(socket).context("connecting to Ur")?;
     let body = match params["name"].as_str() {
         Some("create_session") => {
             let CreateSession {
@@ -550,7 +550,7 @@ pub fn serve(
                     let result = json!({
                         "protocolVersion":params["protocolVersion"],
                         "capabilities":{"tools":{}},
-                        "serverInfo":{"name":"ur", "version":BUILD_ID},
+                        "serverInfo":{"name":"ur", "version":"dev"},
                         "instructions":instructions(session),
                     });
                     answer(&id, "result", &result)?;
@@ -652,8 +652,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
     use std::thread;
 
     use ur_protocol::{
-        ApprovalMode, Hello, Item, Outcome, Response, SessionState, Welcome, read_message,
-        write_message,
+        ApprovalMode, Item, Outcome, Response, SessionState, read_message, write_message,
     };
 
     let dir = tempfile::tempdir_in("/tmp").unwrap();
@@ -693,12 +692,6 @@ fn a_transcript_comes_with_the_state_it_shows() {
         scope.spawn(|| {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(&stream);
-            read_message::<Hello>(&mut reader).unwrap().unwrap();
-            let welcome = Welcome {
-                build: BUILD_ID.into(),
-                pid: 1,
-            };
-            write_message(&stream, &welcome).unwrap();
             for rows in answers {
                 let request: Request = read_message(&mut reader).unwrap().unwrap();
                 for body in rows.into_iter().chain([ResponseBody::SnapshotEnd]) {

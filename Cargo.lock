@@ -955,7 +955,6 @@ dependencies = [
  "base64",
  "serde",
  "serde_json",
- "tempfile",
  "ur-harness",
 ]
 

@@ -14,7 +14,6 @@ import type {
 import { callKey, type Entry } from "./entries";
 import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
-  type Hello,
   type Output,
   type Prompt,
   type RequestBody,
@@ -49,7 +48,6 @@ type Watch = Pending<null> & {
 
 export class Connection implements Socket {
   private ws: WebSocket | null = null;
-  private welcomed = false;
   /** Whether `ws` has delivered the list of sessions. */
   private ready = false;
   private nextId = 1;
@@ -276,21 +274,14 @@ export class Connection implements Socket {
     const ws = this.open();
     this.ws = ws;
     ws.onopen = () => {
-      // A page has no process of its own.
-      const hello: Hello = { name: "ur-web", build: "dev", pid: 0 };
-      ws.send(JSON.stringify(hello));
+      this.post({ type: "list_harnesses" });
+      this.list = this.post({ type: "watch_sessions" });
     };
     ws.onmessage = (event) => {
-      // urd's first line only says what it is.
-      if (this.welcomed) {
-        this.onResponse(JSON.parse(String(event.data)) as Response);
-      } else {
-        this.onWelcome();
-      }
+      this.onResponse(JSON.parse(String(event.data)) as Response);
     };
     ws.onclose = () => {
       this.ws = null;
-      this.welcomed = false;
       this.ready = false;
       const lost: Pick<Pending<never>, "reject">[] = [
         ...this.pending.values(),
@@ -308,12 +299,6 @@ export class Connection implements Socket {
       this.timer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, lastRetryMs);
     };
-  }
-
-  private onWelcome() {
-    this.welcomed = true;
-    this.post({ type: "list_harnesses" });
-    this.list = this.post({ type: "watch_sessions" });
   }
 
   private onResponse(response: Response) {

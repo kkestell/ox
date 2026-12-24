@@ -58,9 +58,8 @@ export type Socket = {
 
 /** A string kept in the browser under one key. */
 export type Stored = {
-  /** The value; null if there is none, undefined if storage refuses. */
-  read(): string | null | undefined;
-  /** Keeps `value` if storage lets it. */
+  /** The value, or null if there is none. */
+  read(): string | null;
   write(value: string): void;
 };
 
@@ -220,34 +219,8 @@ export class Model {
     if (message.type === "snapshot") {
       // What the last connection left unanswered.
       for (const id of this.state.drafts.keys()) this.askModels(id);
-      // A snapshot lists every session urd has.
-      this.adoptOrphans();
     }
     this.reconcile();
-  }
-
-  /**
-   * Turns what is composed for sessions urd does not list, as after its data
-   * was wiped, into drafts in their folders, so it stays
-   * somewhere the user can find it.
-   */
-  private adoptOrphans() {
-    const { server, composing, route } = this.state;
-    if (server === null) return;
-    const orphans = [...composing].filter(
-      ([session, composed]) =>
-        !server.sessions.has(session) && !blank(composed),
-    );
-    if (orphans.length === 0) return;
-    const left = new Map(composing);
-    for (const [session, { text, images, cwd }] of orphans) {
-      left.delete(session);
-      const draft = this.addDraft(cwd, text, images);
-      if (route.kind === "session" && route.id === session) {
-        this.navigate({ kind: "draft", id: draft.id });
-      }
-    }
-    this.set({ composing: left });
   }
 
   // Navigation
@@ -466,11 +439,11 @@ export class Model {
         !draft.customized &&
         !draft.pending,
     );
-    const draft = unused ?? this.addDraft(cwd, "", []);
+    const draft = unused ?? this.addDraft(cwd);
     this.navigate({ kind: "draft", id: draft.id });
   }
 
-  private addDraft(cwd: string, text: string, images: readonly File[]) {
+  private addDraft(cwd: string) {
     const agent = this.state.server?.agents[0];
     if (agent === undefined) throw new Error("urd runs no agents");
     const draft: Draft = {
@@ -480,8 +453,8 @@ export class Model {
       agent: agent.id,
       offers: new Map(),
       picks: {},
-      text,
-      images,
+      text: "",
+      images: [],
       mode: "yolo",
       customized: false,
       pending: false,
@@ -652,7 +625,7 @@ export class Model {
     session: SessionId,
     change: Partial<Pick<Composed, "text" | "images">>,
   ) {
-    const listed = this.state.server?.sessions.get(session);
+    const listed = this.state.server?.sessions.has(session);
     const composed = this.state.composing.get(session);
     if (!listed || composed?.pending) return;
     this.putComposed(session, {
@@ -660,7 +633,6 @@ export class Model {
       images: [],
       ...composed,
       ...change,
-      cwd: listed.origin,
       pending: false,
     });
   }

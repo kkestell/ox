@@ -46,11 +46,6 @@ struct Disconnected: LocalizedError {
 func watchSessions(of pairing: Pairing, show: @MainActor @Sendable ([Session]) -> Void) async throws {
     let network = try await open(pairing)
     let lines = LineReader(network)
-    try await network.send(line(Hello(
-        name: "ios", build: "0.1", pid: ProcessInfo.processInfo.processIdentifier)))
-    // What `urd` says of itself.
-    _ = try await lines.next()
-
     try await network.send(Data(#"{"id":1,"type":"watch_sessions"}"#.utf8) + [0x0A])
     var sessions: [Int: Session] = [:]
     var listed = false
@@ -60,12 +55,6 @@ func watchSessions(of pairing: Pairing, show: @MainActor @Sendable ([Session]) -
         if reply.type == "snapshot_end" { listed = true }
         if listed { await show(sessions.values.filter { !$0.archived }.sorted { $0.id > $1.id }) }
     }
-}
-
-private struct Hello: Encodable {
-    let name: String
-    let build: String
-    let pid: Int32
 }
 
 private struct Proof: Encodable {

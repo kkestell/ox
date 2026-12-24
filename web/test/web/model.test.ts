@@ -78,19 +78,16 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
   };
 }
 
-/** A value in browser storage, which can refuse to be used. */
+/** A value in browser storage. */
 class Kept implements Stored {
-  constructor(
-    public value: string | null = null,
-    public usable = true,
-  ) {}
+  private value: string | null = null;
 
   read() {
-    return this.usable ? this.value : undefined;
+    return this.value;
   }
 
   write(value: string) {
-    if (this.usable) this.value = value;
+    this.value = value;
   }
 }
 
@@ -247,36 +244,6 @@ test("leaving a session releases its watch, even for an address nothing is liste
   expect(page.commands().slice(4)).toEqual([watch("a")]);
 });
 
-test("unsent text for a session a snapshot does not list becomes a draft", () => {
-  const page = new Page("/session/b");
-  page.connect(
-    snapshot(summary("a", "ready"), {
-      ...summary("b", "ready"),
-      origin: "/work/b",
-      cwd: "/work/checkout",
-    }),
-  );
-  page.model.compose("b", { text: "Background" });
-  page.model.navigate({ kind: "session", id: "a" });
-  page.model.compose("a", { text: "Shown" });
-  page.disconnect();
-
-  // The server's data was wiped meanwhile.
-  page.connect(snapshot());
-  expect(
-    [...page.state.drafts.values()].map(({ cwd, text }) => [cwd, text]),
-  ).toEqual([
-    ["/work/b", "Background"],
-    [work, "Shown"],
-  ]);
-  expect(page.state.composing.size).toBe(0);
-  // The page showed a, so it shows a's text.
-  const shown = page.state.route;
-  expect(shown.kind === "draft" && page.state.drafts.get(shown.id)?.text).toBe(
-    "Shown",
-  );
-});
-
 const image = new File(["image"], "image.png");
 
 test("an image alone is a prompt, and is kept like text", async () => {
@@ -296,15 +263,12 @@ test("an image alone is a prompt, and is kept like text", async () => {
   await refused;
   page.model.compose("a", { text: "With words" });
   expect(page.state.composing.get("a")?.images).toEqual([image]);
-  page.model.compose("a", { text: "" });
-  page.disconnect();
 
-  // The server's data was wiped meanwhile.
-  page.connect(snapshot());
+  page.model.newDraft(work);
   const { route } = page.state;
   if (route.kind !== "draft") throw new Error("expected a draft");
   await answer(page);
-  expect(shown(page, route.id).images).toEqual([image]);
+  page.model.editDraft(route.id, { images: [image] });
   page.model.newDraft(work);
   expect(page.state.route).not.toEqual(route);
   void page.model.submitDraft(route.id);
@@ -824,15 +788,6 @@ test("a draft keeps the settings it showed across a reload, whatever ran since",
   again.connect(snapshot(before, ran("b", 2, "deep", "high")));
   await answer(again);
   expect(picks(again, id)).toEqual(["small", "low"]);
-});
-
-test("a page whose storage refuses still connects", () => {
-  const page = new Page("/session/s1", new Kept(null, false));
-  page.connect(snapshot(summary("s1", "ready")));
-  expect(page.commands()).toEqual([watch("s1")]);
-  expect(page.state.sidebarShown).toBeTrue();
-  page.model.toggleSidebar();
-  expect(page.state.sidebarShown).toBeFalse();
 });
 
 test("the layout persists through storage", () => {

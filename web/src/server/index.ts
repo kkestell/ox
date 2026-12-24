@@ -11,11 +11,7 @@ import { text } from "node:stream/consumers";
 import { type BunRequest, type HTMLBundle, type Server, serve } from "bun";
 import { folderPath, imagePath, socketPath } from "../shared/api";
 import { mediaType } from "../shared/images";
-import {
-  type Hello,
-  type RequestBody,
-  type Response as Reply,
-} from "../shared/urd";
+import { type RequestBody, type Response as Reply } from "../shared/urd";
 
 /** The socket urd serves, as `Paths::from_env` in `crates/ur-protocol` finds it. */
 export function urdSocket(env: NodeJS.ProcessEnv) {
@@ -44,14 +40,9 @@ function acceptsOrigin(request: Request, url: URL) {
 /** The one reply of the urd at `path` to `body`, or nothing if it closes first. */
 async function ask(path: string, body: RequestBody) {
   const urd = connect(path);
-  const hello: Hello = {
-    name: "ur-web",
-    build: "dev",
-    pid: process.pid,
-  };
   // urd closes a connection once it has answered all it was sent.
-  urd.end(`${JSON.stringify(hello)}\n${JSON.stringify({ id: 1, ...body })}\n`);
-  const [, reply] = (await text(urd)).split("\n");
+  urd.end(`${JSON.stringify({ id: 1, ...body })}\n`);
+  const reply = await text(urd);
   return reply ? (JSON.parse(reply) as Reply) : undefined;
 }
 

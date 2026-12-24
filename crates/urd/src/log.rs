@@ -4,8 +4,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::BUILD_ID;
-
 /// Shared append-only handle to the daemon log.
 #[derive(Clone)]
 pub struct Log(Arc<File>);
@@ -20,10 +18,7 @@ impl Log {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_millis());
-        let line = format!(
-            "{millis} urd {BUILD_ID} {}: {message}\n",
-            std::process::id()
-        );
+        let line = format!("{millis} urd {}: {message}\n", std::process::id());
         if self.0.as_ref().write_all(line.as_bytes()).is_err() {
             eprint!("{line}");
         }

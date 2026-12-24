@@ -17,8 +17,7 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
 use serde_json::{Value, json};
 use ur_protocol::{
-    Hello, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
-    write_message,
+    Paths, Request, RequestBody, Response, ResponseBody, read_message, write_message,
 };
 
 mod common;
@@ -143,21 +142,14 @@ fn prove(code: &Code) -> (BufReader<Tls>, Value) {
     (reader, answer)
 }
 
-/// A paired device that has shaken hands as a client.
+/// A paired device, connected as a client.
 struct Device(BufReader<Tls>);
 
 impl Device {
     fn new(code: &Code) -> Self {
-        let (mut reader, answer) = prove(code);
+        let (reader, answer) = prove(code);
         let theirs = proof(reader.get_ref(), &code.secret, "EXPERIMENTAL-ur-daemon");
         assert_eq!(answer, json!({ "proof": theirs }));
-        let hello = Hello {
-            name: "device".into(),
-            build: "test".into(),
-            pid: 1,
-        };
-        write_message(reader.get_mut(), &hello).unwrap();
-        read_message::<Welcome>(&mut reader).unwrap().unwrap();
         Self(reader)
     }
 
@@ -173,17 +165,12 @@ fn a_paired_device_is_a_client_until_unpaired() {
     let (_dir, paths) = roots();
     let args = ["--remote-port", "0"];
     let mut daemon = Daemon::start_with(&paths, &args);
-    let _local = daemon.connect(&paths);
+    daemon.connect(&paths);
     let code = Code::shown(&paths);
     let mode = fs::metadata(paths.pairing()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 
     let mut device = Device::new(&code);
-    let ResponseBody::Clients { clients } = device.request(RequestBody::ListClients) else {
-        panic!("expected clients")
-    };
-    let names: Vec<_> = clients.iter().map(|client| client.name.as_str()).collect();
-    assert_eq!(names, ["a", "device"]);
     // Longer than a TLS record, both ways.
     let harness = "x".repeat(100_000);
     let ResponseBody::Error { message } = device.request(RequestBody::ListModels {

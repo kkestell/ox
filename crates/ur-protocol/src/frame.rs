@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn read_message_rejects_malformed_lines() {
-        let request = r#"{"id":7,"type":"list_clients"}"#;
+        let request = r#"{"id":7,"type":"list_harnesses"}"#;
         let lines = format!("{request}\n{request}\n");
         let mut input = lines.as_bytes();
         for _ in 0..2 {

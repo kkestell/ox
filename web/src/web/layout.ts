@@ -1,5 +1,5 @@
-// What this browser remembers of the layout between visits. No DOM here: the
-// store keeps it through `storage.ts`.
+// What this browser remembers of the layout between visits. No DOM here:
+// `store.ts` keeps it.
 
 export type Layout = {
   /** The paths of the workspace groups the user closed. */
@@ -13,50 +13,21 @@ export type Layout = {
   processesWidth: number | null;
 };
 
-/** The layout `text` holds, with defaults for anything missing or malformed. */
-export function parseLayout(text: string | null | undefined): Layout {
-  const fallback: Layout = {
-    collapsed: new Set(),
-    sidebarShown: true,
-    sidebarWidth: null,
-    processesShown: false,
-    processesWidth: null,
-  };
-  let saved: {
-    collapsed?: unknown;
-    sidebarShown?: unknown;
-    sidebarWidth?: unknown;
-    processesShown?: unknown;
-    processesWidth?: unknown;
-  };
-  try {
-    const value: unknown = JSON.parse(text ?? "{}");
-    if (typeof value !== "object" || value === null) return fallback;
-    saved = value;
-  } catch {
-    return fallback;
+type Saved = Omit<Layout, "collapsed"> & { collapsed: string[] };
+
+/** The layout `text`, from `serializeLayout`, holds, or the first one without it. */
+export function parseLayout(text: string | null): Layout {
+  if (text === null) {
+    return {
+      collapsed: new Set(),
+      sidebarShown: true,
+      sidebarWidth: null,
+      processesShown: false,
+      processesWidth: null,
+    };
   }
-  return {
-    collapsed: Array.isArray(saved.collapsed)
-      ? new Set(
-          saved.collapsed.filter(
-            (path): path is string => typeof path === "string",
-          ),
-        )
-      : fallback.collapsed,
-    sidebarShown:
-      typeof saved.sidebarShown === "boolean"
-        ? saved.sidebarShown
-        : fallback.sidebarShown,
-    sidebarWidth:
-      typeof saved.sidebarWidth === "number" ? saved.sidebarWidth : null,
-    processesShown:
-      typeof saved.processesShown === "boolean"
-        ? saved.processesShown
-        : fallback.processesShown,
-    processesWidth:
-      typeof saved.processesWidth === "number" ? saved.processesWidth : null,
-  };
+  const saved = JSON.parse(text) as Saved;
+  return { ...saved, collapsed: new Set(saved.collapsed) };
 }
 
 export function serializeLayout({
@@ -66,11 +37,12 @@ export function serializeLayout({
   processesShown,
   processesWidth,
 }: Layout) {
-  return JSON.stringify({
+  const saved: Saved = {
     collapsed: [...collapsed],
     sidebarShown,
     sidebarWidth,
     processesShown,
     processesWidth,
-  });
+  };
+  return JSON.stringify(saved);
 }

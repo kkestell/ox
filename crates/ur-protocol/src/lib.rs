@@ -2,23 +2,23 @@
 //!
 //! Clients can start sessions, change their settings, send prompts, interrupt work,
 //! stop, archive and resume sessions.
-//! They can also list clients, and answer the tool calls that wait for the user's approval. An
+//! They can also answer the tool calls that wait for the user's approval. An
 //! agent can call Ur's file, search and web tools, start child sessions of its own and exchange
 //! messages with them.
 //!
 //! # Examples
-//! Connect to `urd` and list its clients, including this connection:
+//! Connect to `urd` and list the agent programs it can run:
 //!
 //! ```no_run
 //! use ur_protocol::{Connection, Paths, Request, RequestBody, ResponseBody};
 //!
-//! let mut client = Connection::connect(Paths::from_env()?.socket(), "example", "dev")?;
-//! client.send(&Request { id: 7, body: RequestBody::ListClients })?;
+//! let mut client = Connection::connect(Paths::from_env()?.socket())?;
+//! client.send(&Request { id: 7, body: RequestBody::ListHarnesses })?;
 //! if let Some(reply) = client.receive()?
-//!     && let ResponseBody::Clients { clients } = reply.body
+//!     && let ResponseBody::Harnesses { harnesses } = reply.body
 //! {
-//!     for client in clients {
-//!         println!("{} {} {}", client.name, client.build, client.pid);
+//!     for harness in harnesses {
+//!         println!("{}", harness.name);
 //!     }
 //! }
 //! # Ok::<(), std::io::Error>(())
@@ -84,10 +84,9 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, Caller, ChildModel, ClientInfo, Decision, HarnessInfo, Hello, Match,
-    Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Stop, ToolCall, WebCall,
-    Welcome,
+    Approval, ApprovalMode, Caller, ChildModel, Decision, HarnessInfo, Match, Output, Page,
+    ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody, Response, ResponseBody,
+    SessionInfo, SessionState, ShellCall, SkillInfo, Stop, ToolCall, WebCall,
 };
 #[doc(inline)]
 pub use name::ChildName;

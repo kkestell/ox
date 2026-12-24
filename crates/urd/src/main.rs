@@ -30,9 +30,6 @@ use crate::server::Server;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// Build identifier for the log and the handshake.
-const BUILD_ID: &str = "dev";
-
 /// How urd was asked to run.
 struct Options {
     /// How long a ready session waits for input before urd parks it.

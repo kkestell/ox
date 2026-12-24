@@ -22,7 +22,7 @@ import { type Host, Model, type State, type Stored } from "../src/web/model";
 import { imagesLimit } from "../src/shared/urd";
 import { rowsOf } from "../src/web/settings";
 import { toolNames } from "../src/web/toolView";
-import page from "./fixtures/css-module/index.html";
+import page from "../src/web/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
 const executable = process.env["URD"] ?? resolve(crates, "../target/debug/urd");

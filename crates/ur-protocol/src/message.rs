@@ -6,37 +6,6 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChildName};
 
-/// The first line a client sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hello {
-    /// Client name, such as `ur`.
-    pub name: String,
-    /// Client build identifier.
-    pub build: String,
-    /// Client process ID.
-    pub pid: u32,
-}
-
-/// The first line `urd` sends, about itself.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Welcome {
-    /// Daemon build identifier.
-    pub build: String,
-    /// Daemon process ID.
-    pub pid: u32,
-}
-
-/// One connected client, as it identified itself in the handshake.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClientInfo {
-    /// Client name.
-    pub name: String,
-    /// Client build identifier.
-    pub build: String,
-    /// Client process ID.
-    pub pid: u32,
-}
-
 /// A skill the user can run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInfo {
@@ -513,8 +482,6 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RequestBody {
-    /// List clients, including the connection making this request.
-    ListClients,
     /// List the agent programs `urd` can run.
     ListHarnesses,
     /// Ask an agent program which models it offers now. Other requests don't wait for the
@@ -782,11 +749,6 @@ pub struct Response {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ResponseBody {
-    /// Snapshot of connections that completed the handshake.
-    Clients {
-        /// One entry per connection, even if several have the same PID.
-        clients: Vec<ClientInfo>,
-    },
     /// The agent programs `urd` can run, the first one the default.
     Harnesses {
         /// One entry per program.
@@ -914,41 +876,6 @@ mod tests {
 
     #[test]
     fn messages_have_their_wire_form() {
-        wire(
-            &Hello {
-                name: "ur".into(),
-                build: "<id>".into(),
-                pid: 123,
-            },
-            r#"{"name":"ur","build":"<id>","pid":123}"#,
-        );
-        wire(
-            &Welcome {
-                build: "<id>".into(),
-                pid: 456,
-            },
-            r#"{"build":"<id>","pid":456}"#,
-        );
-        wire(
-            &Request {
-                id: 7,
-                body: RequestBody::ListClients,
-            },
-            r#"{"id":7,"type":"list_clients"}"#,
-        );
-        wire(
-            &Response {
-                id: 7,
-                body: ResponseBody::Clients {
-                    clients: vec![ClientInfo {
-                        name: "ur".into(),
-                        build: "<id>".into(),
-                        pid: 123,
-                    }],
-                },
-            },
-            r#"{"id":7,"type":"clients","clients":[{"name":"ur","build":"<id>","pid":123}]}"#,
-        );
         wire(
             &Response {
                 id: 4,

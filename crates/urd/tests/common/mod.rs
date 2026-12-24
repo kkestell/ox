@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -14,9 +14,9 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Hello, Model,
-    Output, Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop,
-    Welcome, read_message, write_message,
+    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Model, Output,
+    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop,
+    read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -48,10 +48,6 @@ pub fn roots() -> (TempDir, Paths) {
         dir.path().join("state/.config/ur"),
     );
     (dir, paths)
-}
-
-pub fn connect(paths: &Paths, name: &str) -> io::Result<Connection> {
-    Connection::connect(paths.socket(), name, &format!("build-{name}"))
 }
 
 pub fn pid(raw: u32) -> Pid {
@@ -115,6 +111,13 @@ impl Daemon {
         self.0.id()
     }
 
+    /// Whether it has begun to serve clients, as its log says.
+    pub fn serves(&self, paths: &Paths) -> bool {
+        let serving = format!(" {}: serving", self.pid());
+        let log = fs::read_to_string(paths.log()).unwrap_or_default();
+        log.lines().any(|line| line.ends_with(&serving))
+    }
+
     pub fn connect(&mut self, paths: &Paths) -> Connection {
         until(&format!("waiting for urd {} to serve", self.pid()), || {
             assert_eq!(
@@ -122,10 +125,9 @@ impl Daemon {
                 None,
                 "urd exited before serving"
             );
-            connect(paths, "a")
-                .ok()
-                .filter(|c| c.urd().pid == self.pid())
-        })
+            self.serves(paths).then_some(())
+        });
+        Connection::connect(paths.socket()).unwrap()
     }
 
     pub fn signal(&self, signal: Signal) {
@@ -151,20 +153,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(paths: &Paths) -> Self {
-        let mut reader = raw(paths);
-        write_message(
-            reader.get_ref(),
-            &Hello {
-                name: "test".into(),
-                build: "dev".into(),
-                pid: std::process::id(),
-            },
-        )
-        .unwrap();
-        read_message::<Welcome>(&mut reader)
-            .expect("test hung or failed reading welcome")
-            .expect("urd closed connection");
-        Self { reader }
+        Self { reader: raw(paths) }
     }
 
     pub fn send(&self, id: u64, body: RequestBody) {

@@ -7,12 +7,17 @@ import { folderPath, imagePath, socketPath } from "../shared/api";
 import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
-import { Model, type State } from "./model";
+import { Model, type State, type Stored } from "./model";
 import type { SessionId } from "./session";
-import { stored } from "./storage";
 import type { Prompt } from "../shared/urd";
 
 export type { Dialog, State } from "./model";
+
+/** The value at `key` in local storage, kept across visits. */
+const stored = (key: string): Stored => ({
+  read: () => localStorage.getItem(key),
+  write: (value) => localStorage.setItem(key, value),
+});
 
 export const store = new Model({
   path: () => location.pathname,

@@ -1,6 +1,5 @@
 // What the user has written and not sent, and what this browser keeps of it
-// between visits: everything but the images. No DOM here: the store keeps it
-// through `storage.ts`.
+// between visits: everything but the images. No DOM here: `store.ts` keeps it.
 
 import type { Draft } from "./groups";
 import type { SessionId } from "./session";
@@ -9,8 +8,6 @@ import type { SessionId } from "./session";
 export type Composed = {
   text: string;
   images: readonly File[];
-  /** The session's folder, where it goes as a draft if the session disappears. */
-  cwd: string;
   /**
    * Set while it is on its way as a prompt. It cannot change meanwhile, so
    * what is sent is what is shown.
@@ -26,11 +23,11 @@ export type Unsent = {
 /** `parseUnsent` reads only this shape, so a new one needs a new key in `store.ts`. */
 type Saved = {
   drafts: Omit<Draft, "offers" | "images" | "pending">[];
-  composing: [SessionId, Pick<Composed, "text" | "cwd">][];
+  composing: [SessionId, Pick<Composed, "text">][];
 };
 
 /** What `text`, from `serializeUnsent`, holds. Each draft has yet to ask the agents. */
-export function parseUnsent(text: string | null | undefined): Unsent {
+export function parseUnsent(text: string | null): Unsent {
   if (!text) return { drafts: new Map(), composing: new Map() };
   const { drafts, composing } = JSON.parse(text) as Saved;
   return {
@@ -64,7 +61,7 @@ export function serializeUnsent({ drafts, composing }: Unsent) {
       })),
     composing: [...composing]
       .filter(([, { text }]) => text.trim() !== "")
-      .map(([session, { text, cwd }]) => [session, { text, cwd }]),
+      .map(([session, { text }]) => [session, { text }]),
   };
   return JSON.stringify(saved);
 }
