@@ -36,11 +36,11 @@ public func attach(_ data: [Data], to images: [Attachment]) -> Result<[Attachmen
         added.append(image)
     }
     let all = images + added
-    if all.reduce(0, { $0 + $1.data.count }) > maxImageBytes {
-        return .failure(AttachError("images are larger than 10 MiB"))
-    }
-    return .success(all)
+    return fits(all.map(\.data)) ? .success(all) : .failure(.tooLarge)
 }
+
+// fits is whether one prompt can carry images.
+func fits(_ images: [Data]) -> Bool { images.reduce(0) { $0 + $1.count } <= maxImageBytes }
 
 public typealias AttachmentCompletion = @MainActor (Result<[Data], AttachError>) -> Void
 
@@ -52,6 +52,7 @@ public struct AttachError: Error, Sendable, Equatable {
         self.message = message
     }
 
+    static let tooLarge = AttachError("images are larger than 10 MiB")
     public static let notImages = AttachError("attach PNG, JPEG, GIF, or WebP images")
 }
 

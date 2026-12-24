@@ -378,6 +378,20 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         #expect(try await h.next("set_approval_mode").fields["mode"] as? String == "yolo")
     }
 
+    // The user ticks models in the web app, then returns to this one.
+    @Test func theModelsTickedAreReadAgainInFront() async throws {
+        let h = try Harness()
+        try await h.connect()
+        _ = try await h.draft()
+        #expect(h.store.modelGroups[0].models.map(\.id) == ["m1", "m2"])
+        h.store.frontmost = true
+        try await h.peer.write(answer(try await h.next("read_chosen_models").id, "harness_models", ["models": [
+            ["harness": "ur", "id": "m2", "efforts": []],
+        ]]))
+        try await waitUntil { h.store.modelGroups.map { $0.models.map(\.id) } == [["m2"]] }
+        #expect(h.store.shownNewSession?.form.picks.model == "m2")
+    }
+
     @Test func limitsAreThoseOfTheSessionsModel() async throws {
         let h = try Harness()
         func usage(_ models: String, _ seconds: Int) -> [String: Any] {
@@ -430,6 +444,7 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         try await h.connect([sessionFields(1), sessionFields(2, unread: "old")])
         #expect(h.notices.posted.isEmpty, "what was so before the app connected is no news")
         h.store.frontmost = true
+        try await h.next("read_chosen_models")
         try await h.open("1")
         try await h.tell(sessionFields(1, working, asking: true))
         #expect(h.notices.posted.isEmpty, "the user is looking at it")
@@ -454,6 +469,7 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         try await h.open("1")
         #expect(h.store.isUnread("1"), "the app is behind")
         h.store.frontmost = true
+        try await h.next("read_chosen_models")
         let mark = try await h.next("mark_read")
         #expect(mark.fields["session"] as? Int == 1 && mark.fields["unread"] as? String == "u")
         #expect(!h.store.isUnread("1") && h.store.isUnread("2"))
@@ -497,6 +513,24 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         try await h.change("waiting", ["prompts": []])
         try await waitUntil { h.store.chat("1").followUpWork == nil }
         #expect(h.store.chat("1").followUpError == "Follow-up is no longer queued; edits weren't sent")
+    }
+
+    @Test func aFollowUpTooLargeWithTheImagesItKeepsIsNotSent() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working)])
+        try await h.open("1")
+        try await h.change("waiting", ["prompts": [prompt(5, "Then.", images: ["i"])]])
+        try await waitUntil { h.store.openLastFollowUp("1") }
+        let large = png + Data(count: 6 << 20)
+        try await h.peer.write(answer(try await h.next("read_image").id, "image", ["data": large.base64EncodedString()]))
+        h.store.beginAttachment("1")(.success([large]))
+        try await waitUntil { h.store.canSaveFollowUp("1") }
+        h.store.saveFollowUp("1")
+        #expect(h.store.chat("1").followUpError == "images are larger than 10 MiB")
+        #expect(h.store.followUpEditor("1")?.editable == true)
+        h.store.removeFollowUpImage("1", "i")
+        h.store.saveFollowUp("1")
+        #expect(try await h.next("edit_prompt").fields["images"] as? [String] == [large.base64EncodedString()])
     }
 
     @Test func aFailedTurnHoldsTheQueue() async throws {
@@ -624,6 +658,28 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         #expect(last.store.newSessions.isEmpty)
     }
 
+    @Test func aSavedDraftAsksForItsModelsWhenOpened() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect()
+        h.store.openNewSession()
+        let id = try #require(h.store.shownNewSession).id
+        h.store.setDraft(id, "Go.")
+
+        let next = try Harness(folder: folder)
+        try await next.connect()
+        next.store.select(row: SidebarRow(group: .workspace("/w"), item: .newSession(id)))
+        #expect(!next.store.canCreate(id), "its models are unknown")
+        for request in try await next.peer.requests(2) {
+            #expect(request.type == "list_models")
+            try await next.peer.write(answer(request.id, "models", ["models": [
+                ["id": "m1", "name": "M1", "efforts": []],
+            ]]))
+        }
+        try await waitUntil { next.store.canCreate(id) }
+        #expect(next.store.shownNewSession?.form.picks.model == "m1")
+    }
+
     @Test func imagesAttachInTheOrderTheyWereDropped() async throws {
         let h = try Harness()
         try await h.connect()
@@ -729,6 +785,27 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         h.store.setDraft("1", "/")
         try await h.next("list_skills")
         #expect(h.store.skills.isEmpty, "one listed before may be gone")
+    }
+
+    @Test func theSkillsFollowTheSelectionAndTheDraftsWorkspace() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1), sessionFields(2, in: "/x")])
+        h.store.setDraft("1", "/")
+        try await h.next("list_skills")
+        h.store.setDraft("2", "/")
+        let elsewhere = try await h.next("list_skills")
+        try await h.peer.write(answer(elsewhere.id, "skills", ["skills": [["name": "echo", "description": "", "hint": ""]]]))
+        try await waitUntil { h.store.offeredSkills("2").count == 1 }
+        try await h.open("1")
+        #expect(h.store.offeredSkills("1").isEmpty, "these are of the other's directory")
+        #expect(try await h.next("list_skills").fields["directory"] as? String == "/w")
+
+        let id = try await h.draft("/", in: "/w")
+        #expect(try await h.next("list_skills").fields["directory"] as? String == "/w")
+        var form = try #require(h.store.shownNewSession).form
+        form.workspaceID = "/x"
+        h.store.editNewSession(id, form)
+        #expect(try await h.next("list_skills").fields["directory"] as? String == "/x")
     }
 
     @Test func pairingIsAskedForOnceAtATime() async throws {

@@ -224,6 +224,8 @@ public final class Store {
     public var frontmost = false {
         didSet {
             guard frontmost != oldValue else { return }
+            // The user ticks models in the web app, and urd doesn't tell.
+            if frontmost { askTicked() }
             markSeen()
             withdrawNotices()
         }
@@ -389,7 +391,7 @@ public final class Store {
     private func connected(_ connection: Connection) {
         link = .up(connection)
         ask(.listHarnesses, for: .harnesses)
-        ask(.readChosenModels, for: .ticked)
+        askTicked()
         watch = Watch(id: connection.send(.watchSessions))
         for (id, image) in images where image.load == .loading { ask(.readImage(id), for: .image(id)) }
         if let selectedSession { open(selectedSession, previous: transcript.shown?.transcript) }
@@ -489,6 +491,8 @@ public final class Store {
             open(selectedSession)
             askEfforts(selectedSession)
         }
+        askOffers()
+        if let item { askSkills(item.id) }
         withdrawNotices()
     }
 
@@ -707,8 +711,8 @@ public final class Store {
     }
 
     // attachToFollowUp adds images to the editor opening edit while it stays
-    // open, or shows why they were refused. urd checks the follow-up's total
-    // size.
+    // open, or shows why they were refused. saveFollowUp checks their size
+    // together with the images the follow-up keeps, which may be loading.
     private func attachToFollowUp(_ id: String, _ edit: UUID, _ data: Result<[Data], AttachError>) {
         var refused: AttachError?
         let open = chats[id]!.addToFollowUp(edit) { draft in
@@ -1087,11 +1091,15 @@ public final class Store {
     }
 
     // saveFollowUp sends the editor's changes, keeping it open until urd
-    // replies.
+    // replies. urd hangs up on images that are too large together, so those
+    // aren't sent.
     public func saveFollowUp(_ id: String) {
-        guard canSaveFollowUp(id), let editor = followUpEditor(id), let images = images(of: editor),
-            ask(.editPrompt(session: id, prompt: editor.row.id, text: editor.text, images: images), for: .followUp(id))
-        else { return }
+        guard canSaveFollowUp(id), let editor = followUpEditor(id), let images = images(of: editor) else { return }
+        guard fits(images) else {
+            chats[id]!.followUpError = AttachError.tooLarge.message
+            return
+        }
+        ask(.editPrompt(session: id, prompt: editor.row.id, text: editor.text, images: images), for: .followUp(id))
         chats[id]!.followUpWork = .saving(editor.draft)
         chats[id]!.followUpError = nil
     }
@@ -1259,7 +1267,13 @@ public final class Store {
         let draft = NewSession(form: settled(NewSessionForm(workspaceID: id, harness: harnesses[0].id)))
         newSessions.append(draft)
         select(item: .newSession(draft.id))
-        for harness in harnesses { askModels(harness.id, again: true) }
+        askOffers(again: true)
+    }
+
+    // askOffers asks every harness what it offers, for the draft shown.
+    private func askOffers(again: Bool = false) {
+        guard shownNewSession != nil else { return }
+        for harness in harnesses { askModels(harness.id, again: again) }
     }
 
     // askModels asks a harness what it offers, unless it is being asked, or
@@ -1291,11 +1305,15 @@ public final class Store {
         switch outcome {
         case .reply(.harnesses(let new)):
             harnesses = new
-            // A draft kept from the last launch or connection.
-            if shownNewSession != nil { for harness in new { askModels(harness.id) } }
+            // A draft can show before the harnesses are known.
+            askOffers()
         case .reply(.failure(let message)): logger.error("list the harnesses: \(message, privacy: .public)")
         default: break
         }
+    }
+
+    private func askTicked() {
+        if !asking(.ticked) { ask(.readChosenModels, for: .ticked) }
     }
 
     private func settleTicked(_ outcome: Outcome) {
@@ -1348,8 +1366,10 @@ public final class Store {
     // flight.
     public func editNewSession(_ id: String, _ form: NewSessionForm) {
         guard let index = newSessions.firstIndex(where: { $0.id == id }), !creating(id) else { return }
+        let moved = form.workspaceID != newSessions[index].form.workspaceID
         newSessions[index].form = form
         saveDrafts()
+        if moved { askSkills(id) }
     }
 
     // chooseModel picks a harness's model for the draft. It keeps its effort on
