@@ -13,7 +13,8 @@ CssGenericProperty(name=$name) as $property where {
     $name <: r"^max-height$",
     $property <: within CssQualifiedRule(prelude=$selector) where {
       $selector <: r"^\.popover\[data-anchor\]$"
-    }
+    },
+    not $property <: within CssNestedQualifiedRule()
   },
   $property <: r"(?s).*(?i:var)\(\s*--(?:visible-height|visible-inset-[a-z-]+|safe-(?:top|bottom|left|right))\b.*",
   register_diagnostic(span=$property, message="Let the browser move the page around the keyboard. Only modal dialogs, and the max-height of .popover[data-anchor], may use visual viewport geometry.")

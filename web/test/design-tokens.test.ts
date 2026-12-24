@@ -111,10 +111,12 @@ test("only modals may use viewport geometry, and anchored popovers to cap their 
     .page { top: var(--visible-inset-top); height: var(--visible-height);
       max-height: var(--visible-height); }
     .popover[data-anchor] { bottom: var(--visible-height);
-      max-height: calc(100% - var(--visible-height)); }`;
+      max-height: calc(100% - var(--visible-height));
+      & .list { max-height: calc(50% - var(--visible-height)); } }`;
   expect(await flagged("Dialog.module.css", css)).toEqual([
     "bottom: var(--visible-height)",
     "height: var(--visible-height)",
+    "max-height: calc(50% - var(--visible-height))",
     "max-height: var(--visible-height)",
     "top: var(--visible-inset-top)",
   ]);
