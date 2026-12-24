@@ -49,6 +49,14 @@
   margin-block-start: var(--space-6);
 }
 
+.call {
+  font-size: var(--text-sm);
+}
+
+.content > .call + .call {
+  margin-block-start: var(--space-4);
+}
+
 .user {
   display: flex;
   flex-direction: column;
@@ -125,10 +133,6 @@
   cursor: pointer;
 }
 
-.summary:hover {
-  color: var(--color-label);
-}
-
 .summary[aria-expanded="true"] .chevron {
   rotate: 90deg;
 }
@@ -153,7 +157,7 @@
 
 .toolTitle code {
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 
 .toolNote {
@@ -163,7 +167,7 @@
 .status {
   flex: none;
   align-self: baseline;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 
 /* An error's first line takes the room the title leaves, or a quarter of the row. */

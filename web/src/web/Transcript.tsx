@@ -328,7 +328,13 @@ export function Transcript({ session }: { session: SessionId }) {
       >
         <ol ref={follow.content} className={styles.content}>
           {entries.slice(follow.first).map((entry) => (
-            <li key={entry.id}>
+            <li
+              key={entry.id}
+              className={classNames(
+                (entry.kind === "tool" || entry.kind === "ended") &&
+                  styles.call,
+              )}
+            >
               <Row
                 entry={entry}
                 call={calls.get(entry.id) ?? ""}
