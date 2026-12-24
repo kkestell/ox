@@ -71,6 +71,11 @@
   margin-block-start: var(--space-4);
 }
 
+/* The agent has yet to take it, and new rows go above it until then. */
+.waiting {
+  opacity: var(--opacity-muted);
+}
+
 .user {
   display: flex;
   flex-direction: column;

@@ -332,7 +332,7 @@ export function Transcript({ session }: { session: SessionId }) {
         className={styles.transcript}
       >
         <ol ref={follow.content} className={styles.content}>
-          {entries.concat(notices).map((entry) => (
+          {entries.concat(notices).map((entry, index) => (
             <li
               key={
                 entry.prompt === undefined ? entry.id : `prompt:${entry.prompt}`
@@ -340,6 +340,7 @@ export function Transcript({ session }: { session: SessionId }) {
               className={classNames(
                 (entry.kind === "tool" || entry.kind === "ended") &&
                   styles.call,
+                index >= entries.length && styles.waiting,
               )}
             >
               <Row
