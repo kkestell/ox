@@ -104,7 +104,7 @@ pub struct Tools {
 
 impl Tools {
     /// Carry out `plan`. Nothing begins once `cancelled`, and a search
-    /// ends early. `keep` saves the contents of an image that the call shows.
+    /// ends early. `keep` saves the contents of an image that the call reads or shows.
     ///
     /// # Errors
     /// If the call fails or was cancelled.
@@ -123,6 +123,9 @@ impl Tools {
         // Only now, as the wait for another change can outlast the turn.
         ensure!(!cancelled(), "your turn ended before this call could run");
         match call {
+            ToolCall::Read { .. } if files::is_image(target)? => Ok(Output::Viewed {
+                image: keep(&files::image(target)?)?,
+            }),
             ToolCall::Read { offset, limit, .. } => files::read(target, *offset, *limit),
             ToolCall::Write { content, .. } => files::write(target, content),
             ToolCall::Edit {

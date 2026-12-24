@@ -13,22 +13,24 @@ use super::provider::Fake;
 use crate::adapter::Native;
 use crate::agent;
 
-/// A server of the tools `look`, of which it answers two at once, `change` and `hang`, which it
-/// never answers. Each returns its call's ID.
+/// A server of the tools `look`, of which it answers two at once, `change`, `see` and `hang`,
+/// which it never answers. Each returns its call's ID, and `see` an image too.
 const TOOLS: &str = r#"
 answer() {
     id=${1#*\"id\":}; id=${id%%,*}
     call=${1#*\"ur/callId\":\"}; call=${call%%\"*}
-    printf '{"id":%s,"result":{"content":[{"type":"text","text":"%s"}]}}\n' "$id" "$call"
+    printf '{"id":%s,"result":{"content":[{"type":"text","text":"%s"}%s]}}\n' "$id" "$call" "${2-}"
 }
 while read -r line; do
     case $line in
     *'"initialize"'*) echo '{"id":1,"result":{"instructions":"Know this."}}' ;;
     *'"tools/list"'*) echo '{"id":2,"result":{"tools":[
         {"name":"look","inputSchema":{},"annotations":{"readOnlyHint":true}},
-        {"name":"change","inputSchema":{}},{"name":"hang","inputSchema":{}}]}}' | tr -d '\n'; echo ;;
+        {"name":"change","inputSchema":{}},{"name":"see","inputSchema":{}},
+        {"name":"hang","inputSchema":{}}]}}' | tr -d '\n'; echo ;;
     *'"look"'*) read -r other; answer "$other"; answer "$line" ;;
     *'"change"'*) answer "$line" ;;
+    *'"see"'*) answer "$line" ',{"type":"image","data":"AAAA","mimeType":"image/png"}' ;;
     esac
 done
 "#;

@@ -1,5 +1,6 @@
 import { Button } from "./Button";
 import { classNames } from "./classNames";
+import { WholeImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { renderCode } from "./markdownPreview";
 import { store } from "./store";
@@ -37,6 +38,8 @@ function Part({ body }: { body: Body }) {
           <pre>{body.text}</pre>
         </div>
       );
+    case "image":
+      return <WholeImage image={body.image} alt={body.name} />;
     case "markdown":
       return <Markdown text={body.text} streaming={false} />;
     case "page":

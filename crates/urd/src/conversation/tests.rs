@@ -1209,7 +1209,7 @@ fn claude_takes_a_steer_after_the_running_tool() {
     assert_eq!(queued(&c), ["stop"]);
     claude_event(
         &mut c,
-        r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"done"}]}}"#,
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":"done"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]}}"#,
     );
     claude_event(&mut c, &lifecycle("started"));
     assert_eq!(queued(&c), [] as [&str; 0]);

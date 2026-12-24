@@ -13,6 +13,8 @@ use std::process::Command;
 use std::sync::Barrier;
 use std::thread;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use rusqlite::Connection;
 use rustix::process::{Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
@@ -1412,6 +1414,23 @@ fn claude_starts_a_child_and_hears_from_it() {
     assert_eq!(body["output_config"]["effort"], "high", "{body}");
     starts_a_child_and_hears_from_it(&agent);
     hears_of_a_commands_end(&agent, root);
+}
+
+#[test]
+#[ignore = "requires Claude Code"]
+fn claude_sees_an_image_it_reads() {
+    let (dir, paths) = roots();
+    let root = dir.path();
+    let listener = configure_claude(root, &paths);
+    let _daemon = claude_daemon(root, &paths);
+    let (claude, _) = Agent::start(&paths, listener, root, &[]);
+    let image = STANDARD.decode(WHITE).unwrap();
+    fs::write(root.join("project/white.png"), image).unwrap();
+    let (mut stream, _) = claude.send("Look at white.png.");
+    use_tool(&mut stream, "read", &json!({"path":"white.png"}));
+    let (mut stream, body) = claude.accept();
+    assert!(has(&body, WHITE), "{body}");
+    claude.answer(&mut stream, "A white dot.");
 }
 
 #[test]

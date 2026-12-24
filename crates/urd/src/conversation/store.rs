@@ -595,7 +595,7 @@ impl Store {
         Ok(())
     }
 
-    /// Save the contents of an image that a tool call shows.
+    /// Save the contents of an image that a tool call reads or shows.
     pub fn keep(&self, contents: &ImageData) -> Result<Image> {
         let image = Image {
             id: uuid::Uuid::new_v4().to_string(),

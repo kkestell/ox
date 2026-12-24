@@ -11,7 +11,9 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ur_protocol::{Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
+use ur_protocol::{
+    Caller, ChildName, Connection, Image, Output, Request, RequestBody, ResponseBody, SessionInfo,
+};
 
 use crate::told;
 
@@ -91,7 +93,8 @@ fn file_tools() -> Vec<Value> {
             "read",
             "Read a UTF-8 text file. Each line comes after its number and a tab, which are not \
                 part of the file. A long file comes a part at a time, each naming the offset of \
-                the next.",
+                the next. Or see an image file: a PNG, JPEG, GIF or WebP of at most 10 MiB, \
+                which takes no offset or limit.",
             &json!({
                 "path":text(file),
                 "offset":count("The number of the first line to read. 1 if omitted."),
@@ -450,8 +453,26 @@ fn read(urd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
     Ok(parts.join("\n\n"))
 }
 
+/// The content of a result that says `text`.
+fn said(text: &str) -> Vec<Value> {
+    vec![json!({"type":"text", "text":text})]
+}
+
+/// The part of a result that has the agent see `image`.
+fn view(urd: &mut Connection, Image { id, media_type }: Image) -> Result<Value> {
+    let body = RequestBody::ReadImage { image: id };
+    urd.send(&Request { id: 2, body })?;
+    match urd.receive()?.context("Ur stopped")?.body {
+        ResponseBody::Image { data } => {
+            Ok(json!({"type":"image", "data":data, "mimeType":media_type}))
+        }
+        ResponseBody::Error { message } => bail!(message),
+        body => bail!("unexpected reply: {body:?}"),
+    }
+}
+
 /// Have `urd` carry out one tool call for the agent that holds `token`, and describe the result.
-fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
+fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
     let caller = Caller {
         token: token.into(),
         call: ur_agents::call_id(&params)?,
@@ -503,10 +524,10 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
         Some("list_models") => RequestBody::ListChildModels {
             token: caller.token,
         },
-        Some("list_sessions") => return list(&mut urd),
+        Some("list_sessions") => return Ok(said(&list(&mut urd)?)),
         Some("read_session") => {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
-            return read(&mut urd, session, before);
+            return Ok(said(&read(&mut urd, session, before)?));
         }
         Some("set_directory") => {
             let SetDirectory { directory } = serde_json::from_value(arguments)?;
@@ -535,9 +556,15 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
     urd.send(&Request { id: 1, body })?;
     match urd.receive()?.context("Ur stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
-        ResponseBody::ToolResult { output } => told::output(&output),
-        ResponseBody::ChildModels { models } => Ok(told::models(&models)),
-        _ => Ok("Done.".into()),
+        ResponseBody::ToolResult { output } => {
+            let mut content = said(&told::output(&output)?);
+            if let Output::Viewed { image } = output {
+                content.push(view(&mut urd, image)?);
+            }
+            Ok(content)
+        }
+        ResponseBody::ChildModels { models } => Ok(said(&told::models(&models))),
+        _ => Ok(said("Done.")),
     }
 }
 
@@ -588,11 +615,10 @@ pub fn serve(
                 }
                 Some("tools/call") => {
                     scope.spawn(move || {
-                        let (text, failed) = match call(socket, token, params) {
-                            Ok(text) => (text, false),
-                            Err(error) => (format!("{error:#}"), true),
+                        let (content, failed) = match call(socket, token, params) {
+                            Ok(content) => (content, false),
+                            Err(error) => (said(&format!("{error:#}")), true),
                         };
-                        let content = json!([{"type":"text", "text":text}]);
                         let result = json!({"content":content, "isError":failed});
                         // Fails only once the agent is gone, which the input's end also tells.
                         let _ = answer(&id, "result", &result);
@@ -723,6 +749,6 @@ fn a_transcript_comes_with_the_state_it_shows() {
         let params = json!({"name":"read_session", "arguments":{"session":7},
             "_meta":{"claudecode/toolUseId":"t"}});
         let read = call(&socket, "", params).unwrap();
-        assert_eq!(read, "Turn completed.\n\nState: idle");
+        assert_eq!(read, said("Turn completed.\n\nState: idle"));
     });
 }

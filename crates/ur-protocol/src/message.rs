@@ -57,7 +57,7 @@ pub enum ApprovalMode {
     deny_unknown_fields
 )]
 pub enum ToolCall {
-    /// Read numbered lines of a text file.
+    /// Read numbered lines of a text file, or an image file whole.
     Read {
         /// The file.
         path: String,
@@ -270,6 +270,11 @@ pub enum Output {
         more: bool,
         /// Why part was not searched, if any was not.
         skipped: Option<String>,
+    },
+    /// An image file was read, which the agent sees.
+    Viewed {
+        /// A copy of the file as it was then.
+        image: Image,
     },
     /// The user was shown an image.
     Shown {
@@ -1309,12 +1314,21 @@ mod tests {
             &Output::Started { session: 7 },
             r#"{"type":"started","session":7}"#,
         );
+    }
+
+    #[test]
+    fn images_of_tools_have_their_wire_form() {
+        let image = || Image {
+            id: "<id>".into(),
+            media_type: ImageType::Png,
+        };
+        wire(
+            &Output::Viewed { image: image() },
+            r#"{"type":"viewed","image":{"id":"<id>","media_type":"image/png"}}"#,
+        );
         wire(
             &Output::Shown {
-                image: Image {
-                    id: "<id>".into(),
-                    media_type: ImageType::Png,
-                },
+                image: image(),
                 caption: "Red".into(),
             },
             r#"{"type":"shown","image":{"id":"<id>","media_type":"image/png"},"caption":"Red"}"#,

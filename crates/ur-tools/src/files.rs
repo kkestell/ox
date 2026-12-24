@@ -85,6 +85,15 @@ pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> 
     })
 }
 
+/// Whether the file at `path` starts as an image does.
+pub(crate) fn is_image(path: &Path) -> Result<bool> {
+    require_file(path)?;
+    let mut start = Vec::new();
+    // As much as tells every format.
+    File::open(path)?.take(12).read_to_end(&mut start)?;
+    Ok(media_type(&start).is_some())
+}
+
 /// The image in the file at `path`.
 pub(crate) fn image(path: &Path) -> Result<ImageData> {
     let size = require_file(path)?.len();

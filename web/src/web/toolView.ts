@@ -1,7 +1,7 @@
 // How the page shows a call of one of Ur's tools: its name, what it is about,
 // how it went and what opening it shows. No DOM here.
 
-import type { Exit, Match, Output, ProcessInfo } from "../shared/urd";
+import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/urd";
 import type { EndedEntry, ToolEntry } from "./entries";
 import type { SessionId } from "./session";
 
@@ -37,6 +37,7 @@ export type Body =
   | { kind: "diff"; lines: readonly DiffLine[] }
   | { kind: "matches"; path: string; matches: readonly Match[] }
   | { kind: "text"; text: string }
+  | { kind: "image"; image: Image; name: string }
   | { kind: "markdown"; text: string }
   /** A page on the web and what it says. */
   | { kind: "page"; url: string; title: string; text: string }
@@ -169,6 +170,11 @@ const read: Show = (input, output, short) => {
     subject: short(path),
     code: true,
   } as const;
+  if (output?.type === "viewed") {
+    const { image } = output;
+    const bodies = [{ kind: "image", image, name: short(path) } as const];
+    return { ...view, detail: "image", bodies };
+  }
   if (output?.type !== "read") return view;
   const { first, lines, cut, next } = output;
   if (lines.length === 0) return { ...view, detail: "empty" };

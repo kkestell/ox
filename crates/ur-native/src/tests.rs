@@ -290,6 +290,41 @@ fn only_a_model_that_sees_gets_images() {
 }
 
 #[test]
+fn an_image_a_tool_returns_follows_the_outputs() {
+    let home = tempfile::tempdir().unwrap();
+    subscribe(home.path());
+    let fake = Fake::start(json!([model("one", 100_000)]));
+    let mut session = Session::start(home.path(), &fake, 1);
+    session.prompt("Go");
+    fake.request();
+    fake.item(&call("a", "see", "{}"));
+    fake.item(&call("b", "change", "{}"));
+    fake.complete(10);
+    let request = fake.request();
+    let input = request["input"].as_array().unwrap();
+    let [.., first, second, images] = &**input else {
+        panic!("{input:?}")
+    };
+    assert_eq!([&first["call_id"], &second["call_id"]], ["a", "b"]);
+    let url = "data:image/png;base64,AAAA";
+    let image = json!({"type":"input_image", "detail":"auto", "image_url":url});
+    assert_eq!(images["content"][0], image);
+    fake.answer("A cat.");
+    assert_eq!(session.finish(), Outcome::Completed);
+    // The page would get it with every opening of the session.
+    assert!(!format!("{:?}", session.items).contains("AAAA"));
+
+    // It is in the conversation that another process resumes.
+    drop(session);
+    let mut session = Session::start(home.path(), &fake, 1);
+    session.prompt("Sure?");
+    let request = fake.request();
+    assert_eq!(request["input"][5]["content"][0], image);
+    fake.answer("Yes.");
+    session.finish();
+}
+
+#[test]
 fn an_expired_sign_in_is_renewed_and_its_models_outlast_an_outage() {
     let home = tempfile::tempdir().unwrap();
     let vault = Vault::new(home.path());

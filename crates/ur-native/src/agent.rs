@@ -19,7 +19,7 @@ use crate::provider::{Addresses, Provider, Providers};
 use crate::responses::{self, DELAYS, Part, Request};
 use crate::system;
 use crate::tools::{Called, Tools};
-use crate::wire::{Command, Event, Model, Prompt, Start};
+use crate::wire::{Command, Event, Model, Picture, Prompt, Start};
 
 /// Asks for the summary that replaces a conversation the model can soon read no longer.
 const SUMMARIZE: &str = "\
@@ -415,7 +415,8 @@ impl<W: Write> Agent<W> {
                         running.insert(serial, call);
                     }
                     Err(error) => {
-                        self.ended(call, format!("The arguments are not JSON: {error}"), true)?;
+                        let error = format!("The arguments are not JSON: {error}");
+                        self.ended(call, error, Vec::new(), true)?;
                     }
                 }
             }
@@ -423,7 +424,7 @@ impl<W: Write> Agent<W> {
                 if let Input::Called(Some(called)) = self.next()?
                     && let Some(call) = running.remove(&called.serial)
                 {
-                    self.ended(call, called.text, called.failed)?;
+                    self.ended(call, called.text, called.images, called.failed)?;
                 }
             }
         }
@@ -431,7 +432,13 @@ impl<W: Write> Agent<W> {
     }
 
     /// Give the model what `call` returned, and tell so.
-    fn ended(&mut self, call: &Call, text: String, failed: bool) -> Result<()> {
+    fn ended(
+        &mut self,
+        call: &Call,
+        text: String,
+        images: Vec<Picture>,
+        failed: bool,
+    ) -> Result<()> {
         self.conversation.add(Entry::Output {
             call: call.provided.clone(),
             text: if failed {
@@ -439,6 +446,7 @@ impl<W: Write> Agent<W> {
             } else {
                 text.clone()
             },
+            images,
         })?;
         let id = call.id.clone();
         self.tell(&Event::CallEnded { id, text, failed })

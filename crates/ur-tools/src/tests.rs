@@ -314,18 +314,22 @@ fn concurrent_edits_of_one_file_all_land() {
 }
 
 #[test]
-fn only_an_image_of_a_size_prompts_take_is_shown() {
+fn only_an_image_of_a_size_prompts_take_is_read_or_shown() {
     let place = place();
     let png = b"\x89PNG\r\n\x1a\n";
     place.put("red", png);
-    let expected = Output::Shown {
-        image: Image {
-            id: "iVBORw0KGgo=".into(),
-            media_type: ImageType::Png,
-        },
-        caption: "Red".into(),
+    let image = || Image {
+        id: "iVBORw0KGgo=".into(),
+        media_type: ImageType::Png,
     };
-    assert_eq!(place.run(show("red")).unwrap(), expected);
+    let caption = "Red".into();
+    let shown = Output::Shown {
+        image: image(),
+        caption,
+    };
+    assert_eq!(place.run(show("red")).unwrap(), shown);
+    let viewed = Output::Viewed { image: image() };
+    assert_eq!(place.run(read("red")).unwrap(), viewed);
 
     place.put("red.png", "red");
     let refused = place.run(show("red.png")).unwrap_err();
@@ -336,11 +340,11 @@ fn only_an_image_of_a_size_prompts_take_is_shown() {
         .open(place.project.join("large.png"));
     let most = Attachments::LIMIT as u64;
     large.unwrap().set_len(most + 1).unwrap();
-    let refused = place.run(show("large.png")).unwrap_err();
-    assert!(
-        refused.contains("too large: an image can have 10 MiB"),
-        "{refused}"
-    );
+    for call in [show("large.png"), read("large.png")] {
+        let refused = place.run(call).unwrap_err();
+        let why = "too large: an image can have 10 MiB";
+        assert!(refused.contains(why), "{refused}");
+    }
 }
 
 #[test]

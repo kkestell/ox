@@ -101,6 +101,8 @@ stopping the work.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
   - No harness gets other tools but Ur's.
+  - `read` also gives agents PNG, JPEG, GIF and WebP images of up to 10 MiB, such
+    as screenshots they take. A model that can't see images is told so.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 - Choose in Settings, from the models and efforts each harness offers, those
@@ -228,7 +230,8 @@ cannot message each other.
     whether it is running, waiting for your approval, failed, or cancelled.
     Paths in the session's directory are relative to it.
   - Expand a call to see the code it read or wrote, the diff of an edit, a
-    search's matches by file, a command and its output, or a message.
+    search's matches by file, a command and its output, a message, or an image
+    it read.
   - Open a child session from the call that started it.
 - See messages from other agents, interruptions, output limits, failures,
   and agent exits.
@@ -334,8 +337,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Transcript, usage, and notifications
 
-- Render Markdown in user prompts, highlight TOML, preview reasoning, and
-  display tool images on demand.
+- Render Markdown in user prompts, highlight TOML, and preview reasoning.
 - Show elapsed turn time and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage and token counts.

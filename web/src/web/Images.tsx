@@ -55,6 +55,11 @@ export function SentImages({ images }: { images: readonly Image[] }) {
   );
 }
 
+/** An image as large as fits a transcript, uncropped. */
+export function WholeImage({ image, alt }: { image: Image; alt: string }) {
+  return <KeptImage image={image} alt={alt} className={styles.whole} />;
+}
+
 /** An image the agent shows the user. */
 export function ShownImage({
   image,
@@ -65,7 +70,7 @@ export function ShownImage({
 }) {
   return (
     <figure className={styles.shown}>
-      <KeptImage image={image} alt={caption} className={styles.whole} />
+      <WholeImage image={image} alt={caption} />
       <figcaption>{caption}</figcaption>
     </figure>
   );

@@ -9,6 +9,8 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
+use crate::wire::Picture;
+
 /// The field of a call's metadata with its ID in the session.
 pub const CALL_ID: &str = "ur/callId";
 
@@ -18,6 +20,7 @@ pub struct Called {
     /// The number [`Tools::call`] gave for it.
     pub serial: u64,
     pub text: String,
+    pub images: Vec<Picture>,
     pub failed: bool,
 }
 
@@ -120,12 +123,21 @@ impl Drop for Tools {
 
 fn called(serial: u64, answer: &Value) -> Called {
     let result = &answer["result"];
-    let blocks = result["content"].as_array().into_iter().flatten();
-    let texts: Vec<_> = blocks.filter_map(|block| block["text"].as_str()).collect();
+    let blocks = || result["content"].as_array().into_iter().flatten();
+    let texts: Vec<_> = blocks()
+        .filter_map(|block| block["text"].as_str())
+        .collect();
+    let images = blocks().filter_map(|block| {
+        Some(Picture {
+            media_type: serde_json::from_value(block["mimeType"].clone()).ok()?,
+            base64: block["data"].as_str()?.into(),
+        })
+    });
     let refused = answer["error"]["message"].as_str();
     Called {
         serial,
         text: refused.map_or_else(|| texts.join("\n"), Into::into),
+        images: images.collect(),
         failed: refused.is_some() || result["isError"] == true,
     }
 }

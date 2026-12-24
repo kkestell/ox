@@ -226,6 +226,8 @@ export type Output =
       more: boolean;
       skipped: string | null;
     }
+  /** The agent saw an image, a copy of its file as it was then. */
+  | { type: "viewed"; image: Image }
   /** The user was shown an image, a copy of its file as it was then. */
   | { type: "shown"; image: Image; caption: string }
   | { type: "pages"; pages: readonly Page[] }
