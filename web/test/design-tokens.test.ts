@@ -99,9 +99,10 @@ test("only the modal selector may position itself using viewport geometry", asyn
   const css = `@import './tokens.css';
     dialog:modal { top: var(--visible-inset-top); height: var(--visible-height); }
     .page { top: var(--visible-inset-top); height: var(--visible-height);
-      max-height: calc(var(--visible-height) * 0.4); }`;
+      max-height: var(--visible-height); }`;
   expect(await flagged("Dialog.module.css", css)).toEqual([
     "height: var(--visible-height)",
+    "max-height: var(--visible-height)",
     "top: var(--visible-inset-top)",
   ]);
 });
