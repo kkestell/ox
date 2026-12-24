@@ -244,7 +244,7 @@ cannot message each other.
     also serves it at that name or address of this computer. Open it by exactly
     that name. It asks for no password, so anyone who can reach the address can
     run commands as you.
-  - The daemon checks client protocol versions and serves multiple clients.
+  - The daemon serves multiple clients.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.
 - Pair devices on the local network from Settings, once `urd` runs with

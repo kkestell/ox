@@ -24,7 +24,7 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 33, one JSON line per message:
+//! Session requests and successful replies, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
@@ -84,10 +84,10 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, Caller, ChildModel, ClientInfo, Decision, HarnessInfo, Hello,
-    HelloReply, Match, Output, PROTOCOL, Page, ProcessCall, ProcessInfo, ProcessState, Prompt,
-    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo,
-    Stop, ToolCall, WebCall, Welcome,
+    Approval, ApprovalMode, Caller, ChildModel, ClientInfo, Decision, HarnessInfo, Hello, Match,
+    Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Stop, ToolCall, WebCall,
+    Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;

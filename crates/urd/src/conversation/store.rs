@@ -72,8 +72,7 @@ CREATE INDEX untaken ON images(inbox);
 -- One row: the models the user allows every child session, in the order they are listed.
 CREATE TABLE allowed_models (models TEXT NOT NULL) STRICT;
 INSERT INTO allowed_models VALUES ('[]');
-INSERT INTO sqlite_sequence VALUES ('sessions', 0);
-PRAGMA user_version = 24;";
+INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 
 pub(super) struct Store {
     path: PathBuf,
@@ -119,18 +118,6 @@ pub(super) struct NewSession<'a> {
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
     pub message: &'a Message<ImageData>,
-}
-
-fn needs_schema(db: &Connection) -> Result<bool> {
-    let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version == 0 && !db.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
-        return Ok(true);
-    }
-    ensure!(
-        version == 24,
-        "unsupported ur.db version {version}; keep this database and use a version of Ur that supports it"
-    );
-    Ok(false)
 }
 
 fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
@@ -316,7 +303,7 @@ impl Store {
         let mut db = Connection::open(path)?;
         db.pragma_update(None, "foreign_keys", true)?;
         let tx = db.transaction()?;
-        if needs_schema(&tx)? {
+        if !tx.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
             tx.execute_batch(SCHEMA)?;
         }
         {

@@ -1,23 +1,14 @@
 // urd's wire types, as `crates/ur-protocol` defines them. Its tests pin their
 // JSON. Those the web client does not use are left out.
 
-/** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 33;
-
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
 
 export type Hello = {
-  protocol: number;
   name: string;
   build: string;
   pid: number;
 };
-
-/** The first line urd sends. */
-export type HelloReply =
-  | { type: "welcome"; protocol: number; build: string; pid: number }
-  | { type: "error"; message: string };
 
 export type HarnessInfo = { id: string; name: string };
 

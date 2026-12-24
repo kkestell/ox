@@ -79,8 +79,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const history = useStore((state) =>
     state.server?.watched?.id === id ? state.server.resets : null,
   );
-  const link = useStore((state) => state.link);
-  const linked = link === "open";
+  const linked = useStore((state) => state.link === "open");
   const composed = useStore((state) => state.composing.get(id));
   // The composer holds it instead, and what was composed comes back after it.
   const edit = useStore((state) => state.editing.get(id));
@@ -127,12 +126,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
   return (
     <div className={styles.detail} {...drop}>
       {history === null ? (
-        // A stopped page never gets it, and says so over the detail.
-        link === "stopped" ? (
-          <div className={styles.spacer} />
-        ) : (
-          <DetailLoading />
-        )
+        <DetailLoading />
       ) : (
         // Keyed by history: a replaced one starts over at its end, and
         // inherits nothing of the last one's scrolling.

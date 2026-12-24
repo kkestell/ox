@@ -77,7 +77,6 @@ function kept(value: string | null = null): Stored {
     read: () => value,
     write: (next) => {
       value = next;
-      return true;
     },
   };
 }
@@ -120,8 +119,6 @@ class Page {
       image: async (id) => new File([await (await image(id)).blob()], id),
       layout: kept(),
       unsent: kept(),
-      reloadedFor: kept(),
-      reload: () => {},
     };
     this.model = new Model(host);
     this.stop = this.model.start();

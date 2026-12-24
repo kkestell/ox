@@ -12,8 +12,8 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
-    ChildModel, ClientInfo, HarnessInfo, Hello, HelloReply, Model, Output, PROTOCOL, Paths,
-    Request, RequestBody, Response, ResponseBody, SkillInfo, Welcome, read_message, write_message,
+    ChildModel, ClientInfo, HarnessInfo, Hello, Model, Output, Paths, Request, RequestBody,
+    Response, ResponseBody, SkillInfo, Welcome, read_message, write_message,
 };
 
 use crate::{
@@ -209,28 +209,15 @@ fn refusal(error: &anyhow::Error) -> ResponseBody {
 fn handle(client: &Arc<Client>, clients: &Mutex<Clients>) -> io::Result<()> {
     let stream = &client.stream;
     let mut reader = BufReader::new(stream);
-    let refuse = |message| write_message(stream, &HelloReply::Error { message });
-    let hello = match read_message::<Hello>(&mut reader) {
-        Ok(None) => return Ok(()),
-        Ok(Some(hello)) => hello,
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return refuse(format!("invalid hello: {error}"));
-        }
-        Err(error) => return Err(error),
+    let Some(hello) = read_message(&mut reader)? else {
+        return Ok(());
     };
-    if hello.protocol != PROTOCOL {
-        return refuse(format!(
-            "client speaks protocol {}, urd speaks protocol {PROTOCOL}",
-            hello.protocol
-        ));
-    }
     let _registration = Registration::add(clients, hello);
     let welcome = Welcome {
-        protocol: PROTOCOL,
         build: BUILD_ID.to_owned(),
         pid: std::process::id(),
     };
-    write_message(stream, &HelloReply::Welcome(welcome))?;
+    write_message(stream, &welcome)?;
     requests(client, clients, reader)
 }
 

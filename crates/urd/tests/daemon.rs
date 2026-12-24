@@ -8,8 +8,8 @@ use std::os::unix::process::ExitStatusExt;
 
 use rustix::process::Signal;
 use ur_protocol::{
-    ClientInfo, Connection, Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, ResponseBody,
-    Welcome, read_message, write_message,
+    ClientInfo, Connection, Hello, Request, RequestBody, ResponseBody, Welcome, read_message,
+    write_message,
 };
 
 mod common;
@@ -39,7 +39,7 @@ fn client(name: &str) -> ClientInfo {
 }
 
 #[test]
-fn handshake_reports_protocol_build_and_pid() {
+fn handshake_reports_build_and_pid() {
     let (_dir, paths) = roots();
     for dir in [paths.state(), paths.data()] {
         fs::create_dir(dir).unwrap();
@@ -50,7 +50,6 @@ fn handshake_reports_protocol_build_and_pid() {
     assert_eq!(
         connection.urd(),
         &Welcome {
-            protocol: PROTOCOL,
             build: "dev".into(),
             pid: daemon.pid()
         }
@@ -61,59 +60,29 @@ fn handshake_reports_protocol_build_and_pid() {
     }
 }
 
-fn reply(reader: &mut BufReader<UnixStream>) -> Option<HelloReply> {
+fn reply(reader: &mut BufReader<UnixStream>) -> Option<Welcome> {
     read_message(reader).expect("test hung or failed reading a handshake reply")
 }
 
-fn refusal(paths: &Paths, line: &[u8]) -> String {
-    let mut reader = raw(paths);
-    reader.get_ref().write_all(line).unwrap();
-    let Some(HelloReply::Error { message }) = reply(&mut reader) else {
-        panic!("expected a handshake refusal");
-    };
-    assert_eq!(reply(&mut reader), None);
-    message
-}
-
 #[test]
-fn urd_refuses_other_protocols_and_malformed_hellos() {
-    let (_dir, paths) = roots();
-    let mut daemon = Daemon::start(&paths);
-    let mut connection = daemon.connect(&paths);
-    let mismatch =
-        |protocol| format!("client speaks protocol {protocol}, urd speaks protocol {PROTOCOL}");
-    for protocol in [PROTOCOL - 1, PROTOCOL + 1] {
-        let hello = Hello {
-            protocol,
-            name: "other".into(),
-            build: "test".into(),
-            pid: 123,
-        };
-        let mut line = Vec::new();
-        write_message(&mut line, &hello).unwrap();
-        assert_eq!(refusal(&paths, &line), mismatch(protocol));
-    }
-    assert!(refusal(&paths, b"not json\n").starts_with("invalid hello: "));
-    assert_eq!(list(&mut connection), [client("a")]);
-}
-
-#[test]
-fn malformed_request_drops_only_its_sender() {
+fn a_malformed_hello_or_request_drops_only_its_sender() {
     let (_dir, paths) = roots();
     let mut daemon = Daemon::start(&paths);
     let mut connection = daemon.connect(&paths);
     let mut reader = raw(&paths);
+    reader.get_ref().write_all(b"not json\n").unwrap();
+    assert_eq!(reply(&mut reader), None);
+    let mut reader = raw(&paths);
     write_message(
         reader.get_ref(),
         &Hello {
-            protocol: PROTOCOL,
             name: "bad".into(),
             build: "test".into(),
             pid: 123,
         },
     )
     .unwrap();
-    assert!(matches!(reply(&mut reader), Some(HelloReply::Welcome(_))));
+    assert!(reply(&mut reader).is_some());
     reader
         .get_ref()
         .write_all(b"{\"id\":7,\"type\":\"bad\\nrequest\"}\n")

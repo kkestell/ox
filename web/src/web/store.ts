@@ -53,7 +53,7 @@ export const store = new Model({
       // Relative to the page, in ws: or wss: as the page is in http: or https:.
       () => new WebSocket(socketPath),
       (path) => fetch(folderPath, { method: "POST", body: path }),
-      stored("local", "ur.workspaces"),
+      stored("ur.workspaces"),
     ),
   encode,
   async image(id) {
@@ -62,10 +62,8 @@ export const store = new Model({
     const file = await found.blob();
     return new File([file], "image", { type: file.type });
   },
-  layout: stored("local", "ur.layout"),
-  unsent: stored("local", "ur.unsent"),
-  reloadedFor: stored("session", "ur.reloadedFor"),
-  reload: () => location.reload(),
+  layout: stored("ur.layout"),
+  unsent: stored("ur.unsent"),
 });
 
 /**

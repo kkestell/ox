@@ -78,22 +78,19 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
   };
 }
 
-/** A value in browser storage, which can refuse to be read or written. */
+/** A value in browser storage, which can refuse to be used. */
 class Kept implements Stored {
   constructor(
     public value: string | null = null,
-    public readable = true,
-    public writable = true,
+    public usable = true,
   ) {}
 
   read() {
-    return this.readable ? this.value : undefined;
+    return this.usable ? this.value : undefined;
   }
 
-  write(value: string | null) {
-    if (!this.writable) return false;
-    this.value = value;
-    return true;
+  write(value: string) {
+    if (this.usable) this.value = value;
   }
 }
 
@@ -107,7 +104,6 @@ type Sent = {
 /** A browser page running the model against a server the test plays. */
 class Page {
   path: string;
-  reloads = 0;
   readonly sent: Sent[] = [];
   readonly model: Model;
   private events: ConnectionEvents | undefined;
@@ -120,7 +116,6 @@ class Page {
 
   constructor(
     path = "/",
-    readonly reloadedFor = new Kept(),
     readonly layout = new Kept(),
     readonly unsent = new Kept(),
   ) {
@@ -164,10 +159,6 @@ class Page {
       image: (id) => Promise.resolve(new File([], id)),
       layout,
       unsent,
-      reloadedFor,
-      reload: () => {
-        this.reloads += 1;
-      },
     };
     this.model = new Model(host);
     this.model.start();
@@ -189,10 +180,6 @@ class Page {
 
   emit(event: SessionEvent) {
     this.link().onMessage(event);
-  }
-
-  incompatible(reason = "other protocol") {
-    this.link().onIncompatible(reason);
   }
 
   /** Moves through history to `path`, as Back does. */
@@ -326,10 +313,6 @@ test("an image alone is a prompt, and is kept like text", async () => {
     text: "",
     images: ["image.png"],
   });
-
-  page.disconnect();
-  page.incompatible();
-  expect(page.reloads).toBe(0);
 });
 
 test("a session listed again keeps its unsent text", () => {
@@ -799,27 +782,6 @@ test("editing a queued prompt leaves the composer alone, and one refused stays t
   expect(page.state.composing.get("a")?.text).toBe("Unfinished");
 });
 
-test("a clean page reloads once for a refusal, and says so after that", () => {
-  const reloadedFor = new Kept();
-  const first = new Page("/", reloadedFor);
-  first.connect(snapshot());
-  first.incompatible("9");
-  expect(first.reloads).toBe(1);
-  expect(reloadedFor.value).toBe("9");
-
-  // The reloaded page is still behind.
-  const second = new Page("/", reloadedFor);
-  second.incompatible("9");
-  expect(second.reloads).toBe(0);
-  expect(second.state.link).toBe("stopped");
-  expect(second.state.dialog).toMatchObject({ title: "Ur Changed" });
-
-  // Caught up, a later refusal may reload again.
-  const third = new Page("/", reloadedFor);
-  third.connect(snapshot());
-  expect(reloadedFor.value).toBeNull();
-});
-
 test("what is unsent outlasts a reload, but for its images", async () => {
   const listing = { ...snapshot(listed("a")), agents: [agent, pi] };
   const page = new Page("/session/a");
@@ -831,7 +793,7 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   page.model.chooseEffort(id, "high");
   page.model.editDraft(id, { cwd: "/other", mode: "manual" });
 
-  const again = new Page(page.path, new Kept(), new Kept(), page.unsent);
+  const again = new Page(page.path, new Kept(), page.unsent);
   again.connect(listing);
   expect(asked(again)).toEqual(["test", "pi"]);
   await answer(again);
@@ -849,7 +811,7 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   again.last("session.create").resolve({ session: "b" });
   again.last("session.prompt").resolve(null);
   await Promise.all([started, sent]);
-  const last = new Page("/", new Kept(), new Kept(), page.unsent);
+  const last = new Page("/", new Kept(), page.unsent);
   expect(last.state.drafts.size + last.state.composing.size).toBe(0);
 });
 
@@ -858,49 +820,28 @@ test("a draft keeps the settings it showed across a reload, whatever ran since",
   const before = ran("a", 1, "small", "low");
   page.connect(snapshot(before));
   const id = await draft(page, "Go");
-  const again = new Page(page.path, new Kept(), new Kept(), page.unsent);
+  const again = new Page(page.path, new Kept(), page.unsent);
   again.connect(snapshot(before, ran("b", 2, "deep", "high")));
   await answer(again);
   expect(picks(again, id)).toEqual(["small", "low"]);
 });
 
-test("a page holding unsent text reloads for a refusal, but not one holding images", () => {
-  const page = new Page("/session/a");
-  page.connect(snapshot(listed("a")));
-  page.model.compose("a", { text: "Unsent", images: [image] });
-  page.incompatible("9");
-  expect(page.reloads).toBe(0);
-  expect(page.state.dialog).toMatchObject({ title: "Ur Changed" });
-  page.model.compose("a", { images: [] });
-  page.incompatible("9");
-  expect(page.reloads).toBe(1);
-});
-
-test("storage that refuses still connects, and never lets the page reload", () => {
-  const refused = new Kept(null, false, false);
-  const page = new Page("/session/s1", refused, new Kept(null, false, false));
+test("a page whose storage refuses still connects", () => {
+  const page = new Page("/session/s1", new Kept(null, false));
   page.connect(snapshot(summary("s1", "ready")));
   expect(page.commands()).toEqual([watch("s1")]);
   expect(page.state.sidebarShown).toBeTrue();
   page.model.toggleSidebar();
   expect(page.state.sidebarShown).toBeFalse();
-  page.incompatible();
-  expect(page.reloads).toBe(0);
-  expect(page.state.dialog).toMatchObject({ title: "Ur Changed" });
-
-  // Writable but unreadable, it cannot tell whether it has reloaded.
-  const blind = new Page("/", new Kept(null, false, true));
-  blind.incompatible();
-  expect(blind.reloads).toBe(0);
 });
 
 test("the layout persists through storage", () => {
   const layout = new Kept();
-  const page = new Page("/", new Kept(), layout);
+  const page = new Page("/", layout);
   page.model.toggleSidebar();
   page.model.setSidebarWidth(300);
   page.model.toggleCollapsed(work);
-  const again = new Page("/", new Kept(), layout);
+  const again = new Page("/", layout);
   expect(again.state).toMatchObject({
     sidebarShown: false,
     sidebarWidth: 300,

@@ -17,7 +17,7 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
 use serde_json::{Value, json};
 use ur_protocol::{
-    Hello, HelloReply, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, read_message,
+    Hello, Paths, Request, RequestBody, Response, ResponseBody, Welcome, read_message,
     write_message,
 };
 
@@ -152,14 +152,12 @@ impl Device {
         let theirs = proof(reader.get_ref(), &code.secret, "EXPERIMENTAL-ur-daemon");
         assert_eq!(answer, json!({ "proof": theirs }));
         let hello = Hello {
-            protocol: PROTOCOL,
             name: "device".into(),
             build: "test".into(),
             pid: 1,
         };
         write_message(reader.get_mut(), &hello).unwrap();
-        let welcome = read_message(&mut reader).unwrap();
-        assert!(matches!(welcome, Some(HelloReply::Welcome(_))));
+        read_message::<Welcome>(&mut reader).unwrap().unwrap();
         Self(reader)
     }
 

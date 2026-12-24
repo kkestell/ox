@@ -15,10 +15,8 @@ import { callKey, type Entry } from "./entries";
 import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
   type Hello,
-  type HelloReply,
   type Output,
   type Prompt,
-  protocol,
   type RequestBody,
   type Response,
   type SessionInfo,
@@ -279,13 +277,16 @@ export class Connection implements Socket {
     this.ws = ws;
     ws.onopen = () => {
       // A page has no process of its own.
-      const hello: Hello = { protocol, name: "ur-web", build: "dev", pid: 0 };
+      const hello: Hello = { name: "ur-web", build: "dev", pid: 0 };
       ws.send(JSON.stringify(hello));
     };
     ws.onmessage = (event) => {
-      const message: unknown = JSON.parse(String(event.data));
-      if (this.welcomed) this.onResponse(message as Response);
-      else this.onHello(message as HelloReply);
+      // urd's first line only says what it is.
+      if (this.welcomed) {
+        this.onResponse(JSON.parse(String(event.data)) as Response);
+      } else {
+        this.onWelcome();
+      }
     };
     ws.onclose = () => {
       this.ws = null;
@@ -309,12 +310,7 @@ export class Connection implements Socket {
     };
   }
 
-  private onHello(reply: HelloReply) {
-    if (reply.type === "error") {
-      this.close();
-      this.events.onIncompatible(reply.message);
-      return;
-    }
+  private onWelcome() {
     this.welcomed = true;
     this.post({ type: "list_harnesses" });
     this.list = this.post({ type: "watch_sessions" });

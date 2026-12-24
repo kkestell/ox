@@ -13,7 +13,6 @@ import { folderPath, imagePath, socketPath } from "../shared/api";
 import { mediaType } from "../shared/images";
 import {
   type Hello,
-  protocol,
   type RequestBody,
   type Response as Reply,
 } from "../shared/urd";
@@ -42,11 +41,10 @@ function acceptsOrigin(request: Request, url: URL) {
   return acceptsHost(request, url) && request.headers.get("origin") === origin;
 }
 
-/** The one reply of the urd at `path` to `body`, or nothing if it refuses this build. */
+/** The one reply of the urd at `path` to `body`, or nothing if it closes first. */
 async function ask(path: string, body: RequestBody) {
   const urd = connect(path);
   const hello: Hello = {
-    protocol,
     name: "ur-web",
     build: "dev",
     pid: process.pid,

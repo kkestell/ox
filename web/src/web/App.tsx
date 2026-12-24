@@ -242,13 +242,7 @@ export function App() {
             </>
           )}
         </header>
-        {link === "stopped" ? (
-          // Nothing reconnects this page, so it says what will.
-          <p role="status" className={styles.status}>
-            <TriangleAlert aria-hidden />
-            Ur was updated. Reload to continue.
-          </p>
-        ) : link === "open" ? (
+        {link === "open" ? (
           <Failure />
         ) : (
           <p role="status" className={styles.status}>

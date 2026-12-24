@@ -652,8 +652,8 @@ fn a_transcript_comes_with_the_state_it_shows() {
     use std::thread;
 
     use ur_protocol::{
-        ApprovalMode, Hello, HelloReply, Item, Outcome, PROTOCOL, Response, SessionState, Welcome,
-        read_message, write_message,
+        ApprovalMode, Hello, Item, Outcome, Response, SessionState, Welcome, read_message,
+        write_message,
     };
 
     let dir = tempfile::tempdir_in("/tmp").unwrap();
@@ -695,11 +695,10 @@ fn a_transcript_comes_with_the_state_it_shows() {
             let mut reader = BufReader::new(&stream);
             read_message::<Hello>(&mut reader).unwrap().unwrap();
             let welcome = Welcome {
-                protocol: PROTOCOL,
                 build: BUILD_ID.into(),
                 pid: 1,
             };
-            write_message(&stream, &HelloReply::Welcome(welcome)).unwrap();
+            write_message(&stream, &welcome).unwrap();
             for rows in answers {
                 let request: Request = read_message(&mut reader).unwrap().unwrap();
                 for body in rows.into_iter().chain([ResponseBody::SnapshotEnd]) {

@@ -3,9 +3,6 @@ import Network
 import os
 import Security
 
-/// The version of `urd`'s protocol this app speaks.
-private let protocolVersion = 33
-
 /// One of `urd`'s sessions.
 struct Session: Decodable, Identifiable {
     let id: Int
@@ -50,9 +47,9 @@ func watchSessions(of pairing: Pairing, show: @MainActor @Sendable ([Session]) -
     let network = try await open(pairing)
     let lines = LineReader(network)
     try await network.send(line(Hello(
-        protocol: protocolVersion, name: "ios", build: "0.1", pid: ProcessInfo.processInfo.processIdentifier)))
-    let hello = try await JSONDecoder().decode(Reply.self, from: lines.next())
-    if let message = hello.message { throw Disconnected(errorDescription: message) }
+        name: "ios", build: "0.1", pid: ProcessInfo.processInfo.processIdentifier)))
+    // What `urd` says of itself.
+    _ = try await lines.next()
 
     try await network.send(Data(#"{"id":1,"type":"watch_sessions"}"#.utf8) + [0x0A])
     var sessions: [Int: Session] = [:]
@@ -66,7 +63,6 @@ func watchSessions(of pairing: Pairing, show: @MainActor @Sendable ([Session]) -
 }
 
 private struct Hello: Encodable {
-    let `protocol`: Int
     let name: String
     let build: String
     let pid: Int32
@@ -83,7 +79,6 @@ private struct Answer: Decodable {
 
 private struct Reply: Decodable {
     let type: String
-    let message: String?
     let session: Session?
 }
 

@@ -37,17 +37,12 @@ import {
 } from "./unsent";
 import type { ApprovalMode, ChildModel, Prompt } from "../shared/urd";
 
-/**
- * `open` once a snapshot has arrived. `stopped` once urd refuses this page's
- * protocol: only reloading the page reconnects.
- */
-export type Link = "connecting" | "open" | "stopped";
+/** `open` once a snapshot has arrived. */
+export type Link = "connecting" | "open";
 
 export type ConnectionEvents = {
   onMessage: (message: Snapshot | SessionEvent) => void;
   onLink: (link: Link) => void;
-  /** urd refuses this page's protocol, for `reason`; the link stops. */
-  onIncompatible: (reason: string) => void;
 };
 
 /** The link to urd, which reopens itself until closed. */
@@ -65,8 +60,8 @@ export type Socket = {
 export type Stored = {
   /** The value; null if there is none, undefined if storage refuses. */
   read(): string | null | undefined;
-  /** Keeps `value`, or removes it for null. Returns whether storage did. */
-  write(value: string | null): boolean;
+  /** Keeps `value` if storage lets it. */
+  write(value: string): void;
 };
 
 /** What the page needs of the browser. */
@@ -100,9 +95,6 @@ export type Host = {
   layout: Stored;
   /** What the user has not sent, kept across visits. */
   unsent: Stored;
-  /** The refusal this tab last reloaded to get past. */
-  reloadedFor: Stored;
-  reload(): void;
 };
 
 export type Dialog =
@@ -213,7 +205,6 @@ export class Model {
       onMessage: (message) => this.onMessage(message),
       // A watch belongs to a connection: a new one has none yet.
       onLink: (link) => this.set({ link, watching: null }),
-      onIncompatible: (reason) => this.catchUp(reason),
     });
     return () => {
       stopNavigating();
@@ -224,8 +215,6 @@ export class Model {
   }
 
   private onMessage(message: Snapshot | SessionEvent) {
-    // Caught up, so a later refusal may reload again.
-    if (message.type === "snapshot") this.host.reloadedFor.write(null);
     const server = receive(this.state.server, message, this.state.watching);
     this.set({ server });
     if (message.type === "snapshot") {
@@ -259,41 +248,6 @@ export class Model {
       }
     }
     this.set({ composing: left });
-  }
-
-  /**
-   * urd refuses this page's protocol. The page reloads to get the current
-   * one, once per refusal. One holding unsent images, which a reload would
-   * lose, or one that has reloaded for this refusal already or cannot
-   * remember doing so, says so instead.
-   */
-  private catchUp(reason: string) {
-    const { drafts, composing } = this.state;
-    const images = [...drafts.values(), ...composing.values()].some(
-      (prompt) => prompt.images.length > 0,
-    );
-    // Only a tab that can read the marker back knows it has not looped.
-    const previous = this.host.reloadedFor.read();
-    if (
-      !images &&
-      previous !== undefined &&
-      previous !== reason &&
-      this.host.reloadedFor.write(reason)
-    ) {
-      this.host.reload();
-      return;
-    }
-    this.set({
-      link: "stopped",
-      watching: null,
-      dialog: {
-        kind: "alert",
-        title: "Ur Changed",
-        message: images
-          ? "Ur has been updated and this page can no longer reach it. Reload the page to continue. It keeps the text you haven’t sent, but you’ll have to attach the images again."
-          : `This page and urd are from different builds: ${reason}. Reload once they match.`,
-      },
-    });
   }
 
   // Navigation

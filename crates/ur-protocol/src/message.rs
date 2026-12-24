@@ -6,14 +6,9 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChildName};
 
-/// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 33;
-
-/// The first line a client sends, with the same fields in all protocol versions.
+/// The first line a client sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
-    /// Protocol version the client speaks.
-    pub protocol: u32,
     /// Client name, such as `ur`.
     pub name: String,
     /// Client build identifier.
@@ -22,28 +17,13 @@ pub struct Hello {
     pub pid: u32,
 }
 
-/// What `urd` reports about itself in the handshake.
+/// The first line `urd` sends, about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Welcome {
-    /// Protocol version `urd` speaks.
-    pub protocol: u32,
     /// Daemon build identifier.
     pub build: String,
     /// Daemon process ID.
     pub pid: u32,
-}
-
-/// The first line `urd` sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum HelloReply {
-    /// The client may now send requests.
-    Welcome(Welcome),
-    /// The daemon refused the handshake and will close the connection.
-    Error {
-        /// Reason for the refusal.
-        message: String,
-    },
 }
 
 /// One connected client, as it identified itself in the handshake.
@@ -933,44 +913,21 @@ mod tests {
     }
 
     #[test]
-    fn the_app_speaks_this_protocol() {
-        let app = include_str!("../../../apple/Sources/Connection.swift");
-        assert!(app.contains(&format!("let protocolVersion = {PROTOCOL}\n")));
-    }
-
-    #[test]
     fn messages_have_their_wire_form() {
-        let hello = Hello {
-            protocol: PROTOCOL,
-            name: "ur".into(),
-            build: "<id>".into(),
-            pid: 123,
-        };
         wire(
-            &hello,
-            r#"{"protocol":33,"name":"ur","build":"<id>","pid":123}"#,
-        );
-        let future = r#"{"protocol":33,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
-        assert_eq!(
-            serde_json::from_str::<Hello>(future).unwrap(),
-            Hello {
-                protocol: 33,
-                ..hello
-            }
+            &Hello {
+                name: "ur".into(),
+                build: "<id>".into(),
+                pid: 123,
+            },
+            r#"{"name":"ur","build":"<id>","pid":123}"#,
         );
         wire(
-            &HelloReply::Welcome(Welcome {
-                protocol: PROTOCOL,
+            &Welcome {
                 build: "<id>".into(),
                 pid: 456,
-            }),
-            r#"{"type":"welcome","protocol":33,"build":"<id>","pid":456}"#,
-        );
-        wire(
-            &HelloReply::Error {
-                message: "<text>".into(),
             },
-            r#"{"type":"error","message":"<text>"}"#,
+            r#"{"build":"<id>","pid":456}"#,
         );
         wire(
             &Request {

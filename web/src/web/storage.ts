@@ -3,27 +3,21 @@
 
 import type { Stored } from "./model";
 
-/**
- * The value at `key` in local storage, kept across visits, or in session
- * storage, kept for this tab.
- */
-export function stored(area: "local" | "session", key: string): Stored {
-  const storage = () => (area === "local" ? localStorage : sessionStorage);
+/** The value at `key` in local storage, kept across visits. */
+export function stored(key: string): Stored {
   return {
     read() {
       try {
-        return storage().getItem(key);
+        return localStorage.getItem(key);
       } catch {
         return undefined;
       }
     },
     write(value) {
       try {
-        if (value === null) storage().removeItem(key);
-        else storage().setItem(key, value);
-        return true;
+        localStorage.setItem(key, value);
       } catch {
-        return false;
+        // The page works without it.
       }
     },
   };

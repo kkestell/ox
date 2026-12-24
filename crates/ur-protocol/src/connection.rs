@@ -2,7 +2,7 @@ use std::io::{self, BufReader};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
-use crate::{Hello, HelloReply, PROTOCOL, Request, Response, Welcome, read_message, write_message};
+use crate::{Hello, Request, Response, Welcome, read_message, write_message};
 
 /// A blocking connection to `urd` that has completed the handshake.
 #[derive(Debug)]
@@ -12,15 +12,13 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Connects and sends a hello with this build's [`PROTOCOL`] and this process's PID.
+    /// Connects and sends a hello with this process's PID.
     ///
     /// # Errors
-    /// Returns socket or framing errors, [`io::ErrorKind::UnexpectedEof`] for no reply,
-    /// or [`io::ErrorKind::Unsupported`] with the daemon's reason for refusing the hello.
+    /// Returns socket or framing errors, or [`io::ErrorKind::UnexpectedEof`] for no reply.
     pub fn connect(socket: impl AsRef<Path>, name: &str, build: &str) -> io::Result<Self> {
         let stream = UnixStream::connect(socket)?;
         let hello = Hello {
-            protocol: PROTOCOL,
             name: name.to_owned(),
             build: build.to_owned(),
             pid: std::process::id(),
@@ -28,10 +26,7 @@ impl Connection {
         write_message(&stream, &hello)?;
         let mut reader = BufReader::new(stream);
         match read_message(&mut reader)? {
-            Some(HelloReply::Welcome(urd)) => Ok(Self { reader, urd }),
-            Some(HelloReply::Error { message }) => {
-                Err(io::Error::new(io::ErrorKind::Unsupported, message))
-            }
+            Some(urd) => Ok(Self { reader, urd }),
             None => Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "urd closed before replying",
@@ -64,13 +59,13 @@ impl Connection {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use std::os::unix::net::UnixListener;
     use std::thread;
 
     use super::*;
 
-    fn refused(reply: &[u8]) -> io::Error {
+    #[test]
+    fn connect_fails_if_urd_closes_without_a_reply() {
         let dir = tempfile::Builder::new()
             .prefix("ur-")
             .tempdir_in("/tmp")
@@ -79,21 +74,13 @@ mod tests {
         let listener = UnixListener::bind(&socket).unwrap();
         thread::scope(|scope| {
             scope.spawn(|| {
-                let (mut stream, _) = listener.accept().unwrap();
+                let (stream, _) = listener.accept().unwrap();
                 read_message::<Hello>(BufReader::new(&stream))
                     .unwrap()
                     .unwrap();
-                stream.write_all(reply).unwrap();
             });
-            Connection::connect(socket, "test", "dev").unwrap_err()
-        })
-    }
-
-    #[test]
-    fn connect_reports_a_refusal_as_unsupported() {
-        let error = refused(b"{\"type\":\"error\",\"message\":\"no\"}\n");
-        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
-        assert_eq!(error.to_string(), "no");
-        assert_eq!(refused(b"").kind(), io::ErrorKind::UnexpectedEof);
+            let error = Connection::connect(socket, "test", "dev").unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        });
     }
 }

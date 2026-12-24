@@ -14,9 +14,9 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Hello,
-    HelloReply, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, Stop, read_message, write_message,
+    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Hello, Model,
+    Output, Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Stop,
+    Welcome, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -155,18 +155,15 @@ impl Client {
         write_message(
             reader.get_ref(),
             &Hello {
-                protocol: PROTOCOL,
                 name: "test".into(),
                 build: "dev".into(),
                 pid: std::process::id(),
             },
         )
         .unwrap();
-        let Some(HelloReply::Welcome(_)) =
-            read_message(&mut reader).expect("test hung or failed reading welcome")
-        else {
-            panic!("handshake refused")
-        };
+        read_message::<Welcome>(&mut reader)
+            .expect("test hung or failed reading welcome")
+            .expect("urd closed connection");
         Self { reader }
     }
 
