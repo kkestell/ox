@@ -258,6 +258,21 @@ cannot message each other.
   the open one, and on its side both. Touch and hold a workspace, draft,
   archived session or process for the menu a right-click opens.
 
+### Mac and iPhone apps
+
+- Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ur.app
+  in Applications, and `make install-ios` installs the other on an iPhone paired
+  with this Mac. Both need Xcode.
+  - They start sessions and drafts, send, steer, queue and stop prompts, answer
+    approvals, and show processes and subscription usage. Tool calls open to the
+    same diffs, code, matches, output, images and pages as in the web page.
+  - The Mac app connects to the `urd` that `make install` runs, and shows the
+    code that pairs the iPhone app in its Settings.
+  - Each app keeps its own workspaces and their names, and lists every folder
+    that has sessions. They offer the models chosen in the web page's Settings.
+  - The Mac app notifies you of approvals, and of turns that end while it is in
+    the background.
+
 ### Daemon, persistence, and recovery
 
 - Run Ur with `make install`. It serves the page on localhost and runs the
@@ -281,8 +296,7 @@ cannot message each other.
   - A paired device can do all that the web page can, except read or replace the
     code.
   - Unpair All Devices disconnects every device and replaces the code.
-  - The iOS app lists sessions with their states as they change. `make
-    install-ios` installs it on an iPhone paired with this Mac.
+  - The iPhone app pairs by scanning the code.
 - Keep conversation history, session settings, and pending inputs in SQLite.
   Override the state and data directories with `UR_STATE_DIR` and `UR_DATA_DIR`.
 - Park idle agents to release resources and restart them on the next input.
@@ -295,7 +309,7 @@ cannot message each other.
 ## Planned
 
 These are proposals, not commitments. See [TODO.md](TODO.md) for the detailed
-checklist. Native macOS and iOS apps are outside the current scope.
+checklist.
 
 ### Workspaces and sessions
 

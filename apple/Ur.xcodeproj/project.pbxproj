@@ -12,11 +12,12 @@
 			developmentRegion = en;
 			knownRegions = (en, Base);
 			mainGroup = A10000000000000000000005;
+			packageReferences = (A1000000000000000000000D /* Ur package */);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = A10000000000000000000007 /* Products */;
+			productRefGroup = A10000000000000000000008 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000008 /* Ur */);
+			targets = (A10000000000000000000009 /* Ur */, B10000000000000000000001 /* PhoneUITests */, C10000000000000000000001 /* MacUITests */);
 		};
 		A10000000000000000000002 /* Project configurations */ = {
 			isa = XCConfigurationList;
@@ -29,84 +30,236 @@
 		};
 		A10000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A1000000000000000000000B /* Ur.xcconfig */;
 			buildSettings = { ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
 			name = Debug;
 		};
 		A10000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A1000000000000000000000B /* Ur.xcconfig */;
 			buildSettings = { SWIFT_COMPILATION_MODE = wholemodule; };
 			name = Release;
 		};
 		A10000000000000000000005 = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000006 /* Sources */,
-				A1000000000000000000000B /* Ur.xcconfig */,
-				A10000000000000000000007 /* Products */,
+				A10000000000000000000006 /* Sources/Ur */,
+				A10000000000000000000007 /* Assets.xcassets */,
+				A10000000000000000000016 /* Ur.xcconfig */,
+				B10000000000000000000006 /* iOS/Tests */,
+				C10000000000000000000006 /* macOS/Tests */,
+				D10000000000000000000001 /* UITests */,
+				A10000000000000000000008 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		A10000000000000000000006 /* Sources */ = {
+		A10000000000000000000006 /* Sources/Ur */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Sources;
+			path = Sources/Ur;
 			sourceTree = "<group>";
 		};
-		A10000000000000000000007 /* Products */ = {
+		A10000000000000000000007 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			name = Assets.xcassets;
+			path = iOS/Assets.xcassets;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000008 /* Products */ = {
 			isa = PBXGroup;
-			children = (A10000000000000000000009 /* Ur.app */);
+			children = (A1000000000000000000000A /* Ur.app */, B10000000000000000000007 /* PhoneUITests.xctest */, C10000000000000000000007 /* MacUITests.xctest */);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		A10000000000000000000008 /* Ur */ = {
+		A10000000000000000000009 /* Ur */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A1000000000000000000000A /* Target configurations */;
-			buildPhases = (A1000000000000000000000E /* Sources */);
+			buildConfigurationList = A1000000000000000000000B /* Target configurations */;
+			buildPhases = (
+				A1000000000000000000000E /* Sources */,
+				A1000000000000000000000F /* Frameworks */,
+				A10000000000000000000010 /* Resources */,
+			);
 			buildRules = ();
 			dependencies = ();
-			fileSystemSynchronizedGroups = (A10000000000000000000006 /* Sources */);
+			fileSystemSynchronizedGroups = (A10000000000000000000006 /* Sources/Ur */);
 			name = Ur;
+			packageProductDependencies = (A10000000000000000000011 /* UrKit */);
 			productName = Ur;
-			productReference = A10000000000000000000009 /* Ur.app */;
+			productReference = A1000000000000000000000A /* Ur.app */;
 			productType = "com.apple.product-type.application";
 		};
-		A10000000000000000000009 /* Ur.app */ = {
+		A1000000000000000000000A /* Ur.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
 			path = Ur.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		A1000000000000000000000A /* Target configurations */ = {
+		A1000000000000000000000B /* Target configurations */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A1000000000000000000000C /* Debug */,
-				A1000000000000000000000D /* Release */,
+				A10000000000000000000013 /* Debug */,
+				A10000000000000000000014 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A1000000000000000000000B /* Ur.xcconfig */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.xcconfig;
-			path = Ur.xcconfig;
-			sourceTree = SOURCE_ROOT;
-		};
-		A1000000000000000000000C /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {};
-			name = Debug;
-		};
-		A1000000000000000000000D /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {};
-			name = Release;
+		A1000000000000000000000D /* Ur package */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ".";
 		};
 		A1000000000000000000000E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000000F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A10000000000000000000012 /* UrKit in Frameworks */);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A10000000000000000000015 /* Assets.xcassets in Resources */);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000011 /* UrKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1000000000000000000000D /* Ur package */;
+			productName = UrKit;
+		};
+		A10000000000000000000012 /* UrKit in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = A10000000000000000000011 /* UrKit */;
+		};
+		A10000000000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000016 /* Ur.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		A10000000000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000016 /* Ur.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
+		A10000000000000000000015 /* Assets.xcassets in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = A10000000000000000000007 /* Assets.xcassets */;
+		};
+		A10000000000000000000016 /* Ur.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			name = Ur.xcconfig;
+			path = iOS/Ur.xcconfig;
+			sourceTree = SOURCE_ROOT;
+		};
+		B10000000000000000000001 /* PhoneUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B10000000000000000000002;
+			buildPhases = (B10000000000000000000004);
+			buildRules = ();
+			dependencies = (B10000000000000000000008);
+			fileSystemSynchronizedGroups = (B10000000000000000000006, D10000000000000000000001);
+			name = PhoneUITests;
+			productName = PhoneUITests;
+			productReference = B10000000000000000000007;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		B10000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B10000000000000000000003);
+			defaultConfigurationName = Debug;
+		};
+		B10000000000000000000003 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kkestell.ur.PhoneUITests;
+				PRODUCT_NAME = PhoneUITests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Ur;
+			};
+			name = Debug;
+		};
+		B10000000000000000000004 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B10000000000000000000006 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = iOS/Tests;
+			sourceTree = SOURCE_ROOT;
+		};
+		B10000000000000000000007 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = PhoneUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B10000000000000000000008 = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000009;
+		};
+		C10000000000000000000001 /* MacUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000000000000000002;
+			buildPhases = (C10000000000000000000004);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (C10000000000000000000006, D10000000000000000000001);
+			name = MacUITests;
+			productName = MacUITests;
+			productReference = C10000000000000000000007;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		C10000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (C10000000000000000000003);
+			defaultConfigurationName = Debug;
+		};
+		C10000000000000000000003 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kkestell.ur.MacUITests;
+				PRODUCT_NAME = MacUITests;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		C10000000000000000000004 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C10000000000000000000006 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = macOS/Tests;
+			sourceTree = SOURCE_ROOT;
+		};
+		D10000000000000000000001 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = SOURCE_ROOT;
+		};
+		C10000000000000000000007 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			path = MacUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 
 	};

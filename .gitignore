@@ -1,3 +1,6 @@
 /target
 /.agents
 /apple/build/
+/apple/.build/
+__pycache__/
+.DS_Store

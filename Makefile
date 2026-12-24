@@ -25,10 +25,29 @@ install: web-deps
 	cd "$(CARGO_TARGET_DIR)/release" && install -S ur urd ur-agent ~/.local/bin
 	python3 scripts/install.py
 
+# Install the Mac app in /Applications and open it, in place of the one there. It connects to the
+# urd that `make install` has launchd run. Needs Xcode.
+UR_APP := '^/Applications/Ur[.]app/Contents/MacOS/Ur( |$$)'
+.PHONY: install-mac
+install-mac:
+	scripts/apple/build.sh
+	pkill -f $(UR_APP) || true
+	@for i in $$(seq 100); do pgrep -f $(UR_APP) >/dev/null || exit 0; sleep 0.1; done; \
+		echo "Ur did not quit" >&2; exit 1
+	rm -rf /Applications/Ur.app
+	ditto apple/build/Ur.app /Applications/Ur.app
+	open /Applications/Ur.app
+
 # Install the iOS app on the iPhone paired with this Mac. Needs Xcode.
 .PHONY: install-ios
 install-ios:
 	python3 scripts/install-ios.py
+
+# Run the Mac or iPhone app of this checkout against a urd of its own, seeded with sample sessions
+# that reply from a script. SELECT opens the session with that title. Needs Xcode.
+.PHONY: dev-mac dev-ios
+dev-mac dev-ios: dev-%:
+	python3 scripts/apple/dev.py $* $(if $(SELECT),--select "$(SELECT)")
 
 # lint checks formatting and runs the compiler and Clippy lints configured in
 # Cargo.toml, failing on any warning. Also check the protocol, harnesses and daemon for Linux.
@@ -57,6 +76,19 @@ test-claude:
 	UR_TEST_CLAUDE="$$(command -v claude)" scripts/test-named.sh '-p urd --test sessions' \
 		claude_resumes_its_context claude_sees_an_image_it_reads \
 		claude_starts_a_child_and_hears_from_it
+
+# The tests of the Mac and iPhone apps need Xcode. test-apple runs the ones without a screen, some
+# of them against the urd that cargo built.
+.PHONY: test-apple
+test-apple:
+	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
+	URD="$(abspath $(CARGO_TARGET_DIR))/debug/urd" swift test --package-path apple
+
+# test-ios and test-mac run the UI tests, or those TESTS names as Class or Class/testName. The iPhone
+# ones run in a simulator that they delete. The Mac ones take over the pointer and keyboard.
+.PHONY: test-ios test-mac
+test-ios test-mac: test-%:
+	python3 scripts/apple/test_$*.py $(TESTS)
 
 # format rewrites the code in the style lint checks.
 format: web-deps

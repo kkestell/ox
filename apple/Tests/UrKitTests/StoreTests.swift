@@ -1,0 +1,793 @@
+import Foundation
+import Observation
+import Testing
+@testable import UrKit
+
+// RecordingNotifier records the notices the store posts and withdraws; it is
+// observable so a test can wait on them.
+@MainActor
+@Observable
+private final class RecordingNotifier: Notifier {
+    var posted: [Notice] = []
+    var withdrawn: [NoticeKey] = []
+
+    func post(_ notice: Notice) { posted.append(notice) }
+    func withdraw(_ key: NoticeKey) { withdrawn.append(key) }
+}
+
+// Changes records whether anything that read observed while changes
+// tracked it has changed since.
+private final class Changes: @unchecked Sendable {
+    var changed = false
+}
+
+@MainActor
+private func changes(_ read: () -> Void) -> Changes {
+    let result = Changes()
+    withObservationTracking(read) { result.changed = true }
+    return result
+}
+
+// ControlledImageProvider takes a load request at once, as the drop handler
+// makes it, and delivers the data or an error when the test tells it.
+private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable {
+    private var loaded: (@Sendable (Data?, (any Error)?) -> Void)?
+    var started: Bool { loaded != nil }
+
+    override init() {
+        super.init()
+        registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { _ in nil }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    override func loadDataRepresentation(
+        forTypeIdentifier typeIdentifier: String,
+        completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void
+    ) -> Progress {
+        loaded = completionHandler
+        return Progress(totalUnitCount: 1)
+    }
+
+    func finish(_ result: Result<Data, any Error>) {
+        let completion = loaded
+        loaded = nil
+        switch result {
+        case .success(let data): completion?(data, nil)
+        case .failure(let error): completion?(nil, error)
+        }
+    }
+}
+
+// TemporaryFolder is a folder that goes with it.
+private final class TemporaryFolder {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+// Harness runs a store that dials a Unix socket the test listens on; the
+// test drives the other end of each connection as urd.
+@MainActor
+private final class Harness {
+    var peers: [Peer] = []
+    var store: Store!
+    let notices = RecordingNotifier()
+    let folder: TemporaryFolder
+    // watch and conversation are the IDs of the streams the store reads.
+    private(set) var watch = 0
+    private(set) var conversation = 0
+    private let listener: UnixPeerListener
+
+    init(folder: TemporaryFolder = TemporaryFolder()) throws {
+        listener = try UnixPeerListener()
+        self.folder = folder
+        store = Store(dial: { [unowned self] in
+            let connection = try await dial(path: listener.path)
+            peers.append(try await listener.accept())
+            return connection
+        }, retryDelay: .zero, notifier: notices, folder: folder.url)
+    }
+
+    var peer: Peer { peers.last! }
+
+    // connect starts the store and answers what it first asks for.
+    func connect(
+        _ sessions: [[String: Any]] = [sessionFields(1), sessionFields(2)], ticked: [[String: Any]] = [],
+        usage: [[String: Any]] = []
+    ) async throws {
+        store.start()
+        try await waitUntil { if case .up = self.store.link { true } else { false } }
+        try await list(sessions, ticked: ticked, usage: usage)
+    }
+
+    func list(_ sessions: [[String: Any]], ticked: [[String: Any]] = [], usage: [[String: Any]] = []) async throws {
+        let asked = try await peer.requests(3)
+        #expect(asked.map(\.type) == ["list_harnesses", "read_chosen_models", "watch_sessions"])
+        watch = asked[2].id
+        let harnesses = [["id": "ur", "name": "Ur"], ["id": "claude", "name": "Claude Code"]]
+        try await peer.write(
+            [answer(asked[0].id, "harnesses", ["harnesses": harnesses]),
+             answer(asked[1].id, "harness_models", ["models": ticked])]
+                + sessions.map { answer(watch, "session", ["session": $0]) }
+                + usage.map { answer(watch, "usage", ["usage": $0]) } + [answer(watch, "snapshot_end")])
+        try await waitUntil { self.store.listing != nil && !self.store.harnesses.isEmpty }
+    }
+
+    // open selects a session and answers its conversation.
+    func open(_ session: String, _ items: [Any] = [], first: Int = 0) async throws {
+        store.select(session)
+        try await converse(session, items, first: first)
+    }
+
+    func converse(_ session: String, _ items: [Any] = [], first: Int = 0) async throws {
+        let request = try await peer.request()
+        #expect(request.type == "open_conversation")
+        #expect(request.fields["session"] as? Int == Int(session))
+        #expect(request.fields["span"] as? [String: Int] == ["newest": 100])
+        conversation = request.id
+        let lines = items.enumerated().map { answer(conversation, "item", item(first + $0.offset, $0.element)) }
+        try await peer.write(lines + [answer(conversation, "snapshot_end")])
+        try await waitUntil { self.live != nil }
+    }
+
+    // tell has urd tell of a session's change, and waits until it shows.
+    func tell(_ fields: [String: Any]) async throws {
+        let session: Session = decoded(fields)
+        try await peer.write(answer(watch, "session", ["session": fields]))
+        try await waitUntil { self.store.listing?.sessions[session.id] == session }
+    }
+
+    // change has urd change the open conversation.
+    func change(_ type: String, _ fields: [String: Any]) async throws {
+        try await peer.write(answer(conversation, type, fields))
+    }
+
+    // reconnect closes urd's end and waits for the store's next connection.
+    func reconnect() async throws {
+        guard case .up(let first) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
+        peer.shut()
+        try await waitUntil { if case .up(let c) = self.store.link { c !== first } else { false } }
+    }
+
+    // next reads the next request, which shows that no other came before it.
+    @discardableResult
+    func next(_ type: String, sourceLocation: SourceLocation = #_sourceLocation) async throws -> Peer.Request {
+        let request = try await peer.request()
+        #expect(request.type == type, sourceLocation: sourceLocation)
+        return request
+    }
+
+    // draft opens a new-session draft whose harnesses have told their models.
+    func draft(_ text: String = "", in workspace: String? = nil) async throws -> String {
+        store.openNewSession(workspace: workspace)
+        for request in try await peer.requests(2) {
+            #expect(request.type == "list_models")
+            try await peer.write(answer(request.id, "models", ["models": [
+                ["id": "m1", "name": "M1", "efforts": [["value": "low", "name": "Low"], ["value": "high", "name": "High"]]],
+                ["id": "m2", "name": "M2", "efforts": []],
+            ]]))
+        }
+        let id = try #require(store.shownNewSession).id
+        try await waitUntil { self.store.modelGroups.allSatisfy { !$0.models.isEmpty } }
+        if !text.isEmpty { store.setDraft(id, text) }
+        return id
+    }
+
+    var live: LiveTranscript? {
+        if case .live(_, let transcript) = store.transcript { transcript } else { nil }
+    }
+}
+
+private func approval(_ id: String, call: String = "a") -> [String: Any] {
+    ["id": id, "call": call, "tool": "shell", "path": "/w", "arguments": ["command": "ls", "description": "List"]]
+}
+
+private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [String] = []) -> [String: Any] {
+    ["id": id, "message": message(text, images: images), "queued": queued]
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct StoreTests {
+    // MARK: Connection
+
+    @Test func aLostConnectionIsDialedAgainAndKeepsWhatShows() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1", [called("a", "Running")])
+        let row = try #require(h.live?.rows.first)
+        h.store.setDraft("1", "Unsent.")
+        h.store.loadImage("i")
+        try await h.next("read_image")
+        try await h.reconnect()
+        #expect(h.store.transcript.shown?.transcript.rows.first === row, "the transcript stays while it loads")
+        #expect(!h.store.canSubmit("1", .send))
+        let asked = try await h.peer.requests(5)
+        #expect(asked.map(\.type)
+            == ["list_harnesses", "read_chosen_models", "watch_sessions", "read_image", "open_conversation"])
+        try await h.peer.write([
+            answer(asked[2].id, "session", ["session": sessionFields(3)]), answer(asked[2].id, "snapshot_end"),
+            answer(asked[3].id, "image", ["data": png.base64EncodedString()]),
+            answer(asked[4].id, "item", item(0, called("a"))), answer(asked[4].id, "snapshot_end"),
+        ])
+        try await waitUntil { h.live != nil }
+        #expect(h.live?.rows.first === row, "a row keeps its identity")
+        #expect(h.live?.toolRunning == false)
+        #expect(h.store.listing?.sessions.keys.sorted() == ["3"], "the listing is replaced whole")
+        #expect(h.store.image("i").load != .loading)
+        #expect(h.store.draft("1") == "Unsent.")
+    }
+
+    @Test func anUrdNotListeningYetIsNoError() async throws {
+        let path = try UnixPeerListener().path
+        let folder = TemporaryFolder()
+        var dials = 0
+        let store = Store(dial: {
+            dials += 1
+            return try await dial(path: path)
+        }, retryDelay: .milliseconds(1), folder: folder.url)
+        store.start()
+        while dials < 3 { try await Task.sleep(for: .milliseconds(1)) }
+        guard case .down(nil) = store.link else {
+            Issue.record("link is \(store.link)")
+            return
+        }
+        store.suspend()
+    }
+
+    // A Mac that no longer pairs with the iPhone refuses every later dial.
+    @Test func anUnpairedMacIsNotDialedAgain() async throws {
+        let folder = TemporaryFolder()
+        var dials = 0
+        let store = Store(dial: {
+            dials += 1
+            throw Unpaired()
+        }, retryDelay: .zero, folder: folder.url)
+        store.start()
+        try await waitUntil { if case .down(let error?) = store.link { error.contains("not paired") } else { false } }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(dials == 1)
+    }
+
+    // MARK: Transcript
+
+    @Test func scrollingUpReadsTheEarlierPageOnce() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1", [said("C.")], first: 2)
+        h.store.readEarlier()
+        h.store.readEarlier()
+        let page = try await h.next("open_conversation")
+        #expect(page.fields["span"] as? [String: [String: Int]] == ["earlier": ["before": 2, "count": 100]])
+        try await h.peer.write([
+            answer(page.id, "item", item(0, said("A."))), answer(page.id, "item", item(1, said("B."))),
+            answer(page.id, "snapshot_end"),
+        ])
+        try await waitUntil { h.live?.rows.count == 3 }
+        h.store.readEarlier()
+        h.store.loadPairing()
+        try await h.next("read_pairing")
+    }
+
+    @Test func leavingASessionDropsItsPage() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.select("1")
+        let late = try await h.next("open_conversation")
+        h.store.select("2")
+        try await h.peer.write([answer(late.id, "item", item(0, said("Late."))), answer(late.id, "snapshot_end")])
+        try await h.converse("2", [said("Shown.")])
+        #expect(h.live?.rows.count == 1)
+        #expect(h.store.transcript.shown?.id == "2")
+    }
+
+    @Test func workingShowsUnlessACallRuns() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working)])
+        try await h.open("1")
+        #expect(h.store.showsWorking("1"))
+        try await h.change("item", item(0, called("a", "Running")))
+        try await waitUntil { !h.store.showsWorking("1") }
+    }
+
+    // MARK: Sending
+
+    @Test func aSendTakesTheDraftAndARefusalReturnsIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.setDraft("1", "Go.")
+        #expect(!h.store.canSubmit("1", .send), "the transcript has yet to load")
+        try await h.open("1")
+        h.store.setDraft("1", " \n")
+        #expect(!h.store.canSubmit("1", .send), "blank")
+        h.store.setDraft("1", "Go.")
+        h.store.attach("1", .success([png]))
+        #expect(h.store.canSubmit("1", .send))
+        #expect(!h.store.canSubmit("1", .queue), "nothing to wait for")
+        h.store.submit("1", .send)
+        let request = try await h.next("send")
+        #expect(request.fields["text"] as? String == "Go.")
+        #expect(request.fields["images"] as? [String] == [png.base64EncodedString()])
+        #expect(request.fields["queued"] as? Bool == false)
+        #expect(h.store.draft("1") == "" && h.store.chat("1").images.isEmpty)
+        #expect(!h.store.canConfigure("1"), "one request at a time")
+        h.store.setDraft("1", "More.")
+        try await h.peer.write(refuse(request.id, "The session is archived."))
+        try await waitUntil { h.store.error("1") == "The session is archived." }
+        #expect(h.store.draft("1") == "Go.\nMore.")
+        #expect(h.store.chat("1").images.count == 1)
+        h.store.submit("1", .send)
+        try await h.peer.write(answer(try await h.next("send").id, "accepted"))
+        try await waitUntil { h.store.chat("1").request == nil }
+        #expect(h.store.error("1") == nil && h.store.draft("1") == "")
+    }
+
+    @Test func aLostSendReturnsThePrompt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1")
+        h.store.setDraft("1", "Go.")
+        h.store.submit("1", .send)
+        try await h.reconnect()
+        #expect(h.store.draft("1") == "Go.")
+        #expect(h.store.error("1") == "lost connection to urd")
+    }
+
+    @Test func aWorkingSessionTakesAPromptThreeWays() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, ["Working": ["work": 7]])])
+        try await h.open("1")
+        for (submit, types, queued) in [
+            (Submit.send, ["send"], false), (.queue, ["send"], true), (.stopAndSend, ["interrupt", "send"], false),
+        ] {
+            h.store.setDraft("1", "Go.")
+            h.store.submit("1", submit)
+            let requests = try await h.peer.requests(types.count)
+            #expect(requests.map(\.type) == types)
+            #expect(requests.last?.fields["queued"] as? Bool == queued)
+            if submit == .stopAndSend { #expect(requests[0].fields["work"] as? Int == 7) }
+            try await h.peer.write(requests.map { answer($0.id, "accepted") })
+            try await waitUntil { h.store.chat("1").request == nil }
+        }
+        h.store.interrupt("1")
+        #expect(try await h.next("interrupt").fields["work"] as? Int == 7)
+    }
+
+    // MARK: Settings
+
+    @Test func aModelComesWithAnEffortTickedForIt() async throws {
+        let h = try Harness()
+        let high = ["value": "high", "name": "High"]
+        try await h.connect(ticked: [
+            ["harness": "ur", "id": "m1", "efforts": [high]], ["harness": "ur", "id": "m2", "efforts": [high]],
+        ])
+        try await h.open("1")
+        h.store.configure("1", SettingChange(.model, "m2"))
+        #expect(h.store.settingMenus("1")[0].current == "m2" && h.store.settingMenus("1")[0].pending)
+        let asked = try await h.peer.requests(3)
+        #expect(asked.map(\.type) == ["configure", "list_models", "configure"])
+        #expect(asked[0].fields["value"] as? String == "m2")
+        #expect(asked[2].fields["setting"] as? String == "effort" && asked[2].fields["value"] as? String == "high")
+        try await h.peer.write([answer(asked[0].id, "accepted"), refuse(asked[2].id, "No such effort.")])
+        try await waitUntil { h.store.failure == "Can’t Change Effort: No such effort." }
+        try await waitUntil { h.store.canConfigure("1") }
+        h.store.configure("1", SettingChange(.mode, "yolo"))
+        #expect(try await h.next("set_approval_mode").fields["mode"] as? String == "yolo")
+    }
+
+    @Test func limitsAreThoseOfTheSessionsModel() async throws {
+        let h = try Harness()
+        func usage(_ models: String, _ seconds: Int) -> [String: Any] {
+            ["harness": "ur", "models": models, "limits": [["seconds": seconds, "used": 5, "resets": 0]]]
+        }
+        try await h.connect(usage: [usage("x", 60), usage("m", 3600)])
+        #expect(h.store.limits("1").map(\.seconds) == [3600])
+        try await h.peer.write(answer(h.watch, "usage", ["usage": usage("m", 7200)]))
+        try await waitUntil { h.store.limits("1").map(\.seconds) == [7200] }
+    }
+
+    // MARK: Approvals
+
+    @Test func anAnswerHidesItsApprovalUnlessUrdRefuses() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working, asking: true)])
+        try await h.open("1", [called("a", "Pending")])
+        try await h.change("approvals", ["approvals": [approval("x"), approval("y", call: "b")]])
+        try await waitUntil { h.store.waiting("1").count == 2 }
+        #expect(h.store.awaiting("1") == ["a", "b"])
+        let front = try #require(h.store.front("1"))
+        var draft = ApprovalDraft()
+        draft.reply = " Use rg. "
+        h.store.setDraft("1", front, draft)
+        #expect(!h.store.canAllow("1", front), "a reply is a reason to deny")
+        h.store.deny("1", front)
+        #expect(h.store.waiting("1").map(\.id) == ["y"])
+        let request = try await h.next("answer_approval")
+        #expect(request.fields["approval"] as? String == "x")
+        #expect(request.fields["decision"] as? [String: [String: String]] == ["deny": ["reason": "Use rg."]])
+        try await h.peer.write(refuse(request.id, "Try again."))
+        try await waitUntil { h.store.waiting("1").count == 2 }
+        #expect(h.store.error("1") == "Try again." && h.store.draft("1", front).replied)
+
+        h.store.setDraft("1", front, ApprovalDraft())
+        h.store.allow("1", front)
+        let allowed = try await h.next("answer_approval")
+        #expect(allowed.fields["decision"] as? String == "allow")
+        try await h.peer.write(answer(allowed.id, "accepted"))
+        try await h.change("approvals", ["approvals": [approval("y", call: "b")]])
+        try await waitUntil { h.live?.approvals.count == 1 }
+        #expect(h.store.front("1")?.id == "y")
+        #expect(h.store.chat("1").answering.isEmpty)
+    }
+
+    // MARK: Notices and unread
+
+    @Test func noticesTellOfWhatTheUserIsNotLookingAt() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1), sessionFields(2, unread: "old")])
+        #expect(h.notices.posted.isEmpty, "what was so before the app connected is no news")
+        h.store.frontmost = true
+        try await h.open("1")
+        try await h.tell(sessionFields(1, working, asking: true))
+        #expect(h.notices.posted.isEmpty, "the user is looking at it")
+        try await h.tell(sessionFields(2, working, asking: true))
+        #expect(h.notices.posted == [
+            Notice(key: .approval("2"), title: "Session 2", body: "Waiting for approval"),
+        ])
+        try await h.tell(sessionFields(2, unread: "u1"))
+        #expect(h.notices.withdrawn == [.approval("2")])
+        #expect(h.notices.posted.count == 1, "the sidebar tells of a turn while the app is in front")
+        h.store.frontmost = false
+        try await h.tell(sessionFields(2, unread: "u2"))
+        try await h.tell(sessionFields(1, ["Stopped": ["Failed": "No model."]], unread: "u3"))
+        #expect(h.notices.posted.dropFirst().map(\.body) == ["Turn ended", "No model."])
+        try await h.tell(sessionFields(2))
+        #expect(h.notices.withdrawn == [.approval("2"), .turn("2")], "read on another device")
+    }
+
+    @Test func aSessionTheUserSeesIsMarkedRead() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, unread: "u"), sessionFields(2, unread: "v")])
+        try await h.open("1")
+        #expect(h.store.isUnread("1"), "the app is behind")
+        h.store.frontmost = true
+        let mark = try await h.next("mark_read")
+        #expect(mark.fields["session"] as? Int == 1 && mark.fields["unread"] as? String == "u")
+        #expect(!h.store.isUnread("1") && h.store.isUnread("2"))
+        // Something newer is its own mark.
+        try await h.tell(sessionFields(1, unread: "w"))
+        #expect(try await h.next("mark_read").fields["unread"] as? String == "w")
+        try await h.peer.write(answer(mark.id, "accepted"))
+        try await h.tell(sessionFields(1))
+        #expect(!h.store.isUnread("1"))
+    }
+
+    // MARK: Follow-ups
+
+    @Test func followUpsAreEditedWithTheImagesTheyKeep() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working)])
+        try await h.open("1")
+        try await h.change("waiting", ["prompts": [
+            prompt(4, "Steer.", queued: false), prompt(5, "Then.", images: ["i", "j"]),
+        ]])
+        try await waitUntil { h.store.followUps("1").map(\.id) == [5] }
+        #expect(h.store.openLastFollowUp("1"))
+        let loads = try await h.peer.requests(2)
+        #expect(loads.map { $0.fields["image"] as? String } == ["i", "j"])
+        h.store.editFollowUpText("1", "Later.")
+        #expect(!h.store.canSaveFollowUp("1"), "its images have yet to load")
+        let one = Data(base64Encoded: onePixel)!
+        try await h.peer.write(loads.map { answer($0.id, "image", ["data": onePixel]) })
+        try await waitUntil { h.store.canSaveFollowUp("1") }
+        h.store.removeFollowUpImage("1", "i")
+        h.store.beginAttachment("1")(.success([gif]))
+        h.store.saveFollowUp("1")
+        #expect(h.store.followUpEditor("1")?.editable == false)
+        let save = try await h.next("edit_prompt")
+        #expect(save.fields["prompt"] as? Int == 5 && save.fields["text"] as? String == "Later.")
+        #expect(save.fields["images"] as? [String] == [one, gif].map { $0.base64EncodedString() })
+        try await h.peer.write(refuse(save.id, "Too large."))
+        try await waitUntil { h.store.chat("1").followUpError == "Too large." }
+        #expect(h.store.followUpEditor("1")?.text == "Later.", "the editor opens again with its changes")
+        // The agent takes it meanwhile.
+        try await h.change("waiting", ["prompts": []])
+        try await waitUntil { h.store.chat("1").followUpWork == nil }
+        #expect(h.store.chat("1").followUpError == "Follow-up is no longer queued; edits weren't sent")
+    }
+
+    @Test func aFailedTurnHoldsTheQueue() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1", [["Outcome": ["Failed": "Rate limit reached"]]])
+        #expect(!h.store.queueHeld("1"))
+        try await h.change("waiting", ["prompts": [prompt(5, "Then.")]])
+        try await waitUntil { h.store.queueHeld("1") }
+        h.store.removeFollowUp("1", h.store.followUps("1")[0])
+        #expect(try await h.next("remove_prompt").fields["prompt"] as? Int == 5)
+    }
+
+    // MARK: New sessions
+
+    @Test func aDraftStartsItsSessionWithWhatItShows() async throws {
+        let h = try Harness()
+        // The user last picked m1 on high. A child's settings are its parent's choice.
+        try await h.connect([
+            sessionFields(1), sessionFields(2, effort: "high"), sessionFields(3, parent: 1, model: "m2"),
+        ])
+        let id = try await h.draft()
+        #expect(h.store.shownNewSession?.form.workspaceID == "/w")
+        #expect(h.store.shownNewSession?.form.picks == Picks(model: "m1", effort: "high"))
+        #expect(!h.store.canCreate(id))
+        h.store.chooseModel(id, harness: "claude", model: "m2")
+        h.store.setDraft(id, "Go.")
+        h.store.attach(id, .success([gif, png]))
+        h.store.detach(id, h.store.chat(id).images[0].id)
+        h.store.submit(id, .send)
+        #expect(h.store.creating(id) && !h.store.canDiscard(id))
+        #expect(h.store.chat(id).pendingPrompt?.text == "Go.")
+        let request = try await h.next("start_session")
+        #expect(request.fields["directory"] as? String == "/w")
+        #expect(request.fields["harness"] as? String == "claude")
+        #expect(request.fields["settings"] as? [String: String] == ["model": "m2"])
+        #expect(request.fields["mode"] as? String == "yolo")
+        #expect(request.fields["text"] as? String == "Go.")
+        #expect(request.fields["images"] as? [String] == [png.base64EncodedString()])
+        // An image still loading goes with the draft to its session.
+        let finish = h.store.beginAttachment(id)
+        try await h.peer.write([
+            answer(h.watch, "session", ["session": sessionFields(4, "Starting")]),
+            answer(request.id, "session_started", ["session": 4]),
+        ])
+        try await h.converse("4")
+        #expect(h.store.selectedSession == "4" && h.store.newSessions.isEmpty)
+        finish(.success([png]))
+        #expect(h.store.chat("4").images.map(\.data) == [png])
+    }
+
+    @Test func aRefusedOrLostCreationReturnsThePrompt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let id = try await h.draft("Go.")
+        h.store.create(id)
+        try await h.peer.write(refuse(try await h.next("start_session").id, "No such directory."))
+        try await waitUntil { h.store.error(id) == "No such directory." }
+        #expect(h.store.draft(id) == "Go." && h.store.shownNewSession?.id == id)
+        h.store.create(id)
+        try await h.next("start_session")
+        try await h.reconnect()
+        #expect(h.store.error(id) == "lost connection to urd")
+        #expect(h.store.draft(id) == "Go.")
+    }
+
+    @Test func aCreationKeepsASelectionMadeMeanwhile() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let id = try await h.draft("Go.")
+        h.store.create(id)
+        let request = try await h.next("start_session")
+        try await h.open("1")
+        try await h.peer.write(answer(request.id, "session_started", ["session": 4]))
+        try await waitUntil { h.store.newSessions.isEmpty }
+        #expect(h.store.selectedSession == "1")
+    }
+
+    @Test func aDraftIsListedWhileItHoldsAPrompt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let id = try await h.draft()
+        func listed() -> [String] { h.store.sessionGroups.workspaces[0].drafts }
+        h.store.setDraft(id, "  \n")
+        #expect(listed().isEmpty)
+        h.store.setDraft(id, "\n  Fix the build  \nthen test")
+        #expect(listed() == [id] && h.store.draftLabels[id] == "Fix the build")
+        h.store.openNewSession()
+        let empty = try #require(h.store.shownNewSession).id
+        #expect(empty != id, "a listed draft stays and another starts")
+        try await h.peer.requests(2).forEach { #expect($0.type == "list_models") }
+        try await h.open("1")
+        #expect(h.store.newSessions.map(\.id) == [id], "leaving an empty draft ends it")
+        h.store.setDraft(id, "")
+        h.store.attach(id, .success([png]))
+        #expect(h.store.draftLabels[id] == "New Session")
+        h.store.discard(id)
+        #expect(h.store.newSessions.isEmpty && listed().isEmpty && h.store.chats[id] == nil)
+    }
+
+    @Test func draftsPersistAcrossLaunches() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect()
+        let first = try await h.draft("First")
+        h.store.attach(first, .success([png]))
+        h.store.openNewSession()
+        let second = try #require(h.store.shownNewSession).id
+        h.store.setDraft(second, "Second")
+        let forms = h.store.newSessions.map(\.form)
+
+        let next = try Harness(folder: folder)
+        #expect(next.store.newSessions.map(\.id) == [first, second])
+        #expect(next.store.newSessions.map(\.form) == forms)
+        #expect(next.store.draft(first) == "First")
+        #expect(next.store.chat(first).images.map(\.data) == [png])
+        h.store.detach(first, h.store.chat(first).images[0].id)
+        h.store.setDraft(first, "")
+        let images = folder.url.appending(path: "drafts/images").path()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: images).isEmpty)
+        #expect(try Harness(folder: folder).store.newSessions.map(\.id) == [second], "an emptied draft is not kept")
+        // Its workspace is gone when the app connects again.
+        let last = try Harness(folder: folder)
+        try await last.connect([])
+        #expect(last.store.newSessions.isEmpty)
+    }
+
+    @Test func imagesAttachInTheOrderTheyWereDropped() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1")
+        let providers = [ControlledImageProvider(), ControlledImageProvider()]
+        loadImageProviders(providers, completion: h.store.beginAttachment("1"))
+        try #require(providers[0].started && providers[1].started, "every load starts before the drop returns")
+        #expect(h.store.chat("1").isLoadingImages)
+        providers[1].finish(.success(gif))
+        providers[0].finish(.success(png))
+        try await waitUntil { h.store.chat("1").images.map(\.data) == [png, gif] }
+        let failing = ControlledImageProvider()
+        loadImageProviders([failing], completion: h.store.beginAttachment("1"))
+        failing.finish(.failure(CocoaError(.fileReadUnknown)))
+        try await waitUntil { h.store.error("1") == CocoaError(.fileReadUnknown).localizedDescription }
+    }
+
+    // MARK: Workspaces and the sidebar
+
+    @Test func workspacesAreKeptOnTheDevice() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect([sessionFields(1)])
+        let draft = try await h.draft()
+        h.store.addWorkspace(path: "/src/app/")
+        #expect(h.store.newSession(draft)?.form.workspaceID == "/src/app", "the shown draft moves to it")
+        h.store.addWorkspace(path: "/src/app")
+        h.store.askToRenameWorkspace("/w")
+        h.store.editRenaming(" Work ")
+        h.store.rename()
+        func names(_ store: Store) -> [String] { store.sessionGroups.workspaces.map(\.workspace.displayName) }
+        #expect(names(h.store) == ["app", "Work"])
+        let next = try Harness(folder: folder)
+        try await next.connect([])
+        #expect(names(next.store) == ["app", "Work"], "a named one stays without its sessions")
+
+        #expect(!h.store.canRemoveWorkspace("/w"), "it has a session")
+        h.store.askToRemoveWorkspace("/src/app")
+        #expect(h.store.removing?.path == "/src/app")
+        h.store.removeWorkspace()
+        #expect(names(h.store) == ["Work"])
+        #expect(h.store.newSessions.isEmpty, "its drafts end")
+        h.store.askToRenameWorkspace("/w")
+        h.store.editRenaming("")
+        h.store.rename()
+        #expect(names(h.store) == ["w"], "an empty name leaves it the folder's")
+    }
+
+    @Test func archivingNeedsAQuietFamily() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1), sessionFields(2, working, parent: 1), sessionFields(3)])
+        #expect(!h.store.canArchive("1") && h.store.canArchive("3"))
+        try await h.tell(sessionFields(2, parent: 1))
+        h.store.archive("1")
+        #expect(!h.store.canArchive("1"), "one action at a time")
+        let request = try await h.next("archive_session")
+        #expect(request.fields["archived"] as? Bool == true)
+        try await h.peer.write(refuse(request.id, "It is working."))
+        try await waitUntil { h.store.failure == "It is working." }
+        try await h.tell(sessionFields(1, archived: true))
+        try await h.tell(sessionFields(2, parent: 1, archived: true))
+        #expect(!h.store.canUnarchive("2"), "its parent is archived")
+        h.store.unarchive("1")
+        #expect(try await h.next("archive_session").fields["archived"] as? Bool == false)
+    }
+
+    @Test func nextAndPreviousStepThroughTheShownRows() async throws {
+        let h = try Harness()
+        try await h.connect([
+            sessionFields(1), sessionFields(2), sessionFields(3, parent: 2), sessionFields(4, archived: true),
+        ])
+        let rows = ["2", "3", "1"].map { SidebarRow(group: .workspace("/w"), session: $0) }
+        h.store.toggleFamily(rows[0])
+        h.store.selectNext()
+        #expect(h.store.selectedRow == rows[0], "no selection starts at the top")
+        #expect(h.store.sidebarNeighbors.previous == nil)
+        h.store.selectNext()
+        #expect(h.store.selectedRow == rows[1])
+        h.store.select(row: rows[2])
+        #expect(h.store.sidebarNeighbors.next == nil, "next stops at the end")
+        h.store.section = .archived
+        #expect(h.store.selectedRow == rows[2], "a chosen row stays selected where it does not show")
+        h.store.selectNext()
+        #expect(h.store.selectedSession == "4")
+    }
+
+    // MARK: Skills, pairing and processes
+
+    @Test func aSlashAsksForTheSkillsWhereTheSessionWorks() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.setDraft("1", "/")
+        let request = try await h.next("list_skills")
+        #expect(request.fields["directory"] as? String == "/w")
+        let skills = ["echo", "review"].map { ["name": $0, "description": "", "hint": ""] }
+        try await h.peer.write(answer(request.id, "skills", ["skills": skills]))
+        try await waitUntil { h.store.skills.count == 2 }
+        h.store.setDraft("1", "/ec")
+        #expect(h.store.offeredSkills("1").map(\.name) == ["echo"])
+        h.store.chooseSkill("1", h.store.offeredSkills("1")[0])
+        #expect(h.store.draft("1") == "/echo ")
+        h.store.setDraft("1", "")
+        h.store.setDraft("1", "/")
+        try await h.next("list_skills")
+        #expect(h.store.skills.isEmpty, "one listed before may be gone")
+    }
+
+    @Test func pairingIsAskedForOnceAtATime() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.loadPairing()
+        h.store.unpairDevices()
+        try await h.peer.write(answer(try await h.next("read_pairing").id, "pairing", ["code": "ur://mac"]))
+        try await waitUntil { h.store.pairing == .value(DevicePairing(code: "ur://mac")) }
+        h.store.unpairDevices()
+        try await h.peer.write(refuse(try await h.next("unpair_devices").id, "No port."))
+        try await waitUntil { h.store.pairing == .failed("No port.") }
+    }
+
+    @Test func aProcessThatWontStopRaisesAnAlert() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, processes: [process("p")])])
+        let running = try #require(h.store.listing?.sessions["1"]?.processes.first)
+        h.store.stopProcess("1", running)
+        let request = try await h.next("stop_process")
+        #expect(request.fields["process"] as? String == "p")
+        try await h.peer.write(refuse(request.id, "It ended."))
+        try await waitUntil { h.store.failure == "Can’t Stop Process: It ended." }
+        #expect(!h.store.canStopProcess("1", decoded(process("p", "stopping"))))
+    }
+
+    // MARK: What redraws
+
+    // A keystroke changes only what reads the draft.
+    @Test func typingChangesOnlyTheDraft() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let store: Store = h.store
+        store.attach("1", .success([png]))
+        let others = changes {
+            _ = store.chat("1")
+            _ = store.canStop("1")
+            _ = store.sessionGroups
+        }
+        let draft = changes { _ = store.draft("1") }
+        store.setDraft("1", "Typed.")
+        #expect(!others.changed && draft.changed)
+    }
+
+    // A streamed word changes only its own row.
+    @Test func aStreamedWordChangesOnlyItsRow() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working)])
+        try await h.open("1", [said("One."), said("Two", complete: false)])
+        let live = try #require(h.live)
+        let list = changes { _ = live.rows }
+        let first = changes { _ = live.rows[0].value }
+        let second = changes { _ = live.rows[1].value }
+        try await h.change("append", ["position": 1, "text": " more", "complete": false])
+        try await waitUntil { live.rows[1].kind == .replyTail("Two more") }
+        #expect(!list.changed && !first.changed && second.changed)
+    }
+}
+
+// onePixel is a PNG of one pixel, in Base64.
+private let onePixel =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="

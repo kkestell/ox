@@ -1,8 +1,10 @@
+#if os(iOS)
+import UrKit
 import SwiftUI
 import VisionKit
 
-/// Scans for the code that Ur's Settings show and reports the pairing it holds. It ignores other
-/// codes.
+// CodeScanner scans for the code Ur.app's Settings show, and reports the
+// pairing it holds. Other codes are ignored and scanning continues.
 struct CodeScanner: View {
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
@@ -12,10 +14,16 @@ struct CodeScanner: View {
         NavigationStack {
             Group {
                 if let failure {
-                    ContentUnavailableView("Can’t Scan", systemImage: "camera.fill", description: Text(failure))
+                    ContentUnavailableView("Can't Scan", systemImage: "camera.fill", description: Text(failure))
                 } else {
                     Scanner(found: found, failed: { failure = $0 })
                         .ignoresSafeArea(edges: .bottom)
+                        .overlay(alignment: .bottom) {
+                            Text("Scan the code in Ur Settings on your Mac.")
+                                .padding()
+                                .glassEffect(.regular, in: Capsule())
+                                .padding()
+                        }
                 }
             }
             .navigationTitle("Scan Code")
@@ -29,6 +37,8 @@ struct CodeScanner: View {
     }
 }
 
+// Scanner wraps a DataScannerViewController that recognizes QR codes. It
+// starts scanning once shown and reports an error from starting.
 private struct Scanner: UIViewControllerRepresentable {
     let found: (Pairing) -> Void
     let failed: (String) -> Void
@@ -48,8 +58,8 @@ private struct Scanner: UIViewControllerRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        private let found: (Pairing) -> Void
-        private let failed: (String) -> Void
+        let found: (Pairing) -> Void
+        let failed: (String) -> Void
         private var started = false
 
         init(found: @escaping (Pairing) -> Void, failed: @escaping (String) -> Void) {
@@ -68,9 +78,7 @@ private struct Scanner: UIViewControllerRepresentable {
             }
         }
 
-        func dataScanner(
-            _ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]
-        ) {
+        func dataScanner(_ scanner: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) {
             for case .barcode(let barcode) in added {
                 if let payload = barcode.payloadStringValue, let pairing = Pairing(code: payload) {
                     found(pairing)
@@ -80,3 +88,4 @@ private struct Scanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif

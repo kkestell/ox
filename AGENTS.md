@@ -53,6 +53,8 @@ Every commit that changes code, tests, build files or data the build reads passe
 Also run, when the change touches:
 
 - The Claude adapter or session rules: `make test-claude`. Needs Claude Code.
+- `apple/`, `scripts/apple/` or the protocol: `make test-apple`. Needs Xcode.
+- The views of `apple/`: `make test-ios` and `make test-mac`. The Mac tests take over the pointer and keyboard, so ask first.
 
 ## Verification
 

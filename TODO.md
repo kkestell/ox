@@ -2,8 +2,8 @@
 
 **Draft:** Nothing here is set in stone. No one has spot-checked this list yet.
 
-Ur’s client is a web app. The iOS app in `apple/` shows that pairing works and
-lists sessions, no more. There’s no native macOS app in scope.
+This list is for the web app. `apple/` has the Mac and iPhone apps, which began
+as Ox’s.
 
 Checked items are in Ur. Each note starts with the **recommended reference**
 for that feature. The comparisons are examples, not additional requirements.
