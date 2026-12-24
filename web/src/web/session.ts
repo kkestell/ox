@@ -111,8 +111,9 @@ export type SessionSummary = {
 
 /** Everything the page needs to show one session. */
 export type SessionSnapshot = SessionSummary & {
+  /** The end of its transcript, which starts at the entry with ID 0. */
   entries: readonly Entry[];
-  /** What its tool calls did, by `callKey`. A call's can come before its entry. */
+  /** What the tool calls in it did, by `callKey`. A call's can come before its entry. */
   outputs: ReadonlyMap<string, Output>;
   /** Its tool calls waiting for the user's approval, oldest first. */
   approvals: readonly Approval[];
@@ -147,6 +148,13 @@ export type SessionEvent =
   // The rest come only for the session the connection watches.
   /** Replaces the session's whole state. */
   | { type: "session.reset"; session: SessionSnapshot }
+  /** The entries just before those the page has, and what their calls did. */
+  | {
+      type: "session.earlier";
+      session: SessionId;
+      entries: readonly Entry[];
+      outputs: ReadonlyMap<string, Output>;
+    }
   /** The session's approvals changed; this is the whole new list. */
   | {
       type: "session.approvals";
@@ -202,9 +210,15 @@ export type Command =
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a
-   * `session.reset`.
+   * `session.reset`, which has only the newest entries.
    */
   | { type: "session.watch"; session: SessionId | null }
+  /**
+   * Reads more of the watched session's entries, those before the one with the
+   * ID `before`. They come in a `session.earlier`, unless the page stops
+   * watching first.
+   */
+  | { type: "session.readEarlier"; session: SessionId; before: number }
   /**
    * Sends a prompt: it starts a turn, starting the session's process first if
    * it has none, or steers the turn running, unless it is `queued` for a turn

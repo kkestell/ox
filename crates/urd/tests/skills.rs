@@ -8,7 +8,7 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Attachments, Item, RequestBody, ResponseBody, SkillInfo};
 
 use common::{
-    Client, HARNESS, call, idle, install_skill, prompt, received, request, roots, scripted,
+    Client, HARNESS, call, idle, install_skill, open, prompt, received, request, roots, scripted,
     sessions, started, starting,
 };
 
@@ -52,7 +52,7 @@ fn a_command_gives_the_agent_the_skill_and_shows_what_the_user_typed() {
     assert!(ran.ends_with(r"\n\nShip it.\n\n2.0"), "{ran}");
     idle(&paths, session);
     let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     let ResponseBody::Item {
         item: Item::Message(message),
         ..
@@ -91,7 +91,7 @@ fn a_queued_command_runs_as_last_edited_with_the_skills_where_the_session_works(
     .unwrap();
 
     let mut view = Client::new(&paths);
-    view.send(1, RequestBody::OpenConversation { session });
+    view.send(1, open(session));
     while view.reply(1) != ResponseBody::SnapshotEnd {}
     let queue = RequestBody::Send {
         session,

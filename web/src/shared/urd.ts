@@ -275,7 +275,15 @@ export type RequestBody =
   | { type: "read_pairing" }
   | { type: "unpair_devices" }
   | { type: "watch_sessions" }
-  | { type: "open_conversation"; session: number }
+  /**
+   * Sends at most `newest` of a conversation's items and then every change, or
+   * at most `count` of those before position `before` as they are.
+   */
+  | {
+      type: "open_conversation";
+      session: number;
+      span: { newest: number } | { earlier: { before: number; count: number } };
+    }
   | {
       type: "start_session";
       directory: string;
@@ -328,7 +336,14 @@ export type Response = { id: number } & (
   /** Replaces what was said of the same `harness` and `models`. */
   | { type: "usage"; usage: Usage }
   | { type: "snapshot_end" }
-  | { type: "item"; position: number; prompt?: number; item: Item }
+  /** `work` is the turn it belongs to, the session's first being 1. */
+  | {
+      type: "item";
+      position: number;
+      work: number;
+      prompt?: number;
+      item: Item;
+    }
   | { type: "append"; position: number; text: string; complete: boolean }
   | { type: "waiting"; prompts: Prompt[] }
   /** An image's file in base64. */

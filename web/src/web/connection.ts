@@ -25,14 +25,21 @@ import {
 const firstRetryMs = 500;
 const lastRetryMs = 5000;
 
+/**
+ * How many of a conversation's items to ask for at a time: a few screens of
+ * them, which even a slow link brings at once.
+ */
+const pageItems = 32;
+
 type Pending<T> = {
   resolve: (value: T) => void;
   reject: (error: Error) => void;
 };
 
-type History = {
-  entries: Entry[];
-  outputs: Map<string, Output>;
+/** Entries in a row, and what their calls did. */
+type Rows = { entries: Entry[]; outputs: Map<string, Output> };
+
+type History = Rows & {
   waiting: readonly Prompt[];
   approvals: readonly Approval[];
 };
@@ -44,6 +51,8 @@ type Watch = Pending<null> & {
   session: SessionId;
   /** What has arrived of its history, until all of it has. */
   history: History | null;
+  /** The request for entries before those the page has, and what has arrived of them. */
+  earlier: (Pending<null> & Rows & { id: number }) | null;
 };
 
 export class Connection implements Socket {
@@ -146,6 +155,8 @@ export class Connection implements Socket {
       }
       case "session.watch":
         return this.openConversation(command.session);
+      case "session.readEarlier":
+        return this.readEarlier(command.session, command.before);
       case "session.prompt": {
         const session = Number(command.session);
         const { text, images, queued } = command;
@@ -239,12 +250,14 @@ export class Connection implements Socket {
   private async openConversation(session: SessionId | null) {
     // A page watches one conversation, and urd sends one per connection.
     this.watch?.resolve(null);
+    this.watch?.earlier?.resolve(null);
     this.watch = null;
     if (session === null) return null;
     return new Promise<null>((resolve, reject) => {
       const id = this.post({
         type: "open_conversation",
         session: Number(session),
+        span: { newest: pageItems },
       });
       const history = {
         entries: [],
@@ -252,7 +265,21 @@ export class Connection implements Socket {
         waiting: [],
         approvals: [],
       };
-      this.watch = { id, session, history, resolve, reject };
+      this.watch = { id, session, history, earlier: null, resolve, reject };
+    });
+  }
+
+  private async readEarlier(session: SessionId, before: number) {
+    const { watch } = this;
+    if (watch?.session !== session) return null;
+    return new Promise<null>((resolve, reject) => {
+      const id = this.post({
+        type: "open_conversation",
+        session: Number(session),
+        span: { earlier: { before, count: pageItems } },
+      });
+      const rows = { entries: [], outputs: new Map() };
+      watch.earlier = { id, ...rows, resolve, reject };
     });
   }
 
@@ -286,6 +313,7 @@ export class Connection implements Socket {
       const lost: Pick<Pending<never>, "reject">[] = [
         ...this.pending.values(),
         ...(this.watch === null ? [] : [this.watch]),
+        ...(this.watch?.earlier ? [this.watch.earlier] : []),
       ];
       this.pending.clear();
       this.watch = null;
@@ -309,6 +337,8 @@ export class Connection implements Socket {
       this.onList(response);
     } else if (id === this.watch?.id) {
       this.onConversation(this.watch, response);
+    } else if (id === this.watch?.earlier?.id) {
+      this.onEarlier(this.watch, this.watch.earlier, response);
     } else {
       // None waits on a conversation left behind.
       const pending = this.pending.get(id);
@@ -356,15 +386,36 @@ export class Connection implements Socket {
     }
   }
 
+  private onEarlier(
+    watch: Watch,
+    { entries, outputs, resolve, reject }: NonNullable<Watch["earlier"]>,
+    response: Response,
+  ) {
+    if (response.type === "item") entries.push(entryOf(response));
+    else if (response.type === "called") {
+      outputs.set(callKey(response), response.output);
+    } else {
+      watch.earlier = null;
+      if (response.type === "error") {
+        reject(new Error(response.message));
+        return;
+      }
+      const { session } = watch;
+      this.events.onMessage({
+        type: "session.earlier",
+        session,
+        entries,
+        outputs,
+      });
+      resolve(null);
+    }
+  }
+
   private onConversation(watch: Watch, response: Response) {
     const { session, history } = watch;
     switch (response.type) {
       case "item": {
-        const entry = entryOf(
-          response.position,
-          response.item,
-          response.prompt,
-        );
+        const entry = entryOf(response);
         if (history !== null) history.entries.push(entry);
         else {
           const change = { type: "set", entry } as const;
@@ -379,8 +430,8 @@ export class Connection implements Socket {
         break;
       }
       case "called": {
-        const { work, call, output } = response;
-        const key = callKey(work, call);
+        const { output } = response;
+        const key = callKey(response);
         if (history !== null) history.outputs.set(key, output);
         else {
           this.events.onMessage({

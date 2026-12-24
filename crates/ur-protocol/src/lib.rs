@@ -48,11 +48,13 @@
 //! {"id":5,"type":"watch_sessions"}
 //! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"state":"Ready"}}
 //! {"id":5,"type":"snapshot_end"}
-//! {"id":6,"type":"open_conversation","session":42}
-//! {"id":6,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read README.md","images":[]}}}
-//! {"id":6,"type":"item","position":1,"item":{"Message":{"from":"User","text":"What is this?","images":[{"id":"<id>","media_type":"image/png"}]}}}
-//! {"id":6,"type":"item","position":2,"item":{"Outcome":"Interrupted"}}
+//! {"id":6,"type":"open_conversation","session":42,"span":{"newest":2}}
+//! {"id":6,"type":"item","position":1,"work":1,"item":{"Message":{"from":"User","text":"What is this?","images":[{"id":"<id>","media_type":"image/png"}]}}}
+//! {"id":6,"type":"item","position":2,"work":1,"item":{"Outcome":"Interrupted"}}
 //! {"id":6,"type":"snapshot_end"}
+//! {"id":13,"type":"open_conversation","session":42,"span":{"earlier":{"before":1,"count":2}}}
+//! {"id":13,"type":"item","position":0,"work":1,"item":{"Message":{"from":"User","text":"Read README.md","images":[]}}}
+//! {"id":13,"type":"snapshot_end"}
 //! {"id":7,"type":"read_image","image":"<id>"}
 //! {"id":7,"type":"image","data":"iVBORw0KGgo="}
 //! ```
@@ -86,7 +88,7 @@ pub use frame::{read_message, write_message};
 pub use message::{
     Approval, ApprovalMode, Caller, ChildModel, Decision, HarnessInfo, Match, Output, Page,
     ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, ShellCall, SkillInfo, Stop, ToolCall, WebCall,
+    SessionInfo, SessionState, ShellCall, SkillInfo, Span, Stop, ToolCall, WebCall,
 };
 #[doc(inline)]
 pub use name::ChildName;

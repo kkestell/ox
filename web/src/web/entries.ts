@@ -39,6 +39,8 @@ export type MessageEntry = {
 export type ToolEntry = {
   id: EntryId;
   kind: "tool";
+  /** The turn it belongs to, the session's first being 1. */
+  work: number;
   /** The agent's ID for the call, unique within the turn. */
   call: string;
   /** The tool's name, such as `write`. */
@@ -72,20 +74,12 @@ export type Entry = (
   prompt?: number;
 };
 
-/** What names a call in its session: its turn, the first being 1, and its ID. */
-export function callKey(work: number, call: string) {
+/**
+ * What names a call in its session: its turn and its ID, which agents can use
+ * again in another turn.
+ */
+export function callKey({ work, call }: { work: number; call: string }) {
   return `${work}:${call}`;
-}
-
-/** The key of each tool call in `entries`, a transcript from its start. */
-export function callKeys(entries: readonly Entry[]) {
-  const keys = new Map<EntryId, string>();
-  let work = 1;
-  for (const entry of entries) {
-    if (entry.kind === "tool") keys.set(entry.id, callKey(work, entry.call));
-    else if (entry.kind === "end" || ("ends" in entry && entry.ends)) work += 1;
-  }
-  return keys;
 }
 
 export type TranscriptChange =
@@ -95,23 +89,26 @@ export type TranscriptChange =
   | { type: "append"; id: EntryId; text: string };
 
 /**
- * The transcript after `change`. Never mutates `entries`: returns a new array
- * when anything changed and `entries` itself when nothing did, so a caller can
- * detect a change by identity.
+ * The end of a transcript, `entries`, after `change`. A change to an entry
+ * before it changes nothing: that one comes as it is once read. Never mutates
+ * `entries`: returns a new array when anything changed and `entries` itself
+ * when nothing did, so a caller can detect a change by identity.
  */
 export function applyChange(
   entries: readonly Entry[],
   change: TranscriptChange,
 ): readonly Entry[] {
+  const id = change.type === "set" ? change.entry.id : change.id;
+  const index = id - (entries[0]?.id ?? id);
+  if (index < 0) return entries;
   if (change.type === "set") {
-    const { entry } = change;
-    return entry.id === entries.length
-      ? [...entries, entry]
-      : entries.with(entry.id, entry);
+    return index === entries.length
+      ? [...entries, change.entry]
+      : entries.with(index, change.entry);
   }
-  const entry = entries[change.id];
+  const entry = entries[index];
   if (entry === undefined || !("text" in entry) || change.text === "") {
     return entries;
   }
-  return entries.with(change.id, { ...entry, text: entry.text + change.text });
+  return entries.with(index, { ...entry, text: entry.text + change.text });
 }

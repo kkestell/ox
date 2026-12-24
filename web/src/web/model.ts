@@ -168,6 +168,8 @@ export class Model {
   private socket: Socket | null = null;
   /** The `unread` on its way to urd as read. */
   private reading: string | null = null;
+  /** Whether earlier entries of the watched session are on their way. */
+  private extending = false;
   /** How often the settings have opened. */
   private openings = 0;
   private readonly notices: Notices;
@@ -281,6 +283,23 @@ export class Model {
       // Still unread, so the next message or focus tries again.
     }
     if (this.reading === unread) this.reading = null;
+  }
+
+  /**
+   * Reads more of the watched session's transcript, before what the page has
+   * of it, unless that is all or more is on its way.
+   */
+  async readEarlier() {
+    const watched = this.state.server?.watched;
+    const before = watched?.entries[0]?.id ?? 0;
+    if (!watched || before === 0 || this.extending) return;
+    this.extending = true;
+    await this.run("Can’t Show Earlier Messages", {
+      type: "session.readEarlier",
+      session: watched.id,
+      before,
+    });
+    this.extending = false;
   }
 
   // Settings

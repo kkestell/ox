@@ -11,7 +11,9 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use ur_protocol::{Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo};
+use ur_protocol::{
+    Caller, ChildName, Connection, Request, RequestBody, ResponseBody, SessionInfo, Span,
+};
 
 use crate::told;
 
@@ -412,7 +414,13 @@ fn read(urd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
     let mut info = info.with_context(|| format!("no session {session}"))?;
     let mut items = Vec::new();
     let mut waiting = Vec::new();
-    for row in snapshot(urd, RequestBody::OpenConversation { session })? {
+    for row in snapshot(
+        urd,
+        RequestBody::OpenConversation {
+            session,
+            span: Span::Newest(None),
+        },
+    )? {
         match row {
             // `urd` sends a change of state before a transcript that shows it, never within
             // one, so the last state here is the transcript's.
@@ -682,6 +690,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
     let ended = ResponseBody::Item {
         prompt: None,
         position: 0,
+        work: 1,
         item: Item::Outcome(Outcome::Completed),
     };
     let answers = [

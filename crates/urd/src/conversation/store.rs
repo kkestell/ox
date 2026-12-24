@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ApprovalMode, ChildModel, ChildName, Output, ResponseBody, SessionInfo};
+use ur_protocol::{ApprovalMode, ChildModel, ChildName, Output, ResponseBody, SessionInfo, Span};
 
 use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
@@ -436,7 +436,9 @@ impl Store {
         Ok(result)
     }
 
-    pub fn history(&self, id: i64) -> Result<Vec<ResponseBody>> {
+    /// The rows that show `span` of stopped session `id`'s conversation, and with its newest items
+    /// the messages waiting.
+    pub fn history(&self, id: i64, span: Span) -> Result<Vec<ResponseBody>> {
         let db = self.db.lock().unwrap();
         ensure!(
             db.prepare(
@@ -445,23 +447,11 @@ impl Store {
             .exists([id])?,
             "no stopped session {id}"
         );
-        let mut query =
-            db.prepare("SELECT position, body FROM items WHERE session=? ORDER BY position")?;
-        let mut rows = query.query([id])?;
-        let mut result = Vec::new();
-        while let Some(row) = rows.next()? {
-            result.push(ResponseBody::Item {
-                prompt: None,
-                position: usize::try_from(row.get::<_, i64>(0)?)?,
-                item: serde_json::from_str(&row.get::<_, String>(1)?)?,
-            });
+        let mut rows = super::session::rows(&items(&db, id)?, &outputs(&db, id)?, span);
+        if let Span::Newest(_) = span {
+            rows.extend(super::session::untaken(&waiting(&db, id)?));
         }
-        result.extend(super::session::called(&outputs(&db, id)?));
-        let waiting = waiting(&db, id)?;
-        if !waiting.is_empty() {
-            result.push(ResponseBody::Waiting { prompts: waiting });
-        }
-        Ok(result)
+        Ok(rows)
     }
 
     /// An ID for a session to add, which no other gets.

@@ -132,6 +132,29 @@ test("summaries and transcript changes reach the watched session", () => {
   });
 });
 
+test("earlier entries go before those of the watched session, in the same history", () => {
+  const said = (id: number) =>
+    ({ id, kind: "user", text: `${id}`, images: [] }) as const;
+  const did = (directory: string) => ({ type: "moved", directory }) as const;
+  const session: SessionSnapshot = {
+    ...watched,
+    entries: [said(2)],
+    outputs: new Map([["2:a", did("/b")]]),
+  };
+  const earlier = (id: string): SessionEvent => ({
+    type: "session.earlier",
+    session: id,
+    entries: [said(0), said(1)],
+    outputs: new Map([["1:a", did("/a")]]),
+  });
+  const open = after([snapshot, { type: "session.reset", session }]);
+  expect(receive(open, earlier("s2"), "s1")).toBe(open);
+  const state = receive(open, earlier("s1"), "s1");
+  expect(state?.watched?.entries).toEqual([said(0), said(1), said(2)]);
+  expect([...(state?.watched?.outputs.keys() ?? [])]).toEqual(["1:a", "2:a"]);
+  expect(state?.resets).toBe(1);
+});
+
 test("only the watched session's processes reach it", () => {
   const row = {
     processId: "p1",
@@ -198,15 +221,22 @@ test("waiting notices use their transcript rows, without queued prompts or steer
     5,
   );
   expect(rows).toEqual([
-    { ...entryOf(5, { Message: command }), prompt: 10 },
-    { ...entryOf(6, { Message: notice }), prompt: 14 },
+    {
+      ...entryOf({ position: 5, work: 1, item: { Message: command } }),
+      prompt: 10,
+    },
+    {
+      ...entryOf({ position: 6, work: 1, item: { Message: notice } }),
+      prompt: 14,
+    },
   ]);
 });
 
 test("taking one of two identical notices replaces only its own waiting row immediately", () => {
   const message = { from: "Ur", text: "Restarted", images: [] } as const;
   const waiting = [10, 11].map((id) => ({ id, queued: false, message }));
-  const entry = entryOf(0, { Message: message }, 10);
+  const item = { Message: message };
+  const entry = entryOf({ position: 0, work: 1, item, prompt: 10 });
   const state = after([
     snapshot,
     { type: "session.reset", session: { ...watched, waiting } },

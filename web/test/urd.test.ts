@@ -23,7 +23,7 @@ import {
 } from "../src/shared/api";
 import { Connection } from "../src/web/connection";
 import { encode } from "../src/web/encode";
-import { callKeys, type Entry } from "../src/web/entries";
+import { callKey, type Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
 import { imagesLimit } from "../src/shared/urd";
 import { rowsOf } from "../src/web/settings";
@@ -291,6 +291,35 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   other.stop();
 });
 
+test("a long conversation opens at its end, and the rest comes when asked for", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id } = await page.start("long", "0");
+  // Each turn is three entries: together one more than a page opens with.
+  for (let turn = 1; turn <= 11; turn += 1) {
+    await page.until(
+      (state) =>
+        settled(id)(state) &&
+        state.server?.watched?.entries.length === 3 * turn,
+    );
+    if (turn === 11) break;
+    page.model.compose(id, { text: `${turn}` });
+    await page.model.send(id);
+  }
+  const other = new Page();
+  await other.until(({ link }) => link === "open");
+  other.model.navigate({ kind: "session", id });
+  await other.until((state) => state.server?.watched?.id === id);
+  expect(other.watched?.entries).toEqual(page.watched?.entries.slice(1) ?? []);
+  // Asked for twice at once, as scrolling does, it comes once.
+  await Promise.all([other.model.readEarlier(), other.model.readEarlier()]);
+  expect(other.watched?.entries).toEqual(page.watched?.entries ?? []);
+  await other.model.readEarlier();
+  expect(other.model.state.dialog).toBeNull();
+  page.stop();
+  other.stop();
+});
+
 test("a working session shows its steers and stops on request", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
@@ -474,10 +503,8 @@ test("in Manual a call waits for an answer, which every page sees", async () => 
   await page.model.allow(id, page.watched?.approvals[0]?.id ?? "");
   await allowed;
   expect(await Bun.file(file).text()).toBe("one\ntwo");
-  const key =
-    callKeys(page.watched?.entries ?? [])
-      .values()
-      .next().value ?? "";
+  const [first] = calls(page.model.state);
+  const key = first ? callKey(first) : "";
   const written = { type: "written", path: file, created: true } as const;
   const did = ({ server }: State) => server?.watched?.outputs.get(key);
   await page.until((state) => did(state) !== undefined);

@@ -21,7 +21,7 @@ function show(name: string, input: object, output: Output | null = null) {
 }
 
 function call(name: string, fields: Partial<ToolEntry>): ToolEntry {
-  const base = { id: 0, kind: "tool", call: "a", input: {} } as const;
+  const base = { id: 0, kind: "tool", work: 1, call: "a", input: {} } as const;
   return { ...base, name, status: "completed", result: null, ...fields };
 }
 
