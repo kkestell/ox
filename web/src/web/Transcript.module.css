@@ -149,10 +149,27 @@
   color: var(--color-error);
 }
 
-.toolTitle {
-  align-self: baseline;
+/* The title and how the call went, on one line until the row is open. */
+.toolLine {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
   min-width: 0;
+}
+
+.toolTitle {
+  overflow: hidden;
   color: var(--color-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary[aria-expanded="true"] .toolLine {
+  display: block;
+}
+
+.summary[aria-expanded="true"] .toolLine > * {
+  white-space: normal;
 }
 
 .toolTitle code {
@@ -166,7 +183,7 @@
 
 .status {
   flex: none;
-  align-self: baseline;
+  margin-inline-start: var(--space-4);
   font-size: var(--text-xs);
 }
 

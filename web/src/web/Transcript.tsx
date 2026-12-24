@@ -126,22 +126,24 @@ function ToolRow({
   const summary = (
     <>
       <Icon aria-hidden className={classNames(active && "spin")} />
-      <span className={styles.toolTitle}>
-        {view.verb}
-        {view.subject !== "" && (
-          <> {view.code ? <code>{view.subject}</code> : view.subject}</>
-        )}
-        {view.note !== "" && (
-          <span className={styles.toolNote}> {view.note}</span>
-        )}
-      </span>
-      <span
-        className={classNames(
-          styles.status,
-          asking ? styles.asking : styles[status],
-        )}
-      >
-        {detail}
+      <span className={styles.toolLine}>
+        <span className={styles.toolTitle}>
+          {view.verb}
+          {view.subject !== "" && (
+            <> {view.code ? <code>{view.subject}</code> : view.subject}</>
+          )}
+          {view.note !== "" && (
+            <span className={styles.toolNote}> {view.note}</span>
+          )}
+        </span>
+        <span
+          className={classNames(
+            styles.status,
+            asking ? styles.asking : styles[status],
+          )}
+        >
+          {detail}
+        </span>
       </span>
     </>
   );
