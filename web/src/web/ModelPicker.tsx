@@ -1,6 +1,6 @@
-import { Check, ChevronDown, LoaderCircle, Search } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { HarnessIcon } from "./HarnessIcon";
 import styles from "./ModelPicker.module.css";
@@ -97,14 +97,27 @@ export function ModelPicker({
             ?.scrollIntoView({ block: "nearest" });
         }}
       >
-        {open && <Picker {...picking} model={model} effort={effort} />}
+        {open && (
+          <Picker {...picking} model={model} effort={effort} popoverId={id} />
+        )}
       </div>
     </>
   );
 }
 
 /** The open picker. The keyboard stays in the search, moving through the models. */
-function Picker({ agent, groups, model, effort, onModel, onEffort }: Picking) {
+function Picker({
+  agent,
+  groups,
+  model,
+  effort,
+  onModel,
+  onEffort,
+  popoverId,
+}: Picking & {
+  /** The popover it is in, for its Close. */
+  popoverId: string;
+}) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -165,6 +178,13 @@ function Picker({ agent, groups, model, effort, onModel, onEffort }: Picking) {
             else return;
             event.preventDefault();
           }}
+        />
+        <IconButton
+          icon={X}
+          label="Close"
+          className={styles.close}
+          popoverTarget={popoverId}
+          popoverTargetAction="hide"
         />
       </div>
       <div

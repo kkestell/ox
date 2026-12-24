@@ -132,6 +132,8 @@
   --empty-state-text-width: 360px;
   --menu-min-width: 176px;
   --model-picker-width: 320px;
+  /* Under a finger. It cuts a row short, which shows that the models scroll. */
+  --model-picker-max-height: 460px;
   --slider-track-height: 4px;
   --slider-thumb-size: 16px;
   --row-height: 32px;
