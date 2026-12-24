@@ -1,4 +1,4 @@
-//! Exercise approvals through a real daemon and the tools it gives a scripted Claude Code.
+//! Exercise approvals through a real daemon and the tools it gives a scripted agent.
 
 mod common;
 
@@ -227,11 +227,7 @@ fn a_child_takes_its_parents_mode_and_manual_asks_to_start_one_outside() {
     let mut agent = Agent::working(&paths, ApprovalMode::Manual);
     fs::create_dir(paths.state().join("project/sub")).unwrap();
     fs::create_dir(paths.state().join("other")).unwrap();
-    let settings = common::allow_fixture(&paths);
-    let child = |name, directory| {
-        json!({"name":name, "message":"one", "harness":"pi", "directory":directory,
-            "settings":settings})
-    };
+    let child = |name, directory| json!({"name":name, "message":"one", "directory":directory});
     agent
         .call("create_session", &child("inside", "sub"))
         .unwrap();

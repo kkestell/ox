@@ -19,7 +19,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
-use ur_agents::{Harness, run_agent};
+use ur_agents::Harness;
 use ur_protocol::Paths;
 
 use crate::conversation::{Sessions, search_path};
@@ -62,8 +62,7 @@ impl Options {
 const USAGE: &str = "\
 usage: urd [--park-after <milliseconds>] [--remote-port <port>]
        urd login <provider>
-       urd mcp <socket> <session> <token>
-       urd agent";
+       urd mcp <socket> <session> <token>";
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -73,7 +72,6 @@ fn main() -> ExitCode {
             let (input, output) = (std::io::stdin().lock(), std::io::stdout());
             mcp::serve(Path::new(socket), session, token, input, output)
         }
-        ["agent"] => run_agent(),
         ["login", provider] => login(provider),
         _ => {
             let Some(options) = Options::parse(&args) else {
@@ -143,7 +141,8 @@ fn serve(paths: &Paths, log: &Log, options: &Options) -> Result<()> {
     let mut signals = Signals::new([SIGTERM, SIGINT]).context("registering shutdown signals")?;
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path = search_path(&path, std::env::home_dir().as_deref())?;
-    let sessions = Sessions::open(paths, path, log.clone(), options.park_after)?;
+    let urd = std::env::current_exe().context("finding this program")?;
+    let sessions = Sessions::open(paths, urd, path, log.clone(), options.park_after)?;
     let remote = match options.remote_port {
         Some(port) => Some(Arc::new(Remote::open(port, paths.pairing())?)),
         None => None,

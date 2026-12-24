@@ -30,7 +30,7 @@ export function ModePicker({
         aria-haspopup="menu"
         popoverTarget={id}
         disabled={disabled}
-        title={`${label}. Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks. Neither limits tools an agent brings itself, as those other than Claude Code and Pi do.`}
+        title={`${label}. Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks.`}
       />
       <Menu
         id={id}

@@ -129,7 +129,7 @@ mod tests {
         }
     }
 
-    /// A session of Pi's on `small` at low, once its agent applies `pending`.
+    /// A session on `small` at low, once its agent applies `pending`.
     fn parent(pending: &[(&str, &str)]) -> Setup {
         let models = [
             offered("small", &["low", "high"]),
@@ -140,7 +140,7 @@ mod tests {
             parent: None,
             origin: "/project".into(),
             directory: "/project".into(),
-            harness: "pi".into(),
+            harness: "ur".into(),
             settings: Setting::on_model(&models, "small".into(), "low".into()),
             pending: chosen(pending),
             unread: None,
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_child_can_always_run_on_its_parents_own_model_and_effort() {
         let own = |parent: &Setup, choice: &[(&str, &str)]| {
-            let settings = settings(parent, "pi", chosen(choice), Vec::new())?;
+            let settings = settings(parent, "ur", chosen(choice), Vec::new())?;
             let value = |id| value(&settings, id).map(String::from);
             anyhow::Ok((value(MODEL), value(EFFORT)))
         };
@@ -171,7 +171,7 @@ mod tests {
         let expected = (Some("deep".into()), Some("low".into()));
         assert_eq!(own(&deep, &[]).unwrap(), expected);
         own(&deep, &[("model", "small")]).unwrap_err();
-        assert_eq!(models(&deep, vec![]), [on("pi", offered("deep", &["low"]))]);
+        assert_eq!(models(&deep, vec![]), [on("ur", offered("deep", &["low"]))]);
     }
 
     #[test]
@@ -179,9 +179,9 @@ mod tests {
         let allowed = || {
             vec![
                 on("claude", offered("small", &["high"])),
-                on("pi", offered("small", &["high"])),
-                on("pi", offered("plain", &[])),
-                on("pi", offered("deep", &["low"])),
+                on("ur", offered("small", &["high"])),
+                on("ur", offered("plain", &[])),
+                on("ur", offered("deep", &["low"])),
             ]
         };
         let effort = |harness, choice: &[(&str, &str)]| {
@@ -189,17 +189,17 @@ mod tests {
             anyhow::Ok(value(&settings, EFFORT).map(String::from))
         };
         let low = Some("low".into());
-        assert_eq!(effort("pi", &[("model", "deep")]).unwrap(), low);
-        assert_eq!(effort("pi", &[("model", "plain")]).unwrap(), None);
-        effort("pi", &[("model", "plain"), ("effort", "low")]).unwrap_err();
-        effort("pi", &[("model", "deep"), ("effort", "high")]).unwrap_err();
+        assert_eq!(effort("ur", &[("model", "deep")]).unwrap(), low);
+        assert_eq!(effort("ur", &[("model", "plain")]).unwrap(), None);
+        effort("ur", &[("model", "plain"), ("effort", "low")]).unwrap_err();
+        effort("ur", &[("model", "deep"), ("effort", "high")]).unwrap_err();
         // The parent's own model and effort are its own harness's.
         effort("claude", &[("model", "small"), ("effort", "low")]).unwrap_err();
         effort("claude", &[("model", "small"), ("effort", "high")]).unwrap();
         // The parent's own model comes first, once.
         let mut expected = allowed();
         expected.remove(1);
-        expected.insert(0, on("pi", offered("small", &["low", "high"])));
+        expected.insert(0, on("ur", offered("small", &["low", "high"])));
         assert_eq!(models(&parent(&[]), allowed()), expected);
     }
 }

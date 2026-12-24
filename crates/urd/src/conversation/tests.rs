@@ -1,13 +1,13 @@
-mod pi;
+mod native;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{Value, json};
 use ur_harness::{Change, ImageType, ToolServer, Usage, UsageLimit};
-use ur_protocol::ApprovalMode;
+use ur_protocol::{ApprovalMode, ResponseBody};
 
-use pi::{begin, finish, ready, refuse, start_with, took, working};
+use native::{begin, finish, ready, start_with, took, working};
 
 use super::pending::Pending;
 use super::session::{Item, Outcome, ToolStatus};
@@ -192,6 +192,21 @@ fn session_needs_no_prompt_echo_final_copy_or_control_reply() {
     );
 }
 
+#[test]
+fn corrected_text_supersedes_what_was_added_since_the_last_update() {
+    let mut s = working().session;
+    s.apply(Change::Add(text("wrong", false))).unwrap();
+    s.publish();
+    s.apply(Change::Append(1, " prefix".into())).unwrap();
+    s.apply(Change::ReplaceText(1, "done".into())).unwrap();
+    s.apply(Change::CompleteText(1)).unwrap();
+    let replaced = ResponseBody::Item {
+        position: 1,
+        item: text("done", true),
+    };
+    assert_eq!(s.updates().collect::<Vec<_>>(), [replaced]);
+}
+
 /// Adds a session without an agent for `message`, a child called `tests` if it has a `parent`.
 fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData>) -> i64 {
     let name = "tests".to_owned().try_into().unwrap();
@@ -200,7 +215,7 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData
         id,
         child: parent.map(|parent| (parent, &name)),
         directory: "/project",
-        harness: "pi",
+        harness: "ur",
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],
@@ -278,17 +293,17 @@ fn written_with_image(c: &mut Conversation, text: &str) -> Value {
 }
 
 #[test]
-fn pi_and_claude_get_a_messages_images() {
-    let mut pi = ready();
+fn every_harness_gets_a_messages_images() {
+    let mut native = ready();
     let mut claude = claude_ready();
-    let image = json!({"type":"image", "mimeType":"image/png", "data":"iVBORw0KGgo="});
+    let image = json!({"media_type":png().media_type, "base64":"iVBORw0KGgo="});
     let block = json!({"type":"image",
         "source":{"type":"base64", "media_type":"image/png", "data":"iVBORw0KGgo="}});
     // A prompt, then a steer.
-    for _ in 0..2 {
-        let sent = written_with_image(&mut pi, "look");
-        assert_eq!(sent["message"], "look");
-        assert_eq!(sent["images"], json!([image]));
+    for message in ["/Prompt", "/Steer/1"] {
+        let sent = written_with_image(&mut native, "look");
+        let expected = json!({"text":"look", "images":[image]});
+        assert_eq!(sent.pointer(message), Some(&expected));
         let sent = written_with_image(&mut claude, "look");
         let text = json!({"type":"text", "text":"look"});
         assert_eq!(sent["message"]["content"], json!([block, text]));
@@ -498,7 +513,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
     let (store, resume) = store::Store::open(&path).unwrap();
     assert_eq!(resume, [id]);
     let summary = &store.summaries().unwrap()[&id];
-    assert_eq!(summary.harness, "pi");
+    assert_eq!(summary.harness, "ur");
     assert_eq!(
         summary.state,
         ur_protocol::SessionState::Stopped(Stop::Interrupted)
@@ -810,45 +825,51 @@ fn values(settings: &[Setting]) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// The settings of Pi on `model` and `effort`.
-fn on(model: &str, effort: &str) -> Vec<Setting> {
+/// The settings of Ur's agent on Reflect at high.
+fn stored() -> Vec<Setting> {
     let mut c = ready();
-    choose(&mut c, "model", model).unwrap();
-    assert_eq!(took(&mut c, 2, model, effort), None);
+    for (setting, value) in [("model", "reflect"), ("effort", "high")] {
+        choose(&mut c, setting, value).unwrap();
+        assert_eq!(took(&mut c), None);
+    }
     c.session.settings
+}
+
+/// Has the agent refuse the setting it was asked for, for the reason `error`.
+fn refuse(c: &mut Conversation, error: &str) {
+    let refused = Change::Configured(Err(error.into()));
+    c.session.apply(refused).unwrap();
 }
 
 #[test]
 fn startup_applies_the_stored_values_the_agent_offers_in_order() {
-    let (mut c, _) = start_with(on("loopback/reflect", "high"));
-    assert_eq!(asked(begin(&mut c)), ("model", "loopback/reflect".into()));
+    let (mut c, _) = start_with(stored());
+    assert_eq!(asked(begin(&mut c)), on("reflect", "medium"));
     assert_eq!(c.session.state, State::Starting);
     // An agent that ends startup now leaves the stored values to apply next time.
-    let stored = [("model", "loopback/reflect"), ("effort", "high")];
-    assert_eq!(values(&c.session.settings), stored);
-    let effort = took(&mut c, 2, "loopback/reflect", "medium");
-    assert_eq!(asked(effort), ("effort", "high".into()));
+    let stored_values = [("model", "reflect"), ("effort", "high")];
+    assert_eq!(values(&c.session.settings), stored_values);
+    assert_eq!(asked(took(&mut c)), on("reflect", "high"));
     assert_eq!(c.session.state, State::Starting);
-    assert_eq!(took(&mut c, 4, "loopback/reflect", "high"), None);
+    assert_eq!(took(&mut c), None);
     assert_eq!(c.session.state, State::Ready);
-    assert_eq!(values(&c.session.settings), stored);
+    assert_eq!(values(&c.session.settings), stored_values);
 
     // The agent refuses the stored model, and its own takes no effort.
-    let (mut c, _) = start_with(on("loopback/reflect", "high"));
+    let (mut c, _) = start_with(stored());
     begin(&mut c).unwrap();
-    refuse(&mut c, 2, "Model not found");
+    refuse(&mut c, "Model not found");
     assert_eq!(c.session.state, State::Ready);
-    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
+    assert_eq!(values(&c.session.settings), [("model", "fixture")]);
 }
 
 #[test]
 fn startup_applies_the_model_before_the_effort_whatever_their_order() {
-    let mut stored = on("loopback/reflect", "high");
+    let mut stored = stored();
     stored.reverse();
     let (mut c, _) = start_with(stored);
-    assert_eq!(asked(begin(&mut c)).0, "model");
-    let effort = took(&mut c, 2, "loopback/reflect", "medium");
-    assert_eq!(asked(effort), ("effort", "high".into()));
+    assert_eq!(asked(begin(&mut c)), on("reflect", "medium"));
+    assert_eq!(asked(took(&mut c)), on("reflect", "high"));
 }
 
 /// Choose `value` for `setting` and return what the agent is then sent.
@@ -872,115 +893,105 @@ fn next() -> Prompt {
     }
 }
 
-/// The setting and value `command` asks Pi for.
-fn asked(command: Option<Command>) -> (&'static str, String) {
-    let request = written(command.unwrap());
-    let field = |name: &str| request[name].as_str().unwrap();
-    match field("type") {
-        "set_model" => (
-            "model",
-            format!("{}/{}", field("provider"), field("modelId")),
-        ),
-        "set_thinking_level" => ("effort", field("level").into()),
-        other => panic!("{other}"),
-    }
+/// What Ur's agent is told to run on `model` at `effort`.
+fn on(model: &str, effort: &str) -> Value {
+    json!({"Configure":{"model":model, "effort":effort}})
+}
+
+fn asked(command: Option<Command>) -> Value {
+    written(command.unwrap())
 }
 
 #[test]
 fn settings_chosen_during_work_apply_after_it_and_before_the_next_message() {
     let mut c = working();
     // The effort is one only Reflect takes.
-    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
     assert_eq!(choose(&mut c, "effort", "low"), None);
     assert_eq!(choose(&mut c, "effort", "high"), None);
-    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
+    assert_eq!(values(&c.session.settings), [("model", "fixture")]);
 
     finish(&mut c);
     c.session.wait(vec![next()]);
-    let model = ("model", "loopback/reflect".into());
-    assert_eq!(asked(deliver(&mut c)), model);
+    assert_eq!(asked(deliver(&mut c)), on("reflect", "medium"));
     assert_eq!(deliver(&mut c), None, "one change at a time");
-    assert_eq!(took(&mut c, 3, "loopback/reflect", "medium"), None);
-    assert_eq!(asked(deliver(&mut c)), ("effort", "high".into()));
+    assert_eq!(took(&mut c), None);
+    assert_eq!(asked(deliver(&mut c)), on("reflect", "high"));
     assert_eq!(deliver(&mut c), None);
-    assert_eq!(took(&mut c, 5, "loopback/reflect", "high"), None);
+    assert_eq!(took(&mut c), None);
     assert_eq!(pending(&c), (vec![], None));
-    assert_eq!(
-        values(&c.session.settings),
-        [("model", "loopback/reflect"), ("effort", "high")]
-    );
-    let next = written(deliver(&mut c).unwrap());
-    assert_eq!(next["type"], "prompt");
+    let settings = [("model", "reflect"), ("effort", "high")];
+    assert_eq!(values(&c.session.settings), settings);
+    assert_eq!(asked(deliver(&mut c))["Prompt"]["text"], "next");
 }
 
 #[test]
 fn a_message_steers_the_turn_a_setting_was_chosen_in() {
     let mut c = working();
-    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
-    let steer = written(send(&mut c, "now").unwrap());
-    assert_eq!(steer["streamingBehavior"], "steer");
-    assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
+    assert_eq!(asked(send(&mut c, "now"))["Steer"][1]["text"], "now");
+    assert_eq!(pending(&c).0, [("model", "reflect")]);
 }
 
 #[test]
 fn the_latest_choice_wins_even_over_one_the_agent_is_applying() {
     let mut c = working();
-    choose(&mut c, "model", "loopback/reflect");
-    choose(&mut c, "model", "loopback/fixture");
+    choose(&mut c, "model", "reflect");
+    choose(&mut c, "model", "fixture");
     assert_eq!(pending(&c), (vec![], None), "the agent is on it");
 
     let mut c = ready();
-    let first = choose(&mut c, "model", "loopback/reflect");
-    assert_eq!(asked(first), ("model", "loopback/reflect".into()));
-    assert_eq!(choose(&mut c, "model", "loopback/fixture"), None);
-    assert_eq!(pending(&c), (vec![("model", "loopback/fixture")], None));
-    assert_eq!(took(&mut c, 2, "loopback/reflect", "medium"), None);
-    assert_eq!(asked(deliver(&mut c)), ("model", "loopback/fixture".into()));
+    let first = choose(&mut c, "model", "reflect");
+    assert_eq!(asked(first), on("reflect", "medium"));
+    assert_eq!(choose(&mut c, "model", "fixture"), None);
+    assert_eq!(pending(&c), (vec![("model", "fixture")], None));
+    assert_eq!(took(&mut c), None);
+    assert_eq!(asked(deliver(&mut c)), on("fixture", ""));
 }
 
 #[test]
 fn an_answer_for_the_last_model_leaves_the_effort_chosen_for_the_next() {
     let mut c = ready();
-    choose(&mut c, "model", "loopback/reflect").unwrap();
-    assert_eq!(took(&mut c, 2, "loopback/reflect", "low"), None);
-    let high = ("effort", "high".into());
-    assert_eq!(asked(choose(&mut c, "effort", "high")), high);
-    assert_eq!(choose(&mut c, "model", "b/shared"), None);
-    assert_eq!(choose(&mut c, "effort", "high"), None);
-    c.session.wait(vec![next()]);
+    choose(&mut c, "model", "reflect").unwrap();
+    assert_eq!(took(&mut c), None);
+    let low = choose(&mut c, "effort", "low");
+    assert_eq!(asked(low), on("reflect", "low"));
+    assert_eq!(choose(&mut c, "model", "shallow"), None);
+    assert_eq!(choose(&mut c, "effort", "low"), None);
 
-    assert_eq!(took(&mut c, 4, "loopback/reflect", "high"), None);
-    assert_eq!(asked(deliver(&mut c)), ("model", "b/shared".into()));
-    assert_eq!(took(&mut c, 6, "b/shared", "low"), None);
-    assert_eq!(asked(deliver(&mut c)), high);
+    assert_eq!(took(&mut c), None);
+    let next = vec![("effort", "low"), ("model", "shallow")];
+    assert_eq!(pending(&c), (next, None));
+    assert_eq!(asked(deliver(&mut c)), on("shallow", "low"));
+    assert_eq!(took(&mut c), None);
+    assert_eq!(pending(&c), (vec![], None));
 }
 
 #[test]
 fn a_choice_the_agent_accepts_without_applying_is_refused() {
     let mut c = ready();
-    choose(&mut c, "model", "loopback/reflect").unwrap();
-    assert_eq!(took(&mut c, 2, "loopback/fixture", "off"), None);
-    let refused = "the agent accepted loopback/reflect for model but didn’t apply it";
+    choose(&mut c, "model", "reflect").unwrap();
+    c.session.apply(Change::Configured(Ok(()))).unwrap();
+    let refused = "the agent accepted reflect for model but didn’t apply it";
     assert_eq!(pending(&c), (vec![], Some(refused)));
 }
 
 #[test]
 fn a_refused_choice_leaves_the_settings_and_says_why_until_the_next() {
     let mut c = working();
-    choose(&mut c, "model", "loopback/reflect");
+    choose(&mut c, "model", "reflect");
     choose(&mut c, "effort", "high");
     finish(&mut c);
     deliver(&mut c).unwrap();
-    refuse(&mut c, 3, "Model not found");
+    refuse(&mut c, "Model not found");
     // The effort was for the model refused.
     assert_eq!(pending(&c), (vec![], Some("Model not found")));
-    assert_eq!(values(&c.session.settings), [("model", "loopback/fixture")]);
+    assert_eq!(values(&c.session.settings), [("model", "fixture")]);
     c.session.wait(vec![next()]);
-    let next = written(deliver(&mut c).unwrap());
-    assert_eq!(next["type"], "prompt");
+    assert_eq!(asked(deliver(&mut c))["Prompt"]["text"], "next");
 
-    choose(&mut c, "model", "loopback/reflect");
-    let reflect = || (vec![("model", "loopback/reflect")], None);
+    choose(&mut c, "model", "reflect");
+    let reflect = || (vec![("model", "reflect")], None);
     assert_eq!(pending(&c), reflect());
     let unknown = c.session.choose("model".into(), "other".into());
     let unknown = unknown.unwrap_err().to_string();
@@ -991,14 +1002,14 @@ fn a_refused_choice_leaves_the_settings_and_says_why_until_the_next() {
 #[test]
 fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
     let (mut c, _) = start_with(ready().session.settings);
-    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
     assert_eq!(begin(&mut c), None);
-    assert_eq!(asked(deliver(&mut c)), ("model", "loopback/reflect".into()));
+    assert_eq!(asked(deliver(&mut c)), on("reflect", "medium"));
 
     c.park().unwrap();
-    assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
+    assert_eq!(choose(&mut c, "model", "reflect"), None);
     c.exited(ChildExit::Code(0));
-    assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);
+    assert_eq!(pending(&c).0, [("model", "reflect")]);
 }
 
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");

@@ -40,7 +40,7 @@ Validate input only at these boundaries. Everything past them is valid.
 
 ## Saved data
 
-Until Ur is ready for real use, saved data has no value and nothing is backwards compatible. After a change to the `ur.db` schema, delete the old `ur.db`, with the `pi/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
+Until Ur is ready for real use, saved data has no value and nothing is backwards compatible. After a change to the `ur.db` schema, delete the old `ur.db`, with the `ur/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
 
 ## Checks
 
@@ -48,7 +48,6 @@ Every commit that changes code, tests, build files or data the build reads passe
 
 Also run, when the change touches:
 
-- The Pi adapter or session rules: `make test-pi`. Needs Pi and Node.
 - The Claude adapter or session rules: `make test-claude`. Needs Claude Code.
 
 ## Verification
@@ -61,4 +60,4 @@ Also run, when the change touches:
 
 ## Code reviews
 
-Start a review as a Pi child session. Begin its message with `[CODE_REVIEW]`, then give the change, what it does for the user in two or three plain sentences, and what the user decided along the way, including what they said not to bother with. Add no review instructions of your own. Show the user the report, and fix only what they choose.
+Start a review as a child session on Ur's own harness, on a model the user picks each time. Begin its message with `[CODE_REVIEW]`, then give the change, what it does for the user in two or three plain sentences, and what the user decided along the way, including what they said not to bother with. Add no review instructions of your own. Show the user the report, and fix only what they choose.

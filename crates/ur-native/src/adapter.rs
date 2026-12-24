@@ -2,7 +2,6 @@
 //! events are.
 
 use std::collections::HashMap;
-use std::env;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -11,6 +10,7 @@ use ur_harness::{
     Change, Choice, ImageData, Item, Launch, MODEL, Phase, Setting, ToolServer, ToolStatus,
 };
 
+use crate::PROGRAM;
 use crate::tools::CALL_ID;
 use crate::wire::{Command, Event, Model, Picture, Prompt, Start};
 
@@ -38,13 +38,10 @@ fn write(command: &Command) -> Vec<u8> {
 
 /// The agent process, given `first`.
 fn launch(first: &Command) -> Launch {
-    // Its own path is all `urd` needs of itself, and it can't run without one.
-    let program = env::current_exe().expect("a program knows its path");
     Launch {
-        program: program.to_str().expect("a UTF-8 path").into(),
-        args: vec!["agent".into()],
+        program: PROGRAM.into(),
+        args: Vec::new(),
         env: Vec::new(),
-        file: None,
         first: write(first),
     }
 }

@@ -890,7 +890,7 @@ mod tests {
     #[test]
     fn the_models_allowed_children_have_their_wire_form() {
         let model = ChildModel {
-            harness: "pi".into(),
+            harness: "ur".into(),
             model: Model {
                 id: "<id>".into(),
                 name: "<name>".into(),
@@ -898,7 +898,7 @@ mod tests {
             },
         };
         let models = vec![model];
-        let list = r#"[{"harness":"pi","id":"<id>","name":"<name>","efforts":[{"value":"low","name":"Low"}]}]"#;
+        let list = r#"[{"harness":"ur","id":"<id>","name":"<name>","efforts":[{"value":"low","name":"Low"}]}]"#;
         wire(
             &RequestBody::ReadAllowedModels,
             r#"{"type":"read_allowed_models"}"#,
@@ -1066,11 +1066,11 @@ mod tests {
                     name: "tests".to_owned().try_into().unwrap(),
                     message: "Run them".into(),
                     directory: None,
-                    harness: Some("pi".into()),
+                    harness: Some("ur".into()),
                     settings: [("effort".into(), "high".into())].into(),
                 },
             },
-            r#"{"id":2,"type":"start_child","caller":{"token":"<token>","call":"<call>"},"name":"tests","message":"Run them","directory":null,"harness":"pi","settings":{"effort":"high"}}"#,
+            r#"{"id":2,"type":"start_child","caller":{"token":"<token>","call":"<call>"},"name":"tests","message":"Run them","directory":null,"harness":"ur","settings":{"effort":"high"}}"#,
         );
         wire(
             &Request {
@@ -1412,17 +1412,17 @@ mod tests {
         response(
             ResponseBody::Harnesses {
                 harnesses: vec![HarnessInfo {
-                    id: "pi".into(),
-                    name: "Pi".into(),
+                    id: "ur".into(),
+                    name: "Ur".into(),
                 }],
             },
-            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"}]}"#,
+            r#"{"id":1,"type":"harnesses","harnesses":[{"id":"ur","name":"Ur"}]}"#,
         );
         request(
             RequestBody::ListModels {
-                harness: "pi".into(),
+                harness: "ur".into(),
             },
-            r#"{"id":1,"type":"list_models","harness":"pi"}"#,
+            r#"{"id":1,"type":"list_models","harness":"ur"}"#,
         );
         request(
             RequestBody::ListSkills {
@@ -1468,7 +1468,7 @@ mod tests {
                     name: "tests".into(),
                     origin: "/tmp".into(),
                     directory: "/tmp/checkout".into(),
-                    harness: "pi".into(),
+                    harness: "ur".into(),
                     title: "Read".into(),
                     settings: vec![Setting {
                         id: "model".into(),
@@ -1490,7 +1490,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"pi","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"ur","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,
@@ -1526,7 +1526,7 @@ mod tests {
         response(
             ResponseBody::Usage {
                 usage: Usage {
-                    harness: "pi".into(),
+                    harness: "ur".into(),
                     models: "openai/".into(),
                     limits: vec![UsageLimit {
                         seconds: 604_800,
@@ -1535,7 +1535,7 @@ mod tests {
                     }],
                 },
             },
-            r#"{"id":1,"type":"usage","usage":{"harness":"pi","models":"openai/","limits":[{"seconds":604800,"used":65,"resets":1798323588000}]}}"#,
+            r#"{"id":1,"type":"usage","usage":{"harness":"ur","models":"openai/","limits":[{"seconds":604800,"used":65,"resets":1798323588000}]}}"#,
         );
         response(
             ResponseBody::Waiting {

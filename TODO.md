@@ -125,8 +125,8 @@ compared, not necessarily the latest versions.
 
 ## Harnesses, settings, and skills
 
-- [x] Run Pi and Claude Code, select a harness, change a session’s model and
-  effort, and retain settings when parked or restarted.
+- [x] Run Ur’s own harness and Claude Code, select one, change a session’s
+  model and effort, and retain settings when parked or restarted.
   - **Taikonaut** `driver.ts` separates saved conversation identity from the
     process and checks actual startup settings. Holon’s `README.md` describes
     a narrower ACP setup for Claude alone.
@@ -164,8 +164,8 @@ compared, not necessarily the latest versions.
     Taikonaut `instructions.ts` for Ur-owned tools and `inputs.ts` for keeping
     commands and teammate messages distinct from user instructions.
 - [ ] Run `/clear` for fresh model context without erasing the visible history,
-  and `/compact` with optional instructions on Claude and Pi. Ox starts a new
-  ACP conversation for `agy` on `/clear`; `agy` does not support `/compact`.
+  and `/compact` with optional instructions on Claude and Ur’s own harness. Ox
+  starts a new ACP conversation for `agy` on `/clear`; `agy` does not support `/compact`.
   - **XO** `harness/` advertises commands per adapter. Ox `internal/pi/agent.go`
     verifies an empty session and restores settings after clearing. Mer
     `compact.go` summarizes history itself rather than asking a harness.
@@ -185,8 +185,8 @@ compared, not necessarily the latest versions.
 
 ## Ur-owned agent tools
 
-- [x] Disable the built-in tools of Claude and Pi, including the shell, and
-  exclude tools from user extensions and other MCP servers. Expose only Ur’s
+- [x] Disable the built-in tools of Claude, including the shell, and exclude
+  tools from user extensions and other MCP servers. Expose only Ur’s
   tools through a session-bound MCP server.
 - [ ] Before the first prompt of each run, verify the exact tool list and fail
   startup if any tool is missing or extra.

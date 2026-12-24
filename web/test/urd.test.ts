@@ -31,9 +31,10 @@ import { toolNames } from "../src/web/toolView";
 import page from "../src/web/index.html";
 
 const crates = resolve(import.meta.dir, "../../crates");
-const executable = process.env["URD"] ?? resolve(crates, "../target/debug/urd");
 // Short, since a socket's path is.
 const home = realpathSync(mkdtempSync("/tmp/ur-web-"));
+// urd runs the `ur-agent` beside it, so a copy of it runs the scripted one.
+const executable = join(home, "urd");
 const env = {
   HOME: home,
   PATH: `${home}:/usr/bin:/bin`,
@@ -52,9 +53,11 @@ function start() {
 }
 
 beforeAll(() => {
+  const built = process.env["URD"] ?? resolve(crates, "../target/debug/urd");
+  copyFileSync(built, executable);
   const fixtures = join(crates, "urd/tests/fixtures");
-  for (const agent of ["pi", "claude"])
-    copyFileSync(join(fixtures, agent, "agent"), join(home, agent));
+  copyFileSync(join(fixtures, "ur/agent"), join(home, "ur-agent"));
+  copyFileSync(join(fixtures, "claude/agent"), join(home, "claude"));
   urd = start();
   server = startServer({ state: env.UR_STATE_DIR, page, port: 0 });
 });
@@ -66,16 +69,15 @@ afterAll(async () => {
   rmSync(home, { recursive: true });
 });
 
-/** Has Pi exit as it starts, until `mendPi`, so prompts to it stay waiting. */
-function breakPi() {
-  renameSync(join(home, "pi"), join(home, "aside"));
-  // Without a file in its place, urd would find a Pi installed here.
+/** Has Ur's agent exit as it starts, until `mendAgent`, so its prompts wait. */
+function breakAgent() {
+  renameSync(join(home, "ur-agent"), join(home, "aside"));
   const dies = "#!/bin/sh\nread -r line\nexit 1\n";
-  writeFileSync(join(home, "pi"), dies, { mode: 0o755 });
+  writeFileSync(join(home, "ur-agent"), dies, { mode: 0o755 });
 }
 
-function mendPi() {
-  renameSync(join(home, "aside"), join(home, "pi"));
+function mendAgent() {
+  renameSync(join(home, "aside"), join(home, "ur-agent"));
 }
 
 function kept(value: string | null = null): Stored {
@@ -185,7 +187,7 @@ class Page {
   async start(
     name: string,
     prompt: string,
-    agent = "pi",
+    agent = "ur",
     settings: Record<string, string> = {},
   ) {
     const folder = await this.draft(name, prompt, agent, settings);
@@ -234,16 +236,13 @@ const settled = (id: string) => (state: State) =>
 test("a draft becomes a session whose conversation, settings, and life the page controls", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  expect(page.model.state.server?.agents.map(({ id }) => id)).toEqual([
-    "pi",
-    "claude",
-    "ur",
-  ]);
+  const agents = page.model.state.server?.agents.map(({ id }) => id);
+  expect(agents).toEqual(["ur", "claude"]);
   const picked = { model: "test/reflect", effort: "high" };
-  const { id, folder } = await page.start("work", "Hello", "pi", picked);
+  const { id, folder } = await page.start("work", "Hello", "ur", picked);
   await page.until(settled(id));
   expect(page.watched).toMatchObject({
-    agent: "pi",
+    agent: "ur",
     origin: folder,
     cwd: folder,
     title: "Hello",
@@ -292,7 +291,7 @@ test("a draft becomes a session whose conversation, settings, and life the page 
 test("a working session shows its steers and stops on request", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id } = await page.start("steered", "wait");
+  const { id } = await page.start("steered", "hold");
   await page.until(
     (state) => state.server?.watched?.entries.at(-1)?.kind === "agent",
   );
@@ -306,8 +305,8 @@ test("a working session shows its steers and stops on request", async () => {
   await page.until((state) => state.server?.watched?.phase === "ready");
   expect(page.model.state.dialog).toBeNull();
   expect(shown(page.watched?.entries)).toEqual([
-    ["user", "wait"],
-    ["agent", "wait"],
+    ["user", "hold"],
+    ["agent", "hold"],
     ["notice", "Interrupted"],
   ]);
   page.stop();
@@ -316,7 +315,7 @@ test("a working session shows its steers and stops on request", async () => {
 test("a setting chosen during a turn shows on every page and applies after it", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id } = await page.start("changed", "wait");
+  const { id } = await page.start("changed", "hold");
   await page.until((state) => state.server?.watched?.phase === "running");
   const other = new Page();
   await other.until(({ link }) => link === "open");
@@ -394,14 +393,14 @@ test("a queued prompt can change, with its images, until its turn begins", async
   page.stop();
 });
 
-/** Asks the tool server urd gave the scripted Claude in `folder`. */
+/** Asks the tool server urd gave the scripted agent in `folder`. */
 async function askTools(folder: string, method: string, params: object) {
   const tools = (await Bun.file(join(folder, "tools")).json()) as {
-    mcpServers: { ur: { command: string; args: string[] } };
+    command: string;
+    args: string[];
   };
-  const { command, args } = tools.mcpServers.ur;
   const request = { id: 1, method, params };
-  const server = Bun.spawn([command, ...args], {
+  const server = Bun.spawn([tools.command, ...tools.args], {
     stdin: new Blob([`${JSON.stringify(request)}\n`]),
   });
   return (await new globalThis.Response(server.stdout).json()) as unknown;
@@ -409,14 +408,14 @@ async function askTools(folder: string, method: string, params: object) {
 
 /** Calls the tool `name`, as the call `call_<name>`, and returns its result. */
 function callTool(folder: string, name: string, input: object) {
-  const _meta = { "claudecode/toolUseId": `call_${name}` };
+  const _meta = { "ur/callId": `call_${name}` };
   return askTools(folder, "tools/call", { name, arguments: input, _meta });
 }
 
 test("the page knows how to show every tool agents have, and no other", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id, folder } = await page.start("tools", "Hello", "claude");
+  const { id, folder } = await page.start("tools", "Hello");
   await page.until(settled(id));
   const { result } = (await askTools(folder, "tools/list", {})) as {
     result: { tools: { name: string }[] };
@@ -428,22 +427,17 @@ test("the page knows how to show every tool agents have, and no other", async ()
 test("in Manual a call waits for an answer, which every page sees", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id, folder } = await page.start("asking", "Hello", "claude");
+  const { id, folder } = await page.start("asking", "Hello");
   await page.until(settled(id));
   expect(page.watched).toMatchObject({ mode: "yolo", approvals: [] });
   await page.model.setMode(id, "manual");
   expect(page.watched?.mode).toBe("manual");
   const file = join(folder, "new.txt");
   const write = { path: "new.txt", content: "one\ntwo" };
-  const use = {
-    type: "tool_use",
-    id: "call_write",
-    name: "mcp__ur__write",
-    input: write,
-  };
+  const call = { id: "call_write", name: "write", arguments: write };
   await Bun.write(
     join(folder, "events"),
-    `${JSON.stringify({ type: "assistant", message: { id: "w", content: [use] } })}\n`,
+    `${JSON.stringify({ Call: call })}\n`,
   );
   page.model.compose(id, { text: "wait" });
   await page.model.send(id);
@@ -525,17 +519,17 @@ test("a child nests under its parent, and each shows the other’s messages", as
   const page = new Page();
   await page.until(({ link }) => link === "open");
   // A turn that ends with its answer to the child's report.
-  const { id, folder } = await page.start("family", "wait", "claude");
+  const { id, folder } = await page.start("family", "wait");
   await page.until((state) => state.server?.watched?.phase === "running");
   // The user allows its model in the settings first.
   page.model.showSettings();
   const offered = ({ settings }: State) =>
     settings?.saved
-      ? rowsOf(settings, "pi").find(({ model }) => model.id === "test/reflect")
+      ? rowsOf(settings, "ur").find(({ model }) => model.id === "test/reflect")
       : undefined;
   await page.until((state) => offered(state) !== undefined);
   const model = offered(page.model.state)?.model;
-  if (model === undefined) throw new Error("Pi offers no test/reflect");
+  if (model === undefined) throw new Error("Ur offers no test/reflect");
   await page.model.toggleModel(model);
   for (const { value } of model.efforts)
     if (value !== "low") await page.model.toggleEffort(model, value);
@@ -547,7 +541,7 @@ test("a child nests under its parent, and each shows the other’s messages", as
   const child = {
     name: "tests",
     message: "Run",
-    harness: "pi",
+    harness: "ur",
     settings: { model: "test/reflect", effort: "low" },
   };
   await callTool(folder, "create_session", child);
@@ -596,7 +590,7 @@ test("unpairing the devices replaces the code Settings show", async () => {
 test("a session whose agent moves it stays where it started", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id, folder } = await page.start("moving", "wait", "claude");
+  const { id, folder } = await page.start("moving", "wait");
   await page.until((state) => state.server?.watched?.phase === "running");
   mkdirSync(join(folder, "checkout"));
   await callTool(folder, "set_directory", { directory: "checkout" });
@@ -639,11 +633,11 @@ test("the page lists the skills of a folder, and keeps a command that names none
 test("a session whose agent fails to start says why and leaves its draft", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const folder = await page.draft("startup", "Hello", "pi");
+  const folder = await page.draft("startup", "Hello", "ur");
   const { dialog, drafts, server } = page.model.state;
   expect(dialog).toMatchObject({
     title: "Can’t Start Session",
-    message: "Pi exited during startup: Code(1) fixture startup failed",
+    message: "Ur exited during startup: Code(1) fixture startup failed",
   });
   expect([...drafts.values()]).toMatchObject([
     { cwd: folder, text: "Hello", pending: false },
@@ -683,8 +677,8 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   await page.model.archive(id);
   await page.until(({ server }) => server?.watched?.phase === "stored");
   await page.model.unarchive(id);
-  // The scripted Pi would be slow to read as much.
-  breakPi();
+  // The scripted agent would be slow to read as much.
+  breakAgent();
   const images = [png(8), png(imagesLimit - 8)];
   page.model.compose(id, { images });
   await page.model.send(id);
@@ -693,7 +687,7 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   await other.until(({ link }) => link === "open");
   other.model.navigate({ kind: "session", id });
   await other.until(({ server }) => server?.watched?.waiting.length === 1);
-  mendPi();
+  mendAgent();
   const sent = other.watched?.waiting[0]?.message.images ?? [];
   const read = await Promise.all(sent.map(({ id }) => image(id)));
   for (const [index, file] of images.entries()) {
@@ -716,17 +710,17 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
 test("a prompt to continue after a restart waits as Ur’s", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id } = await page.start("continued", "wait");
+  const { id } = await page.start("continued", "hold");
   await page.until(
     ({ server }) => server?.watched?.entries.at(-1)?.kind === "agent",
   );
   urd.kill();
   await page.until(({ link }) => link === "connecting");
   await urd.exited;
-  breakPi();
+  breakAgent();
   urd = start();
   await page.until(({ server }) => server?.watched?.waiting.length === 1);
-  mendPi();
+  mendAgent();
   expect(page.watched?.id).toBe(id);
   expect(page.watched?.waiting[0]?.message.from).toBe("Ur");
   page.stop();
@@ -735,7 +729,7 @@ test("a prompt to continue after a restart waits as Ur’s", async () => {
 test("a page shows a session's commands, stops one and shows its end", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
-  const { id, folder } = await page.start("commands", "wait", "claude");
+  const { id, folder } = await page.start("commands", "wait");
   await page.until((state) => state.server?.watched?.phase === "running");
   await callTool(folder, "shell", {
     command: "echo serving; sleep 1000; true",

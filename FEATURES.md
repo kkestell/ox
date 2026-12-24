@@ -71,7 +71,7 @@ stopping the work.
 
 ### Agents and settings
 
-- Choose a harness, Pi, Claude Code, or Ur's own, for each session, and the model,
+- Choose a harness, Ur's own or Claude Code, for each session, and the model,
   reasoning effort, and approval mode it starts on, under the composer.
   - One picker lists the models of every harness, with a slider for the efforts
     the model takes. Search it by model name, ID, or harness.
@@ -239,8 +239,6 @@ cannot message each other.
     how long until it resets. Sessions on one subscription share the latest
     reading.
   - A phone shows the share used of the shortest limit. Tap it for the rest.
-  - In Pi, ChatGPT's comes through the `openai-codex` login of your own Pi, in
-    `~/.pi/agent`, because OpenAI doesn't tell the login Ur's Pi runs on.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
 - Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or

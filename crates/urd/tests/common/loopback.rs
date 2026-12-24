@@ -3,10 +3,10 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::HANG;
 
@@ -51,17 +51,4 @@ pub fn request(stream: &mut TcpStream) -> Value {
 /// Whether a provider request carries `text` anywhere in its messages.
 pub fn has(body: &Value, text: &str) -> bool {
     body["messages"].to_string().contains(text)
-}
-
-fn event(delta: &Value, finish: Option<&str>) -> Value {
-    json!({"id":"fixture", "object":"chat.completion.chunk", "created":0, "model":"fixture",
-        "choices":[{"index":0, "delta":delta, "finish_reason":finish}]})
-}
-
-pub fn chunk(stream: &mut TcpStream, delta: &Value, finish: Option<&str>) {
-    write!(stream, "data: {}\n\n", event(delta, finish)).unwrap();
-    if finish.is_some() {
-        write!(stream, "data: [DONE]\n\n").unwrap();
-        stream.shutdown(Shutdown::Write).unwrap();
-    }
 }

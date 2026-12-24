@@ -15,7 +15,7 @@ const PNG: &str = "iVBORw0KGgo=";
 fn an_image_reaches_the_agent_and_whoever_opens_the_conversation() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    for (harness, folder, file) in [("claude", "one", "received"), ("pi", "two", "images")] {
+    for (harness, folder, file) in [("ur", "one", "images"), ("claude", "two", "received")] {
         let mut start = starting(&paths, folder, harness, &[], ApprovalMode::Yolo, "look");
         let RequestBody::StartSession { images, .. } = &mut start else {
             unreachable!()

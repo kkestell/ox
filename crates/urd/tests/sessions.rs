@@ -1,4 +1,4 @@
-//! Exercise session commands through a real daemon and a scripted Pi.
+//! Exercise session commands through a real daemon and scripted agents.
 
 mod common;
 #[path = "common/loopback.rs"]
@@ -21,8 +21,8 @@ use ur_protocol::{
     Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Stop, Usage, UsageLimit,
 };
 
-use common::{Client, Daemon, HANG, called, pid, prompt, request, roots, until, urd};
-use loopback::{chunk, has};
+use common::{Client, Daemon, HANG, HARNESS, called, pid, prompt, request, roots, until, urd};
+use loopback::has;
 
 struct Server<'a> {
     paths: &'a Paths,
@@ -43,10 +43,10 @@ fn serve_with<'a>(paths: &'a Paths, args: &[&str]) -> Server<'a> {
     }
 }
 
-/// A request for a session of the scripted Pi in `checkout`.
+/// A request for a session in `checkout`.
 fn starting(paths: &Paths, checkout: &str, settings: &[(&str, &str)], prompt: &str) -> RequestBody {
     let mode = ApprovalMode::Yolo;
-    common::starting(paths, checkout, "pi", settings, mode, prompt)
+    common::starting(paths, checkout, HARNESS, settings, mode, prompt)
 }
 
 /// The ID and value of each setting.
@@ -324,8 +324,7 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     let id = server.begin("big");
     let dir = paths.state().join("big");
     let huge = "\u{1}\n\\\"🌲".repeat(160_000);
-    let message = json!({"type":"message_update",
-        "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":huge}});
+    let message = json!({"Text":{"thinking":false, "text":huge}});
     fs::write(dir.join("events"), format!("{message}\n")).unwrap();
     fs::write(dir.join("answer"), format!("{message}\n")).unwrap();
     let mut stalled = Client::new(&paths);
@@ -417,12 +416,12 @@ fn continued() -> [Value; 3] {
 fn independent_sessions_and_interrupted_work_survive_reopen() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let a = server.start("one checkout", "wait a");
-    let b = server.start("one checkout", "wait b");
+    let a = server.start("one checkout", "hold a");
+    let b = server.start("one checkout", "hold b");
     let shared = paths.state().join("one checkout/received");
     until("both agents working in the shared checkout", || {
         let log = fs::read_to_string(&shared).ok()?;
-        (log.contains("wait a\n") && log.contains("wait b\n")).then_some(())
+        (log.contains("hold a\n") && log.contains("hold b\n")).then_some(())
     });
     let c = server.start("other", "third");
     server.ready(c);
@@ -438,7 +437,7 @@ fn independent_sessions_and_interrupted_work_survive_reopen() {
     );
     drop(server);
     let reopened = serve(&paths);
-    for (session, prompt) in [(a, "wait a"), (b, "wait b")] {
+    for (session, prompt) in [(a, "hold a"), (b, "hold b")] {
         assert_eq!(reopened.items(session), work(prompt, "Interrupted"));
     }
     assert_eq!(
@@ -490,21 +489,16 @@ fn usage_reaches_watchers_and_outlasts_a_failed_reading() {
         used: 22,
         resets: 1_793_767_800_000,
     }];
-    let status = |text: Value| {
-        let status = json!({"type":"extension_ui_request", "id":"1", "method":"setStatus",
-            "statusKey":"ur:usage", "statusText":text.to_string()});
-        format!("{status}\n")
-    };
-    let told = status(json!({"models":"openai/", "limits":limits}));
-    fs::write(folder.join("events"), told).unwrap();
-    fs::write(folder.join("answer"), status(json!({"error":"refused"}))).unwrap();
-    let mut list = watch(&paths);
-    server.send(id, "inspect");
     let usage = Usage {
-        harness: "pi".into(),
-        models: "openai/".into(),
+        harness: HARNESS.into(),
+        models: "test/".into(),
         limits,
     };
+    let told = |reading: Value| format!("{}\n", json!({"Usage":reading}));
+    fs::write(folder.join("events"), told(json!({"Ok":usage}))).unwrap();
+    fs::write(folder.join("answer"), told(json!({"Err":"refused"}))).unwrap();
+    let mut list = watch(&paths);
+    server.send(id, "inspect");
     assert_eq!(next_usage(&mut list), usage);
     fs::write(folder.join("finish"), "").unwrap();
     server.ready(id);
@@ -555,15 +549,15 @@ fn sessions_resume_after_archive_restart_and_park() {
     }
     assert_eq!(history, work("one", "Completed"));
     assert_eq!(archive(false), ResponseBody::Accepted);
-    server.send(session, "wait two");
+    server.send(session, "hold two");
     assert_eq!(server.state(session), json!({"Working":2}));
     until("the agent receiving the prompt", || {
-        (received(&paths, "resume") == ["one", "wait two"]).then_some(())
+        (received(&paths, "resume") == ["one", "hold two"]).then_some(())
     });
     drop(server);
 
     let server = serve_with(&paths, &["--park-after", "100"]);
-    exited(agent(&paths, "resume", "wait two"));
+    exited(agent(&paths, "resume", "hold two"));
     until("continuing and parking the interrupted work", || {
         (server.state(session) == json!({"Stopped":"Parked"})).then_some(())
     });
@@ -580,7 +574,7 @@ fn sessions_resume_after_archive_restart_and_park() {
         .collect();
     assert_eq!(
         pids.iter().map(|(_, prompt)| *prompt).collect::<Vec<_>>(),
-        ["one", "wait two", CONTINUE, "three", "four"]
+        ["one", "hold two", CONTINUE, "three", "four"]
     );
     let distinct: std::collections::HashSet<_> = pids.iter().map(|(pid, _)| pid).collect();
     assert_eq!(distinct.len(), 5, "{received}");
@@ -588,7 +582,7 @@ fn sessions_resume_after_archive_restart_and_park() {
         server.items(session),
         [
             &work("one", "Completed")[..],
-            &[user("wait two"), json!({"Outcome":"Interrupted"})],
+            &[user("hold two"), json!({"Outcome":"Interrupted"})],
             &continued(),
             &work("three", "Completed"),
             &work("four", "Completed"),
@@ -646,13 +640,13 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
         accept(&paths, session, prompt);
     };
     thread::scope(|scope| {
-        scope.spawn(|| send("wait a"));
-        send("wait b");
+        scope.spawn(|| send("hold a"));
+        send("hold b");
     });
     let queue = waiting(&paths, session);
     let (first, second) = match [&*queue[0], &*queue[1]] {
-        ["wait a", "wait b"] => ("wait a", "wait b"),
-        ["wait b", "wait a"] => ("wait b", "wait a"),
+        ["hold a", "hold b"] => ("hold a", "hold b"),
+        ["hold b", "hold a"] => ("hold b", "hold a"),
         _ => panic!("expected both prompts: {queue:?}"),
     };
     assert_eq!(queue.len(), 2);
@@ -774,13 +768,13 @@ fn queued_prompts_change_until_their_turns_begin_with_or_without_an_agent() {
     assert_eq!(items[9..], work("dos", "Completed"));
 
     // An agent that dies leaves the queue to the next.
-    server.send(session, "wait");
+    server.send(session, "hold");
     until("the agent beginning", || {
         (received(&paths, "queue").len() == 5).then_some(())
     });
     let mut view = open();
     let [four, five] = ["four", "five"].map(|text| queue(&mut view, text));
-    kill_process(pid(agent(&paths, "queue", "wait")), Signal::KILL).unwrap();
+    kill_process(pid(agent(&paths, "queue", "hold")), Signal::KILL).unwrap();
     until("the agent dying", || {
         (server.state(session) == json!({"Stopped":{"Exited":{"signal":9}}})).then_some(())
     });
@@ -799,9 +793,9 @@ fn queued_prompts_change_until_their_turns_begin_with_or_without_an_agent() {
 fn waiting_prompts_survive_a_restart_during_work_and_during_startup() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let working = server.start("working", "wait one");
+    let working = server.start("working", "hold one");
     until("the agent beginning", || {
-        (received(&paths, "working") == ["wait one"]).then_some(())
+        (received(&paths, "working") == ["hold one"]).then_some(())
     });
     accept(&paths, working, "steer");
     let starting = server.stalled("delayed");
@@ -816,7 +810,7 @@ fn waiting_prompts_survive_a_restart_during_work_and_during_startup() {
     });
     server.ready(working);
     server.ready(starting);
-    assert_eq!(received(&paths, "working"), ["wait one", CONTINUE, "steer"]);
+    assert_eq!(received(&paths, "working"), ["hold one", CONTINUE, "steer"]);
     assert_eq!(received(&paths, "delayed"), ["begin", "early"]);
 }
 
@@ -932,7 +926,7 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
         server.stopped(bad)["Failed"]
             .as_str()
             .unwrap()
-            .contains("Pi")
+            .contains("invalid agent event")
     );
     let quit = server.start("unexpected", "quit");
     assert_eq!(server.stopped(quit), json!({"Exited":{"code":7}}));
@@ -949,10 +943,10 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     let session = server.start("crash", "done");
     let received = paths.state().join("crash/received");
     server.ready(session);
-    server.send(session, "wait here");
+    server.send(session, "read both");
     let before = until("child receiving both prompts", || {
         let log = fs::read_to_string(&received).ok()?;
-        log.ends_with(" wait here\n").then_some(log)
+        log.ends_with(" read both\n").then_some(log)
     });
     assert_eq!(before.lines().count(), 2);
     until("saving one result while the other tool runs", || {
@@ -973,7 +967,7 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert!(waited, "urd left its agent");
     drop(server);
     let reopened = serve(&paths);
-    exited(agent(&paths, "crash", "wait here"));
+    exited(agent(&paths, "crash", "read both"));
     // The agent is also ready just before it is told to continue.
     until("continuing the interrupted work", || {
         let last = reopened.items(session).pop();
@@ -984,7 +978,7 @@ fn restart_continues_interrupted_work_without_replaying_prompts() {
     assert_eq!(after, format!("{before}{pid} {CONTINUE}\n"));
     let items = reopened.items(session);
     assert_eq!(items[..3], work("done", "Completed"));
-    assert_eq!(items[3], user("wait here"));
+    assert_eq!(items[3], user("read both"));
     assert_eq!(items[4]["Tool"]["result"][0]["text"], "part");
     assert_eq!(items[5]["Tool"]["status"], "Unknown");
     assert_eq!(items[6], json!({"Outcome":"Interrupted"}));
@@ -1000,23 +994,21 @@ const WHITE: &str =
 struct Agent<'a> {
     paths: &'a Paths,
     listener: TcpListener,
-    harness: &'static str,
     id: i64,
 }
 
 impl<'a> Agent<'a> {
-    /// Starts an agent on `settings` that answers its first prompt, and returns the request that
+    /// Starts Claude on `settings` that answers its first prompt, and returns the request that
     /// prompt made of the provider.
     fn start(
         paths: &'a Paths,
         listener: TcpListener,
         root: &Path,
-        harness: &'static str,
         settings: &[(&str, &str)],
     ) -> (Self, Value) {
         let start = RequestBody::StartSession {
             directory: root.join("project").display().to_string(),
-            harness: harness.into(),
+            harness: "claude".into(),
             settings: common::chosen(settings),
             mode: ApprovalMode::Yolo,
             text: "Say hello.".into(),
@@ -1025,7 +1017,6 @@ impl<'a> Agent<'a> {
         let agent = Self {
             paths,
             listener,
-            harness,
             id: common::started(request(paths, start)),
         };
         let (mut stream, body) = agent.accept();
@@ -1052,31 +1043,8 @@ impl<'a> Agent<'a> {
         self.accept()
     }
 
-    fn stream(&self, stream: &mut TcpStream, answer: &str) {
-        match self.harness {
-            "pi" => chunk(stream, &json!({"content":answer}), Some("stop")),
-            _ => anthropic(stream, &json!({"type":"text", "text":answer})),
-        }
-    }
-
-    /// Has the model call Ur's `tool`.
-    fn call(&self, stream: &mut TcpStream, tool: &str, input: &Value) {
-        // Unique, as a provider's call IDs are.
-        let id = format!("call_{tool}");
-        let name = format!("mcp__ur__{tool}");
-        if self.harness == "pi" {
-            let call = json!({"index":0, "id":id, "type":"function",
-                "function":{"name":name, "arguments":input.to_string()}});
-            chunk(stream, &json!({"tool_calls":[call]}), None);
-            chunk(stream, &json!({}), Some("tool_calls"));
-        } else {
-            let call = json!({"type":"tool_use", "id":id, "name":name, "input":input});
-            anthropic(stream, &call);
-        }
-    }
-
     fn answer(&self, stream: &mut TcpStream, answer: &str) {
-        self.stream(stream, answer);
+        say(stream, answer);
         let db = Connection::open(self.paths.database()).unwrap();
         until("waiting for the answer to settle", || {
             let sql = "SELECT state FROM sessions WHERE id=?";
@@ -1110,20 +1078,18 @@ impl<'a> Agent<'a> {
         self.answer(&mut stream, "A dot.");
     }
 
-    /// Steers work whose answer is held with an image and `steer`, after choosing a low effort in place of a high one.
+    /// Steers work whose answer is held with an image and `steer`, after choosing a low effort in
+    /// place of a high one.
     /// Whether the agent reads the steer before or after that answer ends its turn, it answers
     /// the steer in the same work, and the effort changes after it.
     fn steer(&self, text: &str, steer: &str) {
-        let effort = |body: &Value| match self.harness {
-            "pi" => body["reasoning_effort"].clone(),
-            _ => body["output_config"]["effort"].clone(),
-        };
+        let effort = |body: &Value| body["output_config"]["effort"].clone();
         let (mut stream, body) = self.send(text);
         assert_eq!(effort(&body), "high", "{body}");
         let accepted = ResponseBody::Accepted;
         assert_eq!(configure(self.paths, self.id, "effort", "low"), accepted);
         self.show(steer, WHITE);
-        self.stream(&mut stream, "One.");
+        say(&mut stream, "One.");
         let (mut stream, body) = self.accept();
         assert!(has(&body, steer) && has(&body, WHITE), "{body}");
         assert_eq!(effort(&body), "high", "{body}");
@@ -1156,187 +1122,18 @@ impl<'a> Agent<'a> {
     }
 }
 
-/// A daemon whose own environment carries an override Ur must keep from Pi.
-fn pi_daemon(root: &Path, paths: &Paths) -> Daemon {
-    pi_daemon_with(root, paths, "")
+/// Has the model answer `text`.
+fn say(stream: &mut TcpStream, text: &str) {
+    anthropic(stream, &json!({"type":"text", "text":text}));
 }
 
-/// [`pi_daemon`], whose Pis run Node with `options`.
-fn pi_daemon_with(root: &Path, paths: &Paths, options: &str) -> Daemon {
-    let mut daemon = Daemon(
-        Command::new(urd())
-            .env_clear()
-            .env("HOME", root.join("home"))
-            .env("TMPDIR", root.join("tmp"))
-            .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
-            .env("PI_CODING_AGENT_DIR", root.join("absent"))
-            .env("NODE_OPTIONS", options)
-            .env("UR_STATE_DIR", paths.state())
-            .env("UR_DATA_DIR", paths.data())
-            .spawn()
-            .unwrap(),
-    );
-    daemon.connect(paths);
-    daemon
-}
-
-/// Points Ur's Pi at a provider, which it returns.
-fn configure_pi(root: &Path, paths: &Paths) -> TcpListener {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    loopback::configure(root);
-    let home = paths.data().join("pi");
-    let models = json!({"providers":{"loopback":{
-        "baseUrl":format!("http://{}/v1", listener.local_addr().unwrap()),
-        "api":"openai-completions", "apiKey":"fixture-key",
-        "models":[{"id":"fixture"}, {"id":"reflect", "name":"Reflect", "reasoning":true,
-            "input":["text", "image"]}]}}});
-    let settings = json!({"defaultProvider":"loopback", "defaultModel":"fixture",
-        "cacheWarming":"off", "retry":{"enabled":false, "provider":{"maxRetries":0}}});
-    fs::create_dir_all(&home).unwrap();
-    fs::write(home.join("models.json"), models.to_string()).unwrap();
-    fs::write(home.join("settings.json"), settings.to_string()).unwrap();
-    listener
-}
-
-#[test]
-#[ignore = "requires Pi and Node"]
-fn pi_tells_the_usage_of_the_models_subscription() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = configure_pi(root, &paths);
-    let login = |access: &str, expires: u64| {
-        json!({"type":"oauth", "access":access, "refresh":"old", "expires":expires,
-            "accountId":"fixture"})
-    };
-    let logins = json!({"opencode-go":{"type":"api_key", "key":"go"},
-        "openai":login("models", 4_102_444_800_000)});
-    fs::write(paths.data().join("pi/auth.json"), logins.to_string()).unwrap();
-    // The user's own Pi, whose login has run out.
-    let own = root.join("home/.pi/agent/auth.json");
-    fs::create_dir_all(own.parent().unwrap()).unwrap();
-    let kept = json!({"type":"api_key", "key":"kept"});
-    let logins = json!({"openai-codex":login("old", 0), "openrouter":kept});
-    fs::write(&own, logins.to_string()).unwrap();
-    let providers = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pi/providers.mjs");
-    let options = format!("--import={}", providers.display());
-    let _daemon = pi_daemon_with(root, &paths, &options);
-    let harness = "pi".into();
-    let ResponseBody::Models { models } = request(&paths, RequestBody::ListModels { harness })
-    else {
-        panic!("no models")
-    };
-    let (pi, _) = Agent::start(&paths, listener, root, "pi", &[]);
-    let mut list = watch(&paths);
-    let limit = |seconds, used, resets| UsageLimit {
-        seconds,
-        used,
-        resets,
-    };
-    let go = |month, resets| {
-        vec![
-            limit(18_000, 0, 1_798_063_200_000),
-            limit(604_800, 64, 1_798_416_000_000),
-            limit(month, 48, resets),
-        ]
-    };
-    let week = vec![limit(604_800, 65, 1_798_323_588_000)];
-    for (provider, limits) in [
-        // From December 9 to January 9, then from January 31 to February 28.
-        ("opencode-go/", go(2_678_400, 1_799_452_800_000)),
-        ("openai/", week),
-        ("opencode-go/", go(2_419_200, 1_803_819_600_000)),
-    ] {
-        let model = models.iter().find(|m| m.id.starts_with(provider)).unwrap();
-        let choose = RequestBody::Configure {
-            session: pi.id,
-            setting: "model".into(),
-            value: model.id.clone(),
-        };
-        assert_eq!(request(&paths, choose), ResponseBody::Accepted);
-        let usage = Usage {
-            harness: "pi".into(),
-            models: provider.into(),
-            limits,
-        };
-        assert_eq!(next_usage(&mut list), usage);
-    }
-    let logins: Value = serde_json::from_slice(&fs::read(own).unwrap()).unwrap();
-    assert_eq!(logins["openai-codex"]["refresh"], "new");
-    assert_eq!(logins["openrouter"], kept);
-}
-
-#[test]
-#[ignore = "requires Pi and Node"]
-fn pi_resumes_its_context() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = configure_pi(root, &paths);
-    let daemon = pi_daemon(root, &paths);
-    install(root, "ship", "Release the app");
-    let (pi, body) = Agent::start(&paths, listener, root, "pi", &[]);
-    assert!(tells(&body, "Release the app"), "{body}");
-    let session = pi.id;
-    let (path, contents) = loopback::FILES[0];
-    let (mut stream, _) = pi.send(&format!("Read {path}."));
-    pi.call(&mut stream, "read", &json!({"path":path}));
-    let (mut stream, body) = pi.accept();
-    has_only_urs_tools(&body);
-    assert_eq!(body["model"], "fixture");
-    assert!(has(&body, contents), "{body}");
-    pi.answer(&mut stream, "Red maple.");
-    let file = paths
-        .data()
-        .join("pi/sessions")
-        .join(format!("{session}.jsonl"));
-    assert!(file.exists());
-    let context = |body: &Value, answer| has(body, answer) && has(body, contents);
-    let configure = |setting: &str, value: &str| {
-        let (setting, value) = (setting.into(), value.into());
-        let configure = RequestBody::Configure {
-            session,
-            setting,
-            value,
-        };
-        assert_eq!(request(&paths, configure), ResponseBody::Accepted);
-    };
-    let chosen =
-        |body: &Value, effort| body["model"] == "reflect" && body["reasoning_effort"] == effort;
-    // The running agent takes chosen settings for its next request, and a stopped one
-    // starts with them.
-    configure("model", "loopback/reflect");
-    configure("effort", "low");
-    let body = pi.ask("Think a little.", "Done.");
-    assert!(chosen(&body, "low"), "{body}");
-    common::park(&paths, session);
-    configure("effort", "high");
-    let body = pi.ask("Which tree?", "A maple.");
-    assert!(chosen(&body, "high"), "{body}");
-    assert!(context(&body, "Red maple."), "{body}");
-
-    // Interrupting a held answer leaves Pi ready for the next prompt.
-    let (mut held, _) = pi.send("Continue.");
-    chunk(&mut held, &json!({"content":"Partial"}), None);
-    let interrupt = RequestBody::Interrupt { session, work: 5 };
-    assert_eq!(request(&paths, interrupt), ResponseBody::Accepted);
-    let db = Connection::open(paths.database()).unwrap();
-    until("settling the interrupted work", || {
-        let sql = "SELECT body FROM items WHERE session=? ORDER BY position DESC LIMIT 1";
-        let item: String = db.query_row(sql, [session], |r| r.get(0)).unwrap();
-        (item == r#"{"Outcome":"Interrupted"}"#).then_some(())
-    });
-    drop(daemon);
-
-    install(root, "undo", "Take a release back");
-    let _daemon = pi_daemon(root, &paths);
-    let body = pi.ask("Which color?", "Red.");
-    assert!(tells(&body, "Take a release back"), "{body}");
-    assert!(context(&body, "A maple."), "{body}");
-    let body = pi.ask("/ship 1.2", "Shipped.");
-    assert!(has(&body, "ship 1.2 now."), "{body}");
-    pi.look();
-    pi.steer("Count to two.", "Skip the comma.");
-    writes_once_allowed(&pi, root);
+/// Has the model call Ur's `tool`.
+fn use_tool(stream: &mut TcpStream, tool: &str, input: &Value) {
+    // Unique, as a provider's call IDs are.
+    let id = format!("call_{tool}");
+    let name = format!("mcp__ur__{tool}");
+    let call = json!({"type":"tool_use", "id":id, "name":name, "input":input});
+    anthropic(stream, &call);
 }
 
 /// Streams one Anthropic message holding `block` and ends the response.
@@ -1436,13 +1233,10 @@ const TOOLS: [&str; 19] = [
     "notify_user",
 ];
 
-/// Checks that a request of Claude's or Pi's offers the model Ur's tools and no others.
+/// Checks that a request of Claude's offers the model Ur's tools and no others.
 fn has_only_urs_tools(body: &Value) {
     let tools = body["tools"].as_array().unwrap().iter();
-    let name = |tool: &Value| {
-        let name = tool["name"].as_str().or(tool["function"]["name"].as_str());
-        name.unwrap().to_owned()
-    };
+    let name = |tool: &Value| tool["name"].as_str().unwrap().to_owned();
     let mut names: Vec<_> = tools.map(name).collect();
     names.sort();
     let mut expected = TOOLS.map(|tool| format!("mcp__ur__{tool}"));
@@ -1471,7 +1265,7 @@ fn writes_once_allowed(agent: &Agent, root: &Path) {
     watch.send(1, RequestBody::OpenConversation { session });
     let (mut stream, _) = agent.send("Write it down.");
     let input = json!({"path":"new.txt", "content":"red"});
-    agent.call(&mut stream, "write", &input);
+    use_tool(&mut stream, "write", &input);
     // The approval and the item of its call come in either order.
     let (mut approval, mut item) = (None, None);
     while approval.is_none() || item.is_none() {
@@ -1509,7 +1303,7 @@ fn hears_of_a_commands_end(agent: &Agent, root: &Path) {
     let (mut stream, _) = agent.send("Build it.");
     let input = json!({"command":"until [ -e go ]; do sleep 0.01; done; echo built",
         "description":"Build", "background":true});
-    agent.call(&mut stream, "shell", &input);
+    use_tool(&mut stream, "shell", &input);
     let (mut stream, body) = agent.accept();
     assert!(has(&body, ", running:"), "{body}");
     agent.answer(&mut stream, "Building.");
@@ -1541,7 +1335,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
         "{body}"
     );
     let input = json!({"name":"tests", "message":"Count the trees."});
-    parent.call(&mut stream, "create_session", &input);
+    use_tool(&mut stream, "create_session", &input);
     let ((mut stream, body), (mut child, first)) = both();
     assert!(has(&body, "Started session "), "{body}");
     assert!(
@@ -1553,7 +1347,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     );
     assert!(has(&first, "Count the trees."), "{first}");
     parent.answer(&mut stream, "Waiting.");
-    parent.stream(&mut child, "Two trees.");
+    say(&mut child, "Two trees.");
     let (mut stream, body) = parent.accept();
     assert!(
         has(&body, "Message from tests, a session you started"),
@@ -1565,7 +1359,7 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
     );
 
     let input = json!({"to":"tests", "message":"Name them."});
-    parent.call(&mut stream, "send_message", &input);
+    use_tool(&mut stream, "send_message", &input);
     let ((mut stream, body), (mut child, second)) = both();
     assert!(has(&body, "Done."), "{body}");
     assert!(
@@ -1573,20 +1367,15 @@ fn starts_a_child_and_hears_from_it(parent: &Agent) {
         "{second}"
     );
     parent.answer(&mut stream, "Waiting again.");
-    parent.stream(&mut child, "Maple and oak.");
+    say(&mut child, "Maple and oak.");
     let (mut stream, body) = parent.accept();
     assert!(has(&body, "Maple and oak."), "{body}");
     parent.answer(&mut stream, "Done.");
 }
 
-/// `model` and `effort` as settings, once `harness` lists them.
-fn listed<'a>(
-    paths: &Paths,
-    harness: &str,
-    model: &'a str,
-    effort: &'a str,
-) -> [(&'static str, &'a str); 2] {
-    let harness = harness.into();
+/// `model` and `effort` as settings, once Claude lists them.
+fn listed<'a>(paths: &Paths, model: &'a str, effort: &'a str) -> [(&'static str, &'a str); 2] {
+    let harness = "claude".into();
     let models = match request(paths, RequestBody::ListModels { harness }) {
         ResponseBody::Models { models } => models,
         reply => panic!("expected models: {reply:?}"),
@@ -1597,29 +1386,14 @@ fn listed<'a>(
 }
 
 #[test]
-#[ignore = "requires Pi and Node"]
-fn pi_starts_a_child_and_hears_from_it() {
-    let (dir, paths) = roots();
-    let root = dir.path();
-    let listener = configure_pi(root, &paths);
-    let _daemon = pi_daemon(root, &paths);
-    let settings = listed(&paths, "pi", "loopback/reflect", "high");
-    let (agent, body) = Agent::start(&paths, listener, root, "pi", &settings);
-    assert_eq!(body["model"], "reflect", "{body}");
-    assert_eq!(body["reasoning_effort"], "high", "{body}");
-    starts_a_child_and_hears_from_it(&agent);
-    hears_of_a_commands_end(&agent, root);
-}
-
-#[test]
 #[ignore = "requires Claude Code"]
 fn claude_starts_a_child_and_hears_from_it() {
     let (dir, paths) = roots();
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let _daemon = claude_daemon(root, &paths);
-    let settings = listed(&paths, "claude", "claude-haiku-5-5", "high");
-    let (agent, body) = Agent::start(&paths, listener, root, "claude", &settings);
+    let settings = listed(&paths, "claude-haiku-5-5", "high");
+    let (agent, body) = Agent::start(&paths, listener, root, &settings);
     assert_eq!(body["model"], "claude-haiku-5-5", "{body}");
     assert_eq!(body["output_config"]["effort"], "high", "{body}");
     starts_a_child_and_hears_from_it(&agent);
@@ -1634,12 +1408,12 @@ fn claude_resumes_its_context() {
     let listener = configure_claude(root, &paths);
     let daemon = claude_daemon(root, &paths);
     install(root, "ship", "Release the app");
-    let (claude, body) = Agent::start(&paths, listener, root, "claude", &[]);
+    let (claude, body) = Agent::start(&paths, listener, root, &[]);
     assert!(tells(&body, "Release the app"), "{body}");
     let session = claude.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = claude.send(&format!("Read {path}."));
-    claude.call(&mut stream, "read", &json!({"path":path}));
+    use_tool(&mut stream, "read", &json!({"path":path}));
     let (mut stream, body) = claude.accept();
     has_only_urs_tools(&body);
     assert!(body["messages"].to_string().contains(contents), "{body}");
@@ -1702,7 +1476,7 @@ fn pairs<const N: usize>(pairs: [(&str, &str); N]) -> [(String, String); N] {
     pairs.map(|(id, value)| (id.into(), value.into()))
 }
 
-/// The setting and value of each change the scripted agent in `checkout` applied.
+/// The model and effort of each change the scripted agent in `checkout` applied.
 fn configured(paths: &Paths, checkout: &str) -> Vec<(String, String)> {
     let configured = fs::read_to_string(paths.state().join(checkout).join("configured")).unwrap();
     let changes = configured.lines().map(|line| line.split_once(' ').unwrap());
@@ -1733,8 +1507,9 @@ fn settings_chosen_during_a_turn_show_to_every_client_and_apply_when_it_ends() {
     fs::write(checkout.join("finish"), []).unwrap();
     let applied = summary_when(&mut other, id, |s| s.pending.is_empty());
     assert_eq!(applied.state, SessionState::Ready);
+    let changes = pairs([("test/reflect", "medium"), ("test/reflect", "high")]);
+    assert_eq!(configured(&paths, "chosen"), changes);
     let after = pairs([("model", "test/reflect"), ("effort", "high")]);
-    assert_eq!(configured(&paths, "chosen"), after);
     assert_eq!(server.stored(id), after);
     assert_eq!(server.field(id, "pending"), "{}");
 }
@@ -1752,18 +1527,18 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
     let accepted = ResponseBody::Accepted;
     assert_eq!(configure(&paths, id, "model", "test/reflect"), accepted);
     assert_eq!(server.stored(id), pairs([("model", "test/fixture")]));
-    server.send(id, "wait");
-    let reflect = pairs([("model", "test/reflect"), ("effort", "off")]);
+    server.send(id, "hold");
+    let reflect = pairs([("model", "test/reflect"), ("effort", "medium")]);
     assert_eq!(server.stored(id), reflect);
-    assert_eq!(configure(&paths, id, "effort", "medium"), accepted);
+    assert_eq!(configure(&paths, id, "effort", "high"), accepted);
     common::received(&paths, "chosen", 2);
     drop(server);
 
     let server = serve(&paths);
     assert!(common::received(&paths, "chosen", 3)[2].ends_with(CONTINUE));
-    let medium = pairs([("model", "test/reflect"), ("effort", "medium")]);
-    assert_eq!(server.stored(id), medium);
-    let [first, second] = medium;
+    let high = pairs([("model", "test/reflect"), ("effort", "high")]);
+    assert_eq!(server.stored(id), high);
+    let [first, second] = pairs([("test/reflect", "medium"), ("test/reflect", "high")]);
     // The second agent starts on what the first ran on, then takes the choice it missed.
     assert_eq!(configured(&paths, "chosen"), [first.clone(), first, second]);
 }
@@ -1772,17 +1547,20 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
 fn a_refused_setting_says_why_to_every_client() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
-    let id = server.begin("refuse");
+    // Ur's own agent refuses no model it offers.
+    let mode = ApprovalMode::Yolo;
+    let start = common::starting(&paths, "refuse", "claude", &[], mode, "begin");
+    let id = common::started(request(&paths, start));
+    server.ready(id);
     let mut other = watch(&paths);
     assert_eq!(
-        configure(&paths, id, "model", "test/reflect"),
+        configure(&paths, id, "model", "reflect"),
         ResponseBody::Accepted
     );
     let session = summary_when(&mut other, id, |s| s.refused.is_some());
     assert_eq!(session.refused.as_deref(), Some("Model refused"));
     assert_eq!(session.pending, BTreeMap::new());
-    let kept = [("model", "test/fixture")];
-    assert_eq!(values(&session.settings), kept);
+    assert_eq!(values(&session.settings), [("model", "fixture")]);
     server.send(id, "next");
 }
 
@@ -1793,7 +1571,7 @@ fn a_session_starts_on_what_the_user_chose() {
     // Only Reflect takes a high effort.
     let settings = [("effort", "high"), ("model", "test/reflect")];
     let mode = ApprovalMode::Manual;
-    let start = common::starting(&paths, "chosen", "pi", &settings, mode, "one");
+    let start = common::starting(&paths, "chosen", HARNESS, &settings, mode, "one");
     common::started(request(&paths, start));
     assert_eq!(common::received(&paths, "chosen", 1).len(), 1);
     let session = common::session(&paths, "chosen-1");
@@ -1808,8 +1586,10 @@ fn a_session_starts_on_what_the_user_chose() {
 fn a_session_that_cannot_start_as_chosen_leaves_nothing() {
     let (_dir, paths) = roots();
     let _daemon = common::scripted(&paths, &[]);
-    let refused = |checkout: &str, settings: &[(&str, &str)]| {
-        let reply = request(&paths, starting(&paths, checkout, settings, "one"));
+    let refused = |harness: &str, checkout: &str, settings: &[(&str, &str)]| {
+        let mode = ApprovalMode::Yolo;
+        let start = common::starting(&paths, checkout, harness, settings, mode, "one");
+        let reply = request(&paths, start);
         let ResponseBody::Error { message } = reply else {
             panic!("started: {reply:?}")
         };
@@ -1818,20 +1598,20 @@ fn a_session_that_cannot_start_as_chosen_leaves_nothing() {
         message
     };
     assert_eq!(
-        refused("startup", &[]),
-        "Pi exited during startup: Code(1) fixture startup failed"
+        refused(HARNESS, "startup", &[]),
+        "Ur exited during startup: Code(1) fixture startup failed"
     );
     assert_eq!(
-        refused("other", &[("effort", "high")]),
+        refused(HARNESS, "other", &[("effort", "high")]),
         "the agent has no setting effort"
     );
     assert_eq!(
-        refused("refuse", &[("model", "test/reflect")]),
-        "the agent set model to test/fixture, not test/reflect. \
-            It offers test/fixture, test/reflect. It refused: Model refused"
+        refused("claude", "refuse", &[("model", "reflect")]),
+        "the agent set model to fixture, not reflect. \
+            It offers fixture, reflect. It refused: Model refused"
     );
-    common::break_pi(&paths);
-    refused("interpreter", &[]);
+    fs::write(paths.state().join("ur-agent"), "#!/no/such/interpreter\n").unwrap();
+    refused(HARNESS, "interpreter", &[]);
 }
 
 #[test]

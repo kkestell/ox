@@ -8,7 +8,7 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody};
 
 use common::{
-    Agent, prompt, received, request, roots, scripted, session, started, starting, until,
+    Agent, HARNESS, prompt, received, request, roots, scripted, session, started, starting, until,
 };
 
 fn accepted(paths: &Paths, body: RequestBody) {
@@ -36,7 +36,7 @@ fn unread(paths: &Paths, name: &str, before: Option<&str>) -> String {
 fn a_turns_end_stays_unread_until_the_user_has_seen_that_one() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
-    let start = starting(&paths, "project", "claude", &[], ApprovalMode::Yolo, "one");
+    let start = starting(&paths, "project", HARNESS, &[], ApprovalMode::Yolo, "one");
     let id = started(request(&paths, start));
     let current = || session(&paths, "project-1").unread;
     let first = unread(&paths, "project-1", None);
@@ -69,7 +69,7 @@ fn a_prompt_no_agent_could_take_leaves_the_session_unread() {
     let folder = paths.state().join("startup");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("start"), []).unwrap();
-    let start = starting(&paths, "startup", "pi", &[], ApprovalMode::Yolo, "one");
+    let start = starting(&paths, "startup", HARNESS, &[], ApprovalMode::Yolo, "one");
     let session = started(request(&paths, start));
     let first = unread(&paths, "startup-1", None);
     common::park(&paths, session);
@@ -91,12 +91,9 @@ fn an_agent_notifies_the_user_only_during_a_turn() {
     let folder = paths.state().join("kid");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("events"), "").unwrap();
-    let answer = json!({"type":"message_update",
-        "assistantMessageEvent":{"type":"text_delta", "contentIndex":0, "delta":"now wait"}});
+    let answer = json!({"Text":{"thinking":false, "text":"now wait"}});
     fs::write(folder.join("answer"), format!("{answer}\n")).unwrap();
-    let settings = common::allow_fixture(&paths);
-    let kid = json!({"name":"kid", "message":"inspect", "harness":"pi", "directory":"../kid",
-        "settings":settings});
+    let kid = json!({"name":"kid", "message":"inspect", "directory":"../kid"});
     agent.call("create_session", &kid).unwrap();
     send(&paths, agent.id, "two");
     let first = unread(&paths, "project-1", None);

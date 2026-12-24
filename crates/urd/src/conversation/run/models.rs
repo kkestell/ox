@@ -7,7 +7,7 @@ use ur_harness::Model;
 
 use super::{Harness, Input, Pipes, Sessions, harness};
 
-/// Bytes one line of the answer may have. Pi puts every model of every provider in one.
+/// Bytes one line of the answer may have. It has every model of every provider.
 const MAX_LINE: usize = 16 << 20;
 
 impl Sessions {
