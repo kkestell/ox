@@ -14,7 +14,7 @@ const pages = [
   { title: "Devices", Page: DevicesPage },
 ] as const;
 
-/** The settings, over the page: a list of pages beside the one chosen. */
+/** The settings, over the page: a title bar, then a list of pages and the one chosen. */
 export function SettingsDialog({
   settings,
   agents,
@@ -34,6 +34,14 @@ export function SettingsDialog({
       className={styles.modal}
       onClose={() => store.closeSettings()}
     >
+      <header className={styles.header}>
+        <h2>Settings</h2>
+        <IconButton
+          icon={X}
+          label="Close"
+          onClick={() => ref.current?.close()}
+        />
+      </header>
       <nav aria-label="Settings Pages" className={styles.pages}>
         {pages.map((page) => (
           <Row
@@ -45,14 +53,6 @@ export function SettingsDialog({
         ))}
       </nav>
       <section aria-label={title} className={styles.page}>
-        <header className={styles.header}>
-          <h2>{title}</h2>
-          <IconButton
-            icon={X}
-            label="Close"
-            onClick={() => ref.current?.close()}
-          />
-        </header>
         <Page settings={settings} agents={agents} />
       </section>
     </dialog>

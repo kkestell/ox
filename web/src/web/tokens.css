@@ -30,6 +30,7 @@
 
   /* Components */
   --color-slider-thumb: #fff;
+  --color-segments: light-dark(#e9e9eb, #1f1f1f);
   --color-menu-border: light-dark(#e5e5e5, #2e2e2e);
   --color-menu-label-disabled: light-dark(
     rgb(0 0 0 / 50%),

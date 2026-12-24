@@ -16,36 +16,21 @@
 
 /* Only while open, as a closed dialog shows nothing. */
 .modal[open] {
-  display: flex;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
 }
 
 .modal::backdrop {
   background: var(--color-overlay);
 }
 
-.pages {
-  flex: none;
-  width: var(--settings-pages-width);
-  padding: var(--space-5);
-  border-inline-end: 1px solid var(--color-pane-separator);
-  background: var(--color-sidebar);
-}
-
-/* Its content scrolls, not the page, so the title and Close stay in reach. */
-.page {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--space-6) var(--space-7) 0;
-}
-
 .header {
   display: flex;
-  flex: none;
+  grid-column: 1 / -1;
   align-items: center;
   justify-content: space-between;
-  margin-block-end: var(--space-4);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6);
+  border-block-end: 1px solid var(--color-pane-separator);
 }
 
 .header h2 {
@@ -54,21 +39,50 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The pages are tabs over the one chosen. */
+.pages {
+  width: var(--settings-pages-width);
+  padding: var(--space-5);
+  border-inline-end: 1px solid var(--color-pane-separator);
+  background: var(--color-sidebar);
+}
+
+/* Its content scrolls, not the page, so what is above the content stays. */
+.page {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6) var(--space-7) 0;
+}
+
+/* The pages are a segmented control over the one chosen. */
 @media (pointer: coarse) and (orientation: portrait) {
   .modal[open] {
-    flex-direction: column;
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .header {
+    border-block-end: none;
   }
 
   .pages {
     display: flex;
-    width: 100%;
+    width: auto;
+    margin-inline: var(--space-6);
+    padding: var(--space-1);
     border-inline-end: none;
-    border-block-end: 1px solid var(--color-pane-separator);
+    border-radius: var(--radius-md);
+    background: var(--color-segments);
+  }
+
+  .pages button {
+    justify-content: center;
+  }
+
+  .pages button[aria-current] {
+    background: var(--color-floating);
+    box-shadow: var(--shadow-sm);
   }
 
   .page {
-    min-height: 0;
     padding-inline: var(--space-6);
   }
 }
