@@ -65,9 +65,19 @@
     --icon-button-color: var(--button-color);
     display: flex;
     flex: none;
+    gap: var(--space-5);
     width: fit-content;
     border-radius: var(--radius-full);
     background: var(--color-header-buttons);
     box-shadow: var(--shadow-header-buttons);
+  }
+
+  /* Not on what holds them, which a menu can be in too. */
+  :where(.headerButtons) > button {
+    --icon-size: var(--phone-header-icon-size);
+  }
+
+  :where(.headerButtons) > button svg {
+    stroke-width: var(--phone-header-icon-stroke);
   }
 }

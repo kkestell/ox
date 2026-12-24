@@ -187,6 +187,11 @@
     --header-height: var(--phone-header-height);
   }
 
+  .sidebarHeader,
+  .header {
+    padding-inline: var(--space-6);
+  }
+
   .corner,
   .window > [role="separator"],
   .sidebar[hidden] + .detail .header::before {
@@ -195,6 +200,15 @@
 
   .back {
     display: flex;
+  }
+
+  /* A chevron fills less of its box than other icons. */
+  .back > button {
+    --icon-size: var(--phone-back-icon-size);
+  }
+
+  .back > button svg {
+    stroke-width: var(--phone-back-icon-stroke);
   }
 
   .heading {

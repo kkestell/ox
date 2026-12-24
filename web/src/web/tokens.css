@@ -11,7 +11,8 @@
   --color-popover: light-dark(#fff, #171717);
   --color-floating: light-dark(#fff, #3a3a3c);
   --color-header-buttons: light-dark(#fff, #262626);
-  --color-header-buttons-rim: light-dark(#e0e0e0, rgb(255 255 255 / 14%));
+  --color-header-buttons-rim: light-dark(#e0e0e0, transparent);
+  --color-header-buttons-glint: light-dark(transparent, rgb(255 255 255 / 22%));
   --color-composer: light-dark(#fff, oklch(0.269 0 0));
   --color-composer-border: light-dark(oklch(0.922 0 0), rgb(255 255 255 / 10%));
   --color-bubble: light-dark(oklch(0.96 0 0), oklch(0.269 0 0));
@@ -95,9 +96,12 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 12%);
-  /* The rim is inside, so it takes no room from the buttons. */
+  /* The rim is inside, so it takes no room from the buttons. A dark one only
+     catches light along its top and bottom, as iOS draws it. */
   --shadow-header-buttons:
-    inset 0 0 0 1px var(--color-header-buttons-rim), 0 1px 4px rgb(0 0 0 / 8%);
+    inset 0 0 0 1px var(--color-header-buttons-rim),
+    inset 0 1px 0 var(--color-header-buttons-glint),
+    inset 0 -1px 0 var(--color-header-buttons-glint), 0 1px 4px rgb(0 0 0 / 8%);
 
   /* Motion */
   --duration-loop: 1s;
@@ -148,6 +152,10 @@
   --row-height: 32px;
   --icon-button-size: 32px;
   --icon-size: 18px;
+  --phone-header-icon-size: 26px;
+  --phone-header-icon-stroke: 1.6;
+  --phone-back-icon-size: 32px;
+  --phone-back-icon-stroke: 2;
   --icon-sm: 14px;
   --session-dot-icon-size: 16px;
   --unread-dot-size: 8px;
