@@ -1,6 +1,7 @@
 import { Hand, type LucideIcon, Zap } from "lucide-react";
 import { useId } from "react";
 import { IconButton } from "./Button";
+import { keepFocus } from "./keyboard";
 import { Menu } from "./Menu";
 import type { ApprovalMode } from "../shared/urd";
 
@@ -29,6 +30,7 @@ export function ModePicker({
         label={label}
         aria-haspopup="menu"
         popoverTarget={id}
+        onMouseDown={keepFocus}
         disabled={disabled}
         title={`${label}. Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks.`}
       />

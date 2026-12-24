@@ -105,12 +105,15 @@ test("spacing uses the defined scale and exact structural exceptions", async () 
   );
 });
 
-test("only the modal selector may position itself using viewport geometry", async () => {
+test("only modals may use viewport geometry, and anchored popovers to cap their height", async () => {
   const css = `@import './tokens.css';
     dialog:modal { top: var(--visible-inset-top); height: var(--visible-height); }
     .page { top: var(--visible-inset-top); height: var(--visible-height);
-      max-height: var(--visible-height); }`;
+      max-height: var(--visible-height); }
+    .popover[data-anchor] { bottom: var(--visible-height);
+      max-height: calc(100% - var(--visible-height)); }`;
   expect(await flagged("Dialog.module.css", css)).toEqual([
+    "bottom: var(--visible-height)",
     "height: var(--visible-height)",
     "max-height: var(--visible-height)",
     "top: var(--visible-inset-top)",

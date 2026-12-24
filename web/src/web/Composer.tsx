@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { IconButton } from "./Button";
 import styles from "./Composer.module.css";
 import { Previews } from "./Images";
+import { keyboardOnScreen } from "./keyboard";
 import { blank } from "./model";
 import { useSkillMenu } from "./SkillMenu";
 
@@ -109,7 +110,7 @@ export function Composer({
         rows={1}
         readOnly={readOnly}
         // Not on a phone, where the keyboard would cover the conversation.
-        autoFocus={!matchMedia("(pointer: coarse)").matches}
+        autoFocus={!keyboardOnScreen()}
         onChange={(event) => onChange({ text: event.target.value })}
         onPaste={(event) => {
           const files = pasted(event.clipboardData);

@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./base.css";
-import { fitDialogsAboveKeyboard } from "./keyboard";
+import { fitOverlaysAboveKeyboard } from "./keyboard";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -10,4 +10,4 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-if (visualViewport) fitDialogsAboveKeyboard(visualViewport);
+if (visualViewport) fitOverlaysAboveKeyboard(visualViewport);

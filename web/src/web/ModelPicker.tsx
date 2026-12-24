@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { HarnessIcon } from "./HarnessIcon";
+import { keepFocus, keyboardOnScreen } from "./keyboard";
 import styles from "./ModelPicker.module.css";
 import { filterGroups, type ModelGroup } from "./offer";
 import popover from "./Popover.module.css";
@@ -61,6 +62,7 @@ export function ModelPicker({
         aria-label={`Model: ${names.join(", ")}`}
         aria-haspopup="dialog"
         popoverTarget={id}
+        onMouseDown={keepFocus}
         disabled={disabled}
       >
         <HarnessIcon agent={agent.id} />
@@ -79,6 +81,7 @@ export function ModelPicker({
         aria-label="Model"
         data-anchor="start"
         className={classNames(popover.popover, styles.picker)}
+        onMouseDown={keepFocus}
         onBeforeToggle={(event) => {
           if (event.newState !== "open") return;
           setOpen(true);
@@ -91,7 +94,9 @@ export function ModelPicker({
             setOpen(false);
             return;
           }
-          picker.querySelector("input")?.focus({ preventScroll: true });
+          if (!keyboardOnScreen()) {
+            picker.querySelector("input")?.focus({ preventScroll: true });
+          }
           picker
             .querySelector("[data-active=true]")
             ?.scrollIntoView({ block: "nearest" });
@@ -217,8 +222,6 @@ function Picker({
                   aria-selected={key === picked}
                   data-active={key === active?.key}
                   className={styles.option}
-                  // The keyboard stays in the search.
-                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     setMoved(key);
                     onModel(agent.id, value);
@@ -280,6 +283,8 @@ function Effort({
         style={{ "--along": position / last }}
         onChange={(event) => setMoved(event.currentTarget.valueAsNumber)}
         onPointerUp={end}
+        // Safari on an iPhone moves the thumb to a tap only after its release.
+        onClick={end}
         onPointerCancel={() => setMoved(null)}
         onKeyUp={end}
       />

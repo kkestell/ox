@@ -11,6 +11,7 @@ import {
 } from "react";
 import { classNames } from "./classNames";
 import { menuPosition, type Point } from "./geometry";
+import { keepFocus, keyboardOnScreen } from "./keyboard";
 import { lacksLongPress, watchLongPress } from "./longPress";
 import styles from "./Menu.module.css";
 import popover from "./Popover.module.css";
@@ -133,6 +134,7 @@ export function Menu({
       data-anchor={align}
       className={classNames(popover.popover, styles.menu)}
       onKeyDown={onKeyDown}
+      onMouseDown={keepFocus}
       onBeforeToggle={(event) => {
         if (event.newState === "open") setFrozen(items);
       }}
@@ -148,7 +150,7 @@ export function Menu({
           menu.querySelector<HTMLElement>("[aria-checked=true]") ??
           menu.querySelector<HTMLElement>("button:enabled") ??
           menu;
-        first.focus({ preventScroll: true });
+        if (!keyboardOnScreen()) first.focus({ preventScroll: true });
         // Scroll the menu, and not the page behind it, to show the item.
         const below = first.offsetTop + first.offsetHeight - menu.clientHeight;
         if (first !== menu && below > menu.scrollTop) menu.scrollTop = below;

@@ -23,6 +23,11 @@
   position-try-order: most-height;
   position-try-fallbacks: flip-block;
   align-self: end;
+  /* No taller than the room a keyboard leaves above the button. */
+  max-height: min(
+    var(--popover-max-height),
+    100% - (var(--window-height) - var(--visible-height))
+  );
 }
 
 .popover[data-anchor="start"] {

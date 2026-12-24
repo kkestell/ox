@@ -2,12 +2,19 @@ engine biome(1.0)
 language css
 
 // iOS already pans the page with its keyboard animation. Only dialogs
-// should resize or reposition themselves around the keyboard.
-CssGenericProperty() as $property where {
+// should resize or reposition themselves around the keyboard, and popovers
+// beside a button cap their height to what it leaves.
+CssGenericProperty(name=$name) as $property where {
   // A modal dialog (including a sheet) is an overlay, not a whole-file exemption.
   not $property <: within CssQualifiedRule(prelude=$selector) where {
     $selector <: r"^dialog:modal$"
   },
+  not and {
+    $name <: r"^max-height$",
+    $property <: within CssQualifiedRule(prelude=$selector) where {
+      $selector <: r"^\.popover\[data-anchor\]$"
+    }
+  },
   $property <: r"(?s).*(?i:var)\(\s*--(?:visible-height|visible-inset-[a-z-]+|safe-(?:top|bottom|left|right))\b.*",
-  register_diagnostic(span=$property, message="Let the browser move the page around the keyboard. Only modal dialogs may use visual viewport geometry.")
+  register_diagnostic(span=$property, message="Let the browser move the page around the keyboard. Only modal dialogs, and the max-height of .popover[data-anchor], may use visual viewport geometry.")
 }

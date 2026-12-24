@@ -192,13 +192,16 @@
 }
 
 @media (pointer: coarse) {
-  .picker:popover-open {
-    max-height: min(100%, var(--model-picker-max-height));
+  .picker {
+    --popover-max-height: var(--model-picker-max-height);
   }
 
+  /* At the end, by the button: there it stays put as the models it finds
+     change, and Safari shows all of the picker over the keyboard to show it. */
   .search {
     --icon-button-color: var(--color-label-secondary);
 
+    order: 1;
     padding-block: 0;
     padding-inline-end: 0;
   }

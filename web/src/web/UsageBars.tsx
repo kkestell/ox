@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { UsageLimit } from "../shared/urd";
 import { classNames } from "./classNames";
+import { keepFocus } from "./keyboard";
 import popover from "./Popover.module.css";
 import { limitAt, limitName, type Pace, shortest } from "./usage";
 import styles from "./UsageBars.module.css";
@@ -39,7 +40,12 @@ export function UsageBars({ limits }: { limits: readonly UsageLimit[] }) {
       <ul aria-label="Subscription usage" className={styles.usage}>
         {all}
       </ul>
-      <button type="button" className={styles.shortest} popoverTarget={id}>
+      <button
+        type="button"
+        className={styles.shortest}
+        popoverTarget={id}
+        onMouseDown={keepFocus}
+      >
         <Limit limit={first} now={now} />
       </button>
       <div
@@ -49,6 +55,7 @@ export function UsageBars({ limits }: { limits: readonly UsageLimit[] }) {
         aria-label="Subscription usage"
         data-anchor="start"
         className={classNames(popover.popover, styles.popover)}
+        onMouseDown={keepFocus}
       >
         <ul className={styles.stack}>{all}</ul>
       </div>

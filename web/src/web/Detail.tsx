@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Composer } from "./Composer";
 import styles from "./Detail.module.css";
 import type { Draft } from "./groups";
+import { keepFocus } from "./keyboard";
 import { Menu } from "./Menu";
 import { sendable } from "./model";
 import { ModelPicker } from "./ModelPicker";
@@ -262,6 +263,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
             aria-label="Workspace"
             aria-haspopup="menu"
             popoverTarget={menu}
+            onMouseDown={keepFocus}
             disabled={pending}
             title={draft.cwd}
           >

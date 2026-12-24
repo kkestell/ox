@@ -118,6 +118,9 @@
   --opacity-muted: 0.5;
   /* What an on-screen keyboard leaves of the window; keyboard.ts sets it. */
   --visible-height: 100%;
+  --window-height: 100dvh;
+  /* A popover sets its own. */
+  --popover-max-height: 100%;
 
   /* Controls */
   --button-color: var(--color-label);
