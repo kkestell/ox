@@ -328,7 +328,10 @@ fn only_an_image_of_a_size_prompts_take_is_read_or_shown() {
         caption,
     };
     assert_eq!(place.run(show("red")).unwrap(), shown);
-    let viewed = Output::Viewed { image: image() };
+    let viewed = Output::Viewed {
+        path: place.project.join("red").display().to_string(),
+        image: image(),
+    };
     assert_eq!(place.run(read("red")).unwrap(), viewed);
 
     place.put("red.png", "red");

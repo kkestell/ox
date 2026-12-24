@@ -124,6 +124,7 @@ impl Tools {
         ensure!(!cancelled(), "your turn ended before this call could run");
         match call {
             ToolCall::Read { .. } if files::is_image(target)? => Ok(Output::Viewed {
+                path: target.display().to_string(),
                 image: keep(&files::image(target)?)?,
             }),
             ToolCall::Read { offset, limit, .. } => files::read(target, *offset, *limit),

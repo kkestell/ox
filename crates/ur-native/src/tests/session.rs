@@ -13,24 +13,27 @@ use super::provider::Fake;
 use crate::adapter::Native;
 use crate::agent;
 
-/// A server of the tools `look`, of which it answers two at once, `change`, `see` and `hang`,
-/// which it never answers. Each returns its call's ID, and `see` an image too.
+/// A server of the tools `look` and `see`, of which it answers two at once, the last first,
+/// `change` and `hang`, which it never answers. Each returns its call's ID, and `see` an image too,
+/// whose contents are that ID.
 const TOOLS: &str = r#"
 answer() {
     id=${1#*\"id\":}; id=${id%%,*}
     call=${1#*\"ur/callId\":\"}; call=${call%%\"*}
-    printf '{"id":%s,"result":{"content":[{"type":"text","text":"%s"}%s]}}\n' "$id" "$call" "${2-}"
+    image=
+    [ $# = 1 ] || image=',{"type":"image","data":"'$call'","mimeType":"image/png"}'
+    printf '{"id":%s,"result":{"content":[{"type":"text","text":"%s"}%s]}}\n' "$id" "$call" "$image"
 }
 while read -r line; do
     case $line in
     *'"initialize"'*) echo '{"id":1,"result":{"instructions":"Know this."}}' ;;
     *'"tools/list"'*) echo '{"id":2,"result":{"tools":[
         {"name":"look","inputSchema":{},"annotations":{"readOnlyHint":true}},
-        {"name":"change","inputSchema":{}},{"name":"see","inputSchema":{}},
+        {"name":"change","inputSchema":{}},{"name":"see","inputSchema":{},"annotations":{"readOnlyHint":true}},
         {"name":"hang","inputSchema":{}}]}}' | tr -d '\n'; echo ;;
     *'"look"'*) read -r other; answer "$other"; answer "$line" ;;
     *'"change"'*) answer "$line" ;;
-    *'"see"'*) answer "$line" ',{"type":"image","data":"AAAA","mimeType":"image/png"}' ;;
+    *'"see"'*) read -r other; answer "$other" image; answer "$line" image ;;
     esac
 done
 "#;

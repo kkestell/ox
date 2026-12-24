@@ -289,38 +289,79 @@ fn only_a_model_that_sees_gets_images() {
     session.finish();
 }
 
+/// Have the model call `see` twice, and give the request that follows.
+fn see_twice(fake: &Fake) -> Value {
+    fake.item(&call("a", "see", "{}"));
+    fake.item(&call("b", "see", "{}"));
+    fake.complete(10);
+    fake.request()
+}
+
 #[test]
-fn an_image_a_tool_returns_follows_the_outputs() {
+fn each_image_a_tool_returns_comes_with_what_its_call_said() {
     let home = tempfile::tempdir().unwrap();
     subscribe(home.path());
     let fake = Fake::start(json!([model("one", 100_000)]));
     let mut session = Session::start(home.path(), &fake, 1);
     session.prompt("Go");
     fake.request();
-    fake.item(&call("a", "see", "{}"));
-    fake.item(&call("b", "change", "{}"));
-    fake.complete(10);
-    let request = fake.request();
+    let request = see_twice(&fake);
     let input = request["input"].as_array().unwrap();
-    let [.., first, second, images] = &**input else {
+    let [.., first, second, one, two] = &**input else {
         panic!("{input:?}")
     };
-    assert_eq!([&first["call_id"], &second["call_id"]], ["a", "b"]);
-    let url = "data:image/png;base64,AAAA";
-    let image = json!({"type":"input_image", "detail":"auto", "image_url":url});
-    assert_eq!(images["content"][0], image);
-    fake.answer("A cat.");
+    // The calls ended in the other order.
+    assert_eq!([&first["call_id"], &second["call_id"]], ["b", "a"]);
+    for (output, message) in [(first, one), (second, two)] {
+        let said = output["output"].as_str().unwrap();
+        let url = format!("data:image/png;base64,{said}");
+        assert_eq!(message["content"][0]["image_url"], url);
+        let text = message["content"][1]["text"].as_str().unwrap();
+        assert!(text.ends_with(said), "{text}");
+    }
+    fake.answer("Two cats.");
     assert_eq!(session.finish(), Outcome::Completed);
-    // The page would get it with every opening of the session.
-    assert!(!format!("{:?}", session.items).contains("AAAA"));
+    // The page would get the images with every opening of the session.
+    let results = session.items.iter().filter_map(|item| match item {
+        Item::Tool { result, .. } => Some(result.len()),
+        _ => None,
+    });
+    assert!(results.eq([1, 1]));
+}
 
-    // It is in the conversation that another process resumes.
+#[test]
+fn an_image_the_provider_refuses_leaves_the_session_usable() {
+    let home = tempfile::tempdir().unwrap();
+    subscribe(home.path());
+    let fake = Fake::start(json!([model("one", 100_000)]));
+    let mut session = Session::start(home.path(), &fake, 1);
+    let images = |request: &Value| request.to_string().matches("input_image").count();
+    session.prompt("Go");
+    fake.request();
+    see_twice(&fake);
+    fake.answer("Two cats.");
+    session.finish();
+
+    session.prompt("Again");
+    fake.request();
+    assert_eq!(images(&see_twice(&fake)), 4);
+    let error = json!({"code":"invalid_image", "message":"Not an image."});
+    fake.event(json!({"type":"response.failed", "response":{"error":error}}));
+    fake.close();
+    assert_eq!(session.finish(), Outcome::Failed("Not an image.".into()));
+
+    // Those it answered stay, in this process and the next.
+    session.prompt("Go on");
+    let request = fake.request();
+    assert_eq!(images(&request), 2);
+    assert_eq!(request.to_string().matches("Left out").count(), 2);
+    fake.answer("Done.");
+    session.finish();
     drop(session);
     let mut session = Session::start(home.path(), &fake, 1);
-    session.prompt("Sure?");
-    let request = fake.request();
-    assert_eq!(request["input"][5]["content"][0], image);
-    fake.answer("Yes.");
+    session.prompt("And on");
+    assert_eq!(images(&fake.request()), 2);
+    fake.answer("Done.");
     session.finish();
 }
 

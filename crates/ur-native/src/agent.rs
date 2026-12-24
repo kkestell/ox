@@ -234,6 +234,9 @@ impl<W: Write> Agent<W> {
                         Err(Stop::Work(outcome)) => outcome,
                         Err(Stop::Agent(error)) => return error.map_or(Ok(()), Err),
                     };
+                    if matches!(outcome, Outcome::Failed(_)) {
+                        self.conversation.add(Entry::Failed)?;
+                    }
                     self.steers.clear();
                     self.tell(&Event::Finish(outcome))?;
                     self.ask_usage()?;

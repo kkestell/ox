@@ -150,7 +150,7 @@ pub(crate) fn output(output: &Output) -> Result<String> {
             let rows = rows.map(|found| format!("{}:{}:{}", found.path, found.line, found.text));
             self::found(rows, *more, skipped.as_deref())
         }
-        Output::Viewed { .. } => "The image is attached.".into(),
+        Output::Viewed { path, .. } => format!("The image {path} is attached."),
         Output::Shown { .. } => "The user can see it now.".into(),
         Output::Pages { pages } => self::pages(pages),
         Output::Fetched { url, text, next } => fetched(url, text, *next),

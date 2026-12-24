@@ -558,7 +558,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
         ResponseBody::Error { message } => bail!(message),
         ResponseBody::ToolResult { output } => {
             let mut content = said(&told::output(&output)?);
-            if let Output::Viewed { image } = output {
+            if let Output::Viewed { image, .. } = output {
                 content.push(view(&mut urd, image)?);
             }
             Ok(content)

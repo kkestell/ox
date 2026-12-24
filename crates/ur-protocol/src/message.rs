@@ -273,6 +273,8 @@ pub enum Output {
     },
     /// An image file was read, which the agent sees.
     Viewed {
+        /// The file, with symlinks resolved.
+        path: String,
         /// A copy of the file as it was then.
         image: Image,
     },
@@ -1323,8 +1325,11 @@ mod tests {
             media_type: ImageType::Png,
         };
         wire(
-            &Output::Viewed { image: image() },
-            r#"{"type":"viewed","image":{"id":"<id>","media_type":"image/png"}}"#,
+            &Output::Viewed {
+                path: "/a".into(),
+                image: image(),
+            },
+            r#"{"type":"viewed","path":"/a","image":{"id":"<id>","media_type":"image/png"}}"#,
         );
         wire(
             &Output::Shown {

@@ -49,6 +49,9 @@ pub enum Entry {
         #[serde(default)]
         images: Vec<Picture>,
     },
+    /// The work ended as a request failed, maybe for an image a tool returned since the last
+    /// answer. The model gets those no more, or every later request could fail too.
+    Failed,
     /// Replaces all before it.
     Summary {
         text: String,
@@ -116,6 +119,7 @@ impl Conversation {
                 }
                 Entry::Prompt(prompt) => size(prompt),
                 Entry::Output { text, images, .. } => text.len() / 4 + images.len() * IMAGE_TOKENS,
+                Entry::Failed => 0,
                 Entry::Summary { text, prompt } => text.len() / 4 + size(prompt),
             } as u64;
         }
@@ -128,13 +132,13 @@ impl Conversation {
         let mut input = Vec::new();
         // Each call needs an output, which one that work ended in lacks.
         let mut open: Vec<String> = Vec::new();
-        // Those that calls returned. Some providers drop images in an output, so once every call
-        // has its output, a message brings them.
-        let mut seen: Vec<Picture> = Vec::new();
+        // Some providers drop images in an output, so once every call has its output, messages
+        // bring them, each with what its call said, as calls can end in any order.
+        let mut seen: Vec<Prompt> = Vec::new();
         for entry in &self.entries {
             if !matches!(entry, Entry::Output { .. }) {
                 close(&mut input, &mut open);
-                input.extend(shown(&mut seen, model));
+                input.extend(seen.drain(..).map(|images| message(&images, model)));
             }
             match entry {
                 Entry::Prompt(prompt) => input.push(message(prompt, model)),
@@ -157,10 +161,14 @@ impl Conversation {
                         _ => text,
                     };
                     input.push(output(call, text));
-                    if !cut {
-                        seen.extend(images.iter().cloned());
+                    if !cut && !images.is_empty() {
+                        seen.push(Prompt {
+                            text: format!("[From a tool you called, not from the user.] {text}"),
+                            images: images.clone(),
+                        });
                     }
                 }
+                Entry::Failed => {}
                 Entry::Summary { text, prompt } => {
                     // Last, or the model takes the prompt for a new one and begins it again.
                     let summary = format!(
@@ -177,14 +185,28 @@ impl Conversation {
             }
         }
         close(&mut input, &mut open);
-        input.extend(shown(&mut seen, model));
+        input.extend(seen.iter().map(|images| message(images, model)));
         input
     }
 }
 
 fn push(entries: &mut Vec<Entry>, entry: Entry) {
-    if matches!(entry, Entry::Summary { .. }) {
-        entries.clear();
+    match entry {
+        Entry::Summary { .. } => entries.clear(),
+        Entry::Failed => {
+            let since = entries.iter_mut().rev();
+            for entry in since.take_while(|entry| !matches!(entry, Entry::Answer { .. })) {
+                if let Entry::Output { text, images, .. } = entry
+                    && !images.is_empty()
+                {
+                    images.clear();
+                    text.push_str(
+                        "\n[Left out, as the request with it failed. Call again to see it.]",
+                    );
+                }
+            }
+        }
+        _ => {}
     }
     entries.push(entry);
 }
@@ -197,15 +219,6 @@ fn size(prompt: &Prompt) -> usize {
 fn close(input: &mut Vec<Value>, open: &mut Vec<String>) {
     let ended = "Interrupted. It may have run in part.";
     input.extend(open.drain(..).map(|call| output(&call, ended)));
-}
-
-/// The message that gives `model` the images `seen`, if there are any.
-fn shown(seen: &mut Vec<Picture>, model: &Model) -> Option<Value> {
-    let prompt = Prompt {
-        text: "[From Ur, not the user: what your tool calls attached, in order.]".into(),
-        images: std::mem::take(seen),
-    };
-    (!prompt.images.is_empty()).then(|| message(&prompt, model))
 }
 
 fn output(call: &str, text: &str) -> Value {
