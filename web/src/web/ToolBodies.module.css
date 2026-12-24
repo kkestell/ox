@@ -13,7 +13,7 @@
   flex: 1;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: var(--leading-code);
   white-space: pre;
   overflow-wrap: normal;
@@ -32,7 +32,7 @@
   margin: 0 0 var(--space-2);
   color: var(--color-label-secondary);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 
 .page {
