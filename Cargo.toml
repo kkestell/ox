@@ -34,7 +34,6 @@ ur-claude = { path = "crates/ur-claude", version = "0.1.0", default-features = f
 ur-harness = { path = "crates/ur-harness", version = "0.1.0", default-features = false }
 ur-native = { path = "crates/ur-native", version = "0.1.0", default-features = false }
 ur-pairing = { path = "crates/ur-pairing", version = "0.1.0", default-features = false }
-ur-pi = { path = "crates/ur-pi", version = "0.1.0", default-features = false }
 ur-protocol = { path = "crates/ur-protocol", version = "0.1.0", default-features = false }
 ur-shell = { path = "crates/ur-shell", version = "0.1.0", default-features = false }
 ur-skills = { path = "crates/ur-skills", version = "0.1.0", default-features = false }

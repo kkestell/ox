@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -22,6 +21,9 @@ use ur_protocol::{
 pub fn urd() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_urd"))
 }
+
+/// The harness of a test for which any would do: Ur's own, whose protocol Ur defines.
+pub const HARNESS: &str = "ur";
 
 pub const HANG: Duration = Duration::from_secs(60);
 pub const TIMER: Duration = Duration::from_millis(200);
@@ -56,17 +58,21 @@ pub fn pid(raw: u32) -> Pid {
 
 pub struct Daemon(pub Child);
 
+/// Runs a copy of `urd` with scripted agents: its own beside it, as it is installed, and Claude
+/// Code on its search path.
 pub fn scripted(paths: &Paths, args: &[&str]) -> Daemon {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     fs::create_dir_all(paths.state()).unwrap();
-    if !paths.state().join("pi").exists() {
-        for harness in ["pi", "claude"] {
+    let own = paths.state().join("urd");
+    if !own.exists() {
+        fs::copy(urd(), &own).unwrap();
+        for (harness, program) in [("ur", "ur-agent"), ("claude", "claude")] {
             let agent = fixtures.join(harness).join("agent");
-            fs::copy(agent, paths.state().join(harness)).unwrap();
+            fs::copy(agent, paths.state().join(program)).unwrap();
         }
     }
     let mut daemon = Daemon(
-        Command::new(urd())
+        Command::new(own)
             .args(args)
             .env_clear()
             .env("HOME", paths.state())
@@ -185,16 +191,6 @@ pub fn request(paths: &Paths, body: RequestBody) -> ResponseBody {
     client.reply(1)
 }
 
-/// Has urd fail to run Pi until the returned path is moved back to `pi`. Without a `pi` there,
-/// urd would find one installed here.
-pub fn break_pi(paths: &Paths) -> PathBuf {
-    let [pi, aside] = ["pi", "aside"].map(|name| paths.state().join(name));
-    fs::rename(&pi, &aside).unwrap();
-    fs::write(&pi, "#!/no/such/interpreter\n").unwrap();
-    fs::set_permissions(pi, fs::Permissions::from_mode(0o700)).unwrap();
-    aside
-}
-
 /// Installs a skill called `name` in `directory`, whose `SKILL.md` holds `text`.
 pub fn install_skill(directory: &Path, name: &str, text: &str) {
     let folder = directory.join(name);
@@ -239,10 +235,10 @@ pub fn chosen(settings: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// `model` of Pi's at `efforts`, for child sessions.
+/// `model` of [`HARNESS`] at `efforts`, for child sessions.
 pub fn child_model(model: &str, name: &str, efforts: &[&str]) -> ChildModel {
     ChildModel {
-        harness: "pi".into(),
+        harness: HARNESS.into(),
         model: Model {
             id: model.into(),
             name: name.into(),
@@ -257,13 +253,6 @@ pub fn allow(paths: &Paths, models: Vec<ChildModel>) {
     assert_eq!(request(paths, allow), ResponseBody::Accepted);
 }
 
-/// Has the user allow child sessions the scripted Pi's first model, and returns the settings that
-/// choose it.
-pub fn allow_fixture(paths: &Paths) -> Value {
-    allow(paths, vec![child_model("test/fixture", "Fixture", &[])]);
-    json!({"model":"test/fixture"})
-}
-
 /// The session that `reply` says started.
 pub fn started(reply: ResponseBody) -> i64 {
     match reply {
@@ -272,14 +261,13 @@ pub fn started(reply: ResponseBody) -> i64 {
     }
 }
 
-/// Runs the tool server that the Claude in `folder` was last given and calls `tool`, as the call
+/// Runs the tool server that the agent in `folder` was last given and calls `tool`, as the call
 /// `call_<tool>`.
 pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Result<String, String> {
     let file = paths.state().join(folder).join("tools");
-    let servers: Value = until("the agent recording its tools", || {
+    let server: Value = until("the agent recording its tools", || {
         serde_json::from_slice(&fs::read(&file).ok()?).ok()
     });
-    let server = &servers["mcpServers"]["ur"];
     let args: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
     let mut urd = Command::new(server["command"].as_str().unwrap())
         .args(args)
@@ -289,7 +277,7 @@ pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Resul
         .unwrap();
     let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
         "params":{"name":tool, "arguments":arguments,
-            "_meta":{"claudecode/toolUseId":format!("call_{tool}")}}});
+            "_meta":{"ur/callId":format!("call_{tool}")}}});
     writeln!(urd.stdin.take().unwrap(), "{call}").unwrap();
     let output = urd.wait_with_output().unwrap();
     assert!(output.status.success());
@@ -361,7 +349,9 @@ pub fn received(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
     let file = paths.state().join(folder).join("received");
     until(&format!("{count} messages reaching {folder}"), || {
         let received = fs::read_to_string(&file).ok()?;
-        let lines: Vec<_> = received.lines().map(String::from).collect();
+        // After the ID of the agent's process.
+        let messages = received.lines().map(|line| line.split_once(' ').unwrap().1);
+        let lines: Vec<_> = messages.map(String::from).collect();
         (lines.len() >= count).then_some(lines)
     })
 }
@@ -375,7 +365,7 @@ pub struct Agent<'a> {
 
 impl<'a> Agent<'a> {
     pub fn working(paths: &'a Paths, mode: ApprovalMode) -> Self {
-        let start = starting(paths, "project", "claude", &[], mode, "wait");
+        let start = starting(paths, "project", HARNESS, &[], mode, "wait");
         let id = started(request(paths, start));
         let mut watch = Client::new(paths);
         let open = RequestBody::OpenConversation { session: id };

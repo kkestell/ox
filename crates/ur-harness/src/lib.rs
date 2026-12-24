@@ -292,12 +292,8 @@ pub enum Change {
     CompleteText(usize),
     /// Execution began for this call.
     ToolStarted(usize),
-    /// Replace the partial result for this call.
-    ToolProgress(usize, Vec<serde_json::Value>),
     /// Record the final status and result for this call.
     ToolFinished(usize, ToolStatus, Vec<serde_json::Value>),
-    /// Close open items while still waiting for the agent to accept new work.
-    CloseItems,
     /// Close open items and end the current work. The agent no longer holds steers not taken.
     Finish(Outcome),
     /// The agent saved its conversation under this ID; later launches resume it.
@@ -317,24 +313,15 @@ pub struct ToolServer {
     pub instructions: String,
 }
 
-/// Ur's name for the tool that an agent program calls `name`, if it prefixes the tools of an MCP
-/// server named `ur` as Claude and Pi do.
-#[must_use]
-pub fn tool_name(name: &str) -> &str {
-    name.strip_prefix("mcp__ur__").unwrap_or(name)
-}
-
 /// How to run one agent.
 #[derive(Debug)]
 pub struct Launch {
-    /// Executable to find on the search path.
+    /// Executable to find beside `urd` or on the search path.
     pub program: String,
     /// Arguments.
     pub args: Vec<OsString>,
     /// Variables to set, or to remove when `None`, in order.
     pub env: Vec<(OsString, Option<OsString>)>,
-    /// A file to write before the agent starts, and its contents.
-    pub file: Option<(PathBuf, String)>,
     /// First input: the queries whose replies continue startup.
     pub first: Vec<u8>,
 }

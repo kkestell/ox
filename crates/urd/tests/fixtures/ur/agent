@@ -1,0 +1,137 @@
+#!/bin/sh
+# A scripted `ur-agent`, which speaks the lines of crates/ur-native/src/wire.rs. The name of its
+# directory and each prompt choose what it does. Like the real one, it drops steers it reads
+# outside work.
+set -eu
+
+await() {
+    while [ ! -f "$1" ]; do /bin/sleep 0.05; done
+}
+
+say() {
+    printf '{"Text":{"thinking":false,"text":"%s"}}\n' "$1"
+}
+
+call() {
+    printf '{"Call":{"id":"%s","name":"read","arguments":{"path":"%s"}}}\n' "$1" "$2"
+}
+
+# Records the message in $line, and leaves what it says in $text, without the heading of another
+# session's message.
+hear() {
+    case $line in *'"images":[{'*) printf '%s\n' "$line" >> images ;; esac
+    text=${line#*\"text\":\"}
+    heard=${text%\",\"images\":*}
+    text=${heard##*\\n\\n}
+}
+
+# Tells the test that the agent has the message, once it has done what the test looks for.
+record() {
+    printf '%s %s\n' "$$" "$heard" >> received
+}
+
+finish() {
+    printf '{"Finish":%s}\n' "$1"
+    working=
+}
+
+end() {
+    echo '"TextEnd"'
+    finish '"Completed"'
+}
+
+# Works on what `hear` heard. Work on "hold" takes no steer and ends with an interrupt, and work on
+# "wait" also ends with the answer to the next message.
+work() {
+    working=1
+    case $text in
+        bad) echo 'not JSON' ;;
+        quit) exit 7 ;;
+        inspect*)
+            record
+            /bin/cat events
+            await finish
+            /bin/cat answer
+            end ;;
+        'read both')
+            working=hold
+            call a first.txt
+            call b second.txt
+            echo '{"CallStarted":"a"}'
+            echo '{"CallStarted":"b"}'
+            echo '{"CallEnded":{"id":"a","text":"part","failed":false}}'
+            record ;;
+        fail)
+            record
+            await finish
+            finish '{"Failed":"Rate limit reached"}' ;;
+        stream)
+            record
+            printf '%256s' ''
+            say 'prefix '
+            printf '{%256s%s' '' '"Text":{"thinking":false,"text":"mid'
+            await finish
+            echo 'dle"}}'
+            say ' end'
+            end ;;
+        hold*)
+            working=hold
+            say "$text"
+            record ;;
+        *wait)
+            record
+            [ ! -f events ] || /bin/cat events ;;
+        *)
+            say "$text"
+            record
+            end ;;
+    esac
+}
+
+printf '%s\n' "$$" >> launched
+# Before it can exit, which would fail the write of its first command.
+IFS= read -r line
+case ${PWD##*/} in
+    startup) [ -f start ] || { echo 'fixture startup failed' >&2; exit 1; } ;;
+    delayed) await start ;;
+    # Where it lists its models.
+    ur)
+        [ ! -f fail ] || { /bin/cat fail >&2; exit 1; }
+        [ ! -f hang ] || { echo "$$" > hanging; await release; } ;;
+    crash) trap ': > terminated; await release; exit 0' TERM ;;
+esac
+models='[{"id":"test/fixture","name":"Fixture","efforts":[],"effort":"","context":0,"images":true},{"id":"test/reflect","name":"Reflect","efforts":["low","medium","high"],"effort":"medium","context":0,"images":true}]'
+case $line in
+    '{"List":'*) printf '{"Models":%s}\n' "$models"; exit ;;
+esac
+# The program and arguments of its tool server.
+tools=${line#*\"program\":}
+printf '{"command":%s}' "${tools%,\"skills\":*}" > tools
+# Split the event around a line on standard error.
+printf '{"Ready":'
+echo 'not protocol' >&2
+printf '{"models":%s,"model":"test/fixture","effort":""}}\n' "$models"
+case ${PWD##*/} in
+    broken) exec 0<&- /bin/sleep 600 ;;
+    blocked) /bin/dd bs=1 count=1 of=received; exec /bin/sleep 600 ;;
+esac
+working=
+while IFS= read -r line; do
+    case $line in
+        '{"Configure":'*)
+            model=${line#*\"model\":\"}
+            effort=${line#*\"effort\":\"}
+            printf '%s %s\n' "${model%%\"*}" "${effort%%\"*}" >> configured
+            echo '"Configured"' ;;
+        '{"Prompt":'*) hear; work ;;
+        '{"Steer":'*)
+            if [ "$working" = 1 ]; then
+                hear
+                id=${line#*\[}
+                printf '{"Taken":%s}\n' "${id%%,*}"
+                work
+            fi ;;
+        '"Interrupt"') [ -z "$working" ] || finish '"Interrupted"' ;;
+        *) exit 2 ;;
+    esac
+done

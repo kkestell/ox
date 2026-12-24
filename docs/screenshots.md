@@ -26,7 +26,7 @@ the model picker, and the skill menu. It captures selected desktop states, not e
 menus and panels. It does not compare the images to golden files.
 
 The driver launches a private daemon and an actual browser with temporary
-workspaces and the scripted Pi and Claude Code fixtures from the daemon tests.
+workspaces and the scripted agents from the daemon tests.
 It doesn't need a running Ur instance, a real agent, or API keys. Edit the
 scenario in [`web/test/screenshots.ts`](../web/test/screenshots.ts) to extend
 coverage.

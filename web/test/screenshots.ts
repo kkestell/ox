@@ -11,15 +11,18 @@ const now = new Date("2026-01-01T12:00:00Z");
 
 type Capture = (name: string, ready: Locator) => Promise<void>;
 
-/** Feed the scripted Pi a transcript with a gate before its last chunk. */
+/** Writes `events`, as Ur's agent does, for the scripted one to repeat. */
+function script(directory: string, file: string, events: object[]) {
+  const lines = events.map((event) => `${JSON.stringify(event)}\n`);
+  return Bun.write(join(directory, file), lines.join(""));
+}
+
+/** Feed the scripted agent a transcript with a gate before its last chunk. */
 async function prepareTranscript(directory: string) {
-  const delta = (type: string, delta: string) => ({
-    type: "message_update",
-    assistantMessageEvent: { type, contentIndex: 0, delta },
+  const says = (text: string, thinking = false) => ({
+    Text: { thinking, text },
   });
-  const thinking =
-    "Check which targets the project requires before suggesting a command.";
-  const toolCallId = "makefile";
+  const id = "makefile";
   const hour = 60 * 60;
   const limit = (hours: number, used: number, left: number) => ({
     seconds: hours * hour,
@@ -27,81 +30,58 @@ async function prepareTranscript(directory: string) {
     resets: now.getTime() + left * hour * 1000,
   });
   const usage = {
+    harness: "ur",
     models: "test/",
     limits: [limit(5, 22, 1.75), limit(168, 64, 80), limit(720, 48, 700)],
   };
-  const events = [
-    {
-      type: "extension_ui_request",
-      id: "usage",
-      method: "setStatus",
-      statusKey: "ur:usage",
-      statusText: JSON.stringify(usage),
-    },
-    delta("thinking_delta", thinking),
-    {
-      type: "message_end",
-      message: {
-        role: "assistant",
-        stopReason: "toolUse",
-        content: [
-          { type: "thinking", thinking },
-          {
-            type: "toolCall",
-            id: toolCallId,
-            name: "read",
-            arguments: { path: "Makefile" },
-          },
-        ],
-      },
-    },
-    { type: "tool_execution_start", toolCallId },
-    {
-      type: "tool_execution_end",
-      toolCallId,
-      result: { content: [{ type: "text", text: "Targets: lint, test" }] },
-      isError: false,
-      durationMs: 1,
-    },
-    delta(
-      "text_delta",
+  await script(directory, "events", [
+    { Usage: { Ok: usage } },
+    says(
+      "Check which targets the project requires before suggesting a command.",
+      true,
+    ),
+    { Call: { id, name: "read", arguments: { path: "Makefile" } } },
+    { CallStarted: id },
+    { CallEnded: { id, text: "Targets: lint, test", failed: false } },
+    says(
       "### Build checks\n\nRun the two checks from the workspace root.\n\n```sh\nmake lint\nmake test\n```\n\n",
     ),
-  ];
-  const last = delta(
-    "text_delta",
-    "[Ur's project rules](https://example.com/project-rules) call for both checks.",
-  );
-  const lines = (records: object[]) =>
-    records.map((record) => `${JSON.stringify(record)}\n`).join("");
-  await Bun.write(join(directory, "events"), lines(events));
-  await Bun.write(join(directory, "answer"), lines([last]));
+  ]);
+  await script(directory, "answer", [
+    says(
+      "[Ur's project rules](https://example.com/project-rules) call for both checks.",
+    ),
+  ]);
 }
 
+/** How an agent runs the tool server that urd gave it. */
+type ToolServer = { command: string; args: string[] };
+
 /**
- * Have the scripted Claude in `directory` call `name` through the tool server
- * an agent uses, as the call `id`.
+ * The tool server of the scripted agent in `directory`. Read it before a child
+ * starts there, whose own then takes its place.
  */
+async function toolServer(directory: string) {
+  return (await Bun.file(join(directory, "tools")).json()) as ToolServer;
+}
+
+/** Have the agent with `server` call `name`, as the call `id`. */
 async function callTool(
-  directory: string,
+  server: ToolServer,
   name: string,
   input: object,
   id = `call_${name}`,
 ) {
-  const config = (await Bun.file(join(directory, "tools")).json()) as {
-    mcpServers: { ur: { command: string; args: string[] } };
-  };
-  const { command, args } = config.mcpServers.ur;
   const request = {
     id: 1,
     method: "tools/call",
     params: {
       name,
       arguments: input,
-      _meta: { "claudecode/toolUseId": id },
+      _meta: { "ur/callId": id },
     },
   };
-  const tool = Bun.spawn([command, ...args], {
+  const tool = Bun.spawn([server.command, ...server.args], {
     stdin: new Blob([`${JSON.stringify(request)}\n`]),
     stdout: "inherit",
     stderr: "inherit",
@@ -136,20 +116,19 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByRole("option", { name })
       .click();
   };
-  const draft = async (folder: string, text: string, agent = "Pi") => {
+  const draft = async (folder: string, text: string) => {
     const directory = join(root, folder);
     await mkdir(directory);
     await add.click();
     await addPath(directory);
     // Not the draft shown before it.
     await button("Workspace").filter({ hasText: folder }).waitFor();
-    if (agent !== "Pi") {
-      await pick(agent, "Fixture");
-      await model.click();
-    }
     await prompt.fill(text);
     return directory;
   };
+  /** Resolves once the scripted agent has answered `text` with the same. */
+  const echoed = (text: string) =>
+    transcript.getByText(text, { exact: true }).nth(1).waitFor();
   const send = async (text: string, action = "Send") => {
     await prompt.fill(text);
     await button(action).click();
@@ -168,7 +147,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const title = "inspect the build configuration";
   const workspace = await draft("switchyard", title);
   await prepareTranscript(workspace);
-  await pick("Pi", "Reflect");
+  await pick("Ur", "Reflect");
   await picker.getByRole("slider", { name: "Effort" }).press("End");
   await model.filter({ hasText: "High" }).click();
   const chart = await tab.screenshot();
@@ -197,11 +176,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await transcript.getByRole("link", { name: "Ur's project rules" }).waitFor();
   await capture("08-ready", ready);
 
-  await send("wait for review");
-  await transcript
-    .getByText("wait for review", { exact: true })
-    .nth(1)
-    .waitFor();
+  await send("hold for review");
+  await echoed("hold for review");
   await send("Focus on startup failures.", "Steer");
   await capture(
     "09-pending-steer",
@@ -209,7 +185,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
       .getByRole("region", { name: "Steers waiting" })
       .getByText("Focus on startup failures."),
   );
-  await pick("Pi", "Fixture");
+  await pick("Ur", "Fixture");
   await model.click();
   await capture(
     "10-settings-pending",
@@ -232,13 +208,13 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Send").click();
   await capture("15-starting-session", tab.getByText("Starting…"));
   await Bun.write(join(delayed, "start"), "");
-  await transcript.getByText("Check startup", { exact: true }).nth(1).waitFor();
+  await echoed("Check startup");
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
   await capture("16-agent-failure", tab.getByRole("alertdialog"));
   await button("OK").click();
-  const fail = join(root, "data/pi/fail");
+  const fail = join(root, "data/ur/fail");
   await Bun.write(fail, "Not logged in\n");
   await draft("unlisted", "Check the model list");
   await capture("17-models-error", button("Retry"));
@@ -248,23 +224,24 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const settings = tab.getByRole("dialog", { name: "Settings" });
   const allow = (name: string) => settings.getByRole("switch", { name });
   const effort = (name: string) => settings.getByRole("checkbox", { name });
-  await allow("Fixture test/fixture").check();
+  await allow("Fixture fixture").check();
   await allow("Reflect test/reflect").check();
-  await effort("Minimal").uncheck();
+  await effort("Low").uncheck();
   await settings.getByRole("button", { name: "Close" }).click();
   await settings.waitFor({ state: "detached" });
 
-  const family = await draft("checks", "Review the test plan", "Claude Code");
+  const family = await draft("checks", "Review the test plan");
   await button("Send").click();
-  await transcript.getByText("ok", { exact: true }).waitFor();
+  await echoed("Review the test plan");
   await ready.waitFor();
+  const server = await toolServer(family);
   await send("wait");
   await tab.getByPlaceholder("Steer this turn").waitFor();
-  await callTool(family, "create_session", {
+  await callTool(server, "create_session", {
     name: "test-review",
     message: "Check that the build runs the test suite.",
-    harness: "pi",
-    settings: { model: "test/fixture" },
+    harness: "claude",
+    settings: { model: "fixture" },
   });
   await capture(
     "18-child-report",
@@ -275,10 +252,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await tab.getByPlaceholder("Steer this turn").waitFor();
   const checkout = join(root, "checks-plan");
   await mkdir(checkout);
-  await callTool(family, "set_directory", { directory: checkout });
+  await callTool(server, "set_directory", { directory: checkout });
   await tab.getByText("in checks-plan", { exact: true }).waitFor();
   const command = "sleep 1000 # until stopped";
-  await callTool(family, "shell", {
+  await callTool(server, "shell", {
     command,
     description: "Serve the test report",
     background: true,
@@ -296,22 +273,19 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     path: "docs/test-plan.md",
     content: "# Test plan\n\n1. Run `make lint`.\n2. Run `make test`.\n",
   };
-  const name = "mcp__ur__write";
-  const use = { type: "tool_use", id: "call_write", name, input };
-  const message = { id: "write", content: [use] };
-  const events = join(family, "events");
-  await Bun.write(
-    events,
-    `${JSON.stringify({ type: "assistant", message })}\n`,
-  );
+  const id = "call_write";
+  await script(family, "events", [
+    { Call: { id, name: "write", arguments: input } },
+    { CallStarted: id },
+  ]);
   await send("wait");
   await transcript.getByText("Running", { exact: true }).waitFor();
-  const written = callTool(family, "write", input);
+  const written = callTool(server, "write", input);
   await capture("20-approval", transcript.getByText("Waiting for approval"));
   const approval = tab.getByRole("region", { name: "Approve write" });
   await approval.getByRole("button", { name: "Allow" }).click();
   await written;
-  await rm(events);
+  await rm(join(family, "events"));
   await button("Stop").click();
   await ready.waitFor();
   await button("test-review").click();
@@ -326,20 +300,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await send("wait");
   await tab.getByPlaceholder("Steer this turn").waitFor();
   await button("test-review").click();
-  await callTool(family, "create_session", {
+  await callTool(server, "create_session", {
     name: "lint-review",
     message: "Check that the build runs the linter.",
-    harness: "pi",
-    settings: { model: "test/fixture" },
+    harness: "claude",
+    settings: { model: "fixture" },
   });
   await capture("22-unread", parent.getByRole("img", { name: "Unread" }));
   await button("Hide Sidebar").click();
   await capture("23-sidebar-hidden", button("Show Sidebar"));
 
   await button("Show Sidebar").click();
-  const tools = await draft("signals", "Fix the signal test", "Claude Code");
+  const tools = await draft("signals", "Fix the signal test");
   await button("Send").click();
-  await transcript.getByText("ok", { exact: true }).waitFor();
+  await echoed("Fix the signal test");
   await ready.waitFor();
   await showTools(tools, () => send("wait"));
   const row = (name: string) => transcript.getByRole("button", { name });
@@ -407,7 +381,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await settings.getByRole("button", { name: "Close" }).click();
 
   await draft("signage", "Redraw the platform signs");
-  await pick("Pi", "Reflect");
+  await pick("Ur", "Reflect");
   await capture("35-model-picker", picker.getByRole("slider"));
   await model.click();
 
@@ -434,7 +408,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 }
 
 /**
- * Have the scripted Claude in `directory` make a turn's worth of calls, which
+ * Have the scripted agent in `directory` make a turn's worth of calls, which
  * `wait` starts.
  */
 async function showTools(directory: string, wait: () => Promise<void>) {
@@ -484,8 +458,8 @@ async function showTools(directory: string, wait: () => Promise<void>) {
       {
         name: "lamp-review",
         message: "Review `src/lamp.ts` for **unused** exports.",
-        harness: "pi",
-        settings: { model: "test/fixture" },
+        harness: "claude",
+        settings: { model: "fixture" },
       },
     ],
     ["notify_user", {}],
@@ -496,29 +470,22 @@ async function showTools(directory: string, wait: () => Promise<void>) {
     ],
   ];
   const id = (index: number) => `call_${index}`;
-  const uses = calls.map(([name, input], index) => ({
-    type: "tool_use",
-    id: id(index),
-    name: `mcp__ur__${name}`,
-    input,
-  }));
-  const results = calls.map(([, , error], index) => ({
-    type: "tool_result",
-    tool_use_id: id(index),
-    content: error ?? "Done",
-    is_error: error !== undefined,
-  }));
-  const records = [
-    { type: "assistant", message: { id: "tools", content: uses } },
-    { type: "user", message: { role: "user", content: results } },
-  ];
-  await Bun.write(
-    join(directory, "events"),
-    records.map((record) => `${JSON.stringify(record)}\n`).join(""),
-  );
+  await script(directory, "events", [
+    ...calls.map(([name, input], index) => ({
+      Call: { id: id(index), name, arguments: input },
+    })),
+    ...calls.map(([, , error], index) => ({
+      CallEnded: {
+        id: id(index),
+        text: error ?? "Done",
+        failed: error !== undefined,
+      },
+    })),
+  ]);
+  const server = await toolServer(directory);
   await wait();
   for (const [index, [name, input]] of calls.entries())
-    await callTool(directory, name, input, id(index));
+    await callTool(server, name, input, id(index));
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */
@@ -537,8 +504,10 @@ async function captureTheme(
     UR_DATA_DIR: join(root, "data"),
   };
   try {
-    for (const agent of ["pi", "claude"])
-      await copyFile(join(fixtures, agent, "agent"), join(root, agent));
+    // urd runs the `ur-agent` beside it.
+    await copyFile(executable, join(root, "urd"));
+    await copyFile(join(fixtures, "ur/agent"), join(root, "ur-agent"));
+    await copyFile(join(fixtures, "claude/agent"), join(root, "claude"));
     const server = startServer({ urd: urdSocket(env), page, port: 0 });
     try {
       await using tab = await browser.newPage({
@@ -561,7 +530,7 @@ async function captureTheme(
         "01-connecting",
         tab.getByText("Connecting…", { exact: true }),
       );
-      const daemon = Bun.spawn([executable, "--remote-port", "0"], {
+      const daemon = Bun.spawn([join(root, "urd"), "--remote-port", "0"], {
         env,
         stdout: "inherit",
         stderr: "inherit",

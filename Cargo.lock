@@ -952,7 +952,6 @@ dependencies = [
  "ur-claude",
  "ur-harness",
  "ur-native",
- "ur-pi",
 ]
 
 [[package]]
@@ -1007,16 +1006,6 @@ dependencies = [
  "serde",
  "serde_json",
  "ur-protocol",
-]
-
-[[package]]
-name = "ur-pi"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "ur-harness",
 ]
 
 [[package]]

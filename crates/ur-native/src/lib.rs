@@ -25,5 +25,8 @@ pub use provider::login;
 /// Ur's ID for its own agent, also the name of its directory.
 pub const ID: &str = "ur";
 
+/// Executable, which is built with `urd` and stays beside it.
+pub const PROGRAM: &str = "ur-agent";
+
 /// Name to show.
 pub const NAME: &str = "Ur";

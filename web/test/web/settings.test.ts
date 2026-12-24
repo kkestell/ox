@@ -11,7 +11,7 @@ import {
 import type { ChildModel } from "../../src/shared/urd";
 
 const child = (id: string, ...efforts: string[]): ChildModel => ({
-  harness: "pi",
+  harness: "ur",
   id,
   name: id.toUpperCase(),
   efforts: efforts.map((value) => ({ value, name: value })),
@@ -23,15 +23,15 @@ const gone = child("gone", "low");
 
 test("models saved before come first, at every effort offered now, and one no longer offered stays to untick", () => {
   const saved = [gone, child("deep", "high"), { ...plain, harness: "claude" }];
-  const asking: Settings = { ...opened(1, ["pi"]), saved };
-  expect(rowsOf(asking, "pi")).toEqual([
+  const asking: Settings = { ...opened(1, ["ur"]), saved };
+  expect(rowsOf(asking, "ur")).toEqual([
     { model: gone, gone: false },
     { model: child("deep", "high"), gone: false },
   ]);
   const offers = new Map([
-    ["pi", { state: "offered", models: [plain, deep] } as const],
+    ["ur", { state: "offered", models: [plain, deep] } as const],
   ]);
-  expect(rowsOf({ ...asking, offers }, "pi")).toEqual([
+  expect(rowsOf({ ...asking, offers }, "ur")).toEqual([
     { model: gone, gone: true },
     { model: deep, gone: false },
     { model: plain, gone: false },

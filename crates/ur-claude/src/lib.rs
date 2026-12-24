@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use ur_harness::{
     Change, Choice, ImageData, Item, Launch, MODEL, Model, Outcome, Phase, Setting, ToolServer,
-    ToolStatus, Usage, UsageLimit, tool_name,
+    ToolStatus, Usage, UsageLimit,
 };
 
 /// Ur's ID for Claude Code, also the name of its directory.
@@ -87,6 +87,11 @@ impl Record<'_> {
         self.changes.push(Change::Add(item));
         position
     }
+}
+
+/// Ur's name for the tool that Claude calls `name`. Claude prefixes the tools of a server.
+fn tool_name(name: &str) -> &str {
+    name.strip_prefix("mcp__ur__").unwrap_or(name)
 }
 
 fn write(command: &Value) -> Vec<u8> {
@@ -223,7 +228,6 @@ pub fn list_models(home: &Path) -> Launch {
         program: PROGRAM.into(),
         args: args.map(OsString::from).collect(),
         env: environment(home),
-        file: None,
         first: control("1", &json!({"subtype":"initialize"})),
     }
 }
@@ -302,7 +306,6 @@ impl Claude {
                 .chain([servers.into(), name.into()])
                 .collect(),
             env: environment(home),
-            file: None,
             first,
         };
         (claude, launch)

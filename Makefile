@@ -5,7 +5,7 @@ SCREENSHOTS_DIR ?= target/screenshots
 
 # Run Ur: urd, and the web client, which restarts on changes. Both stop together.
 dev: web-deps
-	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
+	cargo build --locked -p urd -p ur-native --target-dir "$(CARGO_TARGET_DIR)"
 	"$(CARGO_TARGET_DIR)/debug/urd" & trap "kill $$!" EXIT; cd web && bun --watch src/index.ts
 
 web-deps:
@@ -13,7 +13,7 @@ web-deps:
 
 # See docs/screenshots.md for the one-time Chromium setup.
 screenshots: web-deps
-	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
+	cargo build --locked -p urd -p ur-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun run test/screenshots.ts "$(abspath $(CARGO_TARGET_DIR))/debug/urd" "$(abspath $(SCREENSHOTS_DIR))"
 
 # Install the iOS app on the iPhone paired with this Mac. Needs Xcode.
@@ -27,12 +27,12 @@ install-ios:
 # Then check the formatting, lints and types of the web client.
 lint: web-deps
 	cargo fmt --all --check
-	@for harness in ur-claude ur-native ur-pi; do \
+	@for harness in ur-claude ur-native; do \
 		users=$$(cargo tree --locked -i $$harness -e normal,build,dev --depth 1 --prefix none --format '{p}' | tail -n +2 | cut -d' ' -f1 | sort -u | paste -sd' ' -); \
 		test "$$users" = ur-agents || { echo "only ur-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ur-protocol -p ur-harness -p ur-claude -p ur-native -p ur-pi -p ur-agents -p ur-pairing -p ur-shell -p ur-skills -p ur-tools -p ur-web -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ur-protocol -p ur-harness -p ur-claude -p ur-native -p ur-agents -p ur-pairing -p ur-shell -p ur-skills -p ur-tools -p ur-web -p urd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 	cd web && bun fmt --check
 	cd web && bun lint --type-aware --max-warnings=0
 	cd web && bun run biome lint src
@@ -42,11 +42,6 @@ lint: web-deps
 test: web-deps
 	cargo test --workspace --all-features --locked
 	cd web && URD="$(abspath $(CARGO_TARGET_DIR))/debug/urd" bun test
-
-.PHONY: test-pi
-test-pi:
-	scripts/test-named.sh '-p urd --test sessions' \
-		pi_resumes_its_context pi_tells_the_usage_of_the_models_subscription pi_starts_a_child_and_hears_from_it
 
 .PHONY: test-claude
 test-claude:

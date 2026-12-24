@@ -771,7 +771,7 @@ fn a_session_saves_while_another_loads() {
         id,
         child: None,
         directory: "/project",
-        harness: "pi",
+        harness: "ur",
         mode: ApprovalMode::Yolo,
         state: State::Stopped(Stop::Parked),
         settings: &[],

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use rustix::process::{Signal, test_kill_process};
 use ur_protocol::{Choice, Model, Paths, RequestBody, ResponseBody};
 
-use common::{Client, pid, request, roots, scripted, sessions, until};
+use common::{Client, HARNESS, pid, request, roots, scripted, sessions, until};
 
 fn ask(harness: &str) -> RequestBody {
     RequestBody::ListModels {
@@ -16,9 +16,9 @@ fn ask(harness: &str) -> RequestBody {
     }
 }
 
-/// The directory of the scripted Pi, where it runs to list its models.
+/// The directory of the scripted agent, where it runs to list its models.
 fn home(paths: &Paths) -> PathBuf {
-    let home = paths.data().join("pi");
+    let home = paths.data().join(HARNESS);
     fs::create_dir_all(&home).unwrap();
     home
 }
@@ -28,7 +28,7 @@ fn unanswered(paths: &Paths) -> (Client, u32) {
     let home = home(paths);
     fs::write(home.join("hang"), []).unwrap();
     let client = Client::new(paths);
-    client.send(1, ask("pi"));
+    client.send(1, ask(HARNESS));
     let agent = until("the agent hanging", || {
         fs::read_to_string(home.join("hanging"))
             .ok()?
@@ -52,13 +52,12 @@ fn an_agent_lists_its_models_with_the_efforts_of_each() {
     };
     let models = vec![
         model("test/fixture", "Fixture", &[]),
-        model(
-            "test/reflect",
-            "Reflect",
-            &["off", "minimal", "low", "medium", "high"],
-        ),
+        model("test/reflect", "Reflect", &["low", "medium", "high"]),
     ];
-    assert_eq!(request(&paths, ask("pi")), ResponseBody::Models { models });
+    assert_eq!(
+        request(&paths, ask(HARNESS)),
+        ResponseBody::Models { models }
+    );
     assert_eq!(sessions(&paths), []);
 }
 
@@ -72,7 +71,7 @@ fn an_agent_that_cannot_list_its_models_says_why() {
     };
     assert!(refused("missing").starts_with("no agent missing"));
     fs::write(home(&paths).join("fail"), "fixture failed").unwrap();
-    let failure = refused("pi");
+    let failure = refused(HARNESS);
     assert!(failure.contains("Code(1) fixture failed"), "{failure}");
 }
 

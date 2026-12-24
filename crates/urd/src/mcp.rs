@@ -436,7 +436,7 @@ fn read(urd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
 fn call(socket: &Path, token: &str, mut params: Value) -> Result<String> {
     let caller = Caller {
         token: token.into(),
-        call: ur_agents::take_call_id(&mut params)?,
+        call: ur_agents::call_id(&params)?,
     };
     let arguments = params["arguments"].take();
     let mut urd = Connection::connect(socket).context("connecting to Ur")?;

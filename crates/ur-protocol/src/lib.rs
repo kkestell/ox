@@ -28,7 +28,7 @@
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
-//! {"id":0,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"},{"id":"claude","name":"Claude Code"}]}
+//! {"id":0,"type":"harnesses","harnesses":[{"id":"ur","name":"Ur"},{"id":"claude","name":"Claude Code"}]}
 //! {"id":9,"type":"list_models","harness":"claude"}
 //! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
 //! {"id":12,"type":"list_skills","directory":"/tmp/my project"}

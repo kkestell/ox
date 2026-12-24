@@ -1,4 +1,4 @@
-//! Exercise shell commands through a real daemon and the tools it gives a scripted Claude Code.
+//! Exercise shell commands through a real daemon and the tools it gives a scripted agent.
 
 mod common;
 
@@ -12,7 +12,8 @@ use ur_protocol::{
 };
 
 use common::{
-    Agent, Client, call, called, no, prompt, received, request, roots, scripted, session, until,
+    Agent, Client, HARNESS, call, called, no, prompt, received, request, roots, scripted, session,
+    until,
 };
 
 /// Runs until the file `name` appears in the session's directory, then says so.
@@ -279,7 +280,7 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     let write = json!({"action":"write", "process_id":id, "text":"red", "close_stdin":true});
 
     let mode = ApprovalMode::Yolo;
-    let other = common::starting(&paths, "other", "claude", &[], mode, "wait");
+    let other = common::starting(&paths, "other", HARNESS, &[], mode, "wait");
     common::started(request(&paths, other));
     received(&paths, "other", 1);
     let foreign = call(&paths, "other", "shell_process", &write).unwrap_err();
@@ -295,9 +296,9 @@ fn a_command_takes_input_and_only_its_own_session_reaches_it() {
     received(&paths, "project", 2);
     let transcript = json!({"session":agent.id});
     let transcript = call(&paths, "other", "read_session", &transcript).unwrap();
-    let told = "Shell command “Echo” ended: exit code 0\n";
+    // Without its output, though the agent goes on to repeat that.
+    let told = "Shell command “Echo” ended: exit code 0\n\nAgent: ";
     assert!(transcript.contains(told), "{transcript}");
-    assert!(!transcript.contains("\nred"), "{transcript}");
     agent.work(3);
     let list = agent.call("shell_process", &json!({"action":"list"}));
     let list: Value = serde_json::from_str(&list.unwrap()).unwrap();

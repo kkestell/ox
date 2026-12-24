@@ -18,7 +18,7 @@ fn until(what: &str, mut probe: impl FnMut() -> bool) {
     }
 }
 
-/// Sessions on the scripted Pi, each in a directory of its own.
+/// Sessions on the scripted agent, each in a directory of its own.
 struct Urd {
     sessions: Arc<Sessions>,
     root: PathBuf,
@@ -38,12 +38,13 @@ impl Urd {
         let root = root.path().to_owned();
         let programs = root.join("bin");
         fs::create_dir(&programs).unwrap();
-        let agent = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pi/agent");
-        std::os::unix::fs::symlink(agent, programs.join("pi")).unwrap();
-        let path = format!("{}:/usr/bin:/bin", programs.display());
+        let agent = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ur/agent");
+        std::os::unix::fs::symlink(agent, programs.join("ur-agent")).unwrap();
+        let path = "/usr/bin:/bin";
         let log = Log::open(&root.join("log")).unwrap();
         let paths = Paths::new(&root, &root, &root);
-        let sessions = Sessions::open(&paths, path.into(), log, HANG).unwrap();
+        let sessions =
+            Sessions::open(&paths, programs.join("urd"), path.into(), log, HANG).unwrap();
         Self { sessions, root }
     }
 
@@ -54,7 +55,7 @@ impl Urd {
         let directory = directory.to_str().unwrap();
         let started = (self.sessions).start(
             directory,
-            "pi",
+            "ur",
             BTreeMap::new(),
             ApprovalMode::Yolo,
             "begin".into(),

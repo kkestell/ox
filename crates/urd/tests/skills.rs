@@ -1,4 +1,4 @@
-//! Exercise the skills users run through a real daemon and a scripted Claude Code.
+//! Exercise the skills users run through a real daemon and a scripted agent.
 
 mod common;
 
@@ -8,8 +8,8 @@ use serde_json::json;
 use ur_protocol::{ApprovalMode, Attachments, Item, RequestBody, ResponseBody, SkillInfo};
 
 use common::{
-    Client, call, idle, install_skill, prompt, received, request, roots, scripted, sessions,
-    started, starting,
+    Client, HARNESS, call, idle, install_skill, prompt, received, request, roots, scripted,
+    sessions, started, starting,
 };
 
 fn refused(reply: ResponseBody) -> String {
@@ -43,7 +43,7 @@ fn a_command_gives_the_agent_the_skill_and_shows_what_the_user_typed() {
         }
     );
 
-    let start = |text| starting(&paths, "project", "claude", &[], ApprovalMode::Yolo, text);
+    let start = |text| starting(&paths, "project", HARNESS, &[], ApprovalMode::Yolo, text);
     let error = refused(request(&paths, start("/shp 2.0")));
     assert!(error.contains("there is no skill /shp"), "{error}");
     assert_eq!(sessions(&paths), []);
@@ -73,7 +73,7 @@ fn a_command_gives_the_agent_the_skill_and_shows_what_the_user_typed() {
 fn a_queued_command_runs_as_last_edited_with_the_skills_where_the_session_works() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let start = starting(&paths, "project", "claude", &[], ApprovalMode::Yolo, "wait");
+    let start = starting(&paths, "project", HARNESS, &[], ApprovalMode::Yolo, "wait");
     let session = started(request(&paths, start));
     received(&paths, "project", 1);
     let moved = paths.state().join("moved");

@@ -52,6 +52,8 @@ const STDERR_TAIL: usize = 4096;
 
 pub(crate) struct Sessions {
     store: Store,
+    /// This program, beside which Ur's others are.
+    urd: PathBuf,
     /// Where to find programs, as `PATH` lists directories.
     path: OsString,
     data: PathBuf,
@@ -181,9 +183,9 @@ pub(crate) fn search_path(path: &OsStr, home: Option<&Path>) -> Result<OsString>
     )?)
 }
 
-fn find(path: &OsStr, program: &str) -> Result<PathBuf> {
-    env::split_paths(path)
-        .map(|dir| dir.join(program))
+/// The executable `program` in the first of `dirs` that has it.
+fn find(dirs: impl Iterator<Item = PathBuf>, program: &str) -> Result<PathBuf> {
+    dirs.map(|dir| dir.join(program))
         .find(|file| {
             file.metadata()
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -241,6 +243,7 @@ fn named_approval(call: &str, tool: &impl Serialize, path: &Path) -> Result<Appr
 impl Sessions {
     pub fn open(
         paths: &Paths,
+        urd: PathBuf,
         path: OsString,
         log: Log,
         park_after: Duration,
@@ -264,6 +267,7 @@ impl Sessions {
                 watchers: Vec::new(),
             }),
             store,
+            urd,
             path,
             data: paths.data().into(),
             skills: paths.skills(),
@@ -323,7 +327,9 @@ impl Sessions {
 
     /// The command that runs `program` in `directory`.
     fn program(&self, program: &str, directory: &Path) -> Result<process::Command> {
-        let mut command = process::Command::new(find(&self.path, program)?);
+        let own = self.urd.parent().map(PathBuf::from).into_iter();
+        let program = find(own.chain(env::split_paths(&self.path)), program)?;
+        let mut command = process::Command::new(program);
         command.current_dir(directory).env("PATH", &self.path);
         Ok(command)
     }
@@ -348,10 +354,6 @@ impl Sessions {
     /// Run `launch` in `directory`, for the session of `holder` if it serves one. The caller
     /// must [`reap`](Self::reap) the process.
     fn spawn(&self, launch: &Launch, directory: &Path, holder: Option<Holder>) -> Result<Child> {
-        if let Some((path, contents)) = &launch.file {
-            fs::create_dir_all(path.parent().context("file has no directory")?)?;
-            fs::write(path, contents)?;
-        }
         let mut command = self.command(launch, directory)?;
         let _spawning = self.spawning.read().unwrap();
         let child = command.spawn()?;
@@ -986,7 +988,7 @@ impl Sessions {
         let socket = self.socket.to_str().context("socket path is not UTF-8")?;
         let session = id.to_string();
         let tools = ToolServer {
-            program: env::current_exe()?,
+            program: self.urd.clone(),
             instructions: mcp::instructions(&session),
             args: vec!["mcp".into(), socket.into(), session, token.clone()],
         };
@@ -1390,5 +1392,5 @@ fn search_uses_absolute_directories_in_order() {
         "/agent/bin:/usr/bin:/home/user/.local/bin:/opt/homebrew/bin:/usr/local/bin:/home/user/.cargo/bin"
     );
     let empty = tempfile::tempdir().unwrap();
-    find(empty.path().as_os_str(), "agent").unwrap_err();
+    find([empty.path().into()].into_iter(), "agent").unwrap_err();
 }

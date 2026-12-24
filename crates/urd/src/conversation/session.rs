@@ -694,13 +694,6 @@ impl Session {
                 self.changed.insert(index, None);
                 self.unsaved.items.insert(index);
             }
-            Change::ToolProgress(index, content) => {
-                let Item::Tool { result, .. } = &mut self.items[index] else {
-                    unreachable!()
-                };
-                *result = content;
-                self.changed.insert(index, None);
-            }
             Change::ToolFinished(index, outcome, content) => {
                 let Item::Tool { status, result, .. } = &mut self.items[index] else {
                     unreachable!()
@@ -710,7 +703,6 @@ impl Session {
                 self.changed.insert(index, None);
                 self.unsaved.items.insert(index);
             }
-            Change::CloseItems => self.close_items(),
             Change::Finish(outcome) => self.finish(outcome),
             Change::Saved(conversation) => self.conversation = Some(conversation),
         }

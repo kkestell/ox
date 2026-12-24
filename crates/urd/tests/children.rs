@@ -1,5 +1,4 @@
-//! Exercise child sessions through a real daemon, the tools it gives a scripted Claude Code
-//! and scripted Pi children.
+//! Exercise child sessions through a real daemon and the tools it gives scripted agents.
 
 mod common;
 
@@ -10,11 +9,11 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState, Stop};
 
-use common::{Client, call, received, request, roots, scripted, session, sessions, until};
+use common::{Client, HARNESS, call, received, request, roots, scripted, session, sessions, until};
 
-/// Creates a session on `harness` in `folder` whose agent has answered `begin`.
-fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
-    let start = common::starting(paths, folder, harness, &[], ApprovalMode::Yolo, "begin");
+/// Creates a session in `folder` whose agent has answered `begin`.
+fn start(paths: &Paths, folder: &str) -> i64 {
+    let start = common::starting(paths, folder, HARNESS, &[], ApprovalMode::Yolo, "begin");
     let id = common::started(request(paths, start));
     until("the agent answering", || {
         let info = sessions(paths).into_iter().find(|s| s.id == id)?;
@@ -25,7 +24,7 @@ fn start(paths: &Paths, folder: &str, harness: &str) -> i64 {
 /// Prompts that begin and end a turn of the parent's.
 const TURN: [&str; 2] = ["wait", "rest"];
 
-/// The messages other than `begin` and those of [`TURN`] that the Claude in `parent` took, once
+/// The messages other than `begin` and those of [`TURN`] that the agent in `parent` took, once
 /// there are `count`.
 fn told(paths: &Paths, count: usize) -> Vec<String> {
     until(&format!("{count} messages reaching the parent"), || {
@@ -35,7 +34,7 @@ fn told(paths: &Paths, count: usize) -> Vec<String> {
     })
 }
 
-/// Has the Claude in `parent` make `calls` in a turn, as it starts sessions only during one.
+/// Has the agent in `parent` make `calls` in a turn, as it starts sessions only during one.
 fn working<T>(paths: &Paths, calls: impl FnOnce() -> T) -> T {
     let parent = session(paths, "parent-1").id;
     let prompt = |text: &str| {
@@ -57,13 +56,11 @@ fn working<T>(paths: &Paths, calls: impl FnOnce() -> T) -> T {
     result
 }
 
-/// Has the Claude in `parent` start `name` on the scripted Pi in the folder `name`, and
+/// Has the agent in `parent` start `name` in the folder `name`, and
 /// returns what it is told.
 fn child(paths: &Paths, name: &str, message: &str) -> String {
     fs::create_dir_all(paths.state().join(name)).unwrap();
-    let settings = common::allow_fixture(paths);
-    let arguments = json!({"name":name, "message":message, "directory":format!("../{name}"),
-        "harness":"pi", "settings":settings});
+    let arguments = json!({"name":name, "message":message, "directory":format!("../{name}")});
     working(paths, || {
         call(paths, "parent", "create_session", &arguments).unwrap()
     })
@@ -78,6 +75,14 @@ fn send(paths: &Paths, session: i64, text: &str) -> ResponseBody {
     request(paths, common::prompt(session, text))
 }
 
+/// The first `count` messages the agent in `folder` took, without the headings of those from
+/// other sessions.
+fn bodies(paths: &Paths, folder: &str, count: usize) -> Vec<String> {
+    let received = received(paths, folder, count).into_iter();
+    let bodies = received.map(|text| text.rsplit(r"\n\n").next().unwrap().to_owned());
+    bodies.collect()
+}
+
 /// What the parent's agent reads when `name` reports `text`.
 fn report(name: &str, text: &str) -> String {
     format!("Message from {name}, a session you started, not from the user:\\n\\n{text}")
@@ -87,7 +92,7 @@ fn report(name: &str, text: &str) -> String {
 fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let parent = start(&paths, "parent", "claude");
+    let parent = start(&paths, "parent");
     child(&paths, "tests", "one");
     let told = |count| told(&paths, count);
     assert_eq!(told(1), [report("tests", "Turn completed.\\n\\none")]);
@@ -100,8 +105,6 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
     let tests = session(&paths, "tests");
     assert_eq!(tests.parent, Some(parent));
     assert_eq!(session(&paths, "parent-1").parent, None);
-    start(&paths, "parent", "pi");
-    session(&paths, "parent-2");
 
     working(&paths, || {
         let refused =
@@ -114,9 +117,15 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
         }
         refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
         let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
-        assert!(unknown.ends_with("only pi, claude, ur"), "{unknown}");
+        assert!(unknown.ends_with("only ur, claude"), "{unknown}");
     });
-    message(&paths, "parent-2", "three").unwrap_err();
+
+    // The tools in the folder are now another session's, whose child or parent none of them is.
+    start(&paths, "parent");
+    session(&paths, "parent-2");
+    for other in ["parent-1", "tests"] {
+        message(&paths, other, "three").unwrap_err();
+    }
     assert_eq!(sessions(&paths).len(), 3);
 }
 
@@ -124,17 +133,17 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
 fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
-    start(&paths, "parent", "claude");
+    start(&paths, "parent");
     let create = |name: &str, settings: Value| {
         fs::create_dir_all(paths.state().join(name)).unwrap();
         let arguments = json!({"name":name, "message":"one", "directory":format!("../{name}"),
-            "harness":"pi", "settings":settings});
+            "settings":settings});
         working(&paths, || {
             call(&paths, "parent", "create_session", &arguments)
         })
     };
     let listed = || call(&paths, "parent", "list_models", &json!({})).unwrap();
-    let own = r#"{"efforts":[],"harness":"claude","model":"fixture","name":"Fixture"}"#;
+    let own = r#"{"efforts":[],"harness":"ur","model":"test/fixture","name":"Fixture"}"#;
     assert_eq!(listed(), own);
     let high = || json!({"effort":"high", "model":"test/reflect"});
     let refusal = "the user doesn’t allow a child on that model and effort. These are allowed:\n";
@@ -144,12 +153,11 @@ fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
     let reflect = common::child_model("test/reflect", "Reflect", &["low", "high"]);
     common::allow(&paths, vec![reflect]);
     let line =
-        r#"{"efforts":["low","high"],"harness":"pi","model":"test/reflect","name":"Reflect"}"#;
+        r#"{"efforts":["low","high"],"harness":"ur","model":"test/reflect","name":"Reflect"}"#;
     let both = format!("{own}\n{line}");
     assert_eq!(listed(), both);
     for refused in [
-        json!({}),
-        json!({"model":"test/fixture"}),
+        json!({"model":"test/gone"}),
         json!({"model":"test/reflect"}),
         json!({"model":"test/reflect", "effort":"medium"}),
     ] {
@@ -184,7 +192,7 @@ fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
 fn an_agent_lists_and_reads_the_other_sessions() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let parent = start(&paths, "parent", "claude");
+    let parent = start(&paths, "parent");
     let started = child(&paths, "tests", "one");
     // Its report could end the turn that starts the next.
     told(&paths, 1);
@@ -197,7 +205,7 @@ fn an_agent_lists_and_reads_the_other_sessions() {
     message(&paths, "slow", "next").unwrap();
     let call = |tool, arguments| call(&paths, "parent", tool, &arguments);
 
-    let archived = start(&paths, "old", "pi");
+    let archived = start(&paths, "old");
     let archive = RequestBody::ArchiveSession {
         session: archived,
         archived: true,
@@ -234,7 +242,7 @@ fn an_agent_lists_and_reads_the_other_sessions() {
 fn a_child_that_cannot_start_reports_why() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
-    start(&paths, "parent", "claude");
+    start(&paths, "parent");
     child(&paths, "startup", "one");
     let taken = told(&paths, 1);
     assert!(taken[0].contains("fixture startup failed"), "{taken:?}");
@@ -242,7 +250,7 @@ fn a_child_that_cannot_start_reports_why() {
     // The next urd finds a message for an agent it can't run.
     child(&paths, "delayed", "two");
     drop(daemon);
-    common::break_pi(&paths);
+    fs::rename(paths.state().join("delayed"), paths.state().join("gone")).unwrap();
     let _daemon = scripted(&paths, &[]);
     let failed = report("delayed", "Stopped before its next turn:");
     until("the delayed child's failure reaching its parent", || {
@@ -258,7 +266,7 @@ fn a_child_that_cannot_start_reports_why() {
 fn a_child_has_its_first_message_before_anyone_sees_it() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    start(&paths, "parent", "claude");
+    start(&paths, "parent");
     let mut list = Client::new(&paths);
     list.send(1, RequestBody::WatchSessions);
     thread::scope(|scope| {
@@ -273,12 +281,10 @@ fn a_child_has_its_first_message_before_anyone_sees_it() {
                 }
             }
         });
-        child(&paths, "delayed", "first");
+        child(&paths, "delayed", "first wait");
     });
     fs::write(paths.state().join("delayed/start"), []).unwrap();
-    let taken = received(&paths, "delayed", 2);
-    let taken = taken.iter().map(|line| line.split_once(' ').unwrap().1);
-    assert_eq!(taken.collect::<Vec<_>>(), ["first", "user"]);
+    assert_eq!(bodies(&paths, "delayed", 2), ["first wait", "user"]);
     // The user took part, so the answers are not the parent's.
     let ended = "Turn ended. The user took part, so the answer went to them.";
     assert_eq!(told(&paths, 1), [report("delayed", ended)]);
@@ -288,7 +294,7 @@ fn a_child_has_its_first_message_before_anyone_sees_it() {
 fn an_interrupted_session_refuses_messages_and_holds_reports_until_the_user_prompts_it() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let parent = start(&paths, "parent", "claude");
+    let parent = start(&paths, "parent");
     child(&paths, "tests", "stream");
     received(&paths, "tests", 1);
     let stop = |session| {
@@ -316,13 +322,14 @@ fn an_interrupted_session_refuses_messages_and_holds_reports_until_the_user_prom
     assert!(refused.contains("the user stopped"), "{refused}");
     // A prompt no agent could take leaves the session as it was.
     common::park(&paths, tests);
-    let aside = common::break_pi(&paths);
+    let [folder, aside] = ["tests", "aside"].map(|name| paths.state().join(name));
+    fs::rename(&folder, &aside).unwrap();
     assert!(matches!(
         send(&paths, tests, "go on"),
         ResponseBody::Error { .. }
     ));
     message(&paths, "tests", "more").unwrap_err();
-    fs::rename(aside, paths.state().join("pi")).unwrap();
+    fs::rename(aside, folder).unwrap();
     assert_eq!(send(&paths, tests, "go on"), ResponseBody::Accepted);
     message(&paths, "tests", "more").unwrap();
 }
@@ -331,9 +338,14 @@ fn an_interrupted_session_refuses_messages_and_holds_reports_until_the_user_prom
 fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    start(&paths, "parent", "claude");
+    start(&paths, "parent");
     fs::create_dir(paths.state().join("kid")).unwrap();
-    let arguments = json!({"name":"kid", "message":"one", "directory":"../kid"});
+    // On another harness than its parent.
+    let mut model = common::child_model("fixture", "Fixture", &[]);
+    model.harness = "claude".into();
+    common::allow(&paths, vec![model]);
+    let arguments = json!({"name":"kid", "message":"one", "directory":"../kid",
+        "harness":"claude", "settings":{"model":"fixture"}});
     working(&paths, || {
         call(&paths, "parent", "create_session", &arguments).unwrap()
     });
@@ -367,17 +379,15 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
 fn a_parent_interrupts_its_child_and_gives_it_other_work() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    start(&paths, "parent", "claude");
+    start(&paths, "parent");
     let interrupt = |arguments: Value| call(&paths, "parent", "interrupt_session", &arguments);
-    child(&paths, "tests", "wait one");
+    child(&paths, "tests", "hold one");
     received(&paths, "tests", 1);
     message(&paths, "tests", "never").unwrap();
     let tests = session(&paths, "tests").id;
-    assert_eq!(send(&paths, tests, "user"), ResponseBody::Accepted);
+    assert_eq!(send(&paths, tests, "wait"), ResponseBody::Accepted);
     interrupt(json!({"name":"tests", "message":"two"})).unwrap();
-    let taken = received(&paths, "tests", 3);
-    let taken = taken.iter().map(|line| line.split_once(' ').unwrap().1);
-    assert_eq!(taken.collect::<Vec<_>>(), ["wait one", "user", "two"]);
+    assert_eq!(bodies(&paths, "tests", 3), ["hold one", "wait", "two"]);
     // The user's prompt and the parent's message make one turn.
     let ended = "Turn ended. The user took part, so the answer went to them.";
     let reports = ["Turn interrupted.", ended].map(|text| report("tests", text));
@@ -400,8 +410,8 @@ fn a_parent_interrupts_its_child_and_gives_it_other_work() {
 fn a_family_is_archived_and_restored_together() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
-    let parent = start(&paths, "parent", "claude");
-    child(&paths, "tests", "wait one");
+    let parent = start(&paths, "parent");
+    child(&paths, "tests", "hold one");
     received(&paths, "tests", 1);
     common::idle(&paths, parent);
     let tests = session(&paths, "tests").id;
@@ -439,7 +449,7 @@ fn a_family_is_archived_and_restored_together() {
     assert_eq!(archived(), [false, false]);
 
     // A parent archives its child alone, which keeps the user's pause.
-    assert_eq!(send(&paths, tests, "wait two"), ResponseBody::Accepted);
+    assert_eq!(send(&paths, tests, "hold two"), ResponseBody::Accepted);
     received(&paths, "tests", 2);
     common::interrupt(&paths, tests);
     assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
