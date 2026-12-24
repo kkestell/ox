@@ -14,6 +14,7 @@ import type {
 import { callKey, type Entry } from "./entries";
 import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
 import {
+  type HarnessModel,
   type Output,
   type Prompt,
   type RequestBody,
@@ -62,6 +63,10 @@ export class Connection implements Socket {
   private nextId = 1;
   private readonly pending = new Map<number, Pending<Response>>();
   private agents: Agent[] = [];
+  /** The models the user chose for their sessions when the connection opened. */
+  private chosen: readonly HarnessModel[] = [];
+  /** The ID of the request for them. */
+  private choice = 0;
   private readonly sessions = new Map<SessionId, SessionInfo>();
   /** The latest usage of each subscription. */
   private usage: readonly Usage[] = [];
@@ -121,14 +126,20 @@ export class Connection implements Socket {
         if (reply.type !== "skills") throw new Error(reply.type);
         return { skills: reply.skills };
       }
-      case "children.models": {
-        const reply = await this.request({ type: "read_allowed_models" });
-        if (reply.type !== "child_models") throw new Error(reply.type);
+      case "models.chosen": {
+        const { purpose } = command;
+        const reply = await this.request({
+          type: "read_chosen_models",
+          purpose,
+        });
+        if (reply.type !== "harness_models") throw new Error(reply.type);
         return { models: reply.models };
       }
-      case "children.allow":
-        await this.request({ type: "allow_models", models: command.models });
+      case "models.choose": {
+        const { purpose, models } = command;
+        await this.request({ type: "choose_models", purpose, models });
         return null;
+      }
       case "devices.pairing":
       case "devices.unpair": {
         const reply = await this.request({
@@ -302,6 +313,10 @@ export class Connection implements Socket {
     this.ws = ws;
     ws.onopen = () => {
       this.post({ type: "list_harnesses" });
+      this.choice = this.post({
+        type: "read_chosen_models",
+        purpose: "sessions",
+      });
       this.list = this.post({ type: "watch_sessions" });
     };
     ws.onmessage = (event) => {
@@ -334,6 +349,8 @@ export class Connection implements Socket {
     const { id } = response;
     if (response.type === "harnesses") {
       this.agents = response.harnesses;
+    } else if (id === this.choice && response.type === "harness_models") {
+      this.chosen = response.models;
     } else if (id === this.list) {
       this.onList(response);
     } else if (id === this.watch?.id) {
@@ -380,6 +397,7 @@ export class Connection implements Socket {
       this.events.onMessage({
         type: "snapshot",
         agents: this.agents,
+        chosen: this.chosen,
         workspaces: this.workspaces,
         sessions: [...this.sessions.values()].map(summaryOf),
         usage: this.usage,
@@ -482,7 +500,7 @@ export class Connection implements Socket {
       case "harnesses":
       case "models":
       case "skills":
-      case "child_models":
+      case "harness_models":
       case "pairing":
       case "image":
       case "session":

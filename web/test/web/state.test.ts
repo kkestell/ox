@@ -32,6 +32,7 @@ const summary = (id: string): SessionSummary => ({
 const snapshot: Snapshot = {
   type: "snapshot",
   agents: [{ id: "claude", name: "Claude Code" }],
+  chosen: [],
   workspaces: ["/work/a"],
   sessions: [summary("s1"), summary("s2")],
   usage: [],

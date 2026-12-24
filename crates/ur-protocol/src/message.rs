@@ -26,12 +26,23 @@ pub struct HarnessInfo {
     pub name: String,
 }
 
-/// A model that child sessions can run on.
+/// What the user chooses models for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    /// To pick from for a session of their own. Clients offer every model while none is chosen,
+    /// and `urd` refuses no other.
+    Sessions,
+    /// To allow every child session, from the next one started on, besides its parent's own.
+    Children,
+}
+
+/// A model of one of the agent programs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChildModel {
+pub struct HarnessModel {
     /// ID of the agent program that offers it.
     pub harness: String,
-    /// The model, with only the efforts a child can run at.
+    /// The model, with only the efforts it can be used at.
     #[serde(flatten)]
     pub model: Model,
 }
@@ -533,12 +544,17 @@ pub enum RequestBody {
         /// The directory. Its own skills take the place of the user's with the same names.
         directory: String,
     },
-    /// Read which models the user allows every child session, besides its parent's own.
-    ReadAllowedModels,
-    /// Replace the models the user allows every child session, from the next one started on.
-    AllowModels {
+    /// Read which models the user chose.
+    ReadChosenModels {
+        /// What for.
+        purpose: Purpose,
+    },
+    /// Replace the models the user chose.
+    ChooseModels {
+        /// What for.
+        purpose: Purpose,
         /// Each model, once.
-        models: Vec<ChildModel>,
+        models: Vec<HarnessModel>,
     },
     /// List the models a child of the session whose agent holds `token` can run on: the session's
     /// own, if its agent offers a choice, then the others the user allows.
@@ -804,10 +820,10 @@ pub enum ResponseBody {
         /// One entry per skill.
         skills: Vec<SkillInfo>,
     },
-    /// The models child sessions can run on.
-    ChildModels {
+    /// The models the user chose, or those a child session can run on.
+    HarnessModels {
         /// One entry per model.
-        models: Vec<ChildModel>,
+        models: Vec<HarnessModel>,
     },
     /// How to pair a device, in answer to `ReadPairing` or `UnpairDevices`.
     Pairing {
@@ -889,7 +905,7 @@ pub enum ResponseBody {
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `urd` saved
-    /// `AllowModels`.
+    /// `ChooseModels`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -933,8 +949,8 @@ mod tests {
     }
 
     #[test]
-    fn the_models_allowed_children_have_their_wire_form() {
-        let model = ChildModel {
+    fn the_models_chosen_have_their_wire_form() {
+        let model = HarnessModel {
             harness: "ur".into(),
             model: Model {
                 id: "<id>".into(),
@@ -945,18 +961,21 @@ mod tests {
         let models = vec![model];
         let list = r#"[{"harness":"ur","id":"<id>","name":"<name>","efforts":[{"value":"low","name":"Low"}]}]"#;
         wire(
-            &RequestBody::ReadAllowedModels,
-            r#"{"type":"read_allowed_models"}"#,
+            &RequestBody::ReadChosenModels {
+                purpose: Purpose::Sessions,
+            },
+            r#"{"type":"read_chosen_models","purpose":"sessions"}"#,
         );
         wire(
-            &RequestBody::AllowModels {
+            &RequestBody::ChooseModels {
+                purpose: Purpose::Children,
                 models: models.clone(),
             },
-            &format!(r#"{{"type":"allow_models","models":{list}}}"#),
+            &format!(r#"{{"type":"choose_models","purpose":"children","models":{list}}}"#),
         );
         wire(
-            &ResponseBody::ChildModels { models },
-            &format!(r#"{{"type":"child_models","models":{list}}}"#),
+            &ResponseBody::HarnessModels { models },
+            &format!(r#"{{"type":"harness_models","models":{list}}}"#),
         );
     }
 

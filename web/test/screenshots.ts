@@ -224,6 +224,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const settings = tab.getByRole("dialog", { name: "Settings" });
   const allow = (name: string) => settings.getByRole("switch", { name });
   const effort = (name: string) => settings.getByRole("checkbox", { name });
+  const childSessions = settings.getByRole("button", {
+    name: "Child Sessions",
+  });
+  await childSessions.click();
   await allow("Fixture fixture").check();
   await allow("Reflect test/reflect").check();
   await effort("Low").uncheck();
@@ -366,7 +370,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("30-held-queue", tab.getByText("the queue is held"));
 
   await button("Settings").click();
-  await capture("31-settings", effort("High"));
+  await allow("Reflect test/reflect").waitFor();
+  await capture("31-settings", allow("Reflect test/reflect"));
+  await childSessions.click();
+  await capture("31b-child-sessions", effort("High"));
   await settings.getByRole("button", { name: "Devices" }).click();
   await settings.getByText("Off").waitFor({ state: "attached" });
   await capture("32-devices", settings.getByRole("img"));

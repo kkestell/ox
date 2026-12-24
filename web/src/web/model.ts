@@ -17,9 +17,10 @@ import type {
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
-import { lastPicked, type Offered, picksOf } from "./offer";
+import { lastPicked, narrow, type Offered, picksFrom, picksOf } from "./offer";
 import { pathOf, type Route, routeKey, routeOf } from "./route";
 import {
+  type Chosen,
   opened,
   type Pairing,
   type Settings,
@@ -36,7 +37,12 @@ import {
   type Unsent,
 } from "./unsent";
 import type { Sharing } from "../shared/api";
-import type { ApprovalMode, ChildModel, Prompt } from "../shared/urd";
+import type {
+  ApprovalMode,
+  HarnessModel,
+  Prompt,
+  Purpose,
+} from "../shared/urd";
 
 /** `open` once a snapshot has arrived. */
 export type Link = "connecting" | "open";
@@ -227,6 +233,7 @@ export class Model {
     if (message.type === "snapshot") {
       // What the last connection left unanswered.
       for (const id of this.state.drafts.keys()) this.askModels(id);
+      this.settleDrafts();
     }
     this.reconcile();
   }
@@ -310,25 +317,39 @@ export class Model {
     const agents = this.state.server?.agents.map((agent) => agent.id) ?? [];
     const settings = opened(++this.openings, agents);
     this.set({ settings });
-    void this.readSettings(settings.id);
+    void this.readChosen(settings.id, "sessions");
+    void this.readChosen(settings.id, "children");
     void this.readPairing(settings.id);
     void this.putSharing(() => this.host.sharing());
     for (const agent of agents) void this.askOffered(settings.id, agent);
   }
 
-  /** Closes the settings. */
+  /** Closes the settings, which drafts then follow. */
   closeSettings() {
     this.set({ settings: null });
+    this.settleDrafts();
   }
 
-  private async readSettings(id: number) {
+  private async readChosen(id: number, purpose: Purpose) {
     try {
-      const { models: saved } = await this.request({ type: "children.models" });
+      const { models: saved } = await this.request({
+        type: "models.chosen",
+        purpose,
+      });
       const ticked = saved.reduce(toggleModel, new Map() as Ticked);
-      this.putSettings(id, () => ({ saved, ticked }));
+      this.putChosen(id, purpose, { saved, ticked });
+      this.follow(purpose, saved);
     } catch (error) {
-      this.putSettings(id, () => ({ error: messageOf(error) }));
+      this.putChosen(id, purpose, { error: messageOf(error) });
     }
+  }
+
+  /** Has the page offer `models`, which urd has, if those are for the user's sessions. */
+  private follow(purpose: Purpose, chosen: readonly HarnessModel[]) {
+    const { server } = this.state;
+    if (purpose !== "sessions" || server === null) return;
+    this.set({ server: { ...server, chosen } });
+    this.settleDrafts();
   }
 
   private async readPairing(id: number) {
@@ -377,31 +398,45 @@ export class Model {
     }));
   }
 
-  /** Allows child sessions `model` at every effort it takes, or no longer. */
-  async toggleModel(model: ChildModel) {
-    await this.allowModels((ticked) => toggleModel(ticked, model));
+  /** Chooses `model` for `purpose` at every effort it takes, or no longer. */
+  async toggleModel(purpose: Purpose, model: HarnessModel) {
+    await this.chooseModels(purpose, (ticked) => toggleModel(ticked, model));
   }
 
-  /** Allows child sessions an effort of `model`, which is allowed, or no longer. */
-  async toggleEffort(model: ChildModel, effort: string) {
-    await this.allowModels((ticked) => toggleEffort(ticked, model, effort));
+  /** Chooses an effort of `model`, which is chosen for `purpose`, or no longer. */
+  async toggleEffort(purpose: Purpose, model: HarnessModel, effort: string) {
+    await this.chooseModels(purpose, (ticked) =>
+      toggleEffort(ticked, model, effort),
+    );
   }
 
-  /** Saves a change of the models allowed, one at a time. One refused is undone. */
-  private async allowModels(change: (ticked: Ticked) => Ticked) {
+  /** Saves a change of the models chosen, one at a time. One refused is undone. */
+  private async chooseModels(
+    purpose: Purpose,
+    change: (ticked: Ticked) => Ticked,
+  ) {
     const { settings } = this.state;
-    if (settings === null || settings.saved === null || settings.saving) return;
-    const { id, ticked: before } = settings;
+    if (settings === null) return;
+    const { saved, saving, ticked: before } = settings.chosen[purpose];
+    if (saved === null || saving) return;
+    const { id } = settings;
     const ticked = change(before);
-    this.set({ settings: { ...settings, ticked, saving: true, error: null } });
+    this.putChosen(id, purpose, { ticked, saving: true, error: null });
     try {
       const models = [...ticked.values()];
-      await this.request({ type: "children.allow", models });
-      this.putSettings(id, () => ({ saving: false }));
+      await this.request({ type: "models.choose", purpose, models });
+      this.putChosen(id, purpose, { saving: false });
+      this.follow(purpose, models);
     } catch (error) {
       const failed = { ticked: before, saving: false, error: messageOf(error) };
-      this.putSettings(id, () => failed);
+      this.putChosen(id, purpose, failed);
     }
+  }
+
+  private putChosen(id: number, purpose: Purpose, change: Partial<Chosen>) {
+    this.putSettings(id, ({ chosen }) => ({
+      chosen: { ...chosen, [purpose]: { ...chosen[purpose], ...change } },
+    }));
   }
 
   /** Changes the settings opened as `id`, if they are still open. */
@@ -498,7 +533,7 @@ export class Model {
       customized: false,
       pending: false,
     };
-    this.putDraft(draft);
+    this.putDraft(this.settle(draft));
     this.askModels(draft.id);
     return draft;
   }
@@ -517,11 +552,7 @@ export class Model {
     }
   }
 
-  /**
-   * Asks `agent` what it offers a draft. If the draft is on it, the draft
-   * settles on what it showed before, or else on what the user last ran the
-   * agent on.
-   */
+  /** Asks `agent` what it offers a draft, which then settles. */
   private async askAgent(id: string, agent: AgentId) {
     this.putOffer(id, agent, { state: "asking" });
     this.putOffer(id, agent, await this.offerOf(agent));
@@ -541,11 +572,40 @@ export class Model {
     const draft = this.state.drafts.get(id);
     if (!draft) return;
     const offers = new Map(draft.offers).set(agent, offer);
-    const picks =
-      offer.state === "offered" && draft.agent === agent
-        ? picksOf(offer.models, { ...this.lastPicked(agent), ...draft.picks })
-        : draft.picks;
-    this.putDraft({ ...draft, offers, picks });
+    this.putDraft(this.settle({ ...draft, offers }));
+  }
+
+  /**
+   * `draft` on models the user picks from. It stays on what it showed before,
+   * or else takes what the user last ran its agent on, where that is among
+   * them. One on an agent with none of them moves to the first with some.
+   */
+  private settle(draft: Draft): Draft {
+    const { agents = [], chosen = [] } = this.state.server ?? {};
+    const agent = picksFrom(chosen, draft.agent)
+      ? draft.agent
+      : (agents.find(({ id }) => picksFrom(chosen, id))?.id ?? draft.agent);
+    const shown = agent === draft.agent ? draft.picks : {};
+    const offer = draft.offers.get(agent);
+    if (offer?.state !== "offered") return { ...draft, agent, picks: shown };
+    const models = narrow(offer.models, agent, chosen);
+    const picks = picksOf(models, { ...this.lastPicked(agent), ...shown });
+    return { ...draft, agent, picks };
+  }
+
+  /**
+   * Settles every draft but those pending, unless the settings are open, where
+   * the user may have yet to choose the models the drafts are on.
+   */
+  private settleDrafts() {
+    if (this.state.settings !== null) return;
+    const drafts = new Map(
+      [...this.state.drafts].map(([id, draft]) => [
+        id,
+        draft.pending ? draft : this.settle(draft),
+      ]),
+    );
+    this.set({ drafts });
   }
 
   private lastPicked(agent: AgentId) {
@@ -573,7 +633,8 @@ export class Model {
     const offer = draft?.offers.get(agent);
     if (!draft || draft.pending || offer?.state !== "offered") return;
     const kept = agent === draft.agent ? draft.picks : this.lastPicked(agent);
-    const picks = picksOf(offer.models, { ...kept, model });
+    const models = narrow(offer.models, agent, this.state.server?.chosen ?? []);
+    const picks = picksOf(models, { ...kept, model });
     this.putDraft({ ...draft, agent, picks, customized: true });
   }
 
@@ -784,6 +845,27 @@ export class Model {
       this.set({ offers: new Map(this.state.offers).set(agent, offer) });
     put({ state: "asking" });
     put(await this.offerOf(agent));
+  }
+
+  /**
+   * Chooses `model`, one its agent offers, for a session, with an effort if
+   * the user doesn't pick from the one it is on there.
+   */
+  async switchModel(session: SessionId, model: string) {
+    const { sessions, chosen = [] } = this.state.server ?? {};
+    const found = sessions?.get(session);
+    if (!found) return;
+    const { agent, settings, pending } = found;
+    const on =
+      pending["effort"] ?? settings.find(({ id }) => id === "effort")?.value;
+    const kept = chosen.filter(
+      ({ harness, id }) => harness === agent && id === model,
+    );
+    const { effort } = picksOf(kept, { model, ...(on && { effort: on }) });
+    await this.configure(session, "model", model);
+    if (effort !== undefined && effort !== on) {
+      await this.configure(session, "effort", effort);
+    }
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */

@@ -3,6 +3,7 @@ import {
   filterGroups,
   matches,
   modelGroups,
+  narrowSettings,
   type Offered,
   settingsAfter,
 } from "../../src/web/offer";
@@ -20,17 +21,15 @@ test("models list by agent, an agent without them says why, and a filter can nam
     id,
     name: id,
   }));
-  const groups = modelGroups(
-    agents,
-    new Map([
-      ["claude", { state: "offered", models: [model("opus")] } as const],
-      [
-        "ur",
-        { state: "offered", models: [model("glm"), model("opus")] } as const,
-      ],
-      ["off", { state: "failed", message: "Not logged in" } as const],
-    ]),
-  );
+  const offers = new Map([
+    ["claude", { state: "offered", models: [model("opus")] } as const],
+    [
+      "ur",
+      { state: "offered", models: [model("glm"), model("opus")] } as const,
+    ],
+    ["off", { state: "failed", message: "Not logged in" } as const],
+  ]);
+  const groups = modelGroups(agents, offers, []);
   const listed = (filter: string) =>
     filterGroups(groups, filter).map(({ agent, models, note }) => [
       agent.id,
@@ -47,6 +46,44 @@ test("models list by agent, an agent without them says why, and a filter can nam
   ]);
   expect(listed("ur opus")).toEqual([["ur", ["opus"]], ...rest]);
   expect(listed("glm")).toEqual([["ur", ["glm"]], ...rest]);
+
+  // An agent with none of the models the user chose goes, whatever it says.
+  const chosen = [{ harness: "ur", ...model("opus") }];
+  expect(modelGroups(agents, offers, chosen)).toMatchObject([
+    { agent: { id: "ur" }, models: [{ value: "opus" }] },
+  ]);
+});
+
+test("a session can pick from the models and efforts chosen, and shows what it is on", () => {
+  const choices = (...values: string[]) =>
+    values.map((value) => ({ value, name: value }));
+  const settings = (model: string, effort: string) => [
+    {
+      id: "model",
+      name: "Model",
+      value: model,
+      choices: choices("small", "deep", "plain"),
+    },
+    {
+      id: "effort",
+      name: "Effort",
+      value: effort,
+      choices: choices("low", "high", "max"),
+    },
+  ];
+  const chosen = [
+    { harness: "ur", id: "deep", name: "Deep", efforts: choices("high") },
+    { harness: "claude", id: "plain", name: "Plain", efforts: [] },
+  ];
+  const left = (model: string, effort: string) =>
+    narrowSettings(settings(model, effort), "ur", chosen).map(({ choices }) =>
+      choices.map(({ value }) => value),
+    );
+  expect(left("deep", "high")).toEqual([["deep"], ["high"]]);
+  expect(left("deep", "low")).toEqual([["deep"], ["low", "high"]]);
+  expect(left("small", "low")).toEqual([["small", "deep"], ["low"]]);
+  const all = settings("small", "low");
+  expect(narrowSettings(all, "ur", [])).toEqual(all);
 });
 
 test("a session on its way to a model shows that model's efforts, once known", () => {

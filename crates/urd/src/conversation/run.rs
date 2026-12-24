@@ -19,8 +19,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, Caller, ChildModel, ChildName, Decision, Output, Paths,
-    ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall,
+    Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
+    Purpose, ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall,
 };
 use ur_skills::Skills;
 use ur_tools::{Plan, Tools};
@@ -503,21 +503,22 @@ impl Sessions {
         bail!("{name} exited during startup: {exit:?} {}", stderr.trim())
     }
 
-    /// The models the user allows every child session.
-    pub fn allowed_models(&self) -> Result<Vec<ChildModel>> {
-        self.store.allowed_models()
+    /// The models the user chose for `purpose`.
+    pub fn chosen_models(&self, purpose: Purpose) -> Result<Vec<HarnessModel>> {
+        self.store.chosen_models(purpose)
     }
 
-    /// Replace the models the user allows every child session, from the next one started on.
-    pub fn allow_models(&self, models: &[ChildModel]) -> Result<()> {
-        self.store.allow_models(models)
+    /// Replace the models the user chose for `purpose`.
+    pub fn choose_models(&self, purpose: Purpose, models: &[HarnessModel]) -> Result<()> {
+        self.store.choose_models(purpose, models)
     }
 
     /// The models a child of the session whose agent holds `token` can run on.
-    pub fn child_models(&self, token: &str) -> Result<Vec<ChildModel>> {
+    pub fn child_models(&self, token: &str) -> Result<Vec<HarnessModel>> {
         let (id, _) = self.holder(token)?;
         let parent = self.store.setup(id)?;
-        Ok(children::models(&parent, self.store.allowed_models()?))
+        let allowed = self.store.chosen_models(Purpose::Children)?;
+        Ok(children::models(&parent, allowed))
     }
 
     /// Create a child of the session whose agent is `caller`, in `directory` and on
@@ -543,7 +544,7 @@ impl Sessions {
         let harness = self::harness(&harness)?;
         let arguments = json!({"name":name.as_str(), "message":message, "harness":harness.id(),
             "settings":chosen});
-        let allowed = self.store.allowed_models()?;
+        let allowed = self.store.chosen_models(Purpose::Children)?;
         let settings = children::settings(&parent, harness.id(), chosen, allowed)?;
         let call = (&*caller.call, "create_session", arguments);
         let path = directory.unwrap_or_default();

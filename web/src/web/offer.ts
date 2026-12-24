@@ -1,7 +1,7 @@
 // The models agents offer, and what a draft picked of them. No DOM here.
 
 import type { Agent, AgentId, SessionSummary } from "./session";
-import type { Choice, Model, Setting } from "../shared/urd";
+import type { Choice, HarnessModel, Model, Setting } from "../shared/urd";
 
 /** What an agent answers when asked which models it offers. */
 export type Offered =
@@ -41,6 +41,57 @@ export function lastPicked(
     (last?.settings ?? []).map(({ id, value }) => [id, value]),
   );
   return { ...settings, ...last?.pending };
+}
+
+/** Whether `chosen`, the models to pick from or none for all, has any of `agent`. */
+export function picksFrom(chosen: readonly HarnessModel[], agent: AgentId) {
+  return chosen.length === 0 || chosen.some(({ harness }) => harness === agent);
+}
+
+/** What of `models`, those `agent` offers, `chosen` leaves to pick from. */
+export function narrow(
+  models: readonly Model[],
+  agent: AgentId,
+  chosen: readonly HarnessModel[],
+): readonly Model[] {
+  if (chosen.length === 0) return models;
+  return models.flatMap((model) => {
+    const kept = chosen.find(
+      ({ harness, id }) => harness === agent && id === model.id,
+    );
+    if (kept === undefined) return [];
+    const efforts = model.efforts.filter(({ value }) =>
+      kept.efforts.some((effort) => effort.value === value),
+    );
+    return [{ ...model, efforts }];
+  });
+}
+
+/**
+ * The `settings` of a session with `agent`, with only the choices `chosen`
+ * leaves to pick from and those it is on.
+ */
+export function narrowSettings(
+  settings: readonly Setting[],
+  agent: AgentId,
+  chosen: readonly HarnessModel[],
+): readonly Setting[] {
+  if (chosen.length === 0) return settings;
+  const own = chosen.filter(({ harness }) => harness === agent);
+  const on = settings.find(({ id }) => id === "model")?.value;
+  const efforts = own.find(({ id }) => id === on)?.efforts ?? [];
+  const kept = {
+    model: own.map(({ id }) => id),
+    effort: efforts.map(({ value }) => value),
+  };
+  return settings.map((setting) => ({
+    ...setting,
+    choices: setting.choices.filter(
+      ({ value }) =>
+        value === setting.value ||
+        kept[setting.id === "model" ? "model" : "effort"].includes(value),
+    ),
+  }));
 }
 
 const choicesOf = (models: readonly Model[]): Choice[] =>
@@ -101,19 +152,24 @@ export type ModelGroup = {
   note: string | null;
 };
 
-/** The models of each of `agents`, by what it offers. */
+/** What `chosen` leaves to pick from of each of `agents`, by what it offers. */
 export function modelGroups(
   agents: readonly Agent[],
   offers: ReadonlyMap<AgentId, Offered>,
+  chosen: readonly HarnessModel[],
 ): ModelGroup[] {
-  return agents.map((agent) => {
-    const offer = offers.get(agent.id);
-    if (offer?.state === "offered") {
-      return { agent, models: choicesOf(offer.models), note: null };
-    }
-    const note = offer?.state === "failed" ? offer.message : "Loading models…";
-    return { agent, models: [], note };
-  });
+  return agents
+    .filter(({ id }) => picksFrom(chosen, id))
+    .map((agent) => {
+      const offer = offers.get(agent.id);
+      if (offer?.state === "offered") {
+        const models = choicesOf(narrow(offer.models, agent.id, chosen));
+        return { agent, models, note: null };
+      }
+      const note =
+        offer?.state === "failed" ? offer.message : "Loading models…";
+      return { agent, models: [], note };
+    });
 }
 
 /** Whether `text` has every word of `filter`. */

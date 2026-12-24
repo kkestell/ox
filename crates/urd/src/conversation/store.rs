@@ -4,7 +4,9 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use ur_protocol::{ApprovalMode, ChildModel, ChildName, Output, ResponseBody, SessionInfo, Span};
+use ur_protocol::{
+    ApprovalMode, ChildName, HarnessModel, Output, Purpose, ResponseBody, SessionInfo, Span,
+};
 
 use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
@@ -69,9 +71,8 @@ CREATE TABLE images (
     data TEXT NOT NULL
 ) STRICT;
 CREATE INDEX untaken ON images(inbox);
--- One row: the models the user allows every child session, in the order they are listed.
-CREATE TABLE allowed_models (models TEXT NOT NULL) STRICT;
-INSERT INTO allowed_models VALUES ('[]');
+-- The models the user chose for each purpose, in the order they are listed. No row means none.
+CREATE TABLE chosen_models (purpose TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT, WITHOUT ROWID;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 
 pub(super) struct Store {
@@ -504,19 +505,24 @@ impl Store {
         Ok((name, first))
     }
 
-    /// The models the user allows every child session.
-    pub fn allowed_models(&self) -> Result<Vec<ChildModel>> {
+    /// The models the user chose for `purpose`.
+    pub fn chosen_models(&self, purpose: Purpose) -> Result<Vec<HarnessModel>> {
         let db = self.db.lock().unwrap();
-        let query = "SELECT models FROM allowed_models";
-        let models: String = db.query_row(query, [], |row| row.get(0))?;
-        Ok(serde_json::from_str(&models)?)
+        let query = "SELECT models FROM chosen_models WHERE purpose=?";
+        let models: Option<String> = db
+            .query_row(query, [serde_json::to_string(&purpose)?], |row| row.get(0))
+            .optional()?;
+        models.map_or(Ok(Vec::new()), |models| Ok(serde_json::from_str(&models)?))
     }
 
-    /// Replace the models the user allows every child session.
-    pub fn allow_models(&self, models: &[ChildModel]) -> Result<()> {
+    /// Replace the models the user chose for `purpose`.
+    pub fn choose_models(&self, purpose: Purpose, models: &[HarnessModel]) -> Result<()> {
         self.db.lock().unwrap().execute(
-            "UPDATE allowed_models SET models = ?",
-            [serde_json::to_string(models)?],
+            "INSERT OR REPLACE INTO chosen_models VALUES (?, ?)",
+            [
+                serde_json::to_string(&purpose)?,
+                serde_json::to_string(models)?,
+            ],
         )?;
         Ok(())
     }

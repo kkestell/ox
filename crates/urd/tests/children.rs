@@ -7,7 +7,7 @@ use std::thread;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState, Stop};
+use ur_protocol::{ApprovalMode, Paths, Purpose, RequestBody, ResponseBody, SessionState, Stop};
 
 use common::{Client, HARNESS, call, received, request, roots, scripted, session, sessions, until};
 
@@ -184,8 +184,13 @@ fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
     drop(daemon);
     let _daemon = scripted(&paths, &[]);
     let models = vec![gone];
-    let kept = ResponseBody::ChildModels { models };
-    assert_eq!(request(&paths, RequestBody::ReadAllowedModels), kept);
+    let read = |purpose| request(&paths, RequestBody::ReadChosenModels { purpose });
+    let kept = ResponseBody::HarnessModels { models };
+    assert_eq!(read(Purpose::Children), kept);
+    // What the user picks from is a choice of its own.
+    let models = Vec::new();
+    let none = ResponseBody::HarnessModels { models };
+    assert_eq!(read(Purpose::Sessions), none);
 }
 
 #[test]

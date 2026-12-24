@@ -78,6 +78,9 @@ stopping the work.
   - Ur asks each harness which models it offers and which efforts each takes.
     One that can't answer says why, and you can still pick another's.
   - It suggests what you last used with the harness.
+  - Choose in Settings which models and efforts to pick from, here and when
+    changing a session's. With none on, you pick from them all. A session keeps
+    what it is on.
   - A session that can't start as chosen says why and leaves its draft.
 - Run models without another agent program, on Ur's own harness.
   - `urd login chatgpt` signs in through the browser and uses your ChatGPT

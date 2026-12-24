@@ -11,7 +11,7 @@ use watch::{Replies, Streams, Subject};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
-    ChildModel, HarnessInfo, Model, Output, Paths, Request, RequestBody, Response, ResponseBody,
+    HarnessInfo, HarnessModel, Model, Output, Paths, Request, RequestBody, Response, ResponseBody,
     SkillInfo, read_message, write_message,
 };
 
@@ -183,8 +183,8 @@ fn models(result: anyhow::Result<Vec<Model>>) -> anyhow::Result<ResponseBody> {
     result.map(|models| ResponseBody::Models { models })
 }
 
-fn child_models(result: anyhow::Result<Vec<ChildModel>>) -> anyhow::Result<ResponseBody> {
-    result.map(|models| ResponseBody::ChildModels { models })
+fn listed(result: anyhow::Result<Vec<HarnessModel>>) -> anyhow::Result<ResponseBody> {
+    result.map(|models| ResponseBody::HarnessModels { models })
 }
 
 fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
@@ -267,11 +267,13 @@ fn carry_out(
             });
         }
         RequestBody::ListSkills { directory } => skills(sessions.list_skills(&directory)),
-        RequestBody::ReadAllowedModels => child_models(sessions.allowed_models()),
-        RequestBody::AllowModels { models } => accepted(sessions.allow_models(&models)),
+        RequestBody::ReadChosenModels { purpose } => listed(sessions.chosen_models(purpose)),
+        RequestBody::ChooseModels { purpose, models } => {
+            accepted(sessions.choose_models(purpose, &models))
+        }
         RequestBody::ReadPairing => client.pairing.read(),
         RequestBody::UnpairDevices => client.pairing.unpair(),
-        RequestBody::ListChildModels { token } => child_models(sessions.child_models(&token)),
+        RequestBody::ListChildModels { token } => listed(sessions.child_models(&token)),
         RequestBody::Configure {
             session,
             setting,

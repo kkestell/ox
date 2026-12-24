@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
 use serde_json::json;
-use ur_protocol::{ChildExit, ChildModel, Output, Page, ProcessInfo, ProcessState};
+use ur_protocol::{ChildExit, HarnessModel, Output, Page, ProcessInfo, ProcessState};
 
 /// Milliseconds since the Unix epoch.
 pub(crate) fn now() -> u64 {
@@ -53,11 +53,11 @@ fn listed(process: &ProcessInfo) -> String {
 }
 
 /// The models a child session can run on, one to a line.
-pub(crate) fn models(models: &[ChildModel]) -> String {
+pub(crate) fn models(models: &[HarnessModel]) -> String {
     if models.is_empty() {
         return "Only your own, at your own effort: leave out harness and settings.".into();
     }
-    let lines = models.iter().map(|ChildModel { harness, model }| {
+    let lines = models.iter().map(|HarnessModel { harness, model }| {
         let efforts: Vec<_> = model.efforts.iter().map(|effort| &effort.value).collect();
         let line = json!({"harness":harness, "model":model.id, "name":model.name,
             "efforts":efforts});

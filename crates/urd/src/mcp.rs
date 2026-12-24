@@ -570,7 +570,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
             }
             Ok(content)
         }
-        ResponseBody::ChildModels { models } => Ok(said(&told::models(&models))),
+        ResponseBody::HarnessModels { models } => Ok(said(&told::models(&models))),
         _ => Ok(said("Done.")),
     }
 }

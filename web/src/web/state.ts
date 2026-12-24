@@ -9,12 +9,14 @@ import type {
   SessionSummary,
   Snapshot,
 } from "./session";
-import type { Usage } from "../shared/urd";
+import type { HarnessModel, Usage } from "../shared/urd";
 import { applyChange } from "./entries";
 
 export type ServerState = {
   /** The agents urd runs, in its order. */
   agents: readonly Agent[];
+  /** The models the user chose to pick from for their sessions; none for all. */
+  chosen: readonly HarnessModel[];
   workspaces: readonly string[];
   sessions: ReadonlyMap<SessionId, SessionSummary>;
   /** How much of each subscription is used, where an agent has told. */
@@ -42,6 +44,7 @@ export function receive(
   if (message.type === "snapshot") {
     return {
       agents: message.agents,
+      chosen: message.chosen,
       workspaces: message.workspaces,
       sessions: new Map(
         message.sessions.map((session) => [session.id, session]),

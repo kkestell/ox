@@ -17,8 +17,14 @@ export type Model = {
   efforts: readonly Choice[];
 };
 
-/** A model that child sessions can run on, with only the efforts they can run at. */
-export type ChildModel = Model & {
+/**
+ * What the user chooses models for: to pick from for a session of their own,
+ * or to allow child sessions besides their parent's.
+ */
+export type Purpose = "sessions" | "children";
+
+/** A model of one of the agents, with only the efforts it can be used at. */
+export type HarnessModel = Model & {
   /** The ID of the agent that offers it. */
   harness: string;
 };
@@ -272,10 +278,14 @@ export type RequestBody =
   | { type: "list_models"; harness: string }
   /** Asks which skills the user can run in a directory. */
   | { type: "list_skills"; directory: string }
-  /** Asks which models the user allows every child session. */
-  | { type: "read_allowed_models" }
-  /** Replaces them, from the next child started on. */
-  | { type: "allow_models"; models: readonly ChildModel[] }
+  /** Asks which models the user chose. */
+  | { type: "read_chosen_models"; purpose: Purpose }
+  /** Replaces them. */
+  | {
+      type: "choose_models";
+      purpose: Purpose;
+      models: readonly HarnessModel[];
+    }
   | { type: "read_pairing" }
   | { type: "unpair_devices" }
   | { type: "watch_sessions" }
@@ -333,7 +343,7 @@ export type Response = { id: number } & (
   | { type: "harnesses"; harnesses: HarnessInfo[] }
   | { type: "models"; models: Model[] }
   | { type: "skills"; skills: Skill[] }
-  | { type: "child_models"; models: ChildModel[] }
+  | { type: "harness_models"; models: HarnessModel[] }
   /** The code for a device to read; null if urd has no port for devices. */
   | { type: "pairing"; code: string | null }
   | { type: "session"; session: SessionInfo }

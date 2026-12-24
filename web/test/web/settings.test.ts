@@ -1,16 +1,15 @@
 import { expect, test } from "bun:test";
 import {
+  type Chosen,
   keyOf,
-  opened,
   rowsOf,
-  type Settings,
   type Ticked,
   toggleEffort,
   toggleModel,
 } from "../../src/web/settings";
-import type { ChildModel } from "../../src/shared/urd";
+import type { HarnessModel } from "../../src/shared/urd";
 
-const child = (id: string, ...efforts: string[]): ChildModel => ({
+const child = (id: string, ...efforts: string[]): HarnessModel => ({
   harness: "ur",
   id,
   name: id.toUpperCase(),
@@ -23,15 +22,18 @@ const gone = child("gone", "low");
 
 test("models saved before come first, at every effort offered now, and one no longer offered stays to untick", () => {
   const saved = [gone, child("deep", "high"), { ...plain, harness: "claude" }];
-  const asking: Settings = { ...opened(1, ["ur"]), saved };
-  expect(rowsOf(asking, "ur")).toEqual([
+  const chosen: Chosen = {
+    saved,
+    ticked: new Map(),
+    saving: false,
+    error: null,
+  };
+  expect(rowsOf(chosen, { state: "asking" }, "ur")).toEqual([
     { model: gone, gone: false },
     { model: child("deep", "high"), gone: false },
   ]);
-  const offers = new Map([
-    ["ur", { state: "offered", models: [plain, deep] } as const],
-  ]);
-  expect(rowsOf({ ...asking, offers }, "ur")).toEqual([
+  const offer = { state: "offered", models: [plain, deep] } as const;
+  expect(rowsOf(chosen, offer, "ur")).toEqual([
     { model: gone, gone: true },
     { model: deep, gone: false },
     { model: plain, gone: false },

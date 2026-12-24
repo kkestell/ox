@@ -1,8 +1,8 @@
 import { X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "./Button";
-import { ChildSessionsPage } from "./ChildSessionsPage";
 import { DevicesPage } from "./DevicesPage";
+import { ChildSessionsPage, ModelsPage } from "./ModelsPage";
 import { Row } from "./Row";
 import type { Agent } from "./session";
 import type { Settings } from "./settings";
@@ -10,6 +10,7 @@ import styles from "./SettingsDialog.module.css";
 import { store } from "./store";
 
 const pages = [
+  { title: "Models", Page: ModelsPage },
   { title: "Child Sessions", Page: ChildSessionsPage },
   { title: "Devices", Page: DevicesPage },
 ] as const;

@@ -1,6 +1,6 @@
 import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import styles from "./ChildSessionsPage.module.css";
+import styles from "./ModelsPage.module.css";
 import { matches, type Offered } from "./offer";
 import type { Agent } from "./session";
 import {
@@ -11,13 +11,16 @@ import {
   type Ticked,
 } from "./settings";
 import { store } from "./store";
+import type { Purpose } from "../shared/urd";
 
-/** A model to allow and, once it is, the efforts it takes. */
+/** A model to choose and, once it is, the efforts it takes. */
 function ModelRow({
+  purpose,
   row: { model, gone },
   ticked,
   disabled,
 }: {
+  purpose: Purpose;
   row: Row;
   ticked: Ticked;
   disabled: boolean;
@@ -38,7 +41,7 @@ function ModelRow({
           className={styles.switch}
           checked={chosen !== undefined}
           disabled={disabled}
-          onChange={() => void store.toggleModel(model)}
+          onChange={() => void store.toggleModel(purpose, model)}
         />
       </label>
       {chosen && model.efforts.length > 0 && (
@@ -53,7 +56,7 @@ function ModelRow({
                 type="checkbox"
                 checked={chosen.efforts.some((had) => had.value === value)}
                 disabled={disabled}
-                onChange={() => void store.toggleEffort(model, value)}
+                onChange={() => void store.toggleEffort(purpose, model, value)}
               />
               {name}
             </label>
@@ -90,22 +93,22 @@ function Status({
   return empty ? <p className={styles.note}>No models match.</p> : null;
 }
 
-/** The models child sessions can run on. Each change saves at once. */
-export function ChildSessionsPage({
+type PageProps = { settings: Settings; agents: readonly Agent[] };
+
+/** The models to choose from for `purpose`. Each change saves at once. */
+function ModelList({
+  purpose,
+  description,
   settings,
   agents,
-}: {
-  settings: Settings;
-  agents: readonly Agent[];
-}) {
+}: PageProps & { purpose: Purpose; description: string }) {
   const [filter, setFilter] = useState("");
-  const { saved, ticked, offers, error } = settings;
+  const { offers } = settings;
+  const chosen = settings.chosen[purpose];
+  const { saved, ticked, error } = chosen;
   return (
     <>
-      <p className={styles.description}>
-        An agent can always start a child session on its own model and effort.
-        Turn on any others it may choose.
-      </p>
+      <p className={styles.description}>{description}</p>
       <input
         className={styles.filter}
         type="text"
@@ -126,17 +129,19 @@ export function ChildSessionsPage({
       )}
       <div className={styles.models}>
         {agents.map(({ id, name }) => {
-          const rows = rowsOf(settings, id).filter(({ model }) =>
+          const offer = offers.get(id);
+          const rows = rowsOf(chosen, offer, id).filter(({ model }) =>
             matches(`${model.name} ${model.id}`, filter),
           );
           return (
             <section key={id} aria-label={name}>
               <h3>{name}</h3>
-              <Status offer={offers.get(id)} empty={rows.length === 0} />
+              <Status offer={offer} empty={rows.length === 0} />
               <ul>
                 {rows.map((row) => (
                   <ModelRow
                     key={keyOf(row.model)}
+                    purpose={purpose}
                     row={row}
                     ticked={ticked}
                     disabled={saved === null}
@@ -148,5 +153,27 @@ export function ChildSessionsPage({
         })}
       </div>
     </>
+  );
+}
+
+/** The models the user picks from for their sessions. */
+export function ModelsPage(props: PageProps) {
+  return (
+    <ModelList
+      {...props}
+      purpose="sessions"
+      description="Turn on the models and efforts to pick from for your sessions. With none on, you pick from them all."
+    />
+  );
+}
+
+/** The models child sessions can run on. */
+export function ChildSessionsPage(props: PageProps) {
+  return (
+    <ModelList
+      {...props}
+      purpose="children"
+      description="An agent can always start a child session on its own model and effort. Turn on any others it may choose."
+    />
   );
 }

@@ -72,6 +72,7 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
   return {
     type: "snapshot",
     agents: [agent],
+    chosen: [],
     workspaces: [work],
     sessions,
     usage: [],
@@ -1037,29 +1038,31 @@ test("a tick in the settings saves at once, one at a time, and is undone if refu
   page.model.showSettings();
   const model = { harness: "test", ...offered("small", "low", "high") };
   const saves = () =>
-    page.commands().filter(({ type }) => type === "children.allow");
+    page.commands().filter(({ type }) => type === "models.choose");
   // Until urd says what is saved, a tick could replace it.
-  void page.model.toggleModel(model);
-  expect(page.state.settings?.ticked.size).toBe(0);
-  page.last("children.models").resolve({ models: [] });
+  void page.model.toggleModel("children", model);
+  expect(page.state.settings?.chosen.children.ticked.size).toBe(0);
+  page.last("models.chosen").resolve({ models: [] });
   await settled();
 
-  const refused = page.model.toggleModel(model);
-  expect(page.state.settings?.ticked.size).toBe(1);
-  void page.model.toggleModel(model);
-  expect(saves()).toEqual([{ type: "children.allow", models: [model] }]);
-  page.last("children.allow").reject(new Error("disk full"));
+  const refused = page.model.toggleModel("children", model);
+  expect(page.state.settings?.chosen.children.ticked.size).toBe(1);
+  void page.model.toggleModel("children", model);
+  expect(saves()).toEqual([
+    { type: "models.choose", purpose: "children", models: [model] },
+  ]);
+  page.last("models.choose").reject(new Error("disk full"));
   await refused;
-  expect(page.state.settings).toMatchObject({
+  expect(page.state.settings?.chosen.children).toMatchObject({
     ticked: new Map(),
     error: "disk full",
   });
 
-  const saved = page.model.toggleModel(model);
-  page.last("children.allow").resolve(null);
+  const saved = page.model.toggleModel("children", model);
+  page.last("models.choose").resolve(null);
   await saved;
-  expect(page.state.settings?.error).toBeNull();
-  void page.model.toggleEffort(model, "low");
+  expect(page.state.settings?.chosen.children.error).toBeNull();
+  void page.model.toggleEffort("children", model, "low");
   expect(saves().at(-1)).toMatchObject({
     models: [{ id: "small", efforts: [{ value: "high" }] }],
   });
@@ -1072,4 +1075,76 @@ test("a tick in the settings saves at once, one at a time, and is undone if refu
     ?.resolve({ models });
   await settled();
   expect(page.state.settings?.offers.get("test")).toEqual({ state: "asking" });
+});
+
+/** The models chosen of an agent, as urd has them. */
+const chosenOf = (harness: string, ...models: Offered[]) =>
+  models.map((model) => ({ harness, ...model }));
+
+test("drafts keep to the models chosen in the settings once those close", async () => {
+  const page = new Page();
+  const last = ran("a", 1, "deep", "high");
+  page.connect({ ...snapshot(last), agents: [agent, ur] });
+  const id = await draft(page, "Go");
+  expect(picks(page, id)).toEqual(["deep", "high"]);
+
+  page.model.showSettings();
+  for (const { command, resolve } of page.sent) {
+    if (command.type === "models.chosen") resolve({ models: [] });
+  }
+  await settled();
+  const tick = async (harness: string, model: Offered) => {
+    const [own] = chosenOf(harness, model);
+    if (own === undefined) throw new Error("expected a model");
+    const saved = page.model.toggleModel("sessions", own);
+    page.last("models.choose").resolve(null);
+    await saved;
+  };
+  await tick("test", offered("small", "low"));
+  // The user may be about to turn on the one it is on.
+  expect(picks(page, id)).toEqual(["deep", "high"]);
+  page.model.closeSettings();
+  expect(picks(page, id)).toEqual(["small", "low"]);
+  page.model.chooseModel(id, "test", "deep");
+  expect(picks(page, id)).toEqual(["small", "low"]);
+
+  // With none of its agent's, it moves to another, as does a new one.
+  const chosen = chosenOf("ur", offered("deep", "high"));
+  page.disconnect();
+  page.connect({ ...snapshot(last), agents: [agent, ur], chosen });
+  expect(shown(page, id).agent).toBe("ur");
+  expect(picks(page, id)).toEqual(["deep", "high"]);
+  const next = await draft(page, "More");
+  expect(shown(page, next).agent).toBe("ur");
+  expect(picks(page, next)).toEqual(["deep", "high"]);
+});
+
+test("a session switched to a model takes an effort chosen there, unless it is on one", async () => {
+  const page = new Page("/session/a");
+  const chosen = chosenOf(
+    "test",
+    offered("small", "low", "high"),
+    offered("deep", "high"),
+    offered("plain"),
+  );
+  page.connect({ ...snapshot(ran("a", 1, "small", "low")), chosen });
+  const switched = async (model: string) => {
+    const before = page.sent.length;
+    const done = page.model.switchModel("a", model);
+    page.last("session.configure").resolve(null);
+    await settled();
+    page.last("session.configure").resolve(null);
+    await done;
+    return page.sent
+      .slice(before)
+      .map(({ command }) =>
+        command.type === "session.configure" ? command.value : command.type,
+      );
+  };
+  expect(await switched("deep")).toEqual(["deep", "high"]);
+  expect(await switched("plain")).toEqual(["plain"]);
+  const pending = { effort: "high" };
+  const session = ran("a", 1, "small", "low", { pending });
+  page.emit({ type: "session", session });
+  expect(await switched("deep")).toEqual(["deep"]);
 });

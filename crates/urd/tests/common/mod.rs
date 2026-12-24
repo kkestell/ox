@@ -13,9 +13,9 @@ use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use ur_protocol::{
-    Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Model, Output,
-    Paths, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Span, Stop,
-    read_message, write_message,
+    Approval, ApprovalMode, Attachments, Choice, Connection, Decision, HarnessModel, Model, Output,
+    Paths, Purpose, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Span,
+    Stop, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -242,8 +242,8 @@ pub fn chosen(settings: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 /// `model` of [`HARNESS`] at `efforts`, for child sessions.
-pub fn child_model(model: &str, name: &str, efforts: &[&str]) -> ChildModel {
-    ChildModel {
+pub fn child_model(model: &str, name: &str, efforts: &[&str]) -> HarnessModel {
+    HarnessModel {
         harness: HARNESS.into(),
         model: Model {
             id: model.into(),
@@ -254,8 +254,9 @@ pub fn child_model(model: &str, name: &str, efforts: &[&str]) -> ChildModel {
 }
 
 /// Has the user allow child sessions `models` and no others.
-pub fn allow(paths: &Paths, models: Vec<ChildModel>) {
-    let allow = RequestBody::AllowModels { models };
+pub fn allow(paths: &Paths, models: Vec<HarnessModel>) {
+    let purpose = Purpose::Children;
+    let allow = RequestBody::ChooseModels { purpose, models };
     assert_eq!(request(paths, allow), ResponseBody::Accepted);
 }
 

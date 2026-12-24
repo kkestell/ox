@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use anyhow::{Result, bail};
-use ur_protocol::{ChildModel, Choice, EFFORT, MODEL, Model, Setting};
+use ur_protocol::{Choice, EFFORT, HarnessModel, MODEL, Model, Setting};
 
 use super::run::required;
 use super::store::Setup;
@@ -39,12 +39,12 @@ fn choice(settings: &[Setting], id: &str) -> Option<Choice> {
 
 /// The models a child of `parent` can run on when the user allows `allowed`: the parent's own, if
 /// its agent offers a choice, then the others.
-pub(super) fn models(parent: &Setup, mut allowed: Vec<ChildModel>) -> Vec<ChildModel> {
+pub(super) fn models(parent: &Setup, mut allowed: Vec<HarnessModel>) -> Vec<HarnessModel> {
     let settings = current(parent);
     let Some(model) = choice(&settings, MODEL) else {
         return allowed;
     };
-    let is_own = |a: &ChildModel| a.harness == parent.harness && a.model.id == model.value;
+    let is_own = |a: &HarnessModel| a.harness == parent.harness && a.model.id == model.value;
     let mut efforts = match allowed.iter().position(is_own) {
         Some(index) => allowed.remove(index).model.efforts,
         None => Vec::new(),
@@ -54,7 +54,7 @@ pub(super) fn models(parent: &Setup, mut allowed: Vec<ChildModel>) -> Vec<ChildM
     {
         efforts.insert(0, effort);
     }
-    let own = ChildModel {
+    let own = HarnessModel {
         harness: parent.harness.clone(),
         model: Model {
             id: model.value,
@@ -74,7 +74,7 @@ pub(super) fn settings(
     parent: &Setup,
     harness: &str,
     chosen: BTreeMap<String, String>,
-    allowed: Vec<ChildModel>,
+    allowed: Vec<HarnessModel>,
 ) -> Result<Vec<Setting>> {
     let own = current(parent);
     let mut settings = own.clone();
@@ -91,7 +91,7 @@ pub(super) fn settings(
     let model = allowed
         .iter()
         .find(|a| a.harness == harness && Some(&*a.model.id) == value(&settings, MODEL));
-    if let Some(ChildModel { model, .. }) = model {
+    if let Some(HarnessModel { model, .. }) = model {
         if model.efforts.is_empty() && !chose_effort {
             // The parent's means nothing to a model that takes none.
             settings.retain(|setting| setting.id != EFFORT);
@@ -122,8 +122,8 @@ mod tests {
         }
     }
 
-    fn on(harness: &str, model: Model) -> ChildModel {
-        ChildModel {
+    fn on(harness: &str, model: Model) -> HarnessModel {
+        HarnessModel {
             harness: harness.into(),
             model,
         }

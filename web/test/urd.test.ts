@@ -575,19 +575,22 @@ test("a child nests under its parent, and each shows the other’s messages", as
   // The user allows its model in the settings first.
   page.model.showSettings();
   const offered = ({ settings }: State) =>
-    settings?.saved
-      ? rowsOf(settings, "ur").find(({ model }) => model.id === "test/reflect")
+    settings?.chosen.children.saved
+      ? rowsOf(settings.chosen.children, settings.offers.get("ur"), "ur").find(
+          ({ model }) => model.id === "test/reflect",
+        )
       : undefined;
   await page.until((state) => offered(state) !== undefined);
   const model = offered(page.model.state)?.model;
   if (model === undefined) throw new Error("Ur offers no test/reflect");
-  await page.model.toggleModel(model);
+  await page.model.toggleModel("children", model);
   for (const { value } of model.efforts)
-    if (value !== "low") await page.model.toggleEffort(model, value);
+    if (value !== "low")
+      await page.model.toggleEffort("children", model, value);
   page.model.showSettings();
-  await page.until(({ settings }) => !!settings?.saved);
+  await page.until(({ settings }) => !!settings?.chosen.children.saved);
   const low = { ...model, efforts: [{ value: "low", name: "Low" }] };
-  expect(page.model.state.settings?.saved).toEqual([low]);
+  expect(page.model.state.settings?.chosen.children.saved).toEqual([low]);
   page.model.closeSettings();
   const child = {
     name: "tests",
@@ -613,6 +616,32 @@ test("a child nests under its parent, and each shows the other’s messages", as
     from: "family-1",
     text: "Run",
   });
+  page.stop();
+});
+
+test("the models chosen for sessions outlast the page, apart from those for children", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const open = async () => {
+    page.model.showSettings();
+    await page.until(({ settings }) => !!settings?.chosen.sessions.saved);
+  };
+  await open();
+  const model = { harness: "ur", id: "chosen", name: "Chosen", efforts: [] };
+  await page.model.toggleModel("sessions", model);
+  const again = new Page();
+  await again.until(({ link }) => link === "open");
+  expect(again.model.state.server?.chosen).toEqual([model]);
+  again.model.showSettings();
+  await again.until(({ settings }) => !!settings?.chosen.children.saved);
+  expect(again.model.state.settings?.chosen.children.saved).not.toContainEqual(
+    model,
+  );
+  // The other tests pick from every model.
+  await page.model.toggleModel("sessions", model);
+  await open();
+  expect(page.model.state.server?.chosen).toEqual([]);
+  again.stop();
   page.stop();
 });
 

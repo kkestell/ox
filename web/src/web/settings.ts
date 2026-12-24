@@ -1,11 +1,11 @@
-// The settings while they are open: which models and efforts child sessions can
-// run on besides their parent's own, what pairs a device, and where other devices
-// can open the page. No DOM here.
+// The settings while they are open: which models and efforts the user picks from
+// and child sessions can run on, what pairs a device, and where other devices can
+// open the page. No DOM here.
 
 import type { Offered } from "./offer";
 import type { AgentId } from "./session";
 import type { Sharing } from "../shared/api";
-import type { ChildModel } from "../shared/urd";
+import type { HarnessModel, Purpose } from "../shared/urd";
 
 /** What urd answers when asked for the code that pairs a device. */
 export type Pairing =
@@ -15,32 +15,37 @@ export type Pairing =
   | { state: "failed"; message: string };
 
 /** The models ticked, by `keyOf`, each with the efforts ticked. */
-export type Ticked = ReadonlyMap<string, ChildModel>;
+export type Ticked = ReadonlyMap<string, HarnessModel>;
+
+/** The models the user chose for one purpose. */
+export type Chosen = {
+  /** Those urd had when the settings opened, or null until it says. */
+  saved: readonly HarnessModel[] | null;
+  /** Those chosen now, with the change on its way to urd if `saving`. */
+  ticked: Ticked;
+  saving: boolean;
+  /** Why they can't be read or the last change was not saved. */
+  error: string | null;
+};
 
 export type Settings = {
   /** Tells one opening of the settings from the next. */
   id: number;
-  /** The models urd had when the settings opened, or null until it says. */
-  saved: readonly ChildModel[] | null;
-  /** The models allowed, with the change on its way to urd if `saving`. */
-  ticked: Ticked;
+  chosen: Readonly<Record<Purpose, Chosen>>;
   offers: ReadonlyMap<AgentId, Offered>;
   pairing: Pairing;
   /** Null until the server says. */
   sharing: Sharing | null;
-  saving: boolean;
-  /** Why the models can't be read or the last change was not saved. */
-  error: string | null;
 };
 
 /** A model to tick. */
 export type Row = {
-  model: ChildModel;
+  model: HarnessModel;
   /** Whether it was ticked before, but its agent no longer offers it. */
   gone: boolean;
 };
 
-export function keyOf({ harness, id }: ChildModel) {
+export function keyOf({ harness, id }: HarnessModel) {
   return JSON.stringify([harness, id]);
 }
 
@@ -49,29 +54,34 @@ export function opened(id: number, agents: Iterable<AgentId>): Settings {
   const offers = new Map<AgentId, Offered>(
     [...agents].map((agent) => [agent, { state: "asking" }]),
   );
-  const ticked = new Map();
+  const unread: Chosen = {
+    saved: null,
+    ticked: new Map(),
+    saving: false,
+    error: null,
+  };
   return {
     id,
-    saved: null,
-    ticked,
+    chosen: { sessions: unread, children: unread },
     offers,
     pairing: { state: "asking" },
     sharing: null,
-    saving: false,
-    error: null,
   };
 }
 
 /**
- * The models of `agent` to choose from: those ticked when the settings opened,
- * then the others in the agent's order. Ticking one moves none.
+ * The models of `agent` to choose from: those `saved` when the settings opened,
+ * then the others of its `offer` in the agent's order. Ticking one moves none.
  */
-export function rowsOf({ saved, offers }: Settings, agent: AgentId): Row[] {
-  const offer = offers.get(agent);
+export function rowsOf(
+  { saved }: Chosen,
+  offer: Offered | undefined,
+  agent: AgentId,
+): Row[] {
   const offered = new Map(
     (offer?.state === "offered" ? offer.models : []).map((model) => {
-      const child = { harness: agent, ...model };
-      return [keyOf(child), child] as const;
+      const own = { harness: agent, ...model };
+      return [keyOf(own), own] as const;
     }),
   );
   const first = (saved ?? [])
@@ -87,7 +97,7 @@ export function rowsOf({ saved, offers }: Settings, agent: AgentId): Row[] {
 }
 
 /** `ticked` with `model` ticked at all its efforts, or no longer ticked. */
-export function toggleModel(ticked: Ticked, model: ChildModel): Ticked {
+export function toggleModel(ticked: Ticked, model: HarnessModel): Ticked {
   const next = new Map(ticked);
   if (!next.delete(keyOf(model))) next.set(keyOf(model), model);
   return next;
@@ -99,7 +109,7 @@ export function toggleModel(ticked: Ticked, model: ChildModel): Ticked {
  */
 export function toggleEffort(
   ticked: Ticked,
-  model: ChildModel,
+  model: HarnessModel,
   effort: string,
 ): Ticked {
   const had = ticked.get(keyOf(model))?.efforts ?? [];

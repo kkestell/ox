@@ -33,7 +33,7 @@
 //! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
 //! {"id":12,"type":"list_skills","directory":"/tmp/my project"}
 //! {"id":12,"type":"skills","skills":[{"name":"ship","description":"Release it","hint":"[version]"}]}
-//! {"id":10,"type":"allow_models","models":[{"harness":"claude","id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"high","name":"High"}]}]}
+//! {"id":10,"type":"choose_models","purpose":"children","models":[{"harness":"claude","id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"high","name":"High"}]}]}
 //! {"id":10,"type":"accepted"}
 //! {"id":11,"type":"read_pairing"}
 //! {"id":11,"type":"pairing","code":"ur://mac.local:17841?fingerprint=<base64>&secret=<base64>"}
@@ -86,9 +86,9 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, Caller, ChildModel, Decision, HarnessInfo, Match, Output, Page,
-    ProcessCall, ProcessInfo, ProcessState, Prompt, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, ShellCall, SkillInfo, Span, Stop, ToolCall, WebCall,
+    Approval, ApprovalMode, Caller, Decision, HarnessInfo, HarnessModel, Match, Output, Page,
+    ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request, RequestBody, Response,
+    ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span, Stop, ToolCall, WebCall,
 };
 #[doc(inline)]
 pub use name::ChildName;

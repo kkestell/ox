@@ -10,7 +10,12 @@ import { Menu } from "./Menu";
 import { sendable } from "./model";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
-import { modelGroups, settingsAfter, settingsOf } from "./offer";
+import {
+  modelGroups,
+  narrowSettings,
+  settingsAfter,
+  settingsOf,
+} from "./offer";
 import { Queue } from "./Queue";
 import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
@@ -102,6 +107,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const on = useStore((state) => state.server?.sessions.get(id)?.agent);
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
   const agents = useStore((state) => state.server?.agents) ?? [];
+  const chosen = useStore((state) => state.server?.chosen) ?? [];
   const offer = useStore((state) =>
     on === undefined ? undefined : state.offers.get(on),
   );
@@ -115,8 +121,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
     return null;
   }
   const agent = agentOf(agents, on);
+  const next = settingsAfter(settings, pending, offer);
+  const picking = narrowSettings(next, on, chosen);
   const models =
-    settings.find((setting) => setting.id === "model")?.choices ?? [];
+    picking.find((setting) => setting.id === "model")?.choices ?? [];
   const running = phase === "running";
   const change = (to: { text: string } | { images: readonly File[] }) =>
     edit ? store.revise(id, to) : store.compose(id, to);
@@ -182,7 +190,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
             <ModelPicker
               agent={agent}
               groups={[{ agent, models, note: null }]}
-              settings={settingsAfter(settings, pending, offer)}
+              settings={picking}
               // Without an agent running, nothing happens until the next prompt.
               busy={
                 phase !== "stored" &&
@@ -191,7 +199,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
               }
               disabled={archived || !linked}
               onOpen={() => void store.askEfforts(on)}
-              onModel={(_, model) => void store.configure(id, "model", model)}
+              onModel={(_, model) => void store.switchModel(id, model)}
               onEffort={(effort) => void store.configure(id, "effort", effort)}
             />
             {/* Any time: it decides the calls that come after. */}
@@ -213,10 +221,15 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const places = useGroups() ?? [];
   const linked = useStore((state) => state.link === "open");
   const agents = useStore((state) => state.server?.agents) ?? [];
+  const chosen = useStore((state) => state.server?.chosen) ?? [];
   const menu = useId();
   const current = places.find((place) => place.path === draft.cwd);
   const offer = draft.offers.get(draft.agent);
-  const settings = settingsOf(offer, draft.picks);
+  const settings = narrowSettings(
+    settingsOf(offer, draft.picks),
+    draft.agent,
+    chosen,
+  );
   const limits = useStore(
     (state) =>
       state.server && limitsOf(state.server.usage, draft.agent, settings),
@@ -297,7 +310,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           <div className={styles.pickers}>
             <ModelPicker
               agent={agentOf(agents, draft.agent)}
-              groups={modelGroups(agents, draft.offers)}
+              groups={modelGroups(agents, draft.offers, chosen)}
               settings={settings}
               busy={offer?.state === "asking" && "Loading models"}
               disabled={pending}

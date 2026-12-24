@@ -4,10 +4,11 @@
 import type { Entry, TranscriptChange } from "./entries";
 import type {
   ApprovalMode,
-  ChildModel,
+  HarnessModel,
   Model,
   Output,
   Prompt,
+  Purpose,
   Setting,
   Skill,
   Usage,
@@ -128,6 +129,8 @@ export type Snapshot = {
   type: "snapshot";
   /** The agents urd runs, in its order. */
   agents: readonly Agent[];
+  /** The models the user chose to pick from for their sessions; none for all. */
+  chosen: readonly HarnessModel[];
   /**
    * The absolute paths of the folders the user added to start sessions in,
    * in the order added. A session's `cwd` need not be one of them.
@@ -185,10 +188,14 @@ export type Command =
   | { type: "agent.models"; agent: AgentId }
   /** Asks which skills the user can run in `cwd`, an absolute path. */
   | { type: "skills.list"; cwd: string }
-  /** Asks which models child sessions can run on besides their parent's own. */
-  | { type: "children.models" }
-  /** Replaces those models, from the next child session started on. */
-  | { type: "children.allow"; models: readonly ChildModel[] }
+  /** Asks which models the user chose. */
+  | { type: "models.chosen"; purpose: Purpose }
+  /** Replaces them. */
+  | {
+      type: "models.choose";
+      purpose: Purpose;
+      models: readonly HarnessModel[];
+    }
   /** Reads the code that pairs a device. */
   | { type: "devices.pairing" }
   /** Disconnects every device and replaces the code. */
@@ -275,7 +282,7 @@ type Values = {
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
   "skills.list": { skills: readonly Skill[] };
-  "children.models": { models: readonly ChildModel[] };
+  "models.chosen": { models: readonly HarnessModel[] };
   /** Null if urd has no port for devices. */
   "devices.pairing": { code: string | null };
   "devices.unpair": { code: string | null };
