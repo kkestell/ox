@@ -10,6 +10,7 @@ anyhow = { workspace = true, features = ["std"] }
 serde_json = { workspace = true, features = ["std"] }
 ur-claude.workspace = true
 ur-harness.workspace = true
+ur-native.workspace = true
 ur-pi.workspace = true
 
 [lints]

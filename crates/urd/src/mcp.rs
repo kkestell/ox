@@ -262,7 +262,7 @@ fn family_tools() -> Vec<Value> {
                 "message":text("The child’s first message."),
                 "directory":text("The existing directory it works in, absolute or relative \
                     to yours. Yours if omitted."),
-                "harness":text("ID of the agent program it runs, such as claude or pi. \
+                "harness":text("ID of the agent program it runs, such as claude or ur. \
                     Yours, with your settings, if omitted. Another needs a model, and an effort \
                     if the model takes one."),
                 "settings":{

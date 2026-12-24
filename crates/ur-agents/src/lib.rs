@@ -6,6 +6,8 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use ur_claude::Claude;
 use ur_harness::{Change, ImageData, Item, Launch, Model, Phase, ToolServer};
+use ur_native::Native;
+pub use ur_native::{login, run as run_agent};
 use ur_pi::Pi;
 
 /// Take the ID of the tool call that an agent program makes with the MCP request `params`, which
@@ -16,6 +18,7 @@ use ur_pi::Pi;
 pub fn take_call_id(params: &mut Value) -> Result<String> {
     ur_pi::take_call_id(params)
         .or_else(|| ur_claude::call_id(params))
+        .or_else(|| ur_native::call_id(params))
         .context("the agent program didn’t say which call this is")
 }
 
@@ -26,11 +29,13 @@ pub enum Harness {
     Pi,
     /// Claude Code.
     Claude,
+    /// Ur's own agent.
+    Native,
 }
 
 impl Harness {
     /// Every harness, the default first.
-    pub const ALL: [Self; 2] = [Self::Pi, Self::Claude];
+    pub const ALL: [Self; 3] = [Self::Pi, Self::Claude, Self::Native];
 
     /// Stable ID, also the name of the harness's directory.
     #[must_use]
@@ -38,6 +43,7 @@ impl Harness {
         match self {
             Self::Pi => ur_pi::ID,
             Self::Claude => ur_claude::ID,
+            Self::Native => ur_native::ID,
         }
     }
 
@@ -47,6 +53,7 @@ impl Harness {
         match self {
             Self::Pi => ur_pi::NAME,
             Self::Claude => ur_claude::NAME,
+            Self::Native => ur_native::NAME,
         }
     }
 
@@ -58,6 +65,7 @@ impl Harness {
         match self {
             Self::Pi => ur_pi::list_models(home),
             Self::Claude => ur_claude::list_models(home),
+            Self::Native => ur_native::list_models(home),
         }
     }
 
@@ -70,6 +78,7 @@ impl Harness {
         match self {
             Self::Pi => ur_pi::listed(line),
             Self::Claude => ur_claude::listed(line),
+            Self::Native => ur_native::listed(line),
         }
     }
 }
@@ -81,6 +90,8 @@ pub enum Agent {
     Pi(Pi),
     /// Claude Code's state.
     Claude(Claude),
+    /// The state of Ur's own agent.
+    Native(Native),
 }
 
 impl Agent {
@@ -106,6 +117,10 @@ impl Agent {
                     Claude::start(session, conversation.is_some(), home, tools, skills);
                 (Self::Claude(claude), launch)
             }
+            Harness::Native => {
+                let (native, launch) = Native::start(session, home, tools, skills);
+                (Self::Native(native), launch)
+            }
         }
     }
 
@@ -115,6 +130,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.configure(setting, value),
             Self::Claude(claude) => claude.configure(setting, value),
+            Self::Native(native) => native.configure(setting, value),
         }
     }
 
@@ -123,6 +139,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.prompt(prompt, images),
             Self::Claude(claude) => claude.prompt(prompt, images),
+            Self::Native(native) => native.prompt(prompt, images),
         }
     }
 
@@ -133,6 +150,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.steer(id, steer, images),
             Self::Claude(claude) => claude.steer(id, steer, images),
+            Self::Native(native) => native.steer(id, steer, images),
         }
     }
 
@@ -141,6 +159,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.interrupt(),
             Self::Claude(claude) => claude.interrupt(),
+            Self::Native(native) => native.interrupt(),
         }
     }
 
@@ -149,6 +168,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.deferred(),
             Self::Claude(claude) => claude.deferred(),
+            Self::Native(_) => Vec::new(),
         }
     }
 
@@ -167,6 +187,7 @@ impl Agent {
         match self {
             Self::Pi(pi) => pi.feed(bytes, phase, items, changes),
             Self::Claude(claude) => claude.feed(bytes, phase, items, changes),
+            Self::Native(native) => native.feed(bytes, phase, items, changes),
         }
     }
 }

@@ -227,6 +227,7 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   expect(page.model.state.server?.agents.map(({ id }) => id)).toEqual([
     "pi",
     "claude",
+    "ur",
   ]);
   const picked = { model: "test/reflect", effort: "high" };
   const { id, folder } = await page.start("work", "Hello", "pi", picked);

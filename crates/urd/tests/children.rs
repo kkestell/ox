@@ -114,7 +114,7 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
         }
         refused(json!({"name":"lost", "message":"three", "directory":"missing"}));
         let unknown = refused(json!({"name":"lost", "message":"three", "harness":"missing"}));
-        assert!(unknown.ends_with("only pi, claude"), "{unknown}");
+        assert!(unknown.ends_with("only pi, claude, ur"), "{unknown}");
     });
     message(&paths, "parent-2", "three").unwrap_err();
     assert_eq!(sessions(&paths).len(), 3);

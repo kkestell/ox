@@ -19,6 +19,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
+use ur_agents::{Harness, run_agent};
 use ur_protocol::Paths;
 
 use crate::conversation::{Sessions, search_path};
@@ -39,7 +40,7 @@ struct Options {
 }
 
 impl Options {
-    fn parse(args: &[String]) -> Option<Self> {
+    fn parse(args: &[&str]) -> Option<Self> {
         let mut options = Self {
             park_after: Duration::from_mins(10),
             remote_port: None,
@@ -48,7 +49,7 @@ impl Options {
             return None;
         };
         for [flag, value] in flags {
-            match flag.as_str() {
+            match *flag {
                 "--park-after" => options.park_after = Duration::from_millis(value.parse().ok()?),
                 "--remote-port" => options.remote_port = Some(value.parse().ok()?),
                 _ => return None,
@@ -58,39 +59,63 @@ impl Options {
     }
 }
 
+const USAGE: &str = "\
+usage: urd [--park-after <milliseconds>] [--remote-port <port>]
+       urd login <provider>
+       urd mcp <socket> <session> <token>
+       urd agent";
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if let [command, socket, session, token] = args.as_slice()
-        && command == "mcp"
-    {
-        let (input, output) = (std::io::stdin().lock(), std::io::stdout());
-        return match mcp::serve(Path::new(socket), session, token, input, output) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("urd mcp: {error:#}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    let Some(options) = Options::parse(&args) else {
-        eprintln!(
-            "usage: urd [--park-after <milliseconds>] [--remote-port <port>]\n       urd mcp <socket> <session> <token>"
-        );
-        return ExitCode::from(2);
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let done = match *args {
+        ["mcp", socket, session, token] => {
+            let (input, output) = (std::io::stdin().lock(), std::io::stdout());
+            mcp::serve(Path::new(socket), session, token, input, output)
+        }
+        ["agent"] => run_agent(),
+        ["login", provider] => login(provider),
+        _ => {
+            let Some(options) = Options::parse(&args) else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            };
+            return daemon(&options);
+        }
     };
-    daemon(&options)
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("urd {}: {error:#}", args[0]);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Create the directory `dir` if it is missing, and keep it to the user.
+fn private(dir: &Path) -> Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .with_context(|| format!("creating {}", dir.display()))?;
+    fs::set_permissions(dir, Permissions::from_mode(0o700))
+        .with_context(|| format!("setting permissions on {}", dir.display()))
+}
+
+/// Give Ur's own agent an account with `provider`.
+fn login(provider: &str) -> Result<()> {
+    let paths = Paths::from_env()?;
+    private(paths.data())?;
+    let home = paths.data().join(Harness::Native.id());
+    private(&home)?;
+    ur_agents::login(&home, provider)
 }
 
 fn prepare() -> Result<(Paths, Log)> {
     let paths = Paths::from_env()?;
     for dir in [paths.state(), paths.data()] {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-            .with_context(|| format!("creating {}", dir.display()))?;
-        fs::set_permissions(dir, Permissions::from_mode(0o700))
-            .with_context(|| format!("setting permissions on {}", dir.display()))?;
+        private(dir)?;
     }
     let log = Log::open(&paths.log()).context("opening the daemon log")?;
     Ok((paths, log))

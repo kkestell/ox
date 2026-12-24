@@ -71,7 +71,7 @@ stopping the work.
 
 ### Agents and settings
 
-- Choose a harness, Pi or Claude Code, for each session, and the model,
+- Choose a harness, Pi, Claude Code, or Ur's own, for each session, and the model,
   reasoning effort, and approval mode it starts on, under the composer.
   - One picker lists the models of every harness, with a slider for the efforts
     the model takes. Search it by model name, ID, or harness.
@@ -79,6 +79,16 @@ stopping the work.
     One that can't answer says why, and you can still pick another's.
   - It suggests what you last used with the harness.
   - A session that can't start as chosen says why and leaves its draft.
+- Run models without another agent program, on Ur's own harness.
+  - `urd login chatgpt` signs in through the browser and uses your ChatGPT
+    subscription. `urd login opencode-go` and `urd login openrouter` ask for an
+    API key. Ur keeps the accounts in a file only you can read.
+  - The picker lists the models your ChatGPT account and OpenCode Go offer now,
+    and OpenRouter's of the last half year that can call tools.
+  - It loads the `AGENTS.md`, or else the `CLAUDE.md`, of the session's folder
+    and of each folder above it.
+  - A request that fails for the moment is tried twice more. A conversation that
+    nears what the model can read goes on from a summary the model writes.
 - Change the model or reasoning effort at any time.
   - During a turn, a change waits for the turn to end, and you can still steer
     the turn. The next turn waits for the change. Every client shows what is
@@ -90,7 +100,7 @@ stopping the work.
   - Agents resume saved conversations where the harness supports it.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
-  - Pi and Claude Code get no other tools but Ur's.
+  - No harness gets other tools but Ur's.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 - Choose in Settings, from the models and efforts each harness offers, those
@@ -173,7 +183,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Pi and Claude Code have nine Ur session tools:
+Every harness has nine Ur session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -224,12 +234,12 @@ cannot message each other.
   - Scroll up to pause following, then jump back to the latest entry.
   - Keep your reading position when expanding entries or revealing older history.
 - See under the composer how much of the subscription behind the session's model
-  is used: Claude Code's, and in Pi OpenCode Go's and ChatGPT's.
+  is used: Claude Code's, OpenCode Go's, and ChatGPT's.
   - Each limit shows the share used, how that compares with the time gone, and
     how long until it resets. Sessions on one subscription share the latest
     reading.
   - A phone shows the share used of the shortest limit. Tap it for the rest.
-  - ChatGPT's comes through the `openai-codex` login of your own Pi, in
+  - In Pi, ChatGPT's comes through the `openai-codex` login of your own Pi, in
     `~/.pi/agent`, because OpenAI doesn't tell the login Ur's Pi runs on.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
