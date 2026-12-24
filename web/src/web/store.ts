@@ -35,6 +35,7 @@ async function sharing(init?: RequestInit) {
 export const store = new Model({
   path: () => location.pathname,
   push: (path) => history.pushState(null, "", path),
+  replace: (path) => history.replaceState(null, "", path),
   onNavigate(listener) {
     addEventListener("popstate", listener);
     return () => removeEventListener("popstate", listener);

@@ -70,6 +70,8 @@ export type Host = {
   path(): string;
   /** Adds `path` to the browser's history, showing it in the address bar. */
   push(path: string): void;
+  /** Changes the current history entry without adding another. */
+  replace(path: string): void;
   /** Calls `listener` when the user moves through history. Returns a stop. */
   onNavigate(listener: () => void): () => void;
   /** Whether the page is what the user's keys go to. */
@@ -604,7 +606,10 @@ export class Model {
     this.dropDraft(id);
     const { route } = this.state;
     if (route.kind === "draft" && route.id === id) {
-      this.navigate({ kind: "session", id: started.session });
+      // Back should skip the draft that just became this session.
+      const session: Route = { kind: "session", id: started.session };
+      this.host.replace(pathOf(session));
+      this.arrive(session);
     }
   }
 

@@ -107,6 +107,9 @@ class Page {
       push: (path) => {
         this.path = path;
       },
+      replace: (path) => {
+        this.path = path;
+      },
       onNavigate: () => () => {},
       focused: () => this.focused,
       onFocus: (listener) => {

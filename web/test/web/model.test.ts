@@ -103,6 +103,7 @@ type Sent = {
 /** A browser page running the model against a server the test plays. */
 class Page {
   path: string;
+  readonly previous: string[] = [];
   readonly sent: Sent[] = [];
   readonly model: Model;
   private events: ConnectionEvents | undefined;
@@ -122,6 +123,10 @@ class Page {
     const host: Host = {
       path: () => this.path,
       push: (next) => {
+        this.previous.push(this.path);
+        this.path = next;
+      },
+      replace: (next) => {
         this.path = next;
       },
       onNavigate: (listener) => {
@@ -388,6 +393,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   expect(page.state.drafts.size).toBe(0);
   expect(page.state.route).toEqual({ kind: "session", id: "s9" });
   expect(page.path).toBe("/session/s9");
+  expect(page.previous).toEqual(["/"]);
   expect(page.commands().at(-1)).toEqual(watch("s9"));
 });
 
