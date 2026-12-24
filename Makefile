@@ -3,9 +3,10 @@
 CARGO_TARGET_DIR ?= target
 SCREENSHOTS_DIR ?= target/screenshots
 
-# Serve the web client on this machine, restarting on changes. It talks to the running urd.
+# Run Ur: urd, and the web client, which restarts on changes. Both stop together.
 dev: web-deps
-	cd web && bun --watch src/index.ts
+	cargo build --locked -p urd --target-dir "$(CARGO_TARGET_DIR)"
+	"$(CARGO_TARGET_DIR)/debug/urd" & trap "kill $$!" EXIT; cd web && bun --watch src/index.ts
 
 web-deps:
 	cd web && bun install --frozen-lockfile

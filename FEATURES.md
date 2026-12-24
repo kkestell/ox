@@ -238,8 +238,8 @@ cannot message each other.
 
 ### Daemon, persistence, and recovery
 
-- Run the web server on localhost. It connects to the per-user daemon, `urd`,
-  over a private Unix socket.
+- Run Ur with `make dev`. It serves the page on localhost and runs the per-user
+  daemon, `urd`, which the page reaches over a private Unix socket.
   - Reach it from your other devices over a VPN: `UR_WEB_HOST=<name> make dev`
     also serves it at that name or address of this computer. Open it by exactly
     that name. It asks for no password, so anyone who can reach the address can
