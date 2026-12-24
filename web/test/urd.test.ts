@@ -96,6 +96,7 @@ class Page {
   private path = "/";
   private focused = true;
   private onFocus = () => {};
+  private ws: WebSocket | undefined;
   /** The body of each notice shown, by tag. */
   readonly notices = new Map<string, string>();
   readonly model: Model;
@@ -124,7 +125,7 @@ class Page {
       connect: (events) =>
         new Connection(
           events,
-          () => socket(server.url.origin),
+          () => (this.ws = socket(server.url.origin)),
           (path) => folder(server.url.origin, path),
           kept(),
         ),
@@ -142,6 +143,17 @@ class Page {
   focus(focused: boolean) {
     this.focused = focused;
     this.onFocus();
+  }
+
+  /** Loses the connection at once, with whatever was on its way. */
+  drop() {
+    const { ws } = this;
+    if (!ws) throw new Error("not connected");
+    const closed = ws.onclose;
+    ws.onclose = null;
+    ws.onmessage = null;
+    ws.close();
+    closed?.call(ws, new CloseEvent("close"));
   }
 
   /** Resolves once `ready` holds, which the test's own deadline bounds. */
@@ -311,6 +323,15 @@ test("a long conversation opens at its end, and the rest comes when asked for", 
   other.model.navigate({ kind: "session", id });
   await other.until((state) => state.server?.watched?.id === id);
   expect(other.watched?.entries).toEqual(page.watched?.entries.slice(1) ?? []);
+  // Losing the connection, before or after asking, is no failure to tell of.
+  const asked = other.model.readEarlier();
+  other.drop();
+  await asked;
+  await other.model.readEarlier();
+  expect(other.model.state.dialog).toBeNull();
+  expect(other.watched?.entries).toHaveLength(32);
+  // The transcript starts over once connected again.
+  await other.until(({ server }) => server?.resets === 2);
   // Asked for twice at once, as scrolling does, it comes once.
   await Promise.all([other.model.readEarlier(), other.model.readEarlier()]);
   expect(other.watched?.entries).toEqual(page.watched?.entries ?? []);

@@ -287,12 +287,13 @@ export class Model {
 
   /**
    * Reads more of the watched session's transcript, before what the page has
-   * of it, unless that is all or more is on its way.
+   * of it, unless that is all, more is on its way or the link is down.
    */
   async readEarlier() {
-    const watched = this.state.server?.watched;
+    const { link, server } = this.state;
+    const watched = server?.watched;
     const before = watched?.entries[0]?.id ?? 0;
-    if (!watched || before === 0 || this.extending) return;
+    if (link !== "open" || !watched || before === 0 || this.extending) return;
     this.extending = true;
     await this.run("Can’t Show Earlier Messages", {
       type: "session.readEarlier",

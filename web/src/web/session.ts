@@ -215,8 +215,8 @@ export type Command =
   | { type: "session.watch"; session: SessionId | null }
   /**
    * Reads more of the watched session's entries, those before the one with the
-   * ID `before`. They come in a `session.earlier`, unless the page stops
-   * watching first.
+   * ID `before`. They come in a `session.earlier`, unless the watch ends
+   * first, with its connection or for another.
    */
   | { type: "session.readEarlier"; session: SessionId; before: number }
   /**

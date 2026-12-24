@@ -313,9 +313,10 @@ export class Connection implements Socket {
       const lost: Pick<Pending<never>, "reject">[] = [
         ...this.pending.values(),
         ...(this.watch === null ? [] : [this.watch]),
-        ...(this.watch?.earlier ? [this.watch.earlier] : []),
       ];
       this.pending.clear();
+      // The next connection's watch starts the transcript over.
+      this.watch?.earlier?.resolve(null);
       this.watch = null;
       this.sessions.clear();
       this.usage = [];
