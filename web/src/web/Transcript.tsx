@@ -136,7 +136,7 @@ function ToolRow({
           {view.note !== "" && (
             <span className={styles.toolNote}> {view.note}</span>
           )}
-        </span>
+        </span>{" "}
         {!active && detail !== "" && (
           <span
             className={classNames(

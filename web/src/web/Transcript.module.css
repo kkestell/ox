@@ -167,27 +167,15 @@
   color: var(--color-error);
 }
 
-/* The title and how the call went, on one line until the row is open. */
+/* The title and how the call went, wrapped as one text. */
 .toolLine {
-  display: flex;
   flex: 1;
-  align-items: baseline;
   min-width: 0;
 }
 
 .toolTitle {
-  overflow: hidden;
+  margin-inline-end: var(--space-3);
   color: var(--color-label);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.summary[aria-expanded="true"] .toolLine {
-  display: block;
-}
-
-.summary[aria-expanded="true"] .toolLine > * {
-  white-space: normal;
 }
 
 .toolTitle code {
@@ -200,19 +188,11 @@
 }
 
 .status {
-  flex: none;
-  margin-inline-start: var(--space-4);
   font-size: var(--text-xs);
 }
 
-/* An error's first line takes the room the title leaves, or a quarter of the row. */
 .status.failed {
-  flex: 1 1 0;
-  min-width: 25%;
-  overflow: hidden;
   color: var(--color-error);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .status.asking {
