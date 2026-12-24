@@ -82,6 +82,9 @@ stopping the work.
     changing a session's. With none on, you pick from them all. A session keeps
     what it is on.
   - A session that can't start as chosen says why and leaves its draft.
+- `urd login` lists the providers you can sign in to with `urd login <provider>`.
+  - `urd login claude` runs Claude Code's sign-in for Ur, separate from your
+    usual Claude Code account settings.
 - Run models without another agent program, on Ur's own harness.
   - `urd login chatgpt` signs in through the browser and uses your ChatGPT
     subscription. `urd login opencode-go` and `urd login openrouter` ask for an

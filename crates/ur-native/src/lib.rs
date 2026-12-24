@@ -20,7 +20,7 @@ mod tests;
 
 pub use adapter::{Native, call_id, list_models, listed};
 pub use agent::run;
-pub use provider::login;
+pub use provider::providers;
 
 /// Ur's ID for its own agent, also the name of its directory.
 pub const ID: &str = "ur";

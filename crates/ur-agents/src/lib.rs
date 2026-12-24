@@ -5,9 +5,44 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use ur_claude::Claude;
-use ur_harness::{Change, ImageData, Item, Launch, Model, Phase, ToolServer};
+use ur_harness::{Change, ImageData, Item, Launch, Model, Phase, Provider, ToolServer};
 use ur_native::Native;
-pub use ur_native::login;
+
+/// Every sign-in this build offers, with the harness that owns it.
+pub fn providers() -> impl Iterator<Item = (Harness, Provider)> {
+    Harness::ALL.into_iter().flat_map(|harness| {
+        let offered = match harness {
+            Harness::Native => ur_native::providers(),
+            Harness::Claude => ur_claude::providers(),
+        };
+        offered.into_iter().map(move |provider| (harness, provider))
+    })
+}
+
+/// Resolve the argument of `urd login`.
+///
+/// # Errors
+/// If no harness offers `id`.
+pub fn provider(id: &str) -> Result<(Harness, Provider)> {
+    providers()
+        .find(|(_, provider)| provider.id == id)
+        .with_context(|| {
+            let ids: Vec<_> = providers().map(|(_, provider)| provider.id).collect();
+            format!("no provider {id}, only {}", ids.join(", "))
+        })
+}
+
+#[test]
+fn provider_ids_are_unique_across_harnesses() {
+    let mut ids = std::collections::HashSet::new();
+    for (_, provider) in providers() {
+        assert!(
+            ids.insert(provider.id),
+            "duplicate provider {}",
+            provider.id
+        );
+    }
+}
 
 /// The ID of the tool call that an agent program makes with the MCP request `params`, which the
 /// call's [`Item::Tool`] has too.

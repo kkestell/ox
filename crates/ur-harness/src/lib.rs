@@ -3,9 +3,20 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+/// A provider a harness can sign the user in to, even before it has an account.
+#[derive(Debug)]
+pub struct Provider {
+    /// The argument to `urd login`, unique across harnesses.
+    pub id: &'static str,
+    /// Name to show.
+    pub name: &'static str,
+    /// Sign in interactively, given the harness's own directory.
+    pub login: fn(&Path) -> anyhow::Result<()>,
+}
 
 /// How one piece of work finished.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

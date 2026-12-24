@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use rustix::termios::{LocalModes, OptionalActions, isatty, tcgetattr, tcsetattr};
 use ur_harness::Usage;
 use ureq::Agent;
@@ -243,17 +243,24 @@ impl Providers {
 /// A header's name and value.
 pub type Header = (&'static str, String);
 
-/// Have the user sign in to the provider with the ID `provider`, and keep the account in `home`,
-/// the harness's own directory.
-///
-/// # Errors
-/// If there is no such provider, or it refuses the account.
-pub fn login(home: &Path, provider: &str) -> Result<()> {
-    let mut all = Provider::ALL.into_iter();
-    let Some(provider) = all.find(|known| known.id() == provider) else {
-        let ids = Provider::ALL.map(Provider::id).join(", ");
-        bail!("no provider {provider}, only {ids}");
-    };
+/// The same providers as for model discovery, including those not yet signed in.
+#[must_use]
+pub fn providers() -> Vec<ur_harness::Provider> {
+    Provider::ALL
+        .into_iter()
+        .map(|provider| ur_harness::Provider {
+            id: provider.id(),
+            name: provider.name(),
+            login: match provider {
+                Provider::ChatGpt => |home| login(home, Provider::ChatGpt),
+                Provider::OpenCodeGo => |home| login(home, Provider::OpenCodeGo),
+                Provider::OpenRouter => |home| login(home, Provider::OpenRouter),
+            },
+        })
+        .collect()
+}
+
+fn login(home: &Path, provider: Provider) -> Result<()> {
     let addresses = Addresses::default();
     let client = http::client();
     let vault = Vault::new(home);
