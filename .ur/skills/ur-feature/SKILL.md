@@ -1,6 +1,6 @@
 ---
 name: ur-feature
-description: Take an Ur feature from a short plan the user approves, through building and code review, to a one-page report. Use only when the user asks for this skill.
+description: Take an Ur feature from a short plan the user approves, through building and code review, to a one-page report.
 argument-hint: "[feature]"
 ---
 
