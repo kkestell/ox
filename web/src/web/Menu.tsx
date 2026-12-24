@@ -2,6 +2,7 @@ import { Check, type LucideIcon } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type Ref,
   type RefObject,
   useImperativeHandle,
@@ -10,6 +11,7 @@ import {
 } from "react";
 import { classNames } from "./classNames";
 import { menuPosition, type Point } from "./geometry";
+import { lacksLongPress, watchLongPress } from "./longPress";
 import styles from "./Menu.module.css";
 import popover from "./Popover.module.css";
 
@@ -27,9 +29,10 @@ type MenuItem = {
 /** Opens a menu that has no button at a point, as a right-click does. */
 export type MenuHandle = { openAt(point: Point): void };
 
-/** Props that open `menu` at the pointer on right-click. */
+/** Props that open `menu` at the pointer on right-click or a long press. */
 export function menuTrigger(menu: RefObject<MenuHandle | null>) {
   return {
+    "data-opens-menu": true,
     onContextMenu(event: MouseEvent) {
       event.preventDefault();
       const point = { x: event.clientX, y: event.clientY };
@@ -44,6 +47,14 @@ export function menuTrigger(menu: RefObject<MenuHandle | null>) {
         once: true,
         capture: true,
       });
+    },
+    onPointerDown(event: PointerEvent) {
+      if (event.pointerType !== "touch" || !lacksLongPress()) return;
+      const point = { x: event.clientX, y: event.clientY };
+      const open = () => menu.current?.openAt(point);
+      // The release closes the menu as a press outside. Opened again before
+      // the next frame, it never looks closed.
+      watchLongPress(event, event.currentTarget, open, open);
     },
   };
 }

@@ -242,7 +242,8 @@ cannot message each other.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
 - Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
-  the open one, and on its side both.
+  the open one, and on its side both. Touch and hold a workspace, draft,
+  archived session or process for the menu a right-click opens.
 
 ### Daemon, persistence, and recovery
 
