@@ -19,7 +19,6 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
-use ur_agents::Harness;
 use ur_protocol::Paths;
 
 use crate::conversation::{Sessions, search_path};
@@ -61,7 +60,7 @@ impl Options {
 
 const USAGE: &str = "\
 usage: urd [--park-after <milliseconds>] [--remote-port <port>]
-       urd login <provider>
+       urd login [<provider>]
        urd mcp <socket> <session> <token>";
 
 fn main() -> ExitCode {
@@ -71,6 +70,13 @@ fn main() -> ExitCode {
         ["mcp", socket, session, token] => {
             let (input, output) = (std::io::stdin().lock(), std::io::stdout());
             mcp::serve(Path::new(socket), session, token, input, output)
+        }
+        ["login"] => {
+            println!("Available providers:");
+            for (_, provider) in ur_agents::providers() {
+                println!("  {:<14} {}", provider.id, provider.name);
+            }
+            Ok(())
         }
         ["login", provider] => login(provider),
         _ => {
@@ -101,13 +107,14 @@ fn private(dir: &Path) -> Result<()> {
         .with_context(|| format!("setting permissions on {}", dir.display()))
 }
 
-/// Give Ur's own agent an account with `provider`.
-fn login(provider: &str) -> Result<()> {
+/// Sign in with the harness that offers `id`.
+fn login(id: &str) -> Result<()> {
+    let (harness, provider) = ur_agents::provider(id)?;
     let paths = Paths::from_env()?;
     private(paths.data())?;
-    let home = paths.data().join(Harness::Native.id());
+    let home = paths.data().join(harness.id());
     private(&home)?;
-    ur_agents::login(&home, provider)
+    (provider.login)(&home)
 }
 
 fn prepare() -> Result<(Paths, Log)> {

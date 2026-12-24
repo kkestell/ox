@@ -220,6 +220,32 @@ fn environment(home: &Path) -> Vec<(OsString, Option<OsString>)> {
         .collect()
 }
 
+/// Claude Code manages its own account for Ur.
+#[must_use]
+pub fn providers() -> Vec<ur_harness::Provider> {
+    vec![ur_harness::Provider {
+        id: ID,
+        name: NAME,
+        login,
+    }]
+}
+
+fn login(home: &Path) -> Result<()> {
+    let mut command = std::process::Command::new(PROGRAM);
+    for (key, value) in environment(home) {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    let status = command
+        .args(["auth", "login"])
+        .status()
+        .context("starting `claude auth login`")?;
+    ensure!(status.success(), "`claude auth login` failed: {status}");
+    Ok(())
+}
+
 /// How to ask Claude, with its files in `home`, for its models. [`listed`] reads the answer.
 #[must_use]
 pub fn list_models(home: &Path) -> Launch {
