@@ -171,7 +171,6 @@
 @media (pointer: coarse) and (orientation: portrait) {
   .corner,
   .window > [role="separator"],
-  .window:not([data-route="none"]) .sidebar,
   .sidebar[hidden] + .detail .header::before {
     display: none;
   }
@@ -185,7 +184,7 @@
   }
 
   /* Its width there is the user's, for a wider window. */
-  .window[data-route="none"] .sidebar,
+  .window .sidebar,
   .processes {
     position: absolute;
     inset: 0;
@@ -195,6 +194,35 @@
 
   .processes {
     top: var(--header-height);
+  }
+
+  .window:not([data-route="none"]) .sidebar {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .window {
+      --open-duration: 300ms;
+      overflow: clip;
+    }
+
+    .window:not([data-route="none"]) .sidebar {
+      transition: visibility 0s var(--open-duration);
+    }
+
+    .window:not([data-route="none"]) .detail {
+      background: var(--color-background);
+      transition: translate var(--open-duration) ease-out;
+    }
+
+    .window[data-route="none"] .detail {
+      translate: 100% 0;
+    }
+
+    .window[data-route="none"] .status {
+      left: -50%;
+    }
   }
 
   /* The connection's status shows over the sessions too. */
