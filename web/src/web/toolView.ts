@@ -11,6 +11,7 @@ export type ToolIcon =
   | "edit"
   | "files"
   | "search"
+  | "image"
   | "web"
   | "shell"
   | "directory"
@@ -271,6 +272,13 @@ const grep: Show = (input, output, short) => {
   };
 };
 
+const showImage: Show = (input, _output, short) => ({
+  icon: "image",
+  verb: "Show",
+  subject: short(text(input, "path")),
+  code: true,
+});
+
 const webSearch: Show = (input, output) => {
   const domains = input.get("domains");
   const view = {
@@ -442,6 +450,7 @@ const tools = new Map<string, Show>([
       note: input.has("before") ? "earlier page" : "",
     }),
   ],
+  ["show_image", showImage],
   [
     "notify_user",
     () => ({ icon: "notify", verb: "Will notify you when this turn ends" }),
@@ -529,6 +538,7 @@ const shown = new Map([
   ["edit", ["path", "old_string", "new_string"]],
   ["glob", ["pattern", "path"]],
   ["grep", ["pattern", "path", "glob"]],
+  ["show_image", ["path"]],
   ["web_search", ["query", "domains"]],
   ["web_fetch", ["url"]],
   ["shell", ["command", "description"]],

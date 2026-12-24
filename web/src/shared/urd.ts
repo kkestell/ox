@@ -148,7 +148,7 @@ export type Usage = {
   limits: readonly UsageLimit[];
 };
 
-/** An image of a message, whose contents `read_image` gets. */
+/** An image of a message or a tool call, whose contents `read_image` gets. */
 export type Image = { id: string };
 
 export type Message = {
@@ -226,6 +226,8 @@ export type Output =
       more: boolean;
       skipped: string | null;
     }
+  /** The user was shown an image, a copy of its file as it was then. */
+  | { type: "shown"; image: Image; caption: string }
   | { type: "pages"; pages: readonly Page[] }
   | {
       type: "fetched";

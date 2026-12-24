@@ -170,11 +170,11 @@ stopping the work.
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
-  write to or stop a shell command, and before they read, search, move, or start
-  a child session outside the session's current directory. It asks before every
-  web search and fetch, which send data off the machine. It resolves symlinks
-  to decide what is outside. Reading the full output of the session's own
-  commands, or the skills in `~/.config/ur/skills`, never asks.
+  write to or stop a shell command, and before they read, show, search, move, or
+  start a child session outside the session's current directory. It asks before
+  every web search and fetch, which send data off the machine. It resolves
+  symlinks to decide what is outside. Reading the full output of the session's
+  own commands, or the skills in `~/.config/ur/skills`, never asks.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
@@ -220,7 +220,9 @@ cannot message each other.
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - Expand reasoning and thinking summaries where the agent provides them.
-- See the images of your prompts, and open one full size in its own tab.
+- See the images of your prompts, and those an agent shows you with `show_image`,
+  whole and with a caption. Open one full size in its own tab. Ur keeps a copy, so
+  an image stays when its file changes or goes.
 - Inspect tool calls.
   - See what each call does and to what, such as “Edit src/main.rs +2 −1”, and
     whether it is running, waiting for your approval, failed, or cancelled.

@@ -61,8 +61,8 @@ CREATE TABLE inbox (
     -- Whether it waits to begin a turn of its own.
     queued INTEGER NOT NULL DEFAULT 0
 ) STRICT;
--- The contents of messages' images. An inbox row takes its images with it unless the agent took
--- the message, which leaves them to the conversation.
+-- The contents of the images of messages and tool calls. An inbox row takes its images with it
+-- unless the agent took the message, which leaves them to the conversation.
 CREATE TABLE images (
     id TEXT PRIMARY KEY,
     inbox INTEGER REFERENCES inbox(id) ON DELETE CASCADE,
@@ -593,6 +593,19 @@ impl Store {
         let changed = (self.db.lock().unwrap()).execute(sql, [prompt, id])?;
         ensure!(changed == 1, TAKEN);
         Ok(())
+    }
+
+    /// Save the contents of an image that a tool call shows.
+    pub fn keep(&self, contents: &ImageData) -> Result<Image> {
+        let image = Image {
+            id: uuid::Uuid::new_v4().to_string(),
+            media_type: contents.media_type,
+        };
+        (self.db.lock().unwrap()).execute(
+            "INSERT INTO images VALUES (?, NULL, ?)",
+            params![image.id, contents.base64],
+        )?;
+        Ok(image)
     }
 
     /// The contents of image `id` in base64.

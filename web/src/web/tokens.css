@@ -132,6 +132,8 @@
   --empty-state-text-width: 360px;
   --menu-min-width: 176px;
   --model-picker-width: 320px;
+  /* Under a finger. It cuts a row short, which shows that the models scroll. */
+  --model-picker-max-height: 460px;
   --slider-track-height: 4px;
   --slider-thumb-size: 16px;
   --row-height: 32px;
@@ -148,6 +150,7 @@
   --tool-detail-max-height: 320px;
   --skill-menu-max-height: 280px;
   --sent-image-size: 160px;
+  --whole-image-max-height: 480px;
   --preview-image-size: 64px;
   /* Two rows and part of the next, so Send and Stop stay in reach. */
   --previews-max-height: 160px;

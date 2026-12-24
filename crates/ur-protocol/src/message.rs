@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
+use ur_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChildName};
 
@@ -102,6 +102,13 @@ pub enum ToolCall {
         /// The glob that the files' paths match, if not all are searched.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         glob: Option<String>,
+    },
+    /// Show the user an image file.
+    ShowImage {
+        /// The file.
+        path: String,
+        /// What it shows, for the user.
+        caption: String,
     },
 }
 
@@ -263,6 +270,13 @@ pub enum Output {
         more: bool,
         /// Why part was not searched, if any was not.
         skipped: Option<String>,
+    },
+    /// The user was shown an image.
+    Shown {
+        /// A copy of the file as it was then.
+        image: Image,
+        /// What it shows.
+        caption: String,
     },
     /// The pages a web search found.
     Pages {
@@ -570,7 +584,7 @@ pub enum RequestBody {
         /// The prompt's ID.
         prompt: i64,
     },
-    /// Read the contents of an image attached to a message.
+    /// Read the contents of an image of a message or a tool call.
     ReadImage {
         /// The image's ID.
         image: String,
@@ -861,7 +875,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::{Author, Choice, Image, ImageType, UsageLimit};
+    use ur_harness::{Author, Choice, ImageType, UsageLimit};
 
     use super::*;
 
@@ -1294,6 +1308,16 @@ mod tests {
         wire(
             &Output::Started { session: 7 },
             r#"{"type":"started","session":7}"#,
+        );
+        wire(
+            &Output::Shown {
+                image: Image {
+                    id: "<id>".into(),
+                    media_type: ImageType::Png,
+                },
+                caption: "Red".into(),
+            },
+            r#"{"type":"shown","image":{"id":"<id>","media_type":"image/png"},"caption":"Red"}"#,
         );
     }
 

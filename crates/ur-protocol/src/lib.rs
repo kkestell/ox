@@ -77,7 +77,7 @@ mod name;
 mod paths;
 
 #[doc(inline)]
-pub use attachments::Attachments;
+pub use attachments::{Attachments, media_type};
 #[doc(inline)]
 pub use connection::Connection;
 #[doc(inline)]

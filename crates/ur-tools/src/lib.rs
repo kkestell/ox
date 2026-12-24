@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, ensure};
-use ur_protocol::{Output, ToolCall};
+use ur_protocol::{Image, ImageData, Output, ToolCall};
 
 /// Bytes of a file or of search results that one call returns.
 const BUDGET: usize = 16 * 1024;
@@ -88,7 +88,8 @@ fn path(call: &ToolCall) -> &str {
     match call {
         ToolCall::Read { path, .. }
         | ToolCall::Write { path, .. }
-        | ToolCall::Edit { path, .. } => path,
+        | ToolCall::Edit { path, .. }
+        | ToolCall::ShowImage { path, .. } => path,
         ToolCall::Glob { path, .. } | ToolCall::Grep { path, .. } => {
             path.as_deref().unwrap_or_default()
         }
@@ -103,14 +104,19 @@ pub struct Tools {
 
 impl Tools {
     /// Carry out `plan`. Nothing begins once `cancelled`, and a search
-    /// ends early.
+    /// ends early. `keep` saves the contents of an image that the call shows.
     ///
     /// # Errors
     /// If the call fails or was cancelled.
     ///
     /// # Panics
     /// If an earlier change panicked.
-    pub fn run(&self, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<Output> {
+    pub fn run(
+        &self,
+        plan: &Plan,
+        cancelled: impl Fn() -> bool,
+        keep: impl Fn(&ImageData) -> Result<Image>,
+    ) -> Result<Output> {
         let Plan { call, target, .. } = plan;
         let given = path(call);
         let _changing = plan.changes().then(|| self.changing.lock().unwrap());
@@ -134,6 +140,10 @@ impl Tools {
                 glob.as_deref(),
                 cancelled,
             ),
+            ToolCall::ShowImage { caption, .. } => Ok(Output::Shown {
+                image: keep(&files::image(target)?)?,
+                caption: caption.clone(),
+            }),
         }
     }
 }

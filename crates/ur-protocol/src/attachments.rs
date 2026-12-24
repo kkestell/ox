@@ -14,8 +14,9 @@ impl Attachments {
     pub const LIMIT: usize = 10 << 20;
 }
 
-/// The format of the image file `bytes`, if an agent reads it.
-fn media_type(bytes: &[u8]) -> Option<ImageType> {
+/// The format of the image file that starts with `bytes`, if an agent reads it.
+#[must_use]
+pub fn media_type(bytes: &[u8]) -> Option<ImageType> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some(ImageType::Png),
         [0xff, 0xd8, 0xff, ..] => Some(ImageType::Jpeg),

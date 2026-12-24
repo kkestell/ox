@@ -4,7 +4,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use ur_protocol::Output;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use ur_protocol::{Attachments, ImageData, Output, media_type};
 
 use crate::{BUDGET, clip};
 
@@ -80,6 +82,25 @@ pub(crate) fn read(path: &Path, offset: Option<usize>, limit: Option<usize>) -> 
         lines,
         cut,
         next,
+    })
+}
+
+/// The image in the file at `path`.
+pub(crate) fn image(path: &Path) -> Result<ImageData> {
+    let size = require_file(path)?.len();
+    let most = Attachments::LIMIT;
+    ensure!(
+        size <= most as u64,
+        "{} is too large: an image can have {} MiB",
+        path.display(),
+        most >> 20
+    );
+    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let media_type = media_type(&bytes)
+        .with_context(|| format!("{} is not a PNG, JPEG, GIF or WebP image", path.display()))?;
+    Ok(ImageData {
+        media_type,
+        base64: STANDARD.encode(bytes),
     })
 }
 

@@ -358,6 +358,24 @@ fn session_tools() -> Vec<Value> {
     ]
 }
 
+/// The tool that shows the user an image.
+fn image_tool() -> Value {
+    let text = |description: &str| json!({"type":"string", "description":description});
+    reading(tool(
+        "show_image",
+        "Show the user an image file: a PNG, JPEG, GIF or WebP of at most 10 MiB. It appears in \
+            the conversation, on whichever device they read it, and stays there if the file \
+            changes or goes. Use it whenever they ask to see something, or a picture tells them \
+            more than words, such as a screenshot of a page you changed. Never tell them to open \
+            a file or open one on this computer instead: they may be away from it.",
+        &json!({
+            "path":text("The file’s path, absolute or relative to your working directory."),
+            "caption":text("What it shows, in a few words. The user reads it under the image."),
+        }),
+        &["path", "caption"],
+    ))
+}
+
 /// The tool that reaches the user.
 fn user_tool() -> Value {
     tool(
@@ -563,7 +581,7 @@ pub fn serve(
                         vec![directory_tool()],
                         family_tools(),
                         session_tools(),
-                        vec![user_tool()],
+                        vec![image_tool(), user_tool()],
                     ]
                     .concat();
                     answer(&id, "result", &json!({"tools":tools}))?;
@@ -640,6 +658,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "list_models",
         "list_sessions",
         "read_session",
+        "show_image",
         "notify_user",
     ];
     assert_eq!(names, expected);
