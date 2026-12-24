@@ -17,7 +17,7 @@ const percent = (value: number) => `${value}%`;
 
 /**
  * A subscription's limits: how much of each is used, and when it resets. A
- * phone has room for the shortest alone, which opens the rest.
+ * phone has room for how much of the shortest is used, which opens the rest.
  */
 export function UsageBars({ limits }: { limits: readonly UsageLimit[] }) {
   const id = useId();
@@ -75,7 +75,7 @@ function Limit({ limit, now }: { limit: UsageLimit; now: number }) {
         <span className={styles.elapsed} style={{ left: percent(elapsed) }} />
       </span>
       <span className={styles.percent}>{percent(limit.used)}</span>
-      <span>{left}</span>
+      <span className={styles.left}>{left}</span>
     </span>
   );
 }

@@ -63,6 +63,13 @@
   padding-inline: var(--space-4);
 }
 
+/* One line there, which cuts a long model's name short. */
+@media (pointer: coarse) {
+  .strip {
+    flex-wrap: nowrap;
+  }
+}
+
 .pickers {
   display: flex;
   gap: var(--space-4);

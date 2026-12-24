@@ -229,7 +229,7 @@ cannot message each other.
   - Each limit shows the share used, how that compares with the time gone, and
     how long until it resets. Sessions on one subscription share the latest
     reading.
-  - A phone shows the shortest limit. Tap it for all of them.
+  - A phone shows the share used of the shortest limit. Tap it for the rest.
   - ChatGPT's comes through the `openai-codex` login of your own Pi, in
     `~/.pi/agent`, because OpenAI doesn't tell the login Ur's Pi runs on.
 - Show, hide, or resize the sidebar. The app follows the system's light or

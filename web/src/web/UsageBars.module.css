@@ -68,6 +68,11 @@
   display: none;
 }
 
+/* What it opens shows these. */
+.shortest :is(.bar, .left) {
+  display: none;
+}
+
 .popover {
   padding: var(--space-5) var(--space-6);
 }
@@ -100,7 +105,9 @@
 
   .shortest {
     display: block;
+    flex: none;
     min-height: var(--row-height);
+    margin-inline-start: auto;
     padding: 0;
     border: 0;
     background: transparent;

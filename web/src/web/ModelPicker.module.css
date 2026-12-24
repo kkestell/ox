@@ -9,6 +9,7 @@
   padding: 0;
   background: transparent;
   color: var(--color-label-secondary);
+  white-space: nowrap;
 }
 
 .trigger svg,
@@ -23,7 +24,6 @@
   color: var(--color-label);
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .trigger:disabled {
