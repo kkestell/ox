@@ -138,7 +138,7 @@ test("a command is named by its description, and only a bad exit is told", () =>
     ran({ ended: { at: 1, exit, stopped: false } });
   expect(ended({ code: 0 })).toMatchObject({ verb: "Build", detail: "" });
   expect(ended({ code: 2 }).detail).toBe("exit 2");
-  expect(ran("background").detail).toBe("background");
+  expect(ran("background").detail).toBe("");
   expect(ended({ code: 0 }).bodies).toEqual([
     code("make", "sh", null),
     { kind: "text", text: "done\n" },

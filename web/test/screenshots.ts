@@ -279,7 +279,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     { CallStarted: id },
   ]);
   await send("wait");
-  await transcript.getByText("Running", { exact: true }).waitFor();
+  await transcript.getByRole("img", { name: "Running" }).waitFor();
   const written = callTool(server, "write", input);
   await capture("20-approval", transcript.getByText("Waiting for approval"));
   const approval = tab.getByRole("region", { name: "Approve write" });

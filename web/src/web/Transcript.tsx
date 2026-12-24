@@ -112,21 +112,19 @@ function ToolRow({
   onToggle: () => void;
 }) {
   const active = status === "running" && !asking;
-  const Icon = asking
-    ? CircleAlert
-    : active
-      ? LoaderCircle
-      : toolIcons[view.icon];
+  const Icon = asking ? CircleAlert : toolIcons[view.icon];
   const detail = asking
     ? "Waiting for approval"
-    : status === "running"
-      ? "Running"
-      : status === "cancelled"
-        ? "Cancelled"
-        : view.detail || (status === "failed" ? "Failed" : "");
+    : status === "cancelled"
+      ? "Cancelled"
+      : view.detail || (status === "failed" ? "Failed" : "");
   const summary = (
     <>
-      <Icon aria-hidden className={classNames(active && "spin")} />
+      {active ? (
+        <LoaderCircle role="img" aria-label="Running" className="spin" />
+      ) : (
+        <Icon aria-hidden />
+      )}
       <span className={styles.toolLine}>
         <span className={styles.toolTitle}>
           {view.verb}
@@ -137,14 +135,16 @@ function ToolRow({
             <span className={styles.toolNote}> {view.note}</span>
           )}
         </span>
-        <span
-          className={classNames(
-            styles.status,
-            asking ? styles.asking : styles[status],
-          )}
-        >
-          {detail}
-        </span>
+        {!active && detail !== "" && (
+          <span
+            className={classNames(
+              styles.status,
+              asking ? styles.asking : styles[status],
+            )}
+          >
+            {detail}
+          </span>
+        )}
       </span>
     </>
   );

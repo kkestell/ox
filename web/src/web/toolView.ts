@@ -316,12 +316,7 @@ const shell: Show = (input, output) => {
   return {
     icon: "shell",
     verb: text(input, "description"),
-    detail:
-      ended !== null
-        ? exitOf(ended.exit, ended.stopped)
-        : ran === null
-          ? ""
-          : "background",
+    detail: ended === null ? "" : exitOf(ended.exit, ended.stopped),
     bodies: [
       {
         kind: "code",
