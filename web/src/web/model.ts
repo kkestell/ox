@@ -873,10 +873,6 @@ export class Model {
     await this.run("Can’t Stop the Turn", { type: "session.cancel", session });
   }
 
-  async stop(session: SessionId) {
-    await this.run("Can’t Close Session", { type: "session.stop", session });
-  }
-
   async archive(session: SessionId) {
     await this.run("Can’t Archive Session", {
       type: "session.archive",

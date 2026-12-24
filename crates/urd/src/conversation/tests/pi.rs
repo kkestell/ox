@@ -523,7 +523,7 @@ fn unavailable_model_or_invalid_output_fails_startup() {
         let (mut c, _) = start_with(Vec::new());
         assert_eq!(c.feed(format!("{input}\n").as_bytes()), Some(Command::Stop));
         assert_eq!(send(&mut c, "no"), None);
-        assert_eq!(c.stop(), None);
+        assert_eq!(c.park(), None);
         c.exited(ChildExit::Code(0));
         assert!(matches!(c.session.state, State::Stopped(Stop::Failed(_))));
     }

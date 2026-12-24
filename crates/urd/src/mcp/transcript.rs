@@ -111,9 +111,7 @@ pub fn state(session: &SessionInfo) -> String {
         SessionState::Working { .. } => "working".into(),
         SessionState::Interrupting(_) => "being interrupted".into(),
         SessionState::Stopping => "stopping".into(),
-        SessionState::Stopped(Stop::Parked | Stop::User | Stop::Interrupted) => {
-            "idle, no agent running".into()
-        }
+        SessionState::Stopped(Stop::Parked | Stop::Interrupted) => "idle, no agent running".into(),
         SessionState::Stopped(Stop::Failed(error)) => format!("failed: {error}"),
         SessionState::Stopped(Stop::Exited(exit)) => format!("agent exited: {exit:?}"),
     };

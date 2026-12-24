@@ -211,46 +211,17 @@ fn an_interrupt_stops_the_turns_commands_and_holds_word_of_earlier_ones() {
 }
 
 #[test]
-fn stop_and_archive_end_every_command() {
+fn archiving_ends_every_command() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &["--park-after", "1"]);
     let agent = Agent::working(&paths, ApprovalMode::Yolo);
     agent.call("shell", &waits_for("first")).unwrap();
     finish(&agent, 2);
     idle(&paths);
-    agent.work(3);
-    let session = agent.id;
-    agent.accepted(RequestBody::StopSession { session });
-    assert_eq!(ended(&paths, 0), (TERMINATED, true));
-
-    let refused = ResponseBody::Error {
-        message: "session is not running".into(),
-    };
-    until("the agent stopping", || {
-        let state = common::session(&paths, "project-1").state;
-        (state == SessionState::Stopped(Stop::User)).then_some(())
-    });
-    let stop = || request(&paths, RequestBody::StopSession { session });
-    assert_eq!(stop(), refused);
-
-    // One whose agent is parked too, which it pauses like any other.
-    agent.work(4);
-    agent.call("shell", &waits_for("second")).unwrap();
-    finish(&agent, 5);
-    idle(&paths);
-    assert!(!common::session(&paths, "project-1").paused);
-    assert_eq!(stop(), ResponseBody::Accepted);
-    assert!(common::session(&paths, "project-1").paused);
-    assert_eq!(ended(&paths, 1), (TERMINATED, true));
-
-    agent.work(6);
-    agent.call("shell", &waits_for("third")).unwrap();
-    finish(&agent, 7);
-    idle(&paths);
-    let archived = true;
+    let (session, archived) = (agent.id, true);
     agent.accepted(RequestBody::ArchiveSession { session, archived });
-    assert_eq!(ended(&paths, 2), (TERMINATED, true));
-    assert_eq!(received(&paths, "project", 7).len(), 7);
+    assert_eq!(ended(&paths, 0), (TERMINATED, true));
+    assert_eq!(received(&paths, "project", 2).len(), 2);
 }
 
 #[test]

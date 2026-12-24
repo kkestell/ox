@@ -627,14 +627,6 @@ impl Store {
         Ok(())
     }
 
-    /// Pause session `id`, which has no agent.
-    pub fn pause(&self, id: i64) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
-        let tx = db.transaction()?;
-        pause(&tx, id)?;
-        Ok(tx.commit()?)
-    }
-
     /// Save a message of Ur's own for session `id`, which a pause or archiving only holds back.
     pub fn notify(&self, id: i64, message: &Message<ImageData>) -> Result<()> {
         add(&self.db.lock().unwrap(), id, message, false).map(|_| ())

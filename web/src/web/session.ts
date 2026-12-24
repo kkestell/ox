@@ -236,8 +236,6 @@ export type Command =
     }
   /** Ends a running session's turn and leaves the session open. */
   | { type: "session.cancel"; session: SessionId }
-  /** Ends a session's process, with its turn, and stores it. */
-  | { type: "session.stop"; session: SessionId }
   /** Archives an idle session, ending its process. */
   | { type: "session.archive"; session: SessionId }
   | { type: "session.unarchive"; session: SessionId }

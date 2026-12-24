@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use ur_protocol::{
     Approval, ApprovalMode, Attachments, ChildModel, Choice, Connection, Decision, Hello,
     HelloReply, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody,
-    SessionInfo, SessionState, read_message, write_message,
+    SessionInfo, SessionState, Stop, read_message, write_message,
 };
 
 pub fn urd() -> &'static Path {
@@ -339,6 +339,35 @@ pub fn idle(paths: &Paths, id: i64) {
         let state = sessions.find(|session| session.id == id).unwrap().state;
         matches!(state, SessionState::Ready | SessionState::Stopped(_)).then_some(())
     });
+}
+
+/// Has the user stop the turn session `id` is working on, and waits for its end.
+pub fn interrupt(paths: &Paths, id: i64) {
+    let work = until("the agent working", || {
+        let mut sessions = sessions(paths).into_iter();
+        match sessions.find(|session| session.id == id).unwrap().state {
+            SessionState::Working { work } => Some(work),
+            _ => None,
+        }
+    });
+    let interrupt = RequestBody::Interrupt { session: id, work };
+    assert_eq!(request(paths, interrupt), ResponseBody::Accepted);
+    idle(paths, id);
+}
+
+/// Ends the idle agent of session `id`, so its next prompt starts another.
+pub fn park(paths: &Paths, id: i64) {
+    let archive = |archived| {
+        let session = id;
+        request(paths, RequestBody::ArchiveSession { session, archived })
+    };
+    assert_eq!(archive(true), ResponseBody::Accepted);
+    until("the agent parking", || {
+        let mut sessions = sessions(paths).into_iter();
+        let state = sessions.find(|session| session.id == id).unwrap().state;
+        (state == SessionState::Stopped(Stop::Parked)).then_some(())
+    });
+    assert_eq!(archive(false), ResponseBody::Accepted);
 }
 
 /// Waits for the agent in `folder` to have taken `count` messages and returns them.

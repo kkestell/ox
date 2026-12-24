@@ -109,26 +109,26 @@ fn read_call(status: ToolStatus) -> Item {
 }
 
 #[test]
-fn stop_is_final_even_if_replies_arrive_before_exit() {
+fn an_end_is_final_even_if_replies_arrive_before_exit() {
     let mut interrupted = working();
     interrupted.interrupt(1).unwrap();
     for mut c in [start_with(Vec::new()).0, ready(), working(), interrupted] {
-        assert_eq!(c.stop(), Some(Command::Stop));
+        assert_eq!(c.park(), Some(Command::Stop));
         assert!(matches!(c.session.state, State::Stopping { .. }));
         finish(&mut c);
         assert_eq!(send(&mut c, "no"), None);
         assert_eq!(c.interrupt(1), None);
         c.exited(ChildExit::Code(0));
-        assert_eq!(c.session.state, State::Stopped(Stop::User));
+        assert_eq!(c.session.state, State::Stopped(Stop::Parked));
         assert_eq!(send(&mut c, "no"), None);
-        assert_eq!(c.stop(), None);
+        assert_eq!(c.park(), None);
     }
 }
 
 #[test]
 fn only_the_users_stop_pauses_a_session() {
-    let mut stopped = ready().session;
-    assert!(stopped.stop());
+    let mut stopped = working().session;
+    assert!(stopped.interrupt(1));
     assert!(stopped.unsaved().paused);
     let mut parked = ready().session;
     assert!(parked.park());
@@ -328,7 +328,8 @@ fn an_image_lasts_as_long_as_its_message() {
     save(&store, id, &mut s);
     store.withdraw(id, waiting[1].id, false).unwrap();
     assert_eq!(store.image(&images[2]).unwrap(), png().base64);
-    store.pause(id).unwrap();
+    assert!(s.interrupt(1));
+    save(&store, id, &mut s);
     drop(store);
     let (store, _) = store::Store::open(&path).unwrap();
     assert_eq!(store.image(&images[0]).unwrap(), png().base64);
@@ -994,7 +995,7 @@ fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
     assert_eq!(begin(&mut c), None);
     assert_eq!(asked(deliver(&mut c)), ("model", "loopback/reflect".into()));
 
-    c.stop().unwrap();
+    c.park().unwrap();
     assert_eq!(choose(&mut c, "model", "loopback/reflect"), None);
     c.exited(ChildExit::Code(0));
     assert_eq!(pending(&c).0, [("model", "loopback/reflect")]);

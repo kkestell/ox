@@ -468,7 +468,7 @@ pub struct SessionInfo {
     pub refused: Option<String>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
-    /// The user stopped its agent or work and has not prompted it since: it refuses other
+    /// The user stopped its work and has not prompted it since: it refuses other
     /// sessions' messages, and those waiting stay until the user does.
     pub paused: bool,
     /// When its agent's tool calls need approval.
@@ -486,7 +486,7 @@ pub struct SessionInfo {
     pub state: SessionState,
 }
 
-/// Stop is available while an agent runs, except while stopping.
+/// What its agent is doing, if it has one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SessionState {
     /// Waiting for the agent.
@@ -511,8 +511,6 @@ pub enum SessionState {
 pub enum Stop {
     /// Created, archived, or idle for the park period.
     Parked,
-    /// The user chose Stop.
-    User,
     /// The daemon stopped while the agent ran.
     Interrupted,
     /// Startup or communication failed.
@@ -778,12 +776,6 @@ pub enum RequestBody {
         /// Work ID, so a late interrupt cannot stop the next answer.
         work: usize,
     },
-    /// Stop the agent and the session's shell commands, drop the user's prompts waiting and pause
-    /// the session; the next Send resumes the conversation. Refused if neither runs.
-    StopSession {
-        /// Session ID.
-        session: i64,
-    },
     /// Archive or unarchive a session and its children, stopping the agents and shell
     /// commands of those archived.
     /// Archiving is refused while one of them works or has a message to take, and unarchiving
@@ -908,7 +900,7 @@ pub enum ResponseBody {
         session: i64,
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
-    /// `InterruptChild`, Stop, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
+    /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `urd` saved
     /// `AllowModels`.
     Accepted,
@@ -1111,13 +1103,6 @@ mod tests {
                 },
             },
             r#"{"id":3,"type":"configure","session":42,"setting":"model","value":"claude-haiku-5-5"}"#,
-        );
-        wire(
-            &Request {
-                id: 4,
-                body: RequestBody::StopSession { session: 42 },
-            },
-            r#"{"id":4,"type":"stop_session","session":42}"#,
         );
         wire(
             &Request {

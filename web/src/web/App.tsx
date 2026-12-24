@@ -7,7 +7,6 @@ import {
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
-  Power,
   SearchX,
   Settings,
   TriangleAlert,
@@ -123,7 +122,6 @@ function Failure() {
  * and never acts on the one shown after it.
  */
 function SessionMenu({ id }: { id: SessionId }) {
-  const phase = useStore((state) => state.server?.sessions.get(id)?.phase);
   const archived = useStore(
     (state) => state.server?.sessions.get(id)?.archived ?? false,
   );
@@ -142,15 +140,6 @@ function SessionMenu({ id }: { id: SessionId }) {
         label="Session"
         align="end"
         items={[
-          {
-            id: "close",
-            label: "Close Session",
-            icon: Power,
-            onSelect:
-              phase === "ready" || phase === "running"
-                ? () => void store.stop(id)
-                : undefined,
-          },
           archived
             ? {
                 id: "unarchive",

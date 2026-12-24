@@ -285,18 +285,18 @@ fn a_child_has_its_first_message_before_anyone_sees_it() {
 }
 
 #[test]
-fn a_stopped_session_refuses_messages_and_holds_reports_until_the_user_prompts_it() {
+fn an_interrupted_session_refuses_messages_and_holds_reports_until_the_user_prompts_it() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
     let parent = start(&paths, "parent", "claude");
     child(&paths, "tests", "stream");
     received(&paths, "tests", 1);
-    let stop = |session| request(&paths, RequestBody::StopSession { session });
-    assert_eq!(stop(parent), ResponseBody::Accepted);
-    until("the parent stopping", || {
-        let state = session(&paths, "parent-1").state;
-        (state == SessionState::Stopped(Stop::User)).then_some(())
-    });
+    let stop = |session| {
+        common::idle(&paths, session);
+        assert_eq!(send(&paths, session, "wait"), ResponseBody::Accepted);
+        common::interrupt(&paths, session);
+    };
+    stop(parent);
     fs::write(paths.state().join("tests/finish"), []).unwrap();
     let db = Connection::open(paths.database()).unwrap();
     until("the report waiting", || {
@@ -311,14 +311,11 @@ fn a_stopped_session_refuses_messages_and_holds_reports_until_the_user_prompts_i
     assert!(!session(&paths, "parent-1").paused);
 
     let tests = session(&paths, "tests").id;
-    assert_eq!(stop(tests), ResponseBody::Accepted);
+    stop(tests);
     let refused = message(&paths, "tests", "more").unwrap_err();
     assert!(refused.contains("the user stopped"), "{refused}");
     // A prompt no agent could take leaves the session as it was.
-    until("the child stopping", || {
-        let state = session(&paths, "tests").state;
-        (state == SessionState::Stopped(Stop::User)).then_some(())
-    });
+    common::park(&paths, tests);
     let aside = common::break_pi(&paths);
     assert!(matches!(
         send(&paths, tests, "go on"),
@@ -355,8 +352,10 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
     assert_eq!(told(&paths, 2)[1], report("kid", "halfway"));
 
     let session = session(&paths, "kid").id;
-    let stopped = request(&paths, RequestBody::StopSession { session });
-    assert_eq!(stopped, ResponseBody::Accepted);
+    common::idle(&paths, session);
+    let archived = true;
+    let archive = RequestBody::ArchiveSession { session, archived };
+    assert_eq!(request(&paths, archive), ResponseBody::Accepted);
     until("the child's agent ending", || {
         let refused = call(&paths, "kid", "send_message", &up).err()?;
         assert_eq!(refused, "this agent has been stopped");
@@ -389,8 +388,8 @@ fn a_parent_interrupts_its_child_and_gives_it_other_work() {
     interrupt(json!({"name":"tests", "message":"three"})).unwrap();
     let completed = report("tests", "Turn completed.\\n\\nthree");
     assert_eq!(told(&paths, 3)[2], completed);
-    let stop = RequestBody::StopSession { session: tests };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    assert_eq!(send(&paths, tests, "wait"), ResponseBody::Accepted);
+    common::interrupt(&paths, tests);
     let refused = interrupt(json!({"name":"tests"})).unwrap_err();
     assert!(refused.contains("the user stopped"), "{refused}");
     let unknown = interrupt(json!({"name":"parent-1"})).unwrap_err();
@@ -442,14 +441,11 @@ fn a_family_is_archived_and_restored_together() {
     // A parent archives its child alone, which keeps the user's pause.
     assert_eq!(send(&paths, tests, "wait two"), ResponseBody::Accepted);
     received(&paths, "tests", 2);
-    let stop = RequestBody::StopSession { session: tests };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
+    common::interrupt(&paths, tests);
     assert_eq!(send(&paths, parent, "go on"), ResponseBody::Accepted);
     told(&paths, 2);
     let name = json!({"name":"tests"});
-    until("the child stopping", || {
-        call(&paths, "parent", "archive_session", &name).ok()
-    });
+    call(&paths, "parent", "archive_session", &name).unwrap();
     assert_eq!(archived(), [false, true]);
     let refused = message(&paths, "tests", "more").unwrap_err();
     assert_eq!(refused, "session is archived");

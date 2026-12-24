@@ -147,9 +147,9 @@ export function draftTitle(draft: Draft) {
 
 /** What a session row's status dot says. */
 export const phaseLabels: Record<SessionPhase, string> = {
-  stored: "Closed",
+  stored: "Parked",
   opening: "Opening",
   ready: "Open",
   running: "Running",
-  closing: "Closing",
+  closing: "Parking",
 };

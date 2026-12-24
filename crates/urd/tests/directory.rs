@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use ur_protocol::{Approval, ApprovalMode, Decision, Paths, RequestBody};
+use ur_protocol::{Approval, ApprovalMode, Decision, Paths};
 
 use common::{Agent, idle, no, received, roots, scripted, session, until};
 
@@ -90,8 +90,8 @@ fn an_agent_can_leave_a_directory_that_is_gone() {
     let [project, other] = ["project", "other"].map(|name| folder(&paths, name));
     agent.call("set_directory", &to("../other")).unwrap();
     fs::remove_dir(&other).unwrap();
-    let session = agent.id;
-    agent.accepted(RequestBody::StopSession { session });
+    common::interrupt(&paths, agent.id);
+    common::park(&paths, agent.id);
     agent.work(2);
     let lost = shell(&agent, "pwd").unwrap_err();
     let running = format!("running bash in {}: ", other.display());

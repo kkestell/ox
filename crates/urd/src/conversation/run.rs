@@ -140,7 +140,6 @@ pub(crate) enum Action {
     Interrupt(usize),
     /// Interrupt any work and drop the messages waiting, for the session's parent.
     Cancel,
-    Stop,
     /// Allow or deny the tool call waiting for the approval with this ID.
     Answer(String, Decision),
     /// Mark what has this ID read.
@@ -944,7 +943,6 @@ impl Sessions {
                     }
                     Ok(())
                 }
-                Action::Stop => self.stop_parked(id),
                 Action::Edit(prompt, message) => {
                     self.store.edit(id, prompt, &message)?;
                     self.publish_waiting(id)
@@ -962,14 +960,6 @@ impl Sessions {
             .send(Input::Request(action, reply))
             .map_err(|_closed| anyhow!("the agent stopped"))?;
         result.recv().context("the agent stopped")?
-    }
-
-    /// Stop the shell commands of session `id`, whose locked slot is empty, and pause it.
-    fn stop_parked(&self, id: i64) -> Result<()> {
-        ensure!(self.abandon_processes(id, None), NOT_RUNNING);
-        self.store.pause(id)?;
-        self.publish(id, |info| info.paused = true);
-        self.publish_waiting(id)
     }
 
     /// Tell those watching session `id`, whose locked slot is empty, what waits for its agent.
@@ -1211,7 +1201,7 @@ fn exit(status: ExitStatus) -> ChildExit {
 
 impl Conversation {
     fn act(&mut self, sessions: &Sessions, id: i64, action: &Action) -> Result<Option<Command>> {
-        let command = match action {
+        match action {
             Action::Cancel => {
                 sessions.store.recall(id)?;
                 self.session.wait(sessions.store.waiting(id)?);
@@ -1221,46 +1211,39 @@ impl Conversation {
                     sessions.abandon_processes(id, Some(work));
                     return Ok(command);
                 }
-                return Ok(None);
+                Ok(None)
             }
             Action::Answer(approval, decision) => {
                 let answered = self.session.answer(approval, decision);
                 ensure!(answered, "the call no longer waits for approval");
-                return Ok(None);
+                Ok(None)
             }
             Action::Read(unread) => {
                 self.session.read(unread);
-                return Ok(None);
+                Ok(None)
             }
             Action::Configure(setting, value) => {
                 self.session.choose(setting.clone(), value.clone())?;
-                return Ok(None);
+                Ok(None)
             }
             Action::Edit(prompt, message) => {
                 sessions.store.edit(id, *prompt, message)?;
                 self.session.wait(sessions.store.waiting(id)?);
-                return Ok(None);
+                Ok(None)
             }
             Action::Remove(prompt) => {
                 sessions.store.remove(id, *prompt)?;
                 self.session.wait(sessions.store.waiting(id)?);
-                return Ok(None);
+                Ok(None)
             }
-            Action::Interrupt(work) => self.interrupt(*work),
-            Action::Stop => self.stop(),
-        };
-        let command = command.context("action not available for this session and work")?;
-        // After the turn, so none starts for it later.
-        match action {
             Action::Interrupt(work) => {
+                let command = self.interrupt(*work);
+                ensure!(command.is_some(), "the session isn’t doing this work");
+                // After the turn, so none starts for it later.
                 sessions.abandon_processes(id, Some(*work));
+                Ok(command)
             }
-            Action::Stop => {
-                sessions.abandon_processes(id, None);
-            }
-            _ => (),
         }
-        Ok(Some(command))
     }
 
     /// Bring the agent of a session that doesn't exist yet to run on the settings chosen for it.

@@ -321,9 +321,9 @@ impl Sessions {
         Ok(())
     }
 
-    /// Stop the running commands of session `id`, only those of `work` if it is given, and
-    /// return whether there are any. No message tells of their end.
-    pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) -> bool {
+    /// Stop the running commands of session `id`, only those of `work` if it is given. No message
+    /// tells of their end.
+    pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) {
         let processes = self.processes(id);
         let mut list = processes.list.lock().unwrap();
         let mut stopping = false;
@@ -337,7 +337,6 @@ impl Sessions {
         if stopping {
             self.publish_processes(id, &list);
         }
-        stopping
     }
 
     fn all_processes(&self) -> Vec<Arc<Processes>> {

@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use serde_json::json;
-use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody, SessionState};
+use ur_protocol::{ApprovalMode, Paths, RequestBody, ResponseBody};
 
 use common::{
     Agent, prompt, received, request, roots, scripted, session, started, starting, until,
@@ -72,11 +72,7 @@ fn a_prompt_no_agent_could_take_leaves_the_session_unread() {
     let start = starting(&paths, "startup", "pi", &[], ApprovalMode::Yolo, "one");
     let session = started(request(&paths, start));
     let first = unread(&paths, "startup-1", None);
-    accepted(&paths, RequestBody::StopSession { session });
-    until("the agent stopping", || {
-        let state = common::session(&paths, "startup-1").state;
-        matches!(state, SessionState::Stopped(_)).then_some(())
-    });
+    common::park(&paths, session);
     let current = || common::session(&paths, "startup-1").unread;
     assert_eq!(current().as_ref(), Some(&first));
     fs::remove_file(folder.join("start")).unwrap();

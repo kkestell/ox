@@ -430,7 +430,6 @@ fn carry_out(
             accepted(sessions.set_mode(session, mode))
         }
         RequestBody::Interrupt { session, work } => act(session, Action::Interrupt(work)),
-        RequestBody::StopSession { session } => act(session, Action::Stop),
         RequestBody::ArchiveSession { session, archived } => {
             accepted(sessions.archive(session, archived))
         }

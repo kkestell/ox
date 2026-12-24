@@ -190,12 +190,6 @@ export class Connection implements Socket {
         }
         return null;
       }
-      case "session.stop":
-        await this.request({
-          type: "stop_session",
-          session: Number(command.session),
-        });
-        return null;
       case "session.archive":
       case "session.unarchive":
         await this.request({

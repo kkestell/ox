@@ -104,10 +104,6 @@ impl Conversation {
         cancelled.then(|| Command::Write(self.agent.interrupt()))
     }
 
-    fn stop(&mut self) -> Option<Command> {
-        self.session.stop().then_some(Command::Stop)
-    }
-
     fn park(&mut self) -> Option<Command> {
         self.session.park().then_some(Command::Stop)
     }
@@ -115,12 +111,7 @@ impl Conversation {
     fn feed(&mut self, mut bytes: &[u8]) -> Option<Command> {
         if matches!(
             self.session.state,
-            State::Stopping { working: false, .. }
-                | State::Stopping {
-                    reason: Stop::Failed(_),
-                    ..
-                }
-                | State::Stopped(_)
+            State::Stopping { .. } | State::Stopped(_)
         ) {
             return None;
         }

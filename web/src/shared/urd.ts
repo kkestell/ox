@@ -59,7 +59,7 @@ export type Setting = {
 export type Exit = { code: number } | { signal: number };
 
 export type Stop =
-  "Parked" | "User" | "Interrupted" | { Failed: string } | { Exited: Exit };
+  "Parked" | "Interrupted" | { Failed: string } | { Exited: Exit };
 
 export type SessionState =
   | "Starting"
@@ -329,7 +329,6 @@ export type RequestBody =
   | { type: "mark_read"; session: number; unread: string }
   | { type: "stop_process"; session: number; process: string }
   | { type: "interrupt"; session: number; work: number }
-  | { type: "stop_session"; session: number }
   | { type: "archive_session"; session: number; archived: boolean };
 
 /** Every response carries the ID of the request it answers. */

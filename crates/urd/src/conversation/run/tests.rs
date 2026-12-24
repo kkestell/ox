@@ -80,9 +80,11 @@ impl Urd {
         });
     }
 
-    fn stop(&self, id: i64) {
-        self.sessions.request(id, Action::Stop).unwrap();
-        self.reaches(id, &SessionState::Stopped(Stop::User));
+    /// Ends the session's idle agent.
+    fn park(&self, id: i64) {
+        self.sessions.archive(id, true).unwrap();
+        self.reaches(id, &SessionState::Stopped(Stop::Parked));
+        self.sessions.archive(id, false).unwrap();
     }
 
     fn lines(&self, directory: &str, file: &str) -> Vec<String> {
@@ -119,7 +121,7 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
     let root = tempfile::tempdir().unwrap();
     let urd = Urd::open(&root);
     let launching = urd.start("launching");
-    urd.stop(launching);
+    urd.park(launching);
     let other = urd.start("other");
     let sessions = &urd.sessions;
     thread::scope(|scope| {
@@ -137,8 +139,7 @@ fn a_launch_under_way_delays_no_other_session_and_is_the_only_one() {
             sessions.send(other, &from_user("text"), false).unwrap();
             urd.takes("other", &["begin", "text"]);
             urd.reaches(other, &SessionState::Ready);
-            urd.stop(other);
-            sessions.archive(other, true).unwrap();
+            urd.park(other);
             done.send(()).unwrap();
         });
         let result = finished.recv_timeout(HANG);
@@ -178,7 +179,7 @@ fn a_held_queue_starts_no_agent_once_its_own_parks() {
     let root = tempfile::tempdir().unwrap();
     let urd = Urd::open(&root);
     let id = urd.start("held");
-    urd.stop(id);
+    urd.park(id);
     let sessions = &urd.sessions;
     sessions
         .store

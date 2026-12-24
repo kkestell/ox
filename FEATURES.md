@@ -18,9 +18,8 @@ stopping the work.
   - Identify sessions by their first prompt and activity indicator.
   - See named child sessions beneath their parents.
   - Open a session directly by URL. The browser tab shows its title.
-- Close a session and resume it later with a prompt.
-- Archive an idle or stopped session with its children, read its history, and
-  unarchive them together.
+- Archive an idle session with its children, read its history, and unarchive
+  them together.
 
 ### Unread sessions and notifications
 
@@ -138,8 +137,8 @@ stopping the work.
   note naming the file that has it all until 16 later commands or a restart of
   urd replace it.
 - A command's whole process group ends with it. Interrupting a turn stops the
-  commands it started. Stop and Archive stop all of the session's, even if its
-  agent is parked.
+  commands it started. Archiving stops all of the session's, even if its agent
+  is parked.
 - When urd stops, it stops every command, and the next urd tells the agents.
 - See running and finished commands in the Processes panel, with their times and
   how they ended, and stop one there. Badges count those running over five

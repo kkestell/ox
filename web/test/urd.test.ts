@@ -254,9 +254,10 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   );
   expect(page.watched?.settings).toHaveLength(1);
 
-  // Another page finds it all, and a closed session opens for a prompt.
-  await page.model.stop(id);
+  // Another page finds it all, and a parked session takes a prompt.
+  await page.model.archive(id);
   await page.until((state) => state.server?.watched?.phase === "stored");
+  await page.model.unarchive(id);
   const other = new Page();
   await other.until(({ link }) => link === "open");
   other.model.navigate({ kind: "session", id });
@@ -671,8 +672,9 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   await page.until(({ link }) => link === "open");
   const { id } = await page.start("pictured", "Hello");
   await page.until(settled(id));
-  await page.model.stop(id);
+  await page.model.archive(id);
   await page.until(({ server }) => server?.watched?.phase === "stored");
+  await page.model.unarchive(id);
   // The scripted Pi would be slow to read as much.
   breakPi();
   const images = [png(8), png(imagesLimit - 8)];

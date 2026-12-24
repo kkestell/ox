@@ -83,7 +83,7 @@ impl Server<'_> {
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("start"), []).unwrap();
         let session = self.begin(checkout);
-        self.stop(session);
+        common::park(self.paths, session);
         fs::remove_file(dir.join("start")).unwrap();
         session
     }
@@ -142,12 +142,12 @@ impl Server<'_> {
         });
     }
 
-    fn stop(&self, session: i64) {
-        assert_eq!(
-            request(self.paths, RequestBody::StopSession { session }),
-            ResponseBody::Accepted
-        );
-        assert_eq!(self.stopped(session), "User");
+    /// Archives the session, which ends its idle agent.
+    fn archive(&self, session: i64) {
+        let archived = true;
+        let archive = RequestBody::ArchiveSession { session, archived };
+        assert_eq!(request(self.paths, archive), ResponseBody::Accepted);
+        assert_eq!(self.stopped(session), "Parked");
     }
 }
 
@@ -246,7 +246,8 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         assert_eq!(reader.reply(request), outcome);
     }
     assert_eq!(summary().state, SessionState::Ready);
-    server.stop(id);
+    server.archive(id);
+    assert_eq!(summary().state, SessionState::Ready);
     assert_eq!(summary().state, SessionState::Stopping);
     let stopped = summary();
     drop(server);
@@ -305,10 +306,14 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
             SessionState::Ready,
         ],
     );
-    server.stop(id);
+    server.archive(id);
     open(
         3,
-        &[SessionState::Stopping, SessionState::Stopped(Stop::User)],
+        &[
+            SessionState::Ready,
+            SessionState::Stopping,
+            SessionState::Stopped(Stop::Parked),
+        ],
     );
 }
 
@@ -372,8 +377,6 @@ fn stalled_conversation_does_not_block_output_or_commands() {
     }
     assert_eq!(suffix, huge);
     server.ready(id);
-    server.stop(id);
-    server.stop(other);
 }
 
 fn from_user(text: &str) -> Message {
@@ -411,7 +414,7 @@ fn continued() -> [Value; 3] {
 }
 
 #[test]
-fn independent_sessions_and_stop_during_work_survive_reopen() {
+fn independent_sessions_and_interrupted_work_survive_reopen() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
     let a = server.start("one checkout", "wait a");
@@ -425,8 +428,8 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
     server.ready(c);
     assert_eq!(server.state(a), json!({"Working":1}));
     assert_eq!(server.state(b), json!({"Working":1}));
-    for session in [a, b, c] {
-        server.stop(session);
+    for session in [a, b] {
+        common::interrupt(&paths, session);
     }
     assert!(
         fs::read_to_string(paths.state().join("other/received"))
@@ -436,7 +439,6 @@ fn independent_sessions_and_stop_during_work_survive_reopen() {
     drop(server);
     let reopened = serve(&paths);
     for (session, prompt) in [(a, "wait a"), (b, "wait b")] {
-        assert_eq!(reopened.state(session), json!({"Stopped":"User"}));
         assert_eq!(reopened.items(session), work(prompt, "Interrupted"));
     }
     assert_eq!(
@@ -523,7 +525,7 @@ fn next_stop(list: &mut Client, session: i64) -> (Stop, bool) {
 }
 
 #[test]
-fn stopped_sessions_resume_after_stop_archive_restart_and_park() {
+fn sessions_resume_after_archive_restart_and_park() {
     let (_dir, paths) = roots();
     let server = serve(&paths);
     let session = server.start("resume", "one");
@@ -670,7 +672,6 @@ fn competing_sends_reach_one_child_and_interrupt_drops_a_steer() {
     server.ready(session);
     server.send(session, "follow up");
     server.ready(session);
-    server.stop(session);
     let [begun, pid] = ["begin", first].map(|prompt| agent(&paths, "delayed", prompt));
     assert_eq!(
         fs::read_to_string(paths.state().join("delayed/received")).unwrap(),
@@ -939,8 +940,6 @@ fn failed_and_blocked_agents_leave_another_session_usable() {
     server.ready(healthy);
     assert_eq!(server.items(healthy)[3..], work("still here", "Completed"));
     assert_eq!(server.state(blocked), json!({"Working":1}));
-    server.stop(blocked);
-    server.stop(healthy);
 }
 
 #[test]
@@ -1309,10 +1308,7 @@ fn pi_resumes_its_context() {
     configure("effort", "low");
     let body = pi.ask("Think a little.", "Done.");
     assert!(chosen(&body, "low"), "{body}");
-    let mut list = watch(&paths);
-    let stop = RequestBody::StopSession { session };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
-    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    common::park(&paths, session);
     configure("effort", "high");
     let body = pi.ask("Which tree?", "A maple.");
     assert!(chosen(&body, "high"), "{body}");
@@ -1675,10 +1671,7 @@ fn claude_resumes_its_context() {
         let messages = body["messages"].to_string();
         messages.contains(answer) && messages.contains(contents)
     };
-    let mut list = watch(&paths);
-    let stop = RequestBody::StopSession { session };
-    assert_eq!(request(&paths, stop), ResponseBody::Accepted);
-    assert_eq!(next_stop(&mut list, session), (Stop::User, false));
+    common::park(&paths, session);
     let body = claude.ask("Which tree?", "A maple.");
     assert!(context(&body, "Red maple."), "{body}");
     drop(daemon);
@@ -1751,7 +1744,7 @@ fn settings_chosen_without_an_agent_or_before_a_restart_apply_when_one_starts() 
     let (_dir, paths) = roots();
     let server = serve(&paths);
     let id = server.begin("chosen");
-    server.stop(id);
+    common::park(&paths, id);
     assert!(matches!(
         configure(&paths, id, "effort", "high"),
         ResponseBody::Error { .. }

@@ -221,14 +221,6 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Session").click();
   await capture("12-session-menu", menuItem("Archive"));
-  await menuItem("Close Session").click();
-  await capture(
-    "13-closed",
-    sidebar
-      .getByRole("button", { name: title })
-      .getByRole("img", { name: "Closed" }),
-  );
-  await button("Session").click();
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture(

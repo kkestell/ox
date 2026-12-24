@@ -171,7 +171,7 @@ pub(super) fn close(item: &mut Item, stop: Option<&Stop>) -> bool {
     match item {
         Item::Tool { status, .. } if *status == ToolStatus::Pending => {
             *status = match stop {
-                None | Some(Stop::Parked | Stop::User | Stop::Exited(_)) => ToolStatus::NotRun,
+                None | Some(Stop::Parked | Stop::Exited(_)) => ToolStatus::NotRun,
                 Some(Stop::Interrupted | Stop::Failed(_)) => ToolStatus::Unknown,
             };
         }
@@ -804,15 +804,6 @@ impl Session {
         }
     }
 
-    /// Stop the agent for the user.
-    pub fn stop(&mut self) -> bool {
-        let stopping = self.end(Stop::User);
-        if stopping {
-            self.pause();
-        }
-        stopping
-    }
-
     /// Stop the idle agent until a message needs it.
     pub fn park(&mut self) -> bool {
         self.end(Stop::Parked)
@@ -841,7 +832,7 @@ impl Session {
         } = &self.state
         {
             self.finish(match reason {
-                Stop::Parked | Stop::User | Stop::Interrupted => Outcome::Interrupted,
+                Stop::Parked | Stop::Interrupted => Outcome::Interrupted,
                 Stop::Failed(error) => Outcome::Failed(error.clone()),
                 Stop::Exited(_) => Outcome::Failed("Agent exited during work".into()),
             });
