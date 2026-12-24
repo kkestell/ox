@@ -35,6 +35,7 @@ import {
   serializeUnsent,
   type Unsent,
 } from "./unsent";
+import type { Sharing } from "../shared/api";
 import type { ApprovalMode, ChildModel, Prompt } from "../shared/urd";
 
 /** `open` once a snapshot has arrived. */
@@ -90,6 +91,10 @@ export type Host = {
   encode(files: readonly File[]): Promise<readonly string[]>;
   /** The file of a message's image with ID `id`. */
   image(id: string): Promise<File>;
+  /** Where other devices can open the page. */
+  sharing(): Promise<Sharing>;
+  /** Has them open it at `address`, one of this computer's, or nowhere. */
+  share(address: string | null): Promise<Sharing>;
   /** The layout, kept across visits. */
   layout: Stored;
   /** What the user has not sent, kept across visits. */
@@ -286,6 +291,7 @@ export class Model {
     this.set({ settings });
     void this.readSettings(settings.id);
     void this.readPairing(settings.id);
+    void this.putSharing(() => this.host.sharing());
     for (const agent of agents) void this.askOffered(settings.id, agent);
   }
 
@@ -329,6 +335,18 @@ export class Model {
     if (unpaired === undefined || id === undefined) return;
     const pairing: Pairing = { state: "read", code: unpaired.code };
     this.putSettings(id, () => ({ pairing }));
+  }
+
+  /** Has other devices open the page at `address`, or nowhere. */
+  async share(address: string | null) {
+    await this.putSharing(() => this.host.share(address));
+  }
+
+  private async putSharing(work: () => Promise<Sharing>) {
+    const id = this.state.settings?.id;
+    const sharing = await this.attempt("Can’t Open Ur to Other Devices", work);
+    if (sharing === undefined || id === undefined) return;
+    this.putSettings(id, () => ({ sharing }));
   }
 
   private async askOffered(id: number, agent: AgentId) {

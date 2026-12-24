@@ -250,10 +250,10 @@ cannot message each other.
 
 - Run Ur with `make dev`. It serves the page on localhost and runs the per-user
   daemon, `urd`, which the page reaches over a private Unix socket.
-  - Reach it from your other devices over a VPN: `UR_WEB_HOST=<name> make dev`
-    also serves it at that name or address of this computer. Open it by exactly
-    that name. It asks for no password, so anyone who can reach the address can
-    run commands as you.
+  - Open it on your other devices, as over a VPN, by choosing one of this
+    computer's networks in Settings. Ur remembers the choice, and waits for the
+    VPN if it isn't connected. It asks for no password, so anyone who can reach
+    the address can run commands as you.
   - The daemon serves multiple clients.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.

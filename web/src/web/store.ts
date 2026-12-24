@@ -3,7 +3,13 @@
 // Components read it with `useStore` and call its actions on `store`.
 
 import { useMemo, useSyncExternalStore } from "react";
-import { folderPath, imagePath, socketPath } from "../shared/api";
+import {
+  folderPath,
+  imagePath,
+  type Sharing,
+  sharingPath,
+  socketPath,
+} from "../shared/api";
 import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
@@ -18,6 +24,13 @@ const stored = (key: string): Stored => ({
   read: () => localStorage.getItem(key),
   write: (value) => localStorage.setItem(key, value),
 });
+
+/** Asks the server where the page is shared, or with `init` to change it. */
+async function sharing(init?: RequestInit) {
+  const reply = await fetch(sharingPath, init);
+  if (!reply.ok) throw new Error(reply.statusText);
+  return (await reply.json()) as Sharing;
+}
 
 export const store = new Model({
   path: () => location.pathname,
@@ -67,6 +80,8 @@ export const store = new Model({
     const file = await found.blob();
     return new File([file], "image", { type: file.type });
   },
+  sharing: () => sharing(),
+  share: (address) => sharing({ method: "POST", body: address ?? "" }),
   layout: stored("ur.layout"),
   unsent: stored("ur.unsent"),
 });

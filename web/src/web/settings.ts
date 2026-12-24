@@ -1,8 +1,10 @@
 // The settings while they are open: which models and efforts child sessions can
-// run on besides their parent's own, and what pairs a device. No DOM here.
+// run on besides their parent's own, what pairs a device, and where other devices
+// can open the page. No DOM here.
 
 import type { Offered } from "./offer";
 import type { AgentId } from "./session";
+import type { Sharing } from "../shared/api";
 import type { ChildModel } from "../shared/urd";
 
 /** What urd answers when asked for the code that pairs a device. */
@@ -24,6 +26,8 @@ export type Settings = {
   ticked: Ticked;
   offers: ReadonlyMap<AgentId, Offered>;
   pairing: Pairing;
+  /** Null until the server says. */
+  sharing: Sharing | null;
   saving: boolean;
   /** Why the models can't be read or the last change was not saved. */
   error: string | null;
@@ -52,6 +56,7 @@ export function opened(id: number, agents: Iterable<AgentId>): Settings {
     ticked,
     offers,
     pairing: { state: "asking" },
+    sharing: null,
     saving: false,
     error: null,
   };

@@ -9,16 +9,14 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { type BunRequest, type HTMLBundle, type Server, serve } from "bun";
-import { folderPath, imagePath, socketPath } from "../shared/api";
+import { folderPath, imagePath, sharingPath, socketPath } from "../shared/api";
 import { mediaType } from "../shared/images";
 import { type RequestBody, type Response as Reply } from "../shared/urd";
+import { Sharer } from "./sharing";
 
-/** The socket urd serves, as `Paths::from_env` in `crates/ur-protocol` finds it. */
-export function urdSocket(env: NodeJS.ProcessEnv) {
-  return join(
-    env["UR_STATE_DIR"] || join(homedir(), ".local/state/ur"),
-    "urd.sock",
-  );
+/** The directory of urd's socket, as `Paths::from_env` in `crates/ur-protocol` finds it. */
+export function stateDirectory(env: NodeJS.ProcessEnv) {
+  return env["UR_STATE_DIR"] || join(homedir(), ".local/state/ur");
 }
 
 /** Whether `request` reached this server by its own name, not a rebound DNS name. */
@@ -49,21 +47,44 @@ async function ask(path: string, body: RequestBody) {
 type Relay = { urd: Socket | null };
 
 /**
- * Serves `page` at `hostname`, a name or address of this computer, and answers
- * only requests made to it by that name. Whoever reaches it can do all that
- * the user can in Ur.
+ * Serves `page` on this computer, and at the address the user shares it at.
+ * `state` is the directory of urd's socket.
  */
 export function startServer({
-  urd: path,
+  state,
   page,
-  hostname = "127.0.0.1",
   port,
 }: {
-  urd: string;
+  state: string;
   page: HTMLBundle;
-  hostname?: string;
-  port?: number | undefined;
+  port?: number;
 }) {
+  const urd = join(state, "urd.sock");
+  const local = serveAt("127.0.0.1", port, page, urd, () => sharer);
+  const sharer: Sharer = new Sharer(join(state, "shared-address"), (address) =>
+    serveAt(address, local.port, page, urd, () => sharer),
+  );
+  return {
+    url: local.url,
+    async stop() {
+      sharer.stop();
+      await local.stop(true);
+    },
+  };
+}
+
+/**
+ * Serves `page` at `hostname`, an address of this computer, and answers only
+ * requests made to it by that name. Whoever reaches it can do all that the
+ * user can in Ur.
+ */
+function serveAt(
+  hostname: string,
+  port: number | undefined,
+  page: HTMLBundle,
+  path: string,
+  sharer: () => Sharer,
+) {
   return serve({
     hostname,
     ...(port === undefined ? {} : { port }),
@@ -89,6 +110,19 @@ export function startServer({
           return info?.isDirectory()
             ? new Response(await realpath(path))
             : new Response(`${path} is not a directory`, { status: 404 });
+        },
+      },
+      [sharingPath]: {
+        GET: (request: Request, server: Server<Relay>) =>
+          acceptsHost(request, server.url)
+            ? Response.json(sharer().sharing)
+            : new Response("Forbidden", { status: 403 }),
+        POST: async (request: Request, server: Server<Relay>) => {
+          if (!acceptsOrigin(request, server.url)) {
+            return new Response("Forbidden", { status: 403 });
+          }
+          sharer().share((await request.text()) || null);
+          return Response.json(sharer().sharing);
         },
       },
       // An image element's request has no Origin. Another site's page can guess

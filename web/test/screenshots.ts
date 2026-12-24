@@ -1,7 +1,7 @@
 import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
-import { startServer, urdSocket } from "../src/server";
+import { startServer } from "../src/server";
 import page from "../src/web/index.html";
 
 const fixtures = resolve(import.meta.dir, "../../crates/urd/tests/fixtures");
@@ -394,6 +394,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Settings").click();
   await capture("31-settings", effort("High"));
   await settings.getByRole("button", { name: "Devices" }).click();
+  await settings.getByText("Off").waitFor({ state: "attached" });
   await capture("32-devices", settings.getByRole("img"));
   const unpair = settings.getByRole("button", { name: "Unpair…" });
   await tab.setViewportSize({ width: 640, height: 360 });
@@ -539,7 +540,7 @@ async function captureTheme(
   try {
     for (const agent of ["pi", "claude"])
       await copyFile(join(fixtures, agent, "agent"), join(root, agent));
-    const server = startServer({ urd: urdSocket(env), page, port: 0 });
+    const server = startServer({ state: env.UR_STATE_DIR, page, port: 0 });
     try {
       await using tab = await browser.newPage({
         colorScheme,
@@ -573,7 +574,7 @@ async function captureTheme(
         await daemon.exited;
       }
     } finally {
-      await server.stop(true);
+      await server.stop();
     }
   } finally {
     await rm(root, { recursive: true, force: true });

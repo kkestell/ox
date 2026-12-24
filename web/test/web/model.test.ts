@@ -78,6 +78,8 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
   };
 }
 
+const unshared = { address: null, url: null, networks: [] };
+
 /** A value in browser storage. */
 class Kept implements Stored {
   private value: string | null = null;
@@ -154,6 +156,8 @@ class Page {
       },
       encode: (files) => Promise.resolve(files.map(({ name }) => name)),
       image: (id) => Promise.resolve(new File([], id)),
+      sharing: () => Promise.resolve(unshared),
+      share: () => Promise.resolve(unshared),
       layout,
       unsent,
     };

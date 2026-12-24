@@ -13,8 +13,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { startServer, urdSocket } from "../src/server";
-import { folderPath, imagePath, socketPath } from "../src/shared/api";
+import { startServer } from "../src/server";
+import {
+  folderPath,
+  imagePath,
+  type Sharing,
+  sharingPath,
+  socketPath,
+} from "../src/shared/api";
 import { Connection } from "../src/web/connection";
 import { encode } from "../src/web/encode";
 import { callKeys, type Entry } from "../src/web/entries";
@@ -50,11 +56,11 @@ beforeAll(() => {
   for (const agent of ["pi", "claude"])
     copyFileSync(join(fixtures, agent, "agent"), join(home, agent));
   urd = start();
-  server = startServer({ urd: urdSocket(env), page, port: 0 });
+  server = startServer({ state: env.UR_STATE_DIR, page, port: 0 });
 });
 
 afterAll(async () => {
-  await server.stop(true);
+  await server.stop();
   urd.kill();
   await urd.exited;
   rmSync(home, { recursive: true });
@@ -80,6 +86,8 @@ function kept(value: string | null = null): Stored {
     },
   };
 }
+
+const unshared = { address: null, url: null, networks: [] };
 
 /** A page on the relay, with everything of a browser's but the screen. */
 class Page {
@@ -117,6 +125,8 @@ class Page {
         ),
       encode,
       image: async (id) => new File([await (await image(id)).blob()], id),
+      sharing: () => Promise.resolve(unshared),
+      share: () => Promise.resolve(unshared),
       layout: kept(),
       unsent: kept(),
     };
@@ -790,19 +800,45 @@ test("another site’s page cannot reach urd", async () => {
   expect((await image("any", "example.com")).status).toBe(403);
 });
 
-test("a server at another address answers by its own name alone", async () => {
-  using other = startServer({
-    urd: urdSocket(env),
-    page,
-    hostname: "::1",
-    port: 0,
-  });
-  const ask = (name: string) =>
-    fetch(new URL(folderPath, other.url), {
+test("the page opens at the address shared, by that name alone, until it is not", async () => {
+  // A page on another server, so that a restart leaves the other tests alone.
+  const start = () => startServer({ state: env.UR_STATE_DIR, page, port: 0 });
+  const post = (url: URL, path: string, body: string, host = url.host) =>
+    fetch(new URL(path, url), {
       method: "POST",
-      headers: { Host: name, Origin: `http://${name}` },
-      body: home,
+      headers: { Host: host, Origin: `http://${host}` },
+      body,
     });
-  expect(await (await ask(other.url.host)).text()).toBe(home);
-  expect((await ask(server.url.host)).status).toBe(403);
+  const read = async (url: URL) =>
+    (await (await fetch(new URL(sharingPath, url))).json()) as Sharing;
+  const open = ({ url }: Sharing) => {
+    if (url === null) throw new Error("not shared");
+    return new URL(url);
+  };
+
+  let ur = start();
+  expect(await read(ur.url)).toMatchObject({ address: null, url: null });
+  await post(ur.url, sharingPath, "::1");
+  const shared = open(await read(ur.url));
+  expect(await (await post(shared, folderPath, home)).text()).toBe(home);
+  const misnamed = await post(shared, folderPath, home, ur.url.host);
+  expect(misnamed.status).toBe(403);
+  const other = await fetch(new URL(sharingPath, ur.url), {
+    method: "POST",
+    headers: { Origin: "http://example.com" },
+  });
+  expect(other.status).toBe(403);
+
+  await ur.stop();
+  ur = start();
+  const again = open(await read(ur.url));
+  expect(await (await post(again, folderPath, home)).text()).toBe(home);
+
+  // An address this computer lacks, as of a VPN not connected.
+  await post(ur.url, sharingPath, "192.0.2.1");
+  expect(await read(ur.url)).toMatchObject({ address: "192.0.2.1", url: null });
+  await expect(post(again, folderPath, home)).rejects.toThrow();
+  await post(ur.url, sharingPath, "");
+  expect(await read(ur.url)).toMatchObject({ address: null, url: null });
+  await ur.stop();
 });
