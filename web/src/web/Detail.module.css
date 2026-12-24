@@ -71,6 +71,8 @@
 }
 
 .pickers {
+  --icon-button-color: var(--color-label-secondary);
+
   display: flex;
   gap: var(--space-4);
   min-width: 0;
