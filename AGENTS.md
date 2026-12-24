@@ -13,7 +13,7 @@ Use `jj` for version control. Watchman snapshots edits to the working copy (`@`)
 1. From the main workspace, create one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. Independent tasks get separate workspaces.
 2. Check `jj st` and read the full `jj diff` in the task workspace, delete every line the task does not need, resolve any conflicts, verify the result and run `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
 3. From a clean main workspace, use `jj new <change-id>` to advance to a direct successor, or `jj new <change-id-a> <change-id-b>` to combine independent checkpoints. Resolve conflicts in the files, confirm with `jj st` and run the required checks on the combined result before `jj commit -m "Merge <a> and <b>"`.
-4. Once the result is integrated, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace. Push only at the user's request.
+4. Once the result is integrated, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace.
 
 ## Design rules
 
