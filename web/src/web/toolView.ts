@@ -86,16 +86,6 @@ function relative(path: string, directory: string) {
     : path;
 }
 
-/** The lines of `content`, whose last can lack a newline. */
-function linesOf(content: string) {
-  return content === "" ? [] : content.replace(/\n$/, "").split("\n");
-}
-
-function count(many: number, one: string, more = false) {
-  const plural = one.endsWith("ch") ? `${one}es` : `${one}s`;
-  return `${many}${more ? "+" : ""} ${many === 1 && !more ? one : plural}`;
-}
-
 function codeOf(path: string, content: string, first: number | null): Body {
   const language = /\.([^./]+)$/.exec(path)?.[1] ?? "";
   return { kind: "code", text: content, language, first };
@@ -173,21 +163,12 @@ const read: Show = (input, output, short) => {
   if (output?.type === "viewed") {
     const { image } = output;
     const bodies = [{ kind: "image", image, name: short(path) } as const];
-    return { ...view, detail: "image", bodies };
+    return { ...view, bodies };
   }
-  if (output?.type !== "read") return view;
-  const { first, lines, cut, next } = output;
-  if (lines.length === 0) return { ...view, detail: "empty" };
-  const last = first + lines.length - 1;
-  const part = first === last ? `line ${first}` : `lines ${first}–${last}`;
-  const whole = first === 1 && next === null;
+  if (output?.type !== "read" || output.lines.length === 0) return view;
+  const { first, lines } = output;
   return {
     ...view,
-    detail: cut
-      ? `start of ${part}`
-      : whole
-        ? count(lines.length, "line")
-        : part,
     bodies: [codeOf(path, lines.map((line) => `${line}\n`).join(""), first)],
   };
 };
@@ -197,13 +178,11 @@ const write: Show = (input, output, short) => {
   // The agent's own path can be relative to a directory it has since left.
   const path = written?.path ?? text(input, "path");
   const content = text(input, "content");
-  const lines = count(linesOf(content).length, "line");
   return {
     icon: "write",
     verb: "Write",
     subject: short(path),
     code: true,
-    detail: written?.created === true ? `new, ${lines}` : lines,
     bodies: content === "" ? [] : [codeOf(path, content, 1)],
   };
 };
@@ -214,14 +193,11 @@ const edit: Show = (input, output, short) => {
     edited !== null
       ? diffOf(edited.before, edited.after, edited.line)
       : diffOf(text(input, "old_string"), text(input, "new_string"), null);
-  const changed = (kind: DiffLine["kind"]) =>
-    lines.filter((line) => line.kind === kind).length;
   return {
     icon: "edit",
     verb: "Edit",
     subject: short(edited?.path ?? text(input, "path")),
     code: true,
-    detail: `+${changed("added")} −${changed("removed")}`,
     bodies: [{ kind: "diff", lines }],
   };
 };
@@ -244,10 +220,9 @@ const glob: Show = (input, output, short) => {
     note: scope(input, short),
   } as const;
   if (output?.type !== "files") return view;
-  const { paths, more, skipped } = output;
+  const { paths, skipped } = output;
   return {
     ...view,
-    detail: count(paths.length, "file", more),
     bodies: [...plain(paths.map(short).join("\n")), ...missed(skipped)],
   };
 };
@@ -261,12 +236,10 @@ const grep: Show = (input, output, short) => {
     note: scope(input, short),
   } as const;
   if (output?.type !== "matches") return view;
-  const { matches, more, skipped } = output;
+  const { matches, skipped } = output;
   const files = Map.groupBy(matches, ({ path }) => path);
-  const found = count(matches.length, "match", more);
   return {
     ...view,
-    detail: files.size > 1 ? `${found} in ${count(files.size, "file")}` : found,
     bodies: [
       ...[...files].map(([path, lines]): Body => ({
         kind: "matches",
@@ -296,7 +269,6 @@ const webSearch: Show = (input, output) => {
   if (output?.type !== "pages") return view;
   return {
     ...view,
-    detail: count(output.pages.length, "page"),
     bodies: output.pages.map(({ url, title, excerpt }): Body => ({
       kind: "page",
       url,
@@ -309,13 +281,11 @@ const webSearch: Show = (input, output) => {
 const webFetch: Show = (input, output) => {
   const fetched = output?.type === "fetched" ? output : null;
   const url = fetched?.url ?? text(input, "url");
-  const part = input.has("offset") || (fetched?.next ?? null) !== null;
   return {
     icon: "web",
     verb: "Read",
     subject: url,
     code: true,
-    detail: fetched !== null && part ? "part" : "",
     bodies:
       fetched === null
         ? []
@@ -366,7 +336,7 @@ const shellProcess: Show = (input, output) => {
         icon: "shell",
         verb: "Send input to",
         subject: output?.type === "sent" ? output.description : unnamed,
-        detail: input.get("close_stdin") === true ? "closes input" : "",
+        note: input.get("close_stdin") === true ? "and close its input" : "",
         bodies: sent === "" ? [] : [{ kind: "text", text: sent }],
       };
     }
@@ -386,7 +356,6 @@ const shellProcess: Show = (input, output) => {
       });
       return {
         ...view,
-        detail: String(processes.length),
         bodies: plain(lines.join("\n")),
       };
     }
@@ -403,12 +372,12 @@ const setDirectory: Show = (input, output) => ({
 
 const createSession: Show = (input, output) => {
   const settings = [...fieldsOf(input.get("settings")).values()];
-  const chosen = [text(input, "harness"), ...settings];
+  const chosen = [text(input, "harness"), ...settings].filter(Boolean);
   return {
     icon: "session",
     verb: "Start",
     subject: text(input, "name"),
-    detail: chosen.filter((value) => value !== "").join(", "),
+    note: chosen.length === 0 ? "" : `on ${chosen.join(", ")}`,
     bodies: [
       ...markdown(text(input, "message")),
       ...(output?.type === "started"
@@ -548,7 +517,7 @@ const shown = new Map([
   ["web_search", ["query", "domains"]],
   ["web_fetch", ["url"]],
   ["shell", ["command", "description"]],
-  ["shell_process", ["action", "description", "text"]],
+  ["shell_process", ["action", "description", "text", "close_stdin"]],
   ["set_directory", ["directory"]],
   ["create_session", ["name", "message"]],
 ]);

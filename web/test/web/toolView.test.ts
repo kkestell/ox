@@ -31,13 +31,10 @@ test("a path is relative only inside the session's directory", () => {
   expect(subject("/workshop/a.ts")).toBe("/workshop/a.ts");
 });
 
-test("a read shows which lines it got, by their numbers", () => {
+test("a read shows the lines it got, by their numbers", () => {
   const read = { type: "read", lines: ["a", "b"], cut: false } as const;
   const input = { path: "/work/a.ts" };
-  const whole = show("read", input, { ...read, first: 1, next: null });
-  expect(whole.detail).toBe("2 lines");
   const part = show("read", input, { ...read, first: 9, next: 11 });
-  expect(part.detail).toBe("lines 9–10");
   expect(part.bodies).toEqual([code("a\nb\n", "ts", 9)]);
   // A blank last line counts too.
   const lines = ["a", ""];
@@ -49,7 +46,6 @@ test("a read of an image has it to open", () => {
   const image = { id: "i" };
   const view = show("read", { path: "/work/a.png" }, { type: "viewed", image });
   expect(view).toMatchObject({
-    detail: "image",
     bodies: [{ kind: "image", image, name: "a.png" }],
   });
 });
@@ -107,10 +103,7 @@ test("matches are grouped by file", () => {
     skipped: null,
   } as const;
   const view = show("grep", { pattern: "x", path: "/work/src" }, output);
-  expect(view).toMatchObject({
-    note: "in src",
-    detail: "3+ matches in 2 files",
-  });
+  expect(view.note).toBe("in src");
   expect(view.bodies).toEqual([
     { kind: "matches", path: "a", matches: matches.slice(0, 2) },
     { kind: "matches", path: "b", matches: [b] },
@@ -126,15 +119,13 @@ test("a search of the web shows its pages, and a fetch where it ended up", () =>
   ).toMatchObject({
     subject: "red",
     note: "on a.example, b.example",
-    detail: "1 page",
     // A page without a title goes by its URL.
     bodies: [{ kind: "page", url, title: url, text: "red" }],
   });
   const fetched = { type: "fetched", url, text: "red" } as const;
   const asked = { url: "http://a.example" };
-  const whole = show("web_fetch", asked, { ...fetched, next: null });
-  expect(whole).toMatchObject({ subject: url, detail: "" });
-  expect(show("web_fetch", asked, { ...fetched, next: 3 }).detail).toBe("part");
+  const page = show("web_fetch", asked, { ...fetched, next: null });
+  expect(page.subject).toBe(url);
 });
 
 test("a command is named by its description, and only a bad exit is told", () => {
