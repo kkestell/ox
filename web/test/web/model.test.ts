@@ -1117,6 +1117,12 @@ test("drafts keep to the models chosen in the settings once those close", async 
   const next = await draft(page, "More");
   expect(shown(page, next).agent).toBe("ur");
   expect(picks(page, next)).toEqual(["deep", "high"]);
+
+  // One whose agent dropped every model chosen still shows what it starts on.
+  const gone = chosenOf("ur", offered("gone", "max"));
+  page.disconnect();
+  page.connect({ ...snapshot(last), agents: [agent, ur], chosen: gone });
+  expect(picks(page, await draft(page, "Again"))).toEqual(["small", "low"]);
 });
 
 test("a session switched to a model takes an effort chosen there, unless it is on one", async () => {
@@ -1131,15 +1137,14 @@ test("a session switched to a model takes an effort chosen there, unless it is o
   const switched = async (model: string) => {
     const before = page.sent.length;
     const done = page.model.switchModel("a", model);
-    page.last("session.configure").resolve(null);
-    await settled();
-    page.last("session.configure").resolve(null);
+    // At once, so nothing the user sends next comes between them.
+    const sent = page.sent.slice(before);
+    for (const { resolve } of sent) resolve(null);
     await done;
-    return page.sent
-      .slice(before)
-      .map(({ command }) =>
-        command.type === "session.configure" ? command.value : command.type,
-      );
+    expect(page.sent.slice(before)).toEqual(sent);
+    return sent.map(({ command }) =>
+      command.type === "session.configure" ? command.value : command.type,
+    );
   };
   expect(await switched("deep")).toEqual(["deep", "high"]);
   expect(await switched("plain")).toEqual(["plain"]);

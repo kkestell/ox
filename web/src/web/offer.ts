@@ -48,14 +48,18 @@ export function picksFrom(chosen: readonly HarnessModel[], agent: AgentId) {
   return chosen.length === 0 || chosen.some(({ harness }) => harness === agent);
 }
 
-/** What of `models`, those `agent` offers, `chosen` leaves to pick from. */
+/**
+ * What of `models`, those `agent` offers, `chosen` leaves to pick from. If the
+ * agent has dropped every model chosen of it, that is all of them, as are all
+ * the efforts of a model that has dropped every one chosen.
+ */
 export function narrow(
   models: readonly Model[],
   agent: AgentId,
   chosen: readonly HarnessModel[],
 ): readonly Model[] {
   if (chosen.length === 0) return models;
-  return models.flatMap((model) => {
+  const left = models.flatMap((model) => {
     const kept = chosen.find(
       ({ harness, id }) => harness === agent && id === model.id,
     );
@@ -63,8 +67,9 @@ export function narrow(
     const efforts = model.efforts.filter(({ value }) =>
       kept.efforts.some((effort) => effort.value === value),
     );
-    return [{ ...model, efforts }];
+    return [efforts.length > 0 ? { ...model, efforts } : model];
   });
+  return left.length > 0 ? left : models;
 }
 
 /**
@@ -76,12 +81,18 @@ export function narrowSettings(
   agent: AgentId,
   chosen: readonly HarnessModel[],
 ): readonly Setting[] {
-  if (chosen.length === 0) return settings;
-  const own = chosen.filter(({ harness }) => harness === agent);
+  const choices = (id: string) =>
+    settings.find((setting) => setting.id === id)?.choices ?? [];
   const on = settings.find(({ id }) => id === "model")?.value;
-  const efforts = own.find(({ id }) => id === on)?.efforts ?? [];
+  const models = choices("model").map(({ value: id, name }) => ({
+    id,
+    name,
+    efforts: id === on ? choices("effort") : [],
+  }));
+  const left = picksFrom(chosen, agent) ? narrow(models, agent, chosen) : [];
+  const efforts = left.find(({ id }) => id === on)?.efforts ?? [];
   const kept = {
-    model: own.map(({ id }) => id),
+    model: left.map(({ id }) => id),
     effort: efforts.map(({ value }) => value),
   };
   return settings.map((setting) => ({

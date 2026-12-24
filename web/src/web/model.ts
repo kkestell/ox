@@ -849,7 +849,8 @@ export class Model {
 
   /**
    * Chooses `model`, one its agent offers, for a session, with an effort if
-   * the user doesn't pick from the one it is on there.
+   * the user doesn't pick from the one it is on there. Both go at once, so no
+   * prompt can come between them.
    */
   async switchModel(session: SessionId, model: string) {
     const { sessions, chosen = [] } = this.state.server ?? {};
@@ -862,10 +863,11 @@ export class Model {
       ({ harness, id }) => harness === agent && id === model,
     );
     const { effort } = picksOf(kept, { model, ...(on && { effort: on }) });
-    await this.configure(session, "model", model);
+    const changes = [this.configure(session, "model", model)];
     if (effort !== undefined && effort !== on) {
-      await this.configure(session, "effort", effort);
+      changes.push(this.configure(session, "effort", effort));
     }
+    await Promise.all(changes);
   }
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */

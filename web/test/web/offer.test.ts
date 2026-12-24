@@ -3,6 +3,7 @@ import {
   filterGroups,
   matches,
   modelGroups,
+  narrow,
   narrowSettings,
   type Offered,
   settingsAfter,
@@ -84,6 +85,34 @@ test("a session can pick from the models and efforts chosen, and shows what it i
   expect(left("small", "low")).toEqual([["small", "deep"], ["low"]]);
   const all = settings("small", "low");
   expect(narrowSettings(all, "ur", [])).toEqual(all);
+  // One whose agent the user chose no models of keeps what it is on.
+  const others = chosen.filter(({ harness }) => harness === "claude");
+  expect(
+    narrowSettings(all, "ur", others).map(({ choices }) => choices.length),
+  ).toEqual([1, 1]);
+  // With every model chosen of its agent gone, it can pick from them all.
+  const gone = [{ harness: "ur", id: "gone", name: "Gone", efforts: [] }];
+  expect(narrowSettings(all, "ur", gone)).toEqual(all);
+});
+
+test("an agent that dropped every model or effort chosen offers all it has", () => {
+  const model = (id: string, ...efforts: string[]) => ({
+    id,
+    name: id,
+    efforts: efforts.map((value) => ({ value, name: value })),
+  });
+  const models = [model("small", "low", "high"), model("deep", "high")];
+  const of = (...chosen: ReturnType<typeof model>[]) =>
+    narrow(
+      models,
+      "ur",
+      chosen.map((one) => ({ harness: "ur", ...one })),
+    );
+  expect(of(model("gone", "low"))).toEqual(models);
+  expect(of(model("gone"), model("deep", "high"))).toEqual([
+    model("deep", "high"),
+  ]);
+  expect(of(model("small", "max"))).toEqual([model("small", "low", "high")]);
 });
 
 test("a session on its way to a model shows that model's efforts, once known", () => {
