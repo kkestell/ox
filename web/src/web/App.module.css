@@ -101,6 +101,7 @@
 
 /* Only a phone has them, where a session and its processes are each a page. */
 .back,
+.path,
 .subtitle {
   display: none;
 }
@@ -196,20 +197,13 @@
     display: flex;
   }
 
-  /* Center short titles on the screen. Long ones can use all the space
-     between the back button and the two actions. */
-  .window[data-route="session"] .header {
-    display: grid;
-    grid-template-columns: 1fr minmax(0, max-content) 1fr;
-  }
-
-  .window[data-route="session"] .heading {
+  .heading {
     display: block;
+    flex: 1;
     min-width: 0;
-    text-align: center;
   }
 
-  .window[data-route="session"] .heading .title {
+  .heading .title {
     padding-inline: 0;
   }
 
@@ -219,12 +213,18 @@
     font-size: var(--text-xs);
   }
 
-  .directory span {
+  /* A path too long for the line loses its start, not the folder it ends in. */
+  .heading .directory {
+    direction: rtl;
+    text-align: left;
+  }
+
+  .folder {
     display: none;
   }
 
-  .actions {
-    justify-self: end;
+  .path {
+    display: inline;
   }
 
   .detail {

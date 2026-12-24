@@ -88,7 +88,7 @@ function Main() {
   );
 }
 
-/** A phone shows the current directory even when it is still the workspace. */
+/** Session `id`’s directory: on a phone its path, and otherwise its name if it moved. */
 function Directory({ id }: { id: SessionId }) {
   const session = useStore((state) => state.server?.sessions.get(id));
   if (!session) return null;
@@ -98,8 +98,8 @@ function Directory({ id }: { id: SessionId }) {
       data-moved={session.cwd !== session.origin}
       title={session.cwd}
     >
-      <span>in </span>
-      {folderName(session.cwd)}
+      <span className={styles.folder}>in {folderName(session.cwd)}</span>
+      <bdi className={styles.path}>{session.cwd}</bdi>
     </p>
   );
 }
@@ -251,7 +251,7 @@ export function App() {
             {sessionId !== null && <Directory id={sessionId} />}
           </div>
           {sessionId !== null && (
-            <HeaderButtons className={styles.actions}>
+            <HeaderButtons>
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
             </HeaderButtons>
