@@ -112,6 +112,7 @@ class Page {
   private onNavigate = () => {};
   private onFocus = () => {};
   private focused = true;
+  onePane = false;
   /** The notices the page shows, by tag, with what a click on each does. */
   readonly notices = new Map<string, { text: string; open: () => void }>();
   asks = 0;
@@ -131,6 +132,8 @@ class Page {
       replace: (next) => {
         this.path = next;
       },
+      back: () => this.back(this.previous.pop() ?? this.path),
+      onePane: () => this.onePane,
       onNavigate: (listener) => {
         this.onNavigate = listener;
         return () => {};
@@ -259,6 +262,35 @@ test("leaving a session releases its watch, even for an address nothing is liste
   page.emit({ type: "session", session: summary("a") });
   page.emit({ type: "session", session: summary("a") });
   expect(page.commands().slice(4)).toEqual([watch("a")]);
+});
+
+test("a phone opens a session's processes as a page, and leaves it for the transcript", () => {
+  const page = new Page();
+  page.onePane = true;
+  page.connect(snapshot(summary("a", "ready")));
+  page.model.navigate({ kind: "session", id: "a" });
+  page.model.toggleProcesses("a");
+  expect(page.state.route).toEqual({
+    kind: "session",
+    id: "a",
+    processes: true,
+  });
+  page.model.leaveProcesses();
+  expect(page.state.route).toEqual({ kind: "session", id: "a" });
+  // Going back again leads to the list, not to the processes.
+  expect(page.previous).toEqual(["/"]);
+  expect(page.state.processesShown).toBe(false);
+  // They are the same session's, which stays watched throughout.
+  expect(page.commands()).toEqual([watch("a")]);
+});
+
+test("with room for both, a session's processes show beside it at the same address", () => {
+  const page = new Page("/session/a");
+  page.model.toggleProcesses("a");
+  expect(page.state.processesShown).toBe(true);
+  expect(page.path).toBe("/session/a");
+  page.model.toggleProcesses("a");
+  expect(page.state.processesShown).toBe(false);
 });
 
 const image = new File(["image"], "image.png");

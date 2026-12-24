@@ -64,8 +64,8 @@ export function ProcessesMark({ starts }: { starts: readonly number[] }) {
 }
 
 /**
- * The header's button that shows and hides session `id`'s commands, with
- * the number running a while.
+ * The header's button for session `id`'s commands, with the number running a
+ * while.
  */
 export function ProcessesToggle({ id }: { id: SessionId }) {
   const shown = useStore((state) => state.processesShown);
@@ -81,7 +81,7 @@ export function ProcessesToggle({ id }: { id: SessionId }) {
       aria-label={label}
       title={label}
       aria-pressed={shown}
-      onClick={() => store.toggleProcesses()}
+      onClick={() => store.toggleProcesses(id)}
     >
       <SquareTerminal aria-hidden />
       {count > 0 && (

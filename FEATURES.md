@@ -159,8 +159,8 @@ stopping the work.
   is parked.
 - When urd stops, it stops every command, and the next urd tells the agents.
 - See running and finished commands in the Processes panel, with their times and
-  how they ended, and stop one there. Badges count those running over five
-  seconds.
+  how they ended, and stop one there. On a phone it is a page over the
+  transcript. Badges count those running over five seconds.
 
 ### Working directory
 

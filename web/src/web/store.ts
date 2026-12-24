@@ -36,10 +36,14 @@ export const store = new Model({
   path: () => location.pathname,
   push: (path) => history.pushState(null, "", path),
   replace: (path) => history.replaceState(null, "", path),
+  back: () => history.back(),
   onNavigate(listener) {
     addEventListener("popstate", listener);
     return () => removeEventListener("popstate", listener);
   },
+  // As App.module.css asks.
+  onePane: () =>
+    matchMedia("(pointer: coarse) and (orientation: portrait)").matches,
   focused: () => document.hasFocus(),
   onFocus(listener) {
     addEventListener("focus", listener);

@@ -180,13 +180,21 @@ export function App() {
       ? state.route.id
       : null,
   );
+  /** Whether a phone shows that session's processes, over its transcript. */
+  const processesPage = useStore(
+    ({ route }) => route.kind === "session" && route.processes === true,
+  );
   const sidebarId = useId();
   const processesId = useId();
   useEffect(() => {
     document.title = title === "Ur" ? title : `${title} – Ur`;
   }, [title]);
   return (
-    <div className={styles.window} data-route={route}>
+    <div
+      className={styles.window}
+      data-route={route}
+      data-processes={sessionId !== null && processesPage}
+    >
       <div className={styles.corner}>
         <IconButton
           icon={PanelLeft}
@@ -259,22 +267,35 @@ export function App() {
         )}
         <Main />
       </main>
-      {sessionId !== null && processesShown && (
+      {sessionId !== null && (
         <>
-          <ResizeHandle
-            label="Resize Processes"
-            controls={processesId}
-            side="end"
-            onResize={(width) => store.setProcessesWidth(width)}
-          />
+          {processesShown && (
+            <ResizeHandle
+              label="Resize Processes"
+              controls={processesId}
+              side="end"
+              onResize={(width) => store.setProcessesWidth(width)}
+            />
+          )}
           <aside
             id={processesId}
             aria-label="Processes"
+            hidden={!processesShown}
             className={styles.processes}
             style={{ width: processesWidth ?? undefined }}
           >
             <header className={styles.header}>
-              <h2 className={styles.title}>Processes</h2>
+              <HeaderButtons className={styles.back}>
+                <IconButton
+                  icon={ChevronLeft}
+                  label="Transcript"
+                  onClick={() => store.leaveProcesses()}
+                />
+              </HeaderButtons>
+              <div className={styles.heading}>
+                <h2 className={styles.title}>Processes</h2>
+                <p className={styles.subtitle}>{title}</p>
+              </div>
             </header>
             <div className={styles.processList}>
               {/* Keyed, so what is open on one session stays with it. */}

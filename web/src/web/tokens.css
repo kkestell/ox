@@ -12,7 +12,6 @@
   --color-floating: light-dark(#fff, #3a3a3c);
   --color-header-buttons: light-dark(#fff, #262626);
   --color-header-buttons-rim: light-dark(#e0e0e0, rgb(255 255 255 / 14%));
-  --color-header-button-pressed: light-dark(#e9e9eb, #0c0c0c);
   --color-composer: light-dark(#fff, oklch(0.269 0 0));
   --color-composer-border: light-dark(oklch(0.922 0 0), rgb(255 255 255 / 10%));
   --color-bubble: light-dark(oklch(0.96 0 0), oklch(0.269 0 0));

@@ -5,24 +5,27 @@ import type { SessionId } from "./session";
 
 export type Route =
   | { kind: "none" }
-  | { kind: "session"; id: SessionId }
+  /** A session's transcript, or on a phone the page of its shell commands. */
+  | { kind: "session"; id: SessionId; processes?: true }
   | { kind: "draft"; id: string };
 
 export function routeOf(pathname: string): Route {
-  const [, kind, id] = /^\/(session|draft)\/([^/]+)$/.exec(pathname) ?? [];
-  if ((kind !== "session" && kind !== "draft") || id === undefined) {
+  const [, kind, name, processes] =
+    /^\/(session|draft)\/([^/]+)(\/processes)?$/.exec(pathname) ?? [];
+  if ((kind !== "session" && kind !== "draft") || name === undefined) {
     return { kind: "none" };
   }
-  return { kind, id: decodeURIComponent(id) };
+  const id = decodeURIComponent(name);
+  return kind === "session" && processes !== undefined
+    ? { kind, id, processes: true }
+    : { kind, id };
 }
 
+/** The address of `route`, equal only for equal routes. */
 export function pathOf(route: Route): string {
-  return route.kind === "none"
-    ? "/"
-    : `/${route.kind}/${encodeURIComponent(route.id)}`;
-}
-
-/** A string that names `route`, equal for equal routes. */
-export function routeKey(route: Route) {
-  return route.kind === "none" ? "none" : `${route.kind}:${route.id}`;
+  if (route.kind === "none") return "/";
+  const path = `/${route.kind}/${encodeURIComponent(route.id)}`;
+  return route.kind === "session" && route.processes
+    ? `${path}/processes`
+    : path;
 }

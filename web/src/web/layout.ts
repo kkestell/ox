@@ -7,7 +7,7 @@ export type Layout = {
   sidebarShown: boolean;
   /** Null for the width the CSS gives it. */
   sidebarWidth: number | null;
-  /** Whether a session shows its shell commands beside its conversation. */
+  /** Whether a session shows its shell commands beside its transcript, given room. */
   processesShown: boolean;
   /** Null for the width the CSS gives it. */
   processesWidth: number | null;

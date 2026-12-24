@@ -70,11 +70,4 @@
     background: var(--color-header-buttons);
     box-shadow: var(--shadow-header-buttons);
   }
-
-  /* A disc within the shape, behind the icon of one that is on. */
-  .headerButtons > button[aria-pressed="true"] {
-    padding: var(--space-2);
-    border-radius: var(--radius-full);
-    background: var(--color-header-button-pressed) content-box;
-  }
 }

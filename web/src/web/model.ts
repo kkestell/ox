@@ -18,7 +18,7 @@ import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
 import { lastPicked, narrow, type Offered, picksFrom, picksOf } from "./offer";
-import { pathOf, type Route, routeKey, routeOf } from "./route";
+import { pathOf, type Route, routeOf } from "./route";
 import {
   type Chosen,
   opened,
@@ -78,8 +78,12 @@ export type Host = {
   push(path: string): void;
   /** Changes the current history entry without adding another. */
   replace(path: string): void;
+  /** Moves to the history entry before the current one, as the user can. */
+  back(): void;
   /** Calls `listener` when the user moves through history. Returns a stop. */
   onNavigate(listener: () => void): () => void;
+  /** Whether the page has room for only one pane at a time, as on a phone. */
+  onePane(): boolean;
   /** Whether the page is what the user's keys go to. */
   focused(): boolean;
   /** Calls `listener` when that changes. Returns a stop. */
@@ -251,7 +255,7 @@ export class Model {
 
   /** Shows `route`, which the address bar already holds. */
   private arrive(route: Route) {
-    if (routeKey(route) !== routeKey(this.state.route)) this.set({ route });
+    if (pathOf(route) !== pathOf(this.state.route)) this.set({ route });
     this.reconcile();
   }
 
@@ -475,7 +479,7 @@ export class Model {
    * moved on meanwhile.
    */
   async addWorkspace(path: string, draft: string | null) {
-    const from = routeKey(this.state.route);
+    const from = pathOf(this.state.route);
     if (draft !== null && !this.hold(draft, "moving")) return;
     const result = await this.run("Can’t Add Workspace", {
       type: "workspace.add",
@@ -483,7 +487,7 @@ export class Model {
     });
     if (draft !== null) {
       this.release(draft, result?.path);
-    } else if (result && routeKey(this.state.route) === from) {
+    } else if (result && pathOf(this.state.route) === from) {
       this.newDraft(result.path);
     }
   }
@@ -958,8 +962,21 @@ export class Model {
     this.setLayout({ sidebarWidth });
   }
 
-  toggleProcesses() {
-    this.setLayout({ processesShown: !this.state.processesShown });
+  /**
+   * Shows session `id`'s shell commands beside its transcript, or hides them.
+   * With room for one pane, it opens the page of them instead.
+   */
+  toggleProcesses(id: SessionId) {
+    if (this.host.onePane()) {
+      this.navigate({ kind: "session", id, processes: true });
+    } else {
+      this.setLayout({ processesShown: !this.state.processesShown });
+    }
+  }
+
+  /** Leaves the page of a session's shell commands for the transcript it opened from. */
+  leaveProcesses() {
+    this.host.back();
   }
 
   setProcessesWidth(processesWidth: number) {

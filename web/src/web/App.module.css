@@ -77,6 +77,10 @@
   background: var(--color-sidebar);
 }
 
+.processes[hidden] {
+  display: none;
+}
+
 /* Fills the column, so an empty one centers its message. */
 .processList {
   display: flex;
@@ -95,8 +99,9 @@
   min-width: var(--detail-min-width);
 }
 
-/* Only a phone has it, whose sessions are a page of their own. */
-.back {
+/* Only a phone has them, where a session and its processes are each a page. */
+.back,
+.subtitle {
   display: none;
 }
 
@@ -125,7 +130,8 @@
   display: none;
 }
 
-.directory {
+.directory,
+.subtitle {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -174,7 +180,7 @@
 }
 
 /* A phone shows one pane at a time: the sessions while none is open, and
-   otherwise the one that is, whose processes cover it below its header. */
+   otherwise the one that is, or its processes. */
 @media (pointer: coarse) and (orientation: portrait) {
   .window {
     --header-height: var(--phone-header-height);
@@ -192,7 +198,7 @@
 
   /* Center short titles on the screen. Long ones can use all the space
      between the back button and the two actions. */
-  .window[data-route="session"] .detail .header {
+  .window[data-route="session"] .header {
     display: grid;
     grid-template-columns: 1fr minmax(0, max-content) 1fr;
   }
@@ -207,7 +213,7 @@
     padding-inline: 0;
   }
 
-  .heading .directory {
+  .heading :is(.directory, .subtitle) {
     display: block;
     margin-block-start: var(--space-1);
     font-size: var(--text-xs);
@@ -227,15 +233,16 @@
 
   /* Its width there is the user's, for a wider window. */
   .window .sidebar,
-  .processes {
+  .window .processes {
     position: absolute;
     inset: 0;
     display: flex;
     min-width: 100%;
   }
 
-  .processes {
-    top: var(--header-height);
+  .window[data-processes="false"] .processes,
+  .window[data-processes="true"] .detail {
+    visibility: hidden;
   }
 
   .window:not([data-route="none"]) .sidebar {
@@ -269,9 +276,27 @@
     .window[data-route="none"] .status {
       left: -50%;
     }
+
+    .window[data-processes="false"] .processes {
+      translate: 100% 0;
+    }
+
+    .window[data-processes="true"] .processes {
+      transition: translate var(--open-duration) ease-out;
+    }
+
+    .window[data-processes="true"] .detail {
+      transition: visibility 0s var(--open-duration);
+    }
+
+    /* The transcript recedes as the list does, but the status stays. */
+    .window[data-processes="true"] .detail > :not(.status) {
+      translate: -30% 0;
+      transition: translate var(--open-duration) ease-out;
+    }
   }
 
-  /* The connection's status shows over the sessions too. */
+  /* The connection's status shows over the sessions and processes too. */
   .window[data-route="none"] .detail {
     visibility: hidden;
   }

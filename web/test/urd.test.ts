@@ -111,7 +111,9 @@ class Page {
       replace: (path) => {
         this.path = path;
       },
+      back: () => {},
       onNavigate: () => () => {},
+      onePane: () => false,
       focused: () => this.focused,
       onFocus: (listener) => {
         this.onFocus = listener;
