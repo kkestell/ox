@@ -24,6 +24,7 @@
   margin-inline-end: var(--space-5);
   color: var(--color-label-tertiary);
   text-align: end;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -60,6 +61,7 @@
   margin-inline-end: var(--space-4);
   color: var(--color-label-tertiary);
   text-align: end;
+  -webkit-user-select: none;
   user-select: none;
 }
 

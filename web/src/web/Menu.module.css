@@ -1,6 +1,6 @@
 @import "./tokens.css";
 
-/* A press that opens a menu selects no text. Safari knows only the prefix. */
+/* A press that opens a menu selects no text. */
 [data-opens-menu] {
   -webkit-user-select: none;
   user-select: none;

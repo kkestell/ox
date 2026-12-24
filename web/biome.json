@@ -131,6 +131,10 @@
       "includes": ["**/*.css", "!src/web/tokens.css"]
     },
     {
+      "path": "./lint/user-select.grit",
+      "includes": ["**/*.css"]
+    },
+    {
       "path": "./lint/raw-style.grit",
       "includes": ["**/*.{jsx,tsx}"]
     },

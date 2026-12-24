@@ -107,6 +107,12 @@ test("only the modal selector may position itself using viewport geometry", asyn
   ]);
 });
 
+test("text selection is set for Safari too", async () => {
+  const css = `.row { -webkit-user-select: none; user-select: none; }
+    .number { user-select: none; }`;
+  expect(await flagged("Row.module.css", css)).toEqual(["user-select: none"]);
+});
+
 test("JSX allows runtime dimensions but not literals, hidden keys or spacing overrides", async () => {
   const tsx = `const view = <div style={{
     width, height: y, top: 0, bottom: '-50%', left: '0px',

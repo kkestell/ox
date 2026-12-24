@@ -1,0 +1,10 @@
+engine biome(1.0)
+language css
+
+CssGenericProperty(name=$name) as $property where {
+  $name <: r"(?i)user-select",
+  not $property <: within CssQualifiedRule() as $rule where {
+    $rule <: r"(?s).*-webkit-user-select\s*:.*"
+  },
+  register_diagnostic(span=$property, message="Safari knows only -webkit-user-select. Set it too.")
+}
