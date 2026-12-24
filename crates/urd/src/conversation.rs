@@ -57,11 +57,16 @@ impl Conversation {
         Ok(Some(Command::Write(bytes)))
     }
 
-    /// `message` as the agent reads it: under a heading if another session sent it or it tells
-    /// of a command, so it can't pass for the user's.
-    fn addressed(&self, Message { from, text, .. }: Message) -> String {
+    /// `message` as the agent reads it: the instructions of the skill it runs, or under a heading
+    /// if another session sent it or it tells of a command, so it can't pass for the user's.
+    fn addressed(
+        &self,
+        Message {
+            from, text, skill, ..
+        }: Message,
+    ) -> String {
         let name = match from {
-            Author::User | Author::Ur => return text,
+            Author::User | Author::Ur => return skill.unwrap_or(text),
             Author::Command {
                 description,
                 process,

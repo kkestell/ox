@@ -381,6 +381,7 @@ fn from_user(text: &str) -> Message {
         from: Author::User,
         text: text.into(),
         images: Vec::new(),
+        skill: None,
     }
 }
 
@@ -1273,7 +1274,9 @@ fn pi_resumes_its_context() {
     let root = dir.path();
     let listener = configure_pi(root, &paths);
     let daemon = pi_daemon(root, &paths);
-    let (pi, _) = Agent::start(&paths, listener, root, "pi", &[]);
+    install(root, "ship", "Release the app");
+    let (pi, body) = Agent::start(&paths, listener, root, "pi", &[]);
+    assert!(tells(&body, "Release the app"), "{body}");
     let session = pi.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = pi.send(&format!("Read {path}."));
@@ -1328,9 +1331,13 @@ fn pi_resumes_its_context() {
     });
     drop(daemon);
 
+    install(root, "undo", "Take a release back");
     let _daemon = pi_daemon(root, &paths);
     let body = pi.ask("Which color?", "Red.");
+    assert!(tells(&body, "Take a release back"), "{body}");
     assert!(context(&body, "A maple."), "{body}");
+    let body = pi.ask("/ship 1.2", "Shipped.");
+    assert!(has(&body, "ship 1.2 now."), "{body}");
     pi.look();
     pi.steer("Count to two.", "Skip the comma.");
     writes_once_allowed(&pi, root);
@@ -1445,6 +1452,17 @@ fn has_only_urs_tools(body: &Value) {
     let mut expected = TOOLS.map(|tool| format!("mcp__ur__{tool}"));
     expected.sort();
     assert_eq!(names, expected);
+}
+
+/// Installs a skill for the project in `root`, described as `description`.
+fn install(root: &Path, name: &str, description: &str) {
+    let text = format!("---\ndescription: {description}\n---\n{name} $ARGUMENTS now.");
+    common::install_skill(&root.join("project/.ur/skills"), name, &text);
+}
+
+/// Whether a provider request carries `text` anywhere, such as in its system prompt.
+fn tells(body: &Value, text: &str) -> bool {
+    body.to_string().contains(text)
 }
 
 /// Has `agent` write a file in Manual, which the user allows.
@@ -1619,7 +1637,9 @@ fn claude_resumes_its_context() {
     let root = dir.path();
     let listener = configure_claude(root, &paths);
     let daemon = claude_daemon(root, &paths);
-    let (claude, _) = Agent::start(&paths, listener, root, "claude", &[]);
+    install(root, "ship", "Release the app");
+    let (claude, body) = Agent::start(&paths, listener, root, "claude", &[]);
+    assert!(tells(&body, "Release the app"), "{body}");
     let session = claude.id;
     let (path, contents) = loopback::FILES[0];
     let (mut stream, _) = claude.send(&format!("Read {path}."));
@@ -1663,9 +1683,13 @@ fn claude_resumes_its_context() {
     assert!(context(&body, "Red maple."), "{body}");
     drop(daemon);
 
+    install(root, "undo", "Take a release back");
     let _daemon = claude_daemon(root, &paths);
     let body = claude.ask("Which color?", "Red.");
+    assert!(tells(&body, "Take a release back"), "{body}");
     assert!(context(&body, "A maple."), "{body}");
+    let body = claude.ask("/ship 1.2", "Shipped.");
+    assert!(has(&body, "ship 1.2 now."), "{body}");
     claude.look();
     claude.steer("Count to two.", "Skip the comma.");
     writes_once_allowed(&claude, root);

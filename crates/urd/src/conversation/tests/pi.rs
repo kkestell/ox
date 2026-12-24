@@ -11,7 +11,16 @@ use super::{
 
 /// Pi starting in a session with the settings `stored`.
 pub(super) fn start_with(stored: Vec<Setting>) -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Pi, 1, None, Path::new("/pi"), &tools());
+    let (agent, launch) = Agent::start(
+        Harness::Pi,
+        1,
+        None,
+        Path::new("/pi"),
+        &tools(),
+        Some("Use skills."),
+    );
+    let (_, extension) = launch.file.as_ref().unwrap();
+    assert!(extension.contains(r"You are session 1.\n\nUse skills."));
     assert_eq!(
         launch.args[launch.args.len() - 2..],
         ["--session", "/pi/sessions/1.jsonl"]

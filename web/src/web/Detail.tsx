@@ -101,6 +101,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
     return limitsOf(state.server.usage, agent, settings, pending);
   });
   const on = useStore((state) => state.server?.sessions.get(id)?.agent);
+  const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
   const agents = useStore((state) => state.server?.agents) ?? [];
   const offer = useStore((state) =>
     on === undefined ? undefined : state.offers.get(on),
@@ -109,7 +110,8 @@ export function SessionDetail({ id }: { id: SessionId }) {
     phase === null ||
     settings === undefined ||
     pending === undefined ||
-    on === undefined
+    on === undefined ||
+    cwd === undefined
   ) {
     return null;
   }
@@ -163,6 +165,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
           key={edit?.prompt}
           text={prompt?.text ?? ""}
           images={images}
+          directory={cwd}
           placeholder={
             archived
               ? "This session is archived."
@@ -284,6 +287,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
         <Composer
           text={draft.text}
           images={draft.images}
+          directory={draft.cwd}
           placeholder="What should this session do?"
           readOnly={pending}
           sendDisabled={!sendable(draft, agents) || !linked}

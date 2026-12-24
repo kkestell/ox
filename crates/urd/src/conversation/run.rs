@@ -19,9 +19,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
-    Approval, ApprovalMode, Caller, ChildModel, ChildName, Decision, Output, Paths, ResponseBody,
-    SessionInfo, ToolCall, WebCall,
+    Approval, ApprovalMode, Attachments, Caller, ChildModel, ChildName, Decision, Output, Paths,
+    ResponseBody, SessionInfo, SkillInfo, ToolCall, WebCall,
 };
+use ur_skills::Skills;
 use ur_tools::{Plan, Tools};
 use ur_web::Web;
 
@@ -54,6 +55,8 @@ pub(crate) struct Sessions {
     /// Where to find programs, as `PATH` lists directories.
     path: OsString,
     data: PathBuf,
+    /// The skills the user installed for every project.
+    skills: PathBuf,
     socket: PathBuf,
     park_after: Duration,
     /// Every session's slot.
@@ -264,6 +267,7 @@ impl Sessions {
             store,
             path,
             data: paths.data().into(),
+            skills: paths.skills(),
             socket: paths.socket(),
             park_after,
             spawning: RwLock::new(()),
@@ -401,21 +405,24 @@ impl Sessions {
     }
 
     /// Start an agent in `directory` with the `chosen` settings, and create a session of the
-    /// user's for it to take `message` in. Until the agent runs on them there is no session.
+    /// user's for it to take a prompt of `text` and `images` in. Until the agent runs on them there
+    /// is no session.
     pub fn start(
         self: &Arc<Self>,
         directory: &str,
         harness: &str,
         chosen: BTreeMap<String, String>,
         mode: ApprovalMode,
-        message: &Message<ImageData>,
+        text: String,
+        images: Attachments,
     ) -> Result<i64> {
         let directory = existing(Path::new(directory))?;
         let path = directory.to_str().context("directory is not UTF-8")?;
+        let message = &self.user_message(path, text, images)?;
         let harness = self::harness(harness)?;
         let name = harness.name();
         let id = self.store.reserve()?;
-        let (agent, launch, token) = self.agent(harness, id, None)?;
+        let (agent, launch, token) = self.agent(harness, id, None, path)?;
         let settings = required(chosen).collect();
         let mut conversation = Conversation {
             session: Session::new(
@@ -555,6 +562,7 @@ impl Sessions {
                 from: Author::Session(list.rows[&id].name.clone()),
                 text: message,
                 images: Vec::new(),
+                skill: None,
             },
         };
         self.create(&mut list, &new, &slot)?;
@@ -591,7 +599,7 @@ impl Sessions {
     /// makes from then on. In Manual, the user must allow one outside its current directory.
     pub fn set_directory(&self, caller: &Caller, path: &str) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
-        let current = self.directory(id);
+        let current = self.directory(id)?;
         let call = (&*caller.call, "set_directory", json!({"directory":path}));
         let (directory, turn) = self.reach((id, &input), &current, path, call)?;
         let mut list = self.summaries.lock().unwrap();
@@ -607,7 +615,7 @@ impl Sessions {
     /// session's mode requires that.
     pub fn call_tool(&self, caller: &Caller, call: ToolCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
-        let plan = Plan::new(call, Path::new(&self.directory(id)))?;
+        let plan = Plan::new(call, Path::new(&self.directory(id)?))?;
         let asks = plan.needs_approval() && !self.reads_output(id, &plan);
         let approval = if self.manual(id) && asks {
             Some(named_approval(&caller.call, plan.call(), plan.target())?)
@@ -641,8 +649,38 @@ impl Sessions {
         answer.recv().context("the agent stopped")?
     }
 
-    fn directory(&self, id: i64) -> String {
-        self.summaries.lock().unwrap().rows[&id].directory.clone()
+    /// Where session `id`'s tools work.
+    fn directory(&self, id: i64) -> Result<String> {
+        let list = self.summaries.lock().unwrap();
+        let info = list.rows.get(&id);
+        let info = info.with_context(|| format!("no session {id}"))?;
+        Ok(info.directory.clone())
+    }
+
+    /// The skills for work in `directory`.
+    fn skills(&self, directory: &str) -> Skills {
+        Skills::new(Path::new(directory), &self.skills)
+    }
+
+    /// The skills the user can run in `directory`.
+    pub fn list_skills(&self, directory: &str) -> Result<Vec<SkillInfo>> {
+        self.skills(directory).list()
+    }
+
+    /// The user's message of `text` and `images` for work in `directory`, with the instructions of
+    /// the skill it runs, if any. Refused if there is no such skill.
+    fn user_message(
+        &self,
+        directory: &str,
+        text: String,
+        images: Attachments,
+    ) -> Result<Message<ImageData>> {
+        Ok(Message {
+            from: Author::User,
+            skill: self.skills(directory).run(&text)?,
+            text,
+            images: images.into(),
+        })
     }
 
     fn manual(&self, id: i64) -> bool {
@@ -671,8 +709,13 @@ impl Sessions {
                 .with_context(|| format!("you have no parent or child named {to}"))?;
             (to.id, Author::Session(sender.name.clone()))
         };
-        let images = Vec::new();
-        self.send(to, &Message { from, text, images }, false)
+        let message = Message {
+            from,
+            text,
+            images: Vec::new(),
+            skill: None,
+        };
+        self.send(to, &message, false)
     }
 
     /// End the turn of the child `name` of the session whose agent holds `token`, drop what it
@@ -686,8 +729,13 @@ impl Sessions {
         let (child, from) = self.child(token, name)?;
         self.request(child, Action::Cancel)?;
         if let Some(text) = text {
-            let images = Vec::new();
-            self.send(child, &Message { from, text, images }, false)?;
+            let message = Message {
+                from,
+                text,
+                images: Vec::new(),
+                skill: None,
+            };
+            self.send(child, &message, false)?;
         }
         Ok(())
     }
@@ -771,6 +819,30 @@ impl Sessions {
             state: new.state.summary(),
         });
         Ok(first)
+    }
+
+    /// Send session `id` the user's prompt of `text` and `images`, as [`send`](Self::send) does.
+    pub fn prompt(
+        self: &Arc<Self>,
+        id: i64,
+        text: String,
+        images: Attachments,
+        queued: bool,
+    ) -> Result<()> {
+        let message = self.user_message(&self.directory(id)?, text, images)?;
+        self.send(id, &message, queued)
+    }
+
+    /// Replace `prompt`, queued for session `id`, by one of `text` and `images`.
+    pub fn edit(
+        self: &Arc<Self>,
+        id: i64,
+        prompt: i64,
+        text: String,
+        images: Attachments,
+    ) -> Result<()> {
+        let message = self.user_message(&self.directory(id)?, text, images)?;
+        self.request(id, Action::Edit(prompt, message))
     }
 
     /// Save a message for session `id` and have its agent take it, in a turn of its own if
@@ -901,12 +973,14 @@ impl Sessions {
     }
 
     /// How to run `harness` for session `id`, resuming `conversation` if it has
-    /// one, and the token its tool server shows to act for the session.
+    /// one, with the skills for `directory`, and the token its tool server shows to act for the
+    /// session.
     fn agent(
         &self,
         harness: Harness,
         id: i64,
         conversation: Option<&str>,
+        directory: &str,
     ) -> Result<(Agent, Launch, String)> {
         let home = self.home(harness)?;
         let token = uuid::Uuid::new_v4().to_string();
@@ -917,7 +991,9 @@ impl Sessions {
             instructions: mcp::instructions(&session),
             args: vec!["mcp".into(), socket.into(), session, token.clone()],
         };
-        let (agent, launch) = Agent::start(harness, id, conversation, &home, &tools);
+        let skills = self.skills(directory).prompt()?;
+        let (agent, launch) =
+            Agent::start(harness, id, conversation, &home, &tools, skills.as_deref());
         Ok((agent, launch, token))
     }
 
@@ -933,6 +1009,7 @@ impl Sessions {
         let Setup {
             parent,
             origin,
+            directory,
             harness,
             settings,
             pending,
@@ -940,7 +1017,8 @@ impl Sessions {
             ..
         } = setup;
         let harness = self::harness(&harness)?;
-        let (agent, launch, token) = self.agent(harness, id, conversation.as_deref())?;
+        let (agent, launch, token) =
+            self.agent(harness, id, conversation.as_deref(), &directory)?;
         let (tx, rx) = mpsc::sync_channel(4);
         let holder = Holder {
             session: id,

@@ -27,6 +27,7 @@ import {
   toggleEffort,
   toggleModel,
 } from "./settings";
+import type { Listed } from "./skills";
 import { receive, type ServerState } from "./state";
 import {
   type Composed,
@@ -445,6 +446,16 @@ export class Model {
     const { settings } = this.state;
     if (settings?.id !== id) return;
     this.set({ settings: { ...settings, ...change(settings) } });
+  }
+
+  /** Asks which skills the user can run in `cwd`. */
+  async listSkills(cwd: string): Promise<Listed> {
+    try {
+      const { skills } = await this.request({ type: "skills.list", cwd });
+      return { state: "listed", skills };
+    } catch (error) {
+      return { state: "failed", message: messageOf(error) };
+    }
   }
 
   // Workspaces

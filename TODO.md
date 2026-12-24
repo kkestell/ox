@@ -169,7 +169,7 @@ compared, not necessarily the latest versions.
   - **XO** `harness/` advertises commands per adapter. Ox `internal/pi/agent.go`
     verifies an empty session and restores settings after clearing. Mer
     `compact.go` summarizes history itself rather than asking a harness.
-- [ ] Discover installed `SKILL.md` files. Complete slash commands by prefix
+- [x] Discover installed `SKILL.md` files. Complete slash commands by prefix
   with descriptions, argument hints, and keyboard selection. Expand arguments,
   respect separate user and model visibility, and report unknown commands.
   - **Ox** `internal/skills/skills.go` separates visibility and expands

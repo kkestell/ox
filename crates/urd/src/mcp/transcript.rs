@@ -17,7 +17,11 @@ fn cut(text: &str, length: usize) -> String {
     text.chars().take(length - 1).chain(['…']).collect()
 }
 
-fn said(Message { from, text, images }: &Message) -> String {
+fn said(
+    Message {
+        from, text, images, ..
+    }: &Message,
+) -> String {
     match from {
         Author::User if !images.is_empty() => {
             format!("User, attaching {} image(s): {text}", images.len())
@@ -140,6 +144,7 @@ mod tests {
             from,
             text: "go".into(),
             images: Vec::new(),
+            skill: None,
         })
     }
 

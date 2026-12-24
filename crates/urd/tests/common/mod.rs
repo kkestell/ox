@@ -42,7 +42,11 @@ pub fn roots() -> (TempDir, Paths) {
         .prefix("ur-")
         .tempdir_in("/tmp")
         .unwrap();
-    let paths = Paths::new(dir.path().join("state"), dir.path().join("data"));
+    let paths = Paths::new(
+        dir.path().join("state"),
+        dir.path().join("data"),
+        dir.path().join("state/.config/ur"),
+    );
     (dir, paths)
 }
 
@@ -203,6 +207,13 @@ pub fn break_pi(paths: &Paths) -> PathBuf {
     fs::write(&pi, "#!/no/such/interpreter\n").unwrap();
     fs::set_permissions(pi, fs::Permissions::from_mode(0o700)).unwrap();
     aside
+}
+
+/// Installs a skill called `name` in `directory`, whose `SKILL.md` holds `text`.
+pub fn install_skill(directory: &Path, name: &str, text: &str) {
+    let folder = directory.join(name);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("SKILL.md"), text).unwrap();
 }
 
 /// A request for a session on `harness` in `folder`, which this creates.

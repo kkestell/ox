@@ -110,7 +110,7 @@ impl Sessions {
     pub fn run_shell(self: &Arc<Self>, caller: &Caller, call: ShellCall) -> Result<Output> {
         ensure!(!call.description.trim().is_empty(), "description is blank");
         let (id, input) = self.holder(&caller.token)?;
-        let directory = self.directory(id);
+        let directory = self.directory(id)?;
         let directory = Path::new(&directory);
         let approval = if self.manual(id) {
             let arguments = serde_json::to_value(&call)?;
@@ -217,6 +217,7 @@ impl Sessions {
                 },
                 text: process.shell.output(),
                 images: Vec::new(),
+                skill: None,
             };
             match self.store.notify(id, &message) {
                 Ok(()) => wake = true,

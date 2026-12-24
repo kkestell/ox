@@ -101,6 +101,24 @@ stopping the work.
   - Each change saves at once and applies to the next child session, in every
     session. Sessions already started keep their models.
 
+### Skills
+
+- Install a skill, a folder with a `SKILL.md`, in `~/.config/ur/skills` for every
+  project or in a project's `.ur/skills`. A project's skill takes the place of
+  yours with the same name. A session has those of the folder it works in.
+- Run one by starting a prompt with `/` and its name.
+  - As you type the name, a menu completes it with descriptions and argument
+    hints. Arrow keys choose, Tab or Return completes, and Escape dismisses.
+  - What follows the name replaces `$ARGUMENTS` in the skill, or goes at its end.
+  - The transcript shows what you typed. The agent gets the skill as it was when
+    you sent or last edited the prompt.
+  - A name that isn't a skill's is refused, and the prompt stays to be fixed. A
+    path such as `/etc/hosts`, or a space before the `/`, makes it plain text.
+- Agents see each skill's name and description, and read its file when a task
+  calls for it. Agents already running see a new skill once they next start.
+- `user-invocable: false` keeps a skill out of the menu, and
+  `disable-model-invocation: true` keeps it from agents.
+
 ### Web
 
 - `web_search` finds pages with Exa's free public search, without an account or a
@@ -271,8 +289,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 - Make Claude thinking summaries optional and share agent instructions across
   harnesses.
 - Add `/clear` and `/compact` where supported.
-- Discover installed skills, complete slash commands, and expand arguments.
-  - Provide an installable watch skill for reviewing sessions and their children.
+- Provide an installable watch skill for reviewing sessions and their children.
 
 ### Ur-owned tools
 

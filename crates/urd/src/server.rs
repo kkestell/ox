@@ -12,9 +12,8 @@ use watch::{Replies, Streams};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
-    Attachments, Author, ChildModel, ClientInfo, HarnessInfo, Hello, HelloReply, ImageData,
-    Message, Model, Output, PROTOCOL, Paths, Request, RequestBody, Response, ResponseBody, Welcome,
-    read_message, write_message,
+    ChildModel, ClientInfo, HarnessInfo, Hello, HelloReply, Model, Output, PROTOCOL, Paths,
+    Request, RequestBody, Response, ResponseBody, SkillInfo, Welcome, read_message, write_message,
 };
 
 use crate::{
@@ -310,13 +309,8 @@ fn subscribe(
     Ok(None)
 }
 
-/// The user's prompt of `text` and `images`.
-fn prompt(text: String, images: Attachments) -> Message<ImageData> {
-    Message {
-        from: Author::User,
-        text,
-        images: images.into(),
-    }
+fn skills(result: anyhow::Result<Vec<SkillInfo>>) -> anyhow::Result<ResponseBody> {
+    result.map(|skills| ResponseBody::Skills { skills })
 }
 
 fn requests(
@@ -357,6 +351,7 @@ fn carry_out(
                 models(sessions.list_models(&harness))
             });
         }
+        RequestBody::ListSkills { directory } => skills(sessions.list_skills(&directory)),
         RequestBody::ReadAllowedModels => child_models(sessions.allowed_models()),
         RequestBody::AllowModels { models } => accepted(sessions.allow_models(&models)),
         RequestBody::ReadPairing => client.pairing.read(),
@@ -376,8 +371,7 @@ fn carry_out(
             images,
         } => {
             return later(sessions, replies, id, move |sessions| {
-                let message = prompt(text, images);
-                started(sessions.start(&directory, &harness, settings, mode, &message))
+                started(sessions.start(&directory, &harness, settings, mode, text, images))
             });
         }
         RequestBody::Send {
@@ -385,13 +379,13 @@ fn carry_out(
             text,
             images,
             queued,
-        } => accepted(sessions.send(session, &prompt(text, images), queued)),
+        } => accepted(sessions.prompt(session, text, images, queued)),
         RequestBody::EditPrompt {
             session,
-            prompt: edited,
+            prompt,
             text,
             images,
-        } => act(session, Action::Edit(edited, prompt(text, images))),
+        } => accepted(sessions.edit(session, prompt, text, images)),
         RequestBody::RemovePrompt { session, prompt } => act(session, Action::Remove(prompt)),
         RequestBody::ReadImage { image } => contents(sessions.image(&image)),
         RequestBody::StartChild {

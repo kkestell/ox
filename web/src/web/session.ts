@@ -9,6 +9,7 @@ import type {
   Output,
   Prompt,
   Setting,
+  Skill,
   Usage,
 } from "../shared/urd";
 
@@ -174,6 +175,8 @@ export type Command =
   | { type: "workspace.remove"; path: string }
   /** Asks an agent which models it offers. */
   | { type: "agent.models"; agent: AgentId }
+  /** Asks which skills the user can run in `cwd`, an absolute path. */
+  | { type: "skills.list"; cwd: string }
   /** Asks which models child sessions can run on besides their parent's own. */
   | { type: "children.models" }
   /** Replaces those models, from the next child session started on. */
@@ -259,6 +262,7 @@ type Values = {
   /** The path as listed. */
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
+  "skills.list": { skills: readonly Skill[] };
   "children.models": { models: readonly ChildModel[] };
   /** Null if urd has no port for devices. */
   "devices.pairing": { code: string | null };

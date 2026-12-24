@@ -17,6 +17,7 @@ ur-harness.workspace = true
 ur-pairing.workspace = true
 ur-protocol.workspace = true
 ur-shell.workspace = true
+ur-skills.workspace = true
 ur-tools.workspace = true
 ur-web.workspace = true
 uuid = { workspace = true, features = ["v4"] }

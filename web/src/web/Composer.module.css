@@ -2,6 +2,7 @@
 
 .surface {
   --icon-button-color: var(--color-label-secondary);
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -12,6 +13,11 @@
   border-radius: var(--radius-lg);
   background: var(--color-composer);
   box-shadow: var(--shadow-md);
+}
+
+/* Out of the way while the user is elsewhere. */
+.surface:not(:focus-within) > .skills {
+  display: none;
 }
 
 /* What is attached has a row of its own over the rest. */

@@ -42,7 +42,7 @@ impl Urd {
         std::os::unix::fs::symlink(agent, programs.join("pi")).unwrap();
         let path = format!("{}:/usr/bin:/bin", programs.display());
         let log = Log::open(&root.join("log")).unwrap();
-        let paths = Paths::new(&root, &root);
+        let paths = Paths::new(&root, &root, &root);
         let sessions = Sessions::open(&paths, path.into(), log, HANG).unwrap();
         Self { sessions, root }
     }
@@ -57,7 +57,8 @@ impl Urd {
             "pi",
             BTreeMap::new(),
             ApprovalMode::Yolo,
-            &from_user("begin"),
+            "begin".into(),
+            Attachments::default(),
         );
         let id = started.unwrap();
         until("the agent answering", || {
@@ -109,6 +110,7 @@ fn from_user(text: &str) -> Message<ImageData> {
         from: Author::User,
         text: text.into(),
         images: Vec::new(),
+        skill: None,
     }
 }
 

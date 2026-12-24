@@ -214,6 +214,7 @@ fn report(db: &Connection, id: i64, text: &str) -> Result<()> {
             from: Author::Session(name),
             text: text.into(),
             images: Vec::new(),
+            skill: None,
         };
         add(db, parent, &message, false)?;
     }
@@ -230,6 +231,7 @@ fn identified(message: &Message<ImageData>) -> Message {
         from: message.from.clone(),
         text: message.text.clone(),
         images: images.collect(),
+        skill: message.skill.clone(),
     }
 }
 
@@ -334,6 +336,7 @@ impl Store {
                         from: Author::Ur,
                         text: CONTINUE.into(),
                         images: Vec::new(),
+                        skill: None,
                     };
                     tx.execute(
                         "INSERT INTO inbox(id, session, message) SELECT min(0, COALESCE(min(id), 0)) - 1, ?, ? FROM inbox",
@@ -782,6 +785,7 @@ fn a_session_saves_while_another_loads() {
         from: Author::User,
         text: "hello".into(),
         images: Vec::new(),
+        skill: None,
     };
     let id = store.reserve().unwrap();
     let new = NewSession {

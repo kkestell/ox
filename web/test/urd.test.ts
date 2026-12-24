@@ -597,6 +597,36 @@ test("a session whose agent moves it stays where it started", async () => {
   page.stop();
 });
 
+test("the page lists the skills of a folder, and keeps a command that names none", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("skilled", "Hello");
+  await page.until(settled(id));
+  await Bun.write(
+    join(folder, ".ur/skills/ship/SKILL.md"),
+    "---\ndescription: Release it\nargument-hint: '[version]'\n---\nShip it.",
+  );
+  const skill = { name: "ship", description: "Release it", hint: "[version]" };
+  expect(await page.model.listSkills(folder)).toEqual({
+    state: "listed",
+    skills: [skill],
+  });
+
+  page.model.compose(id, { text: "/shp" });
+  await page.model.send(id);
+  const { dialog, composing } = page.model.state;
+  expect(dialog).toMatchObject({ title: "Can’t Send" });
+  expect(composing.get(id)).toMatchObject({ text: "/shp", pending: false });
+  page.model.compose(id, { text: "/ship 2" });
+  await page.model.send(id);
+  await page.until(
+    (state) =>
+      settled(id)(state) && state.server?.watched?.entries.length === 6,
+  );
+  expect(shown(page.watched?.entries)?.[3]).toEqual(["user", "/ship 2"]);
+  page.stop();
+});
+
 test("a session whose agent fails to start says why and leaves its draft", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");

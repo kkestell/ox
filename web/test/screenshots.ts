@@ -416,6 +416,28 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await draft("signage", "Redraw the platform signs");
   await pick("Pi", "Reflect");
   await capture("35-model-picker", picker.getByRole("slider"));
+  await model.click();
+
+  const skill = async (name: string, description: string, hint: string) => {
+    const file = join(root, `.config/ur/skills/${name}/SKILL.md`);
+    const fields = `description: ${description}\nargument-hint: '${hint}'`;
+    await Bun.write(file, `---\n${fields}\n---\n`);
+  };
+  await skill("plan", "Plan a change before making it.", "[goal]");
+  await skill(
+    "release",
+    "Release the app: check the tests, write the notes from the commits since the last tag, and publish the build. Use when the user asks to ship, publish or tag a version.",
+    "[version]",
+  );
+  await skill("review", "Review the changes of a branch.", "");
+  await prompt.fill("/re");
+  const option = (name: string) => tab.getByRole("option", { name });
+  await option("/release").waitFor();
+  await prompt.press("ArrowDown");
+  await capture(
+    "36-skills",
+    option("/review").and(tab.locator("[data-active=true]")),
+  );
 }
 
 /**

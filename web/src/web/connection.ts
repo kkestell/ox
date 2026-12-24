@@ -110,6 +110,12 @@ export class Connection implements Socket {
         if (reply.type !== "models") throw new Error(reply.type);
         return { models: reply.models };
       }
+      case "skills.list": {
+        const directory = command.cwd;
+        const reply = await this.request({ type: "list_skills", directory });
+        if (reply.type !== "skills") throw new Error(reply.type);
+        return { skills: reply.skills };
+      }
       case "children.models": {
         const reply = await this.request({ type: "read_allowed_models" });
         if (reply.type !== "child_models") throw new Error(reply.type);
@@ -444,6 +450,7 @@ export class Connection implements Socket {
         break;
       case "harnesses":
       case "models":
+      case "skills":
       case "child_models":
       case "pairing":
       case "image":

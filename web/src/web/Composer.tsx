@@ -4,6 +4,7 @@ import { IconButton } from "./Button";
 import styles from "./Composer.module.css";
 import { Previews } from "./Images";
 import { blank } from "./model";
+import { useSkillMenu } from "./SkillMenu";
 
 /**
  * The files a paste brings, unless it is of rich text, which some apps copy
@@ -26,11 +27,12 @@ function caretToEnd(editor: HTMLTextAreaElement | null) {
  * them. Return sends it and Shift-Return starts a new line. Given `onStop`, as
  * while a turn runs, Stop shows beside the send button, which `sendLabel`
  * names. Given `onQueue`, a button and Command-Return or Control-Return queue
- * the prompt instead.
+ * the prompt instead. A `/` at the start brings up the skills in `directory`.
  */
 export function Composer({
   text,
   images,
+  directory,
   placeholder,
   readOnly = false,
   sendLabel = "Send",
@@ -42,6 +44,8 @@ export function Composer({
 }: {
   text: string;
   images: readonly File[];
+  /** Where the prompt's agent works. */
+  directory: string;
   placeholder: string;
   /** Whether the prompt cannot change, as while it is being sent. */
   readOnly?: boolean;
@@ -55,6 +59,9 @@ export function Composer({
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const sendable = !sendDisabled && !blank({ text, images });
+  const skills = useSkillMenu(text, directory, (completed) =>
+    onChange({ text: completed }),
+  );
   const attach = (files: readonly File[]) =>
     onChange({ images: [...images, ...files] });
   return (
@@ -65,6 +72,9 @@ export function Composer({
         if (sendable) onSubmit();
       }}
     >
+      {!readOnly && skills.menu && (
+        <div className={styles.skills}>{skills.menu}</div>
+      )}
       <Previews
         files={images}
         onChange={readOnly ? undefined : (left) => onChange({ images: left })}
@@ -92,6 +102,8 @@ export function Composer({
         ref={caretToEnd}
         className={styles.editor}
         aria-label="Prompt"
+        aria-autocomplete="list"
+        {...skills.attributes}
         placeholder={placeholder}
         value={text}
         rows={1}
@@ -105,13 +117,9 @@ export function Composer({
           if (!readOnly) attach(files);
         }}
         onKeyDown={(event) => {
-          if (
-            event.key !== "Enter" ||
-            event.shiftKey ||
-            event.nativeEvent.isComposing
-          ) {
-            return;
-          }
+          if (event.nativeEvent.isComposing) return;
+          if (!readOnly && skills.onKeyDown(event)) return;
+          if (event.key !== "Enter" || event.shiftKey) return;
           event.preventDefault();
           if (onQueue && (event.metaKey || event.ctrlKey)) {
             if (sendable) onQueue();

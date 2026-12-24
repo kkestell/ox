@@ -4,7 +4,7 @@ import os
 import Security
 
 /// The version of `urd`'s protocol this app speaks.
-private let protocolVersion = 32
+private let protocolVersion = 33
 
 /// One of `urd`'s sessions.
 struct Session: Decodable, Identifiable {

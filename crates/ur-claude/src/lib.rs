@@ -265,7 +265,13 @@ impl Claude {
     /// Claude keeps its configuration, login and conversations in `home`, a directory of its
     /// own. The conversation ID is a UUID made from `session`. `tools` is its only MCP server.
     #[must_use]
-    pub fn start(session: i64, saved: bool, home: &Path, tools: &ToolServer) -> (Self, Launch) {
+    pub fn start(
+        session: i64,
+        saved: bool,
+        home: &Path,
+        tools: &ToolServer,
+        skills: Option<&str>,
+    ) -> (Self, Launch) {
         let conversation = format!("00000000-0000-4000-8000-{session:012x}");
         let name = if saved {
             format!("--resume={conversation}")
@@ -275,6 +281,11 @@ impl Claude {
         // With `alwaysLoad`, the first request has the tools.
         let server = json!({"command":tools.program, "args":tools.args, "alwaysLoad":true});
         let servers = format!("--mcp-config={}", json!({"mcpServers":{"ur":server}}));
+        // A snapshot would keep a resumed conversation on the skills it began with.
+        let skills = skills.map(|skills| {
+            let skills = format!("--append-system-prompt={skills}");
+            [skills.into(), "--system-prompt-snapshot=off".into()]
+        });
         let mut first = control("1", &json!({"subtype":"get_settings"}));
         first.extend(control("2", &json!({"subtype":"initialize"})));
         let claude = Self {
@@ -287,6 +298,7 @@ impl Claude {
             args: ARGS
                 .iter()
                 .map(OsString::from)
+                .chain(skills.into_iter().flatten())
                 .chain([servers.into(), name.into()])
                 .collect(),
             env: environment(home),

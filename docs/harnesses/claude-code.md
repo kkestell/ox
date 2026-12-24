@@ -79,7 +79,7 @@ claude -p \
 - `--system-prompt-snapshot`: by default Claude records the fully composed
   system prompt on the first request and reuses it, including across `--resume`,
   until compaction, so a later launch's `--append-system-prompt` has no effect.
-  With `off`, it takes effect.
+  With `off`, it takes effect, on a resumed conversation too (2.1.356).
 - `--allowedTools` and `--disallowedTools` are variadic and consume every
   following argument that is not a flag.
 - `-p` skips the trust dialog and silently drops invalid non-managed settings.
@@ -555,6 +555,8 @@ change the model at runtime. Only the latter also sets effort.
   reached the model as text. That field also moved a prompt sent during a tool
   call: its text, `The user sent a new message while you were working: ...`,
   came in a `system` message after the `tool_result`, not as a block beside it.
+- With a space before them, `/model now`, `/settings now` and `/clear` reached
+  the model as text (2.1.356, `--disable-slash-commands`).
 - With `isSynthetic: true` on the `user` line, the text came to the model after
   `[MESSAGE FROM NON-USER SOURCE - NOT USER INPUT]` and a newline, and without
   `The user sent a new message` (2.1.355, 3 runs). During a tool call it came in

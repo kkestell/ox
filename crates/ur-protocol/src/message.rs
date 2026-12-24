@@ -7,7 +7,7 @@ use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
 use crate::{Attachments, ChildName};
 
 /// The protocol version this build speaks.
-pub const PROTOCOL: u32 = 32;
+pub const PROTOCOL: u32 = 33;
 
 /// The first line a client sends, with the same fields in all protocol versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +55,17 @@ pub struct ClientInfo {
     pub build: String,
     /// Client process ID.
     pub pid: u32,
+}
+
+/// A skill the user can run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillInfo {
+    /// What its command has after the `/`.
+    pub name: String,
+    /// What it does and when to use it, empty if it doesn't say.
+    pub description: String,
+    /// The arguments it takes, empty if it doesn't say.
+    pub hint: String,
 }
 
 /// An agent program `urd` can run.
@@ -534,6 +545,13 @@ pub enum RequestBody {
         /// ID of an agent program from `Harnesses`.
         harness: String,
     },
+    /// List the skills the user can run in a directory with a prompt of `/`, a skill's name and any
+    /// arguments. `StartSession`, `Send` and `EditPrompt` refuse a prompt of that form without a
+    /// skill.
+    ListSkills {
+        /// The directory. Its own skills take the place of the user's with the same names.
+        directory: String,
+    },
     /// Read which models the user allows every child session, besides its parent's own.
     ReadAllowedModels,
     /// Replace the models the user allows every child session, from the next one started on.
@@ -807,6 +825,11 @@ pub enum ResponseBody {
         /// One entry per model.
         models: Vec<Model>,
     },
+    /// The skills the user can run, by name.
+    Skills {
+        /// One entry per skill.
+        skills: Vec<SkillInfo>,
+    },
     /// The models child sessions can run on.
     ChildModels {
         /// One entry per model.
@@ -933,13 +956,13 @@ mod tests {
         };
         wire(
             &hello,
-            r#"{"protocol":32,"name":"ur","build":"<id>","pid":123}"#,
+            r#"{"protocol":33,"name":"ur","build":"<id>","pid":123}"#,
         );
-        let future = r#"{"protocol":32,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
+        let future = r#"{"protocol":33,"name":"ur","build":"<id>","pid":123,"extra":true}"#;
         assert_eq!(
             serde_json::from_str::<Hello>(future).unwrap(),
             Hello {
-                protocol: 32,
+                protocol: 33,
                 ..hello
             }
         );
@@ -949,7 +972,7 @@ mod tests {
                 build: "<id>".into(),
                 pid: 456,
             }),
-            r#"{"type":"welcome","protocol":32,"build":"<id>","pid":456}"#,
+            r#"{"type":"welcome","protocol":33,"build":"<id>","pid":456}"#,
         );
         wire(
             &HelloReply::Error {
@@ -1532,6 +1555,22 @@ mod tests {
             },
             r#"{"id":1,"type":"list_models","harness":"pi"}"#,
         );
+        request(
+            RequestBody::ListSkills {
+                directory: "/project".into(),
+            },
+            r#"{"id":1,"type":"list_skills","directory":"/project"}"#,
+        );
+        response(
+            ResponseBody::Skills {
+                skills: vec![SkillInfo {
+                    name: "ship".into(),
+                    description: "Release it".into(),
+                    hint: "[version]".into(),
+                }],
+            },
+            r#"{"id":1,"type":"skills","skills":[{"name":"ship","description":"Release it","hint":"[version]"}]}"#,
+        );
         response(
             ResponseBody::Models {
                 models: vec![Model {
@@ -1602,6 +1641,7 @@ mod tests {
                         id: "<id>".into(),
                         media_type: ImageType::Jpeg,
                     }],
+                    skill: None,
                 }),
             },
             r#"{"id":1,"type":"item","position":0,"item":{"Message":{"from":"User","text":"Read","images":[{"id":"<id>","media_type":"image/jpeg"}]}}}"#,
@@ -1636,11 +1676,12 @@ mod tests {
                         from: Author::Session("tests".into()),
                         text: "Done".into(),
                         images: Vec::new(),
+                        skill: Some("Do it".into()),
                     },
                     queued: false,
                 }],
             },
-            r#"{"id":1,"type":"waiting","prompts":[{"id":7,"message":{"from":{"Session":"tests"},"text":"Done","images":[]},"queued":false}]}"#,
+            r#"{"id":1,"type":"waiting","prompts":[{"id":7,"message":{"from":{"Session":"tests"},"text":"Done","images":[],"skill":"Do it"},"queued":false}]}"#,
         );
     }
 }

@@ -24,13 +24,15 @@
 //! # Ok::<(), std::io::Error>(())
 //! ```
 //!
-//! Session requests and successful replies in protocol 32, one JSON line per message:
+//! Session requests and successful replies in protocol 33, one JSON line per message:
 //!
 //! ```text
 //! {"id":0,"type":"list_harnesses"}
 //! {"id":0,"type":"harnesses","harnesses":[{"id":"pi","name":"Pi"},{"id":"claude","name":"Claude Code"}]}
 //! {"id":9,"type":"list_models","harness":"claude"}
 //! {"id":9,"type":"models","models":[{"id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}
+//! {"id":12,"type":"list_skills","directory":"/tmp/my project"}
+//! {"id":12,"type":"skills","skills":[{"name":"ship","description":"Release it","hint":"[version]"}]}
 //! {"id":10,"type":"allow_models","models":[{"harness":"claude","id":"claude-opus-5-5","name":"Opus","efforts":[{"value":"high","name":"High"}]}]}
 //! {"id":10,"type":"accepted"}
 //! {"id":11,"type":"read_pairing"}
@@ -86,8 +88,8 @@ pub use frame::{read_message, write_message};
 pub use message::{
     Approval, ApprovalMode, Caller, ChildModel, ClientInfo, Decision, HarnessInfo, Hello,
     HelloReply, Match, Output, PROTOCOL, Page, ProcessCall, ProcessInfo, ProcessState, Prompt,
-    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, Stop,
-    ToolCall, WebCall, Welcome,
+    Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo,
+    Stop, ToolCall, WebCall, Welcome,
 };
 #[doc(inline)]
 pub use name::ChildName;

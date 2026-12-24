@@ -85,7 +85,8 @@ pub enum Agent {
 
 impl Agent {
     /// Start the conversation of `session`, or resume `conversation`, the one an earlier run
-    /// reported with [`Change::Saved`]. `home` is the harness's own directory.
+    /// reported with [`Change::Saved`]. `home` is the harness's own directory, and `skills` what the
+    /// model must know to use the skills installed.
     #[must_use]
     pub fn start(
         harness: Harness,
@@ -93,14 +94,16 @@ impl Agent {
         conversation: Option<&str>,
         home: &Path,
         tools: &ToolServer,
+        skills: Option<&str>,
     ) -> (Self, Launch) {
         match harness {
             Harness::Pi => {
-                let (pi, launch) = Pi::start(session, home, tools);
+                let (pi, launch) = Pi::start(session, home, tools, skills);
                 (Self::Pi(pi), launch)
             }
             Harness::Claude => {
-                let (claude, launch) = Claude::start(session, conversation.is_some(), home, tools);
+                let (claude, launch) =
+                    Claude::start(session, conversation.is_some(), home, tools, skills);
                 (Self::Claude(claude), launch)
             }
         }

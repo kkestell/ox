@@ -127,6 +127,9 @@ pub struct Message<I = Image> {
     pub text: String,
     /// The images attached to it.
     pub images: Vec<I>,
+    /// What the agent gets in place of the text, if that runs a skill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
 }
 
 /// One conversation item, identified by its position within the session.

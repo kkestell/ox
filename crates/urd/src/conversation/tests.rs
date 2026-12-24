@@ -42,6 +42,7 @@ fn from_user<I>(text: &str) -> Message<I> {
         from: Author::User,
         text: text.into(),
         images: Vec::new(),
+        skill: None,
     }
 }
 
@@ -523,6 +524,7 @@ fn reopen_keeps_a_requested_call_as_unknown_and_an_untaken_steer() {
                             text: "Ur restarted during your work. Continue where you left off."
                                 .into(),
                             images: Vec::new(),
+                            skill: None,
                         },
                         queued: false,
                     },
@@ -588,6 +590,7 @@ fn from_session<I>(name: &str, text: &str) -> Message<I> {
         from: Author::Session(name.into()),
         text: text.into(),
         images: Vec::new(),
+        skill: None,
     }
 }
 
@@ -598,6 +601,7 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
         from: Author::Ur,
         text: "continue".into(),
         images: Vec::new(),
+        skill: None,
     });
     let thought = Item::Text {
         text: "hm".into(),
@@ -651,6 +655,7 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
             },
             text: "built".into(),
             images: Vec::new(),
+            skill: None,
         });
         report(&[
             by,
@@ -998,7 +1003,16 @@ fn settings_chosen_while_an_agent_starts_or_stops_are_kept() {
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude/2.1.351.jsonl");
 
 fn start_claude() -> (Conversation, Command) {
-    let (agent, launch) = Agent::start(Harness::Claude, 1, None, Path::new("/claude"), &tools());
+    let (agent, launch) = Agent::start(
+        Harness::Claude,
+        1,
+        None,
+        Path::new("/claude"),
+        &tools(),
+        Some("Use skills."),
+    );
+    let skills = "--append-system-prompt=Use skills.";
+    assert!(launch.args.iter().any(|arg| arg == skills));
     assert_eq!(
         launch.args.last().unwrap(),
         "--session-id=00000000-0000-4000-8000-000000000001"

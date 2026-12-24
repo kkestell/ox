@@ -969,6 +969,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-skills"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "ur-protocol",
+]
+
+[[package]]
 name = "ur-tools"
 version = "0.1.0"
 dependencies = [
@@ -1015,6 +1024,7 @@ dependencies = [
  "ur-pairing",
  "ur-protocol",
  "ur-shell",
+ "ur-skills",
  "ur-tools",
  "ur-web",
  "uuid",

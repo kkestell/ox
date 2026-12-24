@@ -144,6 +144,7 @@
   --icon-slot: 1lh;
   --empty-state-icon-size: 48px;
   --tool-detail-max-height: 320px;
+  --skill-menu-max-height: 280px;
   --sent-image-size: 160px;
   --preview-image-size: 64px;
   /* Two rows and part of the next, so Send and Stop stay in reach. */

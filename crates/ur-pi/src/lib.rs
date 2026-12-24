@@ -201,10 +201,17 @@ const USAGE: &str = include_str!("usage.js");
 /// A Pi extension that gives the model the tools of `tools` and its instructions, which Pi
 /// leaves out for a server whose tools it declares to the model, gives the server the ID of
 /// each call, and reports how much of the model's subscription is used.
-fn extension(tools: &ToolServer) -> String {
+fn extension(tools: &ToolServer, skills: Option<&str>) -> String {
     let server = json!({"command":tools.program, "args":tools.args, "exposure":"direct",
         "timeout":TOOL_TIMEOUT});
-    let instructions = json!(tools.instructions);
+    let instructions = [Some(&*tools.instructions), skills];
+    let instructions = json!(
+        instructions
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    );
     format!(
         r#"{USAGE}
 export default (pi) => {{
@@ -293,7 +300,12 @@ impl Pi {
     /// Pi keeps its settings, logins, models and conversations in `home`, a directory of its
     /// own.
     #[must_use]
-    pub fn start(session: i64, home: &Path, tools: &ToolServer) -> (Self, Launch) {
+    pub fn start(
+        session: i64,
+        home: &Path,
+        tools: &ToolServer,
+        skills: Option<&str>,
+    ) -> (Self, Launch) {
         let mut first = write(&json!({"id":"1", "type":"get_state"}));
         first.extend(write(
             &json!({"id":"models", "type":"get_available_models"}),
@@ -311,7 +323,7 @@ impl Pi {
                 .chain([ur.clone().into(), "--session".into(), file.into()])
                 .collect(),
             env: environment(home),
-            file: Some((ur, extension(tools))),
+            file: Some((ur, extension(tools, skills))),
             first,
         };
         (pi, launch)

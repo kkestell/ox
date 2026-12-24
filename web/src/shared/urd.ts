@@ -2,7 +2,7 @@
 // JSON. Those the web client does not use are left out.
 
 /** `PROTOCOL` in `crates/ur-protocol/src/message.rs`. */
-export const protocol = 32;
+export const protocol = 33;
 
 /** `Attachments::LIMIT` in `crates/ur-protocol/src/attachments.rs`, in bytes. */
 export const imagesLimit = 10 * 2 ** 20;
@@ -36,6 +36,15 @@ export type Model = {
 export type ChildModel = Model & {
   /** The ID of the agent that offers it. */
   harness: string;
+};
+
+/** A skill the user can run by sending `/`, its name and any arguments. */
+export type Skill = {
+  name: string;
+  /** What it does and when to use it, empty if it doesn't say. */
+  description: string;
+  /** The arguments it takes, empty if it doesn't say. */
+  hint: string;
 };
 
 /** A setting as the session's agent reports it. */
@@ -272,6 +281,8 @@ export type Item =
 export type RequestBody =
   | { type: "list_harnesses" }
   | { type: "list_models"; harness: string }
+  /** Asks which skills the user can run in a directory. */
+  | { type: "list_skills"; directory: string }
   /** Asks which models the user allows every child session. */
   | { type: "read_allowed_models" }
   /** Replaces them, from the next child started on. */
@@ -325,6 +336,7 @@ export type RequestBody =
 export type Response = { id: number } & (
   | { type: "harnesses"; harnesses: HarnessInfo[] }
   | { type: "models"; models: Model[] }
+  | { type: "skills"; skills: Skill[] }
   | { type: "child_models"; models: ChildModel[] }
   /** The code for a device to read; null if urd has no port for devices. */
   | { type: "pairing"; code: string | null }

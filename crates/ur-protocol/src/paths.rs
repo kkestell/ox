@@ -3,34 +3,41 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The state and data directories and the paths in them.
+/// The state, data and configuration directories and the paths in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paths {
     state: PathBuf,
     data: PathBuf,
+    config: PathBuf,
 }
 
 impl Paths {
     /// Uses the given roots without consulting the environment.
-    pub fn new(state: impl Into<PathBuf>, data: impl Into<PathBuf>) -> Self {
+    pub fn new(
+        state: impl Into<PathBuf>,
+        data: impl Into<PathBuf>,
+        config: impl Into<PathBuf>,
+    ) -> Self {
         Self {
             state: state.into(),
             data: data.into(),
+            config: config.into(),
         }
     }
 
     /// Reads `UR_STATE_DIR` and `UR_DATA_DIR`, treating empty values as unset.
     ///
-    /// Defaults to `~/.local/state/ur` and `~/.local/share/ur`, respectively.
+    /// Defaults to `~/.local/state/ur` and `~/.local/share/ur`, respectively. The configuration
+    /// directory is `~/.config/ur`.
     ///
     /// # Errors
-    /// Returns an error if a default is needed but there is no home directory.
+    /// Returns an error if there is no home directory.
     pub fn from_env() -> io::Result<Self> {
-        resolve(
+        Ok(resolve(
             env::var_os("UR_STATE_DIR"),
             env::var_os("UR_DATA_DIR"),
-            env::home_dir().as_deref(),
-        )
+            &env::home_dir().ok_or_else(|| io::Error::other("no home directory"))?,
+        ))
     }
 
     /// State directory for daemon files.
@@ -80,23 +87,25 @@ impl Paths {
     pub fn pairing(&self) -> PathBuf {
         self.data.join("pairing.json")
     }
+
+    /// The skills the user installed for every project, in the configuration directory, which
+    /// need not exist.
+    #[must_use]
+    pub fn skills(&self) -> PathBuf {
+        self.config.join("skills")
+    }
 }
 
-fn resolve(
-    state: Option<OsString>,
-    data: Option<OsString>,
-    home: Option<&Path>,
-) -> io::Result<Paths> {
-    let root = |value: Option<OsString>, default: &str| match value.filter(|v| !v.is_empty()) {
-        Some(path) => Ok(PathBuf::from(path)),
-        None => home
-            .map(|p| p.join(default))
-            .ok_or_else(|| io::Error::other("no home directory")),
+fn resolve(state: Option<OsString>, data: Option<OsString>, home: &Path) -> Paths {
+    let root = |value: Option<OsString>, default| {
+        let path = value.filter(|v| !v.is_empty()).map(PathBuf::from);
+        path.unwrap_or_else(|| home.join(default))
     };
-    Ok(Paths::new(
-        root(state, ".local/state/ur")?,
-        root(data, ".local/share/ur")?,
-    ))
+    Paths::new(
+        root(state, ".local/state/ur"),
+        root(data, ".local/share/ur"),
+        home.join(".config/ur"),
+    )
 }
 
 #[cfg(test)]
@@ -104,25 +113,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_derive_from_the_two_roots() {
-        let paths = Paths::new("/s", "/d");
+    fn paths_derive_from_the_roots() {
+        let paths = Paths::new("/s", "/d", "/c");
         assert_eq!(paths.socket(), Path::new("/s/urd.sock"));
         assert_eq!(paths.lock(), Path::new("/s/urd.lock"));
         assert_eq!(paths.log(), Path::new("/s/urd.log"));
         assert_eq!(paths.database(), Path::new("/d/ur.db"));
+        assert_eq!(paths.skills(), Path::new("/c/skills"));
+        let home = Path::new("/home");
+        let config = "/home/.config/ur";
         assert_eq!(
-            resolve(Some("/s".into()), Some("/d".into()), None).unwrap(),
-            paths
-        );
-        let home = Some(Path::new("/home"));
-        assert_eq!(
-            resolve(None, None, home).unwrap(),
-            Paths::new("/home/.local/state/ur", "/home/.local/share/ur")
+            resolve(None, None, home),
+            Paths::new("/home/.local/state/ur", "/home/.local/share/ur", config)
         );
         assert_eq!(
-            resolve(Some("".into()), Some("/d".into()), home).unwrap(),
-            Paths::new("/home/.local/state/ur", "/d")
+            resolve(Some("".into()), Some("/d".into()), home),
+            Paths::new("/home/.local/state/ur", "/d", config)
         );
-        resolve(Some("/s".into()), None, None).unwrap_err();
     }
 }
