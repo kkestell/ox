@@ -92,22 +92,27 @@ struct ComposerView: View {
     // over its prompt.
     private var box: some View {
         let archived = store.listing?.sessions[session]?.archived == true
-        return VStack(alignment: .leading, spacing: 8) {
-            if let approval = store.front(session) {
-                PendingView(store: store, session: session, approval: approval)
-                Divider()
+        return VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if let approval = store.front(session) {
+                    PendingView(store: store, session: session, approval: approval)
+                    Divider()
+                }
+                if let error = chat.followUpError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("follow-up-error")
+                }
+                FollowUpsView(store: store, session: session)
+                images
+                    .disabled(archived || followUp?.editable == false)
+                    .opacity(archived ? 0.5 : 1)
             }
-            if let error = chat.followUpError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("follow-up-error")
-            }
-            FollowUpsView(store: store, session: session)
-            images
-                .disabled(archived || followUp?.editable == false)
-                .opacity(archived ? 0.5 : 1)
-            HStack(alignment: .bottom, spacing: 8) {
+            .padding([.horizontal, .top], boxPadding)
+            // The editor reaches the box's edges and the buttons beside it,
+            // so no press between them misses it.
+            HStack(alignment: .bottom, spacing: 0) {
                 AttachButton(openAttachment: {
                     let target = store.attachmentTarget(session)
                     return { store.beginAttachment(session, to: target) }
@@ -116,13 +121,14 @@ struct ComposerView: View {
                     .foregroundStyle(.primary)
                     .frame(width: actionSize, height: actionSize)
                     .disabled(archived || followUp?.editable == false)
+                    .padding([.leading, .vertical], boxPadding)
                 editor
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, minHeight: actionSize)
+                    .frame(maxWidth: .infinity, minHeight: actionSize + 2 * boxPadding)
                     .disabled(archived || followUp?.editable == false)
                 actions
                     .frame(height: actionSize)
                     .disabled(archived)
+                    .padding([.trailing, .vertical], boxPadding)
             }
             .opacity(archived ? 0.5 : 1)
             .overlay {
@@ -133,7 +139,6 @@ struct ComposerView: View {
                 }
             }
         }
-        .padding(boxPadding)
     }
 
     // images are the attached images above the prompt row. A follow-up's
@@ -167,6 +172,10 @@ struct ComposerView: View {
     private var editor: some View {
         let shown = text.wrappedValue
         let label = followUp == nil ? "Prompt" : editQueued
+        let inset = CGSize(width: 8, height: boxPadding + 5)
+        // The text views pad each line by 5 points inside their inset.
+        let margin = EdgeInsets(
+            top: inset.height, leading: inset.width + 5, bottom: inset.height, trailing: inset.width + 5)
         return Text(shown.isEmpty ? " " : shown)
             .lineLimit(8)
 #if os(iOS)
@@ -174,23 +183,24 @@ struct ComposerView: View {
 #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .hidden()
-            .padding(.horizontal, 5)
+            .padding(margin)
             .overlay(alignment: .topLeading) {
                 if shown.isEmpty, let placeholder {
                     Text(placeholder)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
-                        .padding(.horizontal, 5)
+                        .padding(margin)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
             .overlay {
 #if os(macOS)
-                PromptEditor(text: text, label: label, placeholder: placeholder, submit: submitKey, menuKey: menuKey,
+                PromptEditor(text: text, label: label, placeholder: placeholder, inset: inset,
+                             submit: submitKey, menuKey: menuKey,
                              beginAttachment: { store.beginAttachment(session) })
 #else
-                PromptEditor(text: text, label: label, escape: escapeKey,
+                PromptEditor(text: text, label: label, inset: inset, escape: escapeKey,
                              beginAttachment: { store.beginAttachment(session) })
 #endif
             }

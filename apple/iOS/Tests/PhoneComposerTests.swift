@@ -1,6 +1,6 @@
 import XCTest
 
-// Sending, stopping a turn, and a prompt sent while one works.
+// Sending, stopping a turn, a prompt sent while one works, and the editor's reach.
 final class PhoneComposerTests: OxUITestCase {
     func testUsageRingOpensSubscriptionWindows() throws {
         try launchSession()
@@ -44,5 +44,15 @@ final class PhoneComposerTests: OxUITestCase {
         let pending = app.rows("pending").firstMatch
         expectExists(pending, "the steering prompt waits")
         XCTAssertTrue(pending.text("after that").exists)
+    }
+
+    // The space above and below the text belongs to the editor, so a tap that
+    // just misses the text still reaches it.
+    func testTheEditorFillsThePromptRow() throws {
+        try launchSession()
+        let editor = app.prompt.frame
+        let attach = app.buttons["Attach Images"].frame
+        XCTAssertLessThanOrEqual(editor.minY, attach.minY)
+        XCTAssertGreaterThanOrEqual(editor.maxY, attach.maxY)
     }
 }

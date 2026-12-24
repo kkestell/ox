@@ -14,11 +14,14 @@ enum MenuKey {
 // composition stays the input method's. menuKey sees Up, Down, Return, Tab,
 // and Escape first, and a key it takes does nothing else. Pasting or
 // dropping images, or files, attaches them; text and web links paste and
-// drop as text. label and placeholder name the editor to accessibility.
+// drop as text. label and placeholder name the editor to accessibility. inset
+// is the space around the text, which belongs to the editor, so a press there
+// selects text.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let label: String
     let placeholder: String?
+    let inset: CGSize
     let submit: () -> Void
     let menuKey: (MenuKey) -> Bool
     let beginAttachment: @MainActor () -> AttachmentCompletion
@@ -32,7 +35,7 @@ struct PromptEditor: NSViewRepresentable {
         view.allowsUndo = true
         view.drawsBackground = false
         view.font = .preferredFont(forTextStyle: .body)
-        view.textContainerInset = .zero
+        view.textContainerInset = inset
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
@@ -172,10 +175,12 @@ import UIKit
 
 // PromptEditor is the plain-text editor of a prompt, named label to
 // accessibility. Pasting images without text attaches them to the prompt; any
-// other paste inserts text. Escape on a hardware keyboard calls escape.
+// other paste inserts text. Escape on a hardware keyboard calls escape. inset
+// is the space around the text, which belongs to the editor.
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
     let label: String
+    let inset: CGSize
     let escape: () -> Void
     let beginAttachment: @MainActor () -> AttachmentCompletion
 
@@ -187,7 +192,8 @@ struct PromptEditor: UIViewRepresentable {
         view.accessibilityIdentifier = "prompt"
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
-        view.textContainerInset = .zero
+        view.textContainerInset = UIEdgeInsets(
+            top: inset.height, left: inset.width, bottom: inset.height, right: inset.width)
         view.text = text
         view.delegate = context.coordinator
         return view
