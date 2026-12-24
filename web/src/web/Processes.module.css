@@ -94,10 +94,6 @@
   cursor: pointer;
 }
 
-.summary:hover {
-  color: var(--color-label);
-}
-
 .summary svg {
   flex: none;
   width: var(--icon-sm);
