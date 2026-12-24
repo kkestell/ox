@@ -5,8 +5,16 @@ import type { Image } from "../shared/urd";
 import { IconButton } from "./Button";
 import styles from "./Images.module.css";
 
-/** One image of a message. It opens full size in a tab of its own. */
-function SentImage({ image }: { image: Image }) {
+/** An image urd keeps. It opens full size in a tab of its own. */
+function KeptImage({
+  image,
+  alt,
+  className,
+}: {
+  image: Image;
+  alt: string;
+  className: string | undefined;
+}) {
   // As when the link closes. The history that follows shows it anew.
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -19,17 +27,13 @@ function SentImage({ image }: { image: Image }) {
   const url = `${imagePath}/${image.id}`;
   return (
     <a
-      className={styles.sent}
+      className={className}
       href={url}
       target="_blank"
       rel="noreferrer"
       title="Open Image"
     >
-      <img
-        src={url}
-        alt="Attached to the prompt"
-        onError={() => setFailed(true)}
-      />
+      <img src={url} alt={alt} onError={() => setFailed(true)} />
     </a>
   );
 }
@@ -40,9 +44,35 @@ export function SentImages({ images }: { images: readonly Image[] }) {
   return (
     <div className={styles.images}>
       {images.map((image) => (
-        <SentImage key={image.id} image={image} />
+        <KeptImage
+          key={image.id}
+          image={image}
+          alt="Attached to the prompt"
+          className={styles.sent}
+        />
       ))}
     </div>
+  );
+}
+
+/** An image as large as fits a transcript, uncropped. */
+export function WholeImage({ image, alt }: { image: Image; alt: string }) {
+  return <KeptImage image={image} alt={alt} className={styles.whole} />;
+}
+
+/** An image the agent shows the user. */
+export function ShownImage({
+  image,
+  caption,
+}: {
+  image: Image;
+  caption: string;
+}) {
+  return (
+    <figure className={styles.shown}>
+      <WholeImage image={image} alt={caption} />
+      <figcaption>{caption}</figcaption>
+    </figure>
   );
 }
 

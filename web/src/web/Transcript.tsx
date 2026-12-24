@@ -12,6 +12,7 @@ import {
   FolderInput,
   FolderSearch,
   Globe,
+  Image,
   Info,
   List,
   LoaderCircle,
@@ -33,7 +34,7 @@ import {
 } from "./entries";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
-import { SentImages } from "./Images";
+import { SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { store, useStore, useWaiting } from "./store";
 import { pendingNotices } from "./translate";
@@ -86,6 +87,7 @@ const toolIcons: Record<ToolIcon, LucideIcon> = {
   edit: FilePen,
   files: FolderSearch,
   search: Search,
+  image: Image,
   web: Globe,
   shell: SquareTerminal,
   directory: FolderInput,
@@ -163,6 +165,7 @@ function ToolRow({
   );
 }
 
+/** A tool call, or the image it shows. */
 function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
   const running = entry.status === "running";
   // Only a call of the turn under way runs, and an ID is unique within one.
@@ -181,6 +184,9 @@ function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
     () => callView(entry, output, directory),
     [entry, output, directory],
   );
+  if (output?.type === "shown") {
+    return <ShownImage image={output.image} caption={output.caption} />;
+  }
   return (
     <ToolRow
       view={view}

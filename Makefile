@@ -55,7 +55,8 @@ test: web-deps
 .PHONY: test-claude
 test-claude:
 	UR_TEST_CLAUDE="$$(command -v claude)" scripts/test-named.sh '-p urd --test sessions' \
-		claude_resumes_its_context claude_starts_a_child_and_hears_from_it
+		claude_resumes_its_context claude_sees_an_image_it_reads \
+		claude_starts_a_child_and_hears_from_it
 
 # format rewrites the code in the style lint checks.
 format: web-deps

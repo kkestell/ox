@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::wire::{Model, Prompt};
+use crate::wire::{Model, Picture, Prompt};
 
 /// A model's answer to one request.
 #[derive(Debug)]
@@ -45,7 +45,13 @@ pub enum Entry {
     Output {
         call: String,
         text: String,
+        /// Conversations saved before tools returned any lack them.
+        #[serde(default)]
+        images: Vec<Picture>,
     },
+    /// The work ended as a request failed, maybe for an image a tool returned since the last
+    /// answer. The model gets those no more, or every later request could fail too.
+    Failed,
     /// Replaces all before it.
     Summary {
         text: String,
@@ -112,21 +118,27 @@ impl Conversation {
                     items.iter().map(|item| item.to_string().len() / 4).sum()
                 }
                 Entry::Prompt(prompt) => size(prompt),
-                Entry::Output { text, .. } => text.len() / 4,
+                Entry::Output { text, images, .. } => text.len() / 4 + images.len() * IMAGE_TOKENS,
+                Entry::Failed => 0,
                 Entry::Summary { text, prompt } => text.len() / 4 + size(prompt),
             } as u64;
         }
         guess
     }
 
-    /// The input that gives `model` the conversation, with long tool outputs `cut` if asked.
+    /// The input that gives `model` the conversation, with long tool outputs `cut`, and the images
+    /// of tools left out, if asked.
     pub fn input(&self, model: &Model, cut: bool) -> Vec<Value> {
         let mut input = Vec::new();
         // Each call needs an output, which one that work ended in lacks.
         let mut open: Vec<String> = Vec::new();
+        // Some providers drop images in an output, so once every call has its output, messages
+        // bring them, each with what its call said, as calls can end in any order.
+        let mut seen: Vec<Prompt> = Vec::new();
         for entry in &self.entries {
             if !matches!(entry, Entry::Output { .. }) {
                 close(&mut input, &mut open);
+                input.extend(seen.drain(..).map(|images| message(&images, model)));
             }
             match entry {
                 Entry::Prompt(prompt) => input.push(message(prompt, model)),
@@ -141,14 +153,22 @@ impl Conversation {
                     let calls = items.iter().filter_map(|item| item["call_id"].as_str());
                     open.extend(calls.map(Into::into));
                 }
-                Entry::Output { call, text } => {
+                Entry::Output { call, text, images } => {
                     open.retain(|open| open != call);
                     let text = match text.char_indices().nth(CUT) {
                         Some((end, _)) if cut => &format!("{}\n[cut]", &text[..end]),
+                        _ if cut && !images.is_empty() => &format!("{text}\n[cut]"),
                         _ => text,
                     };
                     input.push(output(call, text));
+                    if !cut && !images.is_empty() {
+                        seen.push(Prompt {
+                            text: format!("[From a tool you called, not from the user.] {text}"),
+                            images: images.clone(),
+                        });
+                    }
                 }
+                Entry::Failed => {}
                 Entry::Summary { text, prompt } => {
                     // Last, or the model takes the prompt for a new one and begins it again.
                     let summary = format!(
@@ -165,13 +185,28 @@ impl Conversation {
             }
         }
         close(&mut input, &mut open);
+        input.extend(seen.iter().map(|images| message(images, model)));
         input
     }
 }
 
 fn push(entries: &mut Vec<Entry>, entry: Entry) {
-    if matches!(entry, Entry::Summary { .. }) {
-        entries.clear();
+    match entry {
+        Entry::Summary { .. } => entries.clear(),
+        Entry::Failed => {
+            let since = entries.iter_mut().rev();
+            for entry in since.take_while(|entry| !matches!(entry, Entry::Answer { .. })) {
+                if let Entry::Output { text, images, .. } = entry
+                    && !images.is_empty()
+                {
+                    images.clear();
+                    text.push_str(
+                        "\n[Left out, as the request with it failed. Call again to see it.]",
+                    );
+                }
+            }
+        }
+        _ => {}
     }
     entries.push(entry);
 }

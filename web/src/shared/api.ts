@@ -7,7 +7,7 @@ export const socketPath = "/api/ws";
  */
 export const folderPath = "/api/folder";
 
-/** Has the file of each image of a message, at its ID. */
+/** Has the file of each image of a message or a tool call, at its ID. */
 export const imagePath = "/api/image";
 
 /**

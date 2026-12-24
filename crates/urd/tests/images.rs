@@ -4,9 +4,10 @@ mod common;
 
 use std::fs;
 
-use ur_protocol::{ApprovalMode, Attachments, Item, RequestBody, ResponseBody};
+use serde_json::json;
+use ur_protocol::{ApprovalMode, Attachments, Item, Output, RequestBody, ResponseBody};
 
-use common::{Client, open, received, request, roots, scripted, started, starting};
+use common::{Agent, Client, open, received, request, roots, scripted, started, starting};
 
 /// The start of a PNG file, in base64.
 const PNG: &str = "iVBORw0KGgo=";
@@ -48,4 +49,29 @@ fn an_image_reaches_the_agent_and_whoever_opens_the_conversation() {
     let image = "unknown".into();
     let reply = request(&paths, RequestBody::ReadImage { image });
     assert!(matches!(reply, ResponseBody::Error { .. }), "{reply:?}");
+}
+
+#[test]
+fn an_image_shown_outlasts_its_file_and_urd() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    let mut agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let file = paths.state().join("project/red.png");
+    fs::write(&file, b"\x89PNG\r\n\x1a\n").unwrap();
+    let show = json!({"path":"red.png", "caption":"Red"});
+    let told = agent.call("show_image", &show).unwrap();
+    assert_eq!(told, "The user can see it now.");
+    let (_, _, Output::Shown { image, caption }) = agent.called() else {
+        panic!("the page hears of no image")
+    };
+    assert_eq!(caption, "Red");
+
+    fs::remove_file(file).unwrap();
+    drop(daemon);
+    let _daemon = scripted(&paths, &[]);
+    let data = PNG.into();
+    assert_eq!(
+        request(&paths, RequestBody::ReadImage { image: image.id }),
+        ResponseBody::Image { data }
+    );
 }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ur_harness::{ChildExit, Item, Message, Model, Setting, Usage};
+use ur_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChildName};
 
@@ -57,7 +57,7 @@ pub enum ApprovalMode {
     deny_unknown_fields
 )]
 pub enum ToolCall {
-    /// Read numbered lines of a text file.
+    /// Read numbered lines of a text file, or an image file whole.
     Read {
         /// The file.
         path: String,
@@ -102,6 +102,13 @@ pub enum ToolCall {
         /// The glob that the files' paths match, if not all are searched.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         glob: Option<String>,
+    },
+    /// Show the user an image file.
+    ShowImage {
+        /// The file.
+        path: String,
+        /// What it shows, for the user.
+        caption: String,
     },
 }
 
@@ -263,6 +270,20 @@ pub enum Output {
         more: bool,
         /// Why part was not searched, if any was not.
         skipped: Option<String>,
+    },
+    /// An image file was read, which the agent sees.
+    Viewed {
+        /// The file, with symlinks resolved.
+        path: String,
+        /// A copy of the file as it was then.
+        image: Image,
+    },
+    /// The user was shown an image.
+    Shown {
+        /// A copy of the file as it was then.
+        image: Image,
+        /// What it shows.
+        caption: String,
     },
     /// The pages a web search found.
     Pages {
@@ -589,7 +610,7 @@ pub enum RequestBody {
         /// The prompt's ID.
         prompt: i64,
     },
-    /// Read the contents of an image attached to a message.
+    /// Read the contents of an image of a message or a tool call.
     ReadImage {
         /// The image's ID.
         image: String,
@@ -882,7 +903,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::{Author, Choice, Image, ImageType, UsageLimit};
+    use ur_harness::{Author, Choice, ImageType, UsageLimit};
 
     use super::*;
 
@@ -1315,6 +1336,28 @@ mod tests {
         wire(
             &Output::Started { session: 7 },
             r#"{"type":"started","session":7}"#,
+        );
+    }
+
+    #[test]
+    fn images_of_tools_have_their_wire_form() {
+        let image = || Image {
+            id: "<id>".into(),
+            media_type: ImageType::Png,
+        };
+        wire(
+            &Output::Viewed {
+                path: "/a".into(),
+                image: image(),
+            },
+            r#"{"type":"viewed","path":"/a","image":{"id":"<id>","media_type":"image/png"}}"#,
+        );
+        wire(
+            &Output::Shown {
+                image: image(),
+                caption: "Red".into(),
+            },
+            r#"{"type":"shown","image":{"id":"<id>","media_type":"image/png"},"caption":"Red"}"#,
         );
     }
 

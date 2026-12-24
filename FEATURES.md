@@ -101,6 +101,8 @@ stopping the work.
 - Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
   - No harness gets other tools but Ur's.
+  - `read` also gives agents PNG, JPEG, GIF and WebP images of up to 10 MiB, such
+    as screenshots they take. A model that can't see images is told so.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
     parts.
 - Choose in Settings, from the models and efforts each harness offers, those
@@ -170,11 +172,11 @@ stopping the work.
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
 - In Manual, Ur asks before its tools write or edit any file, before they run,
-  write to or stop a shell command, and before they read, search, move, or start
-  a child session outside the session's current directory. It asks before every
-  web search and fetch, which send data off the machine. It resolves symlinks
-  to decide what is outside. Reading the full output of the session's own
-  commands, or the skills in `~/.config/ur/skills`, never asks.
+  write to or stop a shell command, and before they read, show, search, move, or
+  start a child session outside the session's current directory. It asks before
+  every web search and fetch, which send data off the machine. It resolves
+  symlinks to decide what is outside. Reading the full output of the session's
+  own commands, or the skills in `~/.config/ur/skills`, never asks.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
@@ -220,13 +222,16 @@ cannot message each other.
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - Expand reasoning and thinking summaries where the agent provides them.
-- See the images of your prompts, and open one full size in its own tab.
+- See the images of your prompts, and those an agent shows you with `show_image`,
+  whole and with a caption. Open one full size in its own tab. Ur keeps a copy, so
+  an image stays when its file changes or goes.
 - Inspect tool calls.
   - See what each call does and to what, such as “Edit src/main.rs +2 −1”, and
     whether it is running, waiting for your approval, failed, or cancelled.
     Paths in the session's directory are relative to it.
   - Expand a call to see the code it read or wrote, the diff of an edit, a
-    search's matches by file, a command and its output, or a message.
+    search's matches by file, a command and its output, a message, or an image
+    it read.
   - Open a child session from the call that started it.
 - See messages from other agents, interruptions, output limits, failures,
   and agent exits.
@@ -334,8 +339,7 @@ checklist. Native macOS and iOS apps are outside the current scope.
 
 ### Transcript, usage, and notifications
 
-- Render Markdown in user prompts, highlight TOML, preview reasoning, and
-  display tool images on demand.
+- Render Markdown in user prompts, highlight TOML, and preview reasoning.
 - Show elapsed turn time and inline pending inputs.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage and token counts.

@@ -1,7 +1,8 @@
-use std::fs::{self, Permissions};
+use std::fs::{self, File, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use tempfile::TempDir;
+use ur_protocol::{Attachments, ImageType};
 
 use super::*;
 
@@ -67,13 +68,30 @@ fn grep(pattern: &str, path: Option<&str>, glob: Option<&str>) -> ToolCall {
     }
 }
 
+fn show(path: &str) -> ToolCall {
+    ToolCall::ShowImage {
+        path: path.into(),
+        caption: "Red".into(),
+    }
+}
+
+/// Carries out `plan`, naming an image by its contents.
+fn run(tools: &Tools, plan: &Plan, cancelled: impl Fn() -> bool) -> Result<Output> {
+    tools.run(plan, cancelled, |image| {
+        Ok(Image {
+            id: image.base64.clone(),
+            media_type: image.media_type,
+        })
+    })
+}
+
 impl Place {
     fn plan(&self, call: ToolCall) -> Plan {
         Plan::new(call, &self.project).unwrap()
     }
 
     fn run(&self, call: ToolCall) -> Result<Output, String> {
-        let result = Tools::default().run(&self.plan(call), || false);
+        let result = run(&Tools::default(), &self.plan(call), || false);
         result.map_err(|error| format!("{error:#}"))
     }
 
@@ -121,6 +139,7 @@ fn changes_and_paths_that_lead_outside_need_approval() {
         &outside,
     ] {
         assert!(asks(read(path)), "{path}");
+        assert!(asks(show(path)), "{path}");
         assert!(asks(glob("*", Some(path))), "{path}");
         assert!(asks(grep("a", Some(path), None)), "{path}");
     }
@@ -142,7 +161,7 @@ fn a_change_cancelled_as_it_waits_for_another_never_happens() {
     // Cancelled just as its turn to change files comes.
     let cancelled = || tools.changing.try_lock().is_err();
     for call in [write("a.txt", "new"), edit("a.txt", "old", "new")] {
-        let error = tools.run(&place.plan(call), cancelled).unwrap_err();
+        let error = run(&tools, &place.plan(call), cancelled).unwrap_err();
         assert!(error.to_string().starts_with("your turn ended"), "{error}");
     }
     assert_eq!(place.get("a.txt"), "old");
@@ -288,10 +307,47 @@ fn concurrent_edits_of_one_file_all_land() {
         for name in &names {
             let plan = place.plan(edit("a.txt", name, "."));
             let tools = &tools;
-            scope.spawn(move || tools.run(&plan, || false).unwrap());
+            scope.spawn(move || run(tools, &plan, || false).unwrap());
         }
     });
     assert_eq!(place.get("a.txt"), ".".repeat(16));
+}
+
+#[test]
+fn only_an_image_of_a_size_prompts_take_is_read_or_shown() {
+    let place = place();
+    let png = b"\x89PNG\r\n\x1a\n";
+    place.put("red", png);
+    let image = || Image {
+        id: "iVBORw0KGgo=".into(),
+        media_type: ImageType::Png,
+    };
+    let caption = "Red".into();
+    let shown = Output::Shown {
+        image: image(),
+        caption,
+    };
+    assert_eq!(place.run(show("red")).unwrap(), shown);
+    let viewed = Output::Viewed {
+        path: place.project.join("red").display().to_string(),
+        image: image(),
+    };
+    assert_eq!(place.run(read("red")).unwrap(), viewed);
+
+    place.put("red.png", "red");
+    let refused = place.run(show("red.png")).unwrap_err();
+    assert!(refused.contains("is not a PNG"), "{refused}");
+    place.put("large.png", png);
+    let large = File::options()
+        .write(true)
+        .open(place.project.join("large.png"));
+    let most = Attachments::LIMIT as u64;
+    large.unwrap().set_len(most + 1).unwrap();
+    for call in [show("large.png"), read("large.png")] {
+        let refused = place.run(call).unwrap_err();
+        let why = "too large: an image can have 10 MiB";
+        assert!(refused.contains(why), "{refused}");
+    }
 }
 
 #[test]
@@ -342,7 +398,7 @@ fn search_results_are_bounded_and_say_what_is_missing() {
     );
 
     let plan = place.plan(glob("*", None));
-    Tools::default().run(&plan, || true).unwrap_err();
+    run(&Tools::default(), &plan, || true).unwrap_err();
 }
 
 const LINES: usize = 1000;

@@ -633,7 +633,8 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        let output = self.tools.run(&plan, || turn.ended())?;
+        let keep = |image: &ImageData| self.store.keep(image);
+        let output = self.tools.run(&plan, || turn.ended(), keep)?;
         Ok(record(&input, &turn, caller, output))
     }
 

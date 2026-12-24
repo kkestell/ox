@@ -45,6 +45,15 @@ test("a read shows which lines it got, by their numbers", () => {
   expect(blank.bodies).toEqual([code("a\n\n", "ts", 1)]);
 });
 
+test("a read of an image has it to open", () => {
+  const image = { id: "i" };
+  const view = show("read", { path: "/work/a.png" }, { type: "viewed", image });
+  expect(view).toMatchObject({
+    detail: "image",
+    bodies: [{ kind: "image", image, name: "a.png" }],
+  });
+});
+
 test("a finished write or edit names the file it changed", () => {
   const input = {
     path: "a.ts",

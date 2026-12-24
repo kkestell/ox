@@ -44,7 +44,7 @@ const ARGS: &[&str] = &[
     ),
 ];
 
-// Tool results can carry base64 images.
+// Tool results can carry base64 images, which only Claude keeps.
 const MAX_RECORD: usize = 64 << 20;
 
 /// Live stream-json state for one Claude process.
@@ -678,7 +678,11 @@ impl Claude {
             };
             let result = match &block["content"] {
                 Value::String(text) => vec![json!({"type":"text", "text":text})],
-                Value::Array(blocks) => blocks.clone(),
+                // Images are large, and urd keeps those of Ur's tools itself.
+                Value::Array(blocks) => {
+                    let blocks = blocks.iter().filter(|block| block["type"] != "image");
+                    blocks.cloned().collect()
+                }
                 _ => bail!("invalid Claude tool result"),
             };
             out.changes.push(Change::ToolFinished(ix, status, result));
