@@ -10,6 +10,9 @@ struct Spec: Encodable {
 struct WorkspaceSpec: Encodable {
     var name: String
     var files: [String: String] = [:]
+    // committed are files in the first commit of its Git repository. It is in
+    // none without them.
+    var committed: [String: String] = [:]
 }
 
 struct SessionSpec: Encodable {

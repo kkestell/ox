@@ -48,8 +48,7 @@ public enum ImageLoad: Sendable, Equatable {
     case failed(String)
 }
 
-// Loaded is a reply the Settings window shows: its value, or why urd refused
-// it.
+// Loaded is a reply the app shows: its value, or why urd refused it.
 public enum Loaded<Value: Sendable & Equatable>: Sendable, Equatable {
     case value(Value)
     case failed(String)
@@ -182,7 +181,8 @@ public protocol Notifier {
 // lost connection, goes to that workflow's settle method, which applies
 // either to the workflow's state. A request whose state the store discards
 // and may ask for again is forgotten, so its late reply changes nothing. The
-// streams, watch and opening, are apart: every line of one carries its ID.
+// streams, watch, repositoryWatch and opening, are apart: every line of one
+// carries its ID. So are fetches, whose callers wait for the reply.
 @MainActor
 @Observable
 public final class Store {
@@ -200,6 +200,8 @@ public final class Store {
     // ticked are the models the user chose to pick from, none for all.
     private var ticked: [HarnessModel] = []
     private var usage: [Usage] = []
+    // repositories stay as last told while the link is down.
+    private var repositories = Repositories()
     // skills are the skills as of the list asked for when a draft last became
     // a slash token, and none until it arrives.
     public private(set) var skills: [Skill] = []
@@ -259,7 +261,9 @@ public final class Store {
     // requests are the requests in flight on the connection, by what each
     // settles.
     @ObservationIgnored private var requests: [RequestID: Pending] = [:]
+    @ObservationIgnored private var fetches: [RequestID: CheckedContinuation<Response?, Never>] = [:]
     @ObservationIgnored private var watch: Watch?
+    @ObservationIgnored private var repositoryWatch: RequestID?
     // opening is the selected session's conversation, and earlier the page
     // before it on its way.
     @ObservationIgnored private var opening: Opening?
@@ -393,6 +397,7 @@ public final class Store {
         ask(.listHarnesses, for: .harnesses)
         askTicked()
         watch = Watch(id: connection.send(.watchSessions))
+        repositoryWatch = connection.send(.watchRepositories)
         for (id, image) in images where image.load == .loading { ask(.readImage(id), for: .image(id)) }
         if let selectedSession { open(selectedSession, previous: transcript.shown?.transcript) }
     }
@@ -418,6 +423,7 @@ public final class Store {
 
     // settle hands a reply to the workflow its request settles.
     private func settle(_ id: RequestID, _ reply: Response) {
+        if let fetch = fetches.removeValue(forKey: id) { return fetch.resume(returning: reply) }
         guard let pending = requests.removeValue(forKey: id) else { return }
         settle(pending, .reply(reply))
     }
@@ -445,8 +451,12 @@ public final class Store {
     // the conversation, read again, shows the approvals still waiting.
     private func failRequests() {
         watch = nil
+        repositoryWatch = nil
         opening = nil
         earlier = nil
+        let unanswered = fetches.values
+        fetches = [:]
+        for fetch in unanswered { fetch.resume(returning: nil) }
         let lost = requests.values
         requests = [:]
         for pending in lost { settle(pending, .lost) }
@@ -1551,6 +1561,65 @@ public final class Store {
         if canUnarchive(id) { act(.archive(session: id, false), .unarchive(id)) }
     }
 
+    // MARK: Git changes
+
+    // place is where directory stands in its repository, nil if it is in none
+    // or urd has yet to look there.
+    public func place(of directory: String) -> Place? { repositories.place(of: directory) }
+
+    // survey has urd look at the repository directory is in, now and each time
+    // the link comes up or the user returns to the app, as urd sees only what
+    // agents change. It calls surveyed after each look, and runs until its task
+    // is cancelled.
+    public func survey(_ directory: String, surveyed: () -> Void) async {
+        for await watched in Observations({ @MainActor in self.connection != nil && self.frontmost }) where watched {
+            let reply = await fetch(.refreshRepository(directory: directory))
+            if reply != nil, !Task.isCancelled { surveyed() }
+        }
+    }
+
+    // followChanges shows the files that differ in the checkout, and again
+    // each time urd looks at it, until its task is cancelled.
+    public func followChanges(
+        in checkout: String, _ comparison: Comparison, show: (Loaded<[ChangedFile]>) -> Void
+    ) async {
+        await follow(checkout, .listChanges(checkout: checkout, comparison)) {
+            if case .changes(let files) = $0 { show(.value(files)) }
+            if case .failure(let message) = $0 { show(.failed(message)) }
+        }
+    }
+
+    // followDiff shows how one of those files differs, as followChanges does
+    // the files.
+    public func followDiff(
+        in checkout: String, _ comparison: Comparison, path: String, from: String?, show: (Loaded<FileDiff>) -> Void
+    ) async {
+        await follow(checkout, .readDiff(checkout: checkout, comparison, path: path, from: from)) {
+            if case .diff(let diff) = $0 { show(.value(diff)) }
+            if case .failure(let message) = $0 { show(.failed(message)) }
+        }
+    }
+
+    // follow sends request for each of urd's looks at the checkout, and again
+    // on a new connection. It waits for one reply before it asks again, so a
+    // later look's is always shown last, and looks meanwhile cost one request.
+    private func follow(_ checkout: String, _ request: Request, show: (Response) -> Void) async {
+        var shown: Int?
+        for await scan in Observations({ @MainActor in self.connection == nil ? nil : self.place(of: checkout)?.scan }) {
+            if scan == shown { continue }
+            shown = scan
+            guard scan != nil, let reply = await fetch(request), !Task.isCancelled else { continue }
+            show(reply)
+        }
+    }
+
+    // fetch is urd's reply to request, or nil if the link is down or goes down
+    // before it comes.
+    private func fetch(_ request: Request) async -> Response? {
+        guard let connection else { return nil }
+        return await withCheckedContinuation { fetches[connection.send(request)] = $0 }
+    }
+
     // MARK: Workspaces
 
     // urd keeps no list of workspaces. The listing holds those this device
@@ -1671,6 +1740,8 @@ public final class Store {
             case opening?.id: converse(response)
             case earlier?.id: recall(response)
             case watch?.id: follow(response)
+            case repositoryWatch:
+                if case .repository(let repository, let scan) = response { repositories.put(repository, scan: scan) }
             default: settle(id, response)
             }
         }

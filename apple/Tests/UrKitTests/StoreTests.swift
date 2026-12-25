@@ -74,8 +74,10 @@ private final class Harness {
     var store: Store!
     let notices = RecordingNotifier()
     let folder: TemporaryFolder
-    // watch and conversation are the IDs of the streams the store reads.
+    // watch, repositories and conversation are the IDs of the streams the
+    // store reads.
     private(set) var watch = 0
+    private(set) var repositories = 0
     private(set) var conversation = 0
     private let listener: UnixPeerListener
 
@@ -102,9 +104,10 @@ private final class Harness {
     }
 
     func list(_ sessions: [[String: Any]], ticked: [[String: Any]] = [], usage: [[String: Any]] = []) async throws {
-        let asked = try await peer.requests(3)
-        #expect(asked.map(\.type) == ["list_harnesses", "read_chosen_models", "watch_sessions"])
+        let asked = try await peer.requests(4)
+        #expect(asked.map(\.type) == ["list_harnesses", "read_chosen_models", "watch_sessions", "git"])
         watch = asked[2].id
+        repositories = asked[3].id
         let harnesses = [["id": "ur", "name": "Ur"], ["id": "claude", "name": "Claude Code"]]
         try await peer.write(
             [answer(asked[0].id, "harnesses", ["harnesses": harnesses]),
@@ -141,6 +144,14 @@ private final class Harness {
     // change has urd change the open conversation.
     func change(_ type: String, _ fields: [String: Any]) async throws {
         try await peer.write(answer(conversation, type, fields))
+    }
+
+    // look has urd tell of the repository at /w, and waits until it shows.
+    func look(scan: Int) async throws {
+        let checkout: [String: Any] = ["path": "/w", "head": "main", "changed": true, "unmerged": 0]
+        let repository: [String: Any] = ["id": "/w/.git", "base": "main", "checkouts": [checkout]]
+        try await peer.write(answer(repositories, "repository", ["repository": repository, "scan": scan]))
+        try await waitUntil { self.store.place(of: "/w")?.scan == scan }
     }
 
     // reconnect closes urd's end and waits for the store's next connection.
@@ -191,7 +202,72 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
 }
 
 @MainActor
+@Observable
+private final class ShownFiles {
+    var paths: [[String]] = []
+}
+
+@MainActor
 @Suite(.timeLimit(.minutes(1))) struct StoreTests {
+    // MARK: Git changes
+
+    // The files are asked for once at a time. Looks meanwhile are answered
+    // together, and a new connection asks again.
+    @Test func changedFilesFollowEachLook() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.look(scan: 1)
+        let shown = ShownFiles()
+        let following = Task {
+            await h.store.followChanges(in: "/w", .uncommitted) {
+                if case .value(let files) = $0 { shown.paths.append(files.map(\.path)) }
+            }
+        }
+        func reply(_ request: Peer.Request, _ path: String) async throws {
+            #expect(request.fields["request"] as? String == "list_changes")
+            let file: [String: Any] = ["path": path, "from": NSNull(), "change": "added", "lines": NSNull()]
+            let count = shown.paths.count
+            try await h.peer.write(answer(request.id, "changes", ["files": [file]]))
+            try await waitUntil { shown.paths.count == count + 1 }
+        }
+        let first = try await h.next("git")
+        try await h.look(scan: 2)
+        try await h.look(scan: 3)
+        try await reply(first, "a")
+        try await reply(h.next("git"), "b")
+
+        try await h.reconnect()
+        try await h.list([])
+        try await reply(h.next("git"), "c")
+        #expect(shown.paths == [["a"], ["b"], ["c"]])
+        following.cancel()
+        await following.value
+    }
+
+    // urd looks once the link is up, and again when the user returns.
+    @Test func aSurveyLooksAgainWhenTheUserReturns() async throws {
+        let h = try Harness()
+        h.store.frontmost = true
+        let shown = ShownFiles()
+        let surveying = Task { await h.store.survey("/w") { shown.paths.append([]) } }
+        try await h.connect()
+        func look() async throws {
+            let look = try await h.next("git")
+            #expect(look.fields["request"] as? String == "refresh")
+            #expect(look.fields["directories"] as? [String] == ["/w"])
+            let count = shown.paths.count
+            try await h.peer.write(answer(look.id, "accepted"))
+            try await waitUntil { shown.paths.count == count + 1 }
+        }
+        try await look()
+        h.store.frontmost = false
+        h.store.frontmost = true
+        try await h.next("read_chosen_models")
+        try await look()
+        surveying.cancel()
+        await surveying.value
+    }
+
     // MARK: Connection
 
     @Test func aLostConnectionIsDialedAgainAndKeepsWhatShows() async throws {
@@ -205,13 +281,13 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         try await h.reconnect()
         #expect(h.store.transcript.shown?.transcript.rows.first === row, "the transcript stays while it loads")
         #expect(!h.store.canSubmit("1", .send))
-        let asked = try await h.peer.requests(5)
+        let asked = try await h.peer.requests(6)
         #expect(asked.map(\.type)
-            == ["list_harnesses", "read_chosen_models", "watch_sessions", "read_image", "open_conversation"])
+            == ["list_harnesses", "read_chosen_models", "watch_sessions", "git", "read_image", "open_conversation"])
         try await h.peer.write([
             answer(asked[2].id, "session", ["session": sessionFields(3)]), answer(asked[2].id, "snapshot_end"),
-            answer(asked[3].id, "image", ["data": png.base64EncodedString()]),
-            answer(asked[4].id, "item", item(0, called("a"))), answer(asked[4].id, "snapshot_end"),
+            answer(asked[4].id, "image", ["data": png.base64EncodedString()]),
+            answer(asked[5].id, "item", item(0, called("a"))), answer(asked[5].id, "snapshot_end"),
         ])
         try await waitUntil { h.live != nil }
         #expect(h.live?.rows.first === row, "a row keeps its identity")

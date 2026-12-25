@@ -52,6 +52,38 @@ final class PhoneTranscriptTests: UrUITestCase {
         XCTAssertTrue(app.buttons["Scroll to Bottom"].exists, "the way back still shows")
     }
 
+    // Changes is pushed over the session. Its files open to diffs as tall as
+    // they are, which the list scrolls past as one.
+    func testChangesOpenToTheirDiffs() throws {
+        let lines = (1...60).map { "line \($0)\n" }.joined()
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(
+                name: "alpha", files: ["src/a.txt": "one\nthree\n", "b.txt": lines],
+                committed: ["src/a.txt": "one\ntwo\n"])],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
+        expectExists(app.prompt)
+        app.buttons["Changes"].tap()
+        let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS 'a.txt'")).firstMatch
+        let added = app.buttons.matching(NSPredicate(format: "label CONTAINS 'b.txt'")).firstMatch
+        expectExists(changed)
+        XCTAssertEqual(changed.label, "Modified, a.txt, src, +1, −1")
+        XCTAssertEqual(added.label, "Added, b.txt, +60")
+        expectExists(app.navigationBars["Changes"].staticTexts["main"], "the title bar names the branch")
+        changed.tap()
+        expectExists(app.staticTexts["three"])
+        added.tap()
+        let last = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'line 60'")).firstMatch
+        expectExists(last)
+        XCTAssertGreaterThan(last.frame.height, 600)
+        let top = changed.frame.minY
+        last.swipeUp()
+        XCTAssertLessThan(changed.frame.minY, top - 100, "a swipe on a diff scrolls the list")
+        app.buttons["Branch"].tap()
+        expectExists(app.staticTexts["Nothing to Merge into main"])
+        back()
+        expectExists(app.prompt)
+    }
+
     func testTheProcessesButtonCountsTheRunningOnes() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

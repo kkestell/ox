@@ -110,7 +110,7 @@ private struct ToolBody: View {
                 }
             }
         case .diff(let lines):
-            DiffBox(lines: lines)
+            DiffBox(hunks: [lines])
         case .matches(let path, let matches):
             VStack(alignment: .leading, spacing: 4) {
                 Text(path).font(.smallCode).foregroundStyle(.secondary)
@@ -189,9 +189,11 @@ struct CodeBox<Content: View>: View {
     }
 }
 
-// DiffBox is a diff's lines, each run of one kind on its color.
-private struct DiffBox: View {
-    let lines: [DiffLine]
+// DiffBox is a diff's lines, each run of one kind on its color, with a mark
+// between hunks. It scrolls once it is tall, unless whole.
+struct DiffBox: View {
+    let hunks: [[DiffLine]]
+    var whole = false
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
 
@@ -201,7 +203,7 @@ private struct DiffBox: View {
         var lines: [DiffLine]
     }
 
-    private var runs: [Run] {
+    private func runs(_ lines: [DiffLine]) -> [Run] {
         lines.reduce(into: []) { runs, line in
             if runs.last?.kind == line.kind {
                 runs[runs.count - 1].lines.append(line)
@@ -212,30 +214,33 @@ private struct DiffBox: View {
     }
 
     var body: some View {
-        let numberWidth = lines.compactMap(\.number).max().map { String($0).count }
-        ScrollView([.horizontal, .vertical]) {
+        let numberWidth = hunks.joined().compactMap(\.number).max().map { String($0).count }
+        ScrollView(whole ? .horizontal : [.horizontal, .vertical]) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
-                    let mark = Text(verbatim: run.lines.map { _ in run.kind.mark }.joined(separator: "\n"))
-                    HStack(alignment: .top, spacing: 8) {
-                        if let numberWidth {
-                            // The longest number holds every run's column to
-                            // one width.
-                            Text(verbatim: String(repeating: "0", count: numberWidth)).hidden()
-                                .overlay(alignment: .topTrailing) {
-                                    LineNumbers(numbers: run.lines.compactMap(\.number)).fixedSize()
-                                }
+                ForEach(Array(hunks.enumerated()), id: \.offset) { index, lines in
+                    if index > 0 { Text(verbatim: "⋯").foregroundStyle(.tertiary).padding(.horizontal, 10) }
+                    ForEach(Array(runs(lines).enumerated()), id: \.offset) { _, run in
+                        let mark = Text(verbatim: run.lines.map { _ in run.kind.mark }.joined(separator: "\n"))
+                        HStack(alignment: .top, spacing: 8) {
+                            if let numberWidth {
+                                // The longest number holds every run's column to
+                                // one width.
+                                Text(verbatim: String(repeating: "0", count: numberWidth)).hidden()
+                                    .overlay(alignment: .topTrailing) {
+                                        LineNumbers(numbers: run.lines.compactMap(\.number)).fixedSize()
+                                    }
+                            }
+                            mark.foregroundStyle(.secondary).textSelection(.disabled).accessibilityHidden(true)
+                            Text(verbatim: run.lines.map(\.text).joined(separator: "\n"))
+                                .foregroundStyle(run.kind == .same ? .secondary : .primary)
                         }
-                        mark.foregroundStyle(.secondary).textSelection(.disabled).accessibilityHidden(true)
-                        Text(verbatim: run.lines.map(\.text).joined(separator: "\n"))
-                            .foregroundStyle(run.kind == .same ? .secondary : .primary)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
+                        .background(run.kind.color)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(run.kind.spoken)
                     }
-                    .fixedSize()
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: width, maxWidth: .infinity, alignment: .leading)
-                    .background(run.kind.color)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(run.kind.spoken)
                 }
             }
             .fixedSize()
@@ -244,7 +249,7 @@ private struct DiffBox: View {
         }
         .defaultScrollAnchor(.topLeading)
         .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
-        .frame(height: min(height, boxHeight))
+        .frame(height: whole ? height : min(height, boxHeight))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .font(.smallCode)
         .codeBackground()

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import UrKit
 
@@ -40,6 +41,25 @@ private final class Daemon {
         process.waitUntilExit()
         try? FileManager.default.removeItem(at: root)
     }
+}
+
+// Shown is what the app shows of a checkout.
+@MainActor
+@Observable
+private final class Shown {
+    var files: Loaded<[ChangedFile]>?
+    var diff: Loaded<FileDiff>?
+}
+
+// git runs Git in directory as its user does.
+private func git(_ arguments: [String], in directory: String) throws {
+    let git = Process()
+    git.executableURL = URL(filePath: "/usr/bin/git")
+    git.arguments = ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"] + arguments
+    git.currentDirectoryURL = URL(filePath: directory)
+    try git.run()
+    git.waitUntilExit()
+    try #require(git.terminationStatus == 0)
 }
 
 @MainActor
@@ -160,6 +180,41 @@ private final class App {
             return
         }
         try await waitUntil { app.store.listing?.sessions[child]?.name == "child" }
+    }
+
+    // What an agent writes shows among its checkout's changes, and opens to its
+    // diff.
+    @Test func changesShowAsAnAgentWorks() async throws {
+        let app = try await App(turns: ["edit": [
+            ["call", "write", ["path": "a.txt", "content": "one\nthree\n"]],
+            ["call", "write", ["path": "b.txt", "content": "new\n"]],
+        ]])
+        let work = app.daemon.work
+        try "one\ntwo\n".write(toFile: work + "/a.txt", atomically: true, encoding: .utf8)
+        try git(["init", "--quiet", "--initial-branch=main"], in: work)
+        try git(["add", "a.txt"], in: work)
+        try git(["commit", "--quiet", "--message=a"], in: work)
+        app.store.frontmost = true
+        let surveying = Task { await app.store.survey(work) {} }
+        defer { surveying.cancel() }
+        try await waitUntil { app.store.place(of: work)?.checkout == Checkout(path: work, head: "main", changed: false, unmerged: 0) }
+
+        let shown = Shown()
+        let following = [
+            Task { await app.store.followChanges(in: work, .uncommitted) { shown.files = $0 } },
+            Task { await app.store.followDiff(in: work, .uncommitted, path: "a.txt", from: nil) { shown.diff = $0 } },
+        ]
+        defer { following.forEach { $0.cancel() } }
+        try await waitUntil { shown.files == .value([]) && shown.diff == .value(FileDiff(hunks: [], cut: false)) }
+
+        _ = try await app.begin("edit")
+        try await waitUntil {
+            shown.files == .value([
+                ChangedFile(path: "a.txt", from: nil, change: .modified, lines: .init(added: 1, removed: 1)),
+                ChangedFile(path: "b.txt", from: nil, change: .added, lines: .init(added: 1, removed: 0)),
+            ]) && shown.diff == .value(FileDiff(hunks: [.init(old: 1, new: 1, lines: [" one", "-two", "+three"])], cut: false))
+        }
+        #expect(app.store.place(of: work)?.checkout.changed == true)
     }
 
     // ToolDisplay knows how to show every tool agents have, and no other.

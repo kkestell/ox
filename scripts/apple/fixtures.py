@@ -85,6 +85,18 @@ def simulator(name):
         subprocess.run(["xcrun", "simctl", "delete", udid], capture_output=True, check=True)
 
 
+def git(directory, *args):
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *args],
+                   cwd=directory, check=True)
+
+
+def write_files(directory, files):
+    for name, text in files.items():
+        file = directory / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+
 def copy_app(destination, bundle_id):
     """Copies apple/build/Ur.app to destination under bundle_id, and signs the copy."""
     shutil.rmtree(destination, ignore_errors=True)
@@ -116,10 +128,13 @@ class Fixture:
         for workspace in spec.get("workspaces", []):
             path = self.root / "work" / workspace["name"]
             path.mkdir(parents=True)
-            for name, text in workspace.get("files", {}).items():
-                file = path / name
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(text)
+            # A workspace with files committed is a Git repository, whose others are changes.
+            if committed := workspace.get("committed"):
+                write_files(path, committed)
+                git(path, "init", "--quiet", "--initial-branch=main")
+                git(path, "add", "--all")
+                git(path, "commit", "--quiet", "--message=Begin")
+            write_files(path, workspace.get("files", {}))
             self.workspaces[workspace["name"]] = dict(id=str(path))
         # The Mac app keeps its workspaces beside the socket.
         (self.state / "app").mkdir(parents=True)

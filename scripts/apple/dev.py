@@ -6,8 +6,8 @@
 
 The urd runs agent.py for its agent, so its sessions reply from a script, with
 no real model. SCENARIO seeds its workspaces and sessions:
-finished and running shell processes, child sessions, an approval, a session
-still working, and transcripts with reasoning, code, and long replies.
+finished and running shell processes, Git changes, child sessions, an approval,
+a session still working, and transcripts with reasoning, code, and long replies.
 
 The Mac app runs as a copy under its own bundle ID, so it never touches the
 installed Ur.app or its settings. The iPhone app runs in the simulator named
@@ -176,7 +176,7 @@ def say(text):
 
 SCENARIO = dict(
     workspaces=[
-        dict(name="api", files={"main.go": GO_SERVER, "client.py": PYTHON_CLIENT, "README.md": "# api\n"}),
+        dict(name="api", committed={"main.go": GO_SERVER, "client.py": PYTHON_CLIENT, "README.md": "# api\n"}),
         dict(name="web", files={"src/Header.tsx": TSX_HEADER, "src/Header.module.css": CSS_HEADER,
                                 "package.json": '{ "name": "web" }\n'}),
         dict(name="notes", files={"todo.md": "- ship it\n"}),

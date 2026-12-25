@@ -260,15 +260,15 @@ cannot message each other.
 
 ### Git changes
 
-- In the web page, read what changed in a session's checkout beside its
-  transcript, or on a phone as a page of its own.
+- Read what changed in a session's checkout beside its transcript, or on a phone
+  as a page of its own.
   - Uncommitted shows what differs from the last commit, new files among it.
     Branch shows the commits since the branch left the default branch.
   - Each file has its count of lines added and removed, and opens to its diff.
-  - It keeps up as agents run tools, and when you come back to the page.
-- See a session's branch in its header.
-- See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
-  for three commits not in the default branch.
+  - It keeps up as agents run tools, and when you come back to Ur.
+- In the web page, see a session's branch in its header.
+- In the web page, see unfinished work in the sidebar: a dot for uncommitted
+  changes, and `↑3` for three commits not in the default branch.
   - A project's heading shows the state of its own checkout. A session shows
     that of its checkout only if it is another.
   - A checkout with unfinished work and no session gets a row under its project,
@@ -283,8 +283,9 @@ cannot message each other.
   in Applications, and `make install-ios` installs the other on an iPhone paired
   with this Mac. Both need Xcode.
   - They start sessions and drafts, send, steer, queue and stop prompts, answer
-    approvals, and show processes and subscription usage. Tool calls open to the
-    same diffs, code, matches, output, images and pages as in the web page.
+    approvals, and show Git changes, processes and subscription usage. Tool calls
+    open to the same diffs, code, matches, output, images and pages as in the web
+    page.
   - The Mac app connects to the `urd` that `make install` runs, and shows the
     code that pairs the iPhone app in its Settings.
   - Each app keeps its own workspaces and their names, and lists every folder

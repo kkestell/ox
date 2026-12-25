@@ -353,7 +353,7 @@ compared, not necessarily the latest versions.
   unfinished work. Refresh them after tool results, turns, directory changes,
   and reconnects.
 - [ ] Comment on the lines of a diff, for the prompt.
-- [ ] Show the same in the Mac and iPhone apps.
+- [ ] Mark checkouts with unfinished work in the Mac and iPhone apps' sidebars.
 - [ ] Show change status on the tree's files and enclosing folders.
   - **Ox** `git.go` and `changes.go` compute status; Ox Web `files.ts` maps
     changes to the tree. Hypercube `docs/review-changes.md` refreshes at turn

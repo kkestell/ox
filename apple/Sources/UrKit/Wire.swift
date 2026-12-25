@@ -545,6 +545,76 @@ public enum Span: Sendable, Equatable {
     case earlier(before: Int, count: Int)
 }
 
+/// A Git repository.
+public struct Repository: Sendable, Equatable, Decodable {
+    /// Its Git directory, which tells it from others.
+    public let id: String
+    /// Its default branch, which work merges into, if it has one.
+    public let base: String?
+    /// None once the repository is gone.
+    public let checkouts: [Checkout]
+}
+
+/// A directory that a repository's files are checked out in.
+public struct Checkout: Sendable, Equatable, Decodable {
+    /// The directory, with symlinks resolved.
+    public let path: String
+    /// Its branch or, if it is on none, the short ID of its commit.
+    public let head: String
+    /// Whether it has uncommitted changes, untracked files among them.
+    public let changed: Bool
+    /// How many of its commits are not in the default branch.
+    public let unmerged: Int
+}
+
+/// What a checkout is compared with.
+public enum Comparison: String, Sendable, Encodable, CaseIterable {
+    /// Its files as they are, with its last commit.
+    case uncommitted
+    /// Its last commit, with where it left the default branch.
+    case branch
+}
+
+/// A file that differs.
+public struct ChangedFile: Sendable, Equatable, Decodable {
+    public enum Change: String, Sendable, Decodable {
+        case added, deleted, modified
+    }
+
+    /// How many lines differ.
+    public struct Lines: Sendable, Equatable, Decodable {
+        public let added: Int
+        public let removed: Int
+    }
+
+    /// Its path from the top of the checkout.
+    public let path: String
+    /// The path it had before, if it moved.
+    public let from: String?
+    public let change: Change
+    /// `nil` if it is binary.
+    public let lines: Lines?
+}
+
+/// How a file differs.
+public struct FileDiff: Sendable, Equatable, Decodable {
+    /// Lines in a row, some of which differ.
+    public struct Hunk: Sendable, Equatable, Decodable {
+        /// The number of its first line in the file as it was, from 1.
+        public let old: Int
+        /// The number of its first line in the file as it is, from 1.
+        public let new: Int
+        /// Each line after ` ` if both have it, `-` if only the file as it was does, or `+` if only
+        /// the file as it is does.
+        let lines: [String]
+    }
+
+    /// None if no line differs or the file is binary.
+    public let hunks: [Hunk]
+    /// Whether it is too long and its end is left out.
+    public let cut: Bool
+}
+
 /// What the user picked for a new session.
 public struct SessionStart: Sendable, Equatable {
     public let directory: String
@@ -579,6 +649,11 @@ public enum Request: Sendable, Equatable {
     case stopProcess(session: String, process: String)
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
+    case watchRepositories
+    /// Looks again at the repository the directory is in.
+    case refreshRepository(directory: String)
+    case listChanges(checkout: String, Comparison)
+    case readDiff(checkout: String, Comparison, path: String, from: String?)
 
     /// The request as a line with the ID its responses will carry.
     func line(id: RequestID) -> Data {
@@ -597,6 +672,10 @@ private struct Line: Encodable {
         func open(_ type: String, _ session: String? = nil) throws {
             try set("type", type)
             if let session { try set("session", Int(session)) }
+        }
+        func git(_ request: String) throws {
+            try open("git")
+            try set("request", request)
         }
         try set("id", id.value)
         switch request {
@@ -670,6 +749,20 @@ private struct Line: Encodable {
         case .archive(let session, let archived):
             try open("archive_session", session)
             try set("archived", archived)
+        case .watchRepositories: try git("watch")
+        case .refreshRepository(let directory):
+            try git("refresh")
+            try set("directories", [directory])
+        case .listChanges(let checkout, let comparison):
+            try git("list_changes")
+            try set("directory", checkout)
+            try set("comparison", comparison)
+        case .readDiff(let checkout, let comparison, let path, let from):
+            try git("read_diff")
+            try set("directory", checkout)
+            try set("comparison", comparison)
+            try set("path", path)
+            try set("from", from)
         }
     }
 }
@@ -703,6 +796,12 @@ public enum Response: Sendable, Equatable {
     /// What a call did, which can come before its item.
     case called(CallKey, Output)
     case sessionStarted(String)
+    /// Replaces what was said of the same repository. `scan` grows each time `urd` looks at one, as
+    /// files that had changes may have others.
+    case repository(Repository, scan: Int)
+    /// By path.
+    case changes([ChangedFile])
+    case diff(FileDiff)
     case accepted
     case failure(String)
 }
@@ -738,6 +837,9 @@ struct ResponseLine: Decodable {
             case "called":
                 .called(CallKey(work: try fields.get("work"), call: try fields.get("call")), try fields.get("output"))
             case "session_started": .sessionStarted(String(try fields.get("session", as: Int.self)))
+            case "repository": .repository(try fields.get("repository"), scan: try fields.get("scan"))
+            case "changes": .changes(try fields.get("files"))
+            case "diff": .diff(try fields.get("diff"))
             case "accepted": .accepted
             case "error": .failure(try fields.get("message"))
             default:

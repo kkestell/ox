@@ -5,12 +5,14 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
-// new-session draft selected, it shows the draft. The Processes button shows
-// the session's shell processes: on the Mac in the inspector, and on iPhone
+// new-session draft selected, it shows the draft. A button shows each of the
+// session's panels: on the Mac in the inspector, one at a time, and on iPhone
 // pushed over the session.
 struct DetailView: View {
+    private enum Panel { case changes, processes }
+
     let store: Store
-    @State private var showingProcesses = false
+    @State private var panel: Panel?
 
     var body: some View {
 #if os(macOS)
@@ -19,8 +21,14 @@ struct DetailView: View {
             .navigationSubtitle(subtitle)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: shows(.changes)) { changesLabel }
+                        .help("Changes")
+                        .accessibilityIdentifier("changes")
+                        .disabled(session == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
                     ProcessCount(starts: session?.processStarts ?? []) { count in
-                        Toggle(isOn: $showingProcesses) {
+                        Toggle(isOn: shows(.processes)) {
                             ProcessesButtonLabel(count: count)
                         }
                     }
@@ -33,10 +41,13 @@ struct DetailView: View {
             // detail column's minimum width counts the inspector's width. Its
             // maximum keeps that minimum bounded, so the window's split views
             // settle when the sidebar or inspector opens or closes, the window
-            // resizes, or the divider moves.
-            .inspector(
-                isPresented: Binding(get: { showingProcesses && session != nil }, set: { showingProcesses = $0 })
-            ) {
+            // resizes, or the divider moves. Each panel has an inspector of its
+            // own, which keeps the width the user gives it.
+            .inspector(isPresented: shows(.changes)) {
+                ChangesView(store: store)
+                    .inspectorColumnWidth(min: 280, ideal: 480, max: 1000)
+            }
+            .inspector(isPresented: shows(.processes)) {
                 ProcessesView(store: store)
                     .inspectorColumnWidth(min: 200, ideal: 260, max: 400)
             }
@@ -45,23 +56,31 @@ struct DetailView: View {
             content
                 .toolbar {
                     if session != nil {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button { panel = .changes } label: { changesLabel }
                             ProcessCount(starts: session?.processStarts ?? []) { count in
-                                Button { showingProcesses = true } label: { ProcessesButtonLabel(count: count) }
+                                Button { panel = .processes } label: { ProcessesButtonLabel(count: count) }
                             }
                         }
                     }
                 }
-                .navigationDestination(isPresented: $showingProcesses) {
-                    ProcessesView(store: store)
-                        .navigationTitle("Processes")
-                        .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(item: $panel) { panel in
+                    switch panel {
+                    case .changes:
+                        ChangesView(store: store)
+                            .navigationTitle("Changes")
+                            .navigationBarTitleDisplayMode(.inline)
+                    case .processes:
+                        ProcessesView(store: store)
+                            .navigationTitle("Processes")
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
                 }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             ReconnectingLabel(store: store)
         }
-        .onChange(of: store.selection) { showingProcesses = false }
+        .onChange(of: store.selection) { panel = nil }
 #endif
     }
 
@@ -80,6 +99,22 @@ struct DetailView: View {
 #endif
         }
     }
+
+    private var changesLabel: some View {
+        Label("Changes", systemImage: "plus.forwardslash.minus")
+    }
+
+#if os(macOS)
+    // shows is whether each shows beside the session, in place of the other.
+    private func shows(_ each: Panel) -> Binding<Bool> {
+        Binding(
+            get: { panel == each && session != nil },
+            set: { shown in
+                // One that closes as the other opens leaves the other be.
+                if shown { panel = each } else if panel == each { panel = nil }
+            })
+    }
+#endif
 
     private var session: Session? {
         store.selectedSession.flatMap { store.listing?.sessions[$0] }
