@@ -187,10 +187,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   );
   await pick("Ur", "Fixture");
   await model.click();
-  await capture(
-    "10-settings-pending",
-    model.getByRole("img", { name: "Settings pending" }),
-  );
+  await capture("10-model-changed", model.filter({ hasText: "Fixture" }));
   await button("Stop").click();
   await transcript.getByText("Interrupted", { exact: true }).waitFor();
   await capture("11-interrupted", ready);

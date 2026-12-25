@@ -192,12 +192,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
               agent={agent}
               groups={[{ agent, models, note: null }]}
               settings={picking}
-              // Without an agent running, nothing happens until the next prompt.
-              busy={
-                phase !== "stored" &&
-                Object.keys(pending).length > 0 &&
-                "Settings pending"
-              }
               disabled={archived || !linked}
               onOpen={() => void store.askEfforts(on)}
               onModel={(_, model) => void store.switchModel(id, model)}

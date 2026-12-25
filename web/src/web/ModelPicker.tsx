@@ -43,7 +43,7 @@ export function ModelPicker({
 }: Omit<Picking, "model" | "effort"> & {
   settings: readonly Setting[];
   /** What it waits for, if anything. */
-  busy: string | false;
+  busy?: string | false;
   disabled: boolean;
   onOpen?: () => void;
 }) {
