@@ -50,6 +50,8 @@
   --color-over-pace: light-dark(#c96a00, #ff9f0a);
   --color-claude: #d97757;
   --color-removed: light-dark(rgb(255 59 48 / 14%), rgb(255 69 58 / 22%));
+  --color-added-text: light-dark(#1f8a3b, #30d158);
+  --color-changed: light-dark(#d98200, #ff9f0a);
   --color-added: light-dark(rgb(52 199 89 / 18%), rgb(48 209 88 / 20%));
 
   /* Syntax, after Xcode's default themes */
@@ -122,6 +124,9 @@
   --processes-width: 280px;
   --processes-min-width: 200px;
   --processes-max-width: 480px;
+  --changes-width: 480px;
+  --changes-min-width: 280px;
+  --changes-max-width: 1000px;
   --detail-min-width: 320px;
   --detail-column-width: 832px;
   --opacity-muted: 0.5;
@@ -159,6 +164,9 @@
   --icon-sm: 14px;
   --session-dot-icon-size: 16px;
   --unread-dot-size: 8px;
+  --changed-dot-size: 6px;
+  --segment-height: 24px;
+  --comparisons-max-width: 480px;
   --badge-size: 14px;
   /* An icon beside text sits in a slot one line of that text tall and
      centers in it, so it centers on the text's first line. */
@@ -202,6 +210,7 @@
     --icon-size: 22px;
     --icon-sm: 16px;
     --remove-image-size: 28px;
+    --segment-height: 36px;
     --composer-action-disc: 32px;
   }
 }

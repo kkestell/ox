@@ -966,6 +966,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ur-git"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "ur-protocol",
+]
+
+[[package]]
 name = "ur-harness"
 version = "0.1.0"
 dependencies = [
@@ -1081,6 +1090,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "ur-agents",
+ "ur-git",
  "ur-harness",
  "ur-pairing",
  "ur-protocol",

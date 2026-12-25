@@ -9,6 +9,10 @@
   background: var(--color-bubble);
 }
 
+.whole {
+  max-height: none;
+}
+
 .box pre {
   flex: 1;
   margin: 0;

@@ -349,9 +349,12 @@ compared, not necessarily the latest versions.
   - **Ox Web** `FileTree.tsx` covers the session tree only. Ox `FilesView.swift`
     also handles drafts; Hypercube `docs/interface.md` shows a separate `@`
     completion workflow for inserting paths.
-- [ ] Show Git branch, added and removed line totals, and change status on files
-  and enclosing folders, including untracked files. Refresh the visible tree
-  and changes after tool results, turns, directory changes, and reconnects.
+- [x] Show Git branch, uncommitted and branch diffs, and which checkouts have
+  unfinished work. Refresh them after tool results, turns, directory changes,
+  and reconnects.
+- [ ] Comment on the lines of a diff, for the prompt.
+- [ ] Show the same in the Mac and iPhone apps.
+- [ ] Show change status on the tree's files and enclosing folders.
   - **Ox** `git.go` and `changes.go` compute status; Ox Web `files.ts` maps
     changes to the tree. Hypercube `docs/review-changes.md` refreshes at turn
     end, too late for edits during a long turn.

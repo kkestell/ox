@@ -13,6 +13,7 @@ import {
 import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
+import { placeOf, type Repositories } from "./repositories";
 import { Model, type State, type Stored } from "./model";
 import type { SessionId } from "./session";
 import type { Prompt } from "../shared/urd";
@@ -98,6 +99,20 @@ export const store = new Model({
  */
 export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.state));
+}
+
+/** One empty map, so a selector that finds none returns the same each time. */
+const nowhere: Repositories = new Map();
+
+/** The Git repositories urd has looked at. */
+export function useRepositories() {
+  return useStore((state) => state.server?.repositories ?? nowhere);
+}
+
+/** The checkout that `path` is in, if any. */
+export function usePlace(path: string) {
+  const repositories = useRepositories();
+  return useMemo(() => placeOf(repositories, path), [repositories, path]);
 }
 
 /** None waiting, so a selector that reads none returns the same each time. */

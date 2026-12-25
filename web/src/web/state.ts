@@ -11,6 +11,7 @@ import type {
 } from "./session";
 import type { HarnessModel, Usage } from "../shared/urd";
 import { applyChange } from "./entries";
+import type { Repositories } from "./repositories";
 
 export type ServerState = {
   /** The agents urd runs, in its order. */
@@ -21,6 +22,10 @@ export type ServerState = {
   sessions: ReadonlyMap<SessionId, SessionSummary>;
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];
+  /** The Git repositories urd has looked at, by ID. */
+  repositories: Repositories;
+  /** Whether urd has looked at all those the page shows directories of. */
+  surveyed: boolean;
   /** The watched session, from its latest reset and the events since. */
   watched: SessionSnapshot | null;
   /**
@@ -50,6 +55,8 @@ export function receive(
         message.sessions.map((session) => [session.id, session]),
       ),
       usage: message.usage,
+      repositories: new Map(),
+      surveyed: false,
       watched: null,
       resets: state?.resets ?? 0,
     };
@@ -61,6 +68,13 @@ export function receive(
       return { ...state, workspaces: message.workspaces };
     case "usage":
       return { ...state, usage: message.usage };
+    case "repository": {
+      const { repository } = message;
+      const repositories = new Map(state.repositories);
+      if (repository.checkouts.length === 0) repositories.delete(repository.id);
+      else repositories.set(repository.id, repository);
+      return { ...state, repositories };
+    }
     case "session": {
       const { session } = message;
       return {

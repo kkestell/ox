@@ -6,8 +6,10 @@ test("each route has an address of its own, which leads back to it", () => {
   const routes: Route[] = [
     { kind: "none" },
     { kind: "session", id },
-    { kind: "session", id, processes: true },
+    { kind: "session", id, panel: "processes" },
+    { kind: "session", id, panel: "changes" },
     { kind: "draft", id },
+    { kind: "checkout", id: "/work/a b" },
   ];
   expect(routes.map((route) => routeOf(pathOf(route)))).toEqual(routes);
   expect(new Set(routes.map(pathOf)).size).toBe(routes.length);

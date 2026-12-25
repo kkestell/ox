@@ -5,16 +5,19 @@ import {
   CircleAlert,
   CircleSmall,
   File,
+  FolderGit2,
   FolderMinus,
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { SessionId, SessionSummary } from "./session";
+import { CheckoutMarks } from "./Changes";
 import { classNames } from "./classNames";
 import {
   type Draft,
   draftTitle,
+  folderName,
   type Group,
   phaseLabels,
   type SessionNode,
@@ -22,9 +25,10 @@ import {
 } from "./groups";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { ProcessesMark } from "./Processes";
+import { type Place, straysOf, unfinished } from "./repositories";
 import { Row } from "./Row";
 import styles from "./Sidebar.module.css";
-import { store, useGroups, useStore } from "./store";
+import { store, useGroups, usePlace, useRepositories, useStore } from "./store";
 
 /** A session row's lead: a dot colored for its phase, or an alert for a call waiting for approval. */
 function StatusDot({ session }: { session: SessionSummary }) {
@@ -46,7 +50,7 @@ function StatusDot({ session }: { session: SessionSummary }) {
 }
 
 const draftLead = (
-  <span role="img" aria-label="Draft" className={styles.draft}>
+  <span role="img" aria-label="Draft" className={styles.icon}>
     <File aria-hidden />
   </span>
 );
@@ -59,6 +63,7 @@ function GroupHeading({
   collapsed: boolean;
 }) {
   const menu = useRef<MenuHandle>(null);
+  const place = usePlace(group.path);
   const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <>
@@ -73,6 +78,7 @@ function GroupHeading({
             <Chevron aria-hidden />
           </button>
         </h2>
+        {place && <CheckoutMarks place={place} />}
         <button
           type="button"
           className={styles.newSession}
@@ -141,18 +147,46 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
   );
 }
 
+/** The row of a checkout that has unfinished work but no session at it. */
+function StrayRow({ place, selected }: { place: Place; selected: boolean }) {
+  const { path } = place.checkout;
+  return (
+    <Row
+      title={folderName(path)}
+      selected={selected}
+      lead={
+        <span role="img" aria-label="Checkout" className={styles.icon}>
+          <FolderGit2 aria-hidden />
+        </span>
+      }
+      trail={<CheckoutMarks place={place} />}
+      onClick={() => store.navigate({ kind: "checkout", id: path })}
+    />
+  );
+}
+
 /**
- * A session's row, with its children listed beneath it, a step in. An
+ * A session's row, with its children listed beneath it, a step in. One that
+ * works in another checkout than its `group` shows the state of that. An
  * archived one's menu unarchives it.
  */
 function SessionItem({
   node: { session, children },
+  group,
   selected,
 }: {
   node: SessionNode;
+  /** The path of the group it lists in. */
+  group: string;
   selected: SessionId | null;
 }) {
   const menu = useRef<MenuHandle>(null);
+  const home = usePlace(group);
+  const place = usePlace(session.cwd);
+  const own =
+    !session.archived && place?.checkout.path !== home?.checkout.path
+      ? place
+      : null;
   return (
     <li>
       <Row
@@ -161,8 +195,11 @@ function SessionItem({
         lead={<StatusDot session={session} />}
         strong={session.unread !== null}
         trail={
-          (session.processStarts.length > 0 || session.unread !== null) && (
+          (session.processStarts.length > 0 ||
+            session.unread !== null ||
+            (own && unfinished(own.checkout))) && (
             <>
+              {own && <CheckoutMarks place={own} />}
               {session.processStarts.length > 0 && (
                 <ProcessesMark starts={session.processStarts} />
               )}
@@ -185,6 +222,7 @@ function SessionItem({
             <SessionItem
               key={child.session.id}
               node={child}
+              group={group}
               selected={selected}
             />
           ))}
@@ -211,9 +249,12 @@ function SessionItem({
 /** A group's archived sessions, under a heading that shows and hides them. */
 function ArchivedSessions({
   families,
+  group,
   selected,
 }: {
   families: SessionNode[];
+  /** The group's path. */
+  group: string;
   selected: SessionId | null;
 }) {
   const [shown, setShown] = useState(false);
@@ -236,6 +277,7 @@ function ArchivedSessions({
             <SessionItem
               key={node.session.id}
               node={node}
+              group={group}
               selected={selected}
             />
           ))}
@@ -252,6 +294,11 @@ export function Sidebar() {
   const shown = useGroups();
   const route = useStore((state) => state.route);
   const collapsed = useStore((state) => state.collapsed);
+  const repositories = useRepositories();
+  const strays = useMemo(
+    () => straysOf(shown ?? [], repositories),
+    [shown, repositories],
+  );
   if (!shown) return null;
   const selectedSession = route.kind === "session" ? route.id : null;
   return (
@@ -276,14 +323,27 @@ export function Sidebar() {
                   <SessionItem
                     key={node.session.id}
                     node={node}
+                    group={group.path}
                     selected={selectedSession}
                   />
+                ))}
+                {strays.get(group.path)?.map((place) => (
+                  <li key={place.checkout.path}>
+                    <StrayRow
+                      place={place}
+                      selected={
+                        route.kind === "checkout" &&
+                        route.id === place.checkout.path
+                      }
+                    />
+                  </li>
                 ))}
               </ul>
             )}
             {!closed && group.archived.length > 0 && (
               <ArchivedSessions
                 families={group.archived}
+                group={group.path}
                 selected={selectedSession}
               />
             )}

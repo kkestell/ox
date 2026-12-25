@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Button } from "./Button";
 import { classNames } from "./classNames";
 import { WholeImage } from "./Images";
@@ -19,7 +20,7 @@ function Part({ body }: { body: Body }) {
     case "code":
       return <Code {...body} />;
     case "diff":
-      return <Diff lines={body.lines} />;
+      return <Diff hunks={[body.lines]} />;
     case "matches":
       return (
         <section aria-label={body.path}>
@@ -101,16 +102,36 @@ function Code({
 
 const marks = { same: " ", removed: "−", added: "+" };
 
-function Diff({ lines }: { lines: readonly DiffLine[] }) {
+/** Parts of a file, with what differs in each. */
+export function Diff({
+  hunks,
+  whole = false,
+}: {
+  hunks: readonly (readonly DiffLine[])[];
+  /** Whether it takes all the height it needs, rather than scroll. */
+  whole?: boolean;
+}) {
   return (
-    <div className={styles.box}>
+    <div className={classNames(styles.box, whole && styles.whole)}>
       <pre className={styles.diff}>
-        {lines.map(({ kind, number, text }, index) => (
-          <span key={index} className={styles[kind]}>
-            {number !== null && <span className={styles.number}>{number}</span>}
-            {marks[kind]} {text}
-            {"\n"}
-          </span>
+        {hunks.map((lines, hunk) => (
+          <Fragment key={hunk}>
+            {hunk > 0 && (
+              <span>
+                <span className={styles.number}>⋯</span>
+                {"\n"}
+              </span>
+            )}
+            {lines.map(({ kind, number, text }, index) => (
+              <span key={index} className={styles[kind]}>
+                {number !== null && (
+                  <span className={styles.number}>{number}</span>
+                )}
+                {marks[kind]} {text}
+                {"\n"}
+              </span>
+            ))}
+          </Fragment>
         ))}
       </pre>
     </div>

@@ -18,7 +18,7 @@ import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
 import { lastPicked, narrow, type Offered, picksFrom, picksOf } from "./offer";
-import { pathOf, type Route, routeOf } from "./route";
+import { type Panel, pathOf, type Route, routeOf } from "./route";
 import {
   type Chosen,
   opened,
@@ -39,6 +39,9 @@ import {
 import type { Sharing } from "../shared/api";
 import type {
   ApprovalMode,
+  ChangedFile,
+  Comparison,
+  Diff,
   HarnessModel,
   Prompt,
   Purpose,
@@ -120,6 +123,9 @@ export type Dialog =
   | { kind: "unpair" }
   | { kind: "alert"; title: string; message: string };
 
+/** What urd answered, or why it could not. */
+export type Answer<T> = { value: T } | { error: string };
+
 /**
  * A queued prompt the user is changing. urd has it as it was until they save
  * it, so its turn can begin first.
@@ -178,6 +184,8 @@ export class Model {
   private socket: Socket | null = null;
   /** The `unread` on its way to urd as read. */
   private reading: string | null = null;
+  /** The directories whose repositories urd was last asked to look at. */
+  private surveying = "";
   /** Whether earlier entries of the watched session are on their way. */
   private extending = false;
   /** How often the settings have opened. */
@@ -216,6 +224,8 @@ export class Model {
     );
     const stopFocusing = this.host.onFocus(() => {
       this.set({ focused: this.host.focused() });
+      // The user may have changed files elsewhere.
+      if (this.state.focused) this.surveying = "";
       this.reconcile();
     });
     this.socket = this.host.connect({
@@ -235,6 +245,7 @@ export class Model {
     const server = receive(this.state.server, message, this.state.watching);
     this.set({ server });
     if (message.type === "snapshot") {
+      this.surveying = "";
       // What the last connection left unanswered.
       for (const id of this.state.drafts.keys()) this.askModels(id);
       this.settleDrafts();
@@ -267,6 +278,7 @@ export class Model {
   private reconcile() {
     const { link, server, route, watching } = this.state;
     if (link !== "open" || server === null) return;
+    void this.survey(server);
     const target =
       route.kind === "session" && server.sessions.has(route.id)
         ? route.id
@@ -283,6 +295,32 @@ export class Model {
     if (this.state.focused && watched !== null && watched.unread !== null) {
       void this.markRead(watched.id, watched.unread);
     }
+  }
+
+  /**
+   * Has urd look at the repositories of the directories the page shows, once
+   * for each set of them. It looks again itself after agents work there.
+   */
+  private async survey({ workspaces, sessions }: ServerState) {
+    const directories = new Set(workspaces);
+    for (const { archived, origin, cwd } of sessions.values()) {
+      directories.add(origin);
+      if (!archived) directories.add(cwd);
+    }
+    const key = JSON.stringify([...directories].sort());
+    if (key === this.surveying) return;
+    this.surveying = key;
+    try {
+      await this.request({
+        type: "repositories.refresh",
+        directories: [...directories],
+      });
+    } catch {
+      // The link is down, and the next one asks again.
+      return;
+    }
+    const { server } = this.state;
+    if (server !== null) this.set({ server: { ...server, surveyed: true } });
   }
 
   private async markRead(session: SessionId, unread: string) {
@@ -460,6 +498,39 @@ export class Model {
       return { state: "listed", skills };
     } catch (error) {
       return { state: "failed", message: messageOf(error) };
+    }
+  }
+
+  // Changes
+
+  /** Asks which files differ in the checkout that `cwd` is in. */
+  async listChanges(
+    cwd: string,
+    comparison: Comparison,
+  ): Promise<Answer<readonly ChangedFile[]>> {
+    return this.answered(async () => {
+      const command = { type: "changes.list", cwd, comparison } as const;
+      return (await this.request(command)).files;
+    });
+  }
+
+  /** Asks how `file`, one of those, does. */
+  async readDiff(
+    cwd: string,
+    comparison: Comparison,
+    file: ChangedFile,
+  ): Promise<Answer<Diff>> {
+    return this.answered(async () => {
+      const command = { type: "changes.diff", cwd, comparison, file } as const;
+      return (await this.request(command)).diff;
+    });
+  }
+
+  private async answered<T>(ask: () => Promise<T>): Promise<Answer<T>> {
+    try {
+      return { value: await ask() };
+    } catch (error) {
+      return { error: messageOf(error) };
     }
   }
 
@@ -963,24 +1034,26 @@ export class Model {
   }
 
   /**
-   * Shows session `id`'s shell commands beside its transcript, or hides them.
-   * With room for one pane, it opens the page of them instead.
+   * Shows `panel` of session `id` beside its transcript, or hides it. With
+   * room for one pane, it opens the panel's page instead.
    */
-  toggleProcesses(id: SessionId) {
+  togglePanel(id: SessionId, panel: Panel) {
     if (this.host.onePane()) {
-      this.navigate({ kind: "session", id, processes: true });
+      this.navigate({ kind: "session", id, panel });
     } else {
-      this.setLayout({ processesShown: !this.state.processesShown });
+      this.setLayout({ panel: this.state.panel === panel ? null : panel });
     }
   }
 
-  /** Leaves the page of a session's shell commands for the transcript it opened from. */
-  leaveProcesses() {
+  /** Leaves a panel's page for the transcript it opened from. */
+  leavePanel() {
     this.host.back();
   }
 
-  setProcessesWidth(processesWidth: number) {
-    this.setLayout({ processesWidth });
+  setPanelWidth(panel: Panel, width: number) {
+    this.setLayout(
+      panel === "changes" ? { changesWidth: width } : { processesWidth: width },
+    );
   }
 
   // Plumbing

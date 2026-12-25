@@ -57,6 +57,15 @@
 //! {"id":13,"type":"snapshot_end"}
 //! {"id":7,"type":"read_image","image":"<id>"}
 //! {"id":7,"type":"image","data":"iVBORw0KGgo="}
+//! {"id":14,"type":"git","request":"watch"}
+//! {"id":14,"type":"snapshot_end"}
+//! {"id":15,"type":"git","request":"refresh","directories":["/tmp/my project"]}
+//! {"id":14,"type":"repository","repository":{"id":"/tmp/my project/.git","base":"main","checkouts":[{"path":"/tmp/my project","head":"fix","changed":true,"unmerged":2}]},"scan":1}
+//! {"id":15,"type":"accepted"}
+//! {"id":16,"type":"git","request":"list_changes","directory":"/tmp/my project","comparison":"uncommitted"}
+//! {"id":16,"type":"changes","files":[{"path":"b.txt","from":"a.txt","change":"modified","lines":{"added":1,"removed":0}}]}
+//! {"id":17,"type":"git","request":"read_diff","directory":"/tmp/my project","comparison":"uncommitted","path":"b.txt","from":"a.txt"}
+//! {"id":17,"type":"diff","diff":{"hunks":[{"old":1,"new":1,"lines":[" red","+green"]}],"cut":false}}
 //! ```
 //!
 //! `session_started` means that the agent runs on the settings asked for and the prompt is saved
@@ -67,7 +76,7 @@
 //! `pending` until the agent applies it, which moves it to `settings`, or refuses it, which leaves
 //! `settings` as they were and the reason in `refused`.
 //!
-//! On one connection, `watch_sessions` and `open_conversation` share a stream that keeps the
+//! On one connection, `watch_sessions`, `open_conversation` and `git`'s `watch` share a stream that keeps the
 //! order of changes. Nothing comes between the rows of a snapshot, and by the time a
 //! conversation's ends, the last summary of its session has the state the conversation shows.
 
@@ -77,6 +86,7 @@ mod frame;
 mod message;
 mod name;
 mod paths;
+mod repository;
 
 #[doc(inline)]
 pub use attachments::{Attachments, media_type};
@@ -94,6 +104,10 @@ pub use message::{
 pub use name::ChildName;
 #[doc(inline)]
 pub use paths::Paths;
+#[doc(inline)]
+pub use repository::{
+    Change, ChangedFile, Checkout, Comparison, Diff, GitRequest, Hunk, LineCounts, Repository,
+};
 #[doc(inline)]
 pub use ur_harness::{
     Author, ChildExit, Choice, EFFORT, Image, ImageData, ImageType, Item, MODEL, Message, Model,

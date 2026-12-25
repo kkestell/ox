@@ -5,6 +5,7 @@ mod lock;
 mod log;
 mod mcp;
 mod remote;
+mod repositories;
 mod server;
 mod told;
 

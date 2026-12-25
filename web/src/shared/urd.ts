@@ -154,6 +154,63 @@ export type Usage = {
   limits: readonly UsageLimit[];
 };
 
+/** A directory that a repository's files are checked out in. */
+export type Checkout = {
+  /** The directory, with symlinks resolved. */
+  path: string;
+  /** Its branch or, if it is on none, the short ID of its commit. */
+  head: string;
+  /** Whether it has uncommitted changes, untracked files among them. */
+  changed: boolean;
+  /**
+   * How many of its commits are not in the base branch, or 0 if merging them
+   * would change nothing.
+   */
+  unmerged: number;
+};
+
+export type Repository = {
+  /** Its Git directory, which its checkouts share. */
+  id: string;
+  /** The branch that work merges into, if it has one. */
+  base: string | null;
+  /** The main one first, unless it is bare. None once it is gone. */
+  checkouts: readonly Checkout[];
+};
+
+/** A checkout's files with its last commit, or that with where it left the base. */
+export type Comparison = "uncommitted" | "branch";
+
+/** A file that differs. Its paths start at the top of its checkout. */
+export type ChangedFile = {
+  path: string;
+  /** The path it had before, if it moved. */
+  from: string | null;
+  change: "added" | "deleted" | "modified";
+  /** How many lines differ, or null if it is binary. */
+  lines: { added: number; removed: number } | null;
+};
+
+/** Lines in a row, some of which differ. */
+export type Hunk = {
+  /** The number of its first line in the file as it was, from 1. */
+  old: number;
+  /** The number of its first line in the file as it is, from 1. */
+  new: number;
+  /**
+   * Each line after a space if both have it, `-` if only the file as it was
+   * does, or `+` if only the file as it is does.
+   */
+  lines: readonly string[];
+};
+
+/** How a file differs. */
+export type Diff = {
+  hunks: readonly Hunk[];
+  /** Whether it is too long and its end is left out. */
+  cut: boolean;
+};
+
 /** An image of a message or a tool call, whose contents `read_image` gets. */
 export type Image = { id: string };
 
@@ -336,7 +393,25 @@ export type RequestBody =
   | { type: "mark_read"; session: number; unread: string }
   | { type: "stop_process"; session: number; process: string }
   | { type: "interrupt"; session: number; work: number }
-  | { type: "archive_session"; session: number; archived: boolean };
+  | { type: "archive_session"; session: number; archived: boolean }
+  /** Sends what is known of repositories, and then every change. */
+  | { type: "git"; request: "watch" }
+  /** Has urd look again at the repositories that directories are in. */
+  | { type: "git"; request: "refresh"; directories: readonly string[] }
+  | {
+      type: "git";
+      request: "list_changes";
+      directory: string;
+      comparison: Comparison;
+    }
+  | {
+      type: "git";
+      request: "read_diff";
+      directory: string;
+      comparison: Comparison;
+      path: string;
+      from: string | null;
+    };
 
 /** Every response carries the ID of the request it answers. */
 export type Response = { id: number } & (
@@ -368,6 +443,10 @@ export type Response = { id: number } & (
    * 1. It can come before the call's item.
    */
   | { type: "called"; work: number; call: string; output: Output }
+  /** `scan` grows each time urd looks at one. */
+  | { type: "repository"; repository: Repository; scan: number }
+  | { type: "changes"; files: ChangedFile[] }
+  | { type: "diff"; diff: Diff }
   | { type: "session_started"; session: number }
   | { type: "accepted" }
   | { type: "error"; message: string }

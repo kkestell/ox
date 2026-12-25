@@ -203,6 +203,7 @@ impl Sessions {
             exit,
             stopped,
         };
+        self.repositories.changed(&process.directory);
         let mut wake = false;
         if let Some(caller) = process.caller.take() {
             let _ = caller.send(process.ran());

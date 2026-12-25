@@ -2,8 +2,12 @@
 // current from urd and carries out the other.
 
 import type { Entry, TranscriptChange } from "./entries";
+import type { Seen } from "./repositories";
 import type {
   ApprovalMode,
+  ChangedFile,
+  Comparison,
+  Diff,
   HarnessModel,
   Model,
   Output,
@@ -148,6 +152,8 @@ export type SessionEvent =
   | { type: "session"; session: SessionSummary }
   /** The usage of a subscription changed; this is the whole new list. */
   | { type: "usage"; usage: readonly Usage[] }
+  /** urd looked at a repository again. One without checkouts is gone. */
+  | { type: "repository"; repository: Seen }
   // The rest come only for the session the connection watches.
   /** Replaces the session's whole state. */
   | { type: "session.reset"; session: SessionSnapshot }
@@ -188,6 +194,17 @@ export type Command =
   | { type: "agent.models"; agent: AgentId }
   /** Asks which skills the user can run in `cwd`, an absolute path. */
   | { type: "skills.list"; cwd: string }
+  /** Has urd look again at the repositories that `directories` are in. */
+  | { type: "repositories.refresh"; directories: readonly string[] }
+  /** Asks which files differ in the checkout that `cwd` is in. */
+  | { type: "changes.list"; cwd: string; comparison: Comparison }
+  /** Asks how one of them does. */
+  | {
+      type: "changes.diff";
+      cwd: string;
+      comparison: Comparison;
+      file: ChangedFile;
+    }
   /** Asks which models the user chose. */
   | { type: "models.chosen"; purpose: Purpose }
   /** Replaces them. */
@@ -282,6 +299,8 @@ type Values = {
   "workspace.add": { path: string };
   "agent.models": { models: readonly Model[] };
   "skills.list": { skills: readonly Skill[] };
+  "changes.list": { files: readonly ChangedFile[] };
+  "changes.diff": { diff: Diff };
   "models.chosen": { models: readonly HarnessModel[] };
   /** Null if urd has no port for devices. */
   "devices.pairing": { code: string | null };

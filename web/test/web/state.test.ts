@@ -81,6 +81,33 @@ test("usage replaces what the page knew of it", () => {
   expect(after([snapshot, event, snapshot])?.usage).toEqual([]);
 });
 
+test("a repository replaces what the page knew of it, until it is gone", () => {
+  const repository = (scan: number, paths: string[]) => ({
+    type: "repository" as const,
+    repository: {
+      id: "/work/a/.git",
+      base: "main",
+      checkouts: paths.map((path) => ({
+        path,
+        head: "main",
+        changed: false,
+        unmerged: 0,
+      })),
+      scan,
+    },
+  });
+  const [first, next] = [
+    repository(1, ["/work/a"]),
+    repository(2, ["/work/a", "/work/b"]),
+  ];
+  const known = (messages: SessionEvent[]) => [
+    ...(after([snapshot, ...messages])?.repositories.values() ?? []),
+  ];
+  expect(known([first])).toEqual([first.repository]);
+  expect(known([first, next])).toEqual([next.repository]);
+  expect(known([first, next, repository(3, [])])).toEqual([]);
+});
+
 test("only the watched session's reset applies", () => {
   const reset: SessionEvent = { type: "session.reset", session: watched };
   expect(after([snapshot, reset], "s2")?.watched).toBeNull();

@@ -8,14 +8,15 @@ use ur_protocol::{Response, ResponseBody, Span};
 
 use super::{Client, refusal};
 
-/// A connection's session list, open conversation and the earlier items it is reading. All go
-/// through one queue, so the client gets their snapshots and changes in the order they were made,
-/// each snapshot uninterrupted.
+/// A connection's session list, open conversation, the earlier items it is reading and the
+/// repositories. All go through one queue, so the client gets their snapshots and changes in the
+/// order they were made, each snapshot uninterrupted.
 pub(super) struct Streams {
     tx: SyncSender<Delivery>,
     sessions: Option<Arc<Watch>>,
     conversation: Option<Arc<Watch>>,
     earlier: Option<Arc<Watch>>,
+    repositories: Option<Arc<Watch>>,
 }
 
 /// What a client asks to be sent as a stream.
@@ -23,6 +24,7 @@ pub(super) struct Streams {
 pub(super) enum Subject {
     Sessions,
     Conversation(i64, Span),
+    Repositories,
 }
 
 // Queued snapshot markers don't keep superseded conversations alive.
@@ -99,6 +101,7 @@ impl Streams {
             sessions: None,
             conversation: None,
             earlier: None,
+            repositories: None,
         })
     }
 
@@ -115,6 +118,11 @@ impl Streams {
                 self.sessions = None;
                 sessions.watch(&watch);
                 self.sessions = Some(watch);
+            }
+            Subject::Repositories => {
+                self.repositories = None;
+                sessions.repositories().watch(&watch);
+                self.repositories = Some(watch);
             }
             Subject::Conversation(session, span) => {
                 self.earlier = None;

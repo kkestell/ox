@@ -258,6 +258,25 @@ cannot message each other.
   the open one, and on its side both. Touch and hold a workspace, draft,
   archived session or process for the menu a right-click opens.
 
+### Git changes
+
+- In the web page, read what changed in a session's checkout beside its
+  transcript, or on a phone as a page of its own.
+  - Uncommitted shows what differs from the last commit, new files among it.
+    Branch shows the commits since the branch left the default branch.
+  - Each file has its count of lines added and removed, and opens to its diff.
+  - It keeps up as agents run tools, and when you come back to the page.
+- See a session's branch in its header.
+- See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
+  for three commits not in the default branch.
+  - A project's heading shows the state of its own checkout. A session shows
+    that of its checkout only if it is another.
+  - A checkout with unfinished work and no session gets a row under its project,
+    which opens its changes.
+  - Work is merged once the default branch has it, here or at the remote as last
+    fetched, even squashed.
+- Ur never changes a repository or fetches.
+
 ### Mac and iPhone apps
 
 - Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ur.app
@@ -367,8 +386,8 @@ checklist.
 ### Files, Git, and navigation
 
 - Browse a folder tree and insert relative file paths into prompts.
-  - Show the Git branch, line totals, modified files, and untracked files.
-  - Refresh the tree and Git status as work progresses.
+  - Show modified and untracked files, and refresh the tree as work progresses.
+- Comment on the lines of a diff, for the prompt.
 - Preview syntax-highlighted source and images in a read-only viewer.
   - Open file paths from tool calls, messages, and Markdown links.
   - Limit file access to the session, workspace, and associated checkouts.

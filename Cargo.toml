@@ -31,6 +31,7 @@ signal-hook = { version = "0.4.6", default-features = false }
 tempfile = { version = "3", default-features = false }
 ur-agents = { path = "crates/ur-agents", version = "0.1.0", default-features = false }
 ur-claude = { path = "crates/ur-claude", version = "0.1.0", default-features = false }
+ur-git = { path = "crates/ur-git", version = "0.1.0", default-features = false }
 ur-harness = { path = "crates/ur-harness", version = "0.1.0", default-features = false }
 ur-native = { path = "crates/ur-native", version = "0.1.0", default-features = false }
 ur-pairing = { path = "crates/ur-pairing", version = "0.1.0", default-features = false }

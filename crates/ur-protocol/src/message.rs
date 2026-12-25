@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ur_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 
-use crate::{Attachments, ChildName};
+use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository};
 
 /// A skill the user can run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -789,6 +789,8 @@ pub enum RequestBody {
         /// Whether the session becomes archived.
         archived: bool,
     },
+    /// Ask about Git repositories.
+    Git(GitRequest),
 }
 
 /// One response from `urd`.
@@ -897,6 +899,23 @@ pub enum ResponseBody {
         /// What it did.
         output: Output,
     },
+    /// The state of a repository, in place of what was said of it before.
+    Repository {
+        /// The repository.
+        repository: Repository,
+        /// Grows each time `urd` looks: files that had changes may have others since.
+        scan: u64,
+    },
+    /// The files that differ in a checkout, by path.
+    Changes {
+        /// Each file.
+        files: Vec<ChangedFile>,
+    },
+    /// How a file differs.
+    Diff {
+        /// The differences.
+        diff: Diff,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
@@ -905,7 +924,7 @@ pub enum ResponseBody {
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `urd` saved
-    /// `ChooseModels`.
+    /// `ChooseModels` or carried out `GitRequest::Refresh`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -922,6 +941,7 @@ mod tests {
     use ur_harness::{Author, Choice, ImageType, UsageLimit};
 
     use super::*;
+    use crate::{Change, Checkout, Comparison, Hunk, LineCounts};
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
         assert_eq!(serde_json::to_string(value).unwrap(), json);
@@ -1535,6 +1555,93 @@ mod tests {
                 }],
             },
             r#"{"id":1,"type":"models","models":[{"id":"gpt","name":"GPT","efforts":[{"value":"high","name":"High"}]}]}"#,
+        );
+    }
+
+    #[test]
+    fn repositories_have_their_wire_form() {
+        wire(
+            &RequestBody::Git(GitRequest::Watch),
+            r#"{"type":"git","request":"watch"}"#,
+        );
+        wire(
+            &RequestBody::Git(GitRequest::Refresh {
+                directories: vec!["/a".into()],
+            }),
+            r#"{"type":"git","request":"refresh","directories":["/a"]}"#,
+        );
+        wire(
+            &ResponseBody::Repository {
+                repository: Repository {
+                    id: "/a/.git".into(),
+                    base: Some("main".into()),
+                    checkouts: vec![Checkout {
+                        path: "/a".into(),
+                        head: "fix".into(),
+                        changed: true,
+                        unmerged: 2,
+                    }],
+                },
+                scan: 3,
+            },
+            r#"{"type":"repository","repository":{"id":"/a/.git","base":"main","checkouts":[{"path":"/a","head":"fix","changed":true,"unmerged":2}]},"scan":3}"#,
+        );
+    }
+
+    #[test]
+    fn changes_have_their_wire_form() {
+        wire(
+            &RequestBody::Git(GitRequest::ListChanges {
+                directory: "/a".into(),
+                comparison: Comparison::Branch,
+            }),
+            r#"{"type":"git","request":"list_changes","directory":"/a","comparison":"branch"}"#,
+        );
+        let file = |path: &str, change, lines| ChangedFile {
+            path: path.into(),
+            from: None,
+            change,
+            lines,
+        };
+        let lines = Some(LineCounts {
+            added: 1,
+            removed: 0,
+        });
+        wire(
+            &ResponseBody::Changes {
+                files: vec![
+                    file("b", Change::Added, lines),
+                    file("c", Change::Deleted, None),
+                    ChangedFile {
+                        from: Some("d".into()),
+                        ..file("e", Change::Modified, None)
+                    },
+                ],
+            },
+            r#"{"type":"changes","files":[{"path":"b","from":null,"change":"added","lines":{"added":1,"removed":0}},{"path":"c","from":null,"change":"deleted","lines":null},{"path":"e","from":"d","change":"modified","lines":null}]}"#,
+        );
+        wire(
+            &RequestBody::Git(GitRequest::ReadDiff {
+                directory: "/a".into(),
+                comparison: Comparison::Uncommitted,
+                path: "e".into(),
+                from: Some("d".into()),
+            }),
+            r#"{"type":"git","request":"read_diff","directory":"/a","comparison":"uncommitted","path":"e","from":"d"}"#,
+        );
+        let hunk = Hunk {
+            old: 1,
+            new: 2,
+            lines: vec!["-red".into()],
+        };
+        wire(
+            &ResponseBody::Diff {
+                diff: Diff {
+                    hunks: vec![hunk],
+                    cut: true,
+                },
+            },
+            r#"{"type":"diff","diff":{"hunks":[{"old":1,"new":2,"lines":["-red"]}],"cut":true}}"#,
         );
     }
 

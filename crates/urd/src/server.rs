@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, BufReader};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 pub(crate) use watch::Watch;
@@ -11,8 +12,8 @@ use watch::{Replies, Streams, Subject};
 
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
-    HarnessInfo, HarnessModel, Model, Output, Paths, Request, RequestBody, Response, ResponseBody,
-    SkillInfo, read_message, write_message,
+    GitRequest, HarnessInfo, HarnessModel, Model, Output, Paths, Request, RequestBody, Response,
+    ResponseBody, SkillInfo, read_message, write_message,
 };
 
 use crate::{
@@ -200,12 +201,13 @@ type Outcome = Option<anyhow::Result<ResponseBody>>;
 
 /// Answer request `id` with the outcome of `work` on `sessions`, which delays no other request.
 fn later(
-    sessions: &Arc<Sessions>,
-    replies: Replies,
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
     id: u64,
     work: impl FnOnce(&Arc<Sessions>) -> Result<ResponseBody> + Send + 'static,
 ) -> io::Result<Outcome> {
-    let sessions = Arc::clone(sessions);
+    let sessions = Arc::clone(&client.sessions);
+    let replies = Replies::new(client, streams);
     thread::Builder::new().spawn(move || {
         let body = work(&sessions).unwrap_or_else(|error| refusal(&error));
         // Fails only once the client is gone.
@@ -227,6 +229,43 @@ fn subscribe(
     };
     streams.subscribe(client, id, subject)?;
     Ok(None)
+}
+
+/// Answer request `id` about Git repositories, which delays no other request.
+fn git(
+    client: &Arc<Client>,
+    streams: &mut Option<Streams>,
+    id: u64,
+    request: GitRequest,
+) -> io::Result<Outcome> {
+    match request {
+        GitRequest::Watch => subscribe(client, streams, id, Subject::Repositories),
+        GitRequest::Refresh { directories } => {
+            later(client, streams.as_ref(), id, move |sessions| {
+                sessions.repositories().refresh(&directories);
+                Ok(ResponseBody::Accepted)
+            })
+        }
+        GitRequest::ListChanges {
+            directory,
+            comparison,
+        } => later(client, streams.as_ref(), id, move |sessions| {
+            let git = sessions.repositories().git();
+            let files = git.changes(Path::new(&directory), comparison)?;
+            Ok(ResponseBody::Changes { files })
+        }),
+        GitRequest::ReadDiff {
+            directory,
+            comparison,
+            path,
+            from,
+        } => later(client, streams.as_ref(), id, move |sessions| {
+            let (directory, from) = (Path::new(&directory), from.as_deref());
+            let git = sessions.repositories().git();
+            let diff = git.file(directory, comparison, &path, from)?;
+            Ok(ResponseBody::Diff { diff })
+        }),
+    }
 }
 
 fn skills(result: anyhow::Result<Vec<SkillInfo>>) -> anyhow::Result<ResponseBody> {
@@ -253,16 +292,16 @@ fn carry_out(
     body: RequestBody,
 ) -> io::Result<Outcome> {
     let sessions = &client.sessions;
-    let replies = Replies::new(client, streams.as_ref());
     let act = |session, action| accepted(sessions.request(session, action));
     let result = match body {
         RequestBody::WatchSessions => return subscribe(client, streams, id, Subject::Sessions),
         RequestBody::OpenConversation { session, span } => {
             return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
+        RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
-            return later(sessions, replies, id, move |sessions| {
+            return later(client, streams.as_ref(), id, move |sessions| {
                 models(sessions.list_models(&harness))
             });
         }
@@ -287,7 +326,7 @@ fn carry_out(
             text,
             images,
         } => {
-            return later(sessions, replies, id, move |sessions| {
+            return later(client, streams.as_ref(), id, move |sessions| {
                 started(sessions.start(&directory, &harness, settings, mode, text, images))
             });
         }

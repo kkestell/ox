@@ -26,6 +26,7 @@ import { encode } from "../src/web/encode";
 import { callKey, type Entry } from "../src/web/entries";
 import { type Host, Model, type State, type Stored } from "../src/web/model";
 import { imagesLimit } from "../src/shared/urd";
+import { placeOf } from "../src/web/repositories";
 import { rowsOf } from "../src/web/settings";
 import { toolNames } from "../src/web/toolView";
 import page from "../src/web/index.html";
@@ -679,6 +680,46 @@ test("a session whose agent moves it stays where it started", async () => {
   const cwd = join(folder, "checkout");
   await page.until(({ server }) => server?.watched?.cwd === cwd);
   expect(page.watched).toMatchObject({ id, origin: folder });
+  page.stop();
+});
+
+test("the page shows what an agent changes in its checkout, and how", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { folder } = await page.start("committing", "wait");
+  await page.until((state) => state.server?.watched?.phase === "running");
+  const git = (...args: string[]) => {
+    const as = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    const run = Bun.spawnSync(
+      ["git", ...as, "-c", "commit.gpgsign=false", ...args],
+      { cwd: folder },
+    );
+    if (!run.success) throw new Error(String(run.stderr));
+  };
+  git("init", "--quiet", "--initial-branch=main");
+  git("commit", "--quiet", "--allow-empty", "--message=Start");
+  git("worktree", "add", "--quiet", "../committing-fix");
+  const fix = `${folder}-fix`;
+  await callTool(folder, "set_directory", { directory: fix });
+  const checkout = ({ server }: State) =>
+    server ? placeOf(server.repositories, fix)?.checkout : undefined;
+  await page.until((state) => checkout(state)?.changed === false);
+  await callTool(folder, "write", { path: "a.txt", content: "red\n" });
+  await page.until((state) => checkout(state)?.changed === true);
+  const files = await page.model.listChanges(fix, "uncommitted");
+  const file = {
+    path: "a.txt",
+    from: null,
+    change: "added",
+    lines: { added: 1, removed: 0 },
+  } as const;
+  expect(files).toEqual({ value: [file] });
+  expect(await page.model.readDiff(fix, "uncommitted", file)).toEqual({
+    value: { hunks: [{ old: 0, new: 1, lines: ["+red"] }], cut: false },
+  });
+  expect(await page.model.listChanges(home, "branch")).toEqual({
+    error: "not in a Git repository",
+  });
   page.stop();
 });
 

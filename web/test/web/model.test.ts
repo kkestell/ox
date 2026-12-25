@@ -211,9 +211,18 @@ class Page {
     return [...this.notices.values()].map(({ text }) => text);
   }
 
-  /** The commands sent so far, oldest first. */
+  /** The commands sent so far but for those about repositories, oldest first. */
   commands() {
-    return this.sent.map(({ command }) => command);
+    return this.sent
+      .map(({ command }) => command)
+      .filter(({ type }) => type !== "repositories.refresh");
+  }
+
+  /** The directories of each request to look at repositories so far. */
+  surveys() {
+    return this.sent.flatMap(({ command }) =>
+      command.type === "repositories.refresh" ? [command.directories] : [],
+    );
   }
 
   /** The latest command of `type`, to `agent` if given. */
@@ -269,28 +278,59 @@ test("a phone opens a session's processes as a page, and leaves it for the trans
   page.onePane = true;
   page.connect(snapshot(summary("a", "ready")));
   page.model.navigate({ kind: "session", id: "a" });
-  page.model.toggleProcesses("a");
+  page.model.togglePanel("a", "processes");
   expect(page.state.route).toEqual({
     kind: "session",
     id: "a",
-    processes: true,
+    panel: "processes",
   });
-  page.model.leaveProcesses();
+  page.model.leavePanel();
   expect(page.state.route).toEqual({ kind: "session", id: "a" });
   // Going back again leads to the list, not to the processes.
   expect(page.previous).toEqual(["/"]);
-  expect(page.state.processesShown).toBe(false);
+  expect(page.state.panel).toBeNull();
   // They are the same session's, which stays watched throughout.
   expect(page.commands()).toEqual([watch("a")]);
 });
 
 test("with room for both, a session's processes show beside it at the same address", () => {
   const page = new Page("/session/a");
-  page.model.toggleProcesses("a");
-  expect(page.state.processesShown).toBe(true);
+  page.model.togglePanel("a", "processes");
+  expect(page.state.panel).toBe("processes");
   expect(page.path).toBe("/session/a");
-  page.model.toggleProcesses("a");
-  expect(page.state.processesShown).toBe(false);
+  // One shows at a time.
+  page.model.togglePanel("a", "changes");
+  expect(page.state.panel).toBe("changes");
+  page.model.togglePanel("a", "changes");
+  expect(page.state.panel).toBeNull();
+});
+
+test("urd looks at the repositories of what the page lists, and again when the user comes back", async () => {
+  const page = new Page();
+  const moved = { ...summary("a"), cwd: "/work/fix" };
+  const archived = { ...summary("b"), cwd: "/work/old", archived: true };
+  page.connect(snapshot(moved, archived));
+  expect(page.surveys()).toEqual([[work, "/work/fix"]]);
+  expect(page.state.server?.surveyed).toBe(false);
+  const surveyed = new Promise<void>((done) => {
+    page.model.subscribe(() => {
+      if (page.state.server?.surveyed) done();
+    });
+  });
+  page.last("repositories.refresh").resolve(null);
+  await surveyed;
+  // A session that only works changes nothing here: urd follows that itself.
+  page.emit({ type: "session", session: { ...moved, phase: "running" } });
+  expect(page.surveys()).toHaveLength(1);
+  page.emit({ type: "session", session: { ...moved, cwd: "/work/next" } });
+  expect(page.surveys().slice(1)).toEqual([[work, "/work/next"]]);
+  page.focus(false);
+  expect(page.surveys()).toHaveLength(2);
+  page.focus(true);
+  expect(page.surveys()).toHaveLength(3);
+  page.disconnect();
+  page.connect(snapshot(moved));
+  expect(page.surveys()).toHaveLength(4);
 });
 
 const image = new File(["image"], "image.png");

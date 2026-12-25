@@ -73,6 +73,8 @@ export class Connection implements Socket {
   private workspaces: string[];
   /** The ID of the request that watches the sessions. */
   private list = 0;
+  /** The ID of the request that watches the repositories. */
+  private repositories = 0;
   private watch: Watch | null = null;
   private retryMs = firstRetryMs;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,6 +127,36 @@ export class Connection implements Socket {
         const reply = await this.request({ type: "list_skills", directory });
         if (reply.type !== "skills") throw new Error(reply.type);
         return { skills: reply.skills };
+      }
+      case "repositories.refresh": {
+        const { directories } = command;
+        await this.request({ type: "git", request: "refresh", directories });
+        return null;
+      }
+      case "changes.list": {
+        const { cwd: directory, comparison } = command;
+        const reply = await this.request({
+          type: "git",
+          request: "list_changes",
+          directory,
+          comparison,
+        });
+        if (reply.type !== "changes") throw new Error(reply.type);
+        return { files: reply.files };
+      }
+      case "changes.diff": {
+        const { cwd: directory, comparison, file } = command;
+        const { path, from } = file;
+        const reply = await this.request({
+          type: "git",
+          request: "read_diff",
+          directory,
+          comparison,
+          path,
+          from,
+        });
+        if (reply.type !== "diff") throw new Error(reply.type);
+        return { diff: reply.diff };
       }
       case "models.chosen": {
         const { purpose } = command;
@@ -318,6 +350,8 @@ export class Connection implements Socket {
         purpose: "sessions",
       });
       this.list = this.post({ type: "watch_sessions" });
+      // After the sessions, whose snapshot starts the page's state.
+      this.repositories = this.post({ type: "git", request: "watch" });
     };
     ws.onmessage = (event) => {
       this.onResponse(JSON.parse(String(event.data)) as Response);
@@ -353,6 +387,13 @@ export class Connection implements Socket {
       this.chosen = response.models;
     } else if (id === this.list) {
       this.onList(response);
+    } else if (id === this.repositories) {
+      if (response.type !== "repository") return;
+      const { repository, scan } = response;
+      this.events.onMessage({
+        type: "repository",
+        repository: { ...repository, scan },
+      });
     } else if (id === this.watch?.id) {
       this.onConversation(this.watch, response);
     } else if (id === this.watch?.earlier?.id) {
@@ -505,6 +546,9 @@ export class Connection implements Socket {
       case "image":
       case "session":
       case "usage":
+      case "repository":
+      case "changes":
+      case "diff":
       case "session_started":
       case "accepted":
         // Never about a conversation.

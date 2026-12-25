@@ -355,6 +355,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     tab.getByText("Use the names from the design"),
   );
 
+  await showChanges(draft, capture, tab);
+
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();
   await ready.waitFor();
@@ -491,6 +493,99 @@ async function showTools(directory: string, wait: () => Promise<void>) {
   await wait();
   for (const [index, [name, input]] of calls.entries())
     await callTool(server, name, input, id(index));
+}
+
+/**
+ * A project with work in three checkouts: its own, one a session works in, and
+ * one left behind.
+ */
+async function showChanges(
+  draft: (folder: string, text: string) => Promise<string>,
+  capture: Capture,
+  tab: Page,
+) {
+  const button = (name: string | RegExp) => tab.getByRole("button", { name });
+  const wait = tab.getByPlaceholder("Steer this turn");
+  const main = await draft("points", "Fix the points");
+  const git = async (cwd: string, ...args: string[]) => {
+    const as = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    const all = ["git", ...as, "-c", "commit.gpgsign=false", ...args];
+    if ((await Bun.spawn(all, { cwd, stderr: "ignore" }).exited) !== 0) {
+      throw new Error(`git ${args.join(" ")}`);
+    }
+  };
+  const commit = async (cwd: string, message: string) => {
+    await git(cwd, "add", "--all");
+    await git(cwd, "commit", "--quiet", `--message=${message}`);
+  };
+  const points = (rest: string) =>
+    [
+      "/** How far a blade moves, in millimeters. */",
+      "export const throwOf = 115;",
+      "",
+      "export type Points = {",
+      "  id: string;",
+      '  set: "normal" | "reverse";',
+      "};",
+      "",
+      rest,
+      "",
+    ].join("\n");
+  const lock = "export function locked(points: Points) {";
+  await Bun.write(
+    join(main, ".gitignore"),
+    "tools\nreceived\nlaunched\nconfigured\n",
+  );
+  await Bun.write(
+    join(main, "src/points.ts"),
+    points(`${lock}\n  return true;\n}`),
+  );
+  await Bun.write(join(main, "src/legacy.ts"), "export const lever = 1;\n");
+  await git(main, "init", "--quiet", "--initial-branch=main");
+  await commit(main, "Start");
+  await git(main, "worktree", "add", "--quiet", "../points-detector");
+  await git(main, "worktree", "add", "--quiet", "../points-heater");
+  const [detector, heater] = [`${main}-detector`, `${main}-heater`];
+  await Bun.write(join(heater, "src/heater.ts"), "export const on = false;\n");
+  await commit(heater, "Add the heater");
+  await button("Send").click();
+  await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();
+  const server = await toolServer(main);
+  const prompt = tab.getByRole("textbox", { name: "Prompt" });
+  await prompt.fill("wait");
+  await button("Send").click();
+  await wait.waitFor();
+  await callTool(server, "set_directory", { directory: detector });
+  await Bun.write(
+    join(detector, "src/detector.ts"),
+    "export const contacts = 2;\n",
+  );
+  await commit(detector, "Add the detector");
+  await Bun.write(join(main, "notes.md"), "Order more grease.\n");
+  await rm(join(detector, "src/legacy.ts"));
+  await callTool(server, "write", {
+    path: "docs/how the detector tells that a blade is home.md",
+    content: "Both contacts close.\n",
+  });
+  await callTool(server, "write", {
+    path: "src/points.ts",
+    content: points(
+      `${lock}\n  return points.contacts.every((contact) => contact.closed && contact.blade === points.set);\n}`,
+    ).replace("115", "120"),
+  });
+  await button("Changes").click();
+  const file = tab.getByRole("button", { name: /points\.ts/ });
+  await file.click();
+  await capture("37-changes", tab.getByText("contact.closed"));
+  await button("Branch").click();
+  await tab.getByRole("button", { name: /detector\.ts/ }).click();
+  await capture("38-branch-changes", tab.getByText("contacts = 2"));
+  await button("points-heater").click();
+  await capture("39-checkout", button(/heater\.ts/));
+  await button("Fix the points").click();
+  await button("Changes").click();
+  await button("Stop").click();
+  await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */

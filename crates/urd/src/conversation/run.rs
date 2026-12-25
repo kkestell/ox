@@ -36,6 +36,7 @@ use super::{
 };
 use crate::log::Log;
 use crate::mcp;
+use crate::repositories::Repositories;
 use crate::server::Watch;
 
 mod models;
@@ -71,6 +72,7 @@ pub(crate) struct Sessions {
     summaries: Mutex<Summaries>,
     tools: Tools,
     web: Web,
+    repositories: Arc<Repositories>,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
     /// Where the commands' output goes, with symlinks resolved.
@@ -268,6 +270,7 @@ impl Sessions {
             }),
             store,
             urd,
+            repositories: Repositories::new(path.clone(), log.clone()),
             path,
             data: paths.data().into(),
             skills: paths.skills(),
@@ -310,6 +313,11 @@ impl Sessions {
         self.await_processes();
         // Released, they would let the exits be recorded before the process ends.
         mem::forget((spawning, agents));
+    }
+
+    /// The repositories the sessions work in.
+    pub fn repositories(&self) -> &Arc<Repositories> {
+        &self.repositories
     }
 
     fn slot(&self, id: i64) -> Result<Arc<Slot>> {
@@ -636,6 +644,11 @@ impl Sessions {
         let turn = permit(&input, approval)?;
         let keep = |image: &ImageData| self.store.keep(image);
         let output = self.tools.run(&plan, || turn.ended(), keep)?;
+        if plan.changes()
+            && let Some(changed) = plan.target().parent()
+        {
+            self.repositories.changed(changed);
+        }
         Ok(record(&input, &turn, caller, output))
     }
 
@@ -667,6 +680,12 @@ impl Sessions {
         let info = list.rows.get(&id);
         let info = info.with_context(|| format!("no session {id}"))?;
         Ok(info.directory.clone())
+    }
+
+    /// Look again at the repository session `id` works in, whose files its turn may have changed.
+    fn worked(&self, id: i64) -> Result<()> {
+        self.repositories.changed(Path::new(&self.directory(id)?));
+        Ok(())
     }
 
     /// The skills for work in `directory`.
@@ -1293,6 +1312,7 @@ impl Conversation {
         let read = |image: &str| sessions.store.image(image);
         loop {
             let before = self.session.shown();
+            let worked = matches!(self.session.state, State::Working(_));
             let mut reply = None;
             let command = if let Some(command) = self.deliver(read)? {
                 Some(command)
@@ -1366,6 +1386,9 @@ impl Conversation {
             self.session.publish();
             if summary {
                 sessions.publish(id, |info| self.session.summarize(info));
+            }
+            if worked && !matches!(self.session.state, State::Working(_)) {
+                sessions.worked(id)?;
             }
             for usage in self.session.usage.drain(..) {
                 match usage {

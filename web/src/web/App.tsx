@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   Ellipsis,
   FolderPlus,
+  GitBranch,
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
@@ -15,16 +16,19 @@ import { useEffect, useId } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
+import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
 import { draftTitle, folderName, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
+import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
+import type { Panel } from "./route";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
-import { type State, store, useStore } from "./store";
+import { type State, store, usePlace, useStore } from "./store";
 
 /** The title over the detail: what it shows. */
 function titleOf({ route, server, drafts }: State) {
@@ -36,6 +40,7 @@ function titleOf({ route, server, drafts }: State) {
     const draft = drafts.get(route.id);
     return draft ? draftTitle(draft) : "Ur";
   }
+  if (route.kind === "checkout") return folderName(route.id);
   return "Ur";
 }
 
@@ -56,6 +61,13 @@ function Main() {
   if (route.kind === "session" && sessions.has(route.id)) {
     // Keyed, so files picked for one session never go to the next.
     return <SessionDetail key={route.id} id={route.id} />;
+  }
+  if (route.kind === "checkout") {
+    return (
+      <div className={styles.checkout}>
+        <Changes path={route.id} />
+      </div>
+    );
   }
   if (route.kind === "session") {
     return (
@@ -88,20 +100,41 @@ function Main() {
   );
 }
 
-/** Session `id`’s directory: on a phone its path, and otherwise its name if it moved. */
-function Directory({ id }: { id: SessionId }) {
+/**
+ * Where the detail's session or checkout is: on a phone its path, and
+ * otherwise its branch, and its name if the session moved.
+ */
+function Location({ cwd, moved }: { cwd: string; moved: boolean }) {
+  const place = usePlace(cwd);
+  return (
+    <div className={styles.location}>
+      {place && (
+        <p
+          className={styles.branch}
+          title={
+            place.checkout.unmerged > 0
+              ? `${place.checkout.head}, ${unmergedText(place)}`
+              : place.checkout.head
+          }
+        >
+          <GitBranch aria-label="Branch" />
+          <span>{place.checkout.head}</span>
+        </p>
+      )}
+      <p className={styles.directory} data-moved={moved} title={cwd}>
+        <span className={styles.folder}>in {folderName(cwd)}</span>
+        <bdi className={styles.path}>{cwd}</bdi>
+      </p>
+    </div>
+  );
+}
+
+/** Where session `id` works. */
+function SessionLocation({ id }: { id: SessionId }) {
   const session = useStore((state) => state.server?.sessions.get(id));
   if (!session) return null;
-  return (
-    <p
-      className={styles.directory}
-      data-moved={session.cwd !== session.origin}
-      title={session.cwd}
-    >
-      <span className={styles.folder}>in {folderName(session.cwd)}</span>
-      <bdi className={styles.path}>{session.cwd}</bdi>
-    </p>
-  );
+  const { cwd, origin } = session;
+  return <Location cwd={cwd} moved={cwd !== origin} />;
 }
 
 /** Over a session: why its agent ended, if it ended badly. */
@@ -162,6 +195,68 @@ function SessionMenu({ id }: { id: SessionId }) {
   );
 }
 
+const panels = {
+  processes: { name: "Processes", Content: ProcessesPanel },
+  changes: { name: "Changes", Content: ChangesPanel },
+} as const;
+
+/** The branch session `id` is on, under a phone's heading for its changes. */
+function SessionBranch({ id }: { id: SessionId }) {
+  const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
+  const place = usePlace(cwd ?? "");
+  return place && <p className={styles.subtitle}>{place.checkout.head}</p>;
+}
+
+/** What shows beside a session's transcript, or on a phone over it. */
+function SidePanel({
+  id,
+  session,
+  panel,
+  title,
+}: {
+  id: string;
+  session: SessionId;
+  panel: Panel;
+  /** The session's title. */
+  title: string;
+}) {
+  const width = useStore((state) =>
+    panel === "changes" ? state.changesWidth : state.processesWidth,
+  );
+  const { name, Content } = panels[panel];
+  return (
+    <aside
+      id={id}
+      aria-label={name}
+      className={styles.panel}
+      data-panel={panel}
+      style={{ width: width ?? undefined }}
+    >
+      <header className={styles.header}>
+        <HeaderButtons className={styles.back}>
+          <IconButton
+            icon={ChevronLeft}
+            label="Transcript"
+            onClick={() => store.leavePanel()}
+          />
+        </HeaderButtons>
+        <div className={styles.heading}>
+          <h2 className={styles.title}>{name}</h2>
+          {panel === "changes" ? (
+            <SessionBranch id={session} />
+          ) : (
+            <p className={styles.subtitle}>{title}</p>
+          )}
+        </div>
+      </header>
+      <div className={styles.panelContent}>
+        {/* Keyed, so what is open on one session stays with it. */}
+        <Content key={session} id={session} />
+      </div>
+    </aside>
+  );
+}
+
 export function App() {
   useEffect(() => store.start(), []);
   const link = useStore((state) => state.link);
@@ -172,20 +267,23 @@ export function App() {
   const agents = useStore((state) => state.server?.agents);
   const shown = useStore((state) => state.sidebarShown);
   const width = useStore((state) => state.sidebarWidth);
-  const processesShown = useStore((state) => state.processesShown);
-  const processesWidth = useStore((state) => state.processesWidth);
+  const beside = useStore((state) => state.panel);
   /** The session shown, while it is listed. */
   const sessionId = useStore((state) =>
     state.route.kind === "session" && state.server?.sessions.has(state.route.id)
       ? state.route.id
       : null,
   );
-  /** Whether a phone shows that session's processes, over its transcript. */
-  const processesPage = useStore(
-    ({ route }) => route.kind === "session" && route.processes === true,
+  /** The panel a phone shows as a page, over the transcript. */
+  const page = useStore(({ route }) =>
+    route.kind === "session" ? (route.panel ?? null) : null,
   );
+  const checkout = useStore(({ route }) =>
+    route.kind === "checkout" ? route.id : null,
+  );
+  const panel = page ?? beside;
   const sidebarId = useId();
-  const processesId = useId();
+  const panelId = useId();
   useEffect(() => {
     document.title = title === "Ur" ? title : `${title} – Ur`;
   }, [title]);
@@ -193,7 +291,7 @@ export function App() {
     <div
       className={styles.window}
       data-route={route}
-      data-processes={sessionId !== null && processesPage}
+      data-page={sessionId !== null && page !== null}
     >
       <div className={styles.corner}>
         <IconButton
@@ -248,10 +346,12 @@ export function App() {
           </HeaderButtons>
           <div className={styles.heading}>
             <h1 className={styles.title}>{title}</h1>
-            {sessionId !== null && <Directory id={sessionId} />}
+            {sessionId !== null && <SessionLocation id={sessionId} />}
+            {checkout !== null && <Location cwd={checkout} moved={false} />}
           </div>
           {sessionId !== null && (
             <HeaderButtons>
+              <ChangesToggle id={sessionId} />
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
             </HeaderButtons>
@@ -267,41 +367,20 @@ export function App() {
         )}
         <Main />
       </main>
-      {sessionId !== null && (
+      {sessionId !== null && panel !== null && (
         <>
-          {processesShown && (
-            <ResizeHandle
-              label="Resize Processes"
-              controls={processesId}
-              side="end"
-              onResize={(width) => store.setProcessesWidth(width)}
-            />
-          )}
-          <aside
-            id={processesId}
-            aria-label="Processes"
-            hidden={!processesShown}
-            className={styles.processes}
-            style={{ width: processesWidth ?? undefined }}
-          >
-            <header className={styles.header}>
-              <HeaderButtons className={styles.back}>
-                <IconButton
-                  icon={ChevronLeft}
-                  label="Transcript"
-                  onClick={() => store.leaveProcesses()}
-                />
-              </HeaderButtons>
-              <div className={styles.heading}>
-                <h2 className={styles.title}>Processes</h2>
-                <p className={styles.subtitle}>{title}</p>
-              </div>
-            </header>
-            <div className={styles.processList}>
-              {/* Keyed, so what is open on one session stays with it. */}
-              <ProcessesPanel key={sessionId} id={sessionId} />
-            </div>
-          </aside>
+          <ResizeHandle
+            label={`Resize ${panels[panel].name}`}
+            controls={panelId}
+            side="end"
+            onResize={(width) => store.setPanelWidth(panel, width)}
+          />
+          <SidePanel
+            id={panelId}
+            session={sessionId}
+            panel={panel}
+            title={title}
+          />
         </>
       )}
       {settings && agents && (

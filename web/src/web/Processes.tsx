@@ -68,7 +68,7 @@ export function ProcessesMark({ starts }: { starts: readonly number[] }) {
  * while.
  */
 export function ProcessesToggle({ id }: { id: SessionId }) {
-  const shown = useStore((state) => state.processesShown);
+  const shown = useStore((state) => state.panel === "processes");
   const starts = useStore(
     (state) => state.server?.sessions.get(id)?.processStarts ?? noStarts,
   );
@@ -81,7 +81,7 @@ export function ProcessesToggle({ id }: { id: SessionId }) {
       aria-label={label}
       title={label}
       aria-pressed={shown}
-      onClick={() => store.toggleProcesses(id)}
+      onClick={() => store.togglePanel(id, "processes")}
     >
       <SquareTerminal aria-hidden />
       {count > 0 && (
