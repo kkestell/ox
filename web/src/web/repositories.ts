@@ -44,9 +44,9 @@ export function unfinished({ changed, unmerged }: Checkout) {
 }
 
 /**
- * The checkouts with unfinished work that no group or session shown stands
- * for, by the path of the group to list each in: the one of its repository's
- * main checkout, or else the repository's first.
+ * The checkouts with unfinished work that no session shown works in, by the
+ * path of the group to list each in: the one of its repository's main
+ * checkout, or else the repository's first.
  */
 export function straysOf(
   groups: readonly Group[],
@@ -54,24 +54,20 @@ export function straysOf(
 ): ReadonlyMap<string, readonly Place[]> {
   const shown = new Set<string>();
   const homes = new Map<string, string>();
-  const show = (path: string) => {
-    const place = placeOf(repositories, path);
+  const show = ({ session, children }: SessionNode) => {
+    const place = placeOf(repositories, session.cwd);
     if (place) shown.add(place.checkout.path);
-    return place;
-  };
-  const showAll = ({ session, children }: SessionNode) => {
-    show(session.cwd);
-    children.forEach(showAll);
+    children.forEach(show);
   };
   for (const { path, sessions } of groups) {
-    const place = show(path);
+    const place = placeOf(repositories, path);
     if (place) {
       const { repository, checkout } = place;
       if (checkout === repository.checkouts[0] || !homes.has(repository.id)) {
         homes.set(repository.id, path);
       }
     }
-    sessions.forEach(showAll);
+    sessions.forEach(show);
   }
   const strays = new Map<string, Place[]>();
   for (const [id, home] of homes) {

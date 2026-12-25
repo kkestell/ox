@@ -71,7 +71,7 @@ test("a checkout with unfinished work and no session at it lists under its proje
     [checkout("/lib"), checkout("/lib-a"), checkout("/lib-b", changed)],
   );
   const groups = [
-    // A folder of its own in the same repository.
+    // A folder of its own in the same repository. No session is at the main one.
     group("/app-used"),
     group("/app/docs", {
       sessions: [node("/app-used/src", node("/app-kid"))],
@@ -84,7 +84,7 @@ test("a checkout with unfinished work and no session at it lists under its proje
     ([path, places]) => [path, places.map((p) => p.checkout.path)] as const,
   );
   expect(strays).toEqual([
-    ["/app/docs", ["/app-archived", "/app-left"]],
+    ["/app/docs", ["/app", "/app-archived", "/app-left"]],
     ["/lib-a", ["/lib-b"]],
   ]);
 });

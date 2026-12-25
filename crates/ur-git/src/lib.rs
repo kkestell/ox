@@ -93,12 +93,15 @@ impl Git {
     ) -> Command {
         let mut command = Command::new("git");
         command
+            // It would put part of a temporary index in the repository.
+            .args(["-c", "core.splitIndex=false"])
             .args(args)
             .current_dir(directory)
             .env("PATH", &self.path)
-            // Its messages in English, and no refreshed index saved.
+            // Its messages in English, no refreshed index saved, and no missing object fetched.
             .env("LC_ALL", "C")
             .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_NO_LAZY_FETCH", "1")
             .stdin(Stdio::null());
         command
     }
@@ -287,7 +290,7 @@ impl Git {
         let mut command = self.command(directory, DIFF);
         match comparison {
             Comparison::Uncommitted => {
-                self.stage(directory, &scratch, paths)?;
+                self.stage(directory, &scratch)?;
                 scratch
                     .hold(&mut command)
                     .env("GIT_INDEX_FILE", scratch.index());
@@ -317,9 +320,9 @@ impl Git {
         text(&output).context("git diff")
     }
 
-    /// Stage what `paths` hold now in an index of `scratch`, so untracked files compare as any
-    /// other does.
-    fn stage(&self, directory: &Path, scratch: &Scratch, paths: &[String]) -> Result<()> {
+    /// Stage every file as it is now in an index of `scratch`, so untracked files compare as any
+    /// other does. Git refuses to stage by its path one whose deletion is staged already.
+    fn stage(&self, directory: &Path, scratch: &Scratch) -> Result<()> {
         let args = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
         let index = self.read(directory, &args)?;
         let index = Path::new(index.trim_end());
@@ -333,11 +336,10 @@ impl Git {
                 .open(scratch.index())?
                 .set_modified(changed)?;
         }
-        let mut add = self.command(directory, ["add", "--all", "--"]);
+        let mut add = self.command(directory, ["add", "--all"]);
         let output = scratch
             .hold(&mut add)
             .env("GIT_INDEX_FILE", scratch.index())
-            .args(paths)
             .output()?;
         text(&output).context("git add")?;
         Ok(())

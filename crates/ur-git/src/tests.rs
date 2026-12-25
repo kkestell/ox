@@ -240,6 +240,47 @@ fn uncommitted_changes_are_those_of_every_file_not_ignored() {
 }
 
 #[test]
+fn staged_deletions_and_moves_open_as_unstaged_ones_do() {
+    let fixture = Fixture::new();
+    fixture.commit("main", "gone.txt", "gone\n");
+    fixture.run("main", &["rm", "--quiet", "gone.txt"]);
+    fixture.run("main", &["mv", "a.txt", "b.txt"]);
+    fixture.write("main", "b.txt", GREEN);
+    let expected = [
+        ChangedFile {
+            from: Some("a.txt".into()),
+            ..changed("b.txt", Change::Modified, 1, 1)
+        },
+        changed("gone.txt", Change::Deleted, 0, 1),
+    ];
+    assert_eq!(fixture.changes("main", Comparison::Uncommitted), expected);
+    let diff = |index: usize| fixture.diff("main", Comparison::Uncommitted, &expected[index]);
+    assert_eq!(diff(0), [[" 6", " 7", " 8", "-red", "+green"]]);
+    assert_eq!(diff(1), [["-gone"]]);
+}
+
+#[test]
+fn nothing_is_fetched_for_a_clone_without_every_object() {
+    let fixture = Fixture::new();
+    fixture.commit("main", "a.txt", GREEN);
+    fixture.run("main", &["config", "uploadpack.allowFilter", "true"]);
+    let from = format!("file://{}", fixture.path("main").display());
+    let clone = ["clone", "--quiet", "--filter=blob:none", &from, "clone"];
+    fixture.run(".", &clone);
+    // The clone has only the files it checked out, so not what `a.txt` was.
+    fixture.run("clone", &["reset", "--quiet", "--soft", "HEAD~"]);
+    let packs = || {
+        let packs = fixture.path("clone/.git/objects/pack");
+        fs::read_dir(packs).unwrap().count()
+    };
+    let before = packs();
+    let clone = fixture.path("clone");
+    let changes = fixture.git.changes(&clone, Comparison::Uncommitted);
+    changes.unwrap_err();
+    assert_eq!(packs(), before);
+}
+
+#[test]
 fn a_change_as_long_as_what_it_replaces_shows_at_once() {
     let fixture = Fixture::new();
     fixture.write("main", "a.txt", &RED.replace("red", "tan"));
@@ -311,6 +352,8 @@ fn reading_leaves_the_repository_as_it_was() {
     fixture.commit("main", "c.txt", "cyan\n");
     fixture.write("main", "a.txt", GREEN);
     fixture.write("main", "new.txt", "new\n");
+    // Has Git keep most of an index in a file beside it.
+    fixture.run("main", &["config", "core.splitIndex", "true"]);
     let files = || {
         let mut found = Vec::new();
         let mut left = vec![fixture.path("main/.git")];
