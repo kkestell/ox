@@ -133,22 +133,6 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
         #expect(entries.map(\.depth) == [0, 0, 1, 2, 1])
     }
 
-    @Test func aSessionsMarkPutsWaitingAndRunningAheadOfUnread() {
-        func mark(_ state: Any, asking: Bool = false, unread: Bool = false, archived: Bool = false) -> SessionMark {
-            sessionMark(session(1, state, asking: asking, archived: archived), unread: unread)
-        }
-        #expect(mark(working, asking: true, unread: true) == .waiting)
-        #expect(mark(working, unread: true) == .running)
-        #expect(mark("Ready", unread: true) == .unread)
-        #expect(mark("Ready") == .idle)
-        #expect(mark(parked) == .idle)
-        #expect(mark("Ready", archived: true) == .archived)
-        #expect(mark("Ready", unread: true, archived: true) == .unread)
-        let busy = session(1, processes: [process("p")])
-        #expect(sessionMark(busy, unread: false) == .background)
-        #expect(sessionMark(busy, unread: true) == .unread)
-    }
-
     // Two folders of one name are told apart by their paths.
     @Test func aPickerNamesAWorkspaceByItsPathWhenItsNameIsShared() {
         let workspaces = [Workspace(path: "/a/app"), Workspace(path: "/b/app"), Workspace(path: "/c/web")]

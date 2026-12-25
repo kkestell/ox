@@ -112,26 +112,6 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = []) -> Sess
         }.filter { !$0.sessions.isEmpty })
 }
 
-// SessionMark is the status shown beside a session's title.
-public enum SessionMark: Equatable, Sendable {
-    case waiting, running, unread, background, idle, archived
-
-    // calls is whether the mark calls for the user.
-    public var calls: Bool { self == .waiting || self == .unread }
-}
-
-// Waiting and running take precedence over unread, except in the archive.
-public func sessionMark(_ session: Session, unread: Bool) -> SessionMark {
-    if session.archived { return unread ? .unread : .archived }
-    return switch session.activity {
-    case .waiting: .waiting
-    case .running: .running
-    case _ where unread: .unread
-    case .background: .background
-    case .idle, .parked: .idle
-    }
-}
-
 // Selection is what the detail shows: a session, or a new-session draft.
 public enum Selection: Hashable, Sendable {
     case session(String)

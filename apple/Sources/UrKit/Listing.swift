@@ -61,8 +61,7 @@ extension Session {
         /// It waits for the user to approve a call.
         case waiting
         case running
-        /// Its agent is idle while its shell commands run.
-        case background
+        /// It has an idle agent or shell commands still running.
         case idle
         /// It has no agent. A prompt starts one.
         case parked
@@ -74,8 +73,8 @@ extension Session {
         case .starting, .working, .interrupting: return .running
         case .ready, .stopping, .stopped: break
         }
-        if !processStarts.isEmpty { return .background }
-        return if case .stopped = state { .parked } else { .idle }
+        if case .stopped = state, processStarts.isEmpty { return .parked }
+        return .idle
     }
 
     public var isWorking: Bool { activity == .waiting || activity == .running }
