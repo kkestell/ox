@@ -84,6 +84,26 @@ final class PhoneTranscriptTests: UrUITestCase {
         expectExists(app.prompt)
     }
 
+    // Reopened after a commit that urd has yet to see, Changes opens with the
+    // comparison that has some.
+    func testChangesReopenOnWhatWasCommitted() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", files: ["a.txt": "two\n"], committed: ["a.txt": "one\n"])],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
+        expectExists(app.prompt)
+        let file = app.buttons["Modified, a.txt, +1, −1"]
+        app.buttons["Changes"].tap()
+        expectExists(file)
+        XCTAssertTrue(app.buttons["Uncommitted"].isSelected)
+        back()
+        expectExists(app.prompt)
+        try fixture.commit("alpha")
+        app.buttons["Changes"].tap()
+        expectExists(app.staticTexts["1 commit not in main"])
+        expectExists(file)
+        XCTAssertTrue(app.buttons["Branch"].isSelected)
+    }
+
     func testTheProcessesButtonCountsTheRunningOnes() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

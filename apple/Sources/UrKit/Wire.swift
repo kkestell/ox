@@ -568,7 +568,7 @@ public struct Checkout: Sendable, Equatable, Decodable {
 }
 
 /// What a checkout is compared with.
-public enum Comparison: String, Sendable, Encodable, CaseIterable {
+public enum Comparison: String, Sendable, Encodable {
     /// Its files as they are, with its last commit.
     case uncommitted
     /// Its last commit, with where it left the default branch.

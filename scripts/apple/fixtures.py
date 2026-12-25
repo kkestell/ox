@@ -6,6 +6,7 @@ The UI test runners serve it over HTTP on 127.0.0.1:
   sessions. DELETE /urd/<id> stops it and removes its files.
 - POST /urd/<id>/call sends that urd one request.
 - POST /urd/<id>/wait-idle waits for a session's turn to end or to ask for approval.
+- POST /urd/<id>/commit commits a workspace's changes on a new branch, as from a terminal.
 - POST /urd/<id>/stop and /urd/<id>/start stop and restart that urd.
 
 A UI test runner is sandboxed and can't reach a Unix socket or start processes, so everything
@@ -272,6 +273,12 @@ class Handler(BaseHTTPRequestHandler):
                 return {}
             case ["urd", id, "wait-idle"]:
                 return dict(state=Handler.fixtures[id].wait_idle(body["session"]))
+            case ["urd", id, "commit"]:
+                path = Handler.fixtures[id].workspaces[body["workspace"]]["id"]
+                git(path, "switch", "--quiet", "--create", "fix")
+                git(path, "add", "--all")
+                git(path, "commit", "--quiet", "--message=Fix")
+                return {}
             case ["urd", id, "call"]:
                 return request(Handler.fixtures[id].socket, **body)
         raise RuntimeError("not found")

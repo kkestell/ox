@@ -18,13 +18,16 @@ struct ChangesView: View {
 private struct DirectoryChanges: View {
     let store: Store
     let directory: String
-    // surveyed is the directory urd last looked at.
+    // surveyed is the directory urd last looked at. Until it first has, what is
+    // known can be old, and would open the wrong comparison.
     @State private var surveyed: String?
 
     var body: some View {
         // A stack, since a task on a Group would restart as its content changes.
         ZStack {
-            if let place = store.place(of: directory) {
+            if surveyed == nil {
+                ProgressView()
+            } else if let place = store.place(of: directory) {
                 CheckoutChanges(store: store, place: place).id(place.checkout.path)
             } else if surveyed == directory {
                 ContentUnavailableView(

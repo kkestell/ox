@@ -62,6 +62,9 @@ struct Fixture: Decodable {
         try call("call", ["type": "send", "session": Int(session)!, "text": text, "images": [], "queued": false])
     }
 
+    // commit commits workspace's changes on a new branch, as from a terminal.
+    func commit(_ workspace: String) throws { try call("commit", ["workspace": workspace]) }
+
     // waitIdle lets the host wait for the daemon, without polling from the
     // simulator while the app is in the background.
     func waitIdle(_ session: String) throws {
