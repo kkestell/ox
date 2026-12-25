@@ -10,14 +10,14 @@ Ur is an app for running coding agents. One person uses it all day in one browse
 
 Use the `ur-feature` skill, in `.ur/skills/ur-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan, and integrate nothing until they say so.
 
-## Task workspaces
+## Task worktrees
 
-Use `jj` for version control. Watchman snapshots edits to the working copy (`@`). Use `jj diff` to review changes against its parent (`@-`).
+Use Git for version control. The main checkout, `ur`, stays on `main`.
 
-1. From the main workspace, create one sibling directory per task from the last integrated checkpoint: `jj workspace add -r @- ../ur-<task>`. Run `jj st` in it. Independent tasks get separate workspaces.
-2. Check `jj st` and read the full `jj diff` in the task workspace, delete every line the task does not need, resolve any conflicts, verify the result and run `jj commit -m "<imperative summary>"`. Record the change ID of `@-` from `jj log`.
-3. From a clean main workspace, use `jj new <change-id>` to advance to a direct successor, or `jj new <change-id-a> <change-id-b>` to combine independent checkpoints. Resolve conflicts in the files, confirm with `jj st` and run the required checks on the combined result before `jj commit -m "Merge <a> and <b>"`.
-4. Once the result is integrated, confirm the task workspace is clean and run `jj workspace remove <name>` from the main workspace.
+1. From the main checkout, create one sibling worktree per task, on its own branch: `git worktree add -b <task> ../ur-<task> main`. Independent tasks get separate worktrees.
+2. In the worktree, run `git add --all`, check `git status` and read the full `git diff --cached`. Delete every line the task does not need, verify the result and run `git commit -m "<imperative summary>"`.
+3. If `main` has moved, run `git merge main` in the worktree, resolve conflicts in the files and run the required checks on the combined result. Then, from a clean main checkout, run `git merge --ff-only <task>`.
+4. Once the result is integrated, run `git worktree remove ../ur-<task>` and `git branch -d <task>` from the main checkout.
 
 ## Design rules
 

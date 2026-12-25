@@ -30,7 +30,7 @@ List each choice the user would notice in normal use: what they see and press, w
 
 ## 2. Build
 
-Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a way the user would notice, ask. Otherwise do the sensible thing and mention it in the report. Commit in the task workspace. Don't merge or push.
+Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a way the user would notice, ask. Otherwise do the sensible thing and mention it in the report. Commit in the task worktree. Don't merge or push.
 
 ## 3. Review
 
