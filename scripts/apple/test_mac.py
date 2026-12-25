@@ -7,13 +7,10 @@ in fixtures.py.
 """
 
 import argparse
-import fcntl
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 
 import fixtures
@@ -41,12 +38,7 @@ def main():
     args = parser.parse_args()
     # Every Mac run shares UrUITest.app, its bundle ID, and the pointer and
     # keyboard, so one runs at a time. The lock ends with the process.
-    lock = open(Path(tempfile.gettempdir()) / "ur-mac-ui-tests.lock", "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print("Waiting for another Mac UI test run to finish.", flush=True)
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = fixtures.lock_ui_tests("Mac")
     if not args.no_build:
         build_test_app()
     # Leftover test apps from an interrupted run would block XCUITest's launch.
