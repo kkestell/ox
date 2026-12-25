@@ -23,13 +23,11 @@ import subprocess
 import sys
 
 import fixtures
-from fixtures import APPLE, SCRIPTS
+from fixtures import APPLE, IOS_BUNDLE_ID, SCRIPTS
 
 MAC_APP = APPLE / "build" / "UrDev.app"
 MAC_BUNDLE_ID = "com.kkestell.ur.dev"
-IOS_BUNDLE_ID = "com.kkestell.ur"
 IOS_APP = APPLE / "build" / "ios-dev" / "Build" / "Products" / "Debug-iphonesimulator" / "Ur.app"
-SIMULATOR = "Ur Dev"
 
 GO_SERVER = """package main
 
@@ -261,23 +259,10 @@ def run_mac(fixture, select):
     subprocess.run(["open", "-n", "-W", MAC_APP, "--args", *args], check=True)
 
 
-def simulator_udid():
-    """The UDID of the "Ur Dev" simulator, created if missing, booted, and shown in DeviceHub."""
-    listed = json.loads(subprocess.run(["xcrun", "simctl", "list", "devices", "-j"],
-                                       capture_output=True, text=True, check=True).stdout)
-    udid = next((d["udid"] for devices in listed["devices"].values() for d in devices
-                 if d["name"] == SIMULATOR and d["isAvailable"]), None)
-    if udid is None:
-        udid = subprocess.run(["xcrun", "simctl", "create", SIMULATOR, fixtures.IPHONE],
-                              capture_output=True, text=True, check=True).stdout.strip()
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, stdout=subprocess.DEVNULL)
+def run_ios(fixture, port, select):
+    udid = fixtures.simulator("Ur Dev")
     # Xcode 27 shows simulators in DeviceHub, which replaced Simulator.app.
     subprocess.run(["open", "-b", "com.apple.dt.Devices"], check=True)
-    return udid
-
-
-def run_ios(fixture, port, select):
-    udid = simulator_udid()
     subprocess.run([
         "xcodebuild", "-project", APPLE / "Ur.xcodeproj", "-scheme", "Ur",
         "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", APPLE / "build" / "ios-dev",

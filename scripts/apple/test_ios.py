@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the iPhone UI tests on a disposable simulator.
+"""Run the iPhone UI tests on the shared Ur Test simulator.
 
 Serves the UI tests' fixtures (see fixtures.py), so each test starts its own urd. Each urd also
 serves paired devices, and the app reaches it through a proxy that delays each chunk 150 ms in each
@@ -10,7 +10,6 @@ address, as pairing.
 import argparse
 import os
 import queue
-import secrets
 import shutil
 import signal
 import socket
@@ -97,24 +96,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="tests to run, as Class or Class/testName")
     args = parser.parse_args()
-    # Stopping the run with SIGTERM still deletes the simulator and stops urd.
+    # Stopping the run with SIGTERM still stops urd.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     os.chdir(REPO)
     fixtures.build_urd()
 
     result = APPLE / "build" / "ios-tests.xcresult"
     try:
-        with fixtures.serve(PhoneDaemon) as url:
+        with fixtures.lock_ui_tests("iOS"), fixtures.serve(PhoneDaemon) as url:
+            simulator_id = fixtures.simulator("Ur Test")
+            # Start with a clean app container without erasing or restarting the phone.
+            subprocess.run(["xcrun", "simctl", "uninstall", simulator_id, fixtures.IOS_BUNDLE_ID], check=True)
             env = dict(os.environ, TEST_RUNNER_UR_FIXTURES=url)
             shutil.rmtree(result, ignore_errors=True)
-            with fixtures.simulator(f"Ur Test {secrets.token_hex(3)}") as simulator_id:
-                code = subprocess.run([
-                    "xcodebuild", "-project", str(APPLE / "Ur.xcodeproj"), "-scheme", "Ur",
-                    "-destination", f"platform=iOS Simulator,id={simulator_id}",
-                    "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
-                    "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",
-                    *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
-                ], env=env).returncode
+            code = subprocess.run([
+                "xcodebuild", "-project", str(APPLE / "Ur.xcodeproj"), "-scheme", "Ur",
+                "-destination", f"platform=iOS Simulator,id={simulator_id}",
+                "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
+                "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",
+                *(f"-only-testing:PhoneUITests/{name}" for name in args.only),
+            ], env=env).returncode
             sys.exit(code)
     except KeyboardInterrupt:
         sys.exit(130)

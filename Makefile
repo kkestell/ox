@@ -85,7 +85,7 @@ test-apple:
 	URD="$(abspath $(CARGO_TARGET_DIR))/debug/urd" swift test --package-path apple
 
 # test-ios and test-mac run the UI tests, or those TESTS names as Class or Class/testName. The iPhone
-# ones run in a simulator that they delete. The Mac ones take over the pointer and keyboard.
+# ones share the Ur Test simulator across worktrees. The Mac ones take over the pointer and keyboard.
 .PHONY: test-ios test-mac
 test-ios test-mac: test-%:
 	python3 scripts/apple/test_$*.py $(TESTS)

@@ -13,6 +13,7 @@ outside the app goes through this server.
 """
 
 import contextlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 APPLE = REPO / "apple"
 SCRIPTS = REPO / "scripts" / "apple"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
+IOS_BUNDLE_ID = "com.kkestell.ur"
 IPHONE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 
 
@@ -72,17 +74,26 @@ def free_port():
         return reserved.getsockname()[1]
 
 
-@contextlib.contextmanager
-def simulator(name):
-    """Creates an iPhone simulator on the newest iOS runtime, yields its UDID, and deletes it afterward."""
-    created = subprocess.run(["xcrun", "simctl", "create", name, IPHONE], capture_output=True, text=True, check=True)
-    udid = created.stdout.strip()
+def lock_ui_tests(platform):
+    """Serializes UI test runs across worktrees until the caller closes the lock or exits."""
+    lock = open(Path(tempfile.gettempdir()) / f"ur-{platform.lower()}-ui-tests.lock", "w")
     try:
-        yield udid
-    finally:
-        # A device that never booted is already shut down.
-        subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
-        subprocess.run(["xcrun", "simctl", "delete", udid], capture_output=True, check=True)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(f"Waiting for another {platform} UI test run to finish.", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+def simulator(name):
+    """Boots the named iPhone simulator, creating it if missing, and returns its UDID."""
+    listed = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "-j"]))
+    udid = next((d["udid"] for devices in listed["devices"].values() for d in devices
+                 if d["name"] == name and d["isAvailable"]), None)
+    if udid is None:
+        udid = subprocess.check_output(["xcrun", "simctl", "create", name, IPHONE], text=True).strip()
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, stdout=subprocess.DEVNULL)
+    return udid
 
 
 def copy_app(destination, bundle_id):
