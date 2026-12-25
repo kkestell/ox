@@ -531,8 +531,7 @@ pub enum Span {
 pub enum RequestBody {
     /// List the agent programs `urd` can run.
     ListHarnesses,
-    /// Ask an agent program which models it offers now. Other requests don't wait for the
-    /// answer, and closing the connection ends the asking.
+    /// Ask an agent program which models it offers now. Other requests don't wait for the answer.
     ListModels {
         /// ID of an agent program from `Harnesses`.
         harness: String,

@@ -758,11 +758,23 @@ impl Session {
                 self.unsaved.items.insert(index);
             }
             Change::ToolFinished(index, outcome, content) => {
-                let Item::Tool { status, result, .. } = &mut self.items[index] else {
+                let Item::Tool {
+                    id, status, result, ..
+                } = &mut self.items[index]
+                else {
                     unreachable!()
                 };
                 *status = outcome;
-                *result = content;
+                // Ur records the output before answering the agent. Keep the agent's copy
+                // only as a fallback or to explain a failure.
+                *result = if outcome == ToolStatus::Succeeded
+                    && let State::Working(work) | State::Interrupting(work) = self.state
+                    && self.outputs.contains_key(&(work, id.clone()))
+                {
+                    Vec::new()
+                } else {
+                    content
+                };
                 self.changed.insert(index, Update::Whole);
                 self.unsaved.items.insert(index);
             }

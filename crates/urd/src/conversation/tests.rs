@@ -494,6 +494,43 @@ fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
 }
 
 #[test]
+fn only_a_success_with_its_own_output_drops_the_agents_copy() {
+    let output = Output::Read {
+        first: 1,
+        lines: vec!["hello".into()],
+        cut: false,
+        next: None,
+    };
+    for (status, recorded, empty) in [
+        (ToolStatus::Succeeded, Some(2), true),
+        (ToolStatus::Succeeded, None, false),
+        (ToolStatus::Failed, Some(2), false),
+        (ToolStatus::Succeeded, Some(1), false),
+    ] {
+        let mut c = working();
+        finish(&mut c);
+        send(&mut c, "again").unwrap();
+        let s = &mut c.session;
+        let index = s.items.len();
+        s.apply(Change::Add(read_call(ToolStatus::Running)))
+            .unwrap();
+        if let Some(work) = recorded {
+            s.called(work, "a".into(), output.clone());
+        }
+        let text = vec![json!({"type":"text", "text":"the agent's copy"})];
+        s.apply(Change::ToolFinished(index, status, text.clone()))
+            .unwrap();
+        let Item::Tool { result, .. } = &s.items[index] else {
+            panic!("expected a call")
+        };
+        assert_eq!(*result, if empty { Vec::new() } else { text });
+        if let Some(work) = recorded {
+            assert_eq!(s.outputs[&(work, "a".into())], output);
+        }
+    }
+}
+
+#[test]
 fn spans_give_each_item_and_output_once_and_the_newest_a_call_without_an_item() {
     let items = [
         user("first"),

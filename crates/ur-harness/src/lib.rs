@@ -168,7 +168,7 @@ pub enum Item {
         arguments: serde_json::Value,
         /// Execution status.
         status: ToolStatus,
-        /// Result content so far.
+        /// Result content, empty before completion or when Ur has its own output for a success.
         result: Vec<serde_json::Value>,
     },
     /// End of one piece of work.
