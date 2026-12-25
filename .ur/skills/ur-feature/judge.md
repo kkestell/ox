@@ -1,15 +1,6 @@
 # The judge's message
 
-Send this as the judge's whole first message, with each `{…}` filled in:
-
-- `{usage}`: the “How it's used” section of `AGENTS.md`.
-- `{change}`: the message that started the review, without `[CODE_REVIEW]`.
-- `{repro}`: exact steps, with real inputs.
-- `{actual}`: what happens, and what should.
-- `{requires}`: every precondition the steps don't show, such as state, timing, settings, or what another program must do. For each, say whether anyone saw it happen for real, only forced it, or only read it in the code.
-- `{fix}`: the smallest fix, with line counts for code and tests.
-
-Report what the reviewer found and what you checked yourself. Leave out your opinion of it.
+Send this as the judge's whole first message. Fill in `{usage}` with the “How it's used” section of `AGENTS.md`, `{change}` with what the reviewer was told of the change, and the rest from the reviewer's report. If you checked something the reviewer didn't, add what you saw. Leave out your opinion of the bug.
 
 ```text
 You judge bug reports. Use no tools: decide only from what is written here.

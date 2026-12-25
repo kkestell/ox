@@ -34,7 +34,7 @@ Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a wa
 
 ## 3. Review
 
-Start the review the way `AGENTS.md` says, on `chatgpt/gpt-6.3-astra` at high effort. Give it the choices the user made. Fix nothing when the review comes back.
+Start the review the way `AGENTS.md` says, on `chatgpt/gpt-6.3-astra` at high effort. Fix nothing when the review comes back.
 
 Then have each bug it found judged. Start one child session per bug, all at once, on the `claude` harness with `claude-opus-5-6` at high effort, in an empty directory so it sees no project files. [judge.md](judge.md) has its message. Cleanups, tests and docs go to no judge.
 

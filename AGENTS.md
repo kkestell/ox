@@ -66,4 +66,4 @@ Also run, when the change touches:
 
 ## Code reviews
 
-Start a review as a child session on Ur's own harness, on a model the user picks each time. Begin its message with `[CODE_REVIEW]`, then give the change, what it does for the user in two or three plain sentences, and what the user decided along the way, including what they said not to bother with. Add no review instructions of your own. Show the user the report, and fix only what they choose.
+Start a review as a child session on Ur's own harness, on a model the user picks each time. Its message is in `.ur/skills/ur-feature/review.md`. Add no review instructions of your own. Show the user the report, and fix only what they choose.
