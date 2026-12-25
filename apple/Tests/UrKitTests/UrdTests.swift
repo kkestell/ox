@@ -210,7 +210,10 @@ private final class App {
         #expect(app.store.openLastFollowUp(id))
         app.store.editFollowUpText(id, "Third")
         app.store.saveFollowUp(id)
-        try await waitUntil { app.store.followUps(id).map(\.text) == ["Third"] }
+        // urd tells of the edit before it confirms the save, and nothing sends until it has.
+        try await waitUntil {
+            app.store.followUps(id).map(\.text) == ["Third"] && app.store.chat(id).followUpWork == nil
+        }
         try await submit("Now", .stopAndSend)
         try await waitUntil { app.replies.contains("You said: Now") }
         try await app.idle()
