@@ -556,7 +556,7 @@ private extension ApprovalMode {
 }
 
 // SettingsMenus are a session's model, effort, and permission mode menus. A
-// change shows its value at once, and a spinner until urd has saved it.
+// change shows its value at once.
 struct SettingsMenus: View {
     let store: Store
     let session: String
@@ -569,8 +569,7 @@ struct SettingsMenus: View {
         } label: {
             SettingsLabel(
                 harness: harness, model: name(menus, .model), effort: name(menus, .effort),
-                mode: menus.first { $0.field == .mode }.flatMap { ApprovalMode(rawValue: $0.current) },
-                sending: menus.contains(where: \.sending))
+                mode: menus.first { $0.field == .mode }.flatMap { ApprovalMode(rawValue: $0.current) })
         }
         .settingsMenuStyle()
         .accessibilityIdentifier("composer-settings")
@@ -610,7 +609,6 @@ struct SettingsLabel: View {
     let model: String?
     let effort: String?
     let mode: ApprovalMode?
-    var sending = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -622,7 +620,6 @@ struct SettingsLabel: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(mode.name)
             }
-            if sending { ProgressView().controlSize(.mini) }
         }
         .font(labelFont)
         .lineLimit(1)

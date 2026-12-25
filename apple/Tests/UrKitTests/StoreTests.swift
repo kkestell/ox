@@ -366,7 +366,7 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         ])
         try await h.open("1")
         h.store.configure("1", SettingChange(.model, "m2"))
-        #expect(h.store.settingMenus("1")[0].current == "m2" && h.store.settingMenus("1")[0].sending)
+        #expect(h.store.settingMenus("1")[0].current == "m2")
         let asked = try await h.peer.requests(3)
         #expect(asked.map(\.type) == ["configure", "list_models", "configure"])
         #expect(asked[0].fields["value"] as? String == "m2")
@@ -376,16 +376,6 @@ private func prompt(_ id: Int, _ text: String, queued: Bool = true, images: [Str
         try await waitUntil { h.store.canConfigure("1") }
         h.store.configure("1", SettingChange(.mode, "yolo"))
         #expect(try await h.next("set_approval_mode").fields["mode"] as? String == "yolo")
-    }
-
-    @Test func aSavedChangeIsNoLongerSending() async throws {
-        let h = try Harness()
-        let saved = ["model": "m2", "effort": "high"]
-        try await h.connect([sessionFields(1, working, pending: saved), sessionFields(2, parked, pending: saved)])
-        for id in ["1", "2"] {
-            #expect(h.store.settingMenus(id)[0].current == "m2")
-            #expect(h.store.settingMenus(id).map(\.sending) == [false, false, false])
-        }
     }
 
     // The user ticks models in the web app, then returns to this one.

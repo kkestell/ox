@@ -68,8 +68,6 @@ public struct SettingMenu: Sendable, Equatable {
     public let title: String
     public let choices: [Choice]
     public let current: String
-    /// Whether a change of it is on its way to urd, which has yet to save it.
-    public let sending: Bool
     public let enabled: Bool
 }
 
@@ -101,14 +99,14 @@ extension Session {
         return [
             SettingMenu(
                 field: .model, title: "Model", choices: shown.map { Choice(value: $0.id, name: $0.name) },
-                current: model, sending: sent(.model) != nil, enabled: enabled),
+                current: model, enabled: enabled),
             SettingMenu(
                 field: .effort, title: "Effort", choices: taken, current: effort,
-                sending: sent(.effort) != nil, enabled: enabled && taken.count >= 2),
+                enabled: enabled && taken.count >= 2),
             SettingMenu(
                 field: .mode, title: "Permission Mode",
                 choices: ApprovalMode.allCases.map { Choice(value: $0.rawValue, name: $0.name) },
-                current: sent(.mode) ?? mode.rawValue, sending: sent(.mode) != nil, enabled: enabled),
+                current: sent(.mode) ?? mode.rawValue, enabled: enabled),
         ]
     }
 }
