@@ -6,7 +6,6 @@
 // cannot change while it is on its way.
 
 import type {
-  Agent,
   AgentId,
   Command,
   Result,
@@ -17,7 +16,14 @@ import type {
 import type { Draft } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
-import { lastPicked, narrow, type Offered, picksFrom, picksOf } from "./offer";
+import {
+  lastPicked,
+  missingModel,
+  narrow,
+  type Offered,
+  picksFrom,
+  picksOf,
+} from "./offer";
 import { type Panel, pathOf, type Route, routeOf } from "./route";
 import {
   type Chosen,
@@ -147,7 +153,7 @@ export type State = Layout &
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
     answering: ReadonlySet<string>;
-    /** What agents offer their sessions, once asked. */
+    /** What each agent offers drafts, sessions and Settings. */
     offers: ReadonlyMap<AgentId, Offered>;
     /** The queued prompt being changed in each session. */
     editing: ReadonlyMap<SessionId, Edit>;
@@ -165,16 +171,15 @@ export function blank({ text, images }: Pick<Composed, "text" | "images">) {
   return text.trim() === "" && images.length === 0;
 }
 
-/**
- * Whether a draft can be sent: it has text or an image, its agent is one of
- * `agents` and has said what it offers, and nothing of it is on its way.
- */
-export function sendable(draft: Draft, agents: readonly Agent[] | undefined) {
+/** A draft waits for its agent and for a new pick if its model disappeared. */
+export function sendable(draft: Draft, { server, offers }: State) {
+  const offer = offers.get(draft.agent);
   return (
     !blank(draft) &&
     !draft.pending &&
-    draft.offers.get(draft.agent)?.state === "offered" &&
-    agents?.some(({ id }) => id === draft.agent) === true
+    offer?.state === "offered" &&
+    missingModel(offer, draft.picks) === undefined &&
+    server?.agents.some(({ id }) => id === draft.agent) === true
   );
 }
 
@@ -247,7 +252,7 @@ export class Model {
     if (message.type === "snapshot") {
       this.surveying = "";
       // What the last connection left unanswered.
-      for (const id of this.state.drafts.keys()) this.askModels(id);
+      if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();
     }
     this.reconcile();
@@ -356,14 +361,13 @@ export class Model {
 
   /** Opens the settings, asking urd for them and each agent what it offers. */
   showSettings() {
-    const agents = this.state.server?.agents.map((agent) => agent.id) ?? [];
-    const settings = opened(++this.openings, agents);
+    const settings = opened(++this.openings);
     this.set({ settings });
     void this.readChosen(settings.id, "sessions");
     void this.readChosen(settings.id, "children");
     void this.readPairing(settings.id);
     void this.putSharing(() => this.host.sharing());
-    for (const agent of agents) void this.askOffered(settings.id, agent);
+    this.askModels(true);
   }
 
   /** Closes the settings, which drafts then follow. */
@@ -431,13 +435,6 @@ export class Model {
     const sharing = await this.attempt("Can’t Open Ur to Other Devices", work);
     if (sharing === undefined || id === undefined) return;
     this.putSettings(id, () => ({ sharing }));
-  }
-
-  private async askOffered(id: number, agent: AgentId) {
-    const offer = await this.offerOf(agent);
-    this.putSettings(id, ({ offers }) => ({
-      offers: new Map(offers).set(agent, offer),
-    }));
   }
 
   /** Chooses `model` for `purpose` at every effort it takes, or no longer. */
@@ -600,7 +597,6 @@ export class Model {
       id: crypto.getRandomValues(new Uint8Array(16)).toHex(),
       cwd,
       agent: agent.id,
-      offers: new Map(),
       picks: {},
       text: "",
       images: [],
@@ -609,45 +605,42 @@ export class Model {
       pending: false,
     };
     this.putDraft(this.settle(draft));
-    this.askModels(draft.id);
+    this.askModels(true);
     return draft;
   }
 
-  /**
-   * Asks each agent what it offers a draft, but those that have said or are
-   * being asked.
-   */
-  askModels(id: string) {
-    const offers = this.state.drafts.get(id)?.offers;
-    for (const { id: agent } of this.state.server?.agents ?? []) {
-      const state = offers?.get(agent)?.state;
-      if (state === undefined || state === "failed") {
-        void this.askAgent(id, agent);
-      }
+  /** New drafts and Settings refresh even known lists. Pickers need only missing ones. */
+  askModels(refresh = false) {
+    for (const { id } of this.state.server?.agents ?? []) {
+      void this.askAgent(id, refresh);
     }
   }
 
-  /** Asks `agent` what it offers a draft, which then settles. */
-  private async askAgent(id: string, agent: AgentId) {
-    this.putOffer(id, agent, { state: "asking" });
-    this.putOffer(id, agent, await this.offerOf(agent));
-  }
-
-  /** Asks `agent` what it offers. */
-  private async offerOf(agent: AgentId): Promise<Offered> {
+  /** Share one request per agent. A refresh never takes a usable list away. */
+  async askAgent(agent: AgentId, refresh = false) {
+    const previous = this.state.offers.get(agent);
+    if (previous?.state === "asking") return;
+    const known = previous?.state === "offered" ? previous : undefined;
+    if (known && (!refresh || known.refreshing)) return;
+    const withOffer = (offer: Offered) =>
+      new Map(this.state.offers).set(agent, offer);
+    this.set({
+      offers: withOffer(
+        known ? { ...known, refreshing: true } : { state: "asking" },
+      ),
+    });
+    let answer;
     try {
-      const { models } = await this.request({ type: "agent.models", agent });
-      return { state: "offered", models };
+      answer = await this.request({ type: "agent.models", agent });
     } catch (error) {
-      return { state: "failed", message: messageOf(error) };
+      this.set({
+        offers: withOffer(
+          known ?? { state: "failed", message: messageOf(error) },
+        ),
+      });
+      return;
     }
-  }
-
-  private putOffer(id: string, agent: AgentId, offer: Offered) {
-    const draft = this.state.drafts.get(id);
-    if (!draft) return;
-    const offers = new Map(draft.offers).set(agent, offer);
-    this.putDraft(this.settle({ ...draft, offers }));
+    this.settleDrafts(withOffer({ state: "offered", models: answer.models }));
   }
 
   /**
@@ -655,13 +648,16 @@ export class Model {
    * or else takes what the user last ran its agent on, where that is among
    * them. One on an agent with none of them moves to the first with some.
    */
-  private settle(draft: Draft): Draft {
+  private settle(draft: Draft, offers = this.state.offers): Draft {
+    if (draft.pending || this.state.settings !== null) return draft;
+    if (missingModel(offers.get(draft.agent), draft.picks) !== undefined)
+      return draft;
     const { agents = [], chosen = [] } = this.state.server ?? {};
     const agent = picksFrom(chosen, draft.agent)
       ? draft.agent
       : (agents.find(({ id }) => picksFrom(chosen, id))?.id ?? draft.agent);
     const shown = agent === draft.agent ? draft.picks : {};
-    const offer = draft.offers.get(agent);
+    const offer = offers.get(agent);
     if (offer?.state !== "offered") return { ...draft, agent, picks: shown };
     const models = narrow(offer.models, agent, chosen);
     const picks = picksOf(models, { ...this.lastPicked(agent), ...shown });
@@ -672,15 +668,18 @@ export class Model {
    * Settles every draft but those pending, unless the settings are open, where
    * the user may have yet to choose the models the drafts are on.
    */
-  private settleDrafts() {
-    if (this.state.settings !== null) return;
+  private settleDrafts(offers = this.state.offers) {
+    if (this.state.settings !== null || this.state.drafts.size === 0) {
+      if (offers !== this.state.offers) this.set({ offers });
+      return;
+    }
     const drafts = new Map(
       [...this.state.drafts].map(([id, draft]) => [
         id,
-        draft.pending ? draft : this.settle(draft),
+        this.settle(draft, offers),
       ]),
     );
-    this.set({ drafts });
+    this.set({ offers, drafts });
   }
 
   private lastPicked(agent: AgentId) {
@@ -705,10 +704,11 @@ export class Model {
    */
   chooseModel(id: string, agent: AgentId, model: string) {
     const draft = this.state.drafts.get(id);
-    const offer = draft?.offers.get(agent);
+    const offer = this.state.offers.get(agent);
     if (!draft || draft.pending || offer?.state !== "offered") return;
     const kept = agent === draft.agent ? draft.picks : this.lastPicked(agent);
     const models = narrow(offer.models, agent, this.state.server?.chosen ?? []);
+    if (!models.some(({ id }) => id === model)) return;
     const picks = picksOf(models, { ...kept, model });
     this.putDraft({ ...draft, agent, picks, customized: true });
   }
@@ -739,7 +739,7 @@ export class Model {
    */
   async submitDraft(id: string) {
     const draft = this.state.drafts.get(id);
-    if (!draft || !sendable(draft, this.state.server?.agents)) return;
+    if (!draft || !sendable(draft, this.state)) return;
     this.host.askToNotify();
     this.hold(id, "starting");
     const { agent, cwd, picks, text, images, mode } = draft;
@@ -780,7 +780,9 @@ export class Model {
   private release(id: string, cwd?: string) {
     const draft = this.state.drafts.get(id);
     if (!draft) return;
-    this.putDraft({ ...draft, cwd: cwd ?? draft.cwd, pending: false });
+    this.putDraft(
+      this.settle({ ...draft, cwd: cwd ?? draft.cwd, pending: false }),
+    );
   }
 
   private putDraft(draft: Draft) {
@@ -907,19 +909,6 @@ export class Model {
       session,
       prompt,
     });
-  }
-
-  /**
-   * Asks `agent` what it offers its sessions, unless it has said or is being
-   * asked. A session lists only the efforts of the model it is on.
-   */
-  async askEfforts(agent: AgentId) {
-    const state = this.state.offers.get(agent)?.state;
-    if (state === "asking" || state === "offered") return;
-    const put = (offer: Offered) =>
-      this.set({ offers: new Map(this.state.offers).set(agent, offer) });
-    put({ state: "asking" });
-    put(await this.offerOf(agent));
   }
 
   /**
