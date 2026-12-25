@@ -135,6 +135,7 @@ struct ComposerView: View {
                 if archived {
                     Button("Unarchive") { store.unarchive(session) }
                         .buttonStyle(.glassProminent)
+                        .tint(AdaptiveColor.accent)
                         .disabled(!store.canUnarchive(session))
                 }
             }
@@ -333,10 +334,10 @@ struct ComposerView: View {
                     .resizable()
                     .scaledToFit()
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .tint)
+                    .foregroundStyle(.white, AdaptiveColor.accent)
             } else {
                 Circle()
-                    .fill(.tint)
+                    .fill(AdaptiveColor.accent)
                     .overlay {
                         Image(systemName: "arrow.turn.down.right")
                             .resizable()

@@ -99,6 +99,7 @@ struct PermissionCardView: View {
             .controlSize(cardButtonSize)
 #if os(macOS)
             .buttonStyle(.borderedProminent)
+            .tint(AdaptiveColor.accent)
 #endif
             .disabled(!store.canAllow(session, approval))
     }

@@ -1,0 +1,24 @@
+import SwiftUI
+
+// AdaptiveColor is one color in light mode and another in dark. These are the
+// web app's, and stay the same whatever accent color the user's Mac has.
+struct AdaptiveColor: ShapeStyle {
+    let light: Color
+    let dark: Color
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorScheme == .dark ? dark : light
+    }
+
+    static let sidebar = AdaptiveColor(light: Color(white: 250 / 255), dark: Color(white: 23 / 255))
+    static let selectedRow = AdaptiveColor(light: Color(white: 245 / 255), dark: Color(white: 38 / 255))
+    static let secondary = AdaptiveColor(light: Color(white: 115 / 255), dark: Color(white: 161 / 255))
+    static let accent = AdaptiveColor(
+        light: Color(red: 0, green: 122 / 255, blue: 1), dark: Color(red: 10 / 255, green: 132 / 255, blue: 1))
+    static let success = AdaptiveColor(
+        light: Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255),
+        dark: Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255))
+    static let idle = AdaptiveColor(
+        light: Color(red: 174 / 255, green: 174 / 255, blue: 178 / 255),
+        dark: Color(red: 99 / 255, green: 99 / 255, blue: 102 / 255))
+}

@@ -413,7 +413,7 @@ struct SidebarSessionRow: View {
     }
 }
 
-// The sizes and colors of the web app's sidebar. On iPhone, text and icons
+// The sizes of the web app's sidebar. On iPhone, text and icons
 // follow the user's text size.
 #if os(macOS)
 private let rowHeight: CGFloat = 32
@@ -434,23 +434,6 @@ private let iconFont = Font.subheadline
 
 // childIndent steps each child session in from its parent.
 private let childIndent: CGFloat = 16
-
-// AdaptiveColor is one color in light mode and another in dark.
-private struct AdaptiveColor: ShapeStyle {
-    let light: Color
-    let dark: Color
-
-    func resolve(in environment: EnvironmentValues) -> Color {
-        environment.colorScheme == .dark ? dark : light
-    }
-
-    static let sidebar = AdaptiveColor(light: Color(white: 250 / 255), dark: Color(white: 23 / 255))
-    static let selectedRow = AdaptiveColor(light: Color(white: 245 / 255), dark: Color(white: 38 / 255))
-    static let secondary = AdaptiveColor(light: Color(white: 115 / 255), dark: Color(white: 161 / 255))
-    static let idle = AdaptiveColor(
-        light: Color(red: 174 / 255, green: 174 / 255, blue: 178 / 255),
-        dark: Color(red: 99 / 255, green: 99 / 255, blue: 102 / 255))
-}
 
 // Drafts share the session rows' lead and title columns.
 private struct SidebarDraftRow: View {
@@ -498,11 +481,11 @@ private struct StatusDot: View {
 
     var body: some View {
         if session.asking {
-            Image(systemName: "exclamationmark.circle").font(iconFont).foregroundStyle(Color.accentColor)
+            Image(systemName: "exclamationmark.circle").font(iconFont).foregroundStyle(AdaptiveColor.accent)
         } else {
             switch session.state {
-            case .starting, .stopping: hollow.foregroundStyle(.green)
-            case .working, .interrupting: filled.foregroundStyle(.green)
+            case .starting, .stopping: hollow.foregroundStyle(AdaptiveColor.success)
+            case .working, .interrupting: filled.foregroundStyle(AdaptiveColor.success)
             case .ready: filled.foregroundStyle(AdaptiveColor.idle)
             case .stopped: hollow.foregroundStyle(AdaptiveColor.idle)
             }
@@ -557,10 +540,10 @@ struct SessionRow: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
                 if processes > 0 {
-                    Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(.green)
+                    Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
                 }
                 if unread {
-                    Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                    Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
                 }
             }
             .accessibilityHidden(true)

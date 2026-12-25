@@ -51,7 +51,7 @@ struct SkillMenu: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(
-            highlighted ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.clear),
+            highlighted ? AnyShapeStyle(AdaptiveColor.accent.opacity(0.2)) : AnyShapeStyle(.clear),
             in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
     }
