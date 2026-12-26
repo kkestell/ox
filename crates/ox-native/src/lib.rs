@@ -19,7 +19,7 @@ mod wire;
 mod tests;
 
 pub use adapter::{Native, call_id, list_models, listed};
-pub use agent::run;
+pub use agent::{delete, run};
 pub use provider::providers;
 
 /// Ox's ID for its own agent, also the name of its directory.

@@ -296,6 +296,30 @@ test("leaving a session releases its watch, even for an address nothing is liste
   expect(page.commands().slice(4)).toEqual([watch("a")]);
 });
 
+test("a deleted session takes what was unsent to it, and the page leaves it", () => {
+  const page = new Page("/session/a");
+  const child = { ...summary("kid"), parent: "a", label: "Kid" };
+  page.connect(snapshot(summary("a"), child, summary("b")));
+  for (const id of ["a", "kid", "b"]) page.model.compose(id, { text: id });
+  page.model.showDeleteSession("a");
+  const dialog = { kind: "deleteSession", session: "a", children: 1 };
+  expect(page.state.dialog).toMatchObject(dialog);
+  void page.model.deleteSession("a");
+  expect(page.last("session.delete").command).toMatchObject({ session: "a" });
+
+  page.emit({ type: "sessions.deleted", sessions: ["a", "kid"] });
+  expect([...(page.state.server?.sessions.keys() ?? [])]).toEqual(["b"]);
+  expect(page.state.route).toEqual({ kind: "none" });
+  expect([page.path, ...page.previous]).toEqual(["/"]);
+  expect([...page.reloaded().state.composing.keys()]).toEqual(["b"]);
+  expect(page.commands().at(-1)).toEqual(watch(null));
+
+  // One deleted while the page was away goes too.
+  page.disconnect();
+  page.connect(snapshot());
+  expect(page.reloaded().state.composing.size).toBe(0);
+});
+
 test("a phone opens a session's processes as a page, and leaves it for the transcript", () => {
   const page = new Page();
   page.onePane = true;

@@ -44,6 +44,10 @@ class OxUITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
+    func openMenu(of element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
+    }
+
     // showSidebar does nothing: the sidebar always shows beside the session.
     func showSidebar() {}
 

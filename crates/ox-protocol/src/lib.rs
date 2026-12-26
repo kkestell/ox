@@ -1,7 +1,7 @@
 //! Paths, messages, line framing and a blocking client for the Ox daemon.
 //!
 //! Clients can start sessions, change their settings, send prompts, interrupt work,
-//! stop, archive and resume sessions.
+//! stop, archive, resume and delete sessions.
 //! They can also answer the tool calls that wait for the user's approval. An
 //! agent can call Ox's file, search and web tools, start child sessions of its own and exchange
 //! messages with them.
@@ -60,6 +60,9 @@
 //! {"id":13,"type":"open_conversation","session":42,"span":{"earlier":{"before":1,"count":2}}}
 //! {"id":13,"type":"item","position":0,"work":1,"item":{"Message":{"from":"User","text":"Read README.md","images":[]}}}
 //! {"id":13,"type":"snapshot_end"}
+//! {"id":20,"type":"delete_session","session":42}
+//! {"id":5,"type":"sessions_deleted","sessions":[42]}
+//! {"id":20,"type":"accepted"}
 //! {"id":7,"type":"read_image","image":"<id>"}
 //! {"id":7,"type":"image","data":"iVBORw0KGgo="}
 //! {"id":14,"type":"git","request":"watch"}

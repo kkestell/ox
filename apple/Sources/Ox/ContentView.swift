@@ -2,7 +2,7 @@ import OxKit
 import SwiftUI
 
 // ContentView is the window: the sidebar and the detail, with the folder
-// panel, the confirmation dialog, the Rename prompt, and the alerts. Its views
+// panel, the confirmation dialogs, the Rename prompt, and the alerts. Its views
 // find the store in the environment as well.
 struct ContentView: View {
     let store: Store
@@ -47,6 +47,14 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { store.dismissRemoval() }
             } message: { _ in
                 Text("The folder stays on disk.")
+            }
+            .confirmationDialog(
+                deletingTitle, isPresented: deletingShown, titleVisibility: .visible, presenting: store.deleting
+            ) { _ in
+                Button("Delete", role: .destructive) { store.delete() }
+                Button("Cancel", role: .cancel) { store.dismissDeletion() }
+            } message: { deletion in
+                Text(deletedToo(deletion.children) + "You can’t undo this. Files in the workspace stay.")
             }
             .alert("Rename Workspace", isPresented: renamingShown, presenting: store.renaming) { prompt in
                 TextField(
@@ -134,6 +142,20 @@ struct ContentView: View {
     }
 
     private var removingTitle: String { "Remove “\(store.removing?.displayName ?? "")”?" }
+
+    private var deletingShown: Binding<Bool> {
+        Binding(get: { store.deleting != nil }, set: { if !$0 { store.dismissDeletion() } })
+    }
+
+    private var deletingTitle: String { "Delete “\(store.deleting?.title ?? "")”?" }
+
+    private func deletedToo(_ children: Int) -> String {
+        switch children {
+        case 0: ""
+        case 1: "This also deletes its child session. "
+        default: "This also deletes its \(children) child sessions. "
+        }
+    }
 
     private var renamingShown: Binding<Bool> {
         Binding(get: { store.renaming != nil }, set: { if !$0 { store.dismissRenaming() } })

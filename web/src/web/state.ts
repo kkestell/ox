@@ -106,6 +106,15 @@ export function receive(
           watched?.id === session.id ? { ...watched, ...session } : watched,
       };
     }
+    case "sessions.deleted": {
+      const sessions = new Map(state.sessions);
+      for (const id of message.sessions) sessions.delete(id);
+      return {
+        ...state,
+        sessions,
+        watched: watched && sessions.has(watched.id) ? watched : null,
+      };
+    }
     case "session.reset": {
       const { session } = message;
       if (session.id !== watching) return state;

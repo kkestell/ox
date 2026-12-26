@@ -195,6 +195,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture("14-archived", button("Unarchive"));
+  await button("Session").click();
+  await menuItem("Delete Session…").click();
+  await capture("14a-delete-session", tab.getByRole("alertdialog"));
+  await button("Cancel").click();
   await button("Active").click();
   await capture("14b-active", tab.getByText("No Active Sessions"));
   await button("Workspaces").click();

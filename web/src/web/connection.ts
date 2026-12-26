@@ -259,6 +259,12 @@ export class Connection implements Socket {
           archived: command.type === "session.archive",
         });
         return null;
+      case "session.delete":
+        await this.request({
+          type: "delete_session",
+          session: Number(command.session),
+        });
+        return null;
       case "session.mode":
         await this.request({
           type: "set_approval_mode",
@@ -427,6 +433,10 @@ export class Connection implements Socket {
         { type: "session.processes", session: id, processes },
       ];
       for (const event of events) this.events.onMessage(event);
+    } else if (response.type === "sessions_deleted") {
+      const sessions = response.sessions.map(String);
+      for (const id of sessions) this.sessions.delete(id);
+      this.events.onMessage({ type: "sessions.deleted", sessions });
     } else if (response.type === "workspaces") {
       const { workspaces } = response;
       this.workspaces = workspaces;
@@ -555,6 +565,7 @@ export class Connection implements Socket {
       case "pairing":
       case "image":
       case "session":
+      case "sessions_deleted":
       case "workspaces":
       case "workspace":
       case "usage":

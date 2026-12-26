@@ -31,7 +31,7 @@ import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { ProcessesMark } from "./Processes";
 import { type Place, straysOf, unfinished } from "./repositories";
 import { Row } from "./Row";
-import { sessionAction } from "./sessionAction";
+import { sessionActions } from "./sessionActions";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useRepositories, useStore } from "./store";
 
@@ -282,7 +282,7 @@ function SessionItem({
       <Menu
         ref={menu}
         label={sessionTitle(session)}
-        items={[sessionAction(id, archived, linked)]}
+        items={sessionActions(id, archived, linked)}
       />
       {children.length > 0 && (
         <ul className={`${styles.list} ${styles.children}`}>

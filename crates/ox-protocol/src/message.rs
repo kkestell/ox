@@ -823,6 +823,12 @@ pub enum RequestBody {
         /// Whether the session becomes archived.
         archived: bool,
     },
+    /// Delete a session and its children for good, with the conversations their agents saved.
+    /// Refused when archiving is. The files they worked on stay.
+    DeleteSession {
+        /// Session ID.
+        session: i64,
+    },
     /// Ask about Git repositories.
     Git(GitRequest),
 }
@@ -870,6 +876,11 @@ pub enum ResponseBody {
     Session {
         /// Current session details.
         session: SessionInfo,
+    },
+    /// These sessions were deleted. No other gets their IDs.
+    SessionsDeleted {
+        /// Session IDs.
+        sessions: Vec<i64>,
     },
     /// Every workspace, in no order. Each session of the user's started in one.
     Workspaces {
@@ -966,7 +977,7 @@ pub enum ResponseBody {
         session: i64,
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
-    /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
+    /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `oxd` saved
     /// `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or carried out
     /// `GitRequest::Refresh`.
@@ -1160,6 +1171,22 @@ mod tests {
                 },
             },
             r#"{"id":5,"type":"archive_session","session":42,"archived":true}"#,
+        );
+        wire(
+            &Request {
+                id: 6,
+                body: RequestBody::DeleteSession { session: 42 },
+            },
+            r#"{"id":6,"type":"delete_session","session":42}"#,
+        );
+        wire(
+            &Response {
+                id: 1,
+                body: ResponseBody::SessionsDeleted {
+                    sessions: vec![42, 43],
+                },
+            },
+            r#"{"id":1,"type":"sessions_deleted","sessions":[42,43]}"#,
         );
         wire(
             &SessionState::Stopped(Stop::Parked),

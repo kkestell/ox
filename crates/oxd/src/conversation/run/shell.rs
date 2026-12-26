@@ -1,6 +1,7 @@
 //! The sessions' shell commands. They belong to their session, not to its agent process, so
 //! they run on while the agent is parked.
 
+use std::fs;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -69,6 +70,15 @@ pub(super) struct Processes {
     ended: Condvar,
 }
 
+impl Processes {
+    /// The commands, once every one has ended and any message of that is saved.
+    fn ended(&self) -> MutexGuard<'_, Vec<Process>> {
+        let running = |list: &mut Vec<Process>| list.iter().any(Process::running);
+        let list = self.list.lock().unwrap();
+        self.ended.wait_while(list, running).unwrap()
+    }
+}
+
 fn find<'a>(list: &'a mut [Process], id: &str) -> Result<&'a mut Process> {
     let process = list.iter_mut().find(|process| process.info.id == id);
     process.with_context(|| format!("no process {id}"))
@@ -112,7 +122,7 @@ impl Sessions {
         let (id, input) = self.holder(&caller.token)?;
         let directory = self.directory(id)?;
         let directory = Path::new(&directory);
-        let approval = if self.manual(id) {
+        let approval = if self.manual(id)? {
             let arguments = serde_json::to_value(&call)?;
             Some(approval(&caller.call, "shell", directory, arguments))
         } else {
@@ -257,7 +267,7 @@ impl Sessions {
             ProcessCall::Stop { process_id } => Some(process_id),
         };
         let approval = if let Some(process) = changed
-            && self.manual(id)
+            && self.manual(id)?
         {
             let mut arguments = serde_json::to_value(call)?;
             // An ID alone says nothing to the user.
@@ -340,6 +350,15 @@ impl Sessions {
         }
     }
 
+    /// Forget the commands of session `id`, all told to stop, and their output once they end.
+    pub(super) fn drop_processes(&self, id: i64) -> Result<()> {
+        for process in self.processes(id).ended().iter() {
+            fs::remove_file(self.output_file(&process.info.id))?;
+        }
+        self.processes.lock().unwrap().remove(&id);
+        Ok(())
+    }
+
     fn all_processes(&self) -> Vec<Arc<Processes>> {
         let all = self.processes.lock().unwrap();
         all.values().map(Arc::clone).collect()
@@ -360,9 +379,7 @@ impl Sessions {
     /// meanwhile.
     pub(super) fn await_processes(&self) {
         for processes in self.all_processes() {
-            let list = processes.list.lock().unwrap();
-            let running = |list: &mut Vec<Process>| list.iter().any(Process::running);
-            drop(processes.ended.wait_while(list, running).unwrap());
+            drop(processes.ended());
         }
     }
 }

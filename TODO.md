@@ -66,7 +66,7 @@ compared, not necessarily the latest versions.
   - **Ox 1** `title.go` keeps the first line as a fallback while a separate
     request runs. Unlike Taikonaut’s fixed title, the result can arrive after
     a rename; keep the user’s choice in that case.
-- [ ] Permanently delete a session after confirmation, stopping its processes
+- [x] Permanently delete a session after confirmation, stopping its processes
   and removing its history. The Ox 1 app requires deleting children first.
   - **Ox 1** `Store.swift` → `canDestroy` limits deletion to leaves, but the
     daemon’s `lifecycle.go` can delete a whole family. Ox 1 Web’s

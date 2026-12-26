@@ -140,6 +140,9 @@ private final class App {
         try await waitUntil { app.shown?.archived == true }
         app.store.unarchive(id)
         try await waitUntil { app.shown?.archived == false }
+        app.store.askToDelete(id)
+        app.store.delete()
+        try await waitUntil { app.store.listing?.sessions[id] == nil && app.store.selection == nil }
         #expect(app.store.failure == nil)
     }
 

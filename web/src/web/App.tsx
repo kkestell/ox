@@ -28,7 +28,7 @@ import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Panel } from "./route";
 import { Segments } from "./Segments";
-import { sessionAction } from "./sessionAction";
+import { sessionActions } from "./sessionActions";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
@@ -178,7 +178,7 @@ function SessionMenu({ id }: { id: SessionId }) {
         id={menu}
         label="Session"
         align="end"
-        items={[sessionAction(id, archived, linked)]}
+        items={sessionActions(id, archived, linked)}
       />
     </>
   );

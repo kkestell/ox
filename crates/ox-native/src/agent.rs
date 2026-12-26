@@ -476,6 +476,17 @@ impl<W: Write> Agent<W> {
     }
 }
 
+/// Delete the conversation of `session` from `home`.
+///
+/// # Errors
+/// The file can't be deleted.
+pub fn delete(home: &Path, session: i64) -> std::io::Result<()> {
+    match std::fs::remove_file(file(home, session)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
 /// The file with the conversation of `session`.
 fn file(home: &Path, session: i64) -> std::path::PathBuf {
     home.join("sessions").join(format!("{session}.jsonl"))

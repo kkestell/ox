@@ -172,8 +172,8 @@ fn harnesses() -> ResponseBody {
     }
 }
 
-fn accepted(result: anyhow::Result<()>) -> anyhow::Result<ResponseBody> {
-    result.map(|()| ResponseBody::Accepted)
+fn accepted<T>(result: anyhow::Result<T>) -> anyhow::Result<ResponseBody> {
+    result.map(|_| ResponseBody::Accepted)
 }
 
 fn started(result: anyhow::Result<i64>) -> anyhow::Result<ResponseBody> {
@@ -214,6 +214,30 @@ fn later(
         let _ = replies.send(id, body);
     })?;
     Ok(None)
+}
+
+/// Answer request `id` with the models `harness` offers, which delays no other request.
+fn list_models(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    harness: String,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        models(sessions.list_models(&harness))
+    })
+}
+
+/// Answer request `id` once `session` is deleted, which delays no other request.
+fn delete(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    session: i64,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        accepted(sessions.delete(session))
+    })
 }
 
 /// Have request `id` get `subject` on the client's `streams`, which the first such request starts.
@@ -305,6 +329,7 @@ fn carry_out(
 ) -> io::Result<Outcome> {
     let sessions = &client.sessions;
     let act = |session, action| accepted(sessions.request(session, action));
+    let open = streams.as_ref();
     Ok(Some(match body {
         RequestBody::WatchSessions => return subscribe(client, streams, id, Subject::Sessions),
         RequestBody::OpenConversation { session, span } => {
@@ -313,11 +338,7 @@ fn carry_out(
         RequestBody::Workspace(request) => workspace(sessions, request),
         RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
-        RequestBody::ListModels { harness } => {
-            return later(client, streams.as_ref(), id, move |sessions| {
-                models(sessions.list_models(&harness))
-            });
-        }
+        RequestBody::ListModels { harness } => return list_models(client, open, id, harness),
         RequestBody::ListSkills { directory } => skills(sessions.list_skills(&directory)),
         RequestBody::ReadChosenModels { purpose } => listed(sessions.chosen_models(purpose)),
         RequestBody::ChooseModels { purpose, models } => {
@@ -339,7 +360,7 @@ fn carry_out(
             text,
             images,
         } => {
-            return later(client, streams.as_ref(), id, move |sessions| {
+            return later(client, open, id, move |sessions| {
                 started(sessions.start(&directory, &harness, settings, mode, text, images))
             });
         }
@@ -402,5 +423,6 @@ fn carry_out(
         RequestBody::ArchiveSession { session, archived } => {
             accepted(sessions.archive(session, archived))
         }
+        RequestBody::DeleteSession { session } => return delete(client, open, id, session),
     }))
 }

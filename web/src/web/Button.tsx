@@ -11,7 +11,7 @@ export function Button({
   className,
   variant,
   ...props
-}: ButtonProps & { variant?: "prominent" }) {
+}: ButtonProps & { variant?: "prominent" | "destructive" }) {
   return (
     <button
       type={type}

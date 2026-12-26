@@ -310,6 +310,7 @@ private final class ShownFiles {
         #expect(asked.map(\.type)
             == ["list_harnesses", "read_chosen_models", "watch_sessions", "git", "read_image", "open_conversation"])
         try await h.peer.write([
+            answer(asked[2].id, "session", ["session": sessionFields(1)]),
             answer(asked[2].id, "session", ["session": sessionFields(3)]), answer(asked[2].id, "snapshot_end"),
             answer(asked[4].id, "image", ["data": png.base64EncodedString()]),
             answer(asked[5].id, "item", item(0, called("a"))), answer(asked[5].id, "snapshot_end"),
@@ -317,7 +318,7 @@ private final class ShownFiles {
         try await waitUntil { h.live != nil }
         #expect(h.live?.rows.first === row, "a row keeps its identity")
         #expect(h.live?.toolRunning == false)
-        #expect(h.store.listing?.sessions.keys.sorted() == ["3"], "the listing is replaced whole")
+        #expect(h.store.listing?.sessions.keys.sorted() == ["1", "3"], "the listing is replaced whole")
         #expect(h.store.image("i").load != .loading)
         #expect(h.store.draft("1") == "Unsent.")
     }
@@ -1022,6 +1023,38 @@ private final class ShownFiles {
         #expect(!h.store.canUnarchive("2"), "its parent is archived")
         h.store.unarchive("1")
         #expect(try await h.next("archive_session").fields["archived"] as? Bool == false)
+    }
+
+    @Test func aDeletedFamilyTakesItsUnsentPromptsAndTheSelection() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect([
+            sessionFields(1, archived: true), sessionFields(2, working, parent: 1), sessionFields(3),
+        ])
+        #expect(!h.store.canDelete("1"), "its child works")
+        try await h.tell(sessionFields(2, parent: 1))
+        h.store.askToDelete("1")
+        #expect(h.store.deleting?.title == "Session 1" && h.store.deleting?.children == 1)
+        h.store.dismissDeletion()
+        for id in ["1", "2", "3"] { h.store.setDraft(id, "For \(id)") }
+        try await h.open("2")
+        h.store.submit("2", .send)
+        let send = try await h.next("send")
+
+        h.store.askToDelete("1")
+        h.store.delete()
+        #expect(h.store.deleting == nil)
+        let request = try await h.next("delete_session")
+        #expect(request.fields["session"] as? Int == 1)
+        try await h.peer.write(refuse(request.id, "s2 is busy or has a message waiting"))
+        try await waitUntil { h.store.failure == "Can’t Delete Session: s2 is busy or has a message waiting" }
+        try await h.peer.write([
+            answer(h.watch, "sessions_deleted", ["sessions": [1, 2]]), refuse(send.id, "no session 2"),
+        ])
+        try await waitUntil { h.store.listing?.sessions.keys.sorted() == ["3"] }
+        #expect(h.store.selection == nil)
+        #expect(try Harness(folder: folder).store.draft("1") == "")
+        #expect(try Harness(folder: folder).store.draft("3") == "For 3")
     }
 
     @Test func nextAndPreviousStepThroughTheShownRows() async throws {

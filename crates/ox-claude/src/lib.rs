@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -288,6 +290,35 @@ fn record(line: &str) -> Result<Value> {
     serde_json::from_str(line).map_err(|_invalid| anyhow!("Claude: {}", line.trim()))
 }
 
+/// The ID of the conversation of `session`.
+fn conversation(session: i64) -> String {
+    format!("00000000-0000-4000-8000-{session:012x}")
+}
+
+/// Delete the conversation of `session` from `home`, with the output and subagents Claude saved
+/// beside it.
+///
+/// # Errors
+/// A file can't be deleted.
+pub fn delete(home: &Path, session: i64) -> io::Result<()> {
+    let found = |result: io::Result<()>| match result {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    };
+    let conversation = conversation(session);
+    // Claude names the directory in it after the one the session started in.
+    let projects = match fs::read_dir(home.join("projects")) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        projects => projects?,
+    };
+    for project in projects {
+        let saved = project?.path().join(&conversation);
+        found(fs::remove_file(saved.with_extension("jsonl")))?;
+        found(fs::remove_dir_all(saved))?;
+    }
+    Ok(())
+}
+
 impl Claude {
     /// Start the conversation of `session`, resuming it once an earlier run reported
     /// [`Change::Saved`].
@@ -302,7 +333,7 @@ impl Claude {
         tools: &ToolServer,
         skills: Option<&str>,
     ) -> (Self, Launch) {
-        let conversation = format!("00000000-0000-4000-8000-{session:012x}");
+        let conversation = conversation(session);
         let name = if saved {
             format!("--resume={conversation}")
         } else {
@@ -715,4 +746,25 @@ impl Claude {
         }
         Ok(())
     }
+}
+
+#[test]
+fn a_conversation_is_deleted_wherever_it_started_and_no_other_is() {
+    let home = tempfile::tempdir().unwrap();
+    delete(home.path(), 26).unwrap();
+    let projects = home.path().join("projects");
+    let output = projects.join(format!("-b/{}/tool-results", conversation(26)));
+    fs::create_dir_all(&output).unwrap();
+    fs::create_dir_all(projects.join("-a/memory")).unwrap();
+    let saved = |id| projects.join(format!("-b/{}.jsonl", conversation(id)));
+    for id in [26, 27] {
+        fs::write(saved(id), "").unwrap();
+    }
+    delete(home.path(), 26).unwrap();
+    assert_eq!(
+        [saved(26), saved(27)].map(|file| file.exists()),
+        [false, true]
+    );
+    assert!(!output.parent().unwrap().exists());
+    assert!(projects.join("-a/memory").exists());
 }

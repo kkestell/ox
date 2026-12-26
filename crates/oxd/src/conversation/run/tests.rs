@@ -161,7 +161,7 @@ fn a_message_saved_after_its_agent_exits_starts_another() {
     let id = oxd.start("ending");
     let slot = oxd.sessions.slot(id).unwrap();
     // A send holds the slot as the session, whose agent is gone, waits to record its end.
-    let held = slot.lock().unwrap();
+    let held = slot.agent.lock().unwrap();
     held.as_ref().unwrap().send(Input::Park).unwrap();
     until("the agent exiting", || {
         oxd.sessions.agents.lock().unwrap().is_empty()
@@ -197,6 +197,6 @@ fn a_held_queue_starts_no_agent_once_its_own_parks() {
     );
     session.closed(Stop::Parked);
     sessions.ended(id, &mut session).unwrap();
-    assert!(sessions.slot(id).unwrap().lock().unwrap().is_none());
+    assert!(sessions.slot(id).unwrap().agent.lock().unwrap().is_none());
     assert_eq!(oxd.launches("held"), 1);
 }

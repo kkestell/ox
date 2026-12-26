@@ -26,6 +26,9 @@ stopping the work.
   - Open a session directly by URL. The browser tab shows its title.
 - Archive an idle session with its children, read its history, and unarchive
   them together.
+- Delete an idle session with its children for good, after a question that says
+  how many. Their transcripts, images and agents' saved conversations go. The
+  workspace and its files stay.
 
 ### Unread sessions and notifications
 
@@ -354,7 +357,6 @@ checklist.
 
 - Pin sessions, sort by recent activity, and show session age.
 - Generate short titles in the background or rename sessions manually.
-- Delete sessions permanently after confirmation.
 
 ### Drafts and follow-ups
 

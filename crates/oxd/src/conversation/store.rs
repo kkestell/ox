@@ -759,6 +759,28 @@ impl Store {
         Ok(changed)
     }
 
+    /// Delete the sessions in `family`, a parent before its children, none of which has an agent.
+    pub fn delete(&self, family: &[i64]) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for id in family.iter().rev() {
+            for sql in [
+                // Those of messages still in the inbox go with it.
+                "DELETE FROM images WHERE id IN (
+                    SELECT json_extract(value, '$.id')
+                        FROM items, json_each(body, '$.Message.images') WHERE session=?1
+                    UNION SELECT json_extract(body, '$.image.id') FROM outputs WHERE session=?1)",
+                "DELETE FROM inbox WHERE session=?1",
+                "DELETE FROM outputs WHERE session=?1",
+                "DELETE FROM items WHERE session=?1",
+                "DELETE FROM sessions WHERE id=?1",
+            ] {
+                tx.execute(sql, [id])?;
+            }
+        }
+        Ok(tx.commit()?)
+    }
+
     pub fn save(&self, id: i64, session: &Session) -> Result<()> {
         let unsaved = session.unsaved();
         let mut db = self.db.lock().unwrap();

@@ -41,6 +41,10 @@
   background: var(--color-accent);
 }
 
+:where(.destructive) {
+  color: var(--color-error);
+}
+
 :where(.prominent:disabled) {
   background: var(--color-fill);
 }

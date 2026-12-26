@@ -288,6 +288,11 @@ test("a draft becomes a session whose conversation, settings, and life the page 
 
   await page.model.archive(id);
   await other.until((state) => state.server?.watched?.archived === true);
+
+  await page.model.deleteSession(id);
+  await other.until(({ route }) => route.kind === "none");
+  expect(page.model.state.server?.sessions.has(id)).toBe(false);
+  expect(page.model.state.dialog).toBeNull();
   page.stop();
   other.stop();
 });

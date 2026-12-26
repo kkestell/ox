@@ -30,6 +30,25 @@ final class SidebarTests: OxUITestCase {
         expectExists(session, "starting a session leaves the workspace open")
     }
 
+    func testASessionIsDeletedOnceConfirmed() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [
+                SessionSpec(workspace: "alpha", prompt: "keep this"),
+                SessionSpec(workspace: "alpha", prompt: "delete this"),
+            ]))
+        let session = app.session(fixture.sessions[1].id)
+        expectExists(session)
+        openMenu(of: session)
+        activate(app.element("Delete Session…"))
+        let delete = app.buttons["Delete"].firstMatch
+        expectExists(delete)
+        expectExists(app.text("You can’t undo this. Files in the workspace stay."))
+        activate(delete)
+        expectGone(session)
+        expectExists(app.session(fixture.sessions[0].id))
+    }
+
     // Changes no session is at list under their workspace, and open.
     func testACheckoutWithUnfinishedWorkShowsItsChanges() throws {
         try launch(Spec(workspaces: [

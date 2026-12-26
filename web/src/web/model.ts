@@ -13,7 +13,7 @@ import type {
   SessionId,
   Snapshot,
 } from "./session";
-import { type Draft, folderName, workspaceName } from "./groups";
+import { type Draft, folderName, sessionTitle, workspaceName } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
 import {
@@ -140,6 +140,13 @@ export type Dialog =
   | { kind: "renameWorkspace"; path: string; name: string }
   /** Asks whether to remove the workspace at `path`, which goes by `name`. */
   | { kind: "removeWorkspace"; path: string; name: string }
+  /** Asks whether to delete `session` and its `children`, by their number. */
+  | {
+      kind: "deleteSession";
+      session: SessionId;
+      title: string;
+      children: number;
+    }
   /** Asks whether to unpair every device. */
   | { kind: "unpair" }
   | { kind: "alert"; title: string; message: string };
@@ -289,6 +296,17 @@ export class Model {
       const listed = new Set(message.workspaces.map(({ path }) => path));
       for (const { id, cwd } of this.state.drafts.values()) {
         if (!listed.has(cwd)) this.discardDraft(id);
+      }
+    }
+    if (message.type === "snapshot" || message.type === "sessions.deleted") {
+      this.dropUnlisted();
+    }
+    if (message.type === "sessions.deleted") {
+      const { route } = this.state;
+      if (route.kind === "session" && message.sessions.includes(route.id)) {
+        // Back should not return to it.
+        this.host.replace(pathOf({ kind: "none" }));
+        this.arrive({ kind: "none" });
       }
     }
     if (server?.watched) this.recoverEdit(server.watched.id);
@@ -1094,6 +1112,33 @@ export class Model {
       type: "session.unarchive",
       session,
     });
+  }
+
+  /** Asks the user before deleting `session` and its children. */
+  showDeleteSession(session: SessionId) {
+    const sessions = this.state.server?.sessions;
+    const found = sessions?.get(session);
+    if (!sessions || !found) return;
+    const children = [...sessions.values()].filter(
+      ({ parent }) => parent === session,
+    ).length;
+    const title = sessionTitle(found);
+    this.set({ dialog: { kind: "deleteSession", session, title, children } });
+  }
+
+  async deleteSession(session: SessionId) {
+    await this.run("Can’t Delete Session", {
+      type: "session.delete",
+      session,
+    });
+  }
+
+  /** Drops what the user has not sent to sessions that were deleted. */
+  private dropUnlisted() {
+    const { server, composing, editing } = this.state;
+    const listed = <T>(all: ReadonlyMap<SessionId, T>) =>
+      new Map([...all].filter(([id]) => server?.sessions.has(id)));
+    this.set({ composing: listed(composing), editing: listed(editing) });
   }
 
   /** Asks one of `session`'s shell commands to end. */

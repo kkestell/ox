@@ -407,6 +407,8 @@ export type RequestBody =
   | { type: "stop_process"; session: number; process: string }
   | { type: "interrupt"; session: number; work: number }
   | { type: "archive_session"; session: number; archived: boolean }
+  /** Its children go too. Refused when archiving is. */
+  | { type: "delete_session"; session: number }
   /** Sends what is known of repositories, and then every change. */
   | { type: "git"; request: "watch" }
   /** Has oxd look again at the repositories that directories are in. */
@@ -435,6 +437,7 @@ export type Response = { id: number } & (
   /** The code for a device to read; null if oxd has no port for devices. */
   | { type: "pairing"; code: string | null }
   | { type: "session"; session: SessionInfo }
+  | { type: "sessions_deleted"; sessions: readonly number[] }
   /** Every workspace, in no order. */
   | { type: "workspaces"; workspaces: Workspace[] }
   /** The one added, or already there. */

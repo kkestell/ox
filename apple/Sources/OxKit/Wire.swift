@@ -663,6 +663,8 @@ public enum Request: Sendable, Equatable {
     case stopProcess(session: String, process: String)
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
+    /// Its children go too. Refused when archiving is.
+    case delete(session: String)
     case watchRepositories
     /// Looks again at the repositories the directories are in.
     case refreshRepositories(directories: [String])
@@ -781,6 +783,7 @@ private struct Line: Encodable {
         case .archive(let session, let archived):
             try open("archive_session", session)
             try set("archived", archived)
+        case .delete(let session): try open("delete_session", session)
         case .watchRepositories: try git("watch")
         case .refreshRepositories(let directories):
             try git("refresh")
@@ -813,6 +816,8 @@ public enum Response: Sendable, Equatable {
     case pairing(DevicePairing)
     /// A new or changed session.
     case session(Session)
+    /// These sessions were deleted for good.
+    case sessionsDeleted([String])
     /// Replaces the workspaces.
     case workspaces([Workspace])
     /// The path of the workspace added, or already there.
@@ -859,6 +864,7 @@ struct ResponseLine: Decodable {
             case "harness_models": .chosenModels(try fields.get("models"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
             case "session": .session(try fields.get("session"))
+            case "sessions_deleted": .sessionsDeleted(try fields.get("sessions", as: [Int].self).map(String.init))
             case "workspaces": .workspaces(try fields.get("workspaces"))
             case "workspace": .workspace(try fields.get("path"))
             case "usage": .usage(try fields.get("usage"))

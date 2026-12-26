@@ -12,5 +12,8 @@ serde_json = { workspace = true, features = ["std"] }
 ox-harness.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

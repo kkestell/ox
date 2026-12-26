@@ -39,6 +39,10 @@ class OxUITestCase: XCTestCase {
         element.tap()
     }
 
+    func openMenu(of element: XCUIElement) {
+        element.press(forDuration: 1)
+    }
+
     // showSidebar goes back from the session to the sidebar.
     func showSidebar() {
         back()

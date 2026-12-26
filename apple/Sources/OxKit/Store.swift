@@ -174,6 +174,14 @@ public struct Renaming: Sendable, Equatable {
     public fileprivate(set) var text: String
 }
 
+// Deletion is the question whether to delete a session and its children, by
+// their number.
+public struct Deletion: Sendable, Equatable {
+    let session: String
+    public let title: String
+    public let children: Int
+}
+
 // Notifier shows a Notice outside the app, and takes it back.
 @MainActor
 public protocol Notifier {
@@ -260,6 +268,8 @@ public final class Store {
     public private(set) var failure: String?
     // removing is the workspace whose removal waits for the user to confirm.
     public private(set) var removing: Workspace?
+    // deleting is the session whose deletion waits for the user to confirm.
+    public private(set) var deleting: Deletion?
     // renaming is the Rename prompt, while it shows.
     public private(set) var renaming: Renaming?
     // images are the selected session's stored images the transcript has
@@ -1706,8 +1716,12 @@ public final class Store {
 
     // canArchive is whether the session is not archived, and it and every
     // session beneath it are quiet, as oxd requires.
-    public func canArchive(_ id: String) -> Bool {
-        guard available(id), let listing, let session = session(id), !session.archived else { return false }
+    public func canArchive(_ id: String) -> Bool { session(id)?.archived == false && canDelete(id) }
+
+    // canDelete is whether the session, archived or not, and every session
+    // beneath it are quiet, as oxd requires.
+    public func canDelete(_ id: String) -> Bool {
+        guard available(id), let listing, let session = session(id) else { return false }
         return listing.family(session).allSatisfy { !$0.isWorking }
     }
 
@@ -1738,6 +1752,44 @@ public final class Store {
 
     public func unarchive(_ id: String) {
         if canUnarchive(id) { act(.archive(session: id, false), .unarchive(id)) }
+    }
+
+    // askToDelete asks the user to confirm deleting the session.
+    public func askToDelete(_ id: String) {
+        guard canDelete(id), let listing, let session = session(id) else { return }
+        deleting = Deletion(session: id, title: session.label, children: listing.family(session).count - 1)
+    }
+
+    // delete answers the question yes.
+    public func delete() {
+        guard let deletion = deleting else { return }
+        deleting = nil
+        change("Delete Session", .delete(session: deletion.session))
+    }
+
+    // dismissDeletion answers the question no.
+    public func dismissDeletion() {
+        deleting = nil
+    }
+
+    // dropUnlisted ends the chats of the sessions that were deleted, and their
+    // requests. A selected one leaves nothing selected.
+    private func dropUnlisted() {
+        guard let listing else { return }
+        let gone = Set(texts.keys).union(chats.keys)
+            .subtracting(listing.sessions.keys).subtracting(newSessions.map(\.id))
+        forget {
+            switch $0 {
+            case .chat(let id), .followUp(let id), .answer(let id, _): gone.contains(id)
+            default: false
+            }
+        }
+        for id in gone {
+            chats.removeValue(forKey: id)
+            texts.removeValue(forKey: id)
+        }
+        if let selectedSession, session(selectedSession) == nil { select(item: nil) }
+        saveDrafts()
     }
 
     // MARK: Git changes
@@ -1953,6 +2005,10 @@ public final class Store {
                 askEfforts(session.id)
                 markSeen()
             }
+        case .sessionsDeleted(let ids):
+            listing?.remove(ids)
+            dropUnlisted()
+            withdrawNotices()
         case .workspaces(let new):
             guard watch!.arriving == nil else {
                 watch!.arriving!.listing.workspaces = new
@@ -1974,13 +2030,14 @@ public final class Store {
     }
 
     // settleListing replaces the listing whole. A draft whose workspace is
-    // gone ends.
+    // gone ends, and so does what the user composed for a deleted session.
     private func settleListing() {
         guard let arrived = watch?.arriving else { return }
         watch!.arriving = nil
         listing = arrived.listing
         usage = arrived.usage
         dropHomelessDrafts()
+        dropUnlisted()
         settleDrafts()
         withdrawNotices()
         if let id = selection?.chat {

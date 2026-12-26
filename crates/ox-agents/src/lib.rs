@@ -1,5 +1,6 @@
 //! The harnesses this build runs, behind one interface. The only crate that names them.
 
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -106,6 +107,18 @@ impl Harness {
         match self {
             Self::Claude => ox_claude::listed(line),
             Self::Native => ox_native::listed(line),
+        }
+    }
+
+    /// Delete what the harness saved of the conversation of `session`, whose agent has ended, if
+    /// anything. `home` is its own directory.
+    ///
+    /// # Errors
+    /// A file can't be deleted.
+    pub fn delete(self, home: &Path, session: i64) -> io::Result<()> {
+        match self {
+            Self::Claude => ox_claude::delete(home, session),
+            Self::Native => ox_native::delete(home, session),
         }
     }
 }

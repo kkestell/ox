@@ -148,6 +148,8 @@ export type SessionEvent =
   | { type: "workspaces"; workspaces: readonly Workspace[] }
   /** A session was added or its summary changed. */
   | { type: "session"; session: SessionSummary }
+  /** These sessions were deleted for good. */
+  | { type: "sessions.deleted"; sessions: readonly SessionId[] }
   /** The usage of a subscription changed; this is the whole new list. */
   | { type: "usage"; usage: readonly Usage[] }
   /** oxd looked at a repository again. One without checkouts is gone. */
@@ -274,6 +276,8 @@ export type Command =
   /** Archives an idle session, ending its process. */
   | { type: "session.archive"; session: SessionId }
   | { type: "session.unarchive"; session: SessionId }
+  /** Deletes an idle session and its children for good. */
+  | { type: "session.delete"; session: SessionId }
   /** Sets a session's approval mode, for the tool calls that come after. */
   | { type: "session.mode"; session: SessionId; mode: ApprovalMode }
   /** Runs a tool call waiting for approval. */

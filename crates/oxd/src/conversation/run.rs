@@ -9,7 +9,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -83,7 +83,12 @@ pub(crate) struct Sessions {
 /// Where to reach a session's agent, if it has one. Its lock is held to launch the agent, to
 /// record its end and to change the session without one, so a session has one agent at most and
 /// waits for no other session's.
-type Slot = Mutex<Option<SyncSender<Input>>>;
+#[derive(Default)]
+struct Slot {
+    agent: Mutex<Option<SyncSender<Input>>>,
+    /// Told when the agent has ended.
+    ended: Condvar,
+}
 
 /// The session an agent process serves.
 struct Holder {
@@ -112,9 +117,17 @@ impl Summaries {
         Watch::publish(&mut self.watchers, &Arc::from([row]));
     }
 
-    /// Change the row of session `id`, which exists, and tell the watchers.
+    /// The row of session `id`.
+    fn row(&self, id: i64) -> Result<&SessionInfo> {
+        let row = self.rows.get(&id);
+        row.with_context(|| format!("no session {id}"))
+    }
+
+    /// Change the row of session `id`, unless it was deleted, and tell the watchers.
     fn update(&mut self, id: i64, update: impl FnOnce(&mut SessionInfo)) {
-        let info = self.rows.get_mut(&id).expect("every session has a row");
+        let Some(info) = self.rows.get_mut(&id) else {
+            return;
+        };
         update(info);
         let row = ResponseBody::Session {
             session: info.clone(),
@@ -410,7 +423,7 @@ impl Sessions {
     pub fn open_conversation(&self, id: i64, span: Span, watch: &Arc<Watch>) -> Result<()> {
         let slot = self.slot(id)?;
         loop {
-            let agent = slot.lock().unwrap();
+            let agent = slot.agent.lock().unwrap();
             let Some(live) = agent.clone() else {
                 watch.snapshot(self.store.history(id, span)?);
                 if let Span::Newest(_) = span {
@@ -481,7 +494,10 @@ impl Sessions {
                 conversation: session.conversation.as_deref(),
                 message,
             };
-            let slot = Arc::new(Mutex::new(Some(input.clone())));
+            let slot = Arc::new(Slot {
+                agent: Mutex::new(Some(input.clone())),
+                ended: Condvar::new(),
+            });
             let first = self.create(&mut self.summaries.lock().unwrap(), &new, &slot)?;
             session.wait(vec![first]);
             let holder = Holder {
@@ -599,7 +615,7 @@ impl Sessions {
         let (directory, turn) = self.reach((id, &input), &parent.directory, &path, call)?;
         let slot = Arc::<Slot>::default();
         // Until the agent starts, so nothing else can reach the session first.
-        let mut agent = slot.lock().unwrap();
+        let mut agent = slot.agent.lock().unwrap();
         let child = self.store.reserve()?;
         let mut list = self.summaries.lock().unwrap();
         // Under the lock, so the parent, which is at work, is not archived meanwhile.
@@ -609,12 +625,12 @@ impl Sessions {
             child: Some((id, name)),
             directory: &directory,
             harness: harness.id(),
-            mode: list.rows[&id].mode,
+            mode: list.row(id)?.mode,
             state: State::Stopped(Stop::Parked),
             settings: &settings,
             conversation: None,
             message: &Message {
-                from: Author::Session(list.rows[&id].name.clone()),
+                from: Author::Session(list.row(id)?.name.clone()),
                 text: message,
                 images: Vec::new(),
                 skill: None,
@@ -641,7 +657,7 @@ impl Sessions {
         (call, tool, arguments): (&str, &str, Value),
     ) -> Result<(String, Permit)> {
         let directory = existing(&Path::new(current).join(path))?;
-        let asks = self.manual(id) && !directory.starts_with(current);
+        let asks = self.manual(id)? && !directory.starts_with(current);
         let turn = permit(
             input,
             asks.then(|| approval(call, tool, &directory, arguments)),
@@ -672,7 +688,7 @@ impl Sessions {
         let (id, input) = self.holder(&caller.token)?;
         let directory = self.directory(id)?;
         let plan = Plan::new(call, Path::new(&directory))?;
-        let asks = self.manual(id)
+        let asks = self.manual(id)?
             && plan.needs_approval()
             && !self.reads_skill(&directory, &plan)
             && !self.reads_output(id, &plan);
@@ -696,7 +712,7 @@ impl Sessions {
     /// allow it.
     pub fn call_web(&self, caller: &Caller, call: &WebCall) -> Result<Output> {
         let (id, input) = self.holder(&caller.token)?;
-        let approval = if self.manual(id) {
+        let approval = if self.manual(id)? {
             Some(named_approval(&caller.call, call, Path::new(""))?)
         } else {
             None
@@ -717,9 +733,7 @@ impl Sessions {
     /// Where session `id`'s tools work.
     fn directory(&self, id: i64) -> Result<String> {
         let list = self.summaries.lock().unwrap();
-        let info = list.rows.get(&id);
-        let info = info.with_context(|| format!("no session {id}"))?;
-        Ok(info.directory.clone())
+        Ok(list.row(id)?.directory.clone())
     }
 
     /// Look again at the repository session `id` works in, whose files its turn may have changed.
@@ -759,14 +773,15 @@ impl Sessions {
         })
     }
 
-    fn manual(&self, id: i64) -> bool {
-        self.summaries.lock().unwrap().rows[&id].mode == ApprovalMode::Manual
+    fn manual(&self, id: i64) -> Result<bool> {
+        let list = self.summaries.lock().unwrap();
+        Ok(list.row(id)?.mode == ApprovalMode::Manual)
     }
 
     /// Change when session `id`'s tool calls need approval, from the next call on.
     pub fn set_mode(&self, id: i64, mode: ApprovalMode) -> Result<()> {
         let mut list = self.summaries.lock().unwrap();
-        ensure!(list.rows.contains_key(&id), "no session {id}");
+        list.row(id)?;
         // Under the lock, so changes are published in the order they are saved.
         self.store.set_mode(id, mode)?;
         list.update(id, |info| info.mode = mode);
@@ -778,7 +793,7 @@ impl Sessions {
         let (id, _) = self.holder(token)?;
         let (to, from) = {
             let list = self.summaries.lock().unwrap();
-            let sender = &list.rows[&id];
+            let sender = list.row(id)?;
             let mut rows = list.rows.values();
             let to = rows
                 .find(|s| s.name == to && (s.parent == Some(id) || sender.parent == Some(s.id)))
@@ -819,12 +834,12 @@ impl Sessions {
     /// Archive or unarchive the child `name` of the session whose agent holds `token`.
     pub fn archive_child(&self, token: &str, name: &str, archived: bool) -> Result<()> {
         let (child, _) = self.child(token, name)?;
-        self.archive(child, archived)
+        self.archive(child, archived).map(|_| ())
     }
 
     /// Archive session `id` and its children, stopping their idle agents and shell commands, or
-    /// unarchive them.
-    pub fn archive(&self, id: i64, archived: bool) -> Result<()> {
+    /// unarchive them. Returns their IDs.
+    pub fn archive(&self, id: i64, archived: bool) -> Result<Vec<i64>> {
         let family = {
             let mut list = self.summaries.lock().unwrap();
             // Under the lock, so changes are published in the order they are saved.
@@ -840,14 +855,49 @@ impl Sessions {
             Watch::publish(&mut list.watchers, &rows);
             family
         };
-        for id in family.into_iter().filter(|_| archived) {
+        for &id in family.iter().filter(|_| archived) {
             self.abandon_processes(id, None);
             let slot = self.slot(id)?;
-            let agent = slot.lock().unwrap().clone();
+            let agent = slot.agent.lock().unwrap().clone();
             if let Some(agent) = agent {
                 let _ = agent.send(Input::Park);
             }
         }
+        Ok(family)
+    }
+
+    /// Delete session `id` and its children for good, with the conversations their agents saved,
+    /// once their idle agents and shell commands have ended.
+    pub fn delete(&self, id: i64) -> Result<()> {
+        // So none of them takes work meanwhile.
+        let mut family = self.archive(id, true)?;
+        // A parent comes before its children, and two deletions lock slots in one order.
+        family.sort_unstable();
+        let slots = family.iter().map(|&id| self.slot(id));
+        let slots = slots.collect::<Result<Vec<_>>>()?;
+        let ended = slots.iter().map(|slot| {
+            let agent = slot.agent.lock().unwrap();
+            slot.ended.wait_while(agent, |agent| agent.is_some())
+        });
+        let _agents = ended.collect::<Result<Vec<_>, _>>().unwrap();
+        for &id in &family {
+            self.drop_processes(id)?;
+            let harness = self.summaries.lock().unwrap().row(id)?.harness.clone();
+            // One this build no longer runs has no crate that knows its files.
+            if let Ok(harness) = self::harness(&harness) {
+                let deleted = harness.delete(&self.home(harness)?, id);
+                deleted.with_context(|| format!("deleting the conversation {id}"))?;
+            }
+        }
+        let mut list = self.summaries.lock().unwrap();
+        self.store.delete(&family)?;
+        for id in &family {
+            self.slots.lock().unwrap().remove(id);
+            self.stopped.lock().unwrap().remove(id);
+            list.rows.remove(id);
+        }
+        let deleted = ResponseBody::SessionsDeleted { sessions: family };
+        Watch::publish(&mut list.watchers, &Arc::from([deleted]));
         Ok(())
     }
 
@@ -859,7 +909,7 @@ impl Sessions {
         let child = rows
             .find(|s| s.name == name && s.parent == Some(id))
             .with_context(|| format!("you have no child named {name}"))?;
-        Ok((child.id, Author::Session(list.rows[&id].name.clone())))
+        Ok((child.id, Author::Session(list.row(id)?.name.clone())))
     }
 
     /// The session whose running agent holds `token`, and the way to it.
@@ -934,7 +984,7 @@ impl Sessions {
         queued: bool,
     ) -> Result<()> {
         let slot = self.slot(id)?;
-        let mut agent = slot.lock().unwrap();
+        let mut agent = slot.agent.lock().unwrap();
         // Under the lock, so a session that is ending finds the message or is gone.
         let (prompt, paused) = self.store.enqueue(id, message, queued)?;
         if let Some(session) = agent.clone() {
@@ -954,10 +1004,13 @@ impl Sessions {
         self.store.image(id)
     }
 
-    /// Have session `id`'s agent take what waits for it, starting one if none runs.
+    /// Have session `id`'s agent take what waits for it, starting one if none runs, unless the
+    /// session was deleted.
     fn resume(self: &Arc<Self>, id: i64) {
-        let slot = self.slot(id).expect("every session has a slot");
-        let mut agent = slot.lock().unwrap();
+        let Ok(slot) = self.slot(id) else {
+            return;
+        };
+        let mut agent = slot.agent.lock().unwrap();
         if let Some(session) = agent.clone() {
             drop(agent);
             let _ = session.send(Input::Prompted);
@@ -994,12 +1047,12 @@ impl Sessions {
 
     pub fn request(self: &Arc<Self>, id: i64, action: Action) -> Result<()> {
         let slot = self.slot(id)?;
-        let agent = slot.lock().unwrap();
+        let agent = slot.agent.lock().unwrap();
         let Some(session) = agent.clone() else {
             return match action {
                 Action::Configure(setting, value) => {
                     let mut list = self.summaries.lock().unwrap();
-                    let info = &list.rows[&id];
+                    let info = list.row(id)?;
                     let mut pending = Pending::new(info.pending.clone());
                     pending.choose(&info.settings, setting, value)?;
                     self.store.configure(id, pending.values())?;
@@ -1009,7 +1062,7 @@ impl Sessions {
                 Action::Cancel => self.store.recall(id),
                 Action::Read(unread) => {
                     let mut list = self.summaries.lock().unwrap();
-                    if list.rows[&id].unread.as_ref() == Some(&unread) {
+                    if list.row(id)?.unread.as_ref() == Some(&unread) {
                         self.store.set_unread(id, None)?;
                         list.update(id, |info| info.unread = None);
                     }
@@ -1153,8 +1206,10 @@ impl Sessions {
     /// concern. That is saved with the failure, as the next oxd tells nobody.
     fn ended(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
         let slot = self.slot(id)?;
-        let mut agent = slot.lock().unwrap();
+        let mut agent = slot.agent.lock().unwrap();
         *agent = None;
+        // Which waits for the lock, and so for what follows.
+        slot.ended.notify_all();
         // The agent may have stopped before the session heard of the last messages.
         let failed = self.store.waiting(id).map(|waiting| session.left(waiting));
         let saved = self.save(id, session);
@@ -1177,7 +1232,7 @@ impl Sessions {
     fn undelivered(self: &Arc<Self>, id: i64, failure: &str) -> Result<()> {
         let waiting = self.store.waiting(id)?;
         let mut list = self.summaries.lock().unwrap();
-        let parent = list.rows[&id].parent;
+        let parent = list.row(id)?.parent;
         let (user, report) = undelivered(parent, &waiting, failure);
         if user {
             let unread = uuid::Uuid::new_v4().to_string();

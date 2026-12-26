@@ -33,6 +33,8 @@ public struct Listing: Sendable, Equatable {
 
     mutating func put(_ session: Session) { sessions[session.id] = session }
 
+    mutating func remove(_ ids: [String]) { for id in ids { sessions[id] = nil } }
+
     /// The path of the session's workspace: where its eldest ancestor started, as a child can start
     /// elsewhere.
     public func workspace(of session: Session) -> String {

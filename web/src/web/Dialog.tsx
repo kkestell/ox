@@ -4,6 +4,13 @@ import styles from "./Dialog.module.css";
 import { folderName } from "./groups";
 import { type Dialog, store } from "./store";
 
+function deletedToo(children: number) {
+  if (children === 0) return "";
+  const sessions =
+    children === 1 ? "child session" : `${children} child sessions`;
+  return `This also deletes its ${sessions}. `;
+}
+
 function wording(dialog: Dialog) {
   switch (dialog.kind) {
     case "alert":
@@ -29,6 +36,11 @@ function wording(dialog: Dialog) {
         title: `Remove “${dialog.name}”?`,
         message: "The folder stays on disk.",
       };
+    case "deleteSession":
+      return {
+        title: `Delete “${dialog.title}”?`,
+        message: `${deletedToo(dialog.children)}You can’t undo this. Files in the workspace stay.`,
+      };
   }
 }
 
@@ -38,6 +50,7 @@ const actions = {
   addWorkspace: "Add",
   renameWorkspace: "Rename",
   removeWorkspace: "Remove",
+  deleteSession: "Delete",
 } as const;
 
 /**
@@ -56,6 +69,7 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
     addWorkspace: "Absolute path",
     renameWorkspace: "Name",
     removeWorkspace: null,
+    deleteSession: null,
     unpair: null,
     alert: null,
   }[dialog.kind];
@@ -88,6 +102,9 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
             break;
           case "removeWorkspace":
             void store.removeWorkspace(dialog.path);
+            break;
+          case "deleteSession":
+            void store.deleteSession(dialog.session);
         }
       }}
     >
@@ -121,7 +138,9 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
             <Button
               type="submit"
               value={dialog.kind}
-              variant="prominent"
+              variant={
+                dialog.kind === "deleteSession" ? "destructive" : "prominent"
+              }
               disabled={dialog.kind === "addWorkspace" && !text.startsWith("/")}
             >
               {actions[dialog.kind]}

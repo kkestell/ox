@@ -246,6 +246,8 @@ struct SessionActions: View {
             ActionButton("Archive", on: session, can: store.canArchive, act: store.archive)
                 .keyboardShortcut("a", modifiers: [.command, .control])
         }
+        Divider()
+        ActionButton("Delete Session…", role: .destructive, on: session, can: store.canDelete, act: store.askToDelete)
     }
 }
 
@@ -264,22 +266,25 @@ struct DraftActions: View {
 // can refuses it.
 struct ActionButton<Target>: View {
     let title: String
+    let role: ButtonRole?
     let target: Target?
     let can: @MainActor (Target) -> Bool
     let act: @MainActor (Target) -> Void
 
     init(
-        _ title: String, on target: Target?, can: @escaping @MainActor (Target) -> Bool,
+        _ title: String, role: ButtonRole? = nil, on target: Target?,
+        can: @escaping @MainActor (Target) -> Bool,
         act: @escaping @MainActor (Target) -> Void
     ) {
         self.title = title
+        self.role = role
         self.target = target
         self.can = can
         self.act = act
     }
 
     var body: some View {
-        Button(title) { if let target { act(target) } }
+        Button(title, role: role) { if let target { act(target) } }
             .disabled(!(target.map(can) ?? false))
     }
 }
