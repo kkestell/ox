@@ -475,7 +475,7 @@ fn a_family_is_archived_and_restored_together() {
 fn an_agent_retitles_its_session_for_good_but_a_child_keeps_its_name() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
-    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let agent = Agent::working(&paths, ApprovalMode::Manual);
     let title = || session(&paths, "project-1").title;
     assert_eq!(title(), "wait");
     let renamed = json!({"title":"Fix the parser"});
@@ -487,10 +487,10 @@ fn an_agent_retitles_its_session_for_good_but_a_child_keeps_its_name() {
         "a title is one line of up to 80 characters"
     );
 
-    fs::create_dir(paths.state().join("kid")).unwrap();
-    let kid = json!({"name":"kid", "message":"wait", "directory":"../kid"});
+    fs::create_dir(paths.state().join("project/kid")).unwrap();
+    let kid = json!({"name":"kid", "message":"wait", "directory":"kid"});
     agent.call("create_session", &kid).unwrap();
-    let refused = call(&paths, "kid", "rename_session", &renamed).unwrap_err();
+    let refused = call(&paths, "project/kid", "rename_session", &renamed).unwrap_err();
     assert!(refused.contains("goes by its name"), "{refused}");
 
     // The next oxd has the agent go on, so both the list and the running session have the title.

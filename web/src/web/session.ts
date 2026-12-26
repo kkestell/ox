@@ -81,7 +81,7 @@ export type SessionSummary = {
   origin: string;
   /** The absolute directory its tools work in, which its agent can change. */
   cwd: string;
-  /** What the session is called: the start of its first prompt. */
+  /** The title its agent gave it, or else the start of its first prompt. */
   title: string | null;
   /** Orders sessions, the latest highest. */
   updatedAt: number;

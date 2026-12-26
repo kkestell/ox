@@ -29,14 +29,6 @@ fn title(text: &str) -> String {
         .collect()
 }
 
-/// The title `item` gives its session, or none.
-fn titled(item: &Item) -> String {
-    match item {
-        Item::Message(message) if message.from == Author::User => title(&message.text),
-        _ => String::new(),
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum State {
     Starting,
@@ -658,6 +650,9 @@ impl Session {
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.unsaved.taken.push(prompt.id);
+        if self.title.is_empty() && prompt.message.from == Author::User {
+            self.title = title(&prompt.message.text);
+        }
         self.add(Item::Message(prompt.message), Update::Taken(prompt.id));
     }
 
@@ -837,9 +832,6 @@ impl Session {
             self.unsaved.items.insert(index);
         }
         self.changed.insert(index, update);
-        if self.title.is_empty() {
-            self.title = titled(&item);
-        }
         self.items.push(item);
     }
 
