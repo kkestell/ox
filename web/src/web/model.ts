@@ -708,7 +708,6 @@ export class Model {
     if (!draft || draft.pending || offer?.state !== "offered") return;
     const kept = agent === draft.agent ? draft.picks : this.lastPicked(agent);
     const models = narrow(offer.models, agent, this.state.server?.chosen ?? []);
-    if (!models.some(({ id }) => id === model)) return;
     const picks = picksOf(models, { ...kept, model });
     this.putDraft({ ...draft, agent, picks, customized: true });
   }
