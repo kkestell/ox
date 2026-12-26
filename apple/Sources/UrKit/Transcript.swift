@@ -20,7 +20,7 @@ public struct ToolCall: Sendable, Equatable {
     public let name: String
     public let arguments: JSONValue
     public let status: Status
-    /// The text the agent got for it.
+    /// The text the agent got, omitted for successful calls with recorded output.
     public let result: String?
     /// What it did, once `urd` says.
     public internal(set) var output: Output?

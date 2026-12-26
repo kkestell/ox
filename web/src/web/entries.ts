@@ -48,7 +48,7 @@ export type ToolEntry = {
   status: ToolStatus;
   /** The call's input as the agent sent it. */
   input: unknown;
-  /** The text the agent got for it. */
+  /** The text the agent got, omitted for successful calls with recorded output. */
   result: string | null;
 };
 

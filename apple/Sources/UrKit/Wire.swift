@@ -415,7 +415,8 @@ public enum Item: Sendable, Equatable {
 
     case message(Message)
     case text(String, thinking: Bool, complete: Bool)
-    /// `id` is unique within the call's turn, and `result` is what the agent got.
+    /// `id` is unique within the call's turn. `result` holds what the agent got,
+    /// but is empty for successful calls with recorded output.
     case tool(id: String, name: String, arguments: JSONValue, status: CallStatus, result: [JSONValue])
     /// The end of a turn.
     case outcome(Outcome)
