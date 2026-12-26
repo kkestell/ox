@@ -542,6 +542,31 @@ pub struct Request {
     pub body: RequestBody,
 }
 
+/// A request of a user who browses files. None changes one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "request", rename_all = "snake_case")]
+pub enum FilesRequest {
+    /// List what is in a folder.
+    List {
+        /// The folder's absolute path.
+        path: String,
+    },
+    /// Read a file: `Text`, or `Image` if it is one an agent can read.
+    Read {
+        /// The file's absolute path.
+        path: String,
+    },
+}
+
+/// A file or folder in a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderEntry {
+    /// Its name.
+    pub name: String,
+    /// Whether it is a folder, or a symlink to one.
+    pub folder: bool,
+}
+
 /// Which items of a conversation to send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -839,6 +864,8 @@ pub enum RequestBody {
     },
     /// Ask about Git repositories.
     Git(GitRequest),
+    /// Browse folders and files.
+    Files(FilesRequest),
 }
 
 /// One response from `oxd`.
@@ -939,6 +966,16 @@ pub enum ResponseBody {
     Image {
         /// The file in base64.
         data: String,
+    },
+    /// What is in a folder, in no order, without what no one browses to, such as `.git`.
+    Folder {
+        /// Each file and folder.
+        entries: Vec<FolderEntry>,
+    },
+    /// The contents of a file that is text.
+    Text {
+        /// All of it.
+        text: String,
     },
     /// Replace the tool calls waiting for the user's approval, oldest first. The snapshot
     /// includes them only when there are some.
@@ -1706,6 +1743,34 @@ mod tests {
                 scan: 3,
             },
             r#"{"type":"repository","repository":{"id":"/a/.git","base":"main","checkouts":[{"path":"/a","head":"fix","changed":true,"unmerged":2}]},"scan":3}"#,
+        );
+    }
+
+    #[test]
+    fn files_have_their_wire_form() {
+        wire(
+            &RequestBody::Files(FilesRequest::List { path: "/a".into() }),
+            r#"{"type":"files","request":"list","path":"/a"}"#,
+        );
+        let entry = FolderEntry {
+            name: "src".into(),
+            folder: true,
+        };
+        wire(
+            &ResponseBody::Folder {
+                entries: vec![entry],
+            },
+            r#"{"type":"folder","entries":[{"name":"src","folder":true}]}"#,
+        );
+        wire(
+            &RequestBody::Files(FilesRequest::Read {
+                path: "/a/b".into(),
+            }),
+            r#"{"type":"files","request":"read","path":"/a/b"}"#,
+        );
+        wire(
+            &ResponseBody::Text { text: "red".into() },
+            r#"{"type":"text","text":"red"}"#,
         );
     }
 

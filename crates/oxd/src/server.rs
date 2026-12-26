@@ -12,9 +12,10 @@ use watch::{Replies, Streams, Subject};
 
 use anyhow::{Context, Result, bail};
 use ox_protocol::{
-    GitRequest, HarnessInfo, HarnessModel, Model, Output, Paths, Request, RequestBody, Response,
-    ResponseBody, SkillInfo, WorkspaceRequest, read_message, write_message,
+    FilesRequest, GitRequest, HarnessInfo, HarnessModel, Model, Output, Paths, Request,
+    RequestBody, Response, ResponseBody, SkillInfo, WorkspaceRequest, read_message, write_message,
 };
+use ox_tools::Contents;
 
 use crate::{
     conversation::{Action, Harness, Sessions},
@@ -292,6 +293,26 @@ fn git(
     }
 }
 
+/// Answer request `id` about files, which delays no other request.
+fn files(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    request: FilesRequest,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |_| {
+        Ok(match request {
+            FilesRequest::List { path } => ResponseBody::Folder {
+                entries: ox_tools::list_folder(Path::new(&path))?,
+            },
+            FilesRequest::Read { path } => match ox_tools::read_file(Path::new(&path))? {
+                Contents::Text(text) => ResponseBody::Text { text },
+                Contents::Image(image) => ResponseBody::Image { data: image.base64 },
+            },
+        })
+    })
+}
+
 fn workspace(sessions: &Sessions, request: WorkspaceRequest) -> anyhow::Result<ResponseBody> {
     match request {
         WorkspaceRequest::Add { path } => {
@@ -337,6 +358,7 @@ fn carry_out(
         }
         RequestBody::Workspace(request) => workspace(sessions, request),
         RequestBody::Git(request) => return git(client, streams, id, request),
+        RequestBody::Files(request) => return files(client, open, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => return list_models(client, open, id, harness),
         RequestBody::ListSkills { directory } => skills(sessions.list_skills(&directory)),

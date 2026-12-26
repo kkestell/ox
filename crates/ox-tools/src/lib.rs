@@ -1,7 +1,11 @@
-//! Ox's file and search tools: what a call would touch, and carrying it out.
+//! Ox's file and search tools: what a call would touch, and carrying it out. Also the folders
+//! and files that the user browses.
 
+mod browse;
 mod files;
 mod search;
+
+pub use browse::{Contents, list_folder, read_file};
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

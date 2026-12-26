@@ -65,6 +65,10 @@
 //! {"id":20,"type":"accepted"}
 //! {"id":7,"type":"read_image","image":"<id>"}
 //! {"id":7,"type":"image","data":"iVBORw0KGgo="}
+//! {"id":21,"type":"files","request":"list","path":"/tmp/my project"}
+//! {"id":21,"type":"folder","entries":[{"name":"src","folder":true},{"name":"README.md","folder":false}]}
+//! {"id":22,"type":"files","request":"read","path":"/tmp/my project/README.md"}
+//! {"id":22,"type":"text","text":"# Mine\n"}
 //! {"id":14,"type":"git","request":"watch"}
 //! {"id":14,"type":"snapshot_end"}
 //! {"id":15,"type":"git","request":"refresh","directories":["/tmp/my project"]}
@@ -104,10 +108,10 @@ pub use connection::Connection;
 pub use frame::{read_message, write_message};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, Caller, Decision, HarnessInfo, HarnessModel, Match, Output, Page,
-    ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request, RequestBody, Response,
-    ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span, Stop, ToolCall, WebCall,
-    Workspace, WorkspaceRequest,
+    Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
+    Match, Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
+    RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span,
+    Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::{ChildName, SessionTitle};

@@ -402,3 +402,57 @@ fn search_results_are_bounded_and_say_what_is_missing() {
 }
 
 const LINES: usize = 1000;
+
+#[test]
+fn a_folder_lists_all_that_a_user_browses_to() {
+    let place = place();
+    for path in ["src/a.rs", "target/b", ".git/c", ".DS_Store", ".gitignore"] {
+        place.put(path, "target\n");
+    }
+    symlink(&place.other, place.project.join("link")).unwrap();
+    symlink("nothing", place.project.join("broken")).unwrap();
+    let entries = list_folder(&place.project).unwrap().into_iter();
+    let mut entries: Vec<_> = entries.map(|entry| (entry.name, entry.folder)).collect();
+    entries.sort();
+    let expected = [
+        (".gitignore", false),
+        ("broken", false),
+        ("link", true),
+        ("src", true),
+        ("target", true),
+    ];
+    assert_eq!(
+        entries,
+        expected.map(|(name, folder)| (name.into(), folder))
+    );
+    list_folder(&place.project.join("missing")).unwrap_err();
+}
+
+#[test]
+fn a_file_reads_whole_as_text_or_an_image() {
+    let place = place();
+    let read = |path: &str| {
+        let contents = read_file(&place.project.join(path));
+        contents.map_err(|error| format!("{error:#}"))
+    };
+    let long = "red\n".repeat(1 << 18);
+    place.put("a.txt", &long);
+    assert_eq!(read("a.txt"), Ok(Contents::Text(long.clone())));
+    place.put("a.txt", long + "\n");
+    let refused = read("a.txt").unwrap_err();
+    assert!(
+        refused.ends_with("too large: text can have 1 MiB"),
+        "{refused}"
+    );
+    place.put("a.png", b"\x89PNG\r\n\x1a\n");
+    let image = ImageData {
+        media_type: ImageType::Png,
+        base64: "iVBORw0KGgo=".into(),
+    };
+    assert_eq!(read("a.png"), Ok(Contents::Image(image)));
+    for binary in [&b"red\0"[..], b"\xff"] {
+        place.put("a.bin", binary);
+        assert!(read("a.bin").unwrap_err().ends_with("is not text"));
+    }
+    assert!(read(".").unwrap_err().ends_with("is not a file"));
+}
