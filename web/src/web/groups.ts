@@ -126,10 +126,8 @@ export function groups(
     );
 }
 
-/** The parts of the session list, which the sidebar shows one at a time. */
-export const sections = ["active", "workspaces", "archived"] as const;
-
-export type Section = (typeof sections)[number];
+/** A part of the session list, which the sidebar shows one at a time. */
+export type Section = "active" | "workspaces" | "archived";
 
 /** A group as a section shows it. */
 export type ShownGroup = {

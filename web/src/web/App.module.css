@@ -39,8 +39,8 @@
 }
 
 /* One sidebar toggle, at the window's corner, over whichever header is
-   there, centered as that header's buttons are. The sidebar's header holds
-   its buttons at its end; the detail's leaves room while it is there. */
+   there, centered as that header's buttons are. The header leaves room for
+   it. */
 .corner {
   --icon-button-color: var(--color-label-secondary);
   position: absolute;
@@ -54,6 +54,7 @@
   border-bottom: 1px solid transparent;
 }
 
+.sidebarHeader::before,
 .sidebar[hidden] + .detail .header::before {
   flex: none;
   width: var(--icon-button-size);
@@ -218,6 +219,7 @@
 
   .corner,
   .window > [role="separator"],
+  .sidebarHeader::before,
   .sidebar[hidden] + .detail .header::before {
     display: none;
   }

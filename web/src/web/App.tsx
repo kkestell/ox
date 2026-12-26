@@ -30,7 +30,7 @@ import type { Panel } from "./route";
 import { Segments } from "./Segments";
 import { sessionAction } from "./sessionAction";
 import { SettingsDialog } from "./SettingsDialog";
-import { sectionTitles, Sidebar } from "./Sidebar";
+import { Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
 
 /** The title over the detail: what it shows. */
@@ -186,9 +186,9 @@ function SessionMenu({ id }: { id: SessionId }) {
 
 /** The parts of the session list, in the order the header shows them. */
 const sections = [
-  { value: "active", label: sectionTitles.active, icon: Zap },
-  { value: "workspaces", label: sectionTitles.workspaces, icon: Folder },
-  { value: "archived", label: sectionTitles.archived, icon: Archive },
+  { value: "active", label: "Active", icon: Zap },
+  { value: "workspaces", label: "Workspaces", icon: Folder },
+  { value: "archived", label: "Archived", icon: Archive },
 ] as const;
 
 const panels = {

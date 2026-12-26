@@ -302,13 +302,6 @@ function SessionItem({
   );
 }
 
-/** What each section goes by. */
-export const sectionTitles: Record<Section, string> = {
-  active: "Active",
-  workspaces: "Workspaces",
-  archived: "Archived",
-};
-
 const emptyTexts: Record<Section, string> = {
   active: "No Active Sessions",
   workspaces: "No Workspaces",
