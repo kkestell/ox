@@ -35,6 +35,11 @@ function shape(tabs: Tabs) {
   );
 }
 
+/** The tab of each pane that the next file opened in it replaces. */
+function ephemerals(tabs: Tabs) {
+  return placements(tabs).panes.map(({ pane }) => pane.ephemeral);
+}
+
 function boxes(tabs: Tabs) {
   return placements(tabs).panes.map(({ box }) => Object.values(box));
 }
@@ -47,20 +52,27 @@ test("a file opens after the tab shown, and the next one takes its place", () =>
   const one = openFile(chatAlone, a);
   expect(shape(one)).toEqual(["chat [/a]"]);
   expect(chatShown(one)).toBe(false);
-  expect(one.ephemeral).toBe(a);
+  expect(ephemerals(one)).toEqual([a]);
   const kept = openFile(showTab(having(a, b), a), c);
   expect(shape(kept)).toEqual(["chat /a [/c] /b"]);
-  // Wherever the tab is, and whichever pane was used last.
-  const elsewhere = openFile(showTab(openFile(three, c), chat), "/d");
-  expect(shape(elsewhere)).toEqual(["[chat]", "[/a]", "/b [/d]"]);
-  expect(activeTab(elsewhere)).toBe("/d");
+});
+
+test("a file opens in the pane last used, and leaves the others be", () => {
+  const both = openFile(showTab(openFile(three, c), chat), "/d");
+  expect(shape(both)).toEqual(["chat [/d]", "[/a]", "/b [/c]"]);
+  expect(activeTab(both)).toBe("/d");
+  expect(ephemerals(both)).toEqual(["/d", null, c]);
+  const next = openFile(showTab(both, b), "/e");
+  expect(shape(next)).toEqual(["chat [/d]", "[/a]", "/b [/e]"]);
+  expect(ephemerals(keepTab(next, "/d"))).toEqual([null, null, "/e"]);
+  expect(ephemerals(closeTab(next, "/e"))).toEqual(["/d", null, null]);
 });
 
 test("a file already open is shown where it is, and replaces nothing", () => {
   const tabs = openFile(having(a), b);
   const shown = openFile(tabs, a);
   expect(shape(shown)).toEqual(["chat [/a] /b"]);
-  expect(shown.ephemeral).toBe(b);
+  expect(ephemerals(shown)).toEqual([b]);
   expect(showTab(shown, a)).toBe(shown);
   expect(activeTab(openFile(showTab(three, chat), b))).toBe(b);
 });
@@ -98,7 +110,7 @@ test("a tab moves among the tabs of any pane, and stays there", () => {
   const tabs = openFile(having(a, b), c);
   const first = moveTab(tabs, c, 1, { before: chat });
   expect(shape(first)).toEqual(["[/c] chat /a /b"]);
-  expect(first.ephemeral).toBeNull();
+  expect(ephemerals(first)).toEqual([null]);
   expect(shape(moveTab(tabs, chat, 1, { before: null }))).toEqual([
     "/a /b /c [chat]",
   ]);

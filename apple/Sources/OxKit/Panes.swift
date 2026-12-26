@@ -14,6 +14,8 @@ public struct Pane: Sendable, Equatable, Identifiable {
     public let id: Int
     public fileprivate(set) var tabs: [PaneTab]
     public fileprivate(set) var shown: PaneTab
+    /// The file whose tab the next one opened in the pane replaces, if any.
+    public fileprivate(set) var ephemeral: String?
 }
 
 /// Where a dragged tab lands.
@@ -53,8 +55,6 @@ public struct Panes: Sendable, Equatable {
     private var root = Node.pane(Pane(id: 0, tabs: [.chat], shown: .chat))
     /// The pane last clicked or focused, which files open in.
     public private(set) var active = 0
-    /// The file whose tab the next one opened replaces, if any.
-    public private(set) var ephemeral: String?
     /// Panes and splits share their IDs.
     private var nextID = 1
 
@@ -101,24 +101,27 @@ public struct Panes: Sendable, Equatable {
         show(tabs[(place % tabs.count + tabs.count) % tabs.count])
     }
 
-    /// Shows the file. One without a tab takes the ephemeral tab's place or, without one, gets an
-    /// ephemeral tab in the active pane, after the tab shown there.
+    /// Shows the file. One without a tab gets an ephemeral one in the active pane, in place of the
+    /// ephemeral tab there or else after the tab shown.
     public mutating func open(_ path: String) {
         let tab = PaneTab.file(path)
         if pane(of: tab) == nil {
-            if let old = ephemeral.map(PaneTab.file), let pane = pane(of: old) {
-                update(pane.id) { $0.tabs[$0.tabs.firstIndex(of: old)!] = tab }
-            } else {
-                update(active) { $0.tabs.insert(tab, at: $0.tabs.firstIndex(of: $0.shown)! + 1) }
+            update(active) {
+                if let old = $0.ephemeral {
+                    $0.tabs[$0.tabs.firstIndex(of: .file(old))!] = tab
+                } else {
+                    $0.tabs.insert(tab, at: $0.tabs.firstIndex(of: $0.shown)! + 1)
+                }
+                $0.ephemeral = path
             }
-            ephemeral = path
         }
         show(tab)
     }
 
     /// Makes the file's tab one that opening another doesn't replace.
     public mutating func keep(_ path: String) {
-        if ephemeral == path { ephemeral = nil }
+        guard let pane = pane(of: .file(path)), pane.ephemeral == path else { return }
+        update(pane.id) { $0.ephemeral = nil }
     }
 
     /// Closes the file's tab. Its pane shows the tab that takes its place, or else the one before.

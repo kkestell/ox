@@ -261,7 +261,8 @@ private struct SessionContent: View {
                     if let session, composing {
                         ComposerView(store: store, session: session.id)
                             // Each session gets its own editor, which takes focus
-                            // as soon as the session is selected.
+                            // as soon as the session is selected, unless a file
+                            // was last used there.
                             .id(session.id)
                     }
                 }

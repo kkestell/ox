@@ -666,6 +666,15 @@ async function showFiles(capture: Capture, tab: Page) {
   await tab.mouse.up();
   await opened("Chat").click();
   await capture("44-split", tab.getByText("contacts = 2"));
+  // Shown again, the session still opens files in the pane last used, and so
+  // not over its chat.
+  await tab.getByText("contacts = 2").click();
+  await tab.goBack();
+  await opened("Chat").waitFor({ state: "detached" });
+  await tab.goForward();
+  await row(/how the detector/).click();
+  await tab.getByText("Both contacts close.").waitFor();
+  await tab.getByRole("textbox", { name: "Prompt" }).waitFor();
   await tab.getByRole("button", { name: "Files", exact: true }).click();
 }
 

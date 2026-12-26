@@ -151,7 +151,9 @@ private struct TabBar: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(pane.tabs, id: \.self) { tab in
-                        TabButton(store: store, tab: tab, shown: tab == pane.shown, active: active, drag: drag, drop: drop)
+                        TabButton(
+                            store: store, tab: tab, shown: tab == pane.shown,
+                            ephemeral: tab == pane.ephemeral.map(PaneTab.file), active: active, drag: drag, drop: drop)
                     }
                 }
             }
@@ -170,6 +172,7 @@ private struct TabButton: View {
     let store: Store
     let tab: PaneTab
     let shown: Bool
+    let ephemeral: Bool
     let active: Bool
     let drag: (PaneTab, CGPoint?) -> Void
     let drop: (PaneTab, CGPoint) -> Void
@@ -179,7 +182,7 @@ private struct TabButton: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            TabLabel(tab: tab, ephemeral: tab == store.panes.ephemeral.map(PaneTab.file))
+            TabLabel(tab: tab, ephemeral: ephemeral)
                 .foregroundStyle(shown && active ? .primary : .secondary)
             if case .file(let path) = tab {
                 Button {
@@ -234,7 +237,7 @@ private struct TabButton: View {
     }
 }
 
-// TabLabel is a tab's icon and name, in italics for the one that the next file
+// TabLabel is a tab's icon and name, in italics for one that the next file
 // replaces.
 private struct TabLabel: View {
     let tab: PaneTab

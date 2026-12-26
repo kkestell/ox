@@ -2,13 +2,16 @@ import XCTest
 
 // The files of a session, in tabs beside its chat.
 final class MacFilesTests: OxUITestCase {
-    private func launchFiles() throws {
-        try launch(Spec(
+    @discardableResult
+    private func launchFiles() throws -> Fixture {
+        let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha", files: ["src/a.swift": "let a = 1\n", "b.txt": "two\n", "c.txt": "three\n"])],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
+            sessions: [SessionSpec(workspace: "alpha", prompt: "long"), SessionSpec(workspace: "alpha", prompt: "Hello.")]),
+            selecting: 0)
         expectExists(app.text("Line 80."))
         app.checkBoxes["files"].click()
         expectExists(row("b.txt"))
+        return fixture
     }
 
     // row is a file's or folder's row in the tree.
@@ -93,5 +96,29 @@ final class MacFilesTests: OxUITestCase {
             .click(forDuration: 0.1, thenDragTo: tab("Chat").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         expectGone(divider)
         XCTAssertLessThan(tab("Chat").frame.minX, tab("b.txt").frame.minX)
+    }
+
+    // Files open in the pane last used, also after another session.
+    func testASessionKeepsThePaneLastUsed() throws {
+        let fixture = try launchFiles()
+        row("b.txt").click()
+        expectExists(source("two"))
+        tab("b.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .click(forDuration: 0.1, thenDragTo: source("two").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
+        expectExists(app.prompt, "the chat shows beside the file")
+        source("two").click()
+        app.session(fixture.sessions[1].id).click()
+        expectGone(tab("b.txt"))
+        app.session(fixture.sessions[0].id).click()
+        expectExists(source("two"))
+        row("c.txt").click()
+        expectExists(source("three"))
+        XCTAssertTrue(app.prompt.exists, "the file leaves the chat be")
+        app.prompt.click()
+        row("src").click()
+        row("a.swift").click()
+        expectExists(source("let a = 1"))
+        expectGone(app.prompt, "the file opens over the chat, last used")
+        XCTAssertTrue(source("three").exists, "the other pane keeps its file")
     }
 }

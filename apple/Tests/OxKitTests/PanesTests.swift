@@ -17,6 +17,8 @@ import Testing
 
     private func tabs(_ panes: Panes) -> [[PaneTab]] { panes.panes.map(\.tabs) }
 
+    private func ephemerals(_ panes: Panes) -> [String?] { panes.panes.map(\.ephemeral) }
+
     // sizes are those of the panes, in their order.
     private func sizes(_ panes: Panes) -> [CGSize] {
         let layout = panes.layout(in: room, bar: 30)
@@ -26,7 +28,7 @@ import Testing
     @Test func oneFileAtATimeIsEphemeral() {
         var panes = Panes()
         panes.open("a")
-        #expect(tabs(panes) == [[.chat, .file("a")]] && panes.ephemeral == "a" && !panes.shows(.chat))
+        #expect(tabs(panes) == [[.chat, .file("a")]] && ephemerals(panes) == ["a"] && !panes.shows(.chat))
         panes.show(.chat)
         panes.open("b")
         #expect(tabs(panes) == [[.chat, .file("b")]] && panes.shows(.file("b")))
@@ -35,22 +37,25 @@ import Testing
         panes.open("c")
         #expect(tabs(panes) == [[.chat, .file("c"), .file("b")]], "it opens after the tab shown")
         panes.open("b")
-        #expect(tabs(panes) == [[.chat, .file("c"), .file("b")]] && panes.ephemeral == "c", "an open file is shown")
+        #expect(tabs(panes) == [[.chat, .file("c"), .file("b")]] && ephemerals(panes) == ["c"], "an open file is shown")
         panes.close("c")
-        #expect(panes.ephemeral == nil && panes.shows(.file("b")))
+        #expect(ephemerals(panes) == [nil] && panes.shows(.file("b")))
     }
 
-    @Test func theEphemeralTabIsReplacedInItsOwnPane() {
+    @Test func eachPaneHasItsOwnEphemeralTab() {
         var panes = opened("a", "b")
         panes.drop(.file("b"), on: .split(pane: 0, .right))
         panes.open("c")
         panes.show(.file("a"))
         panes.open("d")
-        #expect(tabs(panes) == [[.chat, .file("a")], [.file("b"), .file("d")]])
-        #expect(panes.activePane.shown == .file("d") && panes.shows(.file("a")))
-        panes.drop(.file("d"), on: .tabs(pane: 0, index: 0))
-        #expect(panes.ephemeral == nil, "a dragged tab is kept")
-        #expect(tabs(panes) == [[.file("d"), .chat, .file("a")], [.file("b")]])
+        #expect(tabs(panes) == [[.chat, .file("a"), .file("d")], [.file("b"), .file("c")]], "it opens in the pane last used")
+        #expect(panes.activePane.shown == .file("d") && ephemerals(panes) == ["d", "c"])
+        panes.show(.file("b"))
+        panes.open("e")
+        #expect(tabs(panes) == [[.chat, .file("a"), .file("d")], [.file("b"), .file("e")]])
+        panes.drop(.file("e"), on: .tabs(pane: 0, index: 0))
+        #expect(ephemerals(panes) == ["d", nil], "a dragged tab is kept")
+        #expect(tabs(panes) == [[.file("e"), .chat, .file("a"), .file("d")], [.file("b")]])
     }
 
     @Test func aClosedTabGivesWayToTheOneThatTakesItsPlace() {

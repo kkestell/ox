@@ -15,6 +15,8 @@ export type Pane = {
   readonly tabs: readonly Tab[];
   /** The one of them it shows. */
   readonly shown: Tab;
+  /** The one of them, a file's, that the next file opened in it replaces. */
+  readonly ephemeral: Tab | null;
 };
 
 export type Axis = "x" | "y";
@@ -35,17 +37,14 @@ export type Tabs = {
   readonly root: Part;
   /** The ID of the pane last used, where files open. */
   readonly active: number;
-  /** The tab of a file that the next one opened replaces. */
-  readonly ephemeral: Tab | null;
   /** The ID of the next pane or split. */
   readonly nextId: number;
 };
 
 /** A session's before it has a file open. */
 export const chatAlone: Tabs = {
-  root: { id: 1, tabs: [chat], shown: chat },
+  root: { id: 1, tabs: [chat], shown: chat, ephemeral: null },
   active: 1,
-  ephemeral: null,
   nextId: 2,
 };
 
@@ -65,9 +64,13 @@ function paneOf({ root }: Tabs, tab: Tab) {
   return panes(root).find((pane) => pane.tabs.includes(tab));
 }
 
+function activePane({ root, active }: Tabs) {
+  return panes(root).find(({ id }) => id === active);
+}
+
 /** The tab shown in the pane last used. */
-export function activeTab({ root, active }: Tabs) {
-  return panes(root).find(({ id }) => id === active)?.shown;
+export function activeTab(tabs: Tabs) {
+  return activePane(tabs)?.shown;
 }
 
 /** The tabs of `session`, where `tabs` has those of each that had a file open. */
@@ -148,26 +151,27 @@ export function showTab(tabs: Tabs, tab: Tab): Tabs {
 }
 
 /**
- * Shows the file at `path`. One not open takes the place of the ephemeral
- * tab, or else goes after the tab the active pane shows, and is ephemeral.
+ * Shows the file at `path`. One not open goes in the active pane, in place of
+ * its ephemeral tab or else after the tab it shows, and is ephemeral.
  */
 export function openFile(tabs: Tabs, path: string): Tabs {
   if (paneOf(tabs, path)) return showTab(tabs, path);
-  const { ephemeral } = tabs;
-  const after = ephemeral ?? activeTab(tabs) ?? chat;
-  const pane = paneOf(tabs, after);
+  const pane = activePane(tabs);
   if (!pane) return tabs;
-  const index = pane.tabs.indexOf(after);
+  const { ephemeral, shown } = pane;
   const list =
     ephemeral === null
-      ? pane.tabs.toSpliced(index + 1, 0, path)
-      : pane.tabs.with(index, path);
-  return { ...show(tabs, { ...pane, tabs: list }, path), ephemeral: path };
+      ? pane.tabs.toSpliced(pane.tabs.indexOf(shown) + 1, 0, path)
+      : pane.tabs.with(pane.tabs.indexOf(ephemeral), path);
+  return show(tabs, { ...pane, tabs: list, ephemeral: path }, path);
 }
 
 /** Has the next file opened leave `tab` be. */
 export function keepTab(tabs: Tabs, tab: Tab): Tabs {
-  return tabs.ephemeral === tab ? { ...tabs, ephemeral: null } : tabs;
+  const pane = paneOf(tabs, tab);
+  if (pane?.ephemeral !== tab) return tabs;
+  const kept = { ...pane, ephemeral: null };
+  return { ...tabs, root: replace(tabs.root, pane.id, kept) };
 }
 
 /**
@@ -175,19 +179,19 @@ export function keepTab(tabs: Tabs, tab: Tab): Tabs {
  * was the active one, that before it is, or else the first.
  */
 function without(tabs: Tabs, pane: Pane, tab: Tab): Tabs {
-  const kept = keepTab(tabs, tab);
   const index = pane.tabs.indexOf(tab);
   const list = pane.tabs.toSpliced(index, 1);
   const next = list[index] ?? list.at(-1);
   if (next !== undefined) {
     const shown = pane.shown === tab ? next : pane.shown;
-    const root = replace(tabs.root, pane.id, { ...pane, tabs: list, shown });
-    return { ...kept, root };
+    const ephemeral = pane.ephemeral === tab ? null : pane.ephemeral;
+    const left = { ...pane, tabs: list, shown, ephemeral };
+    return { ...tabs, root: replace(tabs.root, pane.id, left) };
   }
   const all = panes(tabs.root);
   const near = all[all.indexOf(pane) - 1] ?? all[1] ?? pane;
   return {
-    ...kept,
+    ...tabs,
     root: prune(tabs.root, pane.id),
     active: tabs.active === pane.id ? near.id : tabs.active,
   };
@@ -221,15 +225,21 @@ function move(tabs: Tabs, tab: Tab, to: number, place: Place): Tabs {
   const index =
     place.before === null ? others.length : others.indexOf(place.before);
   const list = others.toSpliced(index, 0, tab);
-  const rest = from === target ? keepTab(tabs, tab) : without(tabs, from, tab);
-  return show(rest, { ...target, tabs: list }, tab);
+  const rest = from === target ? tabs : without(tabs, from, tab);
+  const ephemeral = target.ephemeral === tab ? null : target.ephemeral;
+  return show(rest, { ...target, tabs: list, ephemeral }, tab);
 }
 
 /** Opens `tab`, which no pane has, in a pane of its own at an edge of another. */
 function splitOff(tabs: Tabs, tab: Tab, at: number, edge: Edge): Tabs {
   const pane = panes(tabs.root).find(({ id }) => id === at);
   if (!pane) return tabs;
-  const added: Pane = { id: tabs.nextId, tabs: [tab], shown: tab };
+  const added: Pane = {
+    id: tabs.nextId,
+    tabs: [tab],
+    shown: tab,
+    ephemeral: null,
+  };
   const split: Split = {
     id: added.id + 1,
     axis: edge === "left" || edge === "right" ? "x" : "y",

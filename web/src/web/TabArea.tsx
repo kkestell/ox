@@ -328,7 +328,7 @@ function TabBar({
               <span
                 className={classNames(
                   styles.name,
-                  tab === tabs.ephemeral && styles.ephemeral,
+                  tab === pane.ephemeral && styles.ephemeral,
                 )}
               >
                 {name}
