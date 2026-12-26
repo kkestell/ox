@@ -937,7 +937,7 @@ mod tests {
     use std::fmt::Debug;
 
     use serde::de::DeserializeOwned;
-    use ur_harness::{Author, Choice, ImageType, Reset, Resets, UsageLimit};
+    use ur_harness::{Author, Choice, Expiry, ImageType, Reset, Resets, UsageLimit};
 
     use super::*;
     use crate::{Change, Checkout, Comparison, Hunk, LineCounts};
@@ -1678,7 +1678,10 @@ mod tests {
                     offers: vec![Reset {
                         id: "a".into(),
                         certain: true,
-                        expires: Some(1_798_323_588_000),
+                        expires: Some(Expiry {
+                            at: 1_798_323_588_000,
+                            day: None,
+                        }),
                     }],
                     failure: None,
                 }),
@@ -1686,7 +1689,7 @@ mod tests {
         };
         wire(
             &Response { id: 1, body },
-            r#"{"id":1,"type":"usage","usage":{"harness":"ur","models":"openai/","limits":[{"seconds":604800,"used":65,"resets":1798323588000}],"resets":{"subscription":"ChatGPT","page":"https://chatgpt.com","offers":[{"id":"a","certain":true,"expires":1798323588000}],"failure":null}}}"#,
+            r#"{"id":1,"type":"usage","usage":{"harness":"ur","models":"openai/","limits":[{"seconds":604800,"used":65,"resets":1798323588000}],"resets":{"subscription":"ChatGPT","page":"https://chatgpt.com","offers":[{"id":"a","certain":true,"expires":{"at":1798323588000,"day":null}}],"failure":null}}}"#,
         );
     }
 

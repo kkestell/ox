@@ -40,7 +40,7 @@ async function prepareTranscript(directory: string) {
         {
           id: "holiday",
           certain: false,
-          expires: now.getTime() + 83 * hour * 1000,
+          expires: { at: now.getTime() + 83 * hour * 1000, day: null },
         },
       ],
       failure: null,

@@ -2,7 +2,7 @@
 // expire, and which of them this browser still shows. No DOM here, so tests
 // run it under Bun.
 
-import type { Usage } from "../shared/urd";
+import type { Expiry, Usage } from "../shared/urd";
 
 /** `later` shows a reset again on its last day. */
 export type ResetAnswer = "later" | "done";
@@ -21,8 +21,8 @@ export type ResetNotice = {
       kind: "reset";
       /** Whether the user's account is known to have it. */
       certain: boolean;
-      /** In milliseconds since the Unix epoch, or null if not known. */
-      expires: number | null;
+      /** Null if not known. */
+      expires: Expiry | null;
       /** What the user can say of it. */
       answers: readonly ResetAnswer[];
     }
@@ -49,7 +49,7 @@ export function resetNotices(
     const notices: ResetNotice[] = [];
     for (const { id: reset, certain, expires } of offers) {
       const id = JSON.stringify([harness, models, reset]);
-      const left = expires === null ? null : expires - now;
+      const left = expires === null ? null : expires.at - now;
       if (left !== null && left <= 0) continue;
       const early = left !== null && left > day;
       const answer = answers.get(id);

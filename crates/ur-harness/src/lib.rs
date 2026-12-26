@@ -301,8 +301,17 @@ pub struct Reset {
     /// Whether the user's account is known to have it. Otherwise it was announced, and the account
     /// may not have it or no longer.
     pub certain: bool,
-    /// When it expires, in milliseconds since the Unix epoch, if known.
-    pub expires: Option<u64>,
+    /// When it expires, if known.
+    pub expires: Option<Expiry>,
+}
+
+/// When a reset expires.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expiry {
+    /// The last it can be claimed, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The date alone, such as `2026-12-10`, if the time of day isn't known. `at` is then its end.
+    pub day: Option<String>,
 }
 
 /// Apply in order. Positions count from zero in the session's item list.

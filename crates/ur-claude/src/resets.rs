@@ -11,7 +11,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde::Deserialize;
-use ur_harness::{Reset, Resets};
+use ur_harness::{Expiry, Reset, Resets};
 use ureq::Agent;
 use ureq::tls::TlsConfig;
 
@@ -70,7 +70,40 @@ struct Tracker {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Offer {
     announced: Date,
-    expires: Option<Timestamp>,
+    expires: Option<Deadline>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Deadline {
+    /// The date as Anthropic gives it, in California.
+    day: Date,
+    /// The end of that date, unless the tracker has the time.
+    at: Timestamp,
+    /// Whether it has.
+    timed: bool,
+}
+
+impl Deadline {
+    fn on(day: Date) -> Result<Self> {
+        let end = day.at(23, 59, 0, 0).to_zoned_datetime(california()?)?;
+        Ok(Self {
+            day,
+            at: end.timestamp(),
+            timed: false,
+        })
+    }
+
+    fn at(at: Timestamp) -> Result<Self> {
+        Ok(Self {
+            day: at.to_zoned_datetime(california()?).date(),
+            at,
+            timed: true,
+        })
+    }
+}
+
+fn california() -> Result<TimeZone> {
+    Ok(TimeZone::get("America/Los_Angeles")?)
 }
 
 impl Tracker {
@@ -153,30 +186,41 @@ fn summary(trackers: &[Tracker], grace: Duration, now: Timestamp) -> Resets {
     }
 }
 
-/// The resets among `offers` still to claim. Offers announced on one day are one: the trackers
-/// share no ID, and the user looks at the same page for all.
+/// The resets among `offers` still to claim. The trackers share no ID, so offers announced on one
+/// day that expire on one day are the same.
 fn open<'a>(offers: impl Iterator<Item = &'a Offer>, now: Timestamp) -> Vec<Reset> {
-    let mut days: BTreeMap<Date, Vec<Timestamp>> = BTreeMap::new();
+    let mut announced: BTreeMap<Date, BTreeMap<Date, &Deadline>> = BTreeMap::new();
     for offer in offers {
-        days.entry(offer.announced)
-            .or_default()
-            .extend(offer.expires);
+        let deadlines = announced.entry(offer.announced).or_default();
+        if let Some(deadline) = &offer.expires {
+            let known = deadlines.entry(deadline.day).or_insert(deadline);
+            if (deadline.timed, known.at) > (known.timed, deadline.at) {
+                *known = deadline;
+            }
+        }
     }
     let today = now.to_zoned_datetime(TimeZone::UTC).date();
-    let resets = days.into_iter().filter_map(|(announced, deadlines)| {
-        let expires = if deadlines.is_empty() {
-            (today <= announced.saturating_add(UNDATED.days())).then_some(None)
-        } else {
-            let left = deadlines.into_iter().filter(|deadline| *deadline > now);
-            left.min().map(Some)
-        }?;
-        Some(Reset {
-            id: announced.to_string(),
+    let mut resets = Vec::new();
+    for (day, deadlines) in announced {
+        // A tracker without the deadline tells of the same offers as one with it.
+        if deadlines.is_empty() && today <= day.saturating_add(UNDATED.days()) {
+            resets.push(Reset {
+                id: day.to_string(),
+                certain: false,
+                expires: None,
+            });
+        }
+        let left = deadlines.values().filter(|deadline| deadline.at > now);
+        resets.extend(left.map(|deadline| Reset {
+            id: format!("{day}/{}", deadline.day),
             certain: false,
-            expires: expires.map(|at| at.as_millisecond().unsigned_abs()),
-        })
-    });
-    resets.collect()
+            expires: Some(Expiry {
+                at: deadline.at.as_millisecond().unsigned_abs(),
+                day: (!deadline.timed).then(|| deadline.day.to_string()),
+            }),
+        }));
+    }
+    resets
 }
 
 fn client() -> Agent {
@@ -191,14 +235,6 @@ fn client() -> Agent {
 
 fn get(client: &Agent, url: &str) -> Result<String> {
     Ok(client.get(url).call()?.body_mut().read_to_string()?)
-}
-
-/// The end of `day` in UTC, which is before it ends in California, where Anthropic's days do.
-fn end(day: Date) -> Result<Timestamp> {
-    Ok(day
-        .tomorrow()?
-        .to_zoned_datetime(TimeZone::UTC)?
-        .timestamp())
 }
 
 fn claude_resets(text: &str, _now: Timestamp) -> Result<Vec<Offer>> {
@@ -243,7 +279,8 @@ fn claude_resets(text: &str, _now: Timestamp) -> Result<Vec<Offer>> {
         Some(
             day.context("an offer without a date")
                 .and_then(|announced| {
-                    let expires = Some(expires_at.map_or_else(|| end(expires_on), Ok)?);
+                    let expires = expires_at.map_or_else(|| Deadline::on(expires_on), Deadline::at);
+                    let expires = Some(expires?);
                     Ok(Offer { announced, expires })
                 }),
         )
@@ -285,9 +322,10 @@ fn limitslate(text: &str, now: Timestamp) -> Result<Vec<Offer>> {
             let exact = event.offer.and_then(|offer| offer.expires_at);
             Ok(Offer {
                 announced: event.date.to_zoned_datetime(TimeZone::UTC).date(),
-                expires: match event.expires_at {
-                    Some(day) if exact.is_none() => Some(end(day)?),
-                    _ => exact,
+                expires: match (exact, event.expires_at) {
+                    (Some(at), _) => Some(Deadline::at(at)?),
+                    (None, Some(day)) => Some(Deadline::on(day)?),
+                    (None, None) => None,
                 },
             })
         });
@@ -355,28 +393,80 @@ mod tests {
         for offers in [first, second, both] {
             let told = open(offers.iter(), at("2026-12-25T07:58:59Z"));
             let reset = Reset {
-                id: "2026-12-21".into(),
+                id: "2026-12-21/2026-12-24".into(),
                 certain: false,
-                expires: Some(millis("2026-12-25T07:59:00Z")),
+                expires: Some(Expiry {
+                    at: millis("2026-12-25T07:59:00Z"),
+                    day: None,
+                }),
             };
             assert_eq!(told, [reset]);
             assert_eq!(open(offers.iter(), at("2026-12-25T07:59:00Z")), []);
         }
     }
 
+    /// An offer of November 9, 2026.
+    fn offer(expires: Option<Deadline>) -> Offer {
+        Offer {
+            announced: "2026-11-09".parse().unwrap(),
+            expires,
+        }
+    }
+
+    fn on(day: &str) -> Deadline {
+        Deadline::on(day.parse().unwrap()).unwrap()
+    }
+
     #[test]
-    fn a_deadline_without_a_time_is_the_end_of_its_day() {
+    fn a_tracker_with_the_time_of_a_deadline_overrides_one_with_its_date() {
+        let dated = offer(Some(on("2026-12-10")));
+        let timed = offer(Some(Deadline::at(at("2026-12-10T22:00:00Z")).unwrap()));
+        for offers in [[&dated, &timed], [&timed, &dated]] {
+            let told = open(offers.into_iter(), at("2026-12-10T21:59:59Z"));
+            let expiry = Expiry {
+                at: millis("2026-12-10T22:00:00Z"),
+                day: None,
+            };
+            assert_eq!(told.len(), 1);
+            assert_eq!(told[0].expires, Some(expiry));
+            // Nor does the date bring it back.
+            assert_eq!(open(offers.into_iter(), at("2026-12-10T22:00:00Z")), []);
+        }
+        let expiry = Expiry {
+            at: millis("2026-12-11T07:59:00Z"),
+            day: Some("2026-12-10".into()),
+        };
+        let told = open([&dated].into_iter(), at("2026-12-10T22:00:00Z"));
+        assert_eq!(told[0].expires, Some(expiry));
+    }
+
+    #[test]
+    fn resets_announced_together_that_expire_apart_are_told_apart() {
+        let offers = [
+            offer(Some(on("2026-11-16"))),
+            offer(Some(on("2027-03-08"))),
+            // The same, from a tracker without the deadlines.
+            offer(None),
+        ];
+        let ids = |now| {
+            let told = open(offers.iter(), at(now)).into_iter();
+            told.map(|reset| reset.id).collect::<Vec<_>>()
+        };
+        let long = "2026-11-09/2027-03-08";
+        assert_eq!(ids("2026-11-13T00:00:00Z"), ["2026-11-09/2026-11-16", long]);
+        assert_eq!(ids("2026-12-25T00:00:00Z"), [long]);
+    }
+
+    #[test]
+    fn a_grant_for_one_model_has_the_deadline_the_tracker_gives() {
         let list = json!({"checked_at":"2026-11-10T00:00:00Z", "events":[
             {"date":"2026-11-09T19:04:19.000Z", "provider":"claude", "type":"model_reset_grant",
                 "expires_at":"2027-03-08"},
-            // The same grant, told again without its deadline.
             {"date":"2026-11-09T19:16:05.000Z", "provider":"claude", "type":"model_reset_grant",
                 "expires_at":null},
         ]});
-        let now = at("2026-11-10T00:00:00Z");
-        let told = open(limitslate(&list.to_string(), now).unwrap().iter(), now);
-        let deadlines: Vec<_> = told.iter().map(|reset| reset.expires).collect();
-        assert_eq!(deadlines, [Some(millis("2027-03-09T00:00:00Z"))]);
+        let told = limitslate(&list.to_string(), at("2026-11-10T00:00:00Z")).unwrap();
+        assert_eq!(told, [offer(Some(on("2027-03-08"))), offer(None)]);
     }
 
     #[test]

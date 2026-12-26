@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
-jiff = { workspace = true, features = ["serde", "std"] }
+jiff = { workspace = true, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
 rustls-graviola.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }

@@ -258,8 +258,10 @@ cannot message each other.
 - In the web page, see over everything else when Claude or ChatGPT has a limit
   reset that you have to claim, with its deadline and a link to claim it.
   - ChatGPT tells which resets your account has. Claude Code doesn't, so for
-    Claude Ur reads two public trackers of Anthropic's announcements, hourly
-    while you use it. You may see a reset your account doesn't have.
+    Claude Ur reads two public trackers of Anthropic's announcements. You may see
+    a reset your account doesn't have.
+  - Ur checks as agents run on the subscription, for Claude at most hourly, and
+    not while none do. What it finds shows with their next usage reading.
   - Put a reset off until its last day, or say you are done with it. The browser
     remembers. One that ChatGPT says you have goes away once claimed.
   - Ur says so when it can't find out about resets.

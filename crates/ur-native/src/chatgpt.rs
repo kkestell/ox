@@ -12,7 +12,7 @@ use jiff::Timestamp;
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde_json::Value;
-use ur_harness::{Reset, Resets, UsageLimit};
+use ur_harness::{Expiry, Reset, Resets, UsageLimit};
 use ureq::Agent;
 
 use crate::accounts::{ChatGpt, Vault};
@@ -305,7 +305,10 @@ fn offers(answer: Value) -> Result<Vec<Reset>> {
     let offers = offers.map(|credit| Reset {
         id: credit.id,
         certain: true,
-        expires: (credit.expires_at).map(|at| at.as_millisecond().unsigned_abs()),
+        expires: credit.expires_at.map(|at| Expiry {
+            at: at.as_millisecond().unsigned_abs(),
+            day: None,
+        }),
     });
     Ok(offers.collect())
 }
@@ -329,7 +332,11 @@ fn resets_not_claimed_are_offered() {
         certain: true,
         expires,
     };
-    let offers = [reset("a", Some(1_784_246_400_000)), reset("c", None)];
+    let expiry = Expiry {
+        at: 1_784_246_400_000,
+        day: None,
+    };
+    let offers = [reset("a", Some(expiry)), reset("c", None)];
     assert_eq!((told.offers.as_slice(), told.failure), (&offers[..], None));
     assert!(resets(Ok(Value::Null)).failure.is_some());
 }

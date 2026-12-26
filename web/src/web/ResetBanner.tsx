@@ -1,5 +1,6 @@
 import { TicketCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { Expiry } from "../shared/urd";
 import { Button } from "./Button";
 import styles from "./ResetBanner.module.css";
 import { type ResetAnswer, type ResetNotice, resetNotices } from "./resets";
@@ -10,13 +11,18 @@ const labels: Record<ResetAnswer, string> = {
   done: "Done",
 };
 
-const deadline = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
+const date = { weekday: "short", month: "short", day: "numeric" } as const;
+const timed = new Intl.DateTimeFormat(undefined, {
+  ...date,
   hour: "numeric",
   minute: "2-digit",
 });
+/** A date without a time parses as its start in UTC. */
+const dated = new Intl.DateTimeFormat(undefined, { ...date, timeZone: "UTC" });
+
+function deadline({ at, day }: Expiry) {
+  return day === null ? timed.format(at) : dated.format(new Date(day));
+}
 
 function textOf(notice: ResetNotice) {
   const { subscription } = notice;
@@ -27,9 +33,7 @@ function textOf(notice: ResetNotice) {
   const news = certain
     ? `You have a ${subscription} limit reset to claim.`
     : `${subscription} is giving out a limit reset, which you have to claim.`;
-  return expires === null
-    ? news
-    : `${news} It expires ${deadline.format(expires)}.`;
+  return expires === null ? news : `${news} It expires ${deadline(expires)}.`;
 }
 
 function Notice({ notice }: { notice: ResetNotice }) {

@@ -177,8 +177,16 @@ export type Reset = {
    * announced, and the account may not have it or no longer.
    */
   certain: boolean;
-  /** When it expires, in milliseconds since the Unix epoch, if known. */
-  expires: number | null;
+  /** When it expires, if known. */
+  expires: Expiry | null;
+};
+
+/** When a reset expires. */
+export type Expiry = {
+  /** The last it can be claimed, in milliseconds since the Unix epoch. */
+  at: number;
+  /** The date alone, such as `2026-12-10`, if the time of day isn't known. */
+  day: string | null;
 };
 
 /** A directory that a repository's files are checked out in. */

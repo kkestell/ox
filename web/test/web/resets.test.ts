@@ -23,7 +23,13 @@ const usage = (
   resets: {
     subscription: "Claude",
     page: "https://example.com",
-    offers: [{ id: "one", certain, expires: deadline }],
+    offers: [
+      {
+        id: "one",
+        certain,
+        expires: deadline === null ? null : { at: deadline, day: null },
+      },
+    ],
     failure,
   },
 });
