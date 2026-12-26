@@ -276,6 +276,42 @@ pub struct Usage {
     pub models: String,
     /// Its limits, the shortest first.
     pub limits: Vec<UsageLimit>,
+    /// Its resets to claim, unless it has none ever or the adapter doesn't know yet.
+    pub resets: Option<Resets>,
+}
+
+/// The resets of a subscription's limits that the user has to claim before they expire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resets {
+    /// The subscription's name to show.
+    pub subscription: String,
+    /// The page where the user sees and claims them.
+    pub page: String,
+    /// Those not known to be claimed or expired.
+    pub offers: Vec<Reset>,
+    /// Why there may be others, if the adapter couldn't find out.
+    pub failure: Option<String>,
+}
+
+/// A reset to claim.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reset {
+    /// Unique among the subscription's.
+    pub id: String,
+    /// Whether the user's account is known to have it. Otherwise it was announced, and the account
+    /// may not have it or no longer.
+    pub certain: bool,
+    /// When it expires, if known.
+    pub expires: Option<Expiry>,
+}
+
+/// When a reset expires.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expiry {
+    /// The last it can be claimed, in milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The date alone, such as `2026-12-10`, if the time of day isn't known. `at` is then its end.
+    pub day: Option<String>,
 }
 
 /// Apply in order. Positions count from zero in the session's item list.

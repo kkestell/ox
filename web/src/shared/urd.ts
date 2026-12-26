@@ -152,6 +152,41 @@ export type Usage = {
   models: string;
   /** The shortest first. */
   limits: readonly UsageLimit[];
+  /** Its resets to claim; null if it never has any or the agent doesn't know yet. */
+  resets: Resets | null;
+};
+
+/** The resets of a subscription's limits that the user has to claim before they expire. */
+export type Resets = {
+  /** The subscription's name to show. */
+  subscription: string;
+  /** The page where the user sees and claims them. */
+  page: string;
+  /** Those not known to be claimed or expired. */
+  offers: readonly Reset[];
+  /** Why there may be others, if the agent couldn't find out. */
+  failure: string | null;
+};
+
+/** A reset to claim. */
+export type Reset = {
+  /** Unique among the subscription's. */
+  id: string;
+  /**
+   * Whether the user's account is known to have it. Otherwise it was
+   * announced, and the account may not have it or no longer.
+   */
+  certain: boolean;
+  /** When it expires, if known. */
+  expires: Expiry | null;
+};
+
+/** When a reset expires. */
+export type Expiry = {
+  /** The last it can be claimed, in milliseconds since the Unix epoch. */
+  at: number;
+  /** The date alone, such as `2026-12-10`, if the time of day isn't known. */
+  day: string | null;
 };
 
 /** A directory that a repository's files are checked out in. */

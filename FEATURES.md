@@ -255,6 +255,16 @@ cannot message each other.
     how long until it resets. Sessions on one subscription share the latest
     reading.
   - A phone shows the share used of the shortest limit. Tap it for the rest.
+- In the web page, see over everything else when Claude or ChatGPT has a limit
+  reset that you have to claim, with its deadline and a link to claim it.
+  - ChatGPT tells which resets your account has. Claude Code doesn't, so for
+    Claude Ur reads two public trackers of Anthropic's announcements. You may see
+    a reset your account doesn't have.
+  - Ur checks as agents run on the subscription, for Claude at most hourly, and
+    not while none do. What it finds shows with their next usage reading.
+  - Put a reset off until its last day, or say you are done with it. The browser
+    remembers. One that ChatGPT says you have goes away once claimed.
+  - Ur says so when it can't find out about resets.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
 - Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
