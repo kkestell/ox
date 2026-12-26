@@ -4,7 +4,8 @@ import { classNames } from "./classNames";
 import { WholeImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { renderCode } from "./markdownPreview";
-import { store } from "./store";
+import type { SessionId } from "./session";
+import { store, useStore } from "./store";
 import syntax from "./Syntax.module.css";
 import styles from "./ToolBodies.module.css";
 import type { Body, DiffLine } from "./toolView";
@@ -57,16 +58,22 @@ function Part({ body }: { body: Body }) {
         </section>
       );
     case "session":
-      return (
-        <div>
-          <Button
-            onClick={() => store.navigate({ kind: "session", id: body.id })}
-          >
-            Open Session
-          </Button>
-        </div>
-      );
+      return <OpenSession id={body.id} />;
   }
+}
+
+function OpenSession({ id }: { id: SessionId }) {
+  const listed = useStore(({ server }) => server?.sessions.has(id) ?? false);
+  return (
+    <div>
+      <Button
+        disabled={!listed}
+        onClick={() => store.navigate({ kind: "session", id })}
+      >
+        Open Session
+      </Button>
+    </div>
+  );
 }
 
 function Code({

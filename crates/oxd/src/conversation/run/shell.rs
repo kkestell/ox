@@ -1,7 +1,6 @@
 //! The sessions' shell commands. They belong to their session, not to its agent process, so
 //! they run on while the agent is parked.
 
-use std::fs;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -351,12 +350,9 @@ impl Sessions {
     }
 
     /// Forget the commands of session `id`, all told to stop, and their output once they end.
-    pub(super) fn drop_processes(&self, id: i64) -> Result<()> {
-        for process in self.processes(id).ended().iter() {
-            fs::remove_file(self.output_file(&process.info.id))?;
-        }
+    pub(super) fn drop_processes(&self, id: i64) {
+        self.processes(id).ended().clear();
         self.processes.lock().unwrap().remove(&id);
-        Ok(())
     }
 
     fn all_processes(&self) -> Vec<Arc<Processes>> {

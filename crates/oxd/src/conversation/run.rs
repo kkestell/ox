@@ -881,7 +881,7 @@ impl Sessions {
         });
         let _agents = ended.collect::<Result<Vec<_>, _>>().unwrap();
         for &id in &family {
-            self.drop_processes(id)?;
+            self.drop_processes(id);
             let harness = self.summaries.lock().unwrap().row(id)?.harness.clone();
             // One this build no longer runs has no crate that knows its files.
             if let Ok(harness) = self::harness(&harness) {

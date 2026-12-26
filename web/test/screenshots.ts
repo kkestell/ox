@@ -355,6 +355,18 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   // The child's report ended that turn.
   await ready.waitFor();
+  await button("Open Session").click();
+  await heading("lamp-review").waitFor();
+  await button("Session").click();
+  await menuItem("Delete Session…").click();
+  await button("Delete").click();
+  await tab.getByText("No Session Selected").waitFor();
+  await tab.goBack();
+  await row("Start lamp-review").click();
+  await capture(
+    "26b-deleted-child",
+    button("Open Session").and(tab.locator(":disabled")),
+  );
   await rm(join(tools, "events"));
   await send("wait");
   await tab.getByPlaceholder("Steer this turn").waitFor();
