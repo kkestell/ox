@@ -156,7 +156,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     { name: "after.png", mimeType: "image/png", buffer: chart },
   ]);
   await button("Remove after.png").waitFor();
-  await capture("05-draft", heading(title));
+  await capture("05-draft", heading("New Session"));
   await button("Send").click();
   await transcript
     .getByRole("img", { name: "Attached to the prompt" })
