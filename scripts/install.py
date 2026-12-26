@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Have launchd run the installed Ox, now and from each login, in place of any Ox that is running.
+Leave a service that already runs the installed program alone.
 
 launchd restarts oxd by itself, so this can run in an Ox session, which stops with oxd.
 """
 
+import ctypes
 import os
 from pathlib import Path
 import plistlib
+import re
 import signal
 import subprocess
 
 BIN = Path.home() / ".local/bin"
 LOCK = Path.home() / ".local/state/ox/oxd.lock"
 DOMAIN = f"gui/{os.getuid()}"
+# From the kernel's sys/codesign.h.
+CS_OPS_CDHASH = 5
 
 SERVICES = {
     "com.kkestell.ox": [f"{BIN}/ox"],
@@ -54,9 +59,27 @@ def stop_others():
         os.killpg(group, signal.SIGTERM)
 
 
+def is_current(label):
+    """Whether the service runs the program now installed, by the hash of its code."""
+    service = subprocess.check_output(["launchctl", "print", f"{DOMAIN}/{label}"], text=True)
+    pid = re.search(r"^\tpid = (\d+)$", service, re.MULTILINE)
+    running = ctypes.create_string_buffer(20)
+    if not pid or ctypes.CDLL(None).csops(int(pid[1]), CS_OPS_CDHASH, running, len(running)) != 0:
+        return False
+    program = BIN / label.rpartition(".")[2]
+    signature = subprocess.run(
+        ["codesign", "-dvvv", program], check=True, capture_output=True, text=True
+    )
+    return f"CDHash={running.raw.hex()}\n" in signature.stderr
+
+
 # Before anything stops, so that launchd finishes the change if this stops as well.
 for label, arguments in SERVICES.items():
     load(label, arguments)
 stop_others()
 for label in SERVICES:
+    if is_current(label):
+        print(f"{label} already runs this build")
+        continue
+    print(f"Restarting {label}", flush=True)
     subprocess.run(["launchctl", "kickstart", "-k", f"{DOMAIN}/{label}"], check=True)

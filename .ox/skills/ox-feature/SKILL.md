@@ -1,12 +1,12 @@
 ---
 name: ox-feature
-description: Take an Ox feature from a short plan the user approves, through building and code review, to a one-page report.
+description: Take an Ox feature from a short plan the user approves, through building and code review, to a merge into main.
 argument-hint: "[feature]"
 ---
 
 # Build an Ox feature
 
-The checkout's `AGENTS.md` governs. This skill adds a plan before the code and a report after the review. Write both in your reply, not in files, and leave out any heading that has nothing under it.
+The checkout's `AGENTS.md` governs. This skill adds a plan before the code, and a report and a merge after the review. Write both in your reply, not in files, and leave out any heading that has nothing under it.
 
 ## 1. Plan
 
@@ -30,7 +30,7 @@ List each choice the user would notice in normal use: what they see and press, w
 
 ## 2. Build
 
-Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a way the user would notice, ask. Otherwise do the sensible thing and mention it in the report. Commit in the task worktree. Don't merge or push.
+Build and check it the way `AGENTS.md` says. If the plan turns out wrong in a way the user would notice, ask. Otherwise do the sensible thing and mention it in the report. Commit in the task worktree. Don't merge yet, and never push.
 
 ## 3. Review
 
@@ -60,9 +60,11 @@ Reply with a report of at most one page and stop.
 | What happens to the user, in a sentence. | Skip | Fix. It happens every time you reopen a draft. |
 | What a cleanup, test or docs change would improve. | Not a bug | Fix. It removes 15 lines. |
 
-**To merge:** anything the user has to do or lose.
+**When you install:** anything the user has to do or lose.
 ```
 
 List every finding from the review, including the bugs the judge skipped or marked incomplete, and say where you disagree. The judge sees only the bug reports. You know the code and what the user asked for.
 
-Fix only what the user chooses, and merge only when they say so.
+## 5. Merge
+
+Fix only what the user chooses. Then merge into `main` the way `AGENTS.md` says, without asking again, and ask whether to install it with `make install-all`.
