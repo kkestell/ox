@@ -90,6 +90,7 @@ export const store = new Model({
   share: (address) => sharing({ method: "POST", body: address ?? "" }),
   layout: stored("ur.layout"),
   unsent: stored("ur.unsent"),
+  resets: stored("ur.resets"),
 });
 
 /**

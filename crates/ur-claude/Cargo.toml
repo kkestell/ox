@@ -7,9 +7,12 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
+jiff = { workspace = true, features = ["serde", "std"] }
+rustls-graviola.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 ur-harness.workspace = true
+ureq = { workspace = true, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [lints]

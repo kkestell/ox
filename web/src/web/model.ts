@@ -42,6 +42,13 @@ import {
   serializeUnsent,
   type Unsent,
 } from "./unsent";
+import {
+  parseAnswers,
+  type ResetAnswer,
+  type ResetAnswers,
+  serializeAnswers,
+  settleAnswers,
+} from "./resets";
 import type { Sharing } from "../shared/api";
 import type {
   ApprovalMode,
@@ -120,6 +127,8 @@ export type Host = {
   layout: Stored;
   /** What the user has not sent, kept across visits. */
   unsent: Stored;
+  /** What the user said of resets to claim, kept across visits. */
+  resets: Stored;
 };
 
 export type Dialog =
@@ -157,6 +166,8 @@ export type State = Layout &
     offers: ReadonlyMap<AgentId, Offered>;
     /** The queued prompt being changed in each session. */
     editing: ReadonlyMap<SessionId, Edit>;
+    /** What the user said of the resets to claim. */
+    resetAnswers: ResetAnswers;
     dialog: Dialog | null;
     /** The settings while they are open. An alert can show over them. */
     settings: Settings | null;
@@ -207,6 +218,7 @@ export class Model {
       answering: new Set(),
       offers: new Map(),
       editing: new Map(),
+      resetAnswers: parseAnswers(host.resets.read()),
       dialog: null,
       settings: null,
       ...parseLayout(host.layout.read()),
@@ -249,6 +261,9 @@ export class Model {
   private onMessage(message: Snapshot | SessionEvent) {
     const server = receive(this.state.server, message, this.state.watching);
     this.set({ server });
+    this.putResetAnswers(
+      settleAnswers(this.state.resetAnswers, server?.usage ?? []),
+    );
     if (message.type === "snapshot") {
       this.surveying = "";
       // What the last connection left unanswered.
@@ -256,6 +271,17 @@ export class Model {
       this.settleDrafts();
     }
     this.reconcile();
+  }
+
+  /** Withdraws the notice `id` of a reset, until its last day for `later`. */
+  answerReset(id: string, answer: ResetAnswer) {
+    this.putResetAnswers(new Map(this.state.resetAnswers).set(id, answer));
+  }
+
+  private putResetAnswers(resetAnswers: ResetAnswers) {
+    if (resetAnswers === this.state.resetAnswers) return;
+    this.set({ resetAnswers });
+    this.host.resets.write(serializeAnswers(resetAnswers));
   }
 
   // Navigation

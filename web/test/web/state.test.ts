@@ -75,7 +75,7 @@ test("a snapshot replaces everything, including the watched session", () => {
 
 test("usage replaces what the page knew of it", () => {
   const limits = [{ seconds: 3600, used: 5, resets: 0 }];
-  const usage = [{ harness: "claude", models: "", limits }];
+  const usage = [{ harness: "claude", models: "", limits, resets: null }];
   const event: SessionEvent = { type: "usage", usage };
   expect(after([snapshot, event])?.usage).toEqual(usage);
   expect(after([snapshot, event, snapshot])?.usage).toEqual([]);

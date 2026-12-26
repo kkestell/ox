@@ -13,7 +13,7 @@ path = "src/main.rs"
 anyhow = { workspace = true, features = ["std"] }
 base64 = { workspace = true, features = ["std"] }
 graviola.workspace = true
-jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jiff = { workspace = true, features = ["serde", "std", "tz-system", "tzdb-zoneinfo"] }
 percent-encoding = { workspace = true, features = ["std"] }
 rustix = { workspace = true, features = ["std", "termios"] }
 rustls-graviola.workspace = true

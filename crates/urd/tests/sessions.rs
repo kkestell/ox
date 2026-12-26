@@ -551,6 +551,7 @@ fn usage_reaches_watchers_and_outlasts_a_failed_reading() {
         harness: HARNESS.into(),
         models: "test/".into(),
         limits,
+        resets: None,
     };
     let told = |reading: Value| format!("{}\n", json!({"Usage":reading}));
     fs::write(folder.join("events"), told(json!({"Ok":usage}))).unwrap();

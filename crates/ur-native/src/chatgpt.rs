@@ -12,7 +12,7 @@ use jiff::Timestamp;
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde_json::Value;
-use ur_harness::UsageLimit;
+use ur_harness::{Reset, Resets, UsageLimit};
 use ureq::Agent;
 
 use crate::accounts::{ChatGpt, Vault};
@@ -32,6 +32,9 @@ pub const CODEX: &str = "/codex";
 
 /// The version of the Codex CLI to list models for, above any there is so that none is left out.
 pub const MODELS: &str = "/codex/models?client_version=99.0.0";
+
+/// Where the resets that the user can claim are listed.
+pub const RESETS: &str = "/wham/rate-limit-reset-credits";
 
 /// The efforts that models run at. The list of models also has modes of `OpenAI`'s own agent among
 /// them, such as `ultra`, which models refuse.
@@ -268,6 +271,67 @@ pub fn limits(answer: Value) -> Result<Vec<UsageLimit>> {
         .collect();
     ensure!(!limits.is_empty(), "ChatGPT told no usage");
     Ok(limits)
+}
+
+/// The resets that the user can claim, in the `answer` to [`RESETS`].
+pub fn resets(answer: Result<Value>) -> Resets {
+    let (offers, failure) = match answer.and_then(offers) {
+        Ok(offers) => (offers, None),
+        Err(error) => (Vec::new(), Some(format!("{error:#}"))),
+    };
+    Resets {
+        subscription: "ChatGPT".into(),
+        page: "https://chatgpt.com/codex/settings/usage".into(),
+        offers,
+        failure,
+    }
+}
+
+fn offers(answer: Value) -> Result<Vec<Reset>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        credits: Vec<Credit>,
+    }
+    #[derive(Deserialize)]
+    struct Credit {
+        id: String,
+        /// Others are claimed, or about to be.
+        status: String,
+        expires_at: Option<Timestamp>,
+    }
+    let answer = Answer::deserialize(answer).context("invalid ChatGPT resets")?;
+    let credits = answer.credits.into_iter();
+    let offers = credits.filter(|credit| credit.status == "available");
+    let offers = offers.map(|credit| Reset {
+        id: credit.id,
+        certain: true,
+        expires: (credit.expires_at).map(|at| at.as_millisecond().unsigned_abs()),
+    });
+    Ok(offers.collect())
+}
+
+#[test]
+fn resets_not_claimed_are_offered() {
+    let credit = |id, status, expires| {
+        serde_json::json!({"id":id, "reset_type":"codex_rate_limits", "status":status,
+            "granted_at":"2026-06-17T00:00:00Z", "expires_at":expires})
+    };
+    let credits = [
+        credit("a", "available", Some("2026-07-17T00:00:00Z")),
+        credit("b", "redeemed", Some("2026-07-17T00:00:00Z")),
+        credit("c", "available", None),
+    ];
+    let told = resets(Ok(
+        serde_json::json!({"credits":credits, "available_count":2}),
+    ));
+    let reset = |id: &str, expires| Reset {
+        id: id.into(),
+        certain: true,
+        expires,
+    };
+    let offers = [reset("a", Some(1_784_246_400_000)), reset("c", None)];
+    assert_eq!((told.offers.as_slice(), told.failure), (&offers[..], None));
+    assert!(resets(Ok(Value::Null)).failure.is_some());
 }
 
 #[test]
