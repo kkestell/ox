@@ -9,7 +9,7 @@ import type {
   SessionSummary,
   Snapshot,
 } from "./session";
-import type { HarnessModel, Usage } from "../shared/urd";
+import type { HarnessModel, Usage, Workspace } from "../shared/urd";
 import { applyChange } from "./entries";
 import type { Repositories } from "./repositories";
 
@@ -18,7 +18,7 @@ export type ServerState = {
   agents: readonly Agent[];
   /** The models the user chose to pick from for their sessions; none for all. */
   chosen: readonly HarnessModel[];
-  workspaces: readonly string[];
+  workspaces: readonly Workspace[];
   sessions: ReadonlyMap<SessionId, SessionSummary>;
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];

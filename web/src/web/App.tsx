@@ -1,8 +1,8 @@
 import {
   Archive,
-  ArchiveRestore,
   ChevronLeft,
   Ellipsis,
+  Folder,
   FolderPlus,
   Split,
   LoaderCircle,
@@ -11,8 +11,9 @@ import {
   SearchX,
   Settings,
   TriangleAlert,
+  Zap,
 } from "lucide-react";
-import { useEffect, useId } from "react";
+import { useEffect, useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
@@ -20,14 +21,16 @@ import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
-import { draftTitle, folderName, placeName, sessionTitle } from "./groups";
+import { folderName, placeName, type Section, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Panel } from "./route";
+import { Segments } from "./Segments";
+import { sessionAction } from "./sessionAction";
 import { SettingsDialog } from "./SettingsDialog";
-import { Sidebar } from "./Sidebar";
+import { sectionTitles, Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
 
 /** The title over the detail: what it shows. */
@@ -36,10 +39,8 @@ function titleOf({ route, server, drafts }: State) {
     const session = server?.sessions.get(route.id);
     return session ? sessionTitle(session) : "Ur";
   }
-  if (route.kind === "draft") {
-    const draft = drafts.get(route.id);
-    return draft ? draftTitle(draft) : "Ur";
-  }
+  if (route.kind === "draft")
+    return drafts.has(route.id) ? "New Session" : "Ur";
   if (route.kind === "checkout") return folderName(route.id);
   return "Ur";
 }
@@ -78,7 +79,7 @@ function Main() {
       />
     );
   }
-  if (workspaces.length === 0 && sessions.size === 0) {
+  if (workspaces.length === 0) {
     return (
       <EmptyState
         icon={FolderPlus}
@@ -119,13 +120,14 @@ function Branch({ cwd }: { cwd: string }) {
 /** Where session `id` works. */
 function SessionLocation({ id }: { id: SessionId }) {
   const sessions = useStore((state) => state.server?.sessions);
+  const workspaces = useStore((state) => state.server?.workspaces);
   const session = sessions?.get(id);
-  if (!sessions || !session) return null;
+  if (!sessions || !workspaces || !session) return null;
   const { cwd } = session;
   return (
     <>
       <p className={styles.place} title={cwd}>
-        {placeName(session, sessions)}
+        {placeName(session, sessions, workspaces)}
       </p>
       <Branch cwd={cwd} />
     </>
@@ -176,26 +178,18 @@ function SessionMenu({ id }: { id: SessionId }) {
         id={menu}
         label="Session"
         align="end"
-        items={[
-          archived
-            ? {
-                id: "unarchive",
-                label: "Unarchive",
-                icon: ArchiveRestore,
-                onSelect: linked ? () => void store.unarchive(id) : undefined,
-              }
-            : {
-                id: "archive",
-                label: "Archive",
-                icon: Archive,
-                // The server says what keeps a family from archiving.
-                onSelect: linked ? () => void store.archive(id) : undefined,
-              },
-        ]}
+        items={[sessionAction(id, archived, linked)]}
       />
     </>
   );
 }
+
+/** The parts of the session list, in the order the header shows them. */
+const sections = [
+  { value: "active", label: sectionTitles.active, icon: Zap },
+  { value: "workspaces", label: sectionTitles.workspaces, icon: Folder },
+  { value: "archived", label: sectionTitles.archived, icon: Archive },
+] as const;
 
 const panels = {
   processes: { name: "Processes", Content: ProcessesPanel },
@@ -284,6 +278,7 @@ export function App() {
     route.kind === "checkout" ? route.id : null,
   );
   const panel = page ?? beside;
+  const [section, setSection] = useState<Section>("workspaces");
   const sidebarId = useId();
   const panelId = useId();
   useEffect(() => {
@@ -312,6 +307,13 @@ export function App() {
         style={{ width: width ?? undefined }}
       >
         <header className={styles.sidebarHeader}>
+          <Segments
+            label="Section"
+            segments={sections}
+            value={section}
+            onChange={setSection}
+            className={styles.sections}
+          />
           <HeaderButtons>
             <IconButton
               icon={Settings}
@@ -327,7 +329,7 @@ export function App() {
           </HeaderButtons>
         </header>
         <nav aria-label="Sessions" className={styles.sessions}>
-          <Sidebar />
+          <Sidebar section={section} />
         </nav>
       </aside>
       {shown && (

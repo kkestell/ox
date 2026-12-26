@@ -1,14 +1,15 @@
 import XCTest
 
-// New-session drafts: their defaults, creating the session with the first
-// prompt, and the drafts the sidebar keeps.
+// New-session drafts: where they start, their defaults, creating the session
+// with the first prompt, and the drafts the sidebar keeps.
 final class PhoneNewSessionTests: UrUITestCase {
     func testCreatesASessionWithTheDefaults() throws {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
-        addWorkspace(try XCTUnwrap(fixture.workspaces["alpha"]).id)
-        app.buttons["New Session"].tap()
+        let alpha = URL(filePath: try XCTUnwrap(fixture.workspaces["alpha"]).id)
+        // The folder alpha is in, named work.
+        addWorkspace(alpha.deletingLastPathComponent().path())
         expectTitle("New Session")
-        expect(app.buttons["draft-workspace"], "label CONTAINS 'alpha'")
+        expect(app.buttons["draft-workspace"], "label CONTAINS 'work'")
         modelShows("Test Model", "the default model is chosen")
         send("start here now")
         expectExists(app.text("You said: start here now"), "the first prompt runs")
@@ -23,7 +24,7 @@ final class PhoneNewSessionTests: UrUITestCase {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
-        app.buttons["New Session"].tap()
+        app.buttons["New Session in alpha"].tap()
         expectTitle("New Session")
         type("first idea")
         back()
@@ -43,10 +44,10 @@ final class PhoneNewSessionTests: UrUITestCase {
     }
 
     func testAFailedCreationKeepsThePrompt() throws {
-        try launch(Spec())
-        // A path the Mac has no folder at.
-        addWorkspace("/tmp/ur-ui.missing")
-        app.buttons["New Session"].tap()
+        let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
+        // The simulator's files are the Mac's.
+        try FileManager.default.removeItem(atPath: try XCTUnwrap(fixture.workspaces["alpha"]).id)
+        app.buttons["New Session in alpha"].tap()
         chooseModel("Other Model")
         modelShows("Other Model")
         send("start here now")

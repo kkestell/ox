@@ -11,12 +11,18 @@ stopping the work.
 
 ### Workspaces and sessions
 
-- Add a workspace by folder path. Ur remembers it in the browser.
-  - Collapse workspace groups and distinguish same-named folders by path.
-  - Remove empty workspaces without deleting their folders.
+- Add a workspace, a folder to start sessions in, by its path. Every device
+  shares the list, which has each folder you started a session in.
+  - Rename one, or remove it once it has no sessions or drafts. Its folder stays.
+  - Those with the same name show their paths.
+- Switch the sidebar between Active, Workspaces and Archived. Active has the
+  drafts and the sessions that aren't parked.
+  - Collapse workspace groups. Each device remembers which.
 - Run concurrent sessions and switch between them without interrupting work.
   - Identify sessions by their first prompt and activity indicator.
-  - See named child sessions beneath their parents.
+  - See named child sessions beneath their parents. They stay hidden until you
+    open the parent's row, except those that run, wait for approval, or are
+    unread.
   - Open a session directly by URL. The browser tab shows its title.
 - Archive an idle session with its children, read its history, and unarchive
   them together.
@@ -39,7 +45,8 @@ stopping the work.
 
 ### Drafts and prompts
 
-- Keep multiple text drafts. Each takes its label from its first line.
+- Keep multiple text drafts, newest first. Each takes its label from its first
+  line, and one you leave empty goes.
   - Choose or add a workspace before sending.
   - Discard a draft or send it to create a session.
 - Attach images by picker, paste, or drop, up to 10 MiB in a prompt.
@@ -269,7 +276,7 @@ cannot message each other.
   dark appearance.
 - Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
   the open one, and on its side both. Touch and hold a workspace, draft,
-  archived session or process for the menu a right-click opens.
+  session or process for the menu a right-click opens.
 
 ### Git changes
 
@@ -280,8 +287,8 @@ cannot message each other.
   - Each file has its count of lines added and removed, and opens to its diff.
   - It keeps up as agents run tools, and when you come back to Ur.
 - In the web page, see a session's branch in its header.
-- In the web page, see unfinished work in the sidebar: a dot for uncommitted
-  changes, and `↑3` for three commits not in the default branch.
+- See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
+  for three commits not in the default branch.
   - A project's heading shows the state of its own checkout. A session shows
     that of its checkout only if it is another.
   - A checkout with unfinished work and no session gets a row under its project,
@@ -301,8 +308,7 @@ cannot message each other.
     page.
   - The Mac app connects to the `urd` that `make install` runs, and shows the
     code that pairs the iPhone app in its Settings.
-  - Each app keeps its own workspaces and their names, and lists every folder
-    that has sessions. They offer the models chosen in the web page's Settings.
+  - Their Settings choose the same models as the web page's.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.
 
@@ -346,10 +352,7 @@ checklist.
 
 ### Workspaces and sessions
 
-- Share registered workspaces across clients, customize their names, and
-  confirm removal only when empty.
-- Switch between Workspaces, Active, and Archived views.
-  - Pin sessions, sort by recent activity, and show session age.
+- Pin sessions, sort by recent activity, and show session age.
 - Generate short titles in the background or rename sessions manually.
 - Delete sessions permanently after confirmation.
 

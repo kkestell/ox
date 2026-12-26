@@ -7,15 +7,14 @@ import SwiftUI
 struct UrApp: App {
     @State private var store = Store(
         socket: Options.socketPath, retryDelay: .seconds(1), notifier: AppNotifier.shared, folder: Options.folder)
-    // addingWorkspace is whether the folder panel for Add Workspace is open.
-    @State private var addingWorkspace = false
+    @State private var addition = WorkspaceAddition()
 
     var body: some Scene {
         Window("Ur", id: "main") {
-            MainWindow(store: store, addingWorkspace: $addingWorkspace)
+            MainWindow(store: store, addition: $addition)
         }
         .defaultSize(width: 1100, height: 720)
-        .commands { UrCommands(store: store, addWorkspace: { addingWorkspace = true }) }
+        .commands { UrCommands(store: store, addWorkspace: { addition = WorkspaceAddition(asking: true) }) }
         Settings { SettingsView(store: store) }
     }
 }
@@ -25,12 +24,12 @@ struct UrApp: App {
 // window when a notice is clicked.
 private struct MainWindow: View {
     let store: Store
-    @Binding var addingWorkspace: Bool
+    @Binding var addition: WorkspaceAddition
     @Environment(\.openWindow) private var openWindow
     @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
-        ContentView(store: store, addingWorkspace: $addingWorkspace)
+        ContentView(store: store, addition: $addition)
             .onChange(of: controlActiveState, initial: true) { store.frontmost = controlActiveState == .key }
             .task {
                 AppNotifier.shared.attach(store, showWindow: { openWindow(id: "main") })

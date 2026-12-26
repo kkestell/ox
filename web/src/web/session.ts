@@ -16,6 +16,7 @@ import type {
   Setting,
   Skill,
   Usage,
+  Workspace,
 } from "../shared/urd";
 
 /** urd's session ID in decimal. */
@@ -135,11 +136,8 @@ export type Snapshot = {
   agents: readonly Agent[];
   /** The models the user chose to pick from for their sessions; none for all. */
   chosen: readonly HarnessModel[];
-  /**
-   * The absolute paths of the folders the user added to start sessions in,
-   * in the order added. A session's `cwd` need not be one of them.
-   */
-  workspaces: readonly string[];
+  /** Every workspace, in no order. Each session without a parent started in one. */
+  workspaces: readonly Workspace[];
   sessions: SessionSummary[];
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];
@@ -147,7 +145,7 @@ export type Snapshot = {
 
 export type SessionEvent =
   /** The workspace list changed; this is the whole new list. */
-  | { type: "workspaces"; workspaces: readonly string[] }
+  | { type: "workspaces"; workspaces: readonly Workspace[] }
   /** A session was added or its summary changed. */
   | { type: "session"; session: SessionSummary }
   /** The usage of a subscription changed; this is the whole new list. */
@@ -185,10 +183,9 @@ export type SessionEvent =
 export type Command =
   /** Adds the directory at `path`, an absolute path, to the workspaces. */
   | { type: "workspace.add"; path: string }
-  /**
-   * Removes `path` from the workspaces. Its sessions are untouched, and
-   * the page still groups them by their folder.
-   */
+  /** Changes what the user calls the workspace at `path`; null for its folder's name. */
+  | { type: "workspace.rename"; path: string; name: string | null }
+  /** Removes a workspace, which no session may have started in. */
   | { type: "workspace.remove"; path: string }
   /** Asks an agent which models it offers. */
   | { type: "agent.models"; agent: AgentId }

@@ -6,9 +6,9 @@ import SwiftUI
 // find the store in the environment as well.
 struct ContentView: View {
     let store: Store
-    @Binding var addingWorkspace: Bool
+    @Binding var addition: WorkspaceAddition
 #if !os(macOS)
-    let editConnection: () -> Void
+    let openSettings: () -> Void
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var workspacePath = ""
 #endif
@@ -16,27 +16,28 @@ struct ContentView: View {
     var body: some View {
         navigation
             .environment(store)
-            .environment(\.addWorkspace, AddWorkspaceAction(action: addWorkspace))
+            .environment(\.addWorkspace, AddWorkspaceAction { addWorkspace(for: $0) })
             .task { openLaunchSelection() }
 #if os(macOS)
-            .fileImporter(isPresented: $addingWorkspace, allowedContentTypes: [.folder]) { result in
-                // urd names where a session started by its path with symlinks resolved.
-                if case .success(let url) = result,
-                    let path = try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath
-                {
-                    store.addWorkspace(path: path)
+            .fileImporter(isPresented: $addition.asking, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result {
+                    store.addWorkspace(path: url.path(percentEncoded: false), for: addition.draft)
                 }
             }
 #else
-            .alert("Add Workspace", isPresented: $addingWorkspace) {
-                TextField("Absolute path on Mac", text: $workspacePath)
+            .alert("Add Workspace", isPresented: $addition.asking) {
+                TextField("Absolute path", text: $workspacePath)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Button("Add") { store.addWorkspace(path: workspacePath) }
+                Button("Add") { store.addWorkspace(path: workspacePath, for: addition.draft) }
                     .disabled(!workspacePath.hasPrefix("/"))
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Enter the folder’s path on the Mac running Ur.")
+            }
+            // A workspace added from the sidebar opens a draft in it.
+            .onChange(of: store.shownNewSession?.id) { _, shown in
+                if shown != nil { preferredColumn = .detail }
             }
 #endif
             .confirmationDialog(
@@ -71,17 +72,19 @@ struct ContentView: View {
         } detail: {
             DetailView(store: store)
         }
-        .toolbar { ToolbarItem { newSession } }
 #else
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             sidebar
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button(action: editConnection) {
-                            Label("Connection", systemImage: "gearshape")
+                        Button(action: openSettings) {
+                            Label("Settings", systemImage: "gearshape")
                         }
-                        newSession
+                        Button { addWorkspace() } label: {
+                            Label("Add Workspace", systemImage: "folder.badge.plus")
+                        }
+                        .disabled(!store.canAddWorkspace)
                     }
                 }
         } detail: {
@@ -93,31 +96,23 @@ struct ContentView: View {
     private var sidebar: some View {
         SidebarView(
             store: store,
-            addWorkspace: addWorkspace,
+            addWorkspace: { addWorkspace() },
             openNewSession: openNewSession
         )
-        .navigationSplitViewColumnWidth(min: 220, ideal: 280)
+        // The least that fits the Mac's toolbar over it.
+        .navigationSplitViewColumnWidth(min: 310, ideal: 310)
     }
 
-    // addWorkspace opens the folder panel, or on iPhone the path prompt.
-    private func addWorkspace() {
+    // addWorkspace opens the folder panel, or on iPhone the path prompt, for
+    // the draft that asked for a workspace, if one did.
+    private func addWorkspace(for draft: String? = nil) {
 #if os(iOS)
         workspacePath = ""
 #endif
-        addingWorkspace = true
+        addition = WorkspaceAddition(asking: true, draft: draft)
     }
 
-    private var newSession: some View {
-        Button {
-            openNewSession(nil)
-        } label: {
-            Label("New Session", systemImage: "square.and.pencil")
-        }
-        .help("New Session")
-        .disabled(!store.canNewSession)
-    }
-
-    private func openNewSession(_ workspace: String?) {
+    private func openNewSession(_ workspace: String) {
         store.openNewSession(workspace: workspace)
 #if os(iOS)
         preferredColumn = .detail
@@ -145,16 +140,24 @@ struct ContentView: View {
     }
 }
 
-// AddWorkspaceAction starts adding a workspace. Every instance sets the same
-// window state, so all are equal and a new one leaves dependents valid.
-struct AddWorkspaceAction: Equatable {
-    let action: () -> Void
+// WorkspaceAddition is the folder panel or path prompt that adds a workspace:
+// whether it is open, and the draft that asked for it, if one did.
+struct WorkspaceAddition {
+    var asking = false
+    var draft: String?
+}
 
-    func callAsFunction() { action() }
+// AddWorkspaceAction starts adding a workspace for a draft. Every instance
+// sets the same window state, so all are equal and a new one leaves dependents
+// valid.
+struct AddWorkspaceAction: Equatable {
+    let action: (String) -> Void
+
+    func callAsFunction(for draft: String) { action(draft) }
 
     static func == (_: Self, _: Self) -> Bool { true }
 }
 
 extension EnvironmentValues {
-    @Entry var addWorkspace = AddWorkspaceAction {}
+    @Entry var addWorkspace = AddWorkspaceAction { _ in }
 }

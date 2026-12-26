@@ -6,6 +6,38 @@ use ur_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 
 use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository};
 
+/// A folder that the user starts sessions in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// Its absolute path, with symlinks resolved.
+    pub path: String,
+    /// What the user calls it, if not by its folder's name.
+    pub name: Option<String>,
+}
+
+/// A change of the workspaces.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "request", rename_all = "snake_case")]
+pub enum WorkspaceRequest {
+    /// Add a directory, if it isn't one, in answer to which `ResponseBody::Workspace` names it.
+    Add {
+        /// Its absolute path.
+        path: String,
+    },
+    /// Change what the user calls one.
+    Rename {
+        /// Its path.
+        path: String,
+        /// The name, or none to go by its folder's.
+        name: Option<String>,
+    },
+    /// Take one out. Refused while a session of the user's, archived or not, started there.
+    Remove {
+        /// Its path.
+        path: String,
+    },
+}
+
 /// A skill the user can run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInfo {
@@ -566,8 +598,11 @@ pub enum RequestBody {
     ReadPairing,
     /// Disconnect every device and replace the code, so that none can return without the new one.
     UnpairDevices,
-    /// List sessions and the usage of subscriptions, then report new and changed ones.
+    /// List the sessions, the workspaces and the usage of subscriptions, then report new and
+    /// changed ones.
     WatchSessions,
+    /// Change the workspaces.
+    Workspace(WorkspaceRequest),
     /// Send items of a conversation, and what their calls did, up to a `SnapshotEnd`. The newest
     /// replace this connection's item stream, and updates follow them. Earlier ones leave it as it
     /// is, but the connection's next `OpenConversation` replaces them if they are still coming.
@@ -836,6 +871,16 @@ pub enum ResponseBody {
         /// Current session details.
         session: SessionInfo,
     },
+    /// Every workspace, in no order. Each session of the user's started in one.
+    Workspaces {
+        /// One entry per workspace.
+        workspaces: Vec<Workspace>,
+    },
+    /// The workspace that `WorkspaceRequest::Add` added or found.
+    Workspace {
+        /// Its path, with symlinks resolved.
+        path: String,
+    },
     /// How much of a subscription is used, in place of what was said of the same `harness` and
     /// `models`. Nothing is until an agent tells `urd`, which forgets it when it exits.
     Usage {
@@ -923,7 +968,8 @@ pub enum ResponseBody {
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `urd` saved
-    /// `ChooseModels` or carried out `GitRequest::Refresh`.
+    /// `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or carried out
+    /// `GitRequest::Refresh`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -995,6 +1041,40 @@ mod tests {
         wire(
             &ResponseBody::HarnessModels { models },
             &format!(r#"{{"type":"harness_models","models":{list}}}"#),
+        );
+    }
+
+    #[test]
+    fn workspaces_have_their_wire_form() {
+        let path = || "/tmp".into();
+        wire(
+            &RequestBody::Workspace(WorkspaceRequest::Add { path: path() }),
+            r#"{"type":"workspace","request":"add","path":"/tmp"}"#,
+        );
+        wire(
+            &ResponseBody::Workspace { path: path() },
+            r#"{"type":"workspace","path":"/tmp"}"#,
+        );
+        wire(
+            &RequestBody::Workspace(WorkspaceRequest::Rename {
+                path: path(),
+                name: None,
+            }),
+            r#"{"type":"workspace","request":"rename","path":"/tmp","name":null}"#,
+        );
+        wire(
+            &RequestBody::Workspace(WorkspaceRequest::Remove { path: path() }),
+            r#"{"type":"workspace","request":"remove","path":"/tmp"}"#,
+        );
+        let workspace = Workspace {
+            path: path(),
+            name: Some("Scratch".into()),
+        };
+        wire(
+            &ResponseBody::Workspaces {
+                workspaces: vec![workspace],
+            },
+            r#"{"type":"workspaces","workspaces":[{"path":"/tmp","name":"Scratch"}]}"#,
         );
     }
 

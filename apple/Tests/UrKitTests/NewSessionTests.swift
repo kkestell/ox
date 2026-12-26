@@ -21,7 +21,7 @@ private let plain = Model(id: "plain", name: "Plain", efforts: [])
     }
 
     @Test func theModelsTickedNarrowWhatAHarnessOffers() {
-        let ticked = [HarnessModel(harness: "claude", id: "opus", efforts: choices("max"))]
+        let ticked = [HarnessModel(harness: "claude", id: "opus", name: "Opus", efforts: choices("max"))]
         #expect(narrow([opus, haiku], harness: "claude", ticked: ticked).map(\.efforts) == [choices("max")])
         #expect(narrow([opus, haiku], harness: "claude", ticked: []) == [opus, haiku], "none ticked offers all")
         #expect(narrow([haiku], harness: "claude", ticked: ticked) == [haiku], "the one ticked is gone")

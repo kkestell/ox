@@ -60,6 +60,11 @@
   content: "";
 }
 
+/* In the middle of what the buttons at both ends leave. */
+.sections {
+  margin-inline: auto;
+}
+
 .sessions,
 .panelContent,
 .checkout {

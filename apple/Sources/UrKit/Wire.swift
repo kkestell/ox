@@ -70,7 +70,7 @@ public struct HarnessInfo: Sendable, Equatable, Decodable {
 }
 
 /// A value a setting can take.
-public struct Choice: Sendable, Equatable, Decodable {
+public struct Choice: Sendable, Equatable, Codable {
     public let value: String
     public let name: String
 
@@ -90,10 +90,17 @@ public struct Model: Sendable, Equatable, Decodable {
 }
 
 /// A model the user chose to pick from, with the efforts they chose of it.
-public struct HarnessModel: Sendable, Equatable, Decodable {
+public struct HarnessModel: Sendable, Equatable, Codable {
     public let harness: String
     public let id: String
+    public let name: String
     public let efforts: [Choice]
+}
+
+/// What the user chooses models for: to pick from for a session of their own, or to allow child
+/// sessions besides their parent's.
+public enum Purpose: String, Sendable, Hashable, CaseIterable, Encodable {
+    case sessions, children
 }
 
 /// A skill, which the user runs by sending `/`, its name and any arguments.
@@ -632,10 +639,16 @@ public enum Request: Sendable, Equatable {
     case listHarnesses
     case listModels(harness: String)
     case listSkills(directory: String)
-    case readChosenModels
+    case readChosenModels(Purpose)
+    case chooseModels(Purpose, [HarnessModel])
     case readPairing
     case unpairDevices
     case watchSessions
+    /// Adds the directory at an absolute path, unless it is a workspace already.
+    case addWorkspace(String)
+    case renameWorkspace(String, name: String?)
+    /// Refused while a session of the user's, archived or not, started there.
+    case removeWorkspace(String)
     case openConversation(session: String, Span)
     case startSession(SessionStart)
     case send(session: String, text: String, images: [Data], queued: Bool)
@@ -651,8 +664,8 @@ public enum Request: Sendable, Equatable {
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
     case watchRepositories
-    /// Looks again at the repository the directory is in.
-    case refreshRepository(directory: String)
+    /// Looks again at the repositories the directories are in.
+    case refreshRepositories(directories: [String])
     case listChanges(checkout: String, Comparison)
     case readDiff(checkout: String, Comparison, path: String, from: String?)
 
@@ -678,6 +691,10 @@ private struct Line: Encodable {
             try open("git")
             try set("request", request)
         }
+        func workspace(_ request: String) throws {
+            try open("workspace")
+            try set("request", request)
+        }
         try set("id", id.value)
         switch request {
         case .listHarnesses: try open("list_harnesses")
@@ -687,12 +704,26 @@ private struct Line: Encodable {
         case .listSkills(let directory):
             try open("list_skills")
             try set("directory", directory)
-        case .readChosenModels:
+        case .readChosenModels(let purpose):
             try open("read_chosen_models")
-            try set("purpose", "sessions")
+            try set("purpose", purpose)
+        case .chooseModels(let purpose, let models):
+            try open("choose_models")
+            try set("purpose", purpose)
+            try set("models", models)
         case .readPairing: try open("read_pairing")
         case .unpairDevices: try open("unpair_devices")
         case .watchSessions: try open("watch_sessions")
+        case .addWorkspace(let path):
+            try workspace("add")
+            try set("path", path)
+        case .renameWorkspace(let path, let name):
+            try workspace("rename")
+            try set("path", path)
+            try set("name", name)
+        case .removeWorkspace(let path):
+            try workspace("remove")
+            try set("path", path)
         case .openConversation(let session, .newest(let count)):
             try open("open_conversation", session)
             try set("span", ["newest": count])
@@ -751,9 +782,9 @@ private struct Line: Encodable {
             try open("archive_session", session)
             try set("archived", archived)
         case .watchRepositories: try git("watch")
-        case .refreshRepository(let directory):
+        case .refreshRepositories(let directories):
             try git("refresh")
-            try set("directories", [directory])
+            try set("directories", directories)
         case .listChanges(let checkout, let comparison):
             try git("list_changes")
             try set("directory", checkout)
@@ -782,6 +813,10 @@ public enum Response: Sendable, Equatable {
     case pairing(DevicePairing)
     /// A new or changed session.
     case session(Session)
+    /// Replaces the workspaces.
+    case workspaces([Workspace])
+    /// The path of the workspace added, or already there.
+    case workspace(String)
     /// Replaces what was said of the same harness and models.
     case usage(Usage)
     /// The end of what a watch or a conversation begins with.
@@ -824,6 +859,8 @@ struct ResponseLine: Decodable {
             case "harness_models": .chosenModels(try fields.get("models"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
             case "session": .session(try fields.get("session"))
+            case "workspaces": .workspaces(try fields.get("workspaces"))
+            case "workspace": .workspace(try fields.get("path"))
             case "usage": .usage(try fields.get("usage"))
             case "snapshot_end": .snapshotEnd
             case "item":

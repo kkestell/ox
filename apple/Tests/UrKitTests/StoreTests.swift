@@ -95,25 +95,35 @@ private final class Harness {
 
     // connect starts the store and answers what it first asks for.
     func connect(
-        _ sessions: [[String: Any]] = [sessionFields(1), sessionFields(2)], ticked: [[String: Any]] = [],
-        usage: [[String: Any]] = []
+        _ sessions: [[String: Any]] = [sessionFields(1), sessionFields(2)], workspaces: [String] = [],
+        ticked: [[String: Any]] = [], usage: [[String: Any]] = []
     ) async throws {
         store.start()
         try await waitUntil { if case .up = self.store.link { true } else { false } }
-        try await list(sessions, ticked: ticked, usage: usage)
+        try await list(sessions, workspaces: workspaces, ticked: ticked, usage: usage)
     }
 
-    func list(_ sessions: [[String: Any]], ticked: [[String: Any]] = [], usage: [[String: Any]] = []) async throws {
+    // list answers with sessions, and with workspaces beside those the user's
+    // own sessions started in.
+    func list(
+        _ sessions: [[String: Any]], workspaces: [String] = [], ticked: [[String: Any]] = [],
+        usage: [[String: Any]] = []
+    ) async throws {
         let asked = try await peer.requests(4)
         #expect(asked.map(\.type) == ["list_harnesses", "read_chosen_models", "watch_sessions", "git"])
         watch = asked[2].id
         repositories = asked[3].id
         let harnesses = [["id": "ur", "name": "Ur"], ["id": "claude", "name": "Claude Code"]]
-        try await peer.write(
-            [answer(asked[0].id, "harnesses", ["harnesses": harnesses]),
-             answer(asked[1].id, "harness_models", ["models": ticked])]
-                + sessions.map { answer(watch, "session", ["session": $0]) }
-                + usage.map { answer(watch, "usage", ["usage": $0]) } + [answer(watch, "snapshot_end")])
+        let origins = sessions.filter { $0["parent"] is NSNull }.map { $0["origin"] as! String }
+        var lines = [
+            answer(asked[0].id, "harnesses", ["harnesses": harnesses]),
+            answer(asked[1].id, "harness_models", ["models": ticked]),
+        ]
+        lines += sessions.map { answer(watch, "session", ["session": $0]) }
+        lines.append(workspaceList(workspaces + origins))
+        lines += usage.map { answer(watch, "usage", ["usage": $0]) }
+        lines.append(answer(watch, "snapshot_end"))
+        try await peer.write(lines)
         try await waitUntil { self.store.listing != nil && !self.store.harnesses.isEmpty }
     }
 
@@ -139,6 +149,21 @@ private final class Harness {
         let session: Session = decoded(fields)
         try await peer.write(answer(watch, "session", ["session": fields]))
         try await waitUntil { self.store.listing?.sessions[session.id] == session }
+    }
+
+    private func workspaceList(_ paths: [String], names: [String: String] = [:]) -> String {
+        let rows = Set(paths).map { ["path": $0, "name": names[$0] as Any? ?? NSNull()] }
+        return answer(watch, "workspaces", ["workspaces": rows])
+    }
+
+    // share has urd tell of a change of the workspaces, and waits until it
+    // shows.
+    func share(_ paths: [String], names: [String: String] = [:]) async throws {
+        try await peer.write(workspaceList(paths, names: names))
+        try await waitUntil {
+            self.store.listing.map { Set($0.workspaces.map(\.path)) == Set(paths)
+                && $0.workspaces.allSatisfy { $0.name == names[$0.path] } } == true
+        }
     }
 
     // change has urd change the open conversation.
@@ -249,7 +274,7 @@ private final class ShownFiles {
         let h = try Harness()
         h.store.frontmost = true
         let shown = ShownFiles()
-        let surveying = Task { await h.store.survey("/w") { shown.paths.append([]) } }
+        let surveying = Task { await h.store.survey(["/w"]) { shown.paths.append([]) } }
         try await h.connect()
         func look() async throws {
             let look = try await h.next("git")
@@ -438,7 +463,8 @@ private final class ShownFiles {
         let h = try Harness()
         let high = ["value": "high", "name": "High"]
         try await h.connect(ticked: [
-            ["harness": "ur", "id": "m1", "efforts": [high]], ["harness": "ur", "id": "m2", "efforts": [high]],
+            ["harness": "ur", "id": "m1", "name": "M1", "efforts": [high]],
+            ["harness": "ur", "id": "m2", "name": "M2", "efforts": [high]],
         ])
         try await h.open("1")
         h.store.pickModel("1", harness: "ur", model: "m1")
@@ -456,7 +482,7 @@ private final class ShownFiles {
         #expect(try await h.next("set_approval_mode").fields["mode"] as? String == "yolo")
     }
 
-    // The user ticks models in the web app, then returns to this one.
+    // The user ticks models on another device, then returns to this one.
     @Test func theModelsTickedAreReadAgainInFront() async throws {
         let h = try Harness()
         try await h.connect()
@@ -464,7 +490,7 @@ private final class ShownFiles {
         #expect(h.store.modelGroups[0].models.map(\.id) == ["m1", "m2"])
         h.store.frontmost = true
         try await h.peer.write(answer(try await h.next("read_chosen_models").id, "harness_models", ["models": [
-            ["harness": "ur", "id": "m2", "efforts": []],
+            ["harness": "ur", "id": "m2", "name": "M2", "efforts": []],
         ]]))
         try await waitUntil { h.store.modelGroups.map { $0.models.map(\.id) } == [["m2"]] }
         #expect(h.store.shownNewSession?.form.picks.model == "m2")
@@ -793,33 +819,119 @@ private final class ShownFiles {
 
     // MARK: Workspaces and the sidebar
 
-    @Test func workspacesAreKeptOnTheDevice() async throws {
-        let folder = TemporaryFolder()
-        let h = try Harness(folder: folder)
+    @Test func workspacesAreUrdsToChange() async throws {
+        let h = try Harness()
         try await h.connect([sessionFields(1)])
-        let draft = try await h.draft()
-        h.store.addWorkspace(path: "/src/app/")
-        #expect(h.store.newSession(draft)?.form.workspaceID == "/src/app", "the shown draft moves to it")
-        h.store.addWorkspace(path: "/src/app")
         h.store.askToRenameWorkspace("/w")
         h.store.editRenaming(" Work ")
         h.store.rename()
-        func names(_ store: Store) -> [String] { store.sessionGroups.workspaces.map(\.workspace.displayName) }
-        #expect(names(h.store) == ["app", "Work"])
-        let next = try Harness(folder: folder)
-        try await next.connect([])
-        #expect(names(next.store) == ["app", "Work"], "a named one stays without its sessions")
+        let rename = try await h.next("workspace")
+        #expect(rename.fields["request"] as? String == "rename")
+        #expect(rename.fields["path"] as? String == "/w" && rename.fields["name"] as? String == "Work")
+        try await h.share(["/w", "/src/app"], names: ["/w": "Work"])
+        #expect(h.store.sessionGroups.workspaces.map(\.label) == ["app", "Work"])
+        h.store.askToRenameWorkspace("/w")
+        h.store.editRenaming("w")
+        h.store.rename()
+        #expect(try await h.next("workspace").fields["name"] is NSNull, "it goes by its folder's name again")
 
         #expect(!h.store.canRemoveWorkspace("/w"), "it has a session")
+        let draft = try await h.draft("Go.", in: "/src/app")
+        #expect(!h.store.canRemoveWorkspace("/src/app"), "it has a draft")
+        h.store.setDraft(draft, "")
         h.store.askToRemoveWorkspace("/src/app")
         #expect(h.store.removing?.path == "/src/app")
         h.store.removeWorkspace()
-        #expect(names(h.store) == ["Work"])
-        #expect(h.store.newSessions.isEmpty, "its drafts end")
-        h.store.askToRenameWorkspace("/w")
-        h.store.editRenaming("")
-        h.store.rename()
-        #expect(names(h.store) == ["w"], "an empty name leaves it the folder's")
+        let remove = try await h.next("workspace")
+        #expect(remove.fields["request"] as? String == "remove")
+        try await h.peer.write(refuse(remove.id, "A session started there."))
+        try await waitUntil { h.store.failure == "Can’t Remove Workspace: A session started there." }
+        try await h.share(["/w"])
+        #expect(h.store.newSessions.isEmpty && h.store.selection == nil, "its drafts end")
+    }
+
+    @Test func aWorkspaceAddedOpensADraftOrMovesTheOneThatAsked() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1)])
+        let draft = try await h.draft("Go.")
+        h.store.addWorkspace(path: "/link", for: draft)
+        let moving = try await h.next("workspace")
+        #expect(moving.fields["request"] as? String == "add")
+        #expect(moving.fields["path"] as? String == "/link")
+        try await h.peer.write(answer(moving.id, "workspace", ["path": "/real"]))
+        try await waitUntil { h.store.newSession(draft)?.form.workspaceID == "/real" }
+
+        h.store.addWorkspace(path: "/other")
+        try await h.peer.write(answer(try await h.next("workspace").id, "workspace", ["path": "/other"]))
+        try await waitUntil { h.store.shownNewSession?.form.workspaceID == "/other" }
+        #expect(h.store.newSessions.count == 2, "a draft with a prompt stays where it is")
+        try await h.peer.requests(2).forEach { #expect($0.type == "list_models") }
+
+        h.store.addWorkspace(path: "/missing")
+        try await h.peer.write(refuse(try await h.next("workspace").id, "/missing is not a directory"))
+        try await waitUntil { h.store.failure == "Can’t Add Workspace: /missing is not a directory" }
+        h.store.addWorkspace(path: "/late")
+        let late = try await h.next("workspace")
+        try await h.open("1")
+        try await h.peer.write(answer(late.id, "workspace", ["path": "/late"]))
+        try await h.share(["/w", "/real", "/other", "/late"])
+        #expect(h.store.selectedSession == "1", "the user has moved on")
+    }
+
+    @Test func closedWorkspacesStayClosedAcrossLaunches() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        h.store.toggleCollapsed(.workspace("/w"))
+        h.store.toggleCollapsed(.archivedWorkspace("/v"))
+        h.store.toggleCollapsed(.workspace("/v"))
+        h.store.toggleCollapsed(.workspace("/v"))
+        #expect(try Harness(folder: folder).store.collapsed == [.workspace("/w"), .archivedWorkspace("/v")])
+    }
+
+    @Test func modelsAreChosenOneChangeAtATimeAndARefusedOneIsUndone() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.openModelSettings()
+        let asked = try await h.peer.requests(4)
+        #expect(asked.map(\.type) == ["read_chosen_models", "read_chosen_models", "list_models", "list_models"])
+        #expect(asked.prefix(2).map { $0.fields["purpose"] as? String } == ["sessions", "children"])
+        let (low, high) = (["value": "low", "name": "Low"], ["value": "high", "name": "High"])
+        func model(_ id: String, _ efforts: [[String: String]] = []) -> [String: Any] {
+            ["harness": "ur", "id": id, "name": id.uppercased(), "efforts": efforts]
+        }
+        try await h.peer.write([
+            answer(asked[1].id, "harness_models", ["models": [model("old"), model("b")]]),
+            answer(asked[2].id, "models", ["models": [model("a", [low, high]), model("b")]]),
+        ])
+        try await waitUntil { h.store.chosenModels[.children] != nil && h.store.offer("ur")?.models.isEmpty == false }
+        func rows(_ filter: String = "") -> [ChosenModels.Row] {
+            h.store.chosenModels[.children]!.rows("ur", offer: h.store.offer("ur"), matching: filter)
+        }
+        #expect(rows().map(\.id) == ["old", "b", "a"] && rows().map(\.gone) == [true, false, false])
+        #expect(rows(" A ").map(\.id) == ["a"])
+        #expect(rows("no such").isEmpty)
+
+        let a = rows()[2].model
+        h.store.toggleModel(.children, a)
+        h.store.toggleModel(.children, rows()[0].model)
+        let choose = try await h.next("choose_models")
+        #expect((choose.fields["models"] as? [[String: Any]])?.map { $0["id"] as? String } == ["old", "b", "a"])
+        try await h.peer.write(answer(choose.id, "accepted"))
+        func toggleOnceSettled(_ change: () -> Void) async throws -> Peer.Request {
+            try await waitUntil { h.store.chosenModels[.children]?.saving == false }
+            change()
+            return try await h.next("choose_models")
+        }
+        let effort = try await toggleOnceSettled { h.store.toggleEffort(.children, a, a.efforts[0]) }
+        #expect(h.store.chosenModels[.children]?.has(a.efforts[0], of: a) == false)
+        try await h.peer.write(refuse(effort.id, "The disk is full."))
+        try await waitUntil { h.store.chosenModels[.children]?.error == "The disk is full." }
+        #expect(h.store.chosenModels[.children]?.has(a.efforts[0], of: a) == true)
+        for effort in a.efforts {
+            let request = try await toggleOnceSettled { h.store.toggleEffort(.children, a, effort) }
+            try await h.peer.write(answer(request.id, "accepted"))
+        }
+        #expect(h.store.chosenModels[.children]?.has(a) == false, "a model without an effort is not chosen")
     }
 
     @Test func archivingNeedsAQuietFamily() async throws {

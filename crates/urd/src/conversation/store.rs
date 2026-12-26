@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use ur_protocol::{
     ApprovalMode, ChildName, HarnessModel, Output, Purpose, ResponseBody, SessionInfo, Span,
+    Workspace,
 };
 
 use super::session::{
@@ -73,6 +74,8 @@ CREATE TABLE images (
 CREATE INDEX untaken ON images(inbox);
 -- The models the user chose for each purpose, in the order they are listed. No row means none.
 CREATE TABLE chosen_models (purpose TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT, WITHOUT ROWID;
+-- Where the user starts sessions, with what they call each if not by its folder's name.
+CREATE TABLE workspaces (path TEXT PRIMARY KEY, name TEXT) STRICT, WITHOUT ROWID;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 
 pub(super) struct Store {
@@ -295,6 +298,11 @@ fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
     Ok(query.exists(params![parent, name])?)
 }
 
+fn add_workspace(db: &Connection, path: &str) -> Result<()> {
+    db.execute("INSERT OR IGNORE INTO workspaces(path) VALUES (?)", [path])?;
+    Ok(())
+}
+
 impl Store {
     /// Open the database and mark the sessions the previous `urd` left running interrupted.
     /// Returns those with messages to take, which include one to continue any work it stopped,
@@ -462,7 +470,7 @@ impl Store {
     }
 
     /// Add a session, and return its name and its first message. One that is no child is named
-    /// after its directory.
+    /// after its directory, which becomes a workspace.
     pub fn create(&self, new: &NewSession) -> Result<(String, Prompt)> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -482,6 +490,7 @@ impl Store {
             while named(&tx, None, &format!("{folder}-{number}"))? {
                 number += 1;
             }
+            add_workspace(&tx, new.directory)?;
             format!("{folder}-{number}")
         };
         tx.execute(
@@ -503,6 +512,41 @@ impl Store {
         let first = add(&tx, new.id, new.message, false)?;
         tx.commit()?;
         Ok((name, first))
+    }
+
+    /// Every workspace, by path.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        let db = self.db.lock().unwrap();
+        let mut query = db.prepare("SELECT path, name FROM workspaces ORDER BY path")?;
+        let workspaces = query.query_map([], |row| {
+            Ok(Workspace {
+                path: row.get(0)?,
+                name: row.get(1)?,
+            })
+        })?;
+        Ok(workspaces.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Make the directory at `path` a workspace, if it isn't one.
+    pub fn add_workspace(&self, path: &str) -> Result<()> {
+        add_workspace(&self.db.lock().unwrap(), path)
+    }
+
+    /// Call the workspace at `path` by `name`, or else by its folder's.
+    pub fn rename_workspace(&self, path: &str, name: Option<&str>) -> Result<()> {
+        let sql = "UPDATE workspaces SET name=? WHERE path=?";
+        let changed = (self.db.lock().unwrap()).execute(sql, [name, Some(path)])?;
+        ensure!(changed == 1, "no workspace {path}");
+        Ok(())
+    }
+
+    /// Drop the workspace at `path`, unless a session that is no child started there.
+    pub fn remove_workspace(&self, path: &str) -> Result<()> {
+        let sql = "DELETE FROM workspaces WHERE path=?1
+            AND NOT EXISTS (SELECT 1 FROM sessions WHERE origin=?1 AND parent IS NULL)";
+        let changed = (self.db.lock().unwrap()).execute(sql, [path])?;
+        ensure!(changed == 1, "no workspace {path} without sessions");
+        Ok(())
     }
 
     /// The models the user chose for `purpose`.

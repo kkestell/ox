@@ -2,20 +2,28 @@
 import UrKit
 import SwiftUI
 
-// SettingsView is the Settings window. Its iPhone tab shows the code Ur on
-// iPhone scans to pair with this Mac and unpairs every iPhone. It asks urd for
-// the code whenever the link comes up while it is open.
+// SettingsView is the Settings window: a tab for the models of each purpose,
+// and one that shows the code Ur on iPhone scans to pair with this Mac and
+// unpairs every iPhone. It asks urd for what it shows whenever the link comes
+// up while it is open.
 struct SettingsView: View {
     let store: Store
 
     var body: some View {
         TabView {
+            Tab(Purpose.sessions.title, systemImage: "cpu") { models(.sessions) }
+            Tab(Purpose.children.title, systemImage: "arrow.turn.down.right") { models(.children) }
             Tab("iPhone", systemImage: "iphone") {
                 Form { iPhone }
                     .settingsTab()
                     .task(id: isUp) { store.loadPairing() }
             }
         }
+        .loadsModelSettings(of: store)
+    }
+
+    private func models(_ purpose: Purpose) -> some View {
+        ModelSettings(store: store, purpose: purpose).frame(width: 480, height: 520)
     }
 
     private var isUp: Bool { store.link.isUp }

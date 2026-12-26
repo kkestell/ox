@@ -29,8 +29,13 @@ const known = (...repositories: Checkout[][]) =>
   );
 
 const node = (cwd: string, ...children: SessionNode[]): SessionNode => ({
-  session: { cwd } as SessionSummary,
+  session: { cwd, archived: false } as SessionSummary,
   children,
+});
+
+const archived = (cwd: string): SessionNode => ({
+  session: { cwd, archived: true } as SessionSummary,
+  children: [],
 });
 
 const group = (path: string, more: Partial<Group> = {}): Group => ({
@@ -74,8 +79,9 @@ test("a checkout with unfinished work and no session at it lists under its proje
     // A folder of its own in the same repository. No session is at the main one.
     group("/app-used"),
     group("/app/docs", {
-      sessions: [node("/app-used/src", node("/app-kid"))],
-      archived: [node("/app-archived")],
+      sessions: [
+        node("/app-used/src", node("/app-kid"), archived("/app-archived")),
+      ],
     }),
     group("/lib-a"),
     group("/notes"),

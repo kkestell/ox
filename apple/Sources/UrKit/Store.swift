@@ -59,6 +59,10 @@ public enum Loaded<Value: Sendable & Equatable>: Sendable, Equatable {
 private enum Pending: Equatable {
     case harnesses
     case ticked
+    // choice is the models chosen for a purpose, as the settings show them,
+    // and choosing is their change.
+    case choice(Purpose)
+    case choosing(Purpose)
     // models is what a harness offers, by its ID.
     case models(String)
     case skills
@@ -75,6 +79,9 @@ private enum Pending: Equatable {
     // creation is a new-session draft's session, by the draft's ID.
     case creation(String)
     case action(ListAction)
+    // adding is a new workspace, for the draft that asked for it, or else for
+    // a new one if the selection is still what it was.
+    case adding(draft: String?, from: Selection?)
     case image(String)
 }
 
@@ -202,6 +209,9 @@ public final class Store {
     private var usage: [Usage] = []
     // repositories stay as last told while the link is down.
     private var repositories = Repositories()
+    // chosenModels are the models chosen for each purpose, as of when the
+    // settings opened, with the user's changes since.
+    public private(set) var chosenModels: [Purpose: ChosenModels] = [:]
     // skills are the skills as of the list asked for when a draft last became
     // a slash token, and nil until it arrives.
     public private(set) var skills: Loaded<[Skill]>?
@@ -209,7 +219,8 @@ public final class Store {
     public private(set) var pairing: Loaded<DevicePairing>?
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
-    // collapsed are the workspaces the user closed in the sidebar.
+    // collapsed are the workspaces the user closed in the sidebar, which
+    // collapsedFile keeps across launches.
     public private(set) var collapsed: Set<SidebarGroup> = []
     // openFamilies are the session rows whose children the user showed.
     public private(set) var openFamilies: Set<SidebarRow> = []
@@ -226,7 +237,7 @@ public final class Store {
     public var frontmost = false {
         didSet {
             guard frontmost != oldValue else { return }
-            // The user ticks models in the web app, and urd doesn't tell.
+            // The user may tick models on another device, and urd doesn't tell.
             if frontmost { askTicked() }
             markSeen()
             withdrawNotices()
@@ -280,7 +291,7 @@ public final class Store {
     @ObservationIgnored private let notifier: (any Notifier)?
     // notified holds each notice posted and not yet withdrawn.
     @ObservationIgnored private var notified: Set<NoticeKey> = []
-    @ObservationIgnored private let workspaceFile: WorkspaceFile
+    @ObservationIgnored private let collapsedFile: CollapsedFile
     // draftFolder keeps the drafts across launches, and saved is what it
     // holds.
     @ObservationIgnored private let draftFolder: DraftFolder
@@ -295,7 +306,8 @@ public final class Store {
         self.dial = dial
         self.retryDelay = retryDelay
         self.notifier = notifier
-        workspaceFile = WorkspaceFile(url: folder.appending(path: "workspaces.json"))
+        collapsedFile = CollapsedFile(url: folder.appending(path: "collapsed.json"))
+        collapsed = collapsedFile.load()
         draftFolder = DraftFolder(url: folder.appending(path: "drafts"))
         saved = draftFolder.load()
         for draft in saved {
@@ -432,6 +444,8 @@ public final class Store {
         switch pending {
         case .harnesses: settleHarnesses(outcome)
         case .ticked: settleTicked(outcome)
+        case .choice(let purpose): settleChoice(purpose, outcome)
+        case .choosing(let purpose): settleChoosing(purpose, outcome)
         case .models(let harness): settleModels(harness, outcome)
         case .skills: settleSkills(outcome)
         case .pairing: settlePairing(outcome)
@@ -442,6 +456,7 @@ public final class Store {
         case .markRead(let mark): settleMarkRead(mark, outcome)
         case .creation(let id): settleCreation(id, outcome)
         case .action(let action): settleAction(action, outcome)
+        case .adding(let draft, let from): settleAdding(draft, from, outcome)
         case .image(let id): settleImage(id, outcome)
         }
     }
@@ -476,7 +491,7 @@ public final class Store {
         select(item: id.map(Selection.session))
     }
 
-    // select(item:) selects a session or draft, or none. The previous
+    // select(item:) selects a session, draft or checkout, or none. The previous
     // session's transcript and images are dropped, with their requests. A
     // draft left with nothing in it ends, with any image it is loading.
     private func select(item: Selection?) {
@@ -498,7 +513,7 @@ public final class Store {
             askEfforts(selectedSession)
         }
         askOffers()
-        if let item { askSkills(item.id) }
+        if let id = item?.chat { askSkills(id) }
         withdrawNotices()
     }
 
@@ -588,6 +603,7 @@ public final class Store {
 
     public func toggleCollapsed(_ group: SidebarGroup) {
         if collapsed.remove(group) == nil { collapsed.insert(group) }
+        collapsedFile.save(collapsed)
     }
 
     // toggleFamily shows or hides the sessions beneath a session's row.
@@ -595,15 +611,22 @@ public final class Store {
         if openFamilies.remove(row) == nil { openFamilies.insert(row) }
     }
 
-    // sessionGroups is what the sidebar lists.
+    // sessionGroups is every workspace and what is in it.
     public var sessionGroups: SessionGroups {
         guard let listing else { return .empty }
         return UrKit.sessionGroups(listing, drafts: newSessions.filter { draftLabels[$0.id] != nil })
     }
 
+    // shownGroups is what the sidebar shows of them.
+    public var shownGroups: [ShownGroup] {
+        let groups = sessionGroups
+        let strays = section == .workspaces ? repositories.strays(groups.workspaces) : [:]
+        return UrKit.shownGroups(groups, in: section, strays: strays)
+    }
+
     // shownOrder is the rows the sidebar shows, from top to bottom.
     private var shownOrder: [SidebarRow] {
-        sidebarOrder(sessionGroups, section: section, collapsed: collapsed, open: openFamilies)
+        sidebarOrder(shownGroups, collapsed: collapsed, open: openFamilies)
     }
 
     // sidebarNeighbors are the shown rows above and below the selected one,
@@ -1334,10 +1357,11 @@ public final class Store {
 
     // openNewSession shows an empty draft. The selected draft serves while
     // the sidebar does not list it, moving to workspace when one is given.
-    // Otherwise a new draft starts in workspace, or else in the selected
-    // draft's or session's, or else the first.
+    // Otherwise a new draft starts in workspace, which the listing may have
+    // yet to show, or else in the selected draft's or session's, or else the
+    // first.
     public func openNewSession(workspace: String? = nil) {
-        guard canNewSession, let listing else { return }
+        guard !harnesses.isEmpty, let listing else { return }
         if let draft = shownNewSession, draftLabels[draft.id] == nil {
             if let workspace {
                 var form = draft.form
@@ -1346,8 +1370,9 @@ public final class Store {
             }
             return
         }
-        let id = workspace ?? shownNewSession?.form.workspaceID
-            ?? selectedSession.flatMap(session).map(listing.workspace(of:)) ?? byName(listing.workspaces)[0].id
+        let selected = shownNewSession?.form.workspaceID
+            ?? selectedSession.flatMap(session).map(listing.workspace(of:))
+        guard let id = workspace ?? selected ?? byName(listing.workspaces).first?.id else { return }
         let draft = NewSession(form: settled(NewSessionForm(workspaceID: id, harness: harnesses[0].id)))
         newSessions.append(draft)
         select(item: .newSession(draft.id))
@@ -1397,7 +1422,7 @@ public final class Store {
     }
 
     private func askTicked() {
-        if !asking(.ticked) { ask(.readChosenModels, for: .ticked) }
+        if !asking(.ticked) { ask(.readChosenModels(.sessions), for: .ticked) }
     }
 
     private func settleTicked(_ outcome: Outcome) {
@@ -1407,6 +1432,63 @@ public final class Store {
             settleDrafts()
         case .reply(.failure(let message)): logger.error("read the models chosen: \(message, privacy: .public)")
         default: break
+        }
+    }
+
+    // MARK: Models to choose
+
+    // The settings choose the models the user picks from for a session of
+    // their own, and those a child session can run on besides its parent's.
+    // What pickers offer and drafts are on follows once the settings close, as
+    // the user may have yet to choose the models the drafts are on.
+
+    // openModelSettings asks urd for what is chosen, and each harness for what
+    // it offers.
+    public func openModelSettings() {
+        for purpose in Purpose.allCases where !asking(.choice(purpose)) && !asking(.choosing(purpose)) {
+            ask(.readChosenModels(purpose), for: .choice(purpose))
+        }
+        for harness in harnesses { askModels(harness.id, again: true) }
+    }
+
+    public func closeModelSettings() { askTicked() }
+
+    // offer is what the harness said it offers, nil until it is asked.
+    public func offer(_ harness: String) -> Offered? { offers[harness] }
+
+    private func settleChoice(_ purpose: Purpose, _ outcome: Outcome) {
+        var choice = chosenModels[purpose] ?? ChosenModels()
+        switch outcome {
+        case .reply(.chosenModels(let models)): choice.settle(read: models)
+        case .reply(.failure(let message)): choice.settle(accepted: false, message)
+        default: return
+        }
+        chosenModels[purpose] = choice
+    }
+
+    // toggleModel chooses the model for purpose at every effort it takes, or
+    // no longer.
+    public func toggleModel(_ purpose: Purpose, _ model: HarnessModel) { choose(purpose) { $0.toggle(model) } }
+
+    // toggleEffort chooses an effort of a model chosen for purpose, or no
+    // longer.
+    public func toggleEffort(_ purpose: Purpose, _ model: HarnessModel, _ effort: Choice) {
+        choose(purpose) { $0.toggle(effort, of: model) }
+    }
+
+    // choose saves a change of the models chosen, one at a time.
+    private func choose(_ purpose: Purpose, _ change: (inout ChosenModels) -> Void) {
+        guard var choice = chosenModels[purpose], choice.known, !choice.saving else { return }
+        change(&choice)
+        if ask(.chooseModels(purpose, choice.ticked), for: .choosing(purpose)) { chosenModels[purpose] = choice }
+    }
+
+    // settleChoosing undoes a change refused or lost.
+    private func settleChoosing(_ purpose: Purpose, _ outcome: Outcome) {
+        switch outcome {
+        case .reply(.failure(let message)): chosenModels[purpose]?.settle(accepted: false, message)
+        case .lost: chosenModels[purpose]?.settle(accepted: false, lostConnection)
+        default: chosenModels[purpose]?.settle(accepted: true)
         }
     }
 
@@ -1641,13 +1723,21 @@ public final class Store {
     // or urd has yet to look there.
     public func place(of directory: String) -> Place? { repositories.place(of: directory) }
 
-    // survey has urd look at the repository directory is in, now and each time
-    // the link comes up or the user returns to the app, as urd sees only what
-    // agents change. It calls surveyed after each look, and runs until its task
-    // is cancelled.
-    public func survey(_ directory: String, surveyed: () -> Void) async {
+    // directories are those the sidebar shows the Git state of: every
+    // workspace, and where every session works that is not archived.
+    public var directories: [String] {
+        guard let listing else { return [] }
+        let working = listing.sessions.values.filter { !$0.archived }.map(\.directory)
+        return Set(listing.workspaces.map(\.path) + working).sorted()
+    }
+
+    // survey has urd look at the repositories directories are in, now and each
+    // time the link comes up or the user returns to the app, as urd sees only
+    // what agents change. It calls surveyed after each look, and runs until its
+    // task is cancelled.
+    public func survey(_ directories: [String], surveyed: () -> Void = {}) async {
         for await watched in Observations({ @MainActor in self.connection != nil && self.frontmost }) where watched {
-            let reply = await fetch(.refreshRepository(directory: directory))
+            let reply = await fetch(.refreshRepositories(directories: directories))
             if reply != nil, !Task.isCancelled { surveyed() }
         }
     }
@@ -1696,30 +1786,36 @@ public final class Store {
 
     // MARK: Workspaces
 
-    // urd keeps no list of workspaces. The listing holds those this device
-    // keeps, which workspaceFile saves, beside those that have sessions.
+    // urd keeps the workspaces, which every device shares.
 
-    public var canAddWorkspace: Bool { listing != nil }
+    public var canAddWorkspace: Bool { listing != nil && connection != nil }
 
-    // addWorkspace adds the folder at path as a workspace. One added while
-    // the new-session draft shows becomes the draft's workspace.
-    public func addWorkspace(path: String) {
-        guard canAddWorkspace else { return }
-        let path = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        if listing?.workspace(path) == nil { keep { $0.append(Workspace(path: path)) } }
-        if let draft = shownNewSession {
-            var form = draft.form
-            form.workspaceID = path
-            editNewSession(draft.id, form)
+    // addWorkspace adds the folder at path as a workspace. A draft that asked
+    // for it moves there. Otherwise an empty one shows there, unless the user
+    // has moved on meanwhile.
+    public func addWorkspace(path: String, for draft: String? = nil) {
+        if canAddWorkspace { ask(.addWorkspace(path), for: .adding(draft: draft, from: selection)) }
+    }
+
+    private func settleAdding(_ draft: String?, _ from: Selection?, _ outcome: Outcome) {
+        switch outcome {
+        case .reply(.workspace(let path)):
+            if let draft {
+                guard var form = newSession(draft)?.form else { return }
+                form.workspaceID = path
+                editNewSession(draft, form)
+            } else if selection == from {
+                openNewSession(workspace: path)
+            }
+        case .reply(.failure(let message)): failure = "Can’t Add Workspace: \(message)"
+        case .lost: failure = lostConnection
+        default: break
         }
     }
 
-    // keep changes the workspaces this device keeps, and saves them.
-    private func keep(_ change: (inout [Workspace]) -> Void) {
-        guard var kept = listing?.kept else { return }
-        change(&kept)
-        listing!.kept = kept
-        workspaceFile.save(kept)
+    // change sends a change of a workspace, or says that it can't.
+    private func change(_ title: String, _ request: Request) {
+        if !ask(request, for: .aside(title)) { failure = lostConnection }
     }
 
     // askToRenameWorkspace opens the Rename prompt on the workspace's shown
@@ -1739,14 +1835,8 @@ public final class Store {
         guard let prompt = renaming else { return }
         renaming = nil
         let text = prompt.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let named = Workspace(path: prompt.workspace, name: text.isEmpty || text == prompt.folder ? nil : text)
-        keep { kept in
-            if let index = kept.firstIndex(where: { $0.path == named.path }) {
-                kept[index] = named
-            } else {
-                kept.append(named)
-            }
-        }
+        let name = text.isEmpty || text == prompt.folder ? nil : text
+        change("Rename Workspace", .renameWorkspace(prompt.workspace, name: name))
     }
 
     public func dismissRenaming() {
@@ -1754,21 +1844,22 @@ public final class Store {
     }
 
     // canRemoveWorkspace is whether the workspace has no sessions, archived
-    // ones included.
-    public func canRemoveWorkspace(_ id: String) -> Bool { listing?.hasSessions(id) == false }
+    // ones included, and the sidebar lists no draft in it.
+    public func canRemoveWorkspace(_ id: String) -> Bool {
+        listing?.hasSessions(id) == false
+            && !newSessions.contains { $0.form.workspaceID == id && draftLabels[$0.id] != nil }
+    }
 
     // askToRemoveWorkspace asks the user to confirm removing the workspace.
     public func askToRemoveWorkspace(_ id: String) {
         if canRemoveWorkspace(id) { removing = listing?.workspace(id) }
     }
 
-    // removeWorkspace answers the question yes. The workspace's drafts end.
+    // removeWorkspace answers the question yes.
     public func removeWorkspace() {
         guard let workspace = removing else { return }
         removing = nil
-        guard canRemoveWorkspace(workspace.id) else { return }
-        keep { $0.removeAll { $0.id == workspace.id } }
-        dropHomelessDrafts()
+        change("Remove Workspace", .removeWorkspace(workspace.id))
     }
 
     // dismissRemoval answers the question no.
@@ -1839,6 +1930,13 @@ public final class Store {
                 askEfforts(session.id)
                 markSeen()
             }
+        case .workspaces(let new):
+            guard watch!.arriving == nil else {
+                watch!.arriving!.listing.workspaces = new
+                return
+            }
+            listing?.workspaces = new
+            dropHomelessDrafts()
         case .usage(let new):
             if watch!.arriving == nil { replace(new, in: &usage) } else { replace(new, in: &watch!.arriving!.usage) }
         case .snapshotEnd: settleListing()
@@ -1857,14 +1955,12 @@ public final class Store {
     private func settleListing() {
         guard let arrived = watch?.arriving else { return }
         watch!.arriving = nil
-        var new = arrived.listing
-        new.kept = listing?.kept ?? workspaceFile.load()
-        listing = new
+        listing = arrived.listing
         usage = arrived.usage
         dropHomelessDrafts()
         settleDrafts()
         withdrawNotices()
-        if let id = selection?.id {
+        if let id = selection?.chat {
             askEfforts(id)
             // A slash token typed before the listing arrived asked nothing.
             askSkills(id)

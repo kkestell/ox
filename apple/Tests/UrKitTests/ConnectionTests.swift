@@ -179,7 +179,7 @@ private func delta(_ text: String) -> Inbound {
 
     @Test func aResponseCarriesTheIDOfItsRequest() async throws {
         let reader = try await Reader.unix()
-        let first = reader.connection.send(.readChosenModels)
+        let first = reader.connection.send(.readChosenModels(.sessions))
         let second = reader.connection.send(.readImage("i"))
         let requests = try await reader.peer.requests(2)
         #expect(requests.map(\.type) == ["read_chosen_models", "read_image"])

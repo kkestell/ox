@@ -4,7 +4,6 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import {
-  folderPath,
   imagePath,
   type Sharing,
   sharingPath,
@@ -14,7 +13,7 @@ import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
 import { placeOf, type Repositories } from "./repositories";
-import { Model, type State, type Stored } from "./model";
+import { blank, Model, type State, type Stored } from "./model";
 import type { SessionId } from "./session";
 import type { Prompt } from "../shared/urd";
 
@@ -76,8 +75,6 @@ export const store = new Model({
       events,
       // Relative to the page, in ws: or wss: as the page is in http: or https:.
       () => new WebSocket(socketPath),
-      (path) => fetch(folderPath, { method: "POST", body: path }),
-      stored("ur.workspaces"),
     ),
   encode,
   async image(id) {
@@ -128,7 +125,10 @@ export function useWaiting(session: SessionId) {
   );
 }
 
-/** The sidebar's groups, rebuilt only when a part of them changes. */
+/**
+ * The workspaces and what is in them, rebuilt only when a part of them changes.
+ * A draft lists once it has something in it.
+ */
 export function useGroups() {
   const workspaces = useStore((state) => state.server?.workspaces);
   const sessions = useStore((state) => state.server?.sessions);
@@ -136,7 +136,11 @@ export function useGroups() {
   return useMemo(
     () =>
       workspaces && sessions
-        ? groups(workspaces, sessions.values(), drafts.values())
+        ? groups(
+            workspaces,
+            sessions.values(),
+            drafts.values().filter((draft) => !blank(draft)),
+          )
         : null,
     [workspaces, sessions, drafts],
   );

@@ -13,7 +13,7 @@ import type {
   SessionId,
   Snapshot,
 } from "./session";
-import type { Draft } from "./groups";
+import { type Draft, folderName, workspaceName } from "./groups";
 import { type Layout, parseLayout, serializeLayout } from "./layout";
 import { type Notice, Notices } from "./notices";
 import {
@@ -125,6 +125,10 @@ export type Host = {
 export type Dialog =
   /** Asks for a path. A draft that asked gets the workspace once added. */
   | { kind: "addWorkspace"; draft: string | null }
+  /** Asks what to call the workspace at `path`. */
+  | { kind: "renameWorkspace"; path: string; name: string }
+  /** Asks whether to remove the workspace at `path`, which goes by `name`. */
+  | { kind: "removeWorkspace"; path: string; name: string }
   /** Asks whether to unpair every device. */
   | { kind: "unpair" }
   | { kind: "alert"; title: string; message: string };
@@ -275,6 +279,12 @@ export class Model {
       if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();
     }
+    if (message.type === "snapshot" || message.type === "workspaces") {
+      const listed = new Set(message.workspaces.map(({ path }) => path));
+      for (const { id, cwd } of this.state.drafts.values()) {
+        if (!listed.has(cwd)) this.discardDraft(id);
+      }
+    }
     if (server?.watched) this.recoverEdit(server.watched.id);
     this.reconcile();
   }
@@ -290,9 +300,17 @@ export class Model {
     this.arrive(route);
   }
 
-  /** Shows `route`, which the address bar already holds. */
+  /**
+   * Shows `route`, which the address bar already holds. A draft left with
+   * nothing in it ends.
+   */
   private arrive(route: Route) {
-    if (pathOf(route) !== pathOf(this.state.route)) this.set({ route });
+    const left = this.state.route;
+    if (pathOf(route) !== pathOf(left)) {
+      this.set({ route });
+      const draft = left.kind === "draft" && this.state.drafts.get(left.id);
+      if (draft && blank(draft)) this.discardDraft(draft.id);
+    }
     this.reconcile();
   }
 
@@ -329,7 +347,7 @@ export class Model {
    * for each set of them. It looks again itself after agents work there.
    */
   private async survey({ workspaces, sessions }: ServerState) {
-    const directories = new Set(workspaces);
+    const directories = new Set(workspaces.map(({ path }) => path));
     for (const { archived, origin, cwd } of sessions.values()) {
       directories.add(origin);
       if (!archived) directories.add(cwd);
@@ -582,7 +600,34 @@ export class Model {
     }
   }
 
-  /** Unlists a workspace. Its sessions keep their group while they last. */
+  /** Asks what to call the workspace at `path`. */
+  showRenameWorkspace(path: string) {
+    const name = this.nameOf(path);
+    this.set({ dialog: { kind: "renameWorkspace", path, name } });
+  }
+
+  /** Calls the workspace at `path` by `name`, or by its folder's if that is blank. */
+  async renameWorkspace(path: string, name: string) {
+    const given = name.trim();
+    await this.run("Can’t Rename Workspace", {
+      type: "workspace.rename",
+      path,
+      name: given === "" || given === folderName(path) ? null : given,
+    });
+  }
+
+  /** Asks the user before removing the workspace at `path`. */
+  showRemoveWorkspace(path: string) {
+    const name = this.nameOf(path);
+    this.set({ dialog: { kind: "removeWorkspace", path, name } });
+  }
+
+  private nameOf(path: string) {
+    const listed = this.state.server?.workspaces ?? [];
+    const workspace = listed.find((each) => each.path === path);
+    return workspace ? workspaceName(workspace) : folderName(path);
+  }
+
   async removeWorkspace(path: string) {
     await this.run("Can’t Remove Workspace", {
       type: "workspace.remove",
@@ -590,25 +635,21 @@ export class Model {
     });
   }
 
-  toggleCollapsed(path: string) {
+  /** Opens or closes the group with the key `key`. */
+  toggleCollapsed(key: string) {
     const collapsed = new Set(this.state.collapsed);
-    if (!collapsed.delete(path)) collapsed.add(path);
+    if (!collapsed.delete(key)) collapsed.add(key);
     this.setLayout({ collapsed });
   }
 
   // Drafts
 
-  /** Shows a draft in `cwd`, reusing an untouched one there. */
+  /** Shows an empty draft in `cwd`: the one shown, if it is, or else a new one. */
   newDraft(cwd: string) {
-    const unused = [...this.state.drafts.values()].find(
-      (draft) =>
-        draft.cwd === cwd &&
-        blank(draft) &&
-        !draft.customized &&
-        !draft.pending,
-    );
-    const draft = unused ?? this.addDraft(cwd);
-    this.navigate({ kind: "draft", id: draft.id });
+    const { route, drafts } = this.state;
+    const shown = route.kind === "draft" ? drafts.get(route.id) : undefined;
+    if (shown && blank(shown)) this.editDraft(shown.id, { cwd });
+    else this.navigate({ kind: "draft", id: this.addDraft(cwd).id });
   }
 
   private addDraft(cwd: string) {
@@ -623,7 +664,6 @@ export class Model {
       text: "",
       images: [],
       mode: "yolo",
-      customized: false,
       pending: false,
     };
     this.putDraft(this.settle(draft));
@@ -715,8 +755,7 @@ export class Model {
   ) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
-    const customized = draft.customized || change.mode !== undefined;
-    this.putDraft({ ...draft, ...change, customized });
+    this.putDraft({ ...draft, ...change });
   }
 
   /**
@@ -731,15 +770,14 @@ export class Model {
     const kept = agent === draft.agent ? draft.picks : this.lastPicked(agent);
     const models = narrow(offer.models, agent, this.state.server?.chosen ?? []);
     const picks = picksOf(models, { ...kept, model });
-    this.putDraft({ ...draft, agent, picks, customized: true });
+    this.putDraft({ ...draft, agent, picks });
   }
 
   /** Picks `effort`, one its model takes, for a draft, unless it is pending. */
   chooseEffort(id: string, effort: string) {
     const draft = this.state.drafts.get(id);
     if (!draft || draft.pending) return;
-    const picks = { ...draft.picks, effort };
-    this.putDraft({ ...draft, picks, customized: true });
+    this.putDraft({ ...draft, picks: { ...draft.picks, effort } });
   }
 
   /** Discards a draft, unless it is pending. */

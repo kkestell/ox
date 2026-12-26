@@ -148,11 +148,9 @@ class Fixture:
                 git(path, "commit", "--quiet", "--message=Begin")
             write_files(path, workspace.get("files", {}))
             self.workspaces[workspace["name"]] = dict(id=str(path))
-        # The Mac app keeps its workspaces beside the socket.
-        (self.state / "app").mkdir(parents=True)
-        kept = [dict(path=workspace["id"]) for workspace in self.workspaces.values()]
-        (self.state / "app" / "workspaces.json").write_text(json.dumps(kept))
         self.start()
+        for workspace in self.workspaces.values():
+            request(self.socket, "workspace", request="add", path=workspace["id"])
         for session in spec.get("sessions", []):
             id = self.start_session(session["workspace"], session["prompt"], session.get("mode", "manual"))
             self.wait_idle(id)

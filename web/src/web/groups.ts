@@ -7,7 +7,7 @@ import type {
   SessionPhase,
   SessionSummary,
 } from "./session";
-import type { ApprovalMode } from "../shared/urd";
+import type { ApprovalMode, Workspace } from "../shared/urd";
 
 /** A session this browser is composing, not yet started. */
 export type Draft = {
@@ -25,8 +25,6 @@ export type Draft = {
   images: readonly File[];
   /** The approval mode the session will start in. */
   mode: ApprovalMode;
-  /** Whether the user picked its agent, a model, an effort, or its mode. */
-  customized: boolean;
   /**
    * Set while a command for it is in flight: adding the workspace it chose,
    * or starting its session. It cannot change or be sent meanwhile, so what
@@ -38,19 +36,21 @@ export type Draft = {
 /** A session as the sidebar lists it, with its children beneath it. */
 export type SessionNode = {
   session: SessionSummary;
-  /** Newest first. */
+  /** Oldest first, archived or not. */
   children: SessionNode[];
 };
 
+/** A workspace and what is in it. */
 export type Group = {
   /** The workspace's absolute path. */
   path: string;
-  /** Its folder's name, or its path where another group has that name. */
+  /** What the user calls it, or its path where another goes by the same name. */
   name: string;
-  /** The families of sessions that are not archived, newest first. */
+  /** The families whose eldest is not archived, newest first. */
   sessions: SessionNode[];
-  /** The archived families, newest first. */
+  /** Those whose eldest is, newest first. */
   archived: SessionNode[];
+  /** Newest first. */
   drafts: Draft[];
 };
 
@@ -59,95 +59,179 @@ export function folderName(path: string) {
   return path.split("/").findLast((part) => part !== "") ?? "/";
 }
 
-function newestFirst(a: SessionSummary, b: SessionSummary) {
-  return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
+/** What the user calls a workspace: the name they gave it, or its folder's. */
+export function workspaceName({ path, name }: Workspace) {
+  return name ?? folderName(path);
 }
 
-/**
- * The workspace a session lists in: where its eldest listed ancestor started.
- * A child is created after its parent, so the chain ends.
- */
-export function homeOf(
+/** Where a session works: its family's workspace, and its folder if that is another. */
+export function placeName(
   session: SessionSummary,
   listed: ReadonlyMap<SessionId, SessionSummary>,
+  workspaces: readonly Workspace[],
 ) {
   let top = session;
   for (;;) {
     const parent = top.parent === null ? undefined : listed.get(top.parent);
-    if (parent === undefined) return top.origin;
+    if (parent === undefined) break;
     top = parent;
   }
-}
-
-/** Where a session works: its workspace, and its folder if that is another. */
-export function placeName(
-  session: SessionSummary,
-  listed: ReadonlyMap<SessionId, SessionSummary>,
-) {
-  const home = homeOf(session, listed);
-  const names = session.cwd === home ? [home] : [home, session.cwd];
-  return names.map(folderName).join(" · ");
+  const home = workspaces.find(({ path }) => path === top.origin);
+  const name = home ? workspaceName(home) : folderName(top.origin);
+  return session.cwd === top.origin
+    ? name
+    : `${name} · ${folderName(session.cwd)}`;
 }
 
 /**
- * One group per added workspace and per other directory a session started in
- * or a draft is in, ordered by name and then path. A child lists beneath its parent,
- * in its parent's group, while both are archived or neither is; otherwise
- * it heads a family of its own, in the group of its parent's family.
+ * One group per workspace, by name and then path. A session lists beneath
+ * its parent, wherever it works, and one without a parent where it started.
+ * `drafts` are oldest first.
  */
 export function groups(
-  workspaces: readonly string[],
+  workspaces: readonly Workspace[],
   sessions: Iterable<SessionSummary>,
   drafts: Iterable<Draft>,
 ): Group[] {
-  const byPath = new Map<string, Group>();
-  const group = (path: string) => {
-    let found = byPath.get(path);
-    if (found === undefined) {
-      found = {
-        path,
-        name: folderName(path),
-        sessions: [],
-        archived: [],
-        drafts: [],
-      };
-      byPath.set(path, found);
-    }
-    return found;
-  };
-  for (const path of workspaces) group(path);
-  const listed = new Map([...sessions].map((session) => [session.id, session]));
-  const parentOf = (session: SessionSummary) =>
-    session.parent === null ? undefined : listed.get(session.parent);
-  /** The parent the session lists beneath, if it lists beneath one. */
-  const above = (session: SessionSummary) => {
-    const parent = parentOf(session);
-    return parent?.archived === session.archived ? parent : undefined;
-  };
-  const children = Map.groupBy(
-    [...listed.values()].filter((session) => above(session) !== undefined),
-    (session) => above(session)?.id ?? "",
-  );
+  const byParent = Map.groupBy(sessions, ({ parent }) => parent);
   const family = (session: SessionSummary): SessionNode => ({
     session,
-    children: (children.get(session.id) ?? []).sort(newestFirst).map(family),
+    children: (byParent.get(session.id) ?? [])
+      .toSorted((a, b) => a.updatedAt - b.updatedAt)
+      .map(family),
   });
-  const heads = [...listed.values()]
-    .filter((session) => above(session) === undefined)
-    .sort(newestFirst);
-  for (const head of heads) {
-    const into = group(homeOf(head, listed));
-    (head.archived ? into.archived : into.sessions).push(family(head));
-  }
-  for (const draft of drafts) group(draft.cwd).drafts.push(draft);
-  const all = [...byPath.values()];
-  const counts = Map.groupBy(all, (each) => each.name);
-  for (const each of all) {
-    if ((counts.get(each.name)?.length ?? 0) > 1) each.name = each.path;
-  }
-  return all.sort(
-    (a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path),
+  const tops = Map.groupBy(
+    (byParent.get(null) ?? [])
+      .toSorted((a, b) => b.updatedAt - a.updatedAt)
+      .map(family),
+    ({ session }) => session.origin,
   );
+  const composed = Map.groupBy(drafts, ({ cwd }) => cwd);
+  const named = Map.groupBy(workspaces, workspaceName);
+  return workspaces
+    .map((workspace): Group => {
+      const { path } = workspace;
+      const name = workspaceName(workspace);
+      const families = tops.get(path) ?? [];
+      return {
+        path,
+        name: named.get(name)?.length === 1 ? name : path,
+        sessions: families.filter(({ session }) => !session.archived),
+        archived: families.filter(({ session }) => session.archived),
+        drafts: composed.get(path)?.toReversed() ?? [],
+      };
+    })
+    .sort(
+      (a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path),
+    );
+}
+
+/** The parts of the session list, which the sidebar shows one at a time. */
+export const sections = ["active", "workspaces", "archived"] as const;
+
+export type Section = (typeof sections)[number];
+
+/** A group as a section shows it. */
+export type ShownGroup = {
+  /** Names it among those the user closed, who closes an archived one apart. */
+  key: string;
+  group: Group;
+  drafts: readonly Draft[];
+  sessions: readonly SessionNode[];
+};
+
+/**
+ * The groups `section` shows. Active leaves out the workspaces with nothing
+ * active in them, and Archived those with nothing archived.
+ */
+export function shownGroups(
+  groups: readonly Group[],
+  section: Section,
+): ShownGroup[] {
+  const shown = groups.map((group): ShownGroup => {
+    const { path: key, drafts, sessions, archived } = group;
+    switch (section) {
+      case "active":
+        return { key, group, drafts, sessions: activeSessions(sessions) };
+      case "workspaces":
+        return { key, group, drafts, sessions };
+      case "archived":
+        return {
+          key: `archived:${key}`,
+          group,
+          drafts: [],
+          sessions: archived,
+        };
+    }
+  });
+  return section === "workspaces"
+    ? shown
+    : shown.filter(
+        ({ drafts, sessions }) => drafts.length > 0 || sessions.length > 0,
+      );
+}
+
+/** Whether a session, or one beneath it, is neither parked nor archived. */
+function active({ session, children }: SessionNode): boolean {
+  const parked =
+    session.phase === "stored" &&
+    session.processStarts.length === 0 &&
+    !session.asking;
+  return (!parked && !session.archived) || children.some(active);
+}
+
+/**
+ * Whether a session, or one beneath it, is unread, or is not archived and
+ * runs or waits on the user.
+ */
+function needsAttention({ session, children }: SessionNode): boolean {
+  const working =
+    session.asking ||
+    session.phase === "opening" ||
+    session.phase === "running";
+  return (
+    session.unread !== null ||
+    (working && !session.archived) ||
+    children.some(needsAttention)
+  );
+}
+
+/** The active families, each with only the children that are or need attention. */
+function activeSessions(nodes: readonly SessionNode[]): SessionNode[] {
+  const shown = ({ session, children }: SessionNode): SessionNode => ({
+    session,
+    children: children
+      .filter((child) => active(child) || needsAttention(child))
+      .map(shown),
+  });
+  return nodes.filter(active).map(shown);
+}
+
+/** A session as the sidebar shows it, with the children that show beneath it. */
+export type ShownSession = {
+  session: SessionSummary;
+  /** Whether it has any children, shown or not. */
+  parent: boolean;
+  children: ShownSession[];
+};
+
+/**
+ * What the sidebar shows of `nodes`. A family is closed until the user opens
+ * it, by adding its ID to `open`. A closed one still shows each session beneath
+ * it that needs attention, and those between.
+ */
+export function shownSessions(
+  nodes: readonly SessionNode[],
+  open: ReadonlySet<SessionId>,
+): ShownSession[] {
+  return nodes.map(({ session, children }) => ({
+    session,
+    parent: children.length > 0,
+    children: shownSessions(
+      open.has(session.id) ? children : children.filter(needsAttention),
+      open,
+    ),
+  }));
 }
 
 /**

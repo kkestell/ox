@@ -1,15 +1,14 @@
 // Serves the page and relays each of its WebSockets to a urd connection of its
 // own. The page speaks urd's protocol there; this only moves lines. It also
-// looks up the folders a browser cannot see, and serves the images of messages,
-// each over another urd connection, so none holds up a page's.
+// serves the images of messages, each over another urd connection, so none
+// holds up a page's.
 
-import { realpath, stat } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { type BunRequest, type HTMLBundle, type Server, serve } from "bun";
-import { folderPath, imagePath, sharingPath, socketPath } from "../shared/api";
+import { imagePath, sharingPath, socketPath } from "../shared/api";
 import { mediaType } from "../shared/images";
 import { type RequestBody, type Response as Reply } from "../shared/urd";
 import { Sharer } from "./sharing";
@@ -99,18 +98,6 @@ function serveAt(
         }
         if (server.upgrade(request, { data: { urd: null } })) return;
         return new Response("WebSocket upgrade required", { status: 426 });
-      },
-      [folderPath]: {
-        POST: async (request: Request, server: Server<Relay>) => {
-          if (!acceptsOrigin(request, server.url)) {
-            return new Response("Forbidden", { status: 403 });
-          }
-          const path = resolve(await request.text());
-          const info = await stat(path).catch(() => undefined);
-          return info?.isDirectory()
-            ? new Response(await realpath(path))
-            : new Response(`${path} is not a directory`, { status: 404 });
-        },
       },
       [sharingPath]: {
         GET: (request: Request, server: Server<Relay>) =>

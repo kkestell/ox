@@ -74,11 +74,11 @@
     background: var(--color-segments);
   }
 
-  .pages button {
+  .pages > * {
     justify-content: center;
   }
 
-  .pages button[aria-current] {
+  .pages > :has([aria-current]) {
     background: var(--color-floating);
     box-shadow: var(--shadow-sm);
   }

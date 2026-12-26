@@ -15,7 +15,6 @@ import {
 import { join, resolve } from "node:path";
 import { startServer } from "../src/server";
 import {
-  folderPath,
   imagePath,
   type Sharing,
   sharingPath,
@@ -126,12 +125,7 @@ class Page {
         return () => this.notices.delete(tag);
       },
       connect: (events) =>
-        new Connection(
-          events,
-          () => (this.ws = socket(server.url.origin)),
-          (path) => folder(server.url.origin, path),
-          kept(),
-        ),
+        new Connection(events, () => (this.ws = socket(server.url.origin))),
       encode,
       image: async (id) => new File([await (await image(id)).blob()], id),
       sharing: () => Promise.resolve(unshared),
@@ -224,14 +218,6 @@ function socket(origin: string) {
   // Bun's WebSocket takes headers, which the DOM's type does not know.
   const options = { headers: { Origin: origin } } as unknown as string[];
   return new WebSocket(url, options);
-}
-
-function folder(origin: string, path: string) {
-  return fetch(new URL(folderPath, server.url), {
-    method: "POST",
-    headers: { Origin: origin },
-    body: path,
-  });
 }
 
 function image(id: string, host = server.url.host) {
@@ -896,15 +882,23 @@ test("a page shows a session's commands, stops one and shows its end", async () 
   page.stop();
 });
 
-test("a workspace is the real path of a folder that exists", async () => {
+test("pages share the workspaces, each at the real path of a folder that exists", async () => {
   const page = new Page();
+  const other = new Page();
   await page.until(({ link }) => link === "open");
+  await other.until(({ link }) => link === "open");
   const real = join(home, "real");
   mkdirSync(real);
   symlinkSync(real, join(home, "link"));
   await page.model.addWorkspace(`${join(home, "link")}/`, null);
   await page.model.addWorkspace(real, null);
-  expect(page.model.state.server?.workspaces).toEqual([real]);
+  const at = ({ server }: State) =>
+    server?.workspaces.filter(({ path }) => path === real);
+  expect(at(page.model.state)).toEqual([{ path: real, name: null }]);
+  await page.model.renameWorkspace(real, "Real");
+  await other.until((state) => at(state)?.[0]?.name === "Real");
+  await page.model.removeWorkspace(real);
+  await other.until((state) => at(state)?.length === 0);
 
   const missing = join(home, "missing");
   await page.model.addWorkspace(missing, null);
@@ -913,6 +907,7 @@ test("a workspace is the real path of a folder that exists", async () => {
     message: `${missing} is not a directory`,
   });
   page.stop();
+  other.stop();
 });
 
 test("another site’s page cannot reach urd", async () => {
@@ -922,7 +917,6 @@ test("another site’s page cannot reach urd", async () => {
     refused.onclose = () => done(false);
   });
   expect(opened).toBeFalse();
-  expect((await folder("http://example.com", home)).status).toBe(403);
   expect((await image("any", "example.com")).status).toBe(403);
 });
 
@@ -946,8 +940,8 @@ test("the page opens at the address shared, by that name alone, until it is not"
   expect(await read(ur.url)).toMatchObject({ address: null, url: null });
   await post(ur.url, sharingPath, "::1");
   const shared = open(await read(ur.url));
-  expect(await (await post(shared, folderPath, home)).text()).toBe(home);
-  const misnamed = await post(shared, folderPath, home, ur.url.host);
+  expect(await read(shared)).toMatchObject({ address: "::1" });
+  const misnamed = await post(shared, sharingPath, "", ur.url.host);
   expect(misnamed.status).toBe(403);
   const other = await fetch(new URL(sharingPath, ur.url), {
     method: "POST",
@@ -958,12 +952,12 @@ test("the page opens at the address shared, by that name alone, until it is not"
   await ur.stop();
   ur = start();
   const again = open(await read(ur.url));
-  expect(await (await post(again, folderPath, home)).text()).toBe(home);
+  expect(await read(again)).toMatchObject({ address: "::1" });
 
   // An address this computer lacks, as of a VPN not connected.
   await post(ur.url, sharingPath, "192.0.2.1");
   expect(await read(ur.url)).toMatchObject({ address: "192.0.2.1", url: null });
-  await expect(post(again, folderPath, home)).rejects.toThrow();
+  await expect(read(again)).rejects.toThrow();
   await post(ur.url, sharingPath, "");
   expect(await read(ur.url)).toMatchObject({ address: null, url: null });
   await ur.stop();

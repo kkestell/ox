@@ -76,6 +76,7 @@ private final class App {
         store.start()
         try await waitUntil { [store] in store.listing != nil && !store.harnesses.isEmpty }
         store.addWorkspace(path: daemon.work)
+        try await waitUntil { [store] in store.shownNewSession != nil }
     }
 
     var live: LiveTranscript? {
@@ -195,7 +196,7 @@ private final class App {
         try git(["add", "a.txt"], in: work)
         try git(["commit", "--quiet", "--message=a"], in: work)
         app.store.frontmost = true
-        let surveying = Task { await app.store.survey(work) {} }
+        let surveying = Task { await app.store.survey([work]) {} }
         defer { surveying.cancel() }
         try await waitUntil { app.store.place(of: work)?.checkout == Checkout(path: work, head: "main", changed: false, unmerged: 0) }
 
@@ -289,8 +290,11 @@ private final class App {
 
     @Test func aRefusedSessionKeepsItsPrompt() async throws {
         let app = try await App()
-        app.store.addWorkspace(path: "/private/tmp/ur-kit.missing")
-        app.store.openNewSession(workspace: "/private/tmp/ur-kit.missing")
+        let folder = app.daemon.root.appending(path: "missing")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        app.store.addWorkspace(path: folder.path())
+        try await waitUntil { app.store.sessionGroups.workspaces.count == 2 }
+        try FileManager.default.removeItem(at: folder)
         let draft = try #require(app.store.shownNewSession).id
         app.store.setDraft(draft, "Hello")
         try await waitUntil { app.store.canCreate(draft) }

@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use ur_harness::{Launch, ToolServer, Usage};
 use ur_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
-    Purpose, ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall,
+    Purpose, ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall, Workspace,
 };
 use ur_skills::Skills;
 use ur_tools::{Plan, Tools};
@@ -95,6 +95,7 @@ struct Holder {
 }
 
 struct Summaries {
+    workspaces: Vec<Workspace>,
     rows: BTreeMap<i64, SessionInfo>,
     /// The latest usage of each subscription, by its agent program and models. Sessions share it.
     usage: BTreeMap<(String, String), Usage>,
@@ -118,6 +119,13 @@ impl Summaries {
         let row = ResponseBody::Session {
             session: info.clone(),
         };
+        Watch::publish(&mut self.watchers, &Arc::from([row]));
+    }
+
+    /// Replace the workspaces, and tell the watchers.
+    fn set_workspaces(&mut self, workspaces: Vec<Workspace>) {
+        self.workspaces.clone_from(&workspaces);
+        let row = ResponseBody::Workspaces { workspaces };
         Watch::publish(&mut self.watchers, &Arc::from([row]));
     }
 
@@ -264,6 +272,7 @@ impl Sessions {
         let sessions = Arc::new(Self {
             slots: Mutex::new(rows.keys().map(|&id| (id, Arc::default())).collect()),
             summaries: Mutex::new(Summaries {
+                workspaces: store.workspaces()?,
                 rows,
                 usage: BTreeMap::new(),
                 watchers: Vec::new(),
@@ -378,13 +387,16 @@ impl Sessions {
 
     pub fn watch(&self, watch: &Arc<Watch>) {
         let mut list = self.summaries.lock().unwrap();
+        let workspaces = ResponseBody::Workspaces {
+            workspaces: list.workspaces.clone(),
+        };
         let sessions = list.rows.values().map(|row| ResponseBody::Session {
             session: row.clone(),
         });
         let usage = (list.usage.values()).map(|usage| ResponseBody::Usage {
             usage: usage.clone(),
         });
-        watch.snapshot(sessions.chain(usage).collect());
+        watch.snapshot(sessions.chain([workspaces]).chain(usage).collect());
         list.watchers.retain(|w| w.strong_count() > 0);
         list.watchers.push(Arc::downgrade(watch));
     }
@@ -509,6 +521,34 @@ impl Sessions {
         let exit = exit(self.reap(&mut child)?);
         let stderr = failed?.stderr.join().unwrap_or_default();
         bail!("{name} exited during startup: {exit:?} {}", stderr.trim())
+    }
+
+    /// Add the existing directory at `path` to the workspaces. Returns its path with symlinks
+    /// resolved.
+    pub fn add_workspace(&self, path: &str) -> Result<String> {
+        ensure!(Path::new(path).is_dir(), "{path} is not a directory");
+        let directory = existing(Path::new(path))?;
+        let path = directory.to_str().context("directory is not UTF-8")?;
+        self.change_workspaces(|store| store.add_workspace(path))?;
+        Ok(path.into())
+    }
+
+    /// Call the workspace at `path` by `name`, or else by its folder's.
+    pub fn rename_workspace(&self, path: &str, name: Option<&str>) -> Result<()> {
+        self.change_workspaces(|store| store.rename_workspace(path, name))
+    }
+
+    /// Take `path`, where no session of the user's started, out of the workspaces.
+    pub fn remove_workspace(&self, path: &str) -> Result<()> {
+        self.change_workspaces(|store| store.remove_workspace(path))
+    }
+
+    fn change_workspaces(&self, change: impl FnOnce(&Store) -> Result<()>) -> Result<()> {
+        // Held across both, so the watchers hear of changes in the order they were saved.
+        let mut list = self.summaries.lock().unwrap();
+        change(&self.store)?;
+        list.set_workspaces(self.store.workspaces()?);
+        Ok(())
     }
 
     /// The models the user chose for `purpose`.
@@ -835,6 +875,10 @@ impl Sessions {
     fn create(&self, list: &mut Summaries, new: &NewSession, slot: &Arc<Slot>) -> Result<Prompt> {
         let (name, first) = self.store.create(new)?;
         self.slots.lock().unwrap().insert(new.id, Arc::clone(slot));
+        let started_in = |workspace: &Workspace| workspace.path == new.directory;
+        if new.child.is_none() && !list.workspaces.iter().any(started_in) {
+            list.set_workspaces(self.store.workspaces()?);
+        }
         list.add(SessionInfo {
             id: new.id,
             parent: new.child.map(|(parent, _)| parent),

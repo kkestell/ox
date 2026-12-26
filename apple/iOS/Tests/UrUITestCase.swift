@@ -97,7 +97,8 @@ class UrUITestCase: XCTestCase {
         return rows.flatMap(elements).filter { $0.elementType == .staticText }
     }
 
-    // addWorkspace adds the folder at path from the sidebar.
+    // addWorkspace adds the folder at path from the sidebar, which opens a
+    // draft there.
     func addWorkspace(_ path: String) {
         let add = app.buttons["Add Workspace"]
         expect(add, "enabled == true")
@@ -106,7 +107,6 @@ class UrUITestCase: XCTestCase {
         expectExists(field)
         field.typeText(path)
         app.alerts.buttons["Add"].tap()
-        expectExists(app.workspace(path), "the sidebar lists the workspace")
     }
 
     // onScreen waits for the first element query matches that is on screen.

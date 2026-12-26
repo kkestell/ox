@@ -44,9 +44,9 @@ export function unfinished({ changed, unmerged }: Checkout) {
 }
 
 /**
- * The checkouts with unfinished work that no session shown works in, by the
- * path of the group to list each in: the one of its repository's main
- * checkout, or else the repository's first.
+ * The checkouts with unfinished work that no session works in but archived
+ * ones, by the path of the group to list each in: the one of its repository's
+ * main checkout, or else the repository's first.
  */
 export function straysOf(
   groups: readonly Group[],
@@ -55,7 +55,7 @@ export function straysOf(
   const shown = new Set<string>();
   const homes = new Map<string, string>();
   const show = ({ session, children }: SessionNode) => {
-    const place = placeOf(repositories, session.cwd);
+    const place = session.archived ? null : placeOf(repositories, session.cwd);
     if (place) shown.add(place.checkout.path);
     children.forEach(show);
   };

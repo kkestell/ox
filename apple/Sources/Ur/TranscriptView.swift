@@ -5,7 +5,8 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
-// new-session draft selected, it shows the draft. A button shows each of the
+// new-session draft selected, it shows the draft, and with a checkout, what
+// changed there. A button shows each of the
 // session's panels: on the Mac in the inspector, one at a time, and on iPhone
 // pushed over the session.
 struct DetailView: View {
@@ -17,7 +18,7 @@ struct DetailView: View {
     var body: some View {
 #if os(macOS)
         content
-            .sessionTitle(store.shownNewSession != nil ? "New Session" : session?.label ?? "Ur")
+            .sessionTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -88,6 +89,10 @@ struct DetailView: View {
     @ViewBuilder private var content: some View {
         if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
+        } else if case .checkout(let path) = store.selection {
+            DirectoryChanges(store: store, directory: path, subtitle: path)
+                .sessionTitle(folderName(path))
+                .id(path)
         } else {
 #if os(macOS)
             SessionHostingView(store: store)
@@ -131,14 +136,24 @@ struct DetailView: View {
         store.selectedSession.flatMap { store.listing?.sessions[$0] }
     }
 
+#if os(macOS)
+    private var title: String {
+        if case .checkout(let path) = store.selection { return folderName(path) }
+        return store.shownNewSession != nil ? "New Session" : session?.label ?? "Ur"
+    }
+#endif
+
+    private func folderName(_ path: String) -> String { URL(filePath: path).lastPathComponent }
+
     // subtitle is where the session works: its workspace, and its folder if
-    // that is another.
+    // that is another. For a checkout it is its path.
     private var subtitle: String {
+        if case .checkout(let path) = store.selection { return path }
         guard let session, let listing = store.listing,
             let workspace = listing.workspace(listing.workspace(of: session))
         else { return "" }
         if session.directory == workspace.path { return workspace.displayName }
-        return "\(workspace.displayName) · \(URL(filePath: session.directory).lastPathComponent)"
+        return "\(workspace.displayName) · \(folderName(session.directory))"
     }
 }
 
@@ -309,7 +324,7 @@ private struct DraftRows: View {
                 }
                 .pickerStyle(.inline)
                 Divider()
-                Button("Add Workspace…", systemImage: "folder.badge.plus", action: addWorkspace.callAsFunction)
+                Button("Add Workspace…", systemImage: "folder.badge.plus") { addWorkspace(for: draft.id) }
                     .disabled(!store.canAddWorkspace)
             } label: {
                 row(workspaces.first { $0.id == form.workspaceID }

@@ -24,7 +24,7 @@ private func ids(_ entries: [WorkspaceSessions]) -> [[String]] {
 // listing lists sessions in two workspaces, /w and /v.
 private func listing(_ sessions: [Session]) -> Listing {
     var listing = Listing()
-    listing.kept = [Workspace(path: "/w"), Workspace(path: "/v")]
+    listing.workspaces = [Workspace(path: "/w"), Workspace(path: "/v")]
     for session in sessions { listing.put(session) }
     return listing
 }
@@ -47,11 +47,10 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
 
     // A child can start elsewhere, but it stays beneath its parent.
     @Test func aWorkspaceIsWhereATopLevelSessionStarted() {
-        let listing = listing([session(1, in: "/other"), session(2, in: "/tree", parent: 1)])
-        #expect(sessionGroups(listing).workspaces.map(\.id) == ["/other", "/v", "/w"])
-        #expect(listing.workspace(of: listing.sessions["2"]!) == "/other")
-        #expect(listing.workspace("/tree") == nil)
-        #expect(listing.hasSessions("/other"))
+        let listing = listing([session(1, in: "/v"), session(2, in: "/w", parent: 1)])
+        #expect(ids(sessionGroups(listing).workspaces) == [["1(2)"], []])
+        #expect(listing.workspace(of: listing.sessions["2"]!) == "/v")
+        #expect(listing.hasSessions("/v"))
         #expect(!listing.hasSessions("/w"))
     }
 
@@ -68,7 +67,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
 
     @Test func everyWorkspaceListsByName() {
         var listing = Listing()
-        listing.kept = ["w", "Beta", "alpha", "a10", "a9"].map { Workspace(path: "/src/\($0)") }
+        listing.workspaces = ["w", "Beta", "alpha", "a10", "a9"].map { Workspace(path: "/src/\($0)") }
             + [Workspace(path: "/src/z", name: "Avocado")]
         #expect(sessionGroups(listing).workspaces.map(\.workspace.displayName) == ["a9", "a10", "alpha", "Avocado", "Beta", "w"])
     }
@@ -80,8 +79,9 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
         ]))
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [String] {
             sidebarOrder(
-                groups, section: section, collapsed: collapsed, open: [SidebarRow(group: .workspace("/w"), session: "4")]
-            ).map(\.item.id)
+                shownGroups(groups, in: section), collapsed: collapsed,
+                open: [SidebarRow(group: .workspace("/w"), session: "4")]
+            ).map { $0.item.chat ?? "" }
         }
         #expect(order(.workspaces) == ["6", "4", "5", "2", "1"])
         #expect(order(.active) == ["6", "2", "1"])
@@ -107,7 +107,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             listing([session(1, parked), session(2, archived: true)]),
             drafts: [draft("d1", in: "/w"), draft("d2", in: "/v"), draft("d3", in: "/w")])
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [Selection] {
-            sidebarOrder(groups, section: section, collapsed: collapsed).map(\.item)
+            sidebarOrder(shownGroups(groups, in: section), collapsed: collapsed).map(\.item)
         }
         #expect(order(.workspaces) == [.newSession("d2"), .newSession("d3"), .newSession("d1"), .session("1")])
         #expect(order(.active) == [.newSession("d2"), .newSession("d3"), .newSession("d1")])
@@ -121,7 +121,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             session(5, parent: 2), session(6), session(7, parent: 6, asking: true, archived: true),
         ]))
         func order(_ open: Set<SidebarRow> = []) -> [String] {
-            sidebarOrder(groups, section: .workspaces, collapsed: [], open: open).map(\.item.id)
+            sidebarOrder(shownGroups(groups, in: .workspaces), collapsed: [], open: open).map { $0.item.chat ?? "" }
         }
         let top = SidebarRow(group: .workspace("/w"), session: "1")
         let child = SidebarRow(group: .workspace("/w"), session: "2")
@@ -137,5 +137,39 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
     @Test func aPickerNamesAWorkspaceByItsPathWhenItsNameIsShared() {
         let workspaces = [Workspace(path: "/a/app"), Workspace(path: "/b/app"), Workspace(path: "/c/web")]
         #expect(workspaces.map { pickerLabel($0, among: workspaces) } == ["/a/app", "/b/app", "web"])
+        var listing = Listing()
+        listing.workspaces = workspaces
+        #expect(sessionGroups(listing).workspaces.map(\.label) == ["/a/app", "/b/app", "web"])
+    }
+
+    @Test func aCheckoutWithUnfinishedWorkAndNoSessionListsUnderItsWorkspace() {
+        func checkout(_ path: String, changed: Bool = false, unmerged: Int = 0) -> Checkout {
+            Checkout(path: path, head: "main", changed: changed, unmerged: unmerged)
+        }
+        var repositories = Repositories()
+        repositories.put(
+            Repository(id: "w", base: "main", checkouts: [
+                checkout("/w", changed: true), checkout("/w-done"), checkout("/w-used", changed: true),
+                checkout("/w-child", changed: true), checkout("/w-archived", changed: true),
+                checkout("/w-left", unmerged: 2),
+            ]), scan: 1)
+        // No workspace is at its main checkout.
+        repositories.put(
+            Repository(id: "v", base: "main", checkouts: [checkout("/main"), checkout("/v"), checkout("/v-b", changed: true)]),
+            scan: 1)
+        var listing = listing([])
+        for (id, directory, parent, archived) in [
+            (1, "/w-used/src", nil, false), (2, "/w-child", 1, false), (3, "/w-archived", 1, true),
+        ] as [(Int, String, Int?, Bool)] {
+            var fields = sessionFields(id, "Ready", parent: parent, in: "/w", archived: archived)
+            fields["directory"] = directory
+            listing.put(decoded(fields))
+        }
+        let groups = sessionGroups(listing)
+        let strays = repositories.strays(groups.workspaces)
+        #expect(strays.mapValues { $0.map(\.checkout.path) } == ["/w": ["/w", "/w-archived", "/w-left"], "/v": ["/v-b"]])
+        let shown = shownGroups(groups, in: .workspaces, strays: strays)
+        #expect(sidebarOrder(shown, collapsed: []).first?.item == .checkout("/v-b"))
+        #expect(repositories.place(of: "/w-used/src")?.checkout.path == "/w-used")
     }
 }

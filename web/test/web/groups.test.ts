@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
-import type { SessionSummary } from "../../src/web/session";
+import type { SessionId, SessionSummary } from "../../src/web/session";
 import {
   type Draft,
   draftTitle,
+  type Group,
   groups,
   placeName,
-  type SessionNode,
+  type Section,
   sessionTitle,
+  shownGroups,
+  type ShownSession,
+  shownSessions,
 } from "../../src/web/groups";
 
 const session = (
@@ -42,37 +46,52 @@ const draft = (cwd: string, text = ""): Draft => ({
   images: [],
   text,
   mode: "manual",
-  customized: false,
   pending: false,
 });
 
-test("sessions group by workspace, newest first, with workspaces and other folders by name", () => {
+const workspace = (path: string, name: string | null = null) => ({
+  path,
+  name,
+});
+
+test("each workspace lists its drafts and sessions newest first, by the name the user gave it or its folder's", () => {
   const shown = groups(
-    ["/work/zeta", "/work/empty"],
+    [workspace("/work/zeta"), workspace("/work/empty", "Beta")],
     [
       session("old", "/work/zeta", 1),
       session("new", "/work/zeta", 5),
       session("oldest", "/work/zeta", 0),
-      session("elsewhere", "/tmp/alpha", 2),
     ],
-    [draft("/work/zeta")],
+    [draft("/work/zeta", "First"), draft("/work/zeta", "Second")],
   );
   expect(
     shown.map(({ name, sessions, drafts }) => ({
       name,
       sessions: sessions.map(({ session }) => session.id),
-      drafts: drafts.length,
+      drafts: drafts.map(({ text }) => text),
     })),
   ).toEqual([
-    { name: "alpha", sessions: ["elsewhere"], drafts: 0 },
-    { name: "empty", sessions: [], drafts: 0 },
-    { name: "zeta", sessions: ["new", "old", "oldest"], drafts: 1 },
+    { name: "Beta", sessions: [], drafts: [] },
+    {
+      name: "zeta",
+      sessions: ["new", "old", "oldest"],
+      drafts: ["Second", "First"],
+    },
   ]);
 });
 
-test("folders that share a name show their paths, and the root has one", () => {
-  const shown = groups(["/a/app", "/b/app", "/"], [], []);
-  expect(shown.map((group) => group.name)).toEqual(["/", "/a/app", "/b/app"]);
+test("workspaces that share a name show their paths, and the root has one", () => {
+  const listed = [
+    workspace("/a/app"),
+    workspace("/b/application", "app"),
+    workspace("/"),
+  ];
+  const shown = groups(listed, [], []);
+  expect(shown.map((group) => group.name)).toEqual([
+    "/",
+    "/a/app",
+    "/b/application",
+  ]);
 });
 
 test("a draft takes its first line as its title", () => {
@@ -80,60 +99,100 @@ test("a draft takes its first line as its title", () => {
   expect(draftTitle(draft("/w", "  \n Fix it \nmore"))).toBe("Fix it");
 });
 
-test("a child lists beneath its parent, and archived sessions apart, each family together", () => {
-  const summary = (
-    id: string,
-    updatedAt: number,
-    more: Partial<SessionSummary> = {},
-  ): SessionSummary => ({ ...session(id, "/work/a", updatedAt), ...more });
-  const shown = groups(
-    ["/work/a"],
-    [
-      // One that moved stays where it started.
-      summary("lead", 1, { cwd: "/work/checkout" }),
-      // A child lists in its parent's group, wherever it runs.
-      summary("kid", 9, {
-        parent: "lead",
-        origin: "/elsewhere",
-        label: "Do: x",
-      }),
-      summary("grandkid", 3, { parent: "kid" }),
-      summary("solo", 5),
-      summary("old", 0, { archived: true }),
-      summary("oldkid", 0, { parent: "old", archived: true }),
-      // Archived alone, it heads its own archived family.
-      summary("dropped", 2, { parent: "lead", archived: true }),
-      // A parent not listed leaves its child a family of its own.
-      summary("orphan", 4, { parent: "gone" }),
-    ],
-    [],
-  );
-  const rows = (list: SessionNode[], depth = 0): string[] =>
-    list.flatMap(({ session, children }) => [
-      `${"  ".repeat(depth)}${session.id}`,
-      ...rows(children, depth + 1),
+/** A family of sessions in one workspace, each by its ID and what sets it apart. */
+function family(sessions: Record<string, Partial<SessionSummary>>) {
+  const listed = Object.entries(sessions).map(([id, more], at) => ({
+    ...session(id, "/work/a", at),
+    ...more,
+  }));
+  return groups([workspace("/work/a")], listed, []);
+}
+
+/** The rows a section shows, each indented beneath its parent. */
+function rows(
+  shown: Group[],
+  section: Section,
+  open: readonly SessionId[] = [],
+) {
+  const list = (sessions: ShownSession[], indent = ""): string[] =>
+    sessions.flatMap(({ session, parent, children }) => [
+      `${indent}${session.id}${parent ? " >" : ""}`,
+      ...list(children, `${indent}  `),
     ]);
-  expect(shown).toHaveLength(1);
-  expect(rows(shown[0]?.sessions ?? [])).toEqual([
+  return shownGroups(shown, section).flatMap(({ sessions }) =>
+    list(shownSessions(sessions, new Set(open))),
+  );
+}
+
+test("a child stays beneath its parent, archived or not and wherever it runs", () => {
+  const shown = family({
+    // One that moved stays where it started.
+    lead: { cwd: "/work/checkout" },
+    old: { archived: true },
+    solo: {},
+    dropped: { parent: "lead", archived: true },
+    kid: { parent: "lead", origin: "/elsewhere" },
+    grandkid: { parent: "kid" },
+    oldkid: { parent: "old", archived: true },
+  });
+  const open = ["lead", "kid", "old"];
+  expect(rows(shown, "workspaces", open)).toEqual([
     "solo",
-    "orphan",
-    "lead",
-    "  kid",
+    "lead >",
+    "  dropped",
+    "  kid >",
     "    grandkid",
   ]);
-  expect(rows(shown[0]?.archived ?? [])).toEqual([
-    "dropped",
-    "old",
-    "  oldkid",
-  ]);
+  expect(rows(shown, "archived", open)).toEqual(["old >", "  oldkid"]);
   expect(sessionTitle({ title: "T", label: "Do: x" })).toBe("Do: x");
   expect(sessionTitle({ title: null, label: null })).toBe("Untitled Session");
+});
+
+test("a closed family still shows the children that need attention, with those between", () => {
+  const shown = family({
+    lead: {},
+    quiet: { parent: "lead", phase: "ready" },
+    between: { parent: "lead" },
+    asks: { parent: "between", asking: true },
+    seen: { parent: "lead", archived: true, unread: "u" },
+    runs: { parent: "lead", phase: "running" },
+  });
+  expect(rows(shown, "workspaces")).toEqual([
+    "lead >",
+    "  between >",
+    "    asks",
+    "  seen",
+    "  runs",
+  ]);
+});
+
+test("Active shows the sessions that are not parked, with those above them", () => {
+  const shown = family({
+    parked: {},
+    serving: { processStarts: [1] },
+    lead: {},
+    open: { parent: "lead", phase: "ready" },
+    done: { parent: "lead" },
+    archived: { archived: true },
+  });
+  expect(rows(shown, "active", ["lead"])).toEqual([
+    "lead >",
+    "  open",
+    "serving",
+  ]);
+  const parked = family({ parked: {} });
+  expect(shownGroups(parked, "active")).toEqual([]);
+  expect(shownGroups(parked, "archived")).toEqual([]);
+  expect(shownGroups(parked, "workspaces")).toHaveLength(1);
 });
 
 test("a session's place is its family's workspace, and its folder if that is another", () => {
   const top = session("top", "/work/app", 1);
   const child = { ...session("child", "/work/app-fix", 2), parent: "top" };
   const listed = new Map([top, child].map((each) => [each.id, each]));
-  expect(placeName(top, listed)).toBe("app");
-  expect(placeName(child, listed)).toBe("app · app-fix");
+  const at = [workspace("/work/app")];
+  expect(placeName(top, listed, at)).toBe("app");
+  expect(placeName(child, listed, at)).toBe("app · app-fix");
+  const named = [workspace("/work/app", "The App")];
+  expect(placeName(child, listed, named)).toBe("The App · app-fix");
 });

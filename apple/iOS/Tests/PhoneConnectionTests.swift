@@ -17,32 +17,40 @@ final class PhoneConnectionTests: UrUITestCase {
         try open()
         let alpha = app.workspace(try XCTUnwrap(first.workspaces["alpha"]).id)
 
-        app.buttons["Connection"].tap()
+        openConnection()
         let connect = app.buttons["Connect"]
-        expectExists(connect, "the toolbar opens the connection sheet")
+        expectExists(connect, "the settings have the connection")
         let host = app.textFields["Name or IP"]
         let port = app.textFields["Port"]
         expect(host, "value == %@", currentHost)
         expect(port, "value == %@", currentPort)
         replace(port, with: "")
         XCTAssertFalse(connect.isEnabled, "Connect waits for a port")
-        app.buttons["Cancel"].tap()
+        app.navigationBars["Connection"].buttons.firstMatch.tap()
         expectGone(connect)
-        XCTAssertTrue(alpha.exists, "Cancel keeps the connection")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(alpha.exists, "going back keeps the connection")
 
         // The other Mac has a pairing of its own, so it turns this iPhone
         // away.
-        app.buttons["Connection"].tap()
+        openConnection()
         replace(port, with: String(try XCTUnwrap(other.port)))
         connect.tap()
         let unpaired = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'not paired with the Mac'"))
         expectExists(unpaired.firstMatch, "a Mac the iPhone is not paired with refuses it")
         expectGone(alpha, "the first Mac's workspaces leave")
 
-        app.buttons["Connection"].tap()
+        openConnection()
         replace(port, with: currentPort)
         connect.tap()
         expectExists(alpha, "the sidebar lists the paired Mac's workspaces again")
+    }
+
+    private func openConnection() {
+        app.buttons["Settings"].tap()
+        let connection = app.buttons["Connection"]
+        expectExists(connection)
+        connection.tap()
     }
 
     // replace swaps field's text for text. A tap at the field's trailing edge

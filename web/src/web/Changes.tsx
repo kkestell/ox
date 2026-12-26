@@ -17,6 +17,7 @@ import {
   type Place,
   unmergedText,
 } from "./repositories";
+import { Segments } from "./Segments";
 import { store, usePlace, useStore } from "./store";
 import { Diff } from "./ToolBodies";
 import type { ChangedFile, Comparison } from "../shared/urd";
@@ -104,25 +105,23 @@ export function Changes({ path }: { path: string }) {
   ) : null;
 }
 
-const names = { uncommitted: "Uncommitted", branch: "Branch" } as const;
+const comparisons = [
+  { value: "uncommitted", label: "Uncommitted" },
+  { value: "branch", label: "Branch" },
+] as const;
 
 function CheckoutChanges({ place }: { place: Place }) {
   const { repository, checkout } = place;
   const [comparison, setComparison] = useState(() => firstComparison(checkout));
   return (
     <div className={styles.changes}>
-      <div className={styles.comparisons}>
-        {(["uncommitted", "branch"] as const).map((each) => (
-          <button
-            key={each}
-            type="button"
-            aria-pressed={each === comparison}
-            onClick={() => setComparison(each)}
-          >
-            {names[each]}
-          </button>
-        ))}
-      </div>
+      <Segments
+        label="Compare"
+        segments={comparisons}
+        value={comparison}
+        onChange={setComparison}
+        className={styles.comparisons}
+      />
       {comparison === "branch" && checkout.unmerged > 0 && (
         <p className={styles.note}>{unmergedText(place)}</p>
       )}

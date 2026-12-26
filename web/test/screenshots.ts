@@ -195,6 +195,26 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture("14-archived", button("Unarchive"));
+  await button("Active").click();
+  await capture("14b-active", tab.getByText("No Active Sessions"));
+  await button("Workspaces").click();
+
+  const switchyard = sidebar.getByRole("heading", { name: "switchyard" });
+  await switchyard.click({ button: "right" });
+  await capture("14c-workspace-menu", menuItem("Remove Workspace…"));
+  await menuItem("Rename…").click();
+  const name = tab.getByRole("textbox", { name: "Name" });
+  await capture("14d-rename-workspace", name);
+  await button("Cancel").click();
+  await mkdir(join(root, "empty"));
+  await add.click();
+  await addPath(join(root, "empty"));
+  await sidebar
+    .getByRole("heading", { name: "empty" })
+    .click({ button: "right" });
+  await menuItem("Remove Workspace…").click();
+  await capture("14e-remove-workspace", tab.getByRole("alertdialog"));
+  await button("Remove").click();
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
@@ -291,6 +311,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await rm(join(family, "events"));
   await button("Stop").click();
   await ready.waitFor();
+  await button("Show Child Sessions").click();
   await button("test-review").click();
   await ready.waitFor();
   await capture("21-child-session", transcript.getByText(/^From: checks-/));
@@ -306,7 +327,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     harness: "claude",
     settings: { model: "fixture" },
   });
-  await capture("22-unread", parent.getByRole("img", { name: "Unread" }));
+  await capture("22-unread", sidebar.getByRole("img", { name: "Unread" }));
   await button("Hide Sidebar").click();
   await capture("23-sidebar-hidden", button("Show Sidebar"));
 

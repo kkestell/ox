@@ -93,6 +93,14 @@ export type ProcessInfo = {
       };
 };
 
+/** A folder the user starts sessions in. */
+export type Workspace = {
+  /** Its absolute path, with symlinks resolved. */
+  path: string;
+  /** What the user calls it, or null to go by its folder's name. */
+  name: string | null;
+};
+
 export type SessionInfo = {
   id: number;
   /** The session that started it, if one did. */
@@ -346,6 +354,11 @@ export type RequestBody =
   | { type: "read_pairing" }
   | { type: "unpair_devices" }
   | { type: "watch_sessions" }
+  /** Adds the directory at an absolute path, unless it is a workspace already. */
+  | { type: "workspace"; request: "add"; path: string }
+  | { type: "workspace"; request: "rename"; path: string; name: string | null }
+  /** Refused while a session of the user's, archived or not, started there. */
+  | { type: "workspace"; request: "remove"; path: string }
   /**
    * Sends at most `newest` of a conversation's items and then every change, or
    * at most `count` of those before position `before` as they are.
@@ -422,6 +435,10 @@ export type Response = { id: number } & (
   /** The code for a device to read; null if urd has no port for devices. */
   | { type: "pairing"; code: string | null }
   | { type: "session"; session: SessionInfo }
+  /** Every workspace, in no order. */
+  | { type: "workspaces"; workspaces: Workspace[] }
+  /** The one added, or already there. */
+  | { type: "workspace"; path: string }
   /** Replaces what was said of the same `harness` and `models`. */
   | { type: "usage"; usage: Usage }
   | { type: "snapshot_end" }

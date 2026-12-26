@@ -11,13 +11,12 @@ private let logger = Logger(subsystem: "com.kkestell.ur", category: "pairing")
 @main
 struct UrPhoneApp: App {
     @State private var pairing = SavedPairing.load()
-    @State private var editingConnection = false
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if let pairing {
-                    ConnectedView(pairing: pairing) { editingConnection = true }
+                    ConnectedView(pairing: pairing, save: save)
                         .id(pairing)
                 } else {
                     ContentUnavailableView {
@@ -30,9 +29,6 @@ struct UrPhoneApp: App {
                         }
                     }
                 }
-            }
-            .sheet(isPresented: $editingConnection) {
-                if let pairing { ConnectionEditor(pairing: pairing, save: save) }
             }
         }
     }
@@ -81,19 +77,27 @@ private enum SavedPairing {
 private struct ConnectedView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: Store
-    @State private var addingWorkspace = false
-    let editConnection: () -> Void
+    @State private var addition = WorkspaceAddition()
+    @State private var showingSettings = false
+    let pairing: Pairing
+    let save: (Pairing) -> Void
 
-    init(pairing: Pairing, editConnection: @escaping () -> Void) {
-        // Each paired Mac has its own drafts and workspaces, wherever the
-        // iPhone reaches it.
+    init(pairing: Pairing, save: @escaping (Pairing) -> Void) {
+        // Each paired Mac has its own drafts, wherever the iPhone reaches it.
         let folder = URL.applicationSupportDirectory.appending(path: "macs/\(pairing.id)")
         _store = State(initialValue: Store(pairing: pairing, retryDelay: .seconds(1), folder: folder))
-        self.editConnection = editConnection
+        self.pairing = pairing
+        self.save = save
     }
 
     var body: some View {
-        ContentView(store: store, addingWorkspace: $addingWorkspace, editConnection: editConnection)
+        ContentView(store: store, addition: $addition, openSettings: { showingSettings = true })
+            .sheet(isPresented: $showingSettings) {
+                PhoneSettings(store: store, pairing: pairing) { new in
+                    showingSettings = false
+                    save(new)
+                }
+            }
             .onChange(of: scenePhase, initial: true) {
                 store.frontmost = scenePhase == .active
                 switch scenePhase {
@@ -107,10 +111,41 @@ private struct ConnectedView: View {
     }
 }
 
+// PhoneSettings are the models to choose, and the connection to the Mac.
+private struct PhoneSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    let store: Store
+    let pairing: Pairing
+    // save keeps a changed pairing and closes the settings.
+    let save: (Pairing) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                ForEach(Purpose.allCases, id: \.self) { purpose in
+                    NavigationLink(purpose.title) {
+                        ModelSettings(store: store, purpose: purpose)
+                            .navigationTitle(purpose.title)
+                            .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
+                NavigationLink("Connection") { ConnectionEditor(pairing: pairing, save: save) }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+        }
+        .loadsModelSettings(of: store)
+    }
+}
+
 // ConnectionEditor changes where the iPhone reaches the Mac it is paired
 // with, or pairs it again from a scanned code.
 private struct ConnectionEditor: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var host: String
     @State private var port: String
     let pairing: Pairing
@@ -124,46 +159,35 @@ private struct ConnectionEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("Mac") {
-                        TextField("Name or IP", text: $host)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    LabeledContent("Port") {
-                        TextField("Port", text: $port)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                    }
-                } footer: {
-                    Text("The code gives the Mac's name on your local network. To connect over Tailscale, enter the Mac's Tailscale name or IP.")
+        Form {
+            Section {
+                LabeledContent("Mac") {
+                    TextField("Name or IP", text: $host)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .multilineTextAlignment(.trailing)
                 }
-                if DataScannerViewController.isSupported {
-                    Section {
-                        ScanButton { scanned in
-                            save(scanned)
-                            dismiss()
-                        }
-                    }
+                LabeledContent("Port") {
+                    TextField("Port", text: $port)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                }
+            } footer: {
+                Text("The code gives the Mac's name on your local network. To connect over Tailscale, enter the Mac's Tailscale name or IP.")
+            }
+            if DataScannerViewController.isSupported {
+                Section {
+                    ScanButton(found: save)
                 }
             }
-            .navigationTitle("Connection")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Connect") {
-                        save(moved!)
-                        dismiss()
-                    }
+        }
+        .navigationTitle("Connection")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Connect") { save(moved!) }
                     .disabled(moved == nil)
-                }
             }
         }
     }

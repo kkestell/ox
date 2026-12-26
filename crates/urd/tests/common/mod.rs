@@ -173,6 +173,16 @@ impl Client {
         assert_eq!(response.id, id);
         response.body
     }
+
+    /// The next response to `id`, a request to watch the sessions, but for the workspaces.
+    pub fn listed(&mut self, id: u64) -> ResponseBody {
+        loop {
+            let body = self.reply(id);
+            if !matches!(body, ResponseBody::Workspaces { .. }) {
+                return body;
+            }
+        }
+    }
 }
 
 /// The work, ID and output of the next call that `watch`, whose request 1 opened a conversation,

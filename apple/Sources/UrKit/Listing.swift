@@ -1,11 +1,11 @@
 import Foundation
 
 /// A folder that sessions start in.
-public struct Workspace: Sendable, Equatable, Identifiable, Codable {
-    /// Its absolute path.
+public struct Workspace: Sendable, Equatable, Identifiable, Decodable {
+    /// Its absolute path, with symlinks resolved.
     public let path: String
-    /// The name the user gave it on this device, if any.
-    public internal(set) var name: String?
+    /// The name the user gave it, if any.
+    public let name: String?
 
     init(path: String, name: String? = nil) {
         self.path = path
@@ -21,27 +21,17 @@ public struct Workspace: Sendable, Equatable, Identifiable, Codable {
 public struct Listing: Sendable, Equatable {
     /// By ID.
     public private(set) var sessions: [String: Session] = [:]
-    /// The workspaces kept on this device: those the user added or named.
-    public internal(set) var kept: [Workspace] = []
-    /// Where the user's own sessions started.
-    private var homes: Set<String> = []
+    /// In no order. Each of the user's own sessions started in one.
+    public internal(set) var workspaces: [Workspace] = []
 
-    /// Every workspace kept or with a session, in no order.
-    public var workspaces: [Workspace] {
-        kept + homes.subtracting(kept.map(\.path)).map { Workspace(path: $0) }
-    }
-
-    public func workspace(_ path: String) -> Workspace? {
-        kept.first { $0.path == path } ?? (homes.contains(path) ? Workspace(path: path) : nil)
-    }
+    public func workspace(_ path: String) -> Workspace? { workspaces.first { $0.path == path } }
 
     /// Whether the workspace at `path` has a session, archived or not.
-    func hasSessions(_ path: String) -> Bool { homes.contains(path) }
-
-    mutating func put(_ session: Session) {
-        sessions[session.id] = session
-        if session.parent == nil { homes.insert(session.origin) }
+    func hasSessions(_ path: String) -> Bool {
+        sessions.values.contains { $0.parent == nil && $0.origin == path }
     }
+
+    mutating func put(_ session: Session) { sessions[session.id] = session }
 
     /// The path of the session's workspace: where its eldest ancestor started, as a child can start
     /// elsewhere.

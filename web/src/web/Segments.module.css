@@ -1,0 +1,32 @@
+@import "./tokens.css";
+
+.segments {
+  display: flex;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  background: var(--color-segments);
+}
+
+.segments button {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: var(--segment-min-width);
+  min-height: var(--segment-height);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-label);
+  font: inherit;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--color-floating);
+  box-shadow: var(--shadow-sm);
+}
+
+.segments svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}

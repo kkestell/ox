@@ -15,9 +15,13 @@ struct ChangesView: View {
     }
 }
 
-private struct DirectoryChanges: View {
+// DirectoryChanges shows what changed in the checkout that directory is in.
+struct DirectoryChanges: View {
     let store: Store
     let directory: String
+    // subtitle is what an iPhone's title bar says under the title, if not the
+    // checkout's branch.
+    var subtitle: String? = nil
     // surveyed is the directory urd last looked at. Until it first has, what is
     // known can be old, and would open the wrong comparison.
     @State private var surveyed: String?
@@ -37,9 +41,9 @@ private struct DirectoryChanges: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 #if os(iOS)
-        .navigationSubtitle(store.place(of: directory)?.checkout.head ?? "")
+        .navigationSubtitle(subtitle ?? store.place(of: directory)?.checkout.head ?? "")
 #endif
-        .task(id: directory) { await store.survey(directory) { surveyed = directory } }
+        .task(id: directory) { await store.survey([directory]) { surveyed = directory } }
     }
 }
 

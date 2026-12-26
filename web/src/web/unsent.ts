@@ -45,14 +45,13 @@ export function serializeUnsent({ drafts, composing }: Unsent) {
   const saved: Saved = {
     drafts: [...drafts.values()]
       .filter(({ text }) => text.trim() !== "")
-      .map(({ id, cwd, agent, picks, text, mode, customized }) => ({
+      .map(({ id, cwd, agent, picks, text, mode }) => ({
         id,
         cwd,
         agent,
         picks,
         text,
         mode,
-        customized,
       })),
     composing: [...composing]
       .filter(([, { text }]) => text.trim() !== "")

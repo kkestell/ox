@@ -11,14 +11,14 @@ struct UrCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Session…") { store.openNewSession() }
+            Button("New Session") { store.openNewSession() }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(!store.canNewSession)
             Button("Add Workspace…", action: addWorkspace)
                 .disabled(!store.canAddWorkspace)
         }
         CommandMenu("Session") {
-            let id = store.selection?.id
+            let id = store.selection?.chat
             ActionButton("Send", on: id, can: { store.canSubmit($0, .send) }, act: { store.submit($0, .send) })
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             // A menu's key equivalent reaches the window before the prompt's

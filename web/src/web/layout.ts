@@ -4,7 +4,7 @@
 import type { Panel } from "./route";
 
 export type Layout = {
-  /** The paths of the workspace groups the user closed. */
+  /** The keys of the groups the user closed. */
   collapsed: ReadonlySet<string>;
   sidebarShown: boolean;
   /** Null for the width the CSS gives it. */

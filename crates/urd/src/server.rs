@@ -13,7 +13,7 @@ use watch::{Replies, Streams, Subject};
 use anyhow::{Context, Result, bail};
 use ur_protocol::{
     GitRequest, HarnessInfo, HarnessModel, Model, Output, Paths, Request, RequestBody, Response,
-    ResponseBody, SkillInfo, read_message, write_message,
+    ResponseBody, SkillInfo, WorkspaceRequest, read_message, write_message,
 };
 
 use crate::{
@@ -268,6 +268,19 @@ fn git(
     }
 }
 
+fn workspace(sessions: &Sessions, request: WorkspaceRequest) -> anyhow::Result<ResponseBody> {
+    match request {
+        WorkspaceRequest::Add { path } => {
+            let path = sessions.add_workspace(&path)?;
+            Ok(ResponseBody::Workspace { path })
+        }
+        WorkspaceRequest::Rename { path, name } => {
+            accepted(sessions.rename_workspace(&path, name.as_deref()))
+        }
+        WorkspaceRequest::Remove { path } => accepted(sessions.remove_workspace(&path)),
+    }
+}
+
 fn skills(result: anyhow::Result<Vec<SkillInfo>>) -> anyhow::Result<ResponseBody> {
     result.map(|skills| ResponseBody::Skills { skills })
 }
@@ -275,8 +288,9 @@ fn skills(result: anyhow::Result<Vec<SkillInfo>>) -> anyhow::Result<ResponseBody
 fn requests(client: &Arc<Client>) -> io::Result<()> {
     let mut reader = BufReader::new(&client.stream);
     let mut streams = None;
-    while let Some(Request { id, body }) = read_message(&mut reader)? {
-        if let Some(result) = carry_out(client, &mut streams, id, body)? {
+    while let Some(request) = read_message::<Request>(&mut reader)? {
+        let id = request.id;
+        if let Some(result) = carry_out(client, &mut streams, request)? {
             let body = result.unwrap_or_else(|error| refusal(&error));
             Replies::new(client, streams.as_ref()).send(id, body)?;
         }
@@ -284,20 +298,19 @@ fn requests(client: &Arc<Client>) -> io::Result<()> {
     Ok(())
 }
 
-/// Carry out request `id`.
 fn carry_out(
     client: &Arc<Client>,
     streams: &mut Option<Streams>,
-    id: u64,
-    body: RequestBody,
+    Request { id, body }: Request,
 ) -> io::Result<Outcome> {
     let sessions = &client.sessions;
     let act = |session, action| accepted(sessions.request(session, action));
-    let result = match body {
+    Ok(Some(match body {
         RequestBody::WatchSessions => return subscribe(client, streams, id, Subject::Sessions),
         RequestBody::OpenConversation { session, span } => {
             return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
+        RequestBody::Workspace(request) => workspace(sessions, request),
         RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
         RequestBody::ListModels { harness } => {
@@ -389,6 +402,5 @@ fn carry_out(
         RequestBody::ArchiveSession { session, archived } => {
             accepted(sessions.archive(session, archived))
         }
-    };
-    Ok(Some(result))
+    }))
 }

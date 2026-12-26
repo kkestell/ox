@@ -2,7 +2,7 @@
 // turns urd's messages into the page's events and the page's commands into
 // urd's requests.
 
-import type { ConnectionEvents, Socket, Stored } from "./model";
+import type { ConnectionEvents, Socket } from "./model";
 import type {
   Agent,
   Approval,
@@ -21,6 +21,7 @@ import {
   type Response,
   type SessionInfo,
   type Usage,
+  type Workspace,
 } from "../shared/urd";
 
 const firstRetryMs = 500;
@@ -70,7 +71,7 @@ export class Connection implements Socket {
   private readonly sessions = new Map<SessionId, SessionInfo>();
   /** The latest usage of each subscription. */
   private usage: readonly Usage[] = [];
-  private workspaces: string[];
+  private workspaces: readonly Workspace[] = [];
   /** The ID of the request that watches the sessions. */
   private list = 0;
   /** The ID of the request that watches the repositories. */
@@ -83,12 +84,7 @@ export class Connection implements Socket {
   constructor(
     private readonly events: ConnectionEvents,
     private readonly open: () => WebSocket,
-    /** Posts a path to `folderPath`. */
-    private readonly folder: (path: string) => Promise<globalThis.Response>,
-    /** The workspaces, which this browser keeps: urd has no list of them. */
-    private readonly kept: Stored,
   ) {
-    this.workspaces = JSON.parse(kept.read() ?? "[]") as string[];
     this.connect();
   }
 
@@ -107,15 +103,30 @@ export class Connection implements Socket {
   private async execute(command: Command): Promise<Result<Command["type"]>> {
     switch (command.type) {
       case "workspace.add": {
-        const found = await this.folder(command.path);
-        const path = await found.text();
-        if (!found.ok) throw new Error(path);
-        this.setWorkspaces([...new Set([...this.workspaces, path])]);
-        return { path };
+        const { path } = command;
+        const reply = await this.request({
+          type: "workspace",
+          request: "add",
+          path,
+        });
+        if (reply.type !== "workspace") throw new Error(reply.type);
+        return { path: reply.path };
       }
-      case "workspace.remove":
-        this.setWorkspaces(this.workspaces.filter((p) => p !== command.path));
+      case "workspace.rename": {
+        const { path, name } = command;
+        await this.request({
+          type: "workspace",
+          request: "rename",
+          path,
+          name,
+        });
         return null;
+      }
+      case "workspace.remove": {
+        const { path } = command;
+        await this.request({ type: "workspace", request: "remove", path });
+        return null;
+      }
       case "agent.models": {
         const harness = command.agent;
         const reply = await this.request({ type: "list_models", harness });
@@ -284,12 +295,6 @@ export class Connection implements Socket {
     }
   }
 
-  private setWorkspaces(workspaces: string[]) {
-    this.workspaces = workspaces;
-    this.kept.write(JSON.stringify(workspaces));
-    this.events.onMessage({ type: "workspaces", workspaces });
-  }
-
   private async openConversation(session: SessionId | null) {
     // A page watches one conversation, and urd sends one per connection.
     this.watch?.resolve(null);
@@ -422,6 +427,11 @@ export class Connection implements Socket {
         { type: "session.processes", session: id, processes },
       ];
       for (const event of events) this.events.onMessage(event);
+    } else if (response.type === "workspaces") {
+      const { workspaces } = response;
+      this.workspaces = workspaces;
+      if (!this.ready) return;
+      this.events.onMessage({ type: "workspaces", workspaces });
     } else if (response.type === "usage") {
       const { usage } = response;
       const others = this.usage.filter(
@@ -545,6 +555,8 @@ export class Connection implements Socket {
       case "pairing":
       case "image":
       case "session":
+      case "workspaces":
+      case "workspace":
       case "usage":
       case "repository":
       case "changes":

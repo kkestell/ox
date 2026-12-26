@@ -14,6 +14,7 @@ import {
   sendable,
   type Stored,
 } from "../../src/web/model";
+import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Model as Offered, Prompt, Setting } from "../../src/shared/urd";
 
@@ -73,7 +74,7 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
     type: "snapshot",
     agents: [agent],
     chosen: [],
-    workspaces: [work],
+    workspaces: [{ path: work, name: null }],
     sessions,
     usage: [],
   };
@@ -703,23 +704,50 @@ test("an agent that offers no choice of model starts on its own", () => {
   expect(settingsOf({ state: "offered", models: [] }, none)).toEqual([]);
 });
 
-test("a draft's mode is what it sends, and New Session reuses only an untouched draft", async () => {
+test("New Session moves the empty draft shown, and one left empty ends", async () => {
   const page = new Page();
   page.connect(snapshot());
   const id = await draft(page, "");
-  page.model.newDraft(work);
+  page.model.newDraft("/other");
   expect(page.state.route).toEqual({ kind: "draft", id });
-
-  page.model.chooseModel(id, "test", "plain");
-  page.model.newDraft(work);
-  expect(page.state.route).not.toEqual({ kind: "draft", id });
-  const manual = await draft(page, "");
-  page.model.editDraft(manual, { mode: "manual" });
-  page.model.newDraft(work);
-  expect(page.state.route).not.toEqual({ kind: "draft", id: manual });
-  expect(page.state.drafts.size).toBe(3);
+  expect(shown(page, id).cwd).toBe("/other");
 
   page.model.editDraft(id, { text: "Go" });
+  page.model.newDraft(work);
+  expect(page.state.drafts.size).toBe(2);
+  page.model.navigate({ kind: "none" });
+  expect([...page.state.drafts.keys()]).toEqual([id]);
+});
+
+test("a workspace's drafts go with it, wherever it was removed", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  await draft(page, "Go");
+  const other = { path: "/other", name: null };
+  page.emit({ type: "workspaces", workspaces: [other] });
+  expect(page.state.drafts.size).toBe(0);
+  expect(page.state.route).toEqual({ kind: "none" });
+});
+
+test("a workspace takes the name the user gives it, or its folder's again", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  const renamed = async (name: string) => {
+    void page.model.renameWorkspace(work, name);
+    await settled();
+    return page.last("workspace.rename").command;
+  };
+  const command = { type: "workspace.rename", path: work } as const;
+  expect(await renamed(" App ")).toEqual({ ...command, name: "App" });
+  expect(await renamed(" ")).toEqual({ ...command, name: null });
+  expect(await renamed(folderName(work))).toEqual({ ...command, name: null });
+});
+
+test("a draft's mode is what it sends", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  const id = await draft(page, "Go");
+  page.model.chooseModel(id, "test", "plain");
   void page.model.submitDraft(id);
   await settled();
   expect(page.last("session.create").command).toMatchObject({ mode: "yolo" });
@@ -965,7 +993,11 @@ test("editing a queued prompt leaves the composer alone, and one refused stays o
 });
 
 test("what is unsent outlasts a reload, but for its images", async () => {
-  const listing = { ...snapshot(listed("a")), agents: [agent, ur] };
+  const listing = {
+    ...snapshot(listed("a")),
+    agents: [agent, ur],
+    workspaces: [{ path: "/other", name: null }, ...snapshot().workspaces],
+  };
   const page = new Page("/session/a");
   page.connect(listing);
   page.model.compose("a", { text: "Half a thought", images: [image] });

@@ -35,7 +35,7 @@ const snapshot: Snapshot = {
   type: "snapshot",
   agents: [{ id: "claude", name: "Claude Code" }],
   chosen: [],
-  workspaces: ["/work/a"],
+  workspaces: [{ path: "/work/a", name: null }],
   sessions: [summary("s1"), summary("s2")],
   usage: [],
 };

@@ -1,6 +1,6 @@
 import XCTest
 
-// The session list's workspace headings.
+// The session list's workspaces.
 final class SidebarTests: UrUITestCase {
     // A heading's name and its New Session button take separate clicks: one
     // closes the workspace, the other starts a draft in it.
@@ -28,5 +28,17 @@ final class SidebarTests: UrUITestCase {
         expectExists(app.descendants(matching: .any).matching(choice).firstMatch, "the draft is in beta")
         showSidebar()
         expectExists(session, "starting a session leaves the workspace open")
+    }
+
+    // Changes no session is at list under their workspace, and open.
+    func testACheckoutWithUnfinishedWorkShowsItsChanges() throws {
+        try launch(Spec(workspaces: [
+            WorkspaceSpec(name: "alpha", files: ["notes.md": "Two\n"], committed: ["notes.md": "One\n"])
+        ]))
+        let checkout = app.element("checkout-alpha")
+        expectExists(checkout, "the checkout lists")
+        activate(checkout)
+        let file = NSPredicate(format: "label CONTAINS 'notes.md'")
+        expectExists(app.buttons.matching(file).firstMatch, "the changed file shows")
     }
 }

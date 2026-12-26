@@ -48,29 +48,9 @@
 }
 
 .comparisons {
-  display: flex;
   flex: none;
   width: 100%;
   max-width: var(--comparisons-max-width);
-  padding: var(--space-1);
-  border-radius: var(--radius-md);
-  background: var(--color-segments);
-}
-
-.comparisons button {
-  flex: 1;
-  min-height: var(--segment-height);
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-label);
-  font: inherit;
-}
-
-.comparisons button[aria-pressed="true"] {
-  background: var(--color-floating);
-  box-shadow: var(--shadow-sm);
 }
 
 .note {

@@ -32,8 +32,8 @@ compared, not necessarily the latest versions.
   - **Taikonaut** `layout.ts` and `storage.ts` remember the sidebar across
     reloads. Ox Web’s `layout.spec.ts` tests resizing by mouse and keyboard
     but keeps the width only for the life of the page.
-- [x] Add workspaces by path, remember them in the browser, and remove empty
-  ones. Collapse groups and distinguish same-named folders by path.
+- [x] Add workspaces by path and remove empty ones. Collapse groups and
+  distinguish same-named folders by path.
   - **Ur JS** `groups.ts` derives groups from registered folders, drafts and
     sessions. Its registry is shared; keep collapse state local as in Taikonaut.
 - [x] Start drafts from a workspace menu and change or add a workspace before
@@ -45,14 +45,14 @@ compared, not necessarily the latest versions.
   - **Taikonaut** `groups.ts` shows archived families under each folder.
     Ox Web’s `sessionMenu.spec.ts` covers a less obvious case: an idle session
     may still be applying a setting, so archive has to wait.
-- [ ] Share registered workspaces across clients. Rename or reset their display
+- [x] Share registered workspaces across clients. Rename or reset their display
   names and confirm removal without deleting files. Enforce the empty-workspace
   rule across clients.
   - **Ox** `methods.go` handles rename and removal on the server; Ox Web’s
     `sidebar.spec.ts` exercises both. Taikonaut’s empty-group check is in the
     page and removal only unlists the folder.
-- [ ] Switch between Workspaces, Active, and Archived. Active includes drafts,
-  pinned sessions, and active families.
+- [x] Switch between Workspaces, Active, and Archived. Active includes drafts
+  and active families.
   - **Ox** `Sidebar.swift` → `activeSessions` keeps a parked parent when a
     descendant is active. Ox Web’s `sidebar.ts` has Workspaces and Archived
     but not this third filter.

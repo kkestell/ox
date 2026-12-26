@@ -166,6 +166,7 @@
   --unread-dot-size: 8px;
   --changed-dot-size: 6px;
   --segment-height: 24px;
+  --segment-min-width: 28px;
   --comparisons-max-width: 480px;
   --badge-size: 14px;
   /* An icon beside text sits in a slot one line of that text tall and
@@ -213,6 +214,7 @@
     --icon-sm: 16px;
     --remove-image-size: 28px;
     --segment-height: 36px;
+    --segment-min-width: 52px;
     --composer-action-disc: 32px;
   }
 }

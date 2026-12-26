@@ -189,10 +189,10 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let server = serve(&paths);
     let mut list = Client::new(&paths);
     list.send(9, RequestBody::WatchSessions);
-    assert_eq!(list.reply(9), ResponseBody::SnapshotEnd);
+    assert_eq!(list.listed(9), ResponseBody::SnapshotEnd);
     let id = server.begin("watched");
     let mut summary = || {
-        let ResponseBody::Session { session } = list.reply(9) else {
+        let ResponseBody::Session { session } = list.listed(9) else {
             panic!("expected summary")
         };
         assert_eq!(session.id, id);
@@ -271,11 +271,11 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
     let stopped = summary();
     drop(server);
     let _reopened = serve(&paths);
-    let mut history = Client::new(&paths);
-    history.send(5, RequestBody::WatchSessions);
-    assert_eq!(history.reply(5), ResponseBody::Session { session: stopped });
-    assert_eq!(history.reply(5), ResponseBody::SnapshotEnd);
-    history.send(6, open(id));
+    let mut late = Client::new(&paths);
+    late.send(5, RequestBody::WatchSessions);
+    assert_eq!(late.listed(5), ResponseBody::Session { session: stopped });
+    assert_eq!(late.listed(5), ResponseBody::SnapshotEnd);
+    late.send(6, open(id));
     let done = [
         user,
         text("prefix middle end", true),
@@ -283,7 +283,7 @@ fn summary_and_conversation_watch_cross_the_snapshot_boundary() {
         ResponseBody::SnapshotEnd,
     ];
     for expected in begun.into_iter().chain(done) {
-        assert_eq!(history.reply(6), expected);
+        assert_eq!(late.reply(6), expected);
     }
 }
 
@@ -330,7 +330,7 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
     let server = serve(&paths);
     let mut client = Client::new(&paths);
     client.send(1, RequestBody::WatchSessions);
-    assert_eq!(client.reply(1), ResponseBody::SnapshotEnd);
+    assert_eq!(client.listed(1), ResponseBody::SnapshotEnd);
     let id = server.start("ordered", "one");
     server.ready(id);
     let shown = [
@@ -341,7 +341,7 @@ fn one_connection_hears_a_state_before_the_conversation_that_shows_it() {
     let mut open = |request, states: &[SessionState]| {
         client.send(request, open(id));
         for state in states {
-            let ResponseBody::Session { session } = client.reply(1) else {
+            let ResponseBody::Session { session } = client.listed(1) else {
                 panic!("expected a summary")
             };
             assert_eq!(session.state, *state);

@@ -47,9 +47,10 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
 }
 
 // WorkspaceSessions is a workspace and what is listed under it: its drafts,
-// newest first, and its top-level sessions.
+// newest first, and its top-level sessions, by what tells it from the others.
 public struct WorkspaceSessions: Sendable, Equatable, Identifiable {
     public let workspace: Workspace
+    public let label: String
     public let drafts: [String]
     public let sessions: [SessionNode]
     public var id: String { workspace.id }
@@ -81,7 +82,7 @@ public enum SidebarSection: String, CaseIterable, Hashable, Sendable {
 
 // SidebarGroup is the group a session's row shows in: a workspace within
 // Workspaces and Active, or within Archived, which the user can close.
-public enum SidebarGroup: Hashable, Sendable {
+public enum SidebarGroup: Hashable, Sendable, Codable {
     case workspace(String)
     case archivedWorkspace(String)
 }
@@ -98,35 +99,38 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = []) -> Sess
     }
     let tops = Dictionary(grouping: byParent[nil] ?? [], by: \.origin)
     let all = byName(listing.workspaces).map { workspace in
-        (workspace: workspace, tops: (tops[workspace.path] ?? []).sorted { $0.number > $1.number }.map(node))
+        (workspace: workspace, label: pickerLabel(workspace, among: listing.workspaces), tops: (tops[workspace.path] ?? []).sorted { $0.number > $1.number }.map(node))
     }
     return SessionGroups(
-        workspaces: all.map { workspace, tops in
+        workspaces: all.map { workspace, label, tops in
             WorkspaceSessions(
-                workspace: workspace,
+                workspace: workspace, label: label,
                 drafts: drafts.reversed().filter { $0.form.workspaceID == workspace.id }.map(\.id),
                 sessions: tops.filter { !$0.session.archived })
         },
-        archived: all.map { workspace, tops in
-            WorkspaceSessions(workspace: workspace, drafts: [], sessions: tops.filter(\.session.archived))
+        archived: all.map { workspace, label, tops in
+            WorkspaceSessions(workspace: workspace, label: label, drafts: [], sessions: tops.filter(\.session.archived))
         }.filter { !$0.sessions.isEmpty })
 }
 
-// Selection is what the detail shows: a session, or a new-session draft.
+// Selection is what the detail shows: a session, a new-session draft, or what
+// changed in a checkout, by its path.
 public enum Selection: Hashable, Sendable {
     case session(String)
     case newSession(String)
+    case checkout(String)
 
-    // id is the session's or draft's ID, which keys its chat.
-    public var id: String {
+    // chat is the session's or draft's ID, which keys its chat.
+    public var chat: String? {
         switch self {
         case .session(let id), .newSession(let id): id
+        case .checkout: nil
         }
     }
 }
 
-// SidebarRow is a row in the sidebar: the group it shows in, and the session
-// or draft it selects.
+// SidebarRow is a row in the sidebar: the group it shows in, and what it
+// selects.
 public struct SidebarRow: Hashable, Sendable {
     public let group: SidebarGroup
     public let item: Selection
@@ -184,42 +188,56 @@ public func activeSessions(_ nodes: [SessionNode]) -> [SessionNode] {
 public struct ShownGroup: Sendable, Identifiable {
     public let group: SidebarGroup
     public let workspace: Workspace
+    // label is the workspace's name, or its path when another has the same.
+    public let label: String
     public let drafts: [String]
     public let sessions: [SessionNode]
+    // checkouts are those with unfinished work that no session works in.
+    public var checkouts: [Place] = []
     public var id: SidebarGroup { group }
+
+    public var isEmpty: Bool { drafts.isEmpty && sessions.isEmpty && checkouts.isEmpty }
 }
 
 // shownGroups is the workspace groups section shows, from top to bottom.
 // Workspaces and Active list each workspace's drafts. Active shows only the
-// workspaces with a draft or a session it lists.
-public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> [ShownGroup] {
+// workspaces with a draft or a session it lists. Only Workspaces lists strays,
+// the checkouts of each workspace without a session.
+public func shownGroups(
+    _ groups: SessionGroups, in section: SidebarSection, strays: [String: [Place]] = [:]
+) -> [ShownGroup] {
     switch section {
     case .workspaces:
         groups.workspaces.map {
-            ShownGroup(group: .workspace($0.id), workspace: $0.workspace, drafts: $0.drafts, sessions: $0.sessions)
+            ShownGroup(
+                group: .workspace($0.id), workspace: $0.workspace, label: $0.label, drafts: $0.drafts,
+                sessions: $0.sessions, checkouts: strays[$0.id] ?? [])
         }
     case .active:
         groups.workspaces.map {
             ShownGroup(
-                group: .workspace($0.id), workspace: $0.workspace, drafts: $0.drafts,
+                group: .workspace($0.id), workspace: $0.workspace, label: $0.label, drafts: $0.drafts,
                 sessions: activeSessions($0.sessions))
-        }.filter { !$0.drafts.isEmpty || !$0.sessions.isEmpty }
+        }.filter { !$0.isEmpty }
     case .archived:
         groups.archived.map {
-            ShownGroup(group: .archivedWorkspace($0.id), workspace: $0.workspace, drafts: [], sessions: $0.sessions)
+            ShownGroup(
+                group: .archivedWorkspace($0.id), workspace: $0.workspace, label: $0.label, drafts: [],
+                sessions: $0.sessions)
         }
     }
 }
 
-// sidebarOrder is the rows the sidebar shows in section, from top to bottom:
-// each open workspace's drafts and then its sessions as sidebarEntries shows
-// them.
+// sidebarOrder is the rows the sidebar shows of groups, from top to bottom:
+// each open workspace's drafts, then its sessions as sidebarEntries shows
+// them, and then its checkouts.
 public func sidebarOrder(
-    _ groups: SessionGroups, section: SidebarSection, collapsed: Set<SidebarGroup>, open: Set<SidebarRow> = []
+    _ groups: [ShownGroup], collapsed: Set<SidebarGroup>, open: Set<SidebarRow> = []
 ) -> [SidebarRow] {
-    shownGroups(groups, in: section).flatMap { shown -> [SidebarRow] in
+    groups.flatMap { shown -> [SidebarRow] in
         guard !collapsed.contains(shown.group) else { return [] }
         return shown.drafts.map { SidebarRow(group: shown.group, item: .newSession($0)) }
             + sidebarEntries(shown.sessions, in: shown.group, open: open).map(\.row)
+            + shown.checkouts.map { SidebarRow(group: shown.group, item: .checkout($0.checkout.path)) }
     }
 }

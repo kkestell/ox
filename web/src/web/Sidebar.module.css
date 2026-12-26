@@ -20,7 +20,7 @@
   font-weight: var(--weight-semibold);
 }
 
-.heading button {
+.heading > * {
   display: flex;
   align-items: center;
   max-width: 100%;
@@ -70,27 +70,19 @@
   padding-inline-start: var(--space-6);
 }
 
-/* The Archived heading is quieter than a workspace's. */
-.archived {
-  margin: 0;
-  color: var(--color-label-secondary);
-  font-size: var(--text-subheading);
-  font-weight: normal;
-}
-
-.archived button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--row-height);
-  padding: 0 var(--space-4);
+/* Shows and hides a session's children. */
+.family {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  padding: 0 var(--space-2);
   border: 0;
   background: transparent;
-  color: inherit;
-  font: inherit;
+  color: var(--color-label-secondary);
 }
 
-.archived svg {
+.family svg {
   width: var(--text-subheading);
   height: var(--text-subheading);
 }

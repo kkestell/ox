@@ -45,8 +45,13 @@
 //! {"id":2,"type":"accepted"}
 //! {"id":3,"type":"interrupt","session":42,"work":1}
 //! {"id":3,"type":"accepted"}
+//! {"id":18,"type":"workspace","request":"add","path":"/tmp/my project/"}
+//! {"id":18,"type":"workspace","path":"/tmp/my project"}
+//! {"id":19,"type":"workspace","request":"rename","path":"/tmp/my project","name":"Mine"}
+//! {"id":19,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
 //! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"state":"Ready"}}
+//! {"id":5,"type":"workspaces","workspaces":[{"path":"/tmp/my project","name":"Mine"}]}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42,"span":{"newest":2}}
 //! {"id":6,"type":"item","position":1,"work":1,"item":{"Message":{"from":"User","text":"What is this?","images":[{"id":"<id>","media_type":"image/png"}]}}}
@@ -99,6 +104,7 @@ pub use message::{
     Approval, ApprovalMode, Caller, Decision, HarnessInfo, HarnessModel, Match, Output, Page,
     ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request, RequestBody, Response,
     ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span, Stop, ToolCall, WebCall,
+    Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::ChildName;

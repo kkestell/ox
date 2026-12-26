@@ -4,16 +4,16 @@ import SwiftUI
 // SidebarView lists top-level sessions in one of three sections, which a
 // segmented control in the toolbar switches between: only the active ones,
 // every workspace's by name, and the archived ones by workspace.
-// Active and Workspaces list each workspace's drafts above its sessions. Each
-// workspace, draft, and session has a menu of actions, and the bottom bar adds
-// a workspace.
+// Active and Workspaces list each workspace's drafts above its sessions, and
+// Workspaces lists beneath them its checkouts with unfinished work that no
+// session works in. Each workspace, draft, and session has a menu of actions.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
-    let openNewSession: (String?) -> Void
+    let openNewSession: (String) -> Void
 
     var body: some View {
-        let groups = shownGroups(store.sessionGroups, in: store.section)
+        let groups = store.shownGroups
         let selected = store.selectedRow
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
             ForEach(groups, id: \.id) { group in
@@ -22,15 +22,21 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .task(id: store.directories) { await store.survey(store.directories) }
         .toolbar {
 #if os(macOS)
             ToolbarItem { sectionPicker }
+            ToolbarItem {
+                Button(action: addWorkspace) { Label("Add Workspace", systemImage: "folder.badge.plus") }
+                    .help("Add Workspace")
+                    .disabled(!store.canAddWorkspace)
+            }
 #else
             ToolbarItem(placement: .principal) { sectionPicker }
 #endif
         }
         .overlay {
-            if let empty = emptySection {
+            if groups.isEmpty, let empty = emptySection {
                 Text(empty).foregroundStyle(.secondary)
             }
         }
@@ -56,34 +62,16 @@ struct SidebarView: View {
                     if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id) }
                 case .newSession(let id):
                     DraftActions(store: store, draft: id)
+                case .checkout:
+                    EmptyView()
                 }
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 8) {
-                Button(action: addWorkspace) {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.borderless)
-                .help("Add Workspace")
-                .accessibilityLabel("Add Workspace")
-                .disabled(!store.canAddWorkspace)
-                Spacer()
-            }
-            .padding(10)
         }
 #else
         .overlay {
             if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Mac") }
         }
         .toolbar {
-            ToolbarItem(placement: .bottomBar) {
-                Button(action: addWorkspace) {
-                    Label("Add Workspace", systemImage: "folder.badge.plus")
-                }
-                .disabled(!store.canAddWorkspace)
-            }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .status) {
                 if store.reconnecting { ConnectingLabel() }
             }
@@ -91,10 +79,9 @@ struct SidebarView: View {
 #endif
     }
 
-    // emptySection says why the shown section lists nothing.
+    // emptySection says that the shown section lists nothing.
     private var emptySection: String? {
         guard store.listing != nil else { return nil }
-        guard shownGroups(store.sessionGroups, in: store.section).isEmpty else { return nil }
         return switch store.section {
         case .workspaces: "No Workspaces"
         case .active: "No Active Sessions"
@@ -122,7 +109,7 @@ struct SidebarView: View {
         }
     }
 
-    // groupRows lists a workspace's drafts and sessions beneath its heading,
+    // groupRows lists what a workspace's group shows beneath its heading,
     // which the user opens and closes under Workspaces and Active together and
     // under Archived apart from them.
     @ViewBuilder private func groupRows(_ group: ShownGroup, selected: SidebarRow?) -> some View {
@@ -130,10 +117,14 @@ struct SidebarView: View {
             ForEach(group.drafts, id: \.self) { draft in
                 if let label = store.draftLabels[draft] {
                     let row = SidebarRow(group: group.group, item: .newSession(draft))
-                    SidebarDraftRow(store: store, row: row, label: label, selected: row == selected)
+                    SidebarDraftRow(store: store, draft: draft, row: row, label: label, selected: row == selected)
                 }
             }
-            sessionRows(group.sessions, in: group.group, selected: selected)
+            sessionRows(group, selected: selected)
+            ForEach(group.checkouts, id: \.checkout.path) { place in
+                let row = SidebarRow(group: group.group, item: .checkout(place.checkout.path))
+                SidebarCheckoutRow(row: row, place: place, selected: row == selected)
+            }
         }
     }
 
@@ -143,8 +134,9 @@ struct SidebarView: View {
         let archived = group.group == .archivedWorkspace(group.workspace.id)
         let open = !store.collapsed.contains(group.group)
         return GroupHeading(
-            name: group.workspace.displayName,
-            open: group.drafts.isEmpty && group.sessions.isEmpty ? nil : open,
+            name: group.label,
+            place: store.place(of: group.workspace.path),
+            open: group.isEmpty ? nil : open,
             identifier: archived ? "archived-workspace-\(group.workspace.id)" : "workspace-\(group.workspace.id)",
             canNewSession: store.canNewSession,
             toggle: { toggle(group.group) },
@@ -158,13 +150,16 @@ struct SidebarView: View {
     // sessionRows lists each session with the children sidebarEntries shows
     // beneath it, a step further in for each level. A session with children
     // has a chevron that opens and closes its family.
-    private func sessionRows(
-        _ nodes: [SessionNode], in group: SidebarGroup, selected: SidebarRow?
-    ) -> some View {
-        ForEach(sidebarEntries(nodes, in: group, open: store.openFamilies)) { entry in
+    private func sessionRows(_ group: ShownGroup, selected: SidebarRow?) -> some View {
+        let home = store.place(of: group.workspace.path)?.checkout.path
+        return ForEach(sidebarEntries(group.sessions, in: group.group, open: store.openFamilies)) { entry in
             let family = entry.hasChildren ? store.openFamilies.contains(entry.row) : nil
+            // One that works in another checkout than its workspace shows the
+            // state of that.
+            let place = entry.session.archived ? nil : store.place(of: entry.session.directory)
             SidebarSessionRow(
-                store: store, row: entry.row, session: entry.session, depth: entry.depth, family: family,
+                store: store, row: entry.row, session: entry.session,
+                place: place?.checkout.path == home ? nil : place, depth: entry.depth, family: family,
                 selected: entry.row == selected, toggle: { toggleFamily(entry.row) })
         }
     }
@@ -226,10 +221,10 @@ extension UrKit.Link {
 private struct WorkspaceMenu: View {
     let store: Store
     let workspace: String
-    let openNewSession: (String?) -> Void
+    let openNewSession: (String) -> Void
 
     var body: some View {
-        Button("New Session…") { openNewSession(workspace) }
+        Button("New Session") { openNewSession(workspace) }
             .disabled(!store.canNewSession)
         Button("Rename…") { store.askToRenameWorkspace(workspace) }
         Divider()
@@ -293,6 +288,7 @@ struct ActionButton<Target>: View {
 // empty one has no need of, and the button at its end starts a session there.
 private struct GroupHeading: View {
     let name: String
+    let place: Place?
     let open: Bool?
     let identifier: String
     let canNewSession: Bool
@@ -314,6 +310,7 @@ private struct GroupHeading: View {
             .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
             .accessibilityAction(.default) { if open != nil { toggle() } }
             .accessibilityIdentifier(identifier)
+            if let place { CheckoutMarks(place: place) }
             if let newSession {
                 Button(action: newSession) {
                     Image(systemName: "square.and.pencil")
@@ -387,6 +384,8 @@ struct SidebarSessionRow: View {
     let store: Store
     let row: SidebarRow
     let session: Session
+    // place is the session's checkout, when that isn't its workspace's.
+    let place: Place?
     let depth: Int
     // family is whether the session's children show, or nil when its row has
     // no chevron.
@@ -410,7 +409,7 @@ struct SidebarSessionRow: View {
 
     private var label: some View {
         SessionRow(
-            session: session, unread: store.isUnread(session.id), indent: CGFloat(depth) * childIndent,
+            session: session, unread: store.isUnread(session.id), place: place, indent: CGFloat(depth) * childIndent,
             family: family, toggle: toggle
         ).equatable()
     }
@@ -441,6 +440,7 @@ private let childIndent: CGFloat = 16
 // Drafts share the session rows' lead and title columns.
 private struct SidebarDraftRow: View {
     let store: Store
+    let draft: String
     let row: SidebarRow
     let label: String
     let selected: Bool
@@ -453,7 +453,7 @@ private struct SidebarDraftRow: View {
 #else
         NavigationLink(value: row) { content }
             .navigationLinkIndicatorVisibility(.hidden)
-            .contextMenu { DraftActions(store: store, draft: row.item.id) }
+            .contextMenu { DraftActions(store: store, draft: draft) }
             .tag(row)
             .sidebarRow(selected: selected)
 #endif
@@ -474,6 +474,79 @@ private struct SidebarDraftRow: View {
         .accessibilityValue("Draft")
         .accessibilityIdentifier("draft")
     }
+}
+
+// SidebarCheckoutRow is the row of a checkout that has unfinished work but no
+// session.
+private struct SidebarCheckoutRow: View {
+    let row: SidebarRow
+    let place: Place
+    let selected: Bool
+
+    var body: some View {
+#if os(macOS)
+        content
+            .tag(row)
+            .sidebarRow(selected: selected)
+#else
+        NavigationLink(value: row) { content }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .tag(row)
+            .sidebarRow(selected: selected)
+#endif
+    }
+
+    private var content: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(iconFont)
+                .foregroundStyle(AdaptiveColor.secondary)
+                .frame(width: leadWidth)
+            FadingText(text: place.checkout.name)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CheckoutMarks(place: place)
+        }
+        .font(rowFont)
+        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(place.checkout.name)
+        .accessibilityValue((["Checkout"] + place.marks).joined(separator: ", "))
+        .accessibilityIdentifier("checkout-\(place.checkout.name)")
+    }
+}
+
+// CheckoutMarks are the marks of a checkout with unfinished work: a dot for
+// uncommitted changes, and how many commits its default branch lacks.
+private struct CheckoutMarks: View {
+    let place: Place
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if place.checkout.changed { Circle().fill(AdaptiveColor.changed).frame(width: 6, height: 6) }
+            if place.checkout.unmerged > 0 {
+                Text(verbatim: "↑\(place.checkout.unmerged)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(AdaptiveColor.secondary)
+            }
+        }
+        .help(place.marks.joined(separator: ", "))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(place.marks.joined(separator: ", "))
+        .accessibilityHidden(place.marks.isEmpty)
+    }
+}
+
+extension Place {
+    // marks says what CheckoutMarks shows.
+    fileprivate var marks: [String] {
+        (checkout.changed ? ["Uncommitted changes"] : []) + (unmerged.map { [$0] } ?? [])
+    }
+}
+
+extension Checkout {
+    // name is its folder's.
+    var name: String { URL(filePath: path).lastPathComponent }
 }
 
 // StatusDot is a session row's lead: a dot colored for what its agent does,
@@ -507,13 +580,15 @@ struct SessionRow: View, Equatable {
     let session: Session
     // unread is whether the row marks the session's latest turn unread.
     let unread: Bool
+    // place is the session's checkout, when the row shows the state of that.
+    var place: Place? = nil
     // indent steps the row's content in from its leading edge.
     var indent: CGFloat = 0
     var family: Bool? = nil
     var toggle: () -> Void = {}
 
     nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.unread == b.unread && a.indent == b.indent && a.family == b.family
+        a.session == b.session && a.unread == b.unread && a.place == b.place && a.indent == b.indent && a.family == b.family
     }
 
     var body: some View {
@@ -542,6 +617,7 @@ struct SessionRow: View, Equatable {
             .padding(.leading, indent)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
+                if let place { CheckoutMarks(place: place) }
                 if processes > 0 {
                     Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
                 }
@@ -562,7 +638,9 @@ struct SessionRow: View, Equatable {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(session.label)
             .accessibilityValue(
-                status + (processes > 0 ? ", Has active shell commands" : "") + (unread ? ", Unread" : ""))
+                ([status] + (place?.marks ?? [])
+                    + (processes > 0 ? ["Has active shell commands"] : []) + (unread ? ["Unread"] : []))
+                    .joined(separator: ", "))
             .accessibilityIdentifier("session-\(session.id)")
     }
 
