@@ -1,4 +1,4 @@
-/** Where the page reaches urd: one WebSocket per urd connection, one JSON line per frame. */
+/** Where the page reaches oxd: one WebSocket per oxd connection, one JSON line per frame. */
 export const socketPath = "/api/ws";
 
 /** Has the file of each image of a message or a tool call, at its ID. */

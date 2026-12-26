@@ -1,11 +1,11 @@
 import { ImageOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { imagePath } from "../shared/api";
-import type { Image } from "../shared/urd";
+import type { Image } from "../shared/oxd";
 import { IconButton } from "./Button";
 import styles from "./Images.module.css";
 
-/** An image urd keeps. It opens full size in a tab of its own. */
+/** An image oxd keeps. It opens full size in a tab of its own. */
 function KeptImage({
   image,
   alt,

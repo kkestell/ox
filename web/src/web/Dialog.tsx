@@ -17,7 +17,7 @@ function wording(dialog: Dialog) {
     case "addWorkspace":
       return {
         title: "Add Workspace",
-        message: "Enter the folder’s path on the Mac running Ur.",
+        message: "Enter the folder’s path on the Mac running Ox.",
       };
     case "renameWorkspace":
       return {
@@ -43,7 +43,7 @@ const actions = {
 /**
  * The dialog the model shows: an alert, a question, or the prompt for a
  * workspace's path or name. The form has one submit button, so Return in a
- * field presses it. Writing aids are off: the text reaches urd as typed.
+ * field presses it. Writing aids are off: the text reaches oxd as typed.
  */
 export function AppDialog({ dialog }: { dialog: Dialog }) {
   const ref = useRef<HTMLDialogElement>(null);

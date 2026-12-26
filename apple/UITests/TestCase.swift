@@ -1,11 +1,11 @@
 import XCTest
 
-// The parts of UrUITestCase that the Mac and iPhone tests share. Each
-// platform's UrUITestCase holds app and fixture, and defines open(select:) and
+// The parts of OxUITestCase that the Mac and iPhone tests share. Each
+// platform's OxUITestCase holds app and fixture, and defines open(select:) and
 // the steps each platform takes its own way, such as activate(_:), which
 // clicks on the Mac and taps on the iPhone.
-extension UrUITestCase {
-    // launch starts urd from spec and opens Ur.app on it, on spec's session
+extension OxUITestCase {
+    // launch starts oxd from spec and opens Ox.app on it, on spec's session
     // at index selecting when given.
     @discardableResult
     func launch(_ spec: Spec, selecting index: Int? = nil) throws -> Fixture {
@@ -38,7 +38,7 @@ extension UrUITestCase {
         expectExists(app.text("You said: first one here"))
         let running = fixture.sessions[1].id
         // XCTest's snapshots and gestures can take much longer on CI than
-        // locally. Keep the reply streaming until the test tears down urd.
+        // locally. Keep the reply streaming until the test tears down oxd.
         try fixture.send("slow 180", to: running)
         showSidebar()
         activate(app.session(running))

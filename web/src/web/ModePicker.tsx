@@ -3,14 +3,14 @@ import { useId } from "react";
 import { IconButton } from "./Button";
 import { keepFocus } from "./keyboard";
 import { Menu } from "./Menu";
-import type { ApprovalMode } from "../shared/urd";
+import type { ApprovalMode } from "../shared/oxd";
 
 const modes: Record<ApprovalMode, { name: string; icon: LucideIcon }> = {
   manual: { name: "Manual", icon: Hand },
   yolo: { name: "YOLO", icon: Zap },
 };
 
-/** The picker for a session's approval mode, which is Ur's, not the agent's. */
+/** The picker for a session's approval mode, which is Ox's, not the agent's. */
 export function ModePicker({
   mode,
   disabled,
@@ -32,7 +32,7 @@ export function ModePicker({
         popoverTarget={id}
         onMouseDown={keepFocus}
         disabled={disabled}
-        title={`${label}. Manual asks before Ur’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks.`}
+        title={`${label}. Manual asks before Ox’s tools change a file, or read, search, move, or start a session outside this session’s current directory. YOLO never asks.`}
       />
       <Menu
         id={id}

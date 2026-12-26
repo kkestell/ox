@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Stand in for ur-agent, for fixtures.py: reply from a script instead of a model.
+"""Stand in for ox-agent, for fixtures.py: reply from a script instead of a model.
 
-urd runs it as the real one, over the lines of crates/ur-native/src/wire.rs, and its tool calls go
-through the tool server urd gives it. turns.json beside it maps a prompt to its turn, as a list of
+oxd runs it as the real one, over the lines of crates/ox-native/src/wire.rs, and its tool calls go
+through the tool server oxd gives it. turns.json beside it maps a prompt to its turn, as a list of
 steps. For any other prompt:
 
 - "reason <text>": reasoning, then a reply.
@@ -14,7 +14,7 @@ steps. For any other prompt:
 - "long" or "long <n>": 80 numbered lines, or that many.
 - "items <n>": n replies of one numbered line, each an entry of the conversation.
 - "wide": 30 paragraphs of about 60 words, whose height depends on the transcript's width.
-- "tools": the names of the tools urd gives it.
+- "tools": the names of the tools oxd gives it.
 - "fail": a turn that fails.
 - anything else: "You said: <prompt>".
 """
@@ -127,7 +127,7 @@ class Agent:
         now = time.time()
         limits = [dict(seconds=5 * HOUR, used=78, resets=int((now + 2.25 * HOUR) * 1000)),
                   dict(seconds=168 * HOUR, used=22, resets=int((now + 105 * HOUR) * 1000))]
-        tell(dict(Usage=dict(Ok=dict(harness="ur", models="", limits=limits))))
+        tell(dict(Usage=dict(Ok=dict(harness="ox", models="", limits=limits))))
         self.steers = []
         try:
             outcome = self.turn(prompt)
@@ -173,7 +173,7 @@ class Agent:
         id = f"call_{time.time_ns()}_{self.calls}"
         tell(dict(Call=dict(id=id, name=name, arguments=arguments)))
         tell(dict(CallStarted=id))
-        result = self.ask("tools/call", dict(name=name, arguments=arguments, _meta={"ur/callId": id}))
+        result = self.ask("tools/call", dict(name=name, arguments=arguments, _meta={"ox/callId": id}))
         text = "\n".join(block.get("text", "") for block in result["content"])
         tell(dict(CallEnded=dict(id=id, text=text, failed=result.get("isError", False))))
         return text

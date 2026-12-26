@@ -1,4 +1,4 @@
-// urd's sessions and items as the page shows them.
+// oxd's sessions and items as the page shows them.
 
 import type {
   Approval,
@@ -16,7 +16,7 @@ import type {
   Response,
   SessionInfo,
   SessionState,
-} from "../shared/urd";
+} from "../shared/oxd";
 
 function phaseOf(state: SessionState): SessionPhase {
   if (state === "Starting") return "opening";
@@ -42,7 +42,7 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     origin: info.origin,
     cwd: info.directory,
     title: info.title || null,
-    // urd keeps no times, but its IDs only grow.
+    // oxd keeps no times, but its IDs only grow.
     updatedAt: info.id,
     phase: phaseOf(info.state),
     failure: failureOf(info.state),
@@ -128,7 +128,7 @@ function messageOf(id: number, message: Message, prompt?: number): Entry {
   const { from, text, images } = message;
   const identity = prompt === undefined ? { id } : { id, prompt };
   if (from === "User") return { ...identity, kind: "user", text, images };
-  if (from === "Ur") return { ...identity, kind: "notice", text };
+  if (from === "Ox") return { ...identity, kind: "notice", text };
   if ("Session" in from) {
     return { ...identity, kind: "message", from: from.Session, text };
   }

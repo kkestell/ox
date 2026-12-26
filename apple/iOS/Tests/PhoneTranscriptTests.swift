@@ -1,8 +1,8 @@
 import XCTest
 
 // The transcript across the background and Processes, and opening reasoning and processes.
-final class PhoneTranscriptTests: UrUITestCase {
-    // Output that arrives while Ur is in the background, with its connection
+final class PhoneTranscriptTests: OxUITestCase {
+    // Output that arrives while Ox is in the background, with its connection
     // closed, shows when it returns: the reloaded transcript rests at its
     // newest row.
     func testReturnsFromTheBackgroundAtTheNewestOutput() throws {
@@ -84,7 +84,7 @@ final class PhoneTranscriptTests: UrUITestCase {
         expectExists(app.prompt)
     }
 
-    // Reopened after a commit that urd has yet to see, Changes opens with the
+    // Reopened after a commit that oxd has yet to see, Changes opens with the
     // comparison that has some.
     func testChangesReopenOnWhatWasCommitted() throws {
         let fixture = try launch(Spec(
@@ -118,7 +118,7 @@ final class PhoneTranscriptTests: UrUITestCase {
 
     func testProcessHeadersKeepTheirSizeAndPosition() throws {
         let description = "Find shell tool descriptions in the server and development scripts"
-        let command = "timeout 30 rg -n 'Run a fresh bash|mcp__ur__shell|When .*shell|Run commands with|description.*command' "
+        let command = "timeout 30 rg -n 'Run a fresh bash|mcp__ox__shell|When .*shell|Run commands with|description.*command' "
             + "crates scripts -g '!*.json*' -g '!*.lock' | cut -c1-200 | head -75"
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

@@ -1,6 +1,6 @@
-// The page's connection to urd: one WebSocket, reopened whenever it closes. It
-// turns urd's messages into the page's events and the page's commands into
-// urd's requests.
+// The page's connection to oxd: one WebSocket, reopened whenever it closes. It
+// turns oxd's messages into the page's events and the page's commands into
+// oxd's requests.
 
 import type { ConnectionEvents, Socket } from "./model";
 import type {
@@ -22,7 +22,7 @@ import {
   type SessionInfo,
   type Usage,
   type Workspace,
-} from "../shared/urd";
+} from "../shared/oxd";
 
 const firstRetryMs = 500;
 const lastRetryMs = 5000;
@@ -89,7 +89,7 @@ export class Connection implements Socket {
   }
 
   async send<T extends Command>(command: T): Promise<Result<T["type"]>> {
-    if (!this.ready) throw new Error("Ur is not connected.");
+    if (!this.ready) throw new Error("Ox is not connected.");
     return (await this.execute(command)) as Result<T["type"]>;
   }
 
@@ -296,7 +296,7 @@ export class Connection implements Socket {
   }
 
   private async openConversation(session: SessionId | null) {
-    // A page watches one conversation, and urd sends one per connection.
+    // A page watches one conversation, and oxd sends one per connection.
     this.watch?.resolve(null);
     this.watch?.earlier?.resolve(null);
     this.watch = null;
@@ -338,7 +338,7 @@ export class Connection implements Socket {
     return id;
   }
 
-  /** Sends `body` and resolves with its one response, or rejects with urd's reason. */
+  /** Sends `body` and resolves with its one response, or rejects with oxd's reason. */
   private request(body: RequestBody) {
     return new Promise<Response>((resolve, reject) => {
       this.pending.set(this.post(body), { resolve, reject });
@@ -375,7 +375,7 @@ export class Connection implements Socket {
       this.sessions.clear();
       this.usage = [];
       for (const { reject } of lost) {
-        reject(new Error("The connection to urd closed."));
+        reject(new Error("The connection to oxd closed."));
       }
       if (this.stopped) return;
       this.events.onLink("connecting");

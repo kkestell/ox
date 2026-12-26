@@ -1,6 +1,6 @@
-# Ur features
+# Ox features
 
-Ur is a local web app for running coding agents. You can work in several
+Ox is a local web app for running coding agents. You can work in several
 sessions at once, delegate tasks to other agents, and close the browser without
 stopping the work.
 
@@ -30,7 +30,7 @@ stopping the work.
 ### Unread sessions and notifications
 
 - A session is unread once a turn of yours ends, until you see it in a focused
-  window. Every page agrees, and urd remembers across restarts.
+  window. Every page agrees, and oxd remembers across restarts.
   - A turn that follows up a shell command from yours counts as yours.
   - A turn started by a child's report ends quietly, unless it fails or its
     agent calls `notify_user`. A child's turns are its parent's unless you join.
@@ -62,14 +62,14 @@ stopping the work.
   - The composer clears at once. A prompt that can't be sent comes back to it,
     ahead of anything you have typed since, with the reason over it.
 - Send while the agent starts, or steer it during a running turn.
-  - See pending inputs and distinguish your prompts from messages sent by Ur
+  - See pending inputs and distinguish your prompts from messages sent by Ox
     or another session.
-  - Ur saves pending inputs until the agent takes them or you cancel them.
+  - Ox saves pending inputs until the agent takes them or you cancel them.
 - Queue prompts for after a running turn instead, with the button beside Stop or
   Command-Return (Control-Return elsewhere).
   - They run in order, one per turn. Steers and agent messages still waiting
     when a turn ends go first.
-  - A failed turn holds the queue, and Ur says so. Send a prompt to continue it:
+  - A failed turn holds the queue, and Ox says so. Send a prompt to continue it:
     the queue goes on once a turn succeeds.
   - See them numbered in the composer, with their image counts. More than three
     collapse. Click or tap one to edit it, including its images, or remove it.
@@ -84,12 +84,12 @@ stopping the work.
 
 ### Agents and settings
 
-- Choose a harness, Ur's own or Claude Code, for each session, and the model,
+- Choose a harness, Ox's own or Claude Code, for each session, and the model,
   reasoning effort, and approval mode it starts on, under the composer.
   - One picker lists the models of every harness, with a slider for the efforts
     the model takes. Search it by model name, ID, or harness.
-  - Ur asks each harness which models it offers and which efforts each takes.
-    If a harness can't list its models, Ur says why and you can still pick
+  - Ox asks each harness which models it offers and which efforts each takes.
+    If a harness can't list its models, Ox says why and you can still pick
     another's or retry. If a refresh fails, you keep the last list instead.
   - If a draft's model is no longer available, the draft keeps your choice and
     asks you to pick another before sending.
@@ -98,13 +98,13 @@ stopping the work.
     changing a session's. With none on, you pick from them all. A session keeps
     what it is on.
   - A session that can't start as chosen says why and leaves its draft.
-- `urd login` lists the providers you can sign in to with `urd login <provider>`.
-  - `urd login claude` runs Claude Code's sign-in for Ur, separate from your
+- `oxd login` lists the providers you can sign in to with `oxd login <provider>`.
+  - `oxd login claude` runs Claude Code's sign-in for Ox, separate from your
     usual Claude Code account settings.
-- Run models without another agent program, on Ur's own harness.
-  - `urd login chatgpt` signs in through the browser and uses your ChatGPT
-    subscription. `urd login opencode-go` and `urd login openrouter` ask for an
-    API key. Ur keeps the accounts in a file only you can read.
+- Run models without another agent program, on Ox's own harness.
+  - `oxd login chatgpt` signs in through the browser and uses your ChatGPT
+    subscription. `oxd login opencode-go` and `oxd login openrouter` ask for an
+    API key. Ox keeps the accounts in a file only you can read.
   - The picker lists the models your ChatGPT account and OpenCode Go offer now,
     and OpenRouter's of the last half year that can call tools.
   - It loads the `AGENTS.md`, or else the `CLAUDE.md`, of the session's folder
@@ -118,11 +118,11 @@ stopping the work.
   - If the harness refuses a change, the session keeps its settings and shows
     why.
   - Changes to approvals take effect at once.
-  - Ur saves your choices across parking and restarts.
+  - Ox saves your choices across parking and restarts.
   - Agents resume saved conversations where the harness supports it.
-- Give agents Ur's own file and search tools: `read`, `write`, `edit`, `glob`,
+- Give agents Ox's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
-  - No harness gets other tools but Ur's.
+  - No harness gets other tools but Ox's.
   - `read` also gives agents PNG, JPEG, GIF and WebP images of up to 10 MiB, such
     as screenshots they take. A model that can't see images is told so.
   - Searches respect ripgrep's ignore rules. Reads and results come in bounded
@@ -136,8 +136,8 @@ stopping the work.
 
 ### Skills
 
-- Install a skill, a folder with a `SKILL.md`, in `~/.config/ur/skills` for every
-  project or in a project's `.ur/skills`. A project's skill takes the place of
+- Install a skill, a folder with a `SKILL.md`, in `~/.config/ox/skills` for every
+  project or in a project's `.ox/skills`. A project's skill takes the place of
   yours with the same name. A session has those of the folder it works in.
 - Run one by starting a prompt with `/` and its name.
   - As you type the name, a menu completes it with descriptions and argument
@@ -169,11 +169,11 @@ stopping the work.
   writes to or closes their stdin, and stops them.
 - Of an output over 32 KiB the agent gets the first and last 16 KiB, around a
   note naming the file that has it all until 16 later commands or a restart of
-  urd replace it.
+  oxd replace it.
 - A command's whole process group ends with it. Interrupting a turn stops the
   commands it started. Archiving stops all of the session's, even if its agent
   is parked.
-- When urd stops, it stops every command, and the next urd tells the agents.
+- When oxd stops, it stops every command, and the next oxd tells the agents.
 - See running and finished commands in the Processes panel, with their times and
   how they ended, and stop one there. On a phone it is a page over the
   transcript. Badges count those running over five seconds.
@@ -187,18 +187,18 @@ stopping the work.
     instruction files it loaded there. Commands already running stay put.
   - The sidebar keeps the session in its workspace. The header names
     the workspace, and the directory if that is another.
-  - A move outlasts parking and restarts of urd.
+  - A move outlasts parking and restarts of oxd.
 
 ### Approvals
 
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
-- In Manual, Ur asks before its tools write or edit any file, before they run,
+- In Manual, Ox asks before its tools write or edit any file, before they run,
   write to or stop a shell command, and before they read, show, search, move, or
   start a child session outside the session's current directory. It asks before
   every web search and fetch, which send data off the machine. It resolves
   symlinks to decide what is outside. Reading the full output of the session's
-  own commands, or the skills in `~/.config/ur/skills`, never asks.
+  own commands, or the skills in `~/.config/ox/skills`, never asks.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.
@@ -207,7 +207,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Every harness has nine Ur session tools:
+Every harness has nine Ox session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -246,7 +246,7 @@ cannot message each other.
 - See the first line of reasoning and thinking summaries, where the agent provides
   them, and expand the rest.
 - See the images of your prompts, and those an agent shows you with `show_image`,
-  whole and with a caption. Open one full size in its own tab. Ur keeps a copy, so
+  whole and with a caption. Open one full size in its own tab. Ox keeps a copy, so
   an image stays when its file changes or goes.
 - Inspect tool calls.
   - See what each call does and to what, such as “Edit src/main.rs +2 −1”, and
@@ -274,7 +274,7 @@ cannot message each other.
     for the rest.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
-- Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
+- Use Ox in Safari on an iPhone. Held upright, the phone shows the sessions or
   the open one, and on its side both. Touch and hold a workspace, draft,
   session or process for the menu a right-click opens.
 
@@ -285,7 +285,7 @@ cannot message each other.
   - Uncommitted shows what differs from the last commit, new files among it.
     Branch shows the commits since the branch left the default branch.
   - Each file has its count of lines added and removed, and opens to its diff.
-  - It keeps up as agents run tools, and when you come back to Ur.
+  - It keeps up as agents run tools, and when you come back to Ox.
 - In the web page, see a session's branch in its header.
 - See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
   for three commits not in the default branch.
@@ -295,18 +295,18 @@ cannot message each other.
     which opens its changes.
   - Work is merged once the default branch has it, here or at the remote as last
     fetched, even squashed.
-- Ur never changes a repository or fetches.
+- Ox never changes a repository or fetches.
 
 ### Mac and iPhone apps
 
-- Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ur.app
+- Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ox.app
   in Applications, and `make install-ios` installs the other on an iPhone paired
   with this Mac. Both need Xcode.
   - They start sessions and drafts, send, steer, queue and stop prompts, answer
     approvals, and show Git changes, processes and subscription usage. Tool calls
     open to the same diffs, code, matches, output, images and pages as in the web
     page.
-  - The Mac app connects to the `urd` that `make install` runs, and shows the
+  - The Mac app connects to the `oxd` that `make install` runs, and shows the
     code that pairs the iPhone app in its Settings.
   - Their Settings choose the same models as the web page's.
   - The Mac app notifies you of approvals, and of turns that end while it is in
@@ -314,22 +314,22 @@ cannot message each other.
 
 ### Daemon, persistence, and recovery
 
-- Run Ur with `make install`. It serves the page on localhost and runs the
-  per-user daemon, `urd`, which the page reaches over a private Unix socket. Run
-  it again to update and restart both, even from a session in Ur.
-  - It installs `ur`, `urd` and `ur-agent` in `~/.local/bin`, and has launchd run
+- Run Ox with `make install`. It serves the page on localhost and runs the
+  per-user daemon, `oxd`, which the page reaches over a private Unix socket. Run
+  it again to update and restart both, even from a session in Ox.
+  - It installs `ox`, `oxd` and `ox-agent` in `~/.local/bin`, and has launchd run
     the first two from each login. It needs macOS.
-  - Run Ur from a checkout with `make dev`. While Ur is installed, set
-    `UR_STATE_DIR`, `UR_DATA_DIR` and `PORT` to keep the two apart.
+  - Run Ox from a checkout with `make dev`. While Ox is installed, set
+    `OX_STATE_DIR`, `OX_DATA_DIR` and `PORT` to keep the two apart.
   - Open it on your other devices, as over a VPN, by choosing one of this
-    computer's networks in Settings. Ur remembers the choice, and waits for the
+    computer's networks in Settings. Ox remembers the choice, and waits for the
     VPN if it isn't connected. It asks for no password, so anyone who can reach
     the address can run commands as you.
   - The daemon serves multiple clients.
   - Clients synchronize live sessions, show connection status, and reconnect
     automatically. Closing a browser does not stop an agent.
-- Pair devices on the local network from Settings, once `urd` runs with
-  `--remote-port 17841`, as it does installed. Without it, `urd` listens for none.
+- Pair devices on the local network from Settings, once `oxd` runs with
+  `--remote-port 17841`, as it does installed. Without it, `oxd` listens for none.
   - A device scans one code. Both ends prove they hold its secret, over TLS 1.3
     with a post-quantum key exchange.
   - A paired device can do all that the web page can, except read or replace the
@@ -337,11 +337,11 @@ cannot message each other.
   - Unpair All Devices disconnects every device and replaces the code.
   - The iPhone app pairs by scanning the code.
 - Keep conversation history, session settings, and pending inputs in SQLite.
-  Override the state and data directories with `UR_STATE_DIR` and `UR_DATA_DIR`.
+  Override the state and data directories with `OX_STATE_DIR` and `OX_DATA_DIR`.
 - Park idle agents to release resources and restart them on the next input.
-  The default timeout is ten minutes; `urd --park-after` takes milliseconds.
+  The default timeout is ten minutes; `oxd --park-after` takes milliseconds.
 - Keep independent sessions usable when an agent fails or stalls.
-- Shut down the daemon gracefully. On restart, Ur marks interrupted work,
+- Shut down the daemon gracefully. On restart, Ox marks interrupted work,
   preserves completed tool results, and asks agents to continue without
   replaying prompts they already took.
 
@@ -371,7 +371,7 @@ checklist.
 - Add `/clear` and `/compact` where supported.
 - Provide an installable watch skill for reviewing sessions and their children.
 
-### Ur-owned tools
+### Ox-owned tools
 
 - Verify every agent's tool list before its first prompt.
 - Bind each call to its turn and transcript entry, and cancel one the agent

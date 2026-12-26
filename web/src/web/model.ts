@@ -54,7 +54,7 @@ import type {
   HarnessModel,
   Prompt,
   Purpose,
-} from "../shared/urd";
+} from "../shared/oxd";
 
 /** `open` once a snapshot has arrived. */
 export type Link = "connecting" | "open";
@@ -64,11 +64,11 @@ export type ConnectionEvents = {
   onLink: (link: Link) => void;
 };
 
-/** The link to urd, which reopens itself until closed. */
+/** The link to oxd, which reopens itself until closed. */
 export type Socket = {
   /**
    * Carries out `command` and resolves with its result, or rejects with
-   * urd's error, or at once while the link is not open.
+   * oxd's error, or at once while the link is not open.
    */
   send<T extends Command>(command: T): Promise<Result<T["type"]>>;
   /** Closes the link for good. */
@@ -118,7 +118,7 @@ export type Host = {
    */
   notify(notice: Notice, open: () => void): () => void;
   connect(events: ConnectionEvents): Socket;
-  /** `files` in base64, as urd takes images. Rejects if it wouldn't take them. */
+  /** `files` in base64, as oxd takes images. Rejects if it wouldn't take them. */
   encode(files: readonly File[]): Promise<readonly string[]>;
   /** The file of a message's image with ID `id`. */
   image(id: string): Promise<File>;
@@ -144,11 +144,11 @@ export type Dialog =
   | { kind: "unpair" }
   | { kind: "alert"; title: string; message: string };
 
-/** What urd answered, or why it could not. */
+/** What oxd answered, or why it could not. */
 export type Answer<T> = { value: T } | { error: string };
 
 /**
- * A queued prompt the user is changing. urd has it as it was until they save
+ * A queued prompt the user is changing. oxd has it as it was until they save
  * it, so its turn can begin first.
  */
 export type Edit = Composed & {
@@ -215,9 +215,9 @@ export class Model {
   state: State;
   private readonly listeners = new Set<() => void>();
   private socket: Socket | null = null;
-  /** The `unread` on its way to urd as read. */
+  /** The `unread` on its way to oxd as read. */
   private reading: string | null = null;
-  /** The directories whose repositories urd was last asked to look at. */
+  /** The directories whose repositories oxd was last asked to look at. */
   private surveying = "";
   /** Whether earlier entries of the watched session are on their way. */
   private extending = false;
@@ -349,7 +349,7 @@ export class Model {
   }
 
   /**
-   * Has urd look at the repositories of the directories the page shows, once
+   * Has oxd look at the repositories of the directories the page shows, once
    * for each set of them. It looks again itself after agents work there.
    */
   private async survey({ workspaces, sessions }: ServerState) {
@@ -405,7 +405,7 @@ export class Model {
 
   // Settings
 
-  /** Opens the settings, asking urd for them and each agent what it offers. */
+  /** Opens the settings, asking oxd for them and each agent what it offers. */
   showSettings() {
     const settings = opened(++this.openings);
     this.set({ settings });
@@ -436,7 +436,7 @@ export class Model {
     }
   }
 
-  /** Has the page offer `models`, which urd has, if those are for the user's sessions. */
+  /** Has the page offer `models`, which oxd has, if those are for the user's sessions. */
   private follow(purpose: Purpose, chosen: readonly HarnessModel[]) {
     const { server } = this.state;
     if (purpose !== "sessions" || server === null) return;
@@ -478,7 +478,7 @@ export class Model {
 
   private async putSharing(work: () => Promise<Sharing>) {
     const id = this.state.settings?.id;
-    const sharing = await this.attempt("Can’t Open Ur to Other Devices", work);
+    const sharing = await this.attempt("Can’t Open Ox to Other Devices", work);
     if (sharing === undefined || id === undefined) return;
     this.putSettings(id, () => ({ sharing }));
   }
@@ -660,7 +660,7 @@ export class Model {
 
   private addDraft(cwd: string) {
     const agent = this.state.server?.agents[0];
-    if (agent === undefined) throw new Error("urd runs no agents");
+    if (agent === undefined) throw new Error("oxd runs no agents");
     const draft: Draft = {
       // Not randomUUID, which a page from another computer lacks without TLS.
       id: crypto.getRandomValues(new Uint8Array(16)).toHex(),
@@ -799,7 +799,7 @@ export class Model {
 
   /**
    * Starts a session with the draft as its first prompt, showing the session
-   * if the draft is still what the page shows. The draft stays until urd has
+   * if the draft is still what the page shows. The draft stays until oxd has
    * a session for it, so a refused one keeps its prompt.
    */
   async submitDraft(id: string) {
@@ -886,7 +886,7 @@ export class Model {
     this.set({ sending: new Set(this.state.sending).add(session) });
     const sent = await this.attemptIn(session, async () => {
       const images = await this.host.encode(composed.images);
-      // urd carries out requests in order. A turn that ends before it can be
+      // oxd carries out requests in order. A turn that ends before it can be
       // stopped leaves the prompt to begin the next.
       if (submit === "stopAndSend") {
         this.request({ type: "session.cancel", session }).catch(() => {});
@@ -947,7 +947,7 @@ export class Model {
   }
 
   /**
-   * Ends the edit under way in `session`, the watched one, once urd no longer
+   * Ends the edit under way in `session`, the watched one, once oxd no longer
    * holds its prompt, as when its turn began. What the user changed goes to
    * the composer, unless it is on its way.
    */
@@ -1141,7 +1141,7 @@ export class Model {
   // Plumbing
 
   private async request<T extends Command>(command: T) {
-    if (!this.socket) throw new Error("Ur is not connected.");
+    if (!this.socket) throw new Error("Ox is not connected.");
     return this.socket.send(command);
   }
 

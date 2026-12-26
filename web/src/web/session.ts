@@ -1,5 +1,5 @@
 // What the page shows, and the commands it sends. `connection.ts` keeps the one
-// current from urd and carries out the other.
+// current from oxd and carries out the other.
 
 import type { Entry, TranscriptChange } from "./entries";
 import type { Seen } from "./repositories";
@@ -17,15 +17,15 @@ import type {
   Skill,
   Usage,
   Workspace,
-} from "../shared/urd";
+} from "../shared/oxd";
 
-/** urd's session ID in decimal. */
+/** oxd's session ID in decimal. */
 export type SessionId = string;
 
-/** The ID of an agent urd runs, such as `claude`. */
+/** The ID of an agent oxd runs, such as `claude`. */
 export type AgentId = string;
 
-/** An agent urd runs. */
+/** An agent oxd runs. */
 export type Agent = {
   id: AgentId;
   /** Its display name, such as `Claude Code`. */
@@ -132,7 +132,7 @@ export type SessionSnapshot = SessionSummary & {
 /** The first message on every connection. */
 export type Snapshot = {
   type: "snapshot";
-  /** The agents urd runs, in its order. */
+  /** The agents oxd runs, in its order. */
   agents: readonly Agent[];
   /** The models the user chose to pick from for their sessions; none for all. */
   chosen: readonly HarnessModel[];
@@ -150,7 +150,7 @@ export type SessionEvent =
   | { type: "session"; session: SessionSummary }
   /** The usage of a subscription changed; this is the whole new list. */
   | { type: "usage"; usage: readonly Usage[] }
-  /** urd looked at a repository again. One without checkouts is gone. */
+  /** oxd looked at a repository again. One without checkouts is gone. */
   | { type: "repository"; repository: Seen }
   // The rest come only for the session the connection watches.
   /** Replaces the session's whole state. */
@@ -191,7 +191,7 @@ export type Command =
   | { type: "agent.models"; agent: AgentId }
   /** Asks which skills the user can run in `cwd`, an absolute path. */
   | { type: "skills.list"; cwd: string }
-  /** Has urd look again at the repositories that `directories` are in. */
+  /** Has oxd look again at the repositories that `directories` are in. */
   | { type: "repositories.refresh"; directories: readonly string[] }
   /** Asks which files differ in the checkout that `cwd` is in. */
   | { type: "changes.list"; cwd: string; comparison: Comparison }
@@ -243,7 +243,7 @@ export type Command =
   /**
    * Sends a prompt: it starts a turn, starting the session's process first if
    * it has none, or steers the turn running, unless it is `queued` for a turn
-   * of its own. Otherwise urd keeps it until the process can take it.
+   * of its own. Otherwise oxd keeps it until the process can take it.
    */
   | {
       type: "session.prompt";
@@ -299,7 +299,7 @@ type Values = {
   "changes.list": { files: readonly ChangedFile[] };
   "changes.diff": { diff: Diff };
   "models.chosen": { models: readonly HarnessModel[] };
-  /** Null if urd has no port for devices. */
+  /** Null if oxd has no port for devices. */
   "devices.pairing": { code: string | null };
   "devices.unpair": { code: string | null };
   "session.create": { session: SessionId };

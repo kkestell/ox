@@ -1,10 +1,10 @@
-# Ur
+# Ox
 
 The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md).
 
 ## How it's used
 
-Ur is an app for running coding agents. One person uses it all day in one browser tab on their own machine, with many agents at once in several projects.
+Ox is an app for running coding agents. One person uses it all day in one browser tab on their own machine, with many agents at once in several projects.
 
 ## Two apps, one design
 
@@ -12,16 +12,16 @@ The native app in `apple/` and the web app in `web/` have the same features, lay
 
 ## Features and other nontrivial work
 
-Use the `ur-feature` skill, in `.ur/skills/ur-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan, and integrate nothing until they say so.
+Use the `ox-feature` skill, in `.ox/skills/ox-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan, and integrate nothing until they say so.
 
 ## Task worktrees
 
-Use Git for version control. The main checkout, `ur`, stays on `main`.
+Use Git for version control. The main checkout, `ox`, stays on `main`.
 
-1. From the main checkout, create one sibling worktree per task, on its own branch: `git worktree add -b <task> ../ur-<task> main`. Independent tasks get separate worktrees.
+1. From the main checkout, create one sibling worktree per task, on its own branch: `git worktree add -b <task> ../ox-<task> main`. Independent tasks get separate worktrees.
 2. In the worktree, run `git add --all`, check `git status` and read the full `git diff --cached`. Delete every line the task does not need, verify the result and run `git commit -m "<imperative summary>"`.
 3. If `main` has moved, run `git merge main` in the worktree, resolve conflicts in the files and run the required checks on the combined result. Then, from a clean main checkout, run `git merge --ff-only <task>`.
-4. Once the result is integrated, run `git worktree remove ../ur-<task>` and `git branch -d <task>` from the main checkout.
+4. Once the result is integrated, run `git worktree remove ../ox-<task>` and `git branch -d <task>` from the main checkout.
 
 ## Design rules
 
@@ -34,7 +34,7 @@ Enforce these, and every rule in this file, statically wherever possible: types,
 5. **Explicit lifetimes.** Every operation and resource has a defined lifetime and one owner responsible for ending it. Work may outlive its initiator only when its lifetime and ownership are independent of the initiator's.
 6. **One source of truth.** Each fact has one authoritative source. Different views of the same fact cannot independently redefine it.
 7. **Atomic decisions.** A decision takes effect only if its prerequisites still hold. Other operations can observe the whole change or none of it, never a partial change.
-8. **No speculative handling.** Handle an edge case only if someone using Ur normally would run into it, and it is bad enough to justify the code. Being possible, reproducible in a test, or covered by a written requirement is not enough. This limits every other rule here, including rule 3. Design for planned features, but leave their code until then. Validation at trust boundaries is never speculative. For unexpected failures, fail the operation and log enough context to diagnose it rather than guessing how to recover.
+8. **No speculative handling.** Handle an edge case only if someone using Ox normally would run into it, and it is bad enough to justify the code. Being possible, reproducible in a test, or covered by a written requirement is not enough. This limits every other rule here, including rule 3. Design for planned features, but leave their code until then. Validation at trust boundaries is never speculative. For unexpected failures, fail the operation and log enough context to diagnose it rather than guessing how to recover.
 9. **Local reasoning.** A reader can understand a module from its code and its dependencies' public contracts alone. No module relies on another's implementation details.
 10. **Correct by construction.** The design rules out invalid states and transitions. Correctness does not depend on every caller remembering a check or a sequence of steps.
 11. **Simplicity.** Choose the simplest design that satisfies the other rules, judged by the code that results and not by the size of the diff.
@@ -43,12 +43,12 @@ Enforce these, and every rule in this file, statically wherever possible: types,
 
 Validate input only at these boundaries. Everything past them is valid.
 
-- Untrusted: lines read from the `urd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Exa, which searches the web; `SKILL.md` files; `UR_STATE_DIR` and `UR_DATA_DIR`.
-- Trusted: a `Request` returned by `read_message`; rows of `ur.db`; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
+- Untrusted: lines read from the `oxd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Exa, which searches the web; `SKILL.md` files; `OX_STATE_DIR` and `OX_DATA_DIR`.
+- Trusted: a `Request` returned by `read_message`; rows of `ox.db`; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
 
 ## Saved data
 
-Until Ur is ready for real use, saved data has no value and nothing is backwards compatible. After a change to the `ur.db` schema, delete the old `ur.db`, with the `ur/sessions` and `claude/projects` directories beside it, whose files are named by session ID.
+Saved data has value: sessions, sign-ins and settings survive every update. The code reads only the current format. A change to the `ox.db` schema, or to anything else Ox saves, comes with a one-time script that converts what is there, tried on a copy first. The script is not part of the app.
 
 ## Checks
 
@@ -70,4 +70,4 @@ Also run, when the change touches:
 
 ## Code reviews
 
-Start a review as a child session on Ur's own harness, on a model the user picks each time. Its message is in `.ur/skills/ur-feature/review.md`. Add no review instructions of your own. Show the user the report, and fix only what they choose.
+Start a review as a child session on Ox's own harness, on a model the user picks each time. Its message is in `.ox/skills/ox-feature/review.md`. Add no review instructions of your own. Show the user the report, and fix only what they choose.

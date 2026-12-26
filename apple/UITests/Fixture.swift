@@ -1,7 +1,7 @@
 import Foundation
 
-// Spec describes the urd a test starts: its workspaces and sessions.
-// scripts/apple/fixtures.py builds that urd, for both UI test runners.
+// Spec describes the oxd a test starts: its workspaces and sessions.
+// scripts/apple/fixtures.py builds that oxd, for both UI test runners.
 struct Spec: Encodable {
     var workspaces: [WorkspaceSpec] = []
     var sessions: [SessionSpec] = []
@@ -22,7 +22,7 @@ struct SessionSpec: Encodable {
     var prompt: String
 }
 
-// Fixture is one disposable urd, served by scripts/apple/fixtures.py.
+// Fixture is one disposable oxd, served by scripts/apple/fixtures.py.
 struct Fixture: Decodable {
     struct Workspace: Decodable {
         let id: String
@@ -36,26 +36,26 @@ struct Fixture: Decodable {
 
     let id: String
     let socket: String
-    // pairing is the code that pairs the iPhone app with the fixture's urd,
+    // pairing is the code that pairs the iPhone app with the fixture's oxd,
     // which only make test-ios serves.
     let pairing: String?
     let workspaces: [String: Workspace]
     let sessions: [Session]
 
-    static let server: URL? = ProcessInfo.processInfo.environment["UR_FIXTURES"].flatMap(URL.init(string:))
+    static let server: URL? = ProcessInfo.processInfo.environment["OX_FIXTURES"].flatMap(URL.init(string:))
 
     static func start(_ spec: Spec) throws -> Fixture {
         let body = try JSONEncoder().encode(spec)
-        return try JSONDecoder().decode(Fixture.self, from: request("POST", "urd", body: body))
+        return try JSONDecoder().decode(Fixture.self, from: request("POST", "oxd", body: body))
     }
 
     func stop() {
-        _ = try? Self.request("DELETE", "urd/\(id)")
+        _ = try? Self.request("DELETE", "oxd/\(id)")
     }
 
-    // stopDaemon and startDaemon stop and restart urd, keeping its files.
-    func stopDaemon() throws { _ = try Self.request("POST", "urd/\(id)/stop") }
-    func startDaemon() throws { _ = try Self.request("POST", "urd/\(id)/start") }
+    // stopDaemon and startDaemon stop and restart oxd, keeping its files.
+    func stopDaemon() throws { _ = try Self.request("POST", "oxd/\(id)/stop") }
+    func startDaemon() throws { _ = try Self.request("POST", "oxd/\(id)/start") }
 
     // send sends session a prompt, as another client would.
     func send(_ text: String, to session: String) throws {
@@ -75,7 +75,7 @@ struct Fixture: Decodable {
     @discardableResult
     private func call(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: body)
-        let reply = try JSONSerialization.jsonObject(with: Self.request("POST", "urd/\(id)/\(path)", body: body))
+        let reply = try JSONSerialization.jsonObject(with: Self.request("POST", "oxd/\(id)/\(path)", body: body))
         return reply as? [String: Any] ?? [:]
     }
 

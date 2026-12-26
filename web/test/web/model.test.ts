@@ -18,7 +18,7 @@ import {
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Images } from "../../src/web/unsent";
-import type { Model as Offered, Prompt, Setting } from "../../src/shared/urd";
+import type { Model as Offered, Prompt, Setting } from "../../src/shared/oxd";
 
 const work = "/work/app";
 
@@ -35,7 +35,7 @@ const defaults: readonly Setting[] = [
 ];
 
 const agent: Agent = { id: "test", name: "Test" };
-const ur: Agent = { id: "ur", name: "Ur" };
+const ox: Agent = { id: "ox", name: "Ox" };
 
 const offered = (id: string, ...efforts: string[]): Offered => ({
   id,
@@ -328,7 +328,7 @@ test("with room for both, a session's processes show beside it at the same addre
   expect(page.state.panel).toBeNull();
 });
 
-test("urd looks at the repositories of what the page lists, and again when the user comes back", async () => {
+test("oxd looks at the repositories of what the page lists, and again when the user comes back", async () => {
   const page = new Page();
   const moved = { ...summary("a"), cwd: "/work/fix" };
   const archived = { ...summary("b"), cwd: "/work/old", archived: true };
@@ -342,7 +342,7 @@ test("urd looks at the repositories of what the page lists, and again when the u
   });
   page.last("repositories.refresh").resolve(null);
   await surveyed;
-  // A session that only works changes nothing here: urd follows that itself.
+  // A session that only works changes nothing here: oxd follows that itself.
   page.emit({ type: "session", session: { ...moved, phase: "running" } });
   expect(page.surveys()).toHaveLength(1);
   page.emit({ type: "session", session: { ...moved, cwd: "/work/next" } });
@@ -491,7 +491,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   const accepted = page.model.submitDraft(id);
   await settled();
   page.emit({ type: "session", session: summary("s9", "opening") });
-  // The draft shows until urd says which session is its own.
+  // The draft shows until oxd says which session is its own.
   expect(page.state.route).toEqual({ kind: "draft", id });
   page.last("session.create").resolve({ session: "s9" });
   await accepted;
@@ -523,9 +523,9 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   await settled();
   expect(creates(page)).toEqual([]);
 
-  page.last("agent.models").reject(new Error("Ur has no model"));
+  page.last("agent.models").reject(new Error("Ox has no model"));
   await Bun.sleep(0);
-  const failed = { state: "failed", message: "Ur has no model" } as const;
+  const failed = { state: "failed", message: "Ox has no model" } as const;
   expect(offer()).toEqual(failed);
   expect(page.state.dialog).toBeNull();
   expect(ready()).toBeFalse();
@@ -578,7 +578,7 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
       ran("a", 2, "deep", "high"),
       ran("b", 1, "small", "low"),
       ran("c", 3, "small", "low", { parent: "a" }),
-      ran("d", 4, "small", "low", { agent: "ur" }),
+      ran("d", 4, "small", "low", { agent: "ox" }),
     ),
   );
   const id = await draft(page, "Go");
@@ -610,27 +610,27 @@ test("a draft starts on what the user last ran its agent on, and keeps an effort
 test("a draft can take a model of any agent that has answered, on the effort last used there", async () => {
   const page = new Page();
   page.connect({
-    ...snapshot(ran("a", 1, "ur/two", "high", { agent: "ur" })),
-    agents: [agent, ur],
+    ...snapshot(ran("a", 1, "ox/two", "high", { agent: "ox" })),
+    agents: [agent, ox],
   });
   const id = asking(page, "Go");
-  expect(asked(page)).toEqual(["test", "ur"]);
-  page.model.chooseModel(id, "ur", "ur/one");
+  expect(asked(page)).toEqual(["test", "ox"]);
+  page.model.chooseModel(id, "ox", "ox/one");
   expect(shown(page, id).agent).toBe("test");
 
   // Another agent's answer leaves what the draft is on alone.
   const own = page.last("agent.models", "test");
-  const ofUr = [offered("ur/one", "low", "high"), offered("ur/two", "high")];
-  page.last("agent.models", "ur").resolve({ models: ofUr });
+  const ofOx = [offered("ox/one", "low", "high"), offered("ox/two", "high")];
+  page.last("agent.models", "ox").resolve({ models: ofOx });
   await settled();
   expect(shown(page, id).picks).toEqual({});
   expect(sendable(shown(page, id), page.state)).toBeFalse();
-  page.model.chooseModel(id, "ur", "ur/one");
-  expect(picks(page, id)).toEqual(["ur/one", "high"]);
+  page.model.chooseModel(id, "ox", "ox/one");
+  expect(picks(page, id)).toEqual(["ox/one", "high"]);
   own.resolve({ models });
   await settled();
-  expect(shown(page, id).agent).toBe("ur");
-  expect(picks(page, id)).toEqual(["ur/one", "high"]);
+  expect(shown(page, id).agent).toBe("ox");
+  expect(picks(page, id)).toEqual(["ox/one", "high"]);
 
   page.model.chooseModel(id, "test", "deep");
   expect(picks(page, id)).toEqual(["deep", "medium"]);
@@ -639,19 +639,19 @@ test("a draft can take a model of any agent that has answered, on the effort las
   expect(creates(page)).toMatchObject([
     { agent: "test", settings: { model: "deep", effort: "medium" } },
   ]);
-  expect(asked(page)).toEqual(["test", "ur"]);
+  expect(asked(page)).toEqual(["test", "ox"]);
 });
 
 test("drafts, pickers and Settings share one request per agent", async () => {
   const page = new Page();
-  page.connect({ ...snapshot(), agents: [agent, ur] });
+  page.connect({ ...snapshot(), agents: [agent, ox] });
   const first = asking(page, "First");
   const second = asking(page, "Second");
   page.model.showSettings();
   void page.model.askAgent("test");
-  expect(asked(page)).toEqual(["test", "ur"]);
+  expect(asked(page)).toEqual(["test", "ox"]);
   await answer(page);
-  expect(page.state.offers.get("ur")).toEqual({ state: "offered", models });
+  expect(page.state.offers.get("ox")).toEqual({ state: "offered", models });
   expect(shown(page, first).picks).toEqual({});
   page.model.closeSettings();
   expect(picks(page, first)).toEqual(["small", "low"]);
@@ -1019,7 +1019,7 @@ test("editing a queued prompt leaves the composer alone, and one refused stays o
 test("what is unsent outlasts a reload", async () => {
   const listing = {
     ...snapshot(listed("a")),
-    agents: [agent, ur],
+    agents: [agent, ox],
     workspaces: [{ path: "/other", name: null }, ...snapshot().workspaces],
   };
   const page = new Page("/session/a");
@@ -1027,7 +1027,7 @@ test("what is unsent outlasts a reload", async () => {
   page.model.compose("a", { text: "Half a thought", images: [image] });
   const id = asking(page, "Fix the bug");
   await answer(page);
-  page.model.chooseModel(id, "ur", "deep");
+  page.model.chooseModel(id, "ox", "deep");
   page.model.chooseEffort(id, "high");
   page.model.editDraft(id, { cwd: "/other", mode: "manual", images: [image] });
   // One of images alone lasts too.
@@ -1037,7 +1037,7 @@ test("what is unsent outlasts a reload", async () => {
 
   const again = page.reloaded();
   again.connect(listing);
-  expect(asked(again)).toEqual(["test", "ur"]);
+  expect(asked(again)).toEqual(["test", "ox"]);
   await answer(again);
   expect(again.state.route).toEqual({ kind: "draft", id });
   expect(again.state.drafts).toEqual(page.state.drafts);
@@ -1141,19 +1141,19 @@ test("a call waiting for approval shows until answered, takes one answer at a ti
 
 test("a draft keeps its agent, and waits for another pick if a restarted server lacks it", async () => {
   const page = new Page();
-  page.connect({ ...snapshot(), agents: [agent, ur] });
+  page.connect({ ...snapshot(), agents: [agent, ox] });
   const id = await draft(page, "Go");
   page.disconnect();
-  page.connect({ ...snapshot(), agents: [ur] });
+  page.connect({ ...snapshot(), agents: [ox] });
   expect(shown(page, id).agent).toBe("test");
   void page.model.submitDraft(id);
   await settled();
   expect(creates(page)).toEqual([]);
 
-  page.model.chooseModel(id, "ur", "small");
+  page.model.chooseModel(id, "ox", "small");
   void page.model.submitDraft(id);
   await settled();
-  expect(creates(page)).toMatchObject([{ agent: "ur", text: "Go" }]);
+  expect(creates(page)).toMatchObject([{ agent: "ox", text: "Go" }]);
 });
 
 /** Session `id`, called after it, with what `change` says. */
@@ -1229,7 +1229,7 @@ test("a turn that ends while the page is in the background shows a notice until 
   page.emit(changed("a", { unread: "two", failure: "Not logged in" }));
   expect(page.told()).toEqual(["a: Not logged in"]);
 
-  // What ends while the page is away from urd is.
+  // What ends while the page is away from oxd is.
   page.disconnect();
   page.connect(snapshot(listed("a"), listed("b", { unread: "new" })));
   expect(page.told()).toEqual(["b: Turn ended"]);
@@ -1300,7 +1300,7 @@ test("a tick in the settings saves at once, one at a time, and is undone if refu
   const model = { harness: "test", ...offered("small", "low", "high") };
   const saves = () =>
     page.commands().filter(({ type }) => type === "models.choose");
-  // Until urd says what is saved, a tick could replace it.
+  // Until oxd says what is saved, a tick could replace it.
   void page.model.toggleModel("children", model);
   expect(page.state.settings?.chosen.children.ticked.size).toBe(0);
   page.last("models.chosen").resolve({ models: [] });
@@ -1338,14 +1338,14 @@ test("a tick in the settings saves at once, one at a time, and is undone if refu
   expect(page.state.offers.get("test")).toEqual({ state: "offered", models });
 });
 
-/** The models chosen of an agent, as urd has them. */
+/** The models chosen of an agent, as oxd has them. */
 const chosenOf = (harness: string, ...models: Offered[]) =>
   models.map((model) => ({ harness, ...model }));
 
 test("drafts keep to the models chosen in the settings once those close", async () => {
   const page = new Page();
   const last = ran("a", 1, "deep", "high");
-  page.connect({ ...snapshot(last), agents: [agent, ur] });
+  page.connect({ ...snapshot(last), agents: [agent, ox] });
   const id = await draft(page, "Go");
   expect(picks(page, id)).toEqual(["deep", "high"]);
 
@@ -1370,19 +1370,19 @@ test("drafts keep to the models chosen in the settings once those close", async 
   expect(picks(page, id)).toEqual(["small", "low"]);
 
   // With none of its agent's, it moves to another, as does a new one.
-  const chosen = chosenOf("ur", offered("deep", "high"));
+  const chosen = chosenOf("ox", offered("deep", "high"));
   page.disconnect();
-  page.connect({ ...snapshot(last), agents: [agent, ur], chosen });
-  expect(shown(page, id).agent).toBe("ur");
+  page.connect({ ...snapshot(last), agents: [agent, ox], chosen });
+  expect(shown(page, id).agent).toBe("ox");
   expect(picks(page, id)).toEqual(["deep", "high"]);
   const next = await draft(page, "More");
-  expect(shown(page, next).agent).toBe("ur");
+  expect(shown(page, next).agent).toBe("ox");
   expect(picks(page, next)).toEqual(["deep", "high"]);
 
   // One whose agent dropped every model chosen still shows what it starts on.
-  const gone = chosenOf("ur", offered("gone", "max"));
+  const gone = chosenOf("ox", offered("gone", "max"));
   page.disconnect();
-  page.connect({ ...snapshot(last), agents: [agent, ur], chosen: gone });
+  page.connect({ ...snapshot(last), agents: [agent, ox], chosen: gone });
   expect(picks(page, await draft(page, "Again"))).toEqual(["small", "low"]);
 });
 

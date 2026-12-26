@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the iPhone UI tests on the shared Ur Test simulator.
+"""Run the iPhone UI tests on the shared Ox Test simulator.
 
-Serves the UI tests' fixtures (see fixtures.py), so each test starts its own urd. Each urd also
+Serves the UI tests' fixtures (see fixtures.py), so each test starts its own oxd. Each oxd also
 serves paired devices, and the app reaches it through a proxy that delays each chunk 150 ms in each
-direction, as a phone on a network does. The fixture returns the urd's pairing code, at the proxy's
+direction, as a phone on a network does. The fixture returns the oxd's pairing code, at the proxy's
 address, as pairing.
 """
 
@@ -78,7 +78,7 @@ class DelayingProxy:
 
 
 class PhoneDaemon(fixtures.Fixture):
-    """A fixture's urd, serving paired devices on a port of its own behind a DelayingProxy."""
+    """A fixture's oxd, serving paired devices on a port of its own behind a DelayingProxy."""
 
     def __init__(self):
         super().__init__(fixtures.free_port())
@@ -96,21 +96,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="tests to run, as Class or Class/testName")
     args = parser.parse_args()
-    # Stopping the run with SIGTERM still stops urd.
+    # Stopping the run with SIGTERM still stops oxd.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     os.chdir(REPO)
-    fixtures.build_urd()
+    fixtures.build_oxd()
 
     result = APPLE / "build" / "ios-tests.xcresult"
     try:
         with fixtures.lock_ui_tests("iOS"), fixtures.serve(PhoneDaemon) as url:
-            simulator_id = fixtures.simulator("Ur Test")
+            simulator_id = fixtures.simulator("Ox Test")
             # Start with a clean app container without erasing or restarting the phone.
             subprocess.run(["xcrun", "simctl", "uninstall", simulator_id, fixtures.IOS_BUNDLE_ID], check=True)
-            env = dict(os.environ, TEST_RUNNER_UR_FIXTURES=url)
+            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=url)
             shutil.rmtree(result, ignore_errors=True)
             code = subprocess.run([
-                "xcodebuild", "-project", str(APPLE / "Ur.xcodeproj"), "-scheme", "Ur",
+                "xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "Ox",
                 "-destination", f"platform=iOS Simulator,id={simulator_id}",
                 "-derivedDataPath", str(APPLE / "build" / "ios-tests"), "-parallel-testing-enabled", "NO",
                 "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test",

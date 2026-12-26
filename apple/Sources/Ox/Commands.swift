@@ -1,0 +1,81 @@
+#if os(macOS)
+import OxKit
+import SwiftUI
+
+// OxCommands are New Session and Add Workspace in the File menu, and the
+// Session menu: the actions of the selected session or new-session draft, each
+// enabled by the rule its button uses in the store.
+struct OxCommands: Commands {
+    let store: Store
+    let addWorkspace: () -> Void
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Session") { store.openNewSession() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(!store.canNewSession)
+            Button("Add Workspace…", action: addWorkspace)
+                .disabled(!store.canAddWorkspace)
+        }
+        CommandMenu("Session") {
+            let id = store.selection?.chat
+            ActionButton("Send", on: id, can: { store.canSubmit($0, .send) }, act: { store.submit($0, .send) })
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+            // A menu's key equivalent reaches the window before the prompt's
+            // text view, so ⌘⇧↩ works while typing.
+            ActionButton(
+                "Stop and Send", on: id, can: { store.canSubmit($0, .stopAndSend) },
+                act: { store.submit($0, .stopAndSend) }
+            )
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            ActionButton("Stop", on: id, can: store.canStop, act: store.interrupt)
+                .keyboardShortcut(".", modifiers: .command)
+            Divider()
+            if let id {
+                ForEach(store.settingMenus(id), id: \.title) { SettingPicker(store: store, session: id, menu: $0) }
+            }
+            Divider()
+            let front = id.flatMap { id in store.front(id).map { (id, $0) } }
+            ActionButton("Allow", on: front, can: { store.canAllow($0.0, $0.1) }, act: { store.allow($0.0, $0.1) })
+                .keyboardShortcut(.return, modifiers: .command)
+            ActionButton("Deny", on: front, can: { store.canAnswer($0.0, $0.1) }, act: { store.deny($0.0, $0.1) })
+                .keyboardShortcut("d", modifiers: .command)
+            Divider()
+            if case .newSession(let draft) = store.selection {
+                DraftActions(store: store, draft: draft)
+            } else {
+                SessionActions(store: store, session: id)
+            }
+            Divider()
+            let neighbors = store.sidebarNeighbors
+            Button("Previous Session") { store.selectPrevious() }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .disabled(neighbors.previous == nil)
+            Button("Next Session") { store.selectNext() }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .disabled(neighbors.next == nil)
+        }
+        SidebarCommands()
+    }
+}
+
+// SettingPicker is one of a session's setting menus as a picker. Choosing
+// another value configures the session.
+private struct SettingPicker: View {
+    let store: Store
+    let session: String
+    let menu: SettingMenu
+
+    var body: some View {
+        Picker(
+            menu.title,
+            selection: Binding(
+                get: { menu.current },
+                set: { if $0 != menu.current { store.configure(session, SettingChange(menu.field, $0)) } })
+        ) {
+            ForEach(menu.choices, id: \.value) { Text($0.name).tag($0.value) }
+        }
+        .disabled(!menu.enabled)
+    }
+}
+#endif

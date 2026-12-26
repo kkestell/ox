@@ -11,7 +11,7 @@ import {
   type Ticked,
 } from "./settings";
 import { store, useStore } from "./store";
-import type { Purpose } from "../shared/urd";
+import type { Purpose } from "../shared/oxd";
 
 /** A model to choose and, once it is, the efforts it takes. */
 function ModelRow({

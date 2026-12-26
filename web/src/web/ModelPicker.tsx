@@ -8,7 +8,7 @@ import styles from "./ModelPicker.module.css";
 import { filterGroups, type ModelGroup } from "./offer";
 import popover from "./Popover.module.css";
 import type { Agent, AgentId } from "./session";
-import type { Choice, Setting } from "../shared/urd";
+import type { Choice, Setting } from "../shared/oxd";
 
 declare module "react" {
   interface CSSProperties {

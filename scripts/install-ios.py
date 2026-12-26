@@ -36,8 +36,8 @@ def main():
     subprocess.run(
         [
             "xcodebuild",
-            "-project", APPLE / "Ur.xcodeproj",
-            "-scheme", "Ur",
+            "-project", APPLE / "Ox.xcodeproj",
+            "-scheme", "Ox",
             "-configuration", "Release",
             "-destination", f"platform=iOS,id={udid}",
             "-derivedDataPath", BUILD,
@@ -47,7 +47,7 @@ def main():
         ],
         check=True,
     )
-    app = BUILD / "Build" / "Products" / "Release-iphoneos" / "Ur.app"
+    app = BUILD / "Build" / "Products" / "Release-iphoneos" / "Ox.app"
     subprocess.run(
         ["xcrun", "devicectl", "device", "install", "app", "--device", udid, app],
         check=True,

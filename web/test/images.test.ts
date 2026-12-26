@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mediaType } from "../src/shared/images";
 
-test("a file's first bytes say its format, where urd looks for them", () => {
+test("a file's first bytes say its format, where oxd looks for them", () => {
   const types = [
     "\x89PNG\r\n\x1a\nrest",
     "\xff\xd8\xff\xe0rest",

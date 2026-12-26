@@ -7,7 +7,7 @@ import type {
   SessionPhase,
   SessionSummary,
 } from "./session";
-import type { ApprovalMode, Workspace } from "../shared/urd";
+import type { ApprovalMode, Workspace } from "../shared/oxd";
 
 /** A session this browser is composing, not yet started. */
 export type Draft = {

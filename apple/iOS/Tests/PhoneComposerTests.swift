@@ -1,7 +1,7 @@
 import XCTest
 
 // Sending, stopping a turn, a prompt sent while one works, and the editor's reach.
-final class PhoneComposerTests: UrUITestCase {
+final class PhoneComposerTests: OxUITestCase {
     func testUsageOpensSubscriptionWindows() throws {
         try launchSession()
         let usage = app.buttons["Usage"]

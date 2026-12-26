@@ -1,7 +1,7 @@
 // The models agents offer, and what a draft picked of them. No DOM here.
 
 import type { Agent, AgentId, SessionSummary } from "./session";
-import type { Choice, HarnessModel, Model, Setting } from "../shared/urd";
+import type { Choice, HarnessModel, Model, Setting } from "../shared/oxd";
 
 /** What an agent answers when asked which models it offers. */
 export type Offered =

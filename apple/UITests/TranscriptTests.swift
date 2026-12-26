@@ -2,7 +2,7 @@ import XCTest
 
 // Following the transcript's newest output, scrolling away from it, and
 // returning to it.
-final class TranscriptTests: UrUITestCase {
+final class TranscriptTests: OxUITestCase {
     // A transcript that fits the view follows the output that outgrows it.
     func testFollowsOutputThatOutgrowsTheView() throws {
         try launch(Spec(
@@ -57,7 +57,7 @@ final class TranscriptTests: UrUITestCase {
         expectGone(first, "following again lays out the newest rows alone")
     }
 
-    // urd sends a session's newest 100 entries, and scrolling up reads those
+    // oxd sends a session's newest 100 entries, and scrolling up reads those
     // before them.
     func testScrollingUpReadsEarlierEntries() throws {
         try launch(Spec(

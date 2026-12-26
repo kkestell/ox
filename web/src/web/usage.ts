@@ -1,7 +1,7 @@
 // How much of a subscription is used, and how that compares with the time
 // gone. No DOM here, so tests run it under Bun.
 
-import type { Setting, Usage, UsageLimit } from "../shared/urd";
+import type { Setting, Usage, UsageLimit } from "../shared/oxd";
 import type { AgentId } from "./session";
 
 /**

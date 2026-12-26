@@ -491,6 +491,164 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "ox-agents"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ox-claude",
+ "ox-harness",
+ "ox-native",
+ "serde_json",
+]
+
+[[package]]
+name = "ox-claude"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ox-harness",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ox-git"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ox-protocol",
+ "tempfile",
+]
+
+[[package]]
+name = "ox-harness"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ox-native"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "graviola",
+ "jiff",
+ "ox-harness",
+ "percent-encoding",
+ "rustix",
+ "rustls-graviola",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
+name = "ox-pairing"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "graviola",
+ "ox-protocol",
+ "rcgen",
+ "rustix",
+ "rustls",
+ "rustls-graviola",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ox-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "ox-harness",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ox-shell"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
+name = "ox-skills"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ox-protocol",
+ "tempfile",
+]
+
+[[package]]
+name = "ox-tools"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "ox-protocol",
+ "tempfile",
+]
+
+[[package]]
+name = "ox-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "htmd",
+ "ox-protocol",
+ "rustls-graviola",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "oxd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "graviola",
+ "libc",
+ "mimalloc",
+ "ox-agents",
+ "ox-git",
+ "ox-harness",
+ "ox-pairing",
+ "ox-protocol",
+ "ox-shell",
+ "ox-skills",
+ "ox-tools",
+ "ox-web",
+ "rusqlite",
+ "rustix",
+ "rustls",
+ "rustls-graviola",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -942,164 +1100,6 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
-
-[[package]]
-name = "ur-agents"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "ur-claude",
- "ur-harness",
- "ur-native",
-]
-
-[[package]]
-name = "ur-claude"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "ur-harness",
- "uuid",
-]
-
-[[package]]
-name = "ur-git"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tempfile",
- "ur-protocol",
-]
-
-[[package]]
-name = "ur-harness"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ur-native"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "graviola",
- "jiff",
- "percent-encoding",
- "rustix",
- "rustls-graviola",
- "serde",
- "serde_json",
- "tempfile",
- "ur-harness",
- "ureq",
- "uuid",
-]
-
-[[package]]
-name = "ur-pairing"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "graviola",
- "rcgen",
- "rustix",
- "rustls",
- "rustls-graviola",
- "serde",
- "serde_json",
- "ur-protocol",
-]
-
-[[package]]
-name = "ur-protocol"
-version = "0.1.0"
-dependencies = [
- "base64",
- "serde",
- "serde_json",
- "ur-harness",
-]
-
-[[package]]
-name = "ur-shell"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rustix",
- "tempfile",
-]
-
-[[package]]
-name = "ur-skills"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tempfile",
- "ur-protocol",
-]
-
-[[package]]
-name = "ur-tools"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "tempfile",
- "ur-protocol",
-]
-
-[[package]]
-name = "ur-web"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "htmd",
- "rustls-graviola",
- "serde",
- "serde_json",
- "ur-protocol",
- "ureq",
-]
-
-[[package]]
-name = "urd"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "graviola",
- "libc",
- "mimalloc",
- "rusqlite",
- "rustix",
- "rustls",
- "rustls-graviola",
- "serde",
- "serde_json",
- "signal-hook",
- "tempfile",
- "ur-agents",
- "ur-git",
- "ur-harness",
- "ur-pairing",
- "ur-protocol",
- "ur-shell",
- "ur-skills",
- "ur-tools",
- "ur-web",
- "uuid",
-]
 
 [[package]]
 name = "ureq"

@@ -6,7 +6,7 @@ import { serve } from "bun";
 import { Sharer } from "../src/server/sharing";
 
 test("a page shared over a VPN opens once the VPN connects", () => {
-  const directory = mkdtempSync(join(os.tmpdir(), "ur-sharing-"));
+  const directory = mkdtempSync(join(os.tmpdir(), "ox-sharing-"));
   const file = join(directory, "shared-address");
   writeFileSync(file, "100.64.0.1");
   const interfaces = spyOn(os, "networkInterfaces").mockReturnValue({});

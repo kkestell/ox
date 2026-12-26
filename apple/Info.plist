@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>Ur</string>
+	<string>Ox</string>
 	<key>CFBundleIconFile</key>
-	<string>Ur</string>
+	<string>Ox</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.kkestell.ur</string>
+	<string>com.kkestell.ox</string>
 	<key>CFBundleName</key>
-	<string>Ur</string>
+	<string>Ox</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

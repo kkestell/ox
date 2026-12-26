@@ -1,5 +1,5 @@
 {
-  "name": "ur-web",
+  "name": "ox-web",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.5.0",

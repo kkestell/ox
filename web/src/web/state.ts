@@ -1,4 +1,4 @@
-// What the page knows of urd: kept current from the connection's messages
+// What the page knows of oxd: kept current from the connection's messages
 // alone, by `receive`. No DOM here, so tests run it under Bun.
 
 import type {
@@ -9,12 +9,12 @@ import type {
   SessionSummary,
   Snapshot,
 } from "./session";
-import type { HarnessModel, Usage, Workspace } from "../shared/urd";
+import type { HarnessModel, Usage, Workspace } from "../shared/oxd";
 import { applyChange } from "./entries";
 import type { Repositories } from "./repositories";
 
 export type ServerState = {
-  /** The agents urd runs, in its order. */
+  /** The agents oxd runs, in its order. */
   agents: readonly Agent[];
   /** The models the user chose to pick from for their sessions; none for all. */
   chosen: readonly HarnessModel[];
@@ -22,9 +22,9 @@ export type ServerState = {
   sessions: ReadonlyMap<SessionId, SessionSummary>;
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];
-  /** The Git repositories urd has looked at, by ID. */
+  /** The Git repositories oxd has looked at, by ID. */
   repositories: Repositories;
-  /** Whether urd has looked at all those the page shows directories of. */
+  /** Whether oxd has looked at all those the page shows directories of. */
   surveyed: boolean;
   /** The watched session, from its latest reset and the events since. */
   watched: SessionSnapshot | null;

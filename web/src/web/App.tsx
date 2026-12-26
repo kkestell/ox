@@ -37,12 +37,12 @@ import { type State, store, usePlace, useStore } from "./store";
 function titleOf({ route, server, drafts }: State) {
   if (route.kind === "session") {
     const session = server?.sessions.get(route.id);
-    return session ? sessionTitle(session) : "Ur";
+    return session ? sessionTitle(session) : "Ox";
   }
   if (route.kind === "draft")
-    return drafts.has(route.id) ? "New Session" : "Ur";
+    return drafts.has(route.id) ? "New Session" : "Ox";
   if (route.kind === "checkout") return folderName(route.id);
-  return "Ur";
+  return "Ox";
 }
 
 /** The detail's content for the current route. */
@@ -75,7 +75,7 @@ function Main() {
       <EmptyState
         icon={SearchX}
         title="Session Not Found"
-        description="Ur has no such session."
+        description="Ox has no such session."
       />
     );
   }
@@ -282,7 +282,7 @@ export function App() {
   const sidebarId = useId();
   const panelId = useId();
   useEffect(() => {
-    document.title = title === "Ur" ? title : `${title} – Ur`;
+    document.title = title === "Ox" ? title : `${title} – Ox`;
   }, [title]);
   return (
     <div

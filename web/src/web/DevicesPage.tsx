@@ -20,7 +20,7 @@ function SharingRow({
         Open in a Browser
         <p className={styles.description}>
           {url === null
-            ? "Use Ur in the browser of a device on the network you choose. "
+            ? "Use Ox in the browser of a device on the network you choose. "
             : `On the other device, go to ${url}. `}
           Anyone on that network can then run agents on this computer.
         </p>
@@ -65,7 +65,7 @@ function PairingRows({ pairing }: { pairing: Pairing }) {
         <div>
           Pairing Code
           <p className={styles.description}>
-            The Ur app can’t connect. To let it, start urd with{" "}
+            The Ox app can’t connect. To let it, start oxd with{" "}
             <code>--remote-port 17841</code> and open Settings again.
           </p>
         </div>
@@ -79,7 +79,7 @@ function PairingRows({ pairing }: { pairing: Pairing }) {
         <div>
           Pairing Code
           <p className={styles.description}>
-            Scan this with the Ur app on a device on the same network. Anyone
+            Scan this with the Ox app on a device on the same network. Anyone
             who has it can run agents on this computer.
           </p>
           <p className={styles.description}>{host}</p>
@@ -105,7 +105,7 @@ function PairingRows({ pairing }: { pairing: Pairing }) {
   );
 }
 
-/** The ways to use Ur from other devices. */
+/** The ways to use Ox from other devices. */
 export function DevicesPage({
   settings: { pairing, sharing },
 }: {

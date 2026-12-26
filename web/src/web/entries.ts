@@ -1,7 +1,7 @@
-// A session's conversation: an ordered list of entries, one for each of urd's
+// A session's conversation: an ordered list of entries, one for each of oxd's
 // items, and the changes that keep it current.
 
-import type { Exit, Image } from "../shared/urd";
+import type { Exit, Image } from "../shared/oxd";
 
 /** The entry's position in its transcript, which only grows. */
 export type EntryId = number;

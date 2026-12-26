@@ -1,7 +1,7 @@
-// How the page shows a call of one of Ur's tools: its name, what it is about,
+// How the page shows a call of one of Ox's tools: its name, what it is about,
 // how it went and what opening it shows. No DOM here.
 
-import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/urd";
+import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/oxd";
 import type { EndedEntry, ToolEntry } from "./entries";
 import type { SessionId } from "./session";
 
@@ -398,7 +398,7 @@ const onSession =
     bodies: markdown(text(input, "message")),
   });
 
-/** Every tool urd gives its agents. */
+/** Every tool oxd gives its agents. */
 const tools = new Map<string, Show>([
   ["read", read],
   ["write", write],

@@ -3,7 +3,7 @@ import type { SessionId } from "./session";
 import { store } from "./store";
 
 /**
- * The item that archives session `id` or, once `archived`, returns it. urd says
+ * The item that archives session `id` or, once `archived`, returns it. oxd says
  * what keeps a family from either.
  */
 export function sessionAction(

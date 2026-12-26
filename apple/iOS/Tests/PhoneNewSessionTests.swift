@@ -2,7 +2,7 @@ import XCTest
 
 // New-session drafts: where they start, their defaults, creating the session
 // with the first prompt, and the drafts the sidebar keeps.
-final class PhoneNewSessionTests: UrUITestCase {
+final class PhoneNewSessionTests: OxUITestCase {
     func testCreatesASessionWithTheDefaults() throws {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
         let alpha = URL(filePath: try XCTUnwrap(fixture.workspaces["alpha"]).id)

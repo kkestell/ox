@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Skill } from "../shared/urd";
+import type { Skill } from "../shared/oxd";
 import { completions, type Listed, typedName } from "./skills";
 import styles from "./SkillMenu.module.css";
 import { store } from "./store";

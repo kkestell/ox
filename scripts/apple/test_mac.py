@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the Mac UI tests.
 
-Builds urd and Ur.app, copies Ur.app under its own bundle ID so the tests
-never touch the installed Ur or its settings, and serves the tests the fixtures
+Builds oxd and Ox.app, copies Ox.app under its own bundle ID so the tests
+never touch the installed Ox or its settings, and serves the tests the fixtures
 in fixtures.py.
 """
 
@@ -16,13 +16,13 @@ import threading
 import fixtures
 from fixtures import APPLE, SCRIPTS
 
-TEST_APP = APPLE / "build" / "UrUITest.app"
-BUNDLE_ID = "com.kkestell.ur.uitest"
+TEST_APP = APPLE / "build" / "OxUITest.app"
+BUNDLE_ID = "com.kkestell.ox.uitest"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 
 def build_test_app():
-    fixtures.build_urd()
+    fixtures.build_oxd()
     subprocess.run([SCRIPTS / "build.sh"], check=True)
     fixtures.copy_app(TEST_APP, BUNDLE_ID)
     # LaunchServices can register the copy before its bundle ID changes, and
@@ -36,13 +36,13 @@ def main():
     parser.add_argument("--serve", action="store_true", help="only serve fixtures, for running the tests from Xcode")
     parser.add_argument("--no-build", action="store_true", help="use the existing build")
     args = parser.parse_args()
-    # Every Mac run shares UrUITest.app, its bundle ID, and the pointer and
+    # Every Mac run shares OxUITest.app, its bundle ID, and the pointer and
     # keyboard, so one runs at a time. The lock ends with the process.
     lock = fixtures.lock_ui_tests("Mac")
     if not args.no_build:
         build_test_app()
     # Leftover test apps from an interrupted run would block XCUITest's launch.
-    subprocess.run(["pkill", "-f", str(TEST_APP / "Contents" / "MacOS" / "Ur")], check=False)
+    subprocess.run(["pkill", "-f", str(TEST_APP / "Contents" / "MacOS" / "Ox")], check=False)
     # The test app's own defaults, such as the Settings window's last tab,
     # start empty each run.
     subprocess.run(["defaults", "delete", BUNDLE_ID], check=False, stderr=subprocess.DEVNULL)
@@ -50,12 +50,12 @@ def main():
     try:
         with fixtures.serve() as url:
             if args.serve:
-                print(f"Serving fixtures at {url}; set UR_FIXTURES to it in the scheme. Interrupt to stop.")
+                print(f"Serving fixtures at {url}; set OX_FIXTURES to it in the scheme. Interrupt to stop.")
                 threading.Event().wait()
             result = APPLE / "build" / "mac-ui-tests.xcresult"
             shutil.rmtree(result, ignore_errors=True)
-            env = dict(os.environ, TEST_RUNNER_UR_FIXTURES=url, TEST_RUNNER_UR_TEST_APP=str(TEST_APP))
-            command = ["xcodebuild", "-project", str(APPLE / "Ur.xcodeproj"), "-scheme", "MacUITests",
+            env = dict(os.environ, TEST_RUNNER_OX_FIXTURES=url, TEST_RUNNER_OX_TEST_APP=str(TEST_APP))
+            command = ["xcodebuild", "-project", str(APPLE / "Ox.xcodeproj"), "-scheme", "MacUITests",
                        "-destination", "platform=macOS", "-derivedDataPath", str(APPLE / "build" / "mac-ui-tests"),
                        "-resultBundlePath", str(result), "test"]
             command += [f"-only-testing:MacUITests/{name}" for name in args.only]
@@ -65,7 +65,7 @@ def main():
     except KeyboardInterrupt:
         sys.exit(130)
     finally:
-        subprocess.run(["pkill", "-f", str(TEST_APP / "Contents" / "MacOS" / "Ur")], check=False)
+        subprocess.run(["pkill", "-f", str(TEST_APP / "Contents" / "MacOS" / "Ox")], check=False)
 
 
 if __name__ == "__main__":

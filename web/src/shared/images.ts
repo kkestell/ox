@@ -1,6 +1,6 @@
 /**
- * The media type of the image file `bytes`, if urd takes its format: as
- * `media_type` in `crates/ur-protocol/src/attachments.rs` tells it.
+ * The media type of the image file `bytes`, if oxd takes its format: as
+ * `media_type` in `crates/ox-protocol/src/attachments.rs` tells it.
  */
 export function mediaType(bytes: Uint8Array) {
   const start = String.fromCharCode(...bytes.subarray(0, 12));

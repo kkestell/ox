@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Output, ProcessInfo } from "../../src/shared/urd";
+import type { Output, ProcessInfo } from "../../src/shared/oxd";
 import type { ToolEntry } from "../../src/web/entries";
 import {
   type Body,

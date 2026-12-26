@@ -9,7 +9,7 @@ import {
   unmergedText,
 } from "../../src/web/repositories";
 import type { SessionSummary } from "../../src/web/session";
-import type { Checkout } from "../../src/shared/urd";
+import type { Checkout } from "../../src/shared/oxd";
 
 const checkout = (path: string, more: Partial<Checkout> = {}): Checkout => ({
   path,

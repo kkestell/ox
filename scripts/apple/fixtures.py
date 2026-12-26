@@ -1,13 +1,13 @@
-"""Disposable urd processes whose agents reply from a script, and the UI tests' fixture service.
+"""Disposable oxd processes whose agents reply from a script, and the UI tests' fixture service.
 
 The UI test runners serve it over HTTP on 127.0.0.1:
 
-- POST /urd starts a disposable urd from a fixture spec and returns its socket, workspaces and
-  sessions. DELETE /urd/<id> stops it and removes its files.
-- POST /urd/<id>/call sends that urd one request.
-- POST /urd/<id>/wait-idle waits for a session's turn to end or to ask for approval.
-- POST /urd/<id>/commit commits a workspace's changes on a new branch, as from a terminal.
-- POST /urd/<id>/stop and /urd/<id>/start stop and restart that urd.
+- POST /oxd starts a disposable oxd from a fixture spec and returns its socket, workspaces and
+  sessions. DELETE /oxd/<id> stops it and removes its files.
+- POST /oxd/<id>/call sends that oxd one request.
+- POST /oxd/<id>/wait-idle waits for a session's turn to end or to ask for approval.
+- POST /oxd/<id>/commit commits a workspace's changes on a new branch, as from a terminal.
+- POST /oxd/<id>/stop and /oxd/<id>/start stop and restart that oxd.
 
 A UI test runner is sandboxed and can't reach a Unix socket or start processes, so everything
 outside the app goes through this server.
@@ -33,16 +33,16 @@ REPO = Path(__file__).resolve().parents[2]
 APPLE = REPO / "apple"
 SCRIPTS = REPO / "scripts" / "apple"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
-IOS_BUNDLE_ID = "com.kkestell.ur"
+IOS_BUNDLE_ID = "com.kkestell.ox"
 IPHONE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 
 
-def build_urd():
-    subprocess.run(["cargo", "build", "--locked", "-p", "urd", "--target-dir", TARGET], cwd=REPO, check=True)
+def build_oxd():
+    subprocess.run(["cargo", "build", "--locked", "-p", "oxd", "--target-dir", TARGET], cwd=REPO, check=True)
 
 
 def responses(sock, type, **fields):
-    """Sends urd at sock one request and yields its responses, until urd closes the connection."""
+    """Sends oxd at sock one request and yields its responses, until oxd closes the connection."""
     with socket.socket(socket.AF_UNIX) as connection:
         connection.settimeout(60)
         connection.connect(str(sock))
@@ -52,12 +52,12 @@ def responses(sock, type, **fields):
 
 
 def request(sock, type, **fields):
-    """The response of urd at sock to one request."""
+    """The response of oxd at sock to one request."""
     for response in responses(sock, type, **fields):
         if response["type"] == "error":
             raise RuntimeError(f"{type}: {response['message']}")
         return response
-    raise RuntimeError(f"urd closed before answering {type}")
+    raise RuntimeError(f"oxd closed before answering {type}")
 
 
 def wait_until(check, what, timeout=20):
@@ -70,14 +70,14 @@ def wait_until(check, what, timeout=20):
 
 
 def free_port():
-    """A TCP port no socket uses now on any address, as urd listens for devices on every address."""
+    """A TCP port no socket uses now on any address, as oxd listens for devices on every address."""
     with socket.create_server(("", 0), family=socket.AF_INET6, dualstack_ipv6=True) as reserved:
         return reserved.getsockname()[1]
 
 
 def lock_ui_tests(platform):
     """Serializes UI test runs across worktrees until the caller closes the lock or exits."""
-    lock = open(Path(tempfile.gettempdir()) / f"ur-{platform.lower()}-ui-tests.lock", "w")
+    lock = open(Path(tempfile.gettempdir()) / f"ox-{platform.lower()}-ui-tests.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -110,9 +110,9 @@ def write_files(directory, files):
 
 
 def copy_app(destination, bundle_id):
-    """Copies apple/build/Ur.app to destination under bundle_id, and signs the copy."""
+    """Copies apple/build/Ox.app to destination under bundle_id, and signs the copy."""
     shutil.rmtree(destination, ignore_errors=True)
-    shutil.copytree(APPLE / "build" / "Ur.app", destination, symlinks=True)
+    shutil.copytree(APPLE / "build" / "Ox.app", destination, symlinks=True)
     subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Set CFBundleIdentifier {bundle_id}",
                     str(destination / "Contents" / "Info.plist")], check=True)
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(destination)], check=True,
@@ -120,22 +120,22 @@ def copy_app(destination, bundle_id):
 
 
 class Fixture:
-    """A disposable urd, whose agents, files and state live in a temporary folder."""
+    """A disposable oxd, whose agents, files and state live in a temporary folder."""
 
     def __init__(self, port=None):
-        # Short, since a socket's path is, and resolved, as urd names directories.
-        self.root = Path(tempfile.mkdtemp(prefix="ur-ui.", dir="/tmp")).resolve()
+        # Short, since a socket's path is, and resolved, as oxd names directories.
+        self.root = Path(tempfile.mkdtemp(prefix="ox-ui.", dir="/tmp")).resolve()
         self.state = self.root / "state"
-        self.socket = self.state / "urd.sock"
+        self.socket = self.state / "oxd.sock"
         self.port = port
         self.process = None
         self.workspaces = {}
         self.sessions = []
 
     def setup(self, spec):
-        # urd runs the ur-agent beside it.
-        shutil.copy(TARGET / "debug" / "urd", self.root / "urd")
-        shutil.copy(SCRIPTS / "agent.py", self.root / "ur-agent")
+        # oxd runs the ox-agent beside it.
+        shutil.copy(TARGET / "debug" / "oxd", self.root / "oxd")
+        shutil.copy(SCRIPTS / "agent.py", self.root / "ox-agent")
         (self.root / "turns.json").write_text(json.dumps(spec.get("turns", {})))
         for workspace in spec.get("workspaces", []):
             path = self.root / "work" / workspace["name"]
@@ -157,22 +157,22 @@ class Fixture:
             self.sessions.append(dict(id=str(id), workspace=session["workspace"]))
 
     def start(self):
-        env = dict(HOME=str(self.root), PATH=f"{self.root}:/usr/bin:/bin", UR_STATE_DIR=str(self.state),
-                   UR_DATA_DIR=str(self.root / "data"))
+        env = dict(HOME=str(self.root), PATH=f"{self.root}:/usr/bin:/bin", OX_STATE_DIR=str(self.state),
+                   OX_DATA_DIR=str(self.root / "data"))
         remote = [] if self.port is None else ["--remote-port", str(self.port)]
-        with open(self.root / "urd.log", "a") as log:
-            self.process = subprocess.Popen([self.root / "urd", *remote], env=env, stdin=subprocess.DEVNULL,
+        with open(self.root / "oxd.log", "a") as log:
+            self.process = subprocess.Popen([self.root / "oxd", *remote], env=env, stdin=subprocess.DEVNULL,
                                             stdout=log, stderr=log, start_new_session=True)
 
         def answers():
             if self.process.poll() is not None:
-                raise RuntimeError(f"urd exited: {(self.root / 'urd.log').read_text()[-2000:]}")
+                raise RuntimeError(f"oxd exited: {(self.root / 'oxd.log').read_text()[-2000:]}")
             try:
                 return request(self.socket, "list_harnesses")
             except OSError:
                 return None
 
-        wait_until(answers, "urd to answer")
+        wait_until(answers, "oxd to answer")
 
     def stop(self):
         if self.process and self.process.poll() is None:
@@ -188,19 +188,19 @@ class Fixture:
         shutil.rmtree(self.root, ignore_errors=True)
 
     def start_session(self, workspace, prompt, mode):
-        started = request(self.socket, "start_session", directory=self.workspaces[workspace]["id"], harness="ur",
+        started = request(self.socket, "start_session", directory=self.workspaces[workspace]["id"], harness="ox",
                           settings={}, mode=mode, text=prompt, images=[])
         return started["session"]
 
     def listing(self):
-        """Every session as urd tells of it, by its ID."""
+        """Every session as oxd tells of it, by its ID."""
         sessions = {}
         for response in responses(self.socket, "watch_sessions"):
             if response["type"] == "snapshot_end":
                 return sessions
             if response["type"] == "session":
                 sessions[response["session"]["id"]] = response["session"]
-        raise RuntimeError("urd closed before listing its sessions")
+        raise RuntimeError("oxd closed before listing its sessions")
 
     def wait_idle(self, id, timeout=60):
         """Waits until the session is idle or asks for approval, and returns which."""
@@ -213,7 +213,7 @@ class Fixture:
         return wait_until(check, f"session {id} to go idle", timeout)
 
     def pairing(self, host, port):
-        """The code that pairs a device with this urd, with host and port in place of the Mac's."""
+        """The code that pairs a device with this oxd, with host and port in place of the Mac's."""
         code = urlsplit(request(self.socket, "read_pairing")["code"])
         return code._replace(netloc=f"{host}:{port}").geturl()
 
@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(self, parts, body):
         match parts:
-            case ["urd"]:
+            case ["oxd"]:
                 with Handler.lock:
                     Handler.next_id += 1
                     id = str(Handler.next_id)
@@ -263,21 +263,21 @@ class Handler(BaseHTTPRequestHandler):
                     raise
                 Handler.fixtures[id] = fixture
                 return fixture.describe(id)
-            case ["urd", id, "stop"]:
+            case ["oxd", id, "stop"]:
                 Handler.fixtures[id].stop()
                 return {}
-            case ["urd", id, "start"]:
+            case ["oxd", id, "start"]:
                 Handler.fixtures[id].start()
                 return {}
-            case ["urd", id, "wait-idle"]:
+            case ["oxd", id, "wait-idle"]:
                 return dict(state=Handler.fixtures[id].wait_idle(body["session"]))
-            case ["urd", id, "commit"]:
+            case ["oxd", id, "commit"]:
                 path = Handler.fixtures[id].workspaces[body["workspace"]]["id"]
                 git(path, "switch", "--quiet", "--create", "fix")
                 git(path, "add", "--all")
                 git(path, "commit", "--quiet", "--message=Fix")
                 return {}
-            case ["urd", id, "call"]:
+            case ["oxd", id, "call"]:
                 return request(Handler.fixtures[id].socket, **body)
         raise RuntimeError("not found")
 

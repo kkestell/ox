@@ -18,14 +18,14 @@ test("a filter finds each of its words, in any order and case", () => {
 
 test("models list by agent, an agent without them says why, and a filter can name the agent", () => {
   const model = (id: string) => ({ id, name: id.toUpperCase(), efforts: [] });
-  const agents = ["claude", "ur", "off", "slow"].map((id) => ({
+  const agents = ["claude", "ox", "off", "slow"].map((id) => ({
     id,
     name: id,
   }));
   const offers = new Map([
     ["claude", { state: "offered", models: [model("opus")] } as const],
     [
-      "ur",
+      "ox",
       { state: "offered", models: [model("glm"), model("opus")] } as const,
     ],
     ["off", { state: "failed", message: "Not logged in" } as const],
@@ -42,16 +42,16 @@ test("models list by agent, an agent without them says why, and a filter can nam
   ];
   expect(listed("")).toEqual([
     ["claude", ["opus"]],
-    ["ur", ["glm", "opus"]],
+    ["ox", ["glm", "opus"]],
     ...rest,
   ]);
-  expect(listed("ur opus")).toEqual([["ur", ["opus"]], ...rest]);
-  expect(listed("glm")).toEqual([["ur", ["glm"]], ...rest]);
+  expect(listed("ox opus")).toEqual([["ox", ["opus"]], ...rest]);
+  expect(listed("glm")).toEqual([["ox", ["glm"]], ...rest]);
 
   // An agent with none of the models the user chose goes, whatever it says.
-  const chosen = [{ harness: "ur", ...model("opus") }];
+  const chosen = [{ harness: "ox", ...model("opus") }];
   expect(modelGroups(agents, offers, chosen)).toMatchObject([
-    { agent: { id: "ur" }, models: [{ value: "opus" }] },
+    { agent: { id: "ox" }, models: [{ value: "opus" }] },
   ]);
 });
 
@@ -73,26 +73,26 @@ test("a session can pick from the models and efforts chosen, and shows what it i
     },
   ];
   const chosen = [
-    { harness: "ur", id: "deep", name: "Deep", efforts: choices("high") },
+    { harness: "ox", id: "deep", name: "Deep", efforts: choices("high") },
     { harness: "claude", id: "plain", name: "Plain", efforts: [] },
   ];
   const left = (model: string, effort: string) =>
-    narrowSettings(settings(model, effort), "ur", chosen).map(({ choices }) =>
+    narrowSettings(settings(model, effort), "ox", chosen).map(({ choices }) =>
       choices.map(({ value }) => value),
     );
   expect(left("deep", "high")).toEqual([["deep"], ["high"]]);
   expect(left("deep", "low")).toEqual([["deep"], ["low", "high"]]);
   expect(left("small", "low")).toEqual([["small", "deep"], ["low"]]);
   const all = settings("small", "low");
-  expect(narrowSettings(all, "ur", [])).toEqual(all);
+  expect(narrowSettings(all, "ox", [])).toEqual(all);
   // One whose agent the user chose no models of keeps what it is on.
   const others = chosen.filter(({ harness }) => harness === "claude");
   expect(
-    narrowSettings(all, "ur", others).map(({ choices }) => choices.length),
+    narrowSettings(all, "ox", others).map(({ choices }) => choices.length),
   ).toEqual([1, 1]);
   // With every model chosen of its agent gone, it can pick from them all.
-  const gone = [{ harness: "ur", id: "gone", name: "Gone", efforts: [] }];
-  expect(narrowSettings(all, "ur", gone)).toEqual(all);
+  const gone = [{ harness: "ox", id: "gone", name: "Gone", efforts: [] }];
+  expect(narrowSettings(all, "ox", gone)).toEqual(all);
 });
 
 test("an agent that dropped every model or effort chosen offers all it has", () => {
@@ -105,8 +105,8 @@ test("an agent that dropped every model or effort chosen offers all it has", () 
   const of = (...chosen: ReturnType<typeof model>[]) =>
     narrow(
       models,
-      "ur",
-      chosen.map((one) => ({ harness: "ur", ...one })),
+      "ox",
+      chosen.map((one) => ({ harness: "ox", ...one })),
     );
   expect(of(model("gone", "low"))).toEqual(models);
   expect(of(model("gone"), model("deep", "high"))).toEqual([

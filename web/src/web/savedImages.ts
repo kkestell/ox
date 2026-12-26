@@ -15,7 +15,7 @@ function done<T>(request: IDBRequest<T>) {
 
 /** Opens what the browser keeps, reading it whole so that a page starts with it. */
 export async function openImages(): Promise<SavedImages> {
-  const opening = indexedDB.open("ur.unsent", 1);
+  const opening = indexedDB.open("ox.unsent", 1);
   opening.onupgradeneeded = () => opening.result.createObjectStore(table);
   const db = await done(opening);
   const reading = db.transaction(table).objectStore(table);

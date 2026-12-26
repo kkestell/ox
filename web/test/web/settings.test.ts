@@ -7,10 +7,10 @@ import {
   toggleEffort,
   toggleModel,
 } from "../../src/web/settings";
-import type { HarnessModel } from "../../src/shared/urd";
+import type { HarnessModel } from "../../src/shared/oxd";
 
 const child = (id: string, ...efforts: string[]): HarnessModel => ({
-  harness: "ur",
+  harness: "ox",
   id,
   name: id.toUpperCase(),
   efforts: efforts.map((value) => ({ value, name: value })),
@@ -28,12 +28,12 @@ test("models saved before come first, at every effort offered now, and one no lo
     saving: false,
     error: null,
   };
-  expect(rowsOf(chosen, { state: "asking" }, "ur")).toEqual([
+  expect(rowsOf(chosen, { state: "asking" }, "ox")).toEqual([
     { model: gone, gone: false },
     { model: child("deep", "high"), gone: false },
   ]);
   const offer = { state: "offered", models: [plain, deep] } as const;
-  expect(rowsOf(chosen, offer, "ur")).toEqual([
+  expect(rowsOf(chosen, offer, "ox")).toEqual([
     { model: gone, gone: true },
     { model: deep, gone: false },
     { model: plain, gone: false },

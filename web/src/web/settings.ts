@@ -5,12 +5,12 @@
 import type { Offered } from "./offer";
 import type { AgentId } from "./session";
 import type { Sharing } from "../shared/api";
-import type { HarnessModel, Purpose } from "../shared/urd";
+import type { HarnessModel, Purpose } from "../shared/oxd";
 
-/** What urd answers when asked for the code that pairs a device. */
+/** What oxd answers when asked for the code that pairs a device. */
 export type Pairing =
   | { state: "asking" }
-  /** Null if urd has no port for devices. */
+  /** Null if oxd has no port for devices. */
   | { state: "read"; code: string | null }
   | { state: "failed"; message: string };
 
@@ -19,9 +19,9 @@ export type Ticked = ReadonlyMap<string, HarnessModel>;
 
 /** The models the user chose for one purpose. */
 export type Chosen = {
-  /** Those urd had when the settings opened, or null until it says. */
+  /** Those oxd had when the settings opened, or null until it says. */
   saved: readonly HarnessModel[] | null;
-  /** Those chosen now, with the change on its way to urd if `saving`. */
+  /** Those chosen now, with the change on its way to oxd if `saving`. */
   ticked: Ticked;
   saving: boolean;
   /** Why they can't be read or the last change was not saved. */

@@ -1,0 +1,30 @@
+[package]
+name = "ox-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ox-agent"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true, features = ["std"] }
+base64 = { workspace = true, features = ["std"] }
+graviola.workspace = true
+jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+percent-encoding = { workspace = true, features = ["std"] }
+rustix = { workspace = true, features = ["std", "termios"] }
+rustls-graviola.workspace = true
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true, features = ["std"] }
+ox-harness.workspace = true
+ureq = { workspace = true, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

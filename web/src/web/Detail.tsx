@@ -50,7 +50,7 @@ function dropTarget(onDrop: ((files: readonly File[]) => void) | undefined) {
   };
 }
 
-/** The agent `id`, called by its ID if urd no longer runs it. */
+/** The agent `id`, called by its ID if oxd no longer runs it. */
 const agentOf = (agents: readonly Agent[], id: AgentId): Agent =>
   agents.find((agent) => agent.id === id) ?? { id, name: id };
 

@@ -1,0 +1,95 @@
+//! Ask scripted agent programs for their models through a real daemon.
+
+mod common;
+
+use std::fs;
+use std::path::PathBuf;
+
+use ox_protocol::{Choice, Model, Paths, RequestBody, ResponseBody};
+use rustix::process::{Signal, test_kill_process};
+
+use common::{Client, HARNESS, pid, request, roots, scripted, sessions, until};
+
+fn ask(harness: &str) -> RequestBody {
+    RequestBody::ListModels {
+        harness: harness.into(),
+    }
+}
+
+/// The directory of the scripted agent, where it runs to list its models.
+fn home(paths: &Paths) -> PathBuf {
+    let home = paths.data().join(HARNESS);
+    fs::create_dir_all(&home).unwrap();
+    home
+}
+
+/// Has a client ask an agent that doesn't answer, and returns both once the agent runs.
+fn unanswered(paths: &Paths) -> (Client, u32) {
+    let home = home(paths);
+    fs::write(home.join("hang"), []).unwrap();
+    let client = Client::new(paths);
+    client.send(1, ask(HARNESS));
+    let agent = until("the agent hanging", || {
+        fs::read_to_string(home.join("hanging"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    });
+    (client, agent)
+}
+
+#[test]
+fn an_agent_lists_its_models_with_the_efforts_of_each() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: (efforts.iter())
+            .map(|effort| Choice::effort(effort))
+            .collect(),
+    };
+    let models = vec![
+        model("test/fixture", "Fixture", &[]),
+        model("test/reflect", "Reflect", &["low", "medium", "high"]),
+    ];
+    assert_eq!(
+        request(&paths, ask(HARNESS)),
+        ResponseBody::Models { models }
+    );
+    assert_eq!(sessions(&paths), []);
+}
+
+#[test]
+fn an_agent_that_cannot_list_its_models_says_why() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let refused = |harness| match request(&paths, ask(harness)) {
+        ResponseBody::Error { message } => message,
+        reply => panic!("unexpected reply: {reply:?}"),
+    };
+    assert!(refused("missing").starts_with("no agent missing"));
+    fs::write(home(&paths).join("fail"), "fixture failed").unwrap();
+    let failure = refused(HARNESS);
+    assert!(failure.contains("Code(1) fixture failed"), "{failure}");
+}
+
+#[test]
+fn an_unanswered_list_delays_no_other_request() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    let (mut client, _) = unanswered(&paths);
+    client.send(2, RequestBody::ListHarnesses);
+    assert!(matches!(client.reply(2), ResponseBody::Harnesses { .. }));
+}
+
+#[test]
+fn an_unanswered_list_ends_with_oxd() {
+    let (_dir, paths) = roots();
+    let mut daemon = scripted(&paths, &[]);
+    let (_client, agent) = unanswered(&paths);
+    daemon.signal(Signal::TERM);
+    daemon.wait();
+    test_kill_process(pid(agent)).unwrap_err();
+}

@@ -1,7 +1,7 @@
 import XCTest
 
 // Choosing the models to pick from for a session.
-final class PhoneSettingsTests: UrUITestCase {
+final class PhoneSettingsTests: OxUITestCase {
     func testAModelTurnedOnIsTheOnlyOneToPick() throws {
         try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
         app.buttons["Settings"].tap()

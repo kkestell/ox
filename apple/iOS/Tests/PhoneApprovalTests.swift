@@ -1,7 +1,7 @@
 import XCTest
 
 // Allowing a tool call from its approval card.
-final class PhoneApprovalTests: UrUITestCase {
+final class PhoneApprovalTests: OxUITestCase {
     func testAllowRunsTheCall() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

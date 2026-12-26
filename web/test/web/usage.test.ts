@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Setting } from "../../src/shared/urd";
+import type { Setting } from "../../src/shared/oxd";
 import { limitAt, limitName, limitsOf, shortest } from "../../src/web/usage";
 
 const minute = 60;
@@ -14,8 +14,8 @@ test("a session shows the subscription that pays for its model", () => {
   const limits = (used: number) => [{ seconds: hour, used, resets: 1 }];
   const usage = [
     { harness: "claude", models: "", limits: limits(1) },
-    { harness: "ur", models: "openai/", limits: limits(2) },
-    { harness: "ur", models: "opencode-go/", limits: limits(3) },
+    { harness: "ox", models: "openai/", limits: limits(2) },
+    { harness: "ox", models: "opencode-go/", limits: limits(3) },
   ];
   const on = (value: string): Setting[] => [
     { id: "model", name: "Model", value, choices: [] },
@@ -24,10 +24,10 @@ test("a session shows the subscription that pays for its model", () => {
     limitsOf(usage, ...args)?.[0]?.used;
   expect(used("claude", on("opus"))).toBe(1);
   expect(used("claude", [])).toBe(1);
-  expect(used("ur", on("openai/gpt"))).toBe(2);
-  expect(used("ur", on("openai/gpt"), { model: "opencode-go/glm" })).toBe(3);
-  expect(used("ur", on("openrouter/openai/gpt"))).toBeUndefined();
-  expect(used("ur", [])).toBeUndefined();
+  expect(used("ox", on("openai/gpt"))).toBe(2);
+  expect(used("ox", on("openai/gpt"), { model: "opencode-go/glm" })).toBe(3);
+  expect(used("ox", on("openrouter/openai/gpt"))).toBeUndefined();
+  expect(used("ox", [])).toBeUndefined();
 });
 
 test("a limit is named for its length", () => {

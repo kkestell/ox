@@ -1,4 +1,4 @@
-// ax reads and drives a running Ur.app through the Accessibility API, to
+// ax reads and drives a running Ox.app through the Accessibility API, to
 // check the UI as text rather than screenshots. It targets the app dev.py
 // opens unless --app names another bundle ID.
 //
@@ -12,7 +12,7 @@ import AppKit
 import ApplicationServices
 
 var args = Array(CommandLine.arguments.dropFirst())
-var bundleID = "com.kkestell.ur.dev"
+var bundleID = "com.kkestell.ox.dev"
 if let i = args.firstIndex(of: "--app"), i + 1 < args.count {
     bundleID = args[i + 1]
     args.removeSubrange(i...i + 1)

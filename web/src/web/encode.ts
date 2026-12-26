@@ -1,7 +1,7 @@
-// The files a user attaches to a prompt, as the images urd takes.
+// The files a user attaches to a prompt, as the images oxd takes.
 
 import { mediaType } from "../shared/images";
-import { imagesLimit } from "../shared/urd";
+import { imagesLimit } from "../shared/oxd";
 
 /** `file`, an image in a format this browser reads, as a JPEG. */
 async function convert(file: File) {
@@ -36,7 +36,7 @@ async function convert(file: File) {
 
 /**
  * `files` in base64, those in other formats converted. Rejects if one neither
- * starts as urd's formats do nor converts, or if they are too large together.
+ * starts as oxd's formats do nor converts, or if they are too large together.
  */
 export async function encode(files: readonly File[]) {
   const images = await Promise.all(

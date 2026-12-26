@@ -1,4 +1,4 @@
-# Capture the Ur web app
+# Capture the Ox web app
 
 From the repository root, install Playwright's headless Chromium once (and again
 when the Playwright version changes):
@@ -27,6 +27,6 @@ menus and panels. It does not compare the images to golden files.
 
 The driver launches a private daemon and an actual browser with temporary
 workspaces and the scripted agents from the daemon tests.
-It doesn't need a running Ur instance, a real agent, or API keys. Edit the
+It doesn't need a running Ox instance, a real agent, or API keys. Edit the
 scenario in [`web/test/screenshots.ts`](../web/test/screenshots.ts) to extend
 coverage.

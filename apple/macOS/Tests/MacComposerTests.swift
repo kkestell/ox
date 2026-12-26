@@ -1,7 +1,7 @@
 import XCTest
 
 // Stopping a turn from the keyboard.
-final class MacComposerTests: UrUITestCase {
+final class MacComposerTests: OxUITestCase {
     func testEscapeStops() throws {
         try launchSession()
         send("slow")

@@ -1,11 +1,11 @@
 // Completing the name of the skill a prompt runs. No DOM here.
 
-import type { Skill } from "../shared/urd";
+import type { Skill } from "../shared/oxd";
 
 /** The skills a directory has, once asked. */
 export type Listed =
   | { state: "listed"; skills: readonly Skill[] }
-  /** urd couldn't tell, for the reason `message` gives. */
+  /** oxd couldn't tell, for the reason `message` gives. */
   | { state: "failed"; message: string };
 
 /**

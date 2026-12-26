@@ -4,14 +4,14 @@ import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer } from "../src/server";
 import page from "../src/web/index.html";
 
-const fixtures = resolve(import.meta.dir, "../../crates/urd/tests/fixtures");
+const fixtures = resolve(import.meta.dir, "../../crates/oxd/tests/fixtures");
 
 /** When the page thinks it is. */
 const now = new Date("2026-01-01T12:00:00Z");
 
 type Capture = (name: string, ready: Locator) => Promise<void>;
 
-/** Writes `events`, as Ur's agent does, for the scripted one to repeat. */
+/** Writes `events`, as Ox's agent does, for the scripted one to repeat. */
 function script(directory: string, file: string, events: object[]) {
   const lines = events.map((event) => `${JSON.stringify(event)}\n`);
   return Bun.write(join(directory, file), lines.join(""));
@@ -30,7 +30,7 @@ async function prepareTranscript(directory: string) {
     resets: now.getTime() + left * hour * 1000,
   });
   const usage = {
-    harness: "ur",
+    harness: "ox",
     models: "test/",
     limits: [limit(5, 22, 1.75), limit(168, 64, 80), limit(720, 48, 700)],
   };
@@ -49,12 +49,12 @@ async function prepareTranscript(directory: string) {
   ]);
   await script(directory, "answer", [
     says(
-      "[Ur's project rules](https://example.com/project-rules) call for both checks.",
+      "[Ox's project rules](https://example.com/project-rules) call for both checks.",
     ),
   ]);
 }
 
-/** How an agent runs the tool server that urd gave it. */
+/** How an agent runs the tool server that oxd gave it. */
 type ToolServer = { command: string; args: string[] };
 
 /**
@@ -78,7 +78,7 @@ async function callTool(
     params: {
       name,
       arguments: input,
-      _meta: { "ur/callId": id },
+      _meta: { "ox/callId": id },
     },
   };
   const tool = Bun.spawn([server.command, ...server.args], {
@@ -147,7 +147,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const title = "inspect the build configuration";
   const workspace = await draft("switchyard", title);
   await prepareTranscript(workspace);
-  await pick("Ur", "Reflect");
+  await pick("Ox", "Reflect");
   await picker.getByRole("slider", { name: "Effort" }).press("End");
   await model.filter({ hasText: "High" }).click();
   const chart = await tab.screenshot();
@@ -173,7 +173,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     transcript.getByText("Targets: lint, test"),
   );
   await Bun.write(join(workspace, "finish"), "");
-  await transcript.getByRole("link", { name: "Ur's project rules" }).waitFor();
+  await transcript.getByRole("link", { name: "Ox's project rules" }).waitFor();
   await capture("08-ready", ready);
 
   await send("hold for review");
@@ -183,7 +183,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "09-pending-steer",
     transcript.getByText("Focus on startup failures."),
   );
-  await pick("Ur", "Fixture");
+  await pick("Ox", "Fixture");
   await model.click();
   await capture("10-model-changed", model.filter({ hasText: "Fixture" }));
   await button("Stop").click();
@@ -228,7 +228,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await draft("startup", "Check startup errors");
   await button("Send").click();
   await capture("16-agent-failure", tab.getByText("fixture startup failed"));
-  const fail = join(root, "data/ur/fail");
+  const fail = join(root, "data/ox/fail");
   await Bun.write(fail, "Not logged in\n");
   await draft("unlisted", "Check the model list");
   // A failed refresh leaves the last list usable. Reload without that list.
@@ -411,12 +411,12 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await settings.getByRole("button", { name: "Close" }).click();
 
   await draft("signage", "Redraw the platform signs");
-  await pick("Ur", "Reflect");
+  await pick("Ox", "Reflect");
   await capture("35-model-picker", picker.getByRole("slider"));
   await model.click();
 
   const skill = async (name: string, description: string, hint: string) => {
-    const file = join(root, `.config/ur/skills/${name}/SKILL.md`);
+    const file = join(root, `.config/ox/skills/${name}/SKILL.md`);
     const fields = `description: ${description}\nargument-hint: '${hint}'`;
     await Bun.write(file, `---\n${fields}\n---\n`);
   };
@@ -624,19 +624,19 @@ async function captureTheme(
   colorScheme: "light" | "dark",
 ) {
   // Short enough for the daemon's Unix socket path on macOS.
-  const root = await mkdtemp("/tmp/ur-shots-");
+  const root = await mkdtemp("/tmp/ox-shots-");
   const env = {
     HOME: root,
     PATH: `${root}:/usr/bin:/bin`,
-    UR_STATE_DIR: join(root, "state"),
-    UR_DATA_DIR: join(root, "data"),
+    OX_STATE_DIR: join(root, "state"),
+    OX_DATA_DIR: join(root, "data"),
   };
   try {
-    // urd runs the `ur-agent` beside it.
-    await copyFile(executable, join(root, "urd"));
-    await copyFile(join(fixtures, "ur/agent"), join(root, "ur-agent"));
+    // oxd runs the `ox-agent` beside it.
+    await copyFile(executable, join(root, "oxd"));
+    await copyFile(join(fixtures, "ox/agent"), join(root, "ox-agent"));
     await copyFile(join(fixtures, "claude/agent"), join(root, "claude"));
-    const server = startServer({ state: env.UR_STATE_DIR, page, port: 0 });
+    const server = startServer({ state: env.OX_STATE_DIR, page, port: 0 });
     try {
       await using tab = await browser.newPage({
         colorScheme,
@@ -658,7 +658,7 @@ async function captureTheme(
         "01-connecting",
         tab.getByText("Connecting…", { exact: true }),
       );
-      const daemon = Bun.spawn([join(root, "urd"), "--remote-port", "0"], {
+      const daemon = Bun.spawn([join(root, "oxd"), "--remote-port", "0"], {
         env,
         stdout: "inherit",
         stderr: "inherit",
@@ -679,7 +679,7 @@ async function captureTheme(
 
 const [, , executable, output] = process.argv;
 if (!executable || !output)
-  throw new Error("Usage: screenshots.ts <urd> <output directory>");
+  throw new Error("Usage: screenshots.ts <oxd> <output directory>");
 await using browser = await chromium.launch({ timeout: 10_000 });
 for (const theme of ["light", "dark"] as const) {
   await captureTheme(browser, executable, output, theme);

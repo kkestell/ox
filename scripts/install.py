@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Have launchd run the installed Ur, now and from each login, in place of any Ur that is running.
+"""Have launchd run the installed Ox, now and from each login, in place of any Ox that is running.
 
-launchd restarts urd by itself, so this can run in an Ur session, which stops with urd.
+launchd restarts oxd by itself, so this can run in an Ox session, which stops with oxd.
 """
 
 import os
@@ -11,13 +11,13 @@ import signal
 import subprocess
 
 BIN = Path.home() / ".local/bin"
-LOCK = Path.home() / ".local/state/ur/urd.lock"
+LOCK = Path.home() / ".local/state/ox/oxd.lock"
 DOMAIN = f"gui/{os.getuid()}"
 
 SERVICES = {
-    "com.kkestell.ur": [f"{BIN}/ur"],
-    # Agents' commands get urd's environment, so give it the one of the user's terminal.
-    "com.kkestell.urd": [os.environ["SHELL"], "-lic", f"exec '{BIN}/urd' --remote-port 17841"],
+    "com.kkestell.ox": [f"{BIN}/ox"],
+    # Agents' commands get oxd's environment, so give it the one of the user's terminal.
+    "com.kkestell.oxd": [os.environ["SHELL"], "-lic", f"exec '{BIN}/oxd' --remote-port 17841"],
 }
 
 
@@ -42,13 +42,13 @@ def load(label, arguments):
 
 
 def stop_others():
-    """Stop each urd that has the lock or waits for it, but the installed one. Stop the rest of its
+    """Stop each oxd that has the lock or waits for it, but the installed one. Stop the rest of its
     process group too, which is all of `make dev`."""
     found = subprocess.run(["lsof", "-t", LOCK], capture_output=True, text=True).stdout.split()
     others = [
         int(pid) for pid in found
         if subprocess.check_output(["ps", "-o", "comm=", "-p", pid], text=True).strip()
-        != f"{BIN}/urd"
+        != f"{BIN}/oxd"
     ]
     for group in {os.getpgid(pid) for pid in others}:
         os.killpg(group, signal.SIGTERM)

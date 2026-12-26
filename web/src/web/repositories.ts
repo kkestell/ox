@@ -3,11 +3,11 @@
 
 import type { Group, SessionNode } from "./groups";
 import type { DiffLine } from "./toolView";
-import type { Checkout, Comparison, Hunk, Repository } from "../shared/urd";
+import type { Checkout, Comparison, Hunk, Repository } from "../shared/oxd";
 
-/** A repository as urd last saw it. */
+/** A repository as oxd last saw it. */
 export type Seen = Repository & {
-  /** Grows each time urd looks, as files that had changes may have others. */
+  /** Grows each time oxd looks, as files that had changes may have others. */
   scan: number;
 };
 

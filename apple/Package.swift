@@ -1,7 +1,7 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-// grammars are the tree-sitter grammar packages Ur highlights with, by
+// grammars are the tree-sitter grammar packages Ox highlights with, by
 // package name and product.
 let grammars: [(package: String, product: String)] = [
     ("tree-sitter-swift", "TreeSitterSwift"),
@@ -23,9 +23,9 @@ let grammars: [(package: String, product: String)] = [
 ]
 
 let package = Package(
-    name: "Ur",
+    name: "Ox",
     platforms: [.macOS(.v26), .iOS(.v26)],
-    products: [.library(name: "UrKit", targets: ["UrKit"])],
+    products: [.library(name: "OxKit", targets: ["OxKit"])],
     dependencies: [
         // Package.resolved pins SwiftTreeSitter's main branch.
         .package(url: "https://github.com/ChimeHQ/SwiftTreeSitter", branch: "main"),
@@ -48,11 +48,11 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "UrKit",
+            name: "OxKit",
             dependencies: [
                 .product(name: "SwiftTreeSitter", package: "SwiftTreeSitter"),
             ] + grammars.map { .product(name: $0.product, package: $0.package) }),
-        .executableTarget(name: "Ur", dependencies: ["UrKit"]),
-        .testTarget(name: "UrKitTests", dependencies: ["UrKit"], exclude: ["Fixtures"]),
+        .executableTarget(name: "Ox", dependencies: ["OxKit"]),
+        .testTarget(name: "OxKitTests", dependencies: ["OxKit"], exclude: ["Fixtures"]),
     ]
 )

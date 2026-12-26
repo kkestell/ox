@@ -20,7 +20,7 @@ import {
 import { Segments } from "./Segments";
 import { store, usePlace, useStore } from "./store";
 import { Diff } from "./ToolBodies";
-import type { ChangedFile, Comparison } from "../shared/urd";
+import type { ChangedFile, Comparison } from "../shared/oxd";
 
 /**
  * What `ask` last answered, or null before it has. It asks again for each

@@ -8,7 +8,7 @@ import {
 import { entryOf, waitingRows } from "../../src/web/translate";
 import { receive, type ServerState } from "../../src/web/state";
 import type { Entry } from "../../src/web/entries";
-import type { Message } from "../../src/shared/urd";
+import type { Message } from "../../src/shared/oxd";
 
 const summary = (id: string): SessionSummary => ({
   id,
@@ -267,7 +267,7 @@ test("what waits shows as the transcript rows it becomes, but for queued prompts
     text: "done",
     images: [],
   };
-  const notice = { from: "Ur", text: "Restarted", images: [] } as const;
+  const notice = { from: "Ox", text: "Restarted", images: [] } as const;
   const steer = { ...notice, from: "User" } as const;
   const received = { ...notice, from: { Session: "child" } };
   const rows = waitingRows(
@@ -291,7 +291,7 @@ test("what waits shows as the transcript rows it becomes, but for queued prompts
 });
 
 test("taking one of two identical notices replaces only its own waiting row immediately", () => {
-  const message = { from: "Ur", text: "Restarted", images: [] } as const;
+  const message = { from: "Ox", text: "Restarted", images: [] } as const;
   const waiting = [10, 11].map((id) => ({ id, queued: false, message }));
   const item = { Message: message };
   const entry = entryOf({ position: 0, work: 1, item, prompt: 10 });

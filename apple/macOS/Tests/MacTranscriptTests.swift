@@ -1,7 +1,7 @@
 import XCTest
 
 // The transcript beside the inspector, and what the inspector shows.
-final class MacTranscriptTests: UrUITestCase {
+final class MacTranscriptTests: OxUITestCase {
     func testStaysAtTheNewestRowAsRowsMeasureShorter() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

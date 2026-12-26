@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import type { UsageLimit } from "../shared/urd";
+import type { UsageLimit } from "../shared/oxd";
 import { classNames } from "./classNames";
 import { keepFocus } from "./keyboard";
 import popover from "./Popover.module.css";

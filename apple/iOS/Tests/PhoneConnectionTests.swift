@@ -1,7 +1,7 @@
 import XCTest
 
 // Changing where the iPhone reaches the Mac it is paired with.
-final class PhoneConnectionTests: UrUITestCase {
+final class PhoneConnectionTests: OxUITestCase {
     func testChangesTheConnection() throws {
         continueAfterFailure = false
         let first = try Fixture.start(Spec(

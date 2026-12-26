@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Run the checkout's Mac or iPhone app against a fresh urd seeded with sample work.
+"""Run the checkout's Mac or iPhone app against a fresh oxd seeded with sample work.
 
     make dev-mac [SELECT=TITLE]
     make dev-ios [SELECT=TITLE]
 
-The urd runs agent.py for its agent, so its sessions reply from a script, with
+The oxd runs agent.py for its agent, so its sessions reply from a script, with
 no real model. SCENARIO seeds its workspaces and sessions:
 finished and running shell processes, Git changes, child sessions, an approval,
 a session still working, and transcripts with reasoning, code, and long replies.
 
 The Mac app runs as a copy under its own bundle ID, so it never touches the
-installed Ur.app or its settings. The iPhone app runs in the simulator named
-"Ur Dev", which this creates once and keeps. SELECT opens the session with that
-title. urd stops and its files go when the Mac app quits, or on Ctrl-C. Check
+installed Ox.app or its settings. The iPhone app runs in the simulator named
+"Ox Dev", which this creates once and keeps. SELECT opens the session with that
+title. oxd stops and its files go when the Mac app quits, or on Ctrl-C. Check
 the running Mac app as text with ax.swift.
 """
 
@@ -25,9 +25,9 @@ import sys
 import fixtures
 from fixtures import APPLE, IOS_BUNDLE_ID, SCRIPTS
 
-MAC_APP = APPLE / "build" / "UrDev.app"
-MAC_BUNDLE_ID = "com.kkestell.ur.dev"
-IOS_APP = APPLE / "build" / "ios-dev" / "Build" / "Products" / "Debug-iphonesimulator" / "Ur.app"
+MAC_APP = APPLE / "build" / "OxDev.app"
+MAC_BUNDLE_ID = "com.kkestell.ox.dev"
+IOS_APP = APPLE / "build" / "ios-dev" / "Build" / "Products" / "Debug-iphonesimulator" / "Ox.app"
 
 GO_SERVER = """package main
 
@@ -159,7 +159,7 @@ PLAN = "\n\n".join(
 
 
 def shell(command, description):
-    """A step that calls Ur's shell tool."""
+    """A step that calls Ox's shell tool."""
     return ["call", "shell", dict(command=command, description=description)]
 
 
@@ -254,17 +254,17 @@ def run_mac(fixture, select):
     args = ["--socket", str(fixture.socket), "-ApplePersistenceIgnoreState", "YES"]
     if select:
         args += ["-select", str(select)]
-    print("Quit Ur to stop urd.", flush=True)
+    print("Quit Ox to stop oxd.", flush=True)
     # -W waits until the app quits.
     subprocess.run(["open", "-n", "-W", MAC_APP, "--args", *args], check=True)
 
 
 def run_ios(fixture, port, select):
-    udid = fixtures.simulator("Ur Dev")
+    udid = fixtures.simulator("Ox Dev")
     # Xcode 27 shows simulators in DeviceHub, which replaced Simulator.app.
     subprocess.run(["open", "-b", "com.apple.dt.Devices"], check=True)
     subprocess.run([
-        "xcodebuild", "-project", APPLE / "Ur.xcodeproj", "-scheme", "Ur",
+        "xcodebuild", "-project", APPLE / "Ox.xcodeproj", "-scheme", "Ox",
         "-destination", f"platform=iOS Simulator,id={udid}", "-derivedDataPath", APPLE / "build" / "ios-dev",
         "CODE_SIGNING_ALLOWED=NO", "-quiet", "build",
     ], check=True)
@@ -274,7 +274,7 @@ def run_ios(fixture, port, select):
         args += ["-select", str(select)]
     subprocess.run(["xcrun", "simctl", "launch", "--terminate-running-process", udid, IOS_BUNDLE_ID, *args],
                    check=True, stdout=subprocess.DEVNULL)
-    print("Press Ctrl-C to stop urd.", flush=True)
+    print("Press Ctrl-C to stop oxd.", flush=True)
     try:
         signal.pause()
     finally:
@@ -289,17 +289,17 @@ def main():
     titles = [session["turns"][0][0] for session in SCENARIO["sessions"]]
     if args.select and args.select not in titles:
         parser.error(f"no seeded session is titled {args.select!r}; choose from: {', '.join(titles)}")
-    # SIGTERM, as from a script that started this one, still stops urd.
+    # SIGTERM, as from a script that started this one, still stops oxd.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    fixtures.build_urd()
+    fixtures.build_oxd()
     port = fixtures.free_port()
     fixture = fixtures.Fixture(port)
     try:
-        print("Seeding urd…", flush=True)
+        print("Seeding oxd…", flush=True)
         turns = {prompt: steps for session in SCENARIO["sessions"] for prompt, steps in session["turns"] if steps}
         fixture.setup(dict(workspaces=SCENARIO["workspaces"], turns=turns))
         ids = seed(fixture)
-        print(f"urd: {fixture.socket}", flush=True)
+        print(f"oxd: {fixture.socket}", flush=True)
         for title, id in ids.items():
             print(f"  {id}  {title}", flush=True)
         select = ids.get(args.select)

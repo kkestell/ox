@@ -17,7 +17,7 @@ import { Model, type State, type Stored } from "./model";
 import { openImages } from "./savedImages";
 import type { SessionId } from "./session";
 import { blank } from "./unsent";
-import type { Prompt } from "../shared/urd";
+import type { Prompt } from "../shared/oxd";
 
 export type { Dialog, State } from "./model";
 
@@ -87,8 +87,8 @@ export const store = new Model({
   },
   sharing: () => sharing(),
   share: (address) => sharing({ method: "POST", body: address ?? "" }),
-  layout: stored("ur.layout"),
-  unsent: stored("ur.unsent"),
+  layout: stored("ox.layout"),
+  unsent: stored("ox.unsent"),
   images: await openImages(),
 });
 
@@ -104,7 +104,7 @@ export function useStore<T>(select: (state: State) => T): T {
 /** One empty map, so a selector that finds none returns the same each time. */
 const nowhere: Repositories = new Map();
 
-/** The Git repositories urd has looked at. */
+/** The Git repositories oxd has looked at. */
 export function useRepositories() {
   return useStore((state) => state.server?.repositories ?? nowhere);
 }

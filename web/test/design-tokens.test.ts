@@ -7,7 +7,7 @@ const root = resolve(import.meta.dir, "..");
 
 // Exercise the real config, including the path exemptions and CSS import graph.
 async function flagged(file: string, source: string) {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "ur-lint-"));
+  using dir = mkdtempDisposableSync(join(tmpdir(), "ox-lint-"));
   cpSync(join(root, "biome.json"), join(dir.path, "biome.json"));
   cpSync(join(root, "lint"), join(dir.path, "lint"), { recursive: true });
   await Bun.write(

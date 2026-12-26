@@ -1,7 +1,7 @@
 import XCTest
 
 // The session list's workspaces.
-final class SidebarTests: UrUITestCase {
+final class SidebarTests: OxUITestCase {
     // A heading's name and its New Session button take separate clicks: one
     // closes the workspace, the other starts a draft in it.
     func testAHeadingTogglesItsWorkspaceAndStartsSessionsInIt() throws {
