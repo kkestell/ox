@@ -38,8 +38,10 @@ class UrUITestCase: XCTestCase {
         super.record(issue)
     }
 
+    // activate clicks the middle of element, which shows. click() looks there
+    // for it first, finds nothing in the bar over the transcript, and scrolls.
     func activate(_ element: XCUIElement) {
-        element.click()
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
     // showSidebar does nothing: the sidebar always shows beside the session.
