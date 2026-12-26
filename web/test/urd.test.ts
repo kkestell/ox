@@ -421,7 +421,7 @@ test("a queued prompt can change, with its images, until its turn begins", async
   await page.until((state) => state.server?.watched?.phase === "running");
   const queue = async (text: string, images: File[] = []) => {
     page.model.compose(id, { text, images });
-    await page.model.send(id, true);
+    await page.model.send(id, "queue");
   };
   await queue("One", [png(8), png(9)]);
   await queue("Two");
@@ -752,9 +752,9 @@ test("the page lists the skills of a folder, and keeps a command that names none
 
   page.model.compose(id, { text: "/shp" });
   await page.model.send(id);
-  const { dialog, composing } = page.model.state;
-  expect(dialog).toMatchObject({ title: "Can’t Send" });
-  expect(composing.get(id)).toMatchObject({ text: "/shp", pending: false });
+  const { errors, composing } = page.model.state;
+  expect(errors.get(id)).toContain("shp");
+  expect(composing.get(id)?.text).toBe("/shp");
   page.model.compose(id, { text: "/ship 2" });
   await page.model.send(id);
   await page.until(
@@ -769,11 +769,10 @@ test("a session whose agent fails to start says why and leaves its draft", async
   const page = new Page();
   await page.until(({ link }) => link === "open");
   const folder = await page.draft("startup", "Hello", "ur");
-  const { dialog, drafts, server } = page.model.state;
-  expect(dialog).toMatchObject({
-    title: "Can’t Start Session",
-    message: "Ur exited during startup: Code(1) fixture startup failed",
-  });
+  const { errors, drafts, server } = page.model.state;
+  expect([...errors.values()]).toEqual([
+    "Ur exited during startup: Code(1) fixture startup failed",
+  ]);
   expect([...drafts.values()]).toMatchObject([
     { cwd: folder, text: "Hello", pending: false },
   ]);
@@ -817,7 +816,7 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
   const images = [png(8), png(imagesLimit - 8)];
   page.model.compose(id, { images });
   await page.model.send(id);
-  expect(page.model.state.dialog).toBeNull();
+  expect(page.model.state.errors.size).toBe(0);
   const other = new Page();
   await other.until(({ link }) => link === "open");
   other.model.navigate({ kind: "session", id });
@@ -833,10 +832,8 @@ test("images as large as a prompt takes reach every page, and larger ones stay u
 
   page.model.compose(id, { images: [...images, png(8)] });
   await page.model.send(id);
-  expect(page.model.state).toMatchObject({
-    link: "open",
-    dialog: { title: "Can’t Send" },
-  });
+  expect(page.model.state.link).toBe("open");
+  expect(page.model.state.errors.get(id)).toBeDefined();
   expect(page.model.state.composing.get(id)?.images).toHaveLength(3);
   page.stop();
   other.stop();

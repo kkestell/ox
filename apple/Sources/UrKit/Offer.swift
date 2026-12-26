@@ -103,12 +103,16 @@ extension Session {
             SettingMenu(
                 field: .effort, title: "Effort", choices: taken, current: effort,
                 enabled: enabled && taken.count >= 2),
-            SettingMenu(
-                field: .mode, title: "Permission Mode",
-                choices: ApprovalMode.allCases.map { Choice(value: $0.rawValue, name: $0.name) },
-                current: sent(.mode) ?? mode.rawValue, enabled: enabled),
+            approvalsMenu(sent(.mode) ?? mode.rawValue, enabled: enabled),
         ]
     }
+}
+
+/// The approval modes, one of them `current`.
+func approvalsMenu(_ current: String, enabled: Bool) -> SettingMenu {
+    SettingMenu(
+        field: .mode, title: "Approvals", choices: ApprovalMode.allCases.map { Choice(value: $0.rawValue, name: $0.name) },
+        current: current, enabled: enabled)
 }
 
 /// A setting the user changed.
@@ -122,13 +126,49 @@ public struct SettingChange: Sendable, Equatable {
     }
 }
 
-/// A harness's models as the menu of a new session lists them.
+/// A harness's models as a picker lists them.
 public struct ModelGroup: Sendable, Equatable, Identifiable {
     public let harness: HarnessInfo
     public let models: [Model]
     /// What to say in place of models the harness has yet to list, or can't.
     public let note: String?
     public var id: String { harness.id }
+}
+
+/// What a session or a draft runs on, and what else it could.
+public struct ModelPicking: Sendable, Equatable {
+    public let harness: HarnessInfo
+    public let groups: [ModelGroup]
+    /// The model's ID, or nil until it is known.
+    public let model: String?
+    /// The efforts the model takes, and the one it is on.
+    public let efforts: [Choice]
+    public let effort: String?
+    public let enabled: Bool
+
+    /// The model's name, or the harness's until the model is known.
+    public var modelName: String {
+        guard let model else { return harness.name }
+        return groups.first { $0.id == harness.id }?.models.first { $0.id == model }?.name ?? model
+    }
+
+    public var effortName: String? { efforts.first { $0.value == effort }?.name }
+}
+
+extension [ModelGroup] {
+    /// Those with only the models whose harness, name and ID together have every word of `filter`. A
+    /// group left with nothing to show goes.
+    public func matching(_ filter: String) -> [ModelGroup] {
+        let words = filter.lowercased().split(whereSeparator: \.isWhitespace)
+        return map { group in
+            let models = group.models.filter { model in
+                let text = "\(group.harness.name) \(model.name) \(model.id)".lowercased()
+                return words.allSatisfy { text.contains($0) }
+            }
+            return ModelGroup(harness: group.harness, models: models, note: group.note)
+        }
+        .filter { !$0.models.isEmpty || $0.note != nil }
+    }
 }
 
 /// What `ticked` leaves to pick from of each of `harnesses`, by what it offers.

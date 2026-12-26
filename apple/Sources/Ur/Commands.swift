@@ -58,4 +58,24 @@ struct UrCommands: Commands {
         SidebarCommands()
     }
 }
+
+// SettingPicker is one of a session's setting menus as a picker. Choosing
+// another value configures the session.
+private struct SettingPicker: View {
+    let store: Store
+    let session: String
+    let menu: SettingMenu
+
+    var body: some View {
+        Picker(
+            menu.title,
+            selection: Binding(
+                get: { menu.current },
+                set: { if $0 != menu.current { store.configure(session, SettingChange(menu.field, $0)) } })
+        ) {
+            ForEach(menu.choices, id: \.value) { Text($0.name).tag($0.value) }
+        }
+        .disabled(!menu.enabled)
+    }
+}
 #endif

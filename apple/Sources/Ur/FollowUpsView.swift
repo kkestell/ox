@@ -3,7 +3,7 @@ import SwiftUI
 
 // FollowUpsView is the session's follow-ups, queued for after its turn, in
 // urd's order: each numbered, with its text on one line and its image count,
-// and buttons that edit and remove it. More than three collapse behind a
+// which edit it, and a button that removes it. More than three collapse behind a
 // toggle unless one is being edited. The one being edited is left out, and
 // the list hides when it was the only one.
 struct FollowUpsView: View {
@@ -22,7 +22,7 @@ struct FollowUpsView: View {
                         expanded.toggle()
                     } label: {
                         HStack(spacing: 4) {
-                            Text("\(rows.count) queued messages")
+                            Text("\(rows.count) queued prompts")
                             Image(systemName: expanded ? "chevron.down" : "chevron.right")
                                 .font(.caption)
                         }
@@ -45,13 +45,13 @@ struct FollowUpsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Queued for later")
+            .accessibilityLabel("Queued prompts")
         }
     }
 }
 
-// FollowUpRow is one follow-up: its number, its text, its image count, and
-// its edit and remove buttons. On iPhone the row itself edits it.
+// FollowUpRow is one follow-up: its number, its text and its image count, which
+// edit it, and its remove button.
 private struct FollowUpRow: View {
     let store: Store
     let session: String
@@ -63,18 +63,6 @@ private struct FollowUpRow: View {
             Text("\(number)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-#if os(macOS)
-            summary
-            Button {
-                store.openFollowUp(session, row)
-            } label: {
-                Image(systemName: "pencil")
-            }
-            .buttonStyle(.borderless)
-            .disabled(!store.canOpenFollowUp(session))
-            .help("Edit")
-            .accessibilityLabel("Edit queued message \(number)")
-#else
             Button {
                 store.openFollowUp(session, row)
             } label: {
@@ -82,9 +70,9 @@ private struct FollowUpRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!store.canOpenFollowUp(session))
+            .help("Edit")
             .accessibilityLabel(
-                "Edit queued message \(number): \([row.text, imageCount].filter { !$0.isEmpty }.joined(separator: ", "))")
-#endif
+                "Edit queued prompt \(number): \([row.text, imageCount].filter { !$0.isEmpty }.joined(separator: ", "))")
             Button {
                 store.removeFollowUp(session, row)
             } label: {
@@ -93,7 +81,7 @@ private struct FollowUpRow: View {
             .buttonStyle(.borderless)
             .disabled(!store.canEditFollowUps(session))
             .help("Remove")
-            .accessibilityLabel("Remove queued message \(number)")
+            .accessibilityLabel("Remove queued prompt \(number)")
         }
     }
 

@@ -31,7 +31,8 @@ private struct DirectoryChanges: View {
                 CheckoutChanges(store: store, place: place).id(place.checkout.path)
             } else if surveyed == directory {
                 ContentUnavailableView(
-                    "No Git Repository", systemImage: "plusminus", description: Text("\(directory) is not in one."))
+                    "No Git Repository", systemImage: "arrow.triangle.branch",
+                    description: Text("\(directory) is not in one."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,7 +103,7 @@ private struct ChangedFiles: View {
             switch files {
             case nil: ProgressView()
             case .failed(let message): Note(message).padding(16)
-            case .value([]): ContentUnavailableView(none, systemImage: "plusminus")
+            case .value([]): ContentUnavailableView(none, systemImage: "arrow.triangle.branch")
             case .value(let files):
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {

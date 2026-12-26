@@ -1,29 +1,42 @@
 @import "./tokens.css";
 
-/* The queued prompts, below the approvals: they scroll with them. */
+/* The queued prompts, in the composer's box over what is being written. They
+   scroll past a height that leaves the editor and Stop in reach. */
+.queue {
+  width: 100%;
+  max-height: var(--queue-max-height);
+  overflow-y: auto;
+}
+
 .list {
-  flex-shrink: 0;
   margin: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--color-composer-border);
-  border-radius: var(--radius-md);
-  background: var(--color-composer);
+  padding: 0;
   list-style: none;
 }
 
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-label-secondary);
+  font: inherit;
+}
+
+.toggle svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
 .row {
-  --icon-button-color: var(--color-label-secondary);
   --icon-size: var(--icon-sm);
   display: flex;
   align-items: center;
   gap: var(--space-4);
   padding-inline-start: var(--space-4);
-  border-radius: var(--radius-sm);
-}
-
-/* The one in the composer to edit. */
-.row[aria-current="true"] {
-  background: var(--color-fill);
 }
 
 .number,
@@ -33,9 +46,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.prompt {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: var(--row-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
 /* Enough to tell prompts apart: editing one shows it all. */
 .text {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -44,6 +71,7 @@
 
 .images {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
 }
@@ -54,9 +82,8 @@
 }
 
 .held {
-  flex-shrink: 0;
   margin: 0;
-  padding: 0 var(--space-4);
+  padding: var(--space-2) var(--space-4);
   color: var(--color-label-secondary);
   font-size: var(--text-subheading);
 }

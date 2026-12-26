@@ -112,7 +112,7 @@ struct DetailView: View {
     }
 
     private var changesLabel: some View {
-        Label("Changes", systemImage: "plusminus")
+        Label("Changes", systemImage: "arrow.triangle.branch")
     }
 
 #if os(macOS)
@@ -179,15 +179,9 @@ private struct SessionContent: View {
                     }
                 }
             if let session, composing {
-                StatusLine {
-                    SettingsMenus(store: store, session: session.id, harness: session.harness)
-                        .disabled(session.archived)
-                        .opacity(session.archived ? 0.5 : 1)
-                    if !session.archived {
-                        Spacer(minLength: 0)
-                        UsageStatus(limits: store.limits(session.id))
-                    }
-                }
+                StatusLine(store: store, session: session.id, limits: session.archived ? [] : store.limits(session.id))
+                    .disabled(session.archived)
+                    .opacity(session.archived ? 0.5 : 1)
             }
         }
         .droppingImages(beginAttachment: dropAttachment)
@@ -288,9 +282,8 @@ private struct DraftView: View {
                         // time the draft appears.
                         .id(draft.id)
                 }
-            StatusLine {
-                NewSessionMenus(store: store, draft: draft)
-            }
+            StatusLine(store: store, session: draft.id, limits: store.limits(draft.id))
+                .disabled(store.creating(draft.id))
         }
         .droppingImages { store.beginAttachment(draft.id) }
         .sessionTitle("New Session")
@@ -309,7 +302,7 @@ private struct DraftRows: View {
         let workspaces = byName(store.listing?.workspaces ?? [])
         VStack(alignment: .leading, spacing: 12) {
             Menu {
-                Picker("Workspace", selection: newSessionBinding(store, draft, \.workspaceID)) {
+                Picker("Workspace", selection: workspace) {
                     ForEach(workspaces) { workspace in
                         Text(pickerLabel(workspace, among: workspaces)).tag(workspace.id)
                     }
@@ -330,6 +323,16 @@ private struct DraftRows: View {
         .frame(maxWidth: 800, alignment: .leading)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
+    }
+
+    private var workspace: Binding<String> {
+        Binding(
+            get: { draft.form.workspaceID },
+            set: {
+                var form = draft.form
+                form.workspaceID = $0
+                store.editNewSession(draft.id, form)
+            })
     }
 
     private func row(_ title: String, systemImage: String) -> some View {

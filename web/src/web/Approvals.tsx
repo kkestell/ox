@@ -45,6 +45,8 @@ function Card({
   const { tool, input, path } = approval;
   const view = viewOf(tool, input, null, directory);
   const others = otherArguments(tool, input);
+  const replied = reason.trim() !== "";
+  const deny = () => void store.deny(session, approval.id, reason);
   return (
     <section className={styles.card} aria-label={`Approve ${approval.tool}`}>
       <p className={styles.title}>
@@ -71,16 +73,18 @@ function Card({
           value={reason}
           disabled={disabled}
           onChange={(event) => setReason(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            if (replied) deny();
+          }}
         />
-        <Button
-          disabled={disabled}
-          onClick={() => void store.deny(session, approval.id, reason)}
-        >
+        <Button disabled={disabled} onClick={deny}>
           Deny
         </Button>
         <Button
           variant="prominent"
-          disabled={disabled}
+          // What is written there would be lost.
+          disabled={disabled || replied}
           onClick={() => void store.allow(session, approval.id)}
         >
           Allow

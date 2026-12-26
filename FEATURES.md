@@ -50,7 +50,10 @@ stopping the work.
 - Keep unsent text and images across switches, reconnects, and refused sends.
   - Unsent text also outlasts reloads and browser restarts, with a draft's
     workspace, agent, settings, and approval mode. Images don't.
-- Press Return to send or Shift-Return to insert a line break.
+- Press Return to send or Shift-Return to insert a line break. On a phone, Return
+  inserts one, and the button sends.
+  - The composer clears at once. A prompt that can't be sent comes back to it,
+    ahead of anything you have typed since, with the reason over it.
 - Send while the agent starts, or steer it during a running turn.
   - See pending inputs and distinguish your prompts from messages sent by Ur
     or another session.
@@ -61,10 +64,13 @@ stopping the work.
     when a turn ends go first.
   - A failed turn holds the queue, and Ur says so. Send a prompt to continue it:
     the queue goes on once a turn succeeds.
-  - See them numbered above the composer, with their image counts. Edit or
-    remove one, including its images. What you were typing comes back after.
-  - A prompt whose turn begins while you edit it goes as it was. Saving then says
-    so and keeps your text to copy.
+  - See them numbered in the composer, with their image counts. More than three
+    collapse. Click or tap one to edit it, including its images, or remove it.
+    What you were typing comes back after.
+  - A prompt whose turn begins while you edit it goes as it was, and your changes
+    move to the composer.
+- Stop the turn and send a prompt in its place, from the menu beside Steer. On a
+  phone, touch and hold Steer for it.
 - Interrupt a turn without losing the conversation. Stopping drops waiting
   user prompts, queued ones included, and pauses incoming agent messages until
   you prompt again.
@@ -257,7 +263,8 @@ cannot message each other.
   - Each limit shows the share used, how that compares with the time gone, and
     how long until it resets. Sessions on one subscription share the latest
     reading.
-  - A phone shows the share used of the shortest limit. Tap it for the rest.
+  - A phone or a narrow window shows the share used of the shortest limit. Press it
+    for the rest.
 - Show, hide, or resize the sidebar. The app follows the system's light or
   dark appearance.
 - Use Ur in Safari on an iPhone. Held upright, the phone shows the sessions or
@@ -349,9 +356,7 @@ checklist.
 ### Drafts and follow-ups
 
 - Save unsent images across reloads and browser restarts.
-- Keep typing during a send and recover failed sends alongside newer edits.
-- Add **Stop and Send** for replacement instructions and **Resume** to lift
-  a user pause without sending a prompt.
+- Add **Resume** to lift a user pause without sending a prompt.
 
 ### Harnesses, configuration, and skills
 

@@ -15,7 +15,7 @@ import {
   type Stored,
 } from "../../src/web/model";
 import { picksOf, settingsOf } from "../../src/web/offer";
-import type { Model as Offered, Setting } from "../../src/shared/urd";
+import type { Model as Offered, Prompt, Setting } from "../../src/shared/urd";
 
 const work = "/work/app";
 
@@ -463,7 +463,7 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
     text: "Fix the bug",
     pending: false,
   });
-  expect(page.state.dialog).toMatchObject({ message: "The agent is busy" });
+  expect(page.state.errors.get(id)).toBe("The agent is busy");
 
   const accepted = page.model.submitDraft(id);
   await settled();
@@ -829,18 +829,16 @@ test("a prompt can follow a setting change at once, and a change the server refu
   ]);
   page.last("session.configure").reject(new Error("Plain is gone"));
   await refused;
-  expect(page.state.dialog).toMatchObject({
-    title: "Can’t Change Settings",
-    message: "Plain is gone",
-  });
+  expect(page.state.errors.get("a")).toBe("Plain is gone");
 });
 
-test("a prompt cannot change on its way, clears once sent, and stays if refused", async () => {
+test("a prompt clears as it is sent, one at a time, and comes back if refused", async () => {
   const page = new Page("/session/s1");
   page.connect(snapshot(summary("s1", "ready")));
   page.model.compose("s1", { text: "Hello" });
   const refused = page.model.send("s1");
-  page.model.compose("s1", { text: "Changed" });
+  expect(page.state.composing.get("s1")).toBeUndefined();
+  page.model.compose("s1", { text: "And this" });
   void page.model.send("s1");
   await settled();
   expect(page.last("session.prompt").command).toEqual({
@@ -850,16 +848,15 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
     images: [],
     queued: false,
   });
-  expect(page.state.composing.get("s1")?.text).toBe("Hello");
+  expect(page.state.composing.get("s1")?.text).toBe("And this");
 
   page.last("session.prompt").reject(new Error("Already running a turn"));
   await refused;
-  expect(page.state.composing.get("s1")).toMatchObject({
-    text: "Hello",
-    pending: false,
-  });
+  expect(page.state.composing.get("s1")?.text).toBe("Hello\nAnd this");
+  expect(page.state.errors.get("s1")).toBe("Already running a turn");
 
   const accepted = page.model.send("s1");
+  expect(page.state.errors.size).toBe(0);
   await settled();
   page.last("session.prompt").resolve(null);
   await accepted;
@@ -869,15 +866,77 @@ test("a prompt cannot change on its way, clears once sent, and stays if refused"
   ).toHaveLength(2);
 });
 
-test("editing a queued prompt leaves the composer alone, and one refused stays to be copied", async () => {
+test("a prompt can stop the turn and take its place", async () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "running")));
-  page.model.compose("a", { text: "Unfinished" });
-  await page.model.editPrompt("a", {
-    id: 7,
-    message: { from: "User", text: "Look", images: [{ id: "one" }] },
-    queued: true,
+  page.model.compose("a", { text: "Do this instead" });
+  const sent = page.model.send("a", "stopAndSend");
+  await settled();
+  expect(page.commands().slice(-2)).toMatchObject([
+    { type: "session.cancel", session: "a" },
+    { type: "session.prompt", text: "Do this instead", queued: false },
+  ]);
+  // The turn ended first.
+  page.last("session.cancel").reject(new Error("No turn to stop"));
+  page.last("session.prompt").resolve(null);
+  await sent;
+  expect(page.state.errors.size + page.state.composing.size).toBe(0);
+});
+
+/** A prompt of session `a` that waits for a turn of its own. */
+const queued: Prompt = {
+  id: 7,
+  message: { from: "User", text: "Look", images: [{ id: "one" }] },
+  queued: true,
+};
+
+/** A page that shows session `a` with a turn under way and one prompt queued. */
+function queueing() {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a", "running")));
+  page.emit({
+    type: "session.reset",
+    session: {
+      ...summary("a", "running"),
+      entries: [],
+      outputs: new Map(),
+      approvals: [],
+      waiting: [queued],
+      processes: [],
+    },
   });
+  return page;
+}
+
+test("a queued prompt whose turn begins gives the user's changes to the composer", async () => {
+  const page = queueing();
+  const taken = () =>
+    page.emit({ type: "session.waiting", session: "a", waiting: [] });
+  await page.model.editPrompt("a", queued);
+  taken();
+  expect(page.state.editing.size).toBe(0);
+  // Nothing was changed, so nothing is lost.
+  expect(page.state.composing.size + page.state.errors.size).toBe(0);
+
+  page.emit({ type: "session.waiting", session: "a", waiting: [queued] });
+  page.model.compose("a", { text: "Unfinished" });
+  await page.model.editPrompt("a", queued);
+  page.model.revise("a", { text: "Look here" });
+  const saved = page.model.saveEdit("a");
+  await settled();
+  taken();
+  expect(page.state.editing.get("a")?.text).toBe("Look here");
+  page.last("session.editPrompt").reject(new Error("No longer queued"));
+  await saved;
+  expect(page.state.editing.size).toBe(0);
+  expect(page.state.composing.get("a")?.text).toBe("Look here\nUnfinished");
+  expect(page.state.errors.get("a")).toStartWith("That prompt is no longer");
+});
+
+test("editing a queued prompt leaves the composer alone, and one refused stays open", async () => {
+  const page = queueing();
+  page.model.compose("a", { text: "Unfinished" });
+  await page.model.editPrompt("a", queued);
   page.model.revise("a", { text: "Look here" });
   page.model.revise("a", {
     images: [...(page.state.editing.get("a")?.images ?? []), image],
@@ -892,9 +951,9 @@ test("editing a queued prompt leaves the composer alone, and one refused stays t
     text: "Look here",
     images: ["one", "image.png"],
   });
-  page.last("session.editPrompt").reject(new Error("No longer queued"));
+  page.last("session.editPrompt").reject(new Error("No such skill"));
   await refused;
-  expect(page.state.dialog).toMatchObject({ message: "No longer queued" });
+  expect(page.state.errors.get("a")).toBe("No such skill");
   expect(page.state.editing.get("a")?.text).toBe("Look here");
 
   const saved = page.model.saveEdit("a");
@@ -1000,10 +1059,9 @@ test("a call waiting for approval shows until answered, takes one answer at a ti
     .reject(new Error("The call is no longer waiting for approval"));
   await refused;
   expect(page.state.answering.size).toBe(0);
-  expect(page.state.dialog).toMatchObject({
-    title: "Can’t Allow the Call",
-    message: "The call is no longer waiting for approval",
-  });
+  expect(page.state.errors.get("a")).toBe(
+    "The call is no longer waiting for approval",
+  );
 
   const denied = page.model.deny("a", "x", "Not that file");
   expect(page.last("session.deny").command).toEqual({

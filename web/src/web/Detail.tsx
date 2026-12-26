@@ -1,9 +1,15 @@
-import { ChevronsUpDown, Folder, FolderPlus, LoaderCircle } from "lucide-react";
+import {
+  ChevronsUpDown,
+  Folder,
+  FolderPlus,
+  LoaderCircle,
+  TriangleAlert,
+} from "lucide-react";
 import { type DragEvent, useId } from "react";
-import type { Agent, AgentId, SessionId, SessionPhase } from "./session";
+import type { Agent, AgentId, SessionId } from "./session";
 import { Approvals } from "./Approvals";
 import { Button } from "./Button";
-import { Composer } from "./Composer";
+import { Composer, type Mode } from "./Composer";
 import styles from "./Detail.module.css";
 import type { Draft } from "./groups";
 import { keepFocus } from "./keyboard";
@@ -20,17 +26,10 @@ import {
 } from "./offer";
 import { Queue } from "./Queue";
 import { store, useGroups, useStore } from "./store";
-import { Transcript } from "./Transcript";
+import { StartingTranscript, Transcript } from "./Transcript";
+import type { Composed } from "./unsent";
 import { limitsOf } from "./usage";
 import { UsageBars } from "./UsageBars";
-
-const placeholders: Record<SessionPhase, string> = {
-  stored: "Ask anything",
-  opening: "Opening…",
-  ready: "Ask anything",
-  running: "Steer this turn",
-  closing: "Closing…",
-};
 
 /**
  * Makes an element take the files dropped on it, or none without `onDrop`.
@@ -54,6 +53,16 @@ function dropTarget(onDrop: ((files: readonly File[]) => void) | undefined) {
 /** The agent `id`, called by its ID if urd no longer runs it. */
 const agentOf = (agents: readonly Agent[], id: AgentId): Agent =>
   agents.find((agent) => agent.id === id) ?? { id, name: id };
+
+/** Over the composer: what went wrong with what the user did there. */
+function ComposerError({ children }: { children: string }) {
+  return (
+    <p role="status" className={`${styles.notice} ${styles.error}`}>
+      <TriangleAlert aria-hidden />
+      <span>{children}</span>
+    </p>
+  );
+}
 
 /** The detail while what it shows is on its way. */
 function DetailLoading() {
@@ -89,9 +98,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const composed = useStore((state) => state.composing.get(id));
   // The composer holds it instead, and what was composed comes back after it.
   const edit = useStore((state) => state.editing.get(id));
-  const prompt = edit ?? composed;
-  const images = prompt?.images ?? [];
-  const sending = prompt?.pending === true;
+  const { text, images } = edit ?? composed ?? { text: "", images: [] };
+  const sending = useStore((state) => state.sending.has(id));
+  const saving = edit?.pending === true;
+  const error = useStore((state) => state.errors.get(id));
   const settings = useStore(
     (state) => state.server?.sessions.get(id)?.settings,
   );
@@ -127,11 +137,30 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const models =
     picking.find((setting) => setting.id === "model")?.choices ?? [];
   const running = phase === "running";
-  const change = (to: { text: string } | { images: readonly File[] }) =>
+  const change = (to: Partial<Composed>) =>
     edit ? store.revise(id, to) : store.compose(id, to);
+  const readOnly = archived || saving;
   const drop = dropTarget(
-    sending ? undefined : (files) => change({ images: [...images, ...files] }),
+    readOnly ? undefined : (files) => change({ images: [...images, ...files] }),
   );
+  const composing: Mode = archived
+    ? {
+        kind: "archived",
+        onUnarchive: linked ? () => void store.unarchive(id) : undefined,
+      }
+    : edit
+      ? {
+          kind: "edit",
+          prompt: edit.prompt,
+          onCancel: () => store.cancelEdit(id),
+          onSave: () => void store.saveEdit(id),
+        }
+      : running
+        ? {
+            kind: "turn",
+            onStop: linked ? () => void store.cancel(id) : undefined,
+          }
+        : { kind: "prompt" };
   return (
     <div className={styles.detail} {...drop}>
       {history === null ? (
@@ -144,47 +173,35 @@ export function SessionDetail({ id }: { id: SessionId }) {
       <div className={styles.bottom}>
         <div className={styles.waiting}>
           <Approvals session={id} />
-          <Queue session={id} />
         </div>
-        {refused !== null && (
-          <p role="status" className={styles.notice}>
-            Can’t change settings: {refused}
-          </p>
-        )}
-        {edit && (
-          <div role="status" className={styles.notice}>
-            <p>
-              Editing a queued prompt. If its turn begins first, it goes as it
-              was.
-            </p>
-            <Button disabled={sending} onClick={() => store.cancelEdit(id)}>
-              Cancel
-            </Button>
-          </div>
+        {error !== undefined ? (
+          <ComposerError>{error}</ComposerError>
+        ) : (
+          refused !== null && (
+            <ComposerError>{`Can’t change settings: ${refused}`}</ComposerError>
+          )
         )}
         <Composer
-          // Anew for each, so the keyboard goes to it.
-          key={edit?.prompt}
-          text={prompt?.text ?? ""}
+          text={text}
           images={images}
           directory={cwd}
           placeholder={
             archived
-              ? "This session is archived."
+              ? ""
               : edit
-                ? "Edit the queued prompt"
-                : placeholders[phase]
+                ? "Edit queued prompt"
+                : running
+                  ? "Steer this turn"
+                  : "Ask anything"
           }
-          readOnly={sending}
-          sendLabel={edit ? "Save" : running ? "Steer" : "Send"}
-          sendDisabled={archived || !linked || sending}
+          readOnly={readOnly}
+          mode={composing}
+          sendDisabled={readOnly || !linked || (sending && !edit)}
           onChange={change}
-          onSubmit={() => void (edit ? store.saveEdit(id) : store.send(id))}
-          onQueue={
-            running && !edit ? () => void store.send(id, true) : undefined
-          }
-          onStop={running && linked ? () => void store.cancel(id) : undefined}
-        />
+          onSubmit={(submit) => void store.send(id, submit)}
+        >
+          <Queue session={id} />
+        </Composer>
         <div className={styles.strip}>
           <div className={styles.pickers}>
             <ModelPicker
@@ -232,6 +249,8 @@ export function DraftDetail({ draft }: { draft: Draft }) {
       state.server && limitsOf(state.server.usage, draft.agent, settings),
   );
   const pending = draft.pending !== false;
+  const starting = draft.pending === "starting";
+  const error = useStore((state) => state.errors.get(draft.id));
   const drop = dropTarget(
     pending
       ? undefined
@@ -240,7 +259,11 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   );
   return (
     <div className={styles.detail} {...drop}>
-      <div className={styles.spacer} />
+      {starting ? (
+        <StartingTranscript text={draft.text} images={draft.images} />
+      ) : (
+        <div className={styles.spacer} />
+      )}
       <div className={styles.bottom}>
         {missing !== undefined && (
           <p role="status" className={styles.notice}>
@@ -293,16 +316,11 @@ export function DraftDetail({ draft }: { draft: Draft }) {
               },
             ]}
           />
-          {draft.pending === "starting" && (
-            <span role="status" className={styles.picker}>
-              <LoaderCircle aria-hidden className="spin" />
-              Starting…
-            </span>
-          )}
         </div>
+        {error !== undefined && <ComposerError>{error}</ComposerError>}
         <Composer
-          text={draft.text}
-          images={draft.images}
+          text={starting ? "" : draft.text}
+          images={starting ? [] : draft.images}
           directory={draft.cwd}
           placeholder="What should this session do?"
           readOnly={pending}

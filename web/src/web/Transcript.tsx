@@ -43,11 +43,12 @@ import {
 } from "./entries";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
-import { SentImages, ShownImage } from "./Images";
+import { Previews, SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { excerptOf } from "./markdownPreview";
 import { store, useStore, useWaiting } from "./store";
 import { waitingRows } from "./translate";
+import type { Composed } from "./unsent";
 import { ToolBodies } from "./ToolBodies";
 import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
 import styles from "./Transcript.module.css";
@@ -412,9 +413,7 @@ export function Transcript({ session }: { session: SessionId }) {
   const follow = useTranscriptFollow(readEarlier);
   const { jump } = follow;
   // What the user sends or answers takes them back to the end.
-  const sending = useStore(
-    (state) => state.composing.get(session)?.pending === true,
-  );
+  const sending = useStore((state) => state.sending.has(session));
   const answering = useStore((state) => state.answering);
   useEffect(() => {
     if (sending || answering.size > 0) jump();
@@ -473,6 +472,26 @@ export function Transcript({ session }: { session: SessionId }) {
           onClick={follow.jump}
         />
       )}
+    </div>
+  );
+}
+
+/** The transcript of a session yet to start: the prompt that starts it. */
+export function StartingTranscript({ text, images }: Composed) {
+  return (
+    <div className={styles.frame}>
+      <section aria-label="Transcript" className={styles.transcript}>
+        <ol className={styles.content}>
+          <li className={styles.waiting}>
+            <div className={styles.user}>
+              {text.trim() !== "" && (
+                <div className={styles.bubble}>{text}</div>
+              )}
+              <Previews files={images} onChange={undefined} />
+            </div>
+          </li>
+        </ol>
+      </section>
     </div>
   );
 }

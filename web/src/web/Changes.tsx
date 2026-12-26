@@ -1,6 +1,6 @@
 import {
   ChevronRight,
-  Diff as DiffIcon,
+  Split,
   LoaderCircle,
   SquareDot,
   SquareMinus,
@@ -79,7 +79,7 @@ export function ChangesToggle({ id }: { id: SessionId }) {
       aria-pressed={shown}
       onClick={() => store.togglePanel(id, "changes")}
     >
-      <DiffIcon aria-hidden />
+      <Split aria-hidden />
     </button>
   );
 }
@@ -97,7 +97,7 @@ export function Changes({ path }: { path: string }) {
   if (place) return <CheckoutChanges key={place.checkout.path} place={place} />;
   return surveyed ? (
     <EmptyState
-      icon={DiffIcon}
+      icon={Split}
       title="No Git Repository"
       description={`${path} is not in one.`}
     />
@@ -166,7 +166,7 @@ function Files({
   }
   if ("error" in files) return <p className={styles.note}>{files.error}</p>;
   if (files.value.length === 0) {
-    return <EmptyState icon={DiffIcon} title={none} />;
+    return <EmptyState icon={Split} title={none} />;
   }
   return (
     <ul className={styles.list}>

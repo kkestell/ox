@@ -8,11 +8,6 @@ import type { SessionId } from "./session";
 export type Composed = {
   text: string;
   images: readonly File[];
-  /**
-   * Set while it is on its way as a prompt. It cannot change meanwhile, so
-   * what is sent is what is shown.
-   */
-  pending: boolean;
 };
 
 export type Unsent = {
@@ -40,7 +35,7 @@ export function parseUnsent(text: string | null): Unsent {
     composing: new Map(
       composing.map(([session, composed]) => [
         session,
-        { ...composed, images: [], pending: false },
+        { ...composed, images: [] },
       ]),
     ),
   };

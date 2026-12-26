@@ -102,13 +102,13 @@ private struct Opening {
 // pageEntries is how many entries of a conversation the app reads at once.
 private let pageEntries = 100
 
-private let lostConnection = "lost connection to urd"
+private let lostConnection = "The connection to urd closed."
 // lostStopAndSend is a Stop and send the lost connection cut off, which may
 // have stopped the turn and sent the prompt.
 private let lostStopAndSend = "Connection lost. Check the transcript after reconnecting before sending again."
 // followUpGone is why the follow-up editor closed: urd no longer holds the
 // follow-up.
-private let followUpGone = "Follow-up is no longer queued; edits weren't sent"
+private let followUpGone = "That prompt is no longer queued. Your changes are in the composer."
 
 // NoticeKey is what a notification stands for, by its session: calls waiting
 // for approval, or its latest unread turn. A later turn's notice replaces the
@@ -203,8 +203,8 @@ public final class Store {
     // repositories stay as last told while the link is down.
     private var repositories = Repositories()
     // skills are the skills as of the list asked for when a draft last became
-    // a slash token, and none until it arrives.
-    public private(set) var skills: [Skill] = []
+    // a slash token, and nil until it arrives.
+    public private(set) var skills: Loaded<[Skill]>?
     // pairing is how devices pair with urd, as of its last reply.
     public private(set) var pairing: Loaded<DevicePairing>?
     // section is the part of the session list the sidebar shows.
@@ -477,15 +477,11 @@ public final class Store {
     }
 
     // select(item:) selects a session or draft, or none. The previous
-    // session's transcript and images are dropped, with their requests. Its
-    // open follow-up editor closes unless a save or removal is in flight. A
+    // session's transcript and images are dropped, with their requests. A
     // draft left with nothing in it ends, with any image it is loading.
     private func select(item: Selection?) {
         guard item != selection else { return }
         let left = selection
-        if case .session(let id) = left, case .editing = chats[id]?.followUpWork {
-            chats[id]!.followUpWork = nil
-        }
         selection = item
         selectionGroup = nil
         images = [:]
@@ -646,15 +642,15 @@ public final class Store {
         guard slashToken(draft(id)) != nil,
             let directory = newSession(id)?.form.workspaceID ?? session(id)?.directory
         else { return }
-        skills = []
+        skills = nil
         forget { $0 == .skills }
         ask(.listSkills(directory: directory), for: .skills)
     }
 
     private func settleSkills(_ outcome: Outcome) {
         switch outcome {
-        case .reply(.skills(let new)): skills = new
-        case .reply(.failure(let message)): logger.error("list the skills: \(message, privacy: .public)")
+        case .reply(.skills(let new)): skills = .value(new)
+        case .reply(.failure(let message)): skills = .failed(message)
         default: break
         }
     }
@@ -682,7 +678,15 @@ public final class Store {
 
     // offeredSkills are the skills the session's draft completes to.
     public func offeredSkills(_ id: String) -> [Skill] {
-        matchingSkills(draft: draft(id), skills: skills)
+        guard case .value(let skills) = skills else { return [] }
+        return matchingSkills(draft: draft(id), skills: skills)
+    }
+
+    // skillsFailure is why the session's draft, a slash token, completes to
+    // no skill: urd couldn't list them.
+    public func skillsFailure(_ id: String) -> String? {
+        guard slashToken(draft(id)) != nil, case .failed(let message) = skills else { return nil }
+        return message
     }
 
     // chooseSkill replaces the session's draft with the skill's command.
@@ -731,7 +735,7 @@ public final class Store {
             case .failure(let error): refused = error
             }
         }
-        if open, let refused { chats[id]!.followUpError = refused.message }
+        if open, let refused { chats[id]!.error = refused.message }
     }
 
     // attach adds images to the session's draft, or shows why they were
@@ -795,7 +799,7 @@ public final class Store {
     // state, one request at a time.
     public func canConfigure(_ id: String) -> Bool { free(id) != nil }
 
-    // settingMenus are the session's model, effort, and permission mode menus.
+    // settingMenus are the session's model, effort, and approvals menus.
     public func settingMenus(_ id: String) -> [SettingMenu] {
         guard let session = session(id) else { return [] }
         return session.menus(
@@ -803,12 +807,67 @@ public final class Store {
             enabled: canConfigure(id))
     }
 
-    // limits are the limits of the subscription that pays for the session,
-    // once an agent on it has told.
+    // picking is what the session or draft runs on, and what else it could.
+    // A session keeps its harness. A change on its way doesn't disable it, so
+    // the picker doesn't blink at each.
+    public func picking(_ id: String) -> ModelPicking? {
+        if let form = newSession(id)?.form {
+            let groups = modelGroups
+            let model = groups.first { $0.id == form.harness }?.models.first { $0.id == form.picks.model }
+            return ModelPicking(
+                harness: harness(form.harness), groups: groups, model: form.picks.model,
+                efforts: model?.efforts ?? [], effort: form.picks.effort, enabled: !creating(id))
+        }
+        guard let session = session(id) else { return nil }
+        let menus = settingMenus(id)
+        let (model, effort) = (menus[0], menus[1])
+        let harness = harness(session.harness)
+        let models = model.choices.map { Model(id: $0.value, name: $0.name, efforts: []) }
+        return ModelPicking(
+            harness: harness, groups: [ModelGroup(harness: harness, models: models, note: nil)],
+            model: model.current.isEmpty ? nil : model.current, efforts: effort.choices, effort: effort.current,
+            enabled: model.enabled || chat(id).pending != nil)
+    }
+
+    private func harness(_ id: String) -> HarnessInfo {
+        harnesses.first { $0.id == id } ?? HarnessInfo(id: id, name: id)
+    }
+
+    // pickModel puts the session or draft on one of its picking's models.
+    public func pickModel(_ id: String, harness: String, model: String) {
+        guard newSession(id) == nil else { return chooseModel(id, harness: harness, model: model) }
+        if model != picking(id)?.model { configure(id, SettingChange(.model, model)) }
+    }
+
+    // pickEffort puts the session or draft on one of its picking's efforts.
+    public func pickEffort(_ id: String, _ effort: String) {
+        guard newSession(id) == nil else { return chooseEffort(id, effort) }
+        if effort != picking(id)?.effort { configure(id, SettingChange(.effort, effort)) }
+    }
+
+    // approvals is the session's or draft's approval mode, as a menu.
+    public func approvals(_ id: String) -> SettingMenu? {
+        guard let form = newSession(id)?.form else { return settingMenus(id).last }
+        return approvalsMenu(form.mode.rawValue, enabled: !creating(id))
+    }
+
+    // setApprovals puts the session or draft in one of the modes.
+    public func setApprovals(_ id: String, _ mode: ApprovalMode) {
+        guard var form = newSession(id)?.form else {
+            return configure(id, SettingChange(.mode, mode.rawValue))
+        }
+        form.mode = mode
+        editNewSession(id, form)
+    }
+
+    // limits are the limits of the subscription that pays for the session or
+    // draft, once an agent on it has told.
     public func limits(_ id: String) -> [UsageLimit] {
-        guard let session = session(id) else { return [] }
-        let model = session.chosen("model") ?? ""
-        return usage.first { $0.harness == session.harness && model.hasPrefix($0.models) }?.limits ?? []
+        let on: (harness: String, model: String?)? =
+            if let form = newSession(id)?.form { (form.harness, form.picks.model) }
+            else { session(id).map { ($0.harness, $0.chosen("model")) } }
+        guard let on else { return [] }
+        return usage.first { $0.harness == on.harness && (on.model ?? "").hasPrefix($0.models) }?.limits ?? []
     }
 
     // error is what the composer says is wrong: with the last request, or with
@@ -1049,7 +1108,7 @@ public final class Store {
     public func openFollowUp(_ id: String, _ row: FollowUp) {
         guard canOpenFollowUp(id), followUps(id).contains(where: { $0.id == row.id }) else { return }
         chats[id, default: Chat()].followUpWork = .editing(FollowUpDraft(id: row.id))
-        chats[id]!.followUpError = nil
+        chats[id]!.error = nil
         // A save sends every image the follow-up keeps.
         for image in row.images { loadImage(image) }
     }
@@ -1109,12 +1168,12 @@ public final class Store {
     public func saveFollowUp(_ id: String) {
         guard canSaveFollowUp(id), let editor = followUpEditor(id), let images = images(of: editor) else { return }
         guard fits(images) else {
-            chats[id]!.followUpError = AttachError.tooLarge.message
+            chats[id]!.error = AttachError.tooLarge.message
             return
         }
         ask(.editPrompt(session: id, prompt: editor.row.id, text: editor.text, images: images), for: .followUp(id))
         chats[id]!.followUpWork = .saving(editor.draft)
-        chats[id]!.followUpError = nil
+        chats[id]!.error = nil
     }
 
     // removeFollowUp asks urd to drop one of the session's follow-ups. An
@@ -1124,13 +1183,13 @@ public final class Store {
         let editing = chat(id).followUpWork?.editor
         guard ask(.removePrompt(session: id, prompt: row.id), for: .followUp(id)) else { return }
         chats[id, default: Chat()].followUpWork = .removing(row.id, editing: editing)
-        chats[id]!.followUpError = nil
+        chats[id]!.error = nil
     }
 
     // settleFollowUp settles a save or removal. A saved edit closes the
     // editor. A failed save reopens it, unless urd no longer holds its
-    // follow-up, and a removal returns to the editor it kept open. Either
-    // failure shows why.
+    // follow-up, whose changes return to the composer. A removal returns to
+    // the editor it kept open. Either failure shows why.
     private func settleFollowUp(_ id: String, _ outcome: Outcome) {
         guard let work = chats[id]?.followUpWork else { return }
         let error: String? = switch outcome {
@@ -1146,19 +1205,31 @@ public final class Store {
                 chats[id]!.followUpWork = nil
                 return
             }
-            let held = followUps(id).contains { $0.id == draft.id }
-            chats[id]!.followUpWork = held ? .editing(draft) : nil
-            chats[id]!.followUpError = held ? error : followUpGone
+            guard followUps(id).contains(where: { $0.id == draft.id }) else {
+                chats[id]!.followUpWork = nil
+                return recover(id, draft)
+            }
+            chats[id]!.followUpWork = .editing(draft)
+            chats[id]!.error = error
         case .removing(_, let editing):
             chats[id]!.followUpWork = editing.map(FollowUpWork.editing)
             // A removal that succeeds leaves the error standing, which may
             // say an edit was lost meanwhile.
-            if let error { chats[id]!.followUpError = error }
+            if let error { chats[id]!.error = error }
         }
     }
 
+    // recover returns what the user changed of a follow-up that urd no longer
+    // holds to the composer, and says so.
+    private func recover(_ id: String, _ draft: FollowUpDraft) {
+        guard draft.text != nil || !draft.added.isEmpty else { return }
+        let changes = Outgoing(id: UUID().uuidString, text: draft.text ?? "", images: draft.added)
+        chats[id]!.restore(changes, to: &texts[id, default: ""])
+        chats[id]!.error = followUpGone
+    }
+
     // reconcileFollowUpWork closes the session's editor when urd no longer
-    // holds its follow-up, and says the edits were not sent. A save in
+    // holds its follow-up, whose changes return to the composer. A save in
     // flight is left to its reply.
     private func reconcileFollowUpWork(_ id: String) {
         guard let work = chats[id]?.followUpWork, let draft = work.editor,
@@ -1167,12 +1238,12 @@ public final class Store {
         switch work {
         case .editing:
             chats[id]!.followUpWork = nil
-            chats[id]!.followUpError = followUpGone
+            recover(id, draft)
         case .saving:
             break
         case .removing(let row, _):
             chats[id]!.followUpWork = .removing(row, editing: nil)
-            chats[id]!.followUpError = followUpGone
+            recover(id, draft)
         }
     }
 

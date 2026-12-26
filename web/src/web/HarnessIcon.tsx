@@ -13,5 +13,18 @@ export function HarnessIcon({ agent }: { agent: AgentId }) {
       </svg>
     );
   }
+  if (agent === "ur") {
+    // The line of the app icon's U, icon.svg.
+    return (
+      <svg viewBox="0 0 553 553" aria-hidden className={styles.ur}>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="103"
+          d="M51.5 0V276.5A225 225 0 0 0 501.5 276.5V0"
+        />
+      </svg>
+    );
+  }
   return null;
 }

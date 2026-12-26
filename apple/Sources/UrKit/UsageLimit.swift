@@ -24,6 +24,14 @@ extension UsageLimit {
         return short
     }
 
+    /// How much is used of a limit at `now`, such as "5h 78%".
+    public func summary(at now: Date) -> String {
+        switch reading(at: now) {
+        case .reset: "\(name) reset"
+        case .current(let percent, _, _): "\(name) \(percent)%"
+        }
+    }
+
     /// The share used, from 0 to 1.
     public var usedFraction: Double { min(max(usedPercent / 100, 0), 1) }
 

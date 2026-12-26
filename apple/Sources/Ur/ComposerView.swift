@@ -4,15 +4,14 @@ import SwiftUI
 import UIKit
 #endif
 
-// ComposerView is the box under the transcript. The skill menu, any waiting
-// approval, and the session's follow-ups sit above the attached images and the
-// prompt row, which holds the attach button, editor, and action buttons.
-// While the session works, Stop stops it, as Escape does while the prompt
-// shows, and a typed prompt steers the turn. Steer's menu can also queue
-// it or stop the turn and send it. Otherwise the prompt sends. Editing a
-// follow-up turns the prompt into its editor, with Cancel and Save. A slash
-// token opens the skill menu. While an approval waits, the prompt stays
-// editable and a prompt sent then queues behind the approval.
+// ComposerView is the box under the transcript, with the calls waiting for
+// approval on cards above it. In the box, the skill menu and the session's
+// follow-ups sit above the attached images and the prompt row, which holds the
+// attach button, editor, and action buttons. While the session works, Stop
+// stops it, as Escape does while the prompt shows, and a typed prompt steers
+// the turn or is queued for after it. Steer's menu can also stop the turn and
+// send it. Otherwise the prompt sends. Editing a follow-up turns the prompt
+// into its editor, with Cancel and Save. A slash token opens the skill menu.
 struct ComposerView: View {
     let store: Store
     let session: String
@@ -51,8 +50,13 @@ struct ComposerView: View {
         followUp != nil || store.draft(session) == dismissed ? [] : store.offeredSkills(session)
     }
 
+    // skillsFailure is what the menu shows in their place if urd can't list
+    // them.
+    private var skillsFailure: String? { followUp == nil ? store.skillsFailure(session) : nil }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            ApprovalsView(store: store, session: session)
             if let error = store.error(session) {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -64,8 +68,14 @@ struct ComposerView: View {
                     .controlSize(.small)
             }
             let skills = menuSkills
-            // The menu and approvals fade in as the glass grows around them.
-            VStack(spacing: 0) {
+            // The menu fades in as the glass grows around it.
+            VStack(alignment: .leading, spacing: 0) {
+                if let skillsFailure {
+                    Text("Can’t list skills: \(skillsFailure)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding([.horizontal, .top], boxPadding)
+                }
                 if !skills.isEmpty {
                     SkillMenu(skills: skills, highlighted: min(highlighted, skills.count - 1)) {
                         store.chooseSkill(session, $0)
@@ -77,7 +87,6 @@ struct ComposerView: View {
             .clipShape(RoundedRectangle(cornerRadius: boxCornerRadius))
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
             .animation(.smooth, value: skills)
-            .animation(.smooth, value: store.front(session)?.id)
         }
         .onChange(of: store.draft(session)) { _, draft in
             highlighted = 0
@@ -88,22 +97,13 @@ struct ComposerView: View {
         .padding([.horizontal, .top], 12)
     }
 
+    private var archived: Bool { store.listing?.sessions[session]?.archived == true }
+
     // An archived session's box is dimmed and read-only, with Unarchive
     // over its prompt.
     private var box: some View {
-        let archived = store.listing?.sessions[session]?.archived == true
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             Group {
-                if let approval = store.front(session) {
-                    PendingView(store: store, session: session, approval: approval)
-                    Divider()
-                }
-                if let error = chat.followUpError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("follow-up-error")
-                }
                 FollowUpsView(store: store, session: session)
                 images
                     .disabled(archived || followUp?.editable == false)
@@ -161,11 +161,13 @@ struct ComposerView: View {
         }
     }
 
-    // placeholder is what the empty editor shows: that it edits a
-    // follow-up, or that a prompt steers the turn.
+    // placeholder is what the empty editor shows: what a prompt would do. An
+    // archived session shows Unarchive there.
     private var placeholder: String? {
+        if archived { return nil }
         if followUp != nil { return editQueued }
-        return store.canSteer(session) ? "Steer this turn" : nil
+        if store.newSession(session) != nil { return "What should this session do?" }
+        return store.canSteer(session) ? "Steer this turn" : "Ask anything"
     }
 
     // editor grows with its text from one line to eight. A hidden copy of the
@@ -256,9 +258,9 @@ struct ComposerView: View {
 
     // actions are Cancel and Save while a follow-up is edited. Otherwise
     // they are Stop while the session works, and, unless it works with a
-    // blank draft, Steer while a typed prompt can steer the turn, or Send.
-    // Steer's context menu, and on Mac the Send menu beside it, also queue
-    // the prompt or stop the turn and send it.
+    // blank draft, Send, which is Steer with Queue beside Stop while a typed
+    // prompt can steer the turn. Steer's context menu, and on Mac the Send menu
+    // beside it, also stop the turn and send the prompt.
     @ViewBuilder private var actions: some View {
         HStack(spacing: 8) {
             if let followUp {
@@ -270,13 +272,22 @@ struct ComposerView: View {
             } else {
                 let working = store.isWorking(session)
                 let typed = store.sendable(session)
+                let steer = typed && store.canSteer(session)
+                if steer {
+                    Button { send(.queue) } label: { Image(systemName: "text.badge.plus") }
+                        .buttonStyle(.plain)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .disabled(!store.canSubmit(session, .queue))
+                        .help(queuePrompt)
+                        .accessibilityLabel(queuePrompt)
+                }
                 if working {
                     actionButton("Stop", symbol: "stop.circle.fill", enabled: store.canStop(session)) {
                         store.interrupt(session)
                     }
                 }
                 if !working || typed {
-                    let steer = typed && store.canSteer(session)
 #if os(macOS)
                     if steer {
                         Menu { sendMenu } label: { Image(systemName: "chevron.down") }
@@ -307,9 +318,9 @@ struct ComposerView: View {
     // offered only while it can also be queued.
     @ViewBuilder private var sendMenu: some View {
         Group {
-            Button("Steer now", systemImage: "arrow.turn.down.right") { send(.send) }
-            Button("Queue for after this turn", systemImage: "text.badge.plus") { send(.queue) }
-            Button("Stop and send", systemImage: "stop") { send(.stopAndSend) }
+            Button("Steer Now", systemImage: "arrow.turn.down.right") { send(.send) }
+            Button(queuePrompt, systemImage: "text.badge.plus") { send(.queue) }
+            Button("Stop and Send", systemImage: "stop") { send(.stopAndSend) }
         }
         .disabled(!store.canSubmit(session, .queue))
     }
@@ -355,29 +366,44 @@ struct ComposerView: View {
     }
 }
 
-private let editQueued = "Edit queued message"
+private let editQueued = "Edit queued prompt"
+private let queuePrompt = "Queue for After This Turn"
 
-// StatusLine is the line under the composer, outside the transcript, so the
-// transcript fades under the composer and never shows behind the line.
-struct StatusLine<Content: View>: View {
-    @ViewBuilder let content: Content
+// StatusLine is the line under the composer: what the session or draft runs
+// on, its approvals, and the limits of what pays for it. It is outside the
+// transcript, so the transcript fades under the composer and never shows
+// behind the line.
+struct StatusLine: View {
+    let store: Store
+    let session: String
+    let limits: [UsageLimit]
 
     var body: some View {
-        HStack(spacing: 12) { content }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, boxPadding)
-            .frame(maxWidth: 800)
-            .frame(maxWidth: .infinity)
-            .padding(12)
+        HStack(spacing: 12) {
+            ModelButton(store: store, session: session)
+#if os(macOS)
+                // The usage gives up its bars before the model's name is cut.
+                .layoutPriority(1)
+#endif
+            ApprovalsMenu(store: store, session: session)
+            Spacer(minLength: 0)
+            UsageStatus(limits: limits)
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, boxPadding)
+        .frame(maxWidth: 800)
+        .frame(maxWidth: .infinity)
+        .padding(12)
     }
 }
 
 // UsageStatus shows subscription usage in the status line. On iPhone and in
-// narrow Mac windows the limits stack in a popover.
-struct UsageStatus: View {
+// narrow Mac windows that is how much of the shortest limit is used, which
+// opens a popover of them all.
+private struct UsageStatus: View {
     let limits: [UsageLimit]
     @State private var showingPopover = false
 
@@ -398,18 +424,17 @@ struct UsageStatus: View {
         Button {
             showingPopover = true
         } label: {
-            Image(systemName: "gauge.with.dots.needle.50percent")
-#if os(iOS)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-#endif
+            TimelineView(.everyMinute) { timeline in
+                if let limit = limits.min(by: { $0.seconds < $1.seconds }) {
+                    UsageSummary(limit: limit, now: timeline.date)
+                }
+            }
+            .statusTarget()
         }
         .buttonStyle(.plain)
-#if os(iOS)
-        // Expand the tap target without moving the icon or the composer.
-        .padding(-13)
-#endif
+        .fixedSize()
         .accessibilityLabel("Usage")
+        .accessibilityValue(limits.min { $0.seconds < $1.seconds }?.summary(at: .now) ?? "")
         .popover(isPresented: $showingPopover, arrowEdge: .bottom) {
             popoverContent
         }
@@ -460,9 +485,26 @@ struct UsageStatus: View {
     }
 }
 
+// UsageSummary is how much is used of a limit, such as "5h 22%".
+private struct UsageSummary: View {
+    let limit: UsageLimit
+    let now: Date
+
+    var body: some View {
+        switch limit.reading(at: now) {
+        case .reset: Text("\(limit.name) reset")
+        case .current(let percent, let pace, _):
+            HStack(spacing: 6) {
+                Text(limit.name)
+                Text("\(percent)%").foregroundStyle(pace?.color ?? .primary)
+            }
+        }
+    }
+}
+
 // UsageLine is the session's subscription usage, one horizontal bar section
 // per limit, refreshed each minute.
-struct UsageLine: View {
+private struct UsageLine: View {
     let limits: [UsageLimit]
 
     var body: some View {
@@ -547,147 +589,6 @@ extension UsageLimit.Pace {
     }
 }
 
-private extension ApprovalMode {
-    var symbol: String {
-        switch self {
-        case .manual: "hand.raised"
-        case .yolo: "bolt"
-        }
-    }
-}
-
-// SettingsMenus are a session's model, effort, and permission mode menus. A
-// change shows its value at once.
-struct SettingsMenus: View {
-    let store: Store
-    let session: String
-    let harness: String
-
-    var body: some View {
-        let menus = store.settingMenus(session)
-        Menu {
-            ForEach(menus, id: \.title) { SettingPicker(store: store, session: session, menu: $0).pickerStyle(.menu) }
-        } label: {
-            SettingsLabel(
-                harness: harness, model: name(menus, .model), effort: name(menus, .effort),
-                mode: menus.first { $0.field == .mode }.flatMap { ApprovalMode(rawValue: $0.current) })
-        }
-        .settingsMenuStyle()
-        .accessibilityIdentifier("composer-settings")
-    }
-
-    private func name(_ menus: [SettingMenu], _ field: SettingMenu.Field) -> String? {
-        guard let menu = menus.first(where: { $0.field == field }), !menu.current.isEmpty else { return nil }
-        return menu.choices.first { $0.value == menu.current }?.name ?? menu.current
-    }
-}
-
-// SettingPicker is one of a session's setting menus as a picker. Choosing
-// another value configures the session.
-struct SettingPicker: View {
-    let store: Store
-    let session: String
-    let menu: SettingMenu
-
-    var body: some View {
-        Picker(
-            menu.title,
-            selection: Binding(
-                get: { menu.current },
-                set: { if $0 != menu.current { store.configure(session, SettingChange(menu.field, $0)) } })
-        ) {
-            ForEach(menu.choices, id: \.value) { Text($0.name).tag($0.value) }
-        }
-        .disabled(!menu.enabled)
-    }
-}
-
-// SettingsLabel is the composer's settings menu button: the harness's icon,
-// the model, the effort beside it in secondary text, and the permission mode's
-// icon.
-struct SettingsLabel: View {
-    let harness: String
-    let model: String?
-    let effort: String?
-    let mode: ApprovalMode?
-
-    var body: some View {
-        HStack(spacing: 5) {
-            HarnessIcon(harness: harness)
-            if let model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
-            if let effort { Text(effort).foregroundStyle(.secondary) }
-            if let mode {
-                Image(systemName: mode.symbol)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(mode.name)
-            }
-        }
-        .font(labelFont)
-        .lineLimit(1)
-    }
-
-#if os(iOS)
-    private let labelFont = Font.subheadline
-#else
-    private let labelFont = Font.callout
-#endif
-}
-
-// NewSessionMenus are a new-session draft's settings menu: the model grouped
-// by harness, the effort, and the permission mode. Nothing changes while the
-// creation is in flight.
-struct NewSessionMenus: View {
-    let store: Store
-    let draft: NewSession
-
-    var body: some View {
-        let form = draft.form
-        let groups = store.modelGroups
-        let model = groups.first { $0.id == form.harness }?.models.first { $0.id == form.picks.model }
-        let efforts = model?.efforts ?? []
-        Menu {
-            Group {
-                Picker("Model", selection: chosen) {
-                    ForEach(groups) { group in
-                        Section(group.harness.name) {
-                            if let note = group.note { Text(note).selectionDisabled() }
-                            ForEach(group.models, id: \.id) { model in
-                                Text(model.name).tag(ModelChoice(harness: group.id, model: model.id))
-                            }
-                        }
-                    }
-                }
-                Picker(
-                    "Effort",
-                    selection: Binding(
-                        get: { form.picks.effort ?? "" }, set: { store.chooseEffort(draft.id, $0) })
-                ) {
-                    ForEach(efforts, id: \.value) { Text($0.name).tag($0.value) }
-                }
-                .disabled(efforts.count < 2)
-                Picker("Permission Mode", selection: newSessionBinding(store, draft, \.mode)) {
-                    ForEach(ApprovalMode.allCases, id: \.self) { Text($0.name).tag($0) }
-                }
-            }
-            .pickerStyle(.menu)
-        } label: {
-            SettingsLabel(
-                harness: form.harness, model: model?.name ?? form.picks.model,
-                effort: efforts.first { $0.value == form.picks.effort }?.name, mode: form.mode)
-        }
-        .settingsMenuStyle()
-        .accessibilityIdentifier("composer-settings")
-        .disabled(store.creating(draft.id))
-    }
-
-    // chosen is the Model menu's selection: a harness and one of its models.
-    private var chosen: Binding<ModelChoice> {
-        Binding(
-            get: { ModelChoice(harness: draft.form.harness, model: draft.form.picks.model ?? "") },
-            set: { store.chooseModel(draft.id, harness: $0.harness, model: $0.model) })
-    }
-}
-
 extension View {
     // settingsMenuStyle shows a composer menu as its label alone and lists its
     // items in their written order, although the menu opens upward, in the
@@ -706,34 +607,15 @@ extension View {
     }
 }
 
-// newSessionBinding edits one field of the draft's form through the store.
-@MainActor
-func newSessionBinding<Value>(
-    _ store: Store, _ draft: NewSession, _ field: WritableKeyPath<NewSessionForm, Value>
-) -> Binding<Value> {
-    Binding(
-        get: { draft.form[keyPath: field] },
-        set: { value in
-            guard var form = store.newSession(draft.id)?.form else { return }
-            form[keyPath: field] = value
-            store.editNewSession(draft.id, form)
-        })
-}
-
-private struct ModelChoice: Hashable {
-    let harness: String
-    let model: String
-}
-
 // defaultActionSize is the action button's diameter at the default text
 // size, and boxPadding and boxCornerRadius shape the box, at each platform's
 // scale.
 #if os(macOS)
 private let defaultActionSize: CGFloat = 26
-private let boxPadding: CGFloat = 10
-private let boxCornerRadius: CGFloat = 18
+let boxPadding: CGFloat = 10
+let boxCornerRadius: CGFloat = 18
 #else
 private let defaultActionSize: CGFloat = 32
-private let boxPadding: CGFloat = 12
-private let boxCornerRadius: CGFloat = 24
+let boxPadding: CGFloat = 12
+let boxCornerRadius: CGFloat = 24
 #endif

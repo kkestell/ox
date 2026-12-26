@@ -1,11 +1,22 @@
-import { ArrowUp, ImagePlus, ListPlus, Square } from "lucide-react";
-import { useRef } from "react";
-import { IconButton } from "./Button";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  CornerDownRight,
+  ListPlus,
+  Plus,
+  Square,
+} from "lucide-react";
+import { type ReactNode, useId, useRef } from "react";
+import { Button, IconButton } from "./Button";
+import { classNames } from "./classNames";
 import styles from "./Composer.module.css";
 import { Previews } from "./Images";
 import { keyboardOnScreen } from "./keyboard";
-import { blank } from "./model";
+import { Menu, type MenuHandle, menuTrigger } from "./Menu";
+import { blank, type Submit } from "./model";
 import { useSkillMenu } from "./SkillMenu";
+import type { Composed } from "./unsent";
 
 /**
  * The files a paste brings, unless it is of rich text, which some apps copy
@@ -23,12 +34,28 @@ function caretToEnd(editor: HTMLTextAreaElement | null) {
   editor.scrollTop = editor.scrollHeight;
 }
 
+/** What the composer's buttons do besides sending a prompt. */
+export type Mode =
+  | { kind: "prompt" }
+  /** A turn runs. Stop ends it, once it can, and a prompt steers it. */
+  | { kind: "turn"; onStop: (() => void) | undefined }
+  /** The queued prompt `prompt` is in the composer, to save or leave. */
+  | {
+      kind: "edit";
+      prompt: number;
+      onCancel: () => void;
+      onSave: () => void;
+    }
+  /** Nothing can be sent until the user unarchives the session. */
+  | { kind: "archived"; onUnarchive: (() => void) | undefined };
+
+const queueLabel = "Queue for After This Turn";
+
 /**
  * Where the user writes a prompt and attaches images, by picking or pasting
- * them. Return sends it and Shift-Return starts a new line. Given `onStop`, as
- * while a turn runs, Stop shows beside the send button, which `sendLabel`
- * names. Given `onQueue`, a button and Command-Return or Control-Return queue
- * the prompt instead. A `/` at the start brings up the skills in `directory`.
+ * them, under `children`. Return sends it and Shift-Return starts a new line,
+ * as Return does on a phone. During a turn, Command-Return or Control-Return
+ * queues it. A `/` at the start brings up the skills in `directory`.
  */
 export function Composer({
   text,
@@ -36,46 +63,55 @@ export function Composer({
   directory,
   placeholder,
   readOnly = false,
-  sendLabel = "Send",
+  mode = { kind: "prompt" },
   sendDisabled,
   onChange,
   onSubmit,
-  onQueue,
-  onStop,
-}: {
-  text: string;
-  images: readonly File[];
+  children,
+}: Composed & {
   /** Where the prompt's agent works. */
   directory: string;
   placeholder: string;
   /** Whether the prompt cannot change, as while it is being sent. */
   readOnly?: boolean;
-  sendLabel?: string;
+  mode?: Mode;
   /** Whether a prompt cannot be sent now; it stays editable. */
   sendDisabled: boolean;
-  onChange: (change: { text: string } | { images: readonly File[] }) => void;
-  onSubmit: () => void;
-  onQueue?: (() => void) | undefined;
-  onStop?: (() => void) | undefined;
+  onChange: (change: Partial<Composed>) => void;
+  onSubmit: (submit: Submit) => void;
+  children?: ReactNode;
 }) {
   const picker = useRef<HTMLInputElement>(null);
-  const sendable = !sendDisabled && !blank({ text, images });
+  const written = !blank({ text, images });
+  const sendable = !sendDisabled && written;
   const skills = useSkillMenu(text, directory, (completed) =>
     onChange({ text: completed }),
   );
   const attach = (files: readonly File[]) =>
     onChange({ images: [...images, ...files] });
+  const submit = (how: Submit) => {
+    if (!sendable) return;
+    if (mode.kind === "edit") {
+      mode.onSave();
+      return;
+    }
+    onSubmit(how);
+    // So the reply has the screen.
+    if (keyboardOnScreen()) (document.activeElement as HTMLElement).blur();
+  };
+  const archived = mode.kind === "archived";
   return (
     <form
-      className={styles.surface}
+      className={classNames(styles.surface, archived && styles.archived)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (sendable) onSubmit();
+        submit("send");
       }}
     >
       {!readOnly && skills.menu && (
         <div className={styles.skills}>{skills.menu}</div>
       )}
+      {children}
       <Previews
         files={images}
         onChange={readOnly ? undefined : (left) => onChange({ images: left })}
@@ -94,12 +130,14 @@ export function Composer({
         }}
       />
       <IconButton
-        icon={ImagePlus}
+        icon={Plus}
         label="Attach Images"
         disabled={readOnly}
         onClick={() => picker.current?.click()}
       />
       <textarea
+        // Anew for each prompt, so the keyboard goes to it.
+        key={mode.kind === "edit" ? mode.prompt : undefined}
         ref={caretToEnd}
         className={styles.editor}
         aria-label="Prompt"
@@ -121,36 +159,146 @@ export function Composer({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (!readOnly && skills.onKeyDown(event)) return;
-          if (event.key !== "Enter" || event.shiftKey) return;
+          if (event.key !== "Enter" || event.shiftKey || keyboardOnScreen()) {
+            return;
+          }
           event.preventDefault();
-          if (onQueue && (event.metaKey || event.ctrlKey)) {
-            if (sendable) onQueue();
-          } else event.currentTarget.form?.requestSubmit();
+          const queues =
+            mode.kind === "turn" && (event.metaKey || event.ctrlKey);
+          submit(queues ? "queue" : "send");
         }}
       />
-      {onQueue && (
+      {mode.kind === "edit" ? (
+        <>
+          <Button
+            className={styles.cancel}
+            disabled={readOnly}
+            onClick={mode.onCancel}
+          >
+            Cancel
+          </Button>
+          <IconButton
+            icon={Check}
+            label="Save"
+            type="submit"
+            className={styles.action}
+            disabled={!sendable}
+          />
+        </>
+      ) : mode.kind === "turn" ? (
+        <TurnActions
+          written={written}
+          sendable={sendable}
+          onStop={mode.onStop}
+          onSubmit={submit}
+        />
+      ) : (
         <IconButton
-          icon={ListPlus}
-          label="Queue for After This Turn"
+          icon={ArrowUp}
+          label="Send"
+          type="submit"
+          className={styles.action}
           disabled={!sendable}
-          onClick={onQueue}
         />
       )}
-      {onStop && (
+      {archived && (
+        <div className={styles.unarchive}>
+          <Button
+            variant="prominent"
+            disabled={!mode.onUnarchive}
+            onClick={mode.onUnarchive}
+          >
+            Unarchive
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+/**
+ * Stop, with the ways to send a prompt once one is written: Queue, and Steer
+ * with a menu of them all, from the button beside it or a long press.
+ */
+function TurnActions({
+  written,
+  sendable,
+  onStop,
+  onSubmit,
+}: {
+  written: boolean;
+  sendable: boolean;
+  onStop: (() => void) | undefined;
+  onSubmit: (submit: Submit) => void;
+}) {
+  const id = useId();
+  const menu = useRef<MenuHandle>(null);
+  const touch = keyboardOnScreen();
+  return (
+    <>
+      {written && (
         <IconButton
-          icon={Square}
-          label="Stop"
-          className={styles.action}
-          onClick={onStop}
+          icon={ListPlus}
+          label={queueLabel}
+          disabled={!sendable}
+          onClick={() => onSubmit("queue")}
         />
       )}
       <IconButton
-        icon={ArrowUp}
-        label={sendLabel}
-        type="submit"
-        className={styles.action}
-        disabled={!sendable}
+        icon={Square}
+        label="Stop"
+        className={classNames(styles.action, styles.stop)}
+        disabled={!onStop}
+        onClick={onStop}
       />
-    </form>
+      {written && !touch && (
+        <IconButton
+          icon={ChevronDown}
+          label="Send Menu"
+          aria-haspopup="menu"
+          className={styles.more}
+          popoverTarget={id}
+          disabled={!sendable}
+        />
+      )}
+      {written && (
+        <>
+          <IconButton
+            icon={CornerDownRight}
+            label="Steer"
+            type="submit"
+            className={styles.action}
+            disabled={!sendable}
+            {...(touch && menuTrigger(menu))}
+          />
+          <Menu
+            id={id}
+            ref={menu}
+            label="Send Menu"
+            {...(!touch && { align: "end" })}
+            items={[
+              {
+                id: "steer",
+                label: "Steer Now",
+                icon: CornerDownRight,
+                onSelect: () => onSubmit("send"),
+              },
+              {
+                id: "queue",
+                label: queueLabel,
+                icon: ListPlus,
+                onSelect: () => onSubmit("queue"),
+              },
+              {
+                id: "stop",
+                label: "Stop and Send",
+                icon: Square,
+                onSelect: () => onSubmit("stopAndSend"),
+              },
+            ]}
+          />
+        </>
+      )}
+    </>
   );
 }

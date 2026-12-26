@@ -132,19 +132,21 @@ class UrUITestCase: XCTestCase {
         entry.tap()
     }
 
-    // choose opens the composer's settings menu and picks item from its
-    // submenu.
-    func choose(_ submenu: String, _ item: String) {
-        let settings = app.buttons["composer-settings"]
-        expectExists(settings)
-        settings.tap()
-        onScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", submenu))).tap()
-        onScreen(app.buttons.matching(named(item))).tap()
+    // chooseModel picks model in the composer's picker, and closes the picker.
+    func chooseModel(_ model: String) {
+        let button = app.buttons["composer-model"]
+        expectExists(button)
+        button.tap()
+        let row = onScreen(app.buttons.matching(named(model)))
+        row.tap()
+        expect(row, "isSelected == true")
+        app.navigationBars["Model"].buttons["Close"].tap()
+        expectGone(row)
     }
 
-    // settingsShow waits until the composer's settings menu shows model.
-    func settingsShow(_ model: String, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
-        expect(app.buttons["composer-settings"], "label CONTAINS %@", model, file: file, line: line)
+    // modelShows waits until the composer shows model.
+    func modelShows(_ model: String, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        expect(app.buttons["composer-model"], "label CONTAINS %@", model, file: file, line: line)
     }
 
     // back taps the navigation bar's back button.

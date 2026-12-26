@@ -194,21 +194,20 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("12-session-menu", menuItem("Archive"));
   await menuItem("Archive").click();
   await button("Archived").click();
-  await capture(
-    "14-archived",
-    tab.getByPlaceholder("This session is archived."),
-  );
+  await capture("14-archived", button("Unarchive"));
 
   const delayed = await draft("delayed", "Check startup");
   await button("Send").click();
-  await capture("15-starting-session", tab.getByText("Starting…"));
+  await capture(
+    "15-starting-session",
+    transcript.getByText("Check startup", { exact: true }),
+  );
   await Bun.write(join(delayed, "start"), "");
   await echoed("Check startup");
   await ready.waitFor();
   await draft("startup", "Check startup errors");
   await button("Send").click();
-  await capture("16-agent-failure", tab.getByRole("alertdialog"));
-  await button("OK").click();
+  await capture("16-agent-failure", tab.getByText("fixture startup failed"));
   const fail = join(root, "data/ur/fail");
   await Bun.write(fail, "Not logged in\n");
   await draft("unlisted", "Check the model list");
@@ -339,13 +338,15 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const file = { name: "red.png", mimeType: "image/png", buffer: chart };
   await attach.setInputFiles([file, { ...file, name: "green.png" }]);
   await send("Compare these to the design.", "Queue for After This Turn");
-  await queue.getByRole("img", { name: "2 images" }).waitFor();
+  await queue.getByRole("button", { name: /2 images$/ }).waitFor();
   await prompt.fill("Update the changelog, one line for each change.");
   await prompt.press("ControlOrMeta+Enter");
   await queue.getByText("Update the changelog").waitFor();
   await prompt.fill("Use the names from the design");
-  await capture("27-queued-prompts", button("Edit Queued Prompt 2"));
-  await button("Edit Queued Prompt 1").click();
+  const edit = (number: number) =>
+    queue.getByRole("button", { name: `Edit Queued Prompt ${number}:` });
+  await capture("27-queued-prompts", edit(2));
+  await edit(1).click();
   await capture("28-editing-queued-prompt", button("Remove image").nth(1));
   await button("Cancel").click();
   await button("Remove Queued Prompt 1").click();
@@ -359,6 +360,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();
+  await echoed("Check the timetable");
   await ready.waitFor();
   await send("fail");
   await tab.getByPlaceholder("Steer this turn").waitFor();
@@ -549,6 +551,11 @@ async function showChanges(
   await Bun.write(join(heater, "src/heater.ts"), "export const on = false;\n");
   await commit(heater, "Add the heater");
   await button("Send").click();
+  const transcript = tab.getByRole("region", { name: "Transcript" });
+  await transcript
+    .getByText("Fix the points", { exact: true })
+    .nth(1)
+    .waitFor();
   await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();
   const server = await toolServer(main);
   const prompt = tab.getByRole("textbox", { name: "Prompt" });

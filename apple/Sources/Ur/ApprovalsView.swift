@@ -1,49 +1,35 @@
 import UrKit
 import SwiftUI
 
-// PendingView is the session's oldest waiting approval, on a card above the
-// prompt in the composer's box. Once it is answered or withdrawn, the next
-// waiting approval takes its place.
-struct PendingView: View {
+// ApprovalsView is the calls waiting for approval, oldest first, each on a
+// card above the composer. Together they scroll past a height that leaves the
+// composer and Stop in reach.
+struct ApprovalsView: View {
     let store: Store
     let session: String
-    let approval: Approval
 
     var body: some View {
-        PermissionCardView(store: store, session: session, approval: approval)
-            // The next approval starts with its own scroll offsets.
-            .id(approval.id)
-    }
-}
-
-// ApprovalCard is the card an approval shows on, in the composer's box: its
-// content above its buttons. A part of the content that can grow long scrolls
-// in a LimitedScroll, so the rest of the card stays in view.
-private struct ApprovalCard<Content: View, Buttons: View>: View {
-    @ViewBuilder let content: () -> Content
-    @ViewBuilder let buttons: () -> Buttons
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-            buttons()
-                .padding(.top, 12)
-#if os(iOS)
-                .buttonStyle(.glass)
-#endif
+        let approvals = store.waiting(session)
+        if !approvals.isEmpty {
+            LimitedScroll(limit: 420) {
+                VStack(spacing: 8) {
+                    ForEach(approvals) { approval in
+                        ApprovalCard(store: store, session: session, approval: approval)
+                            .padding(boxPadding)
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: boxCornerRadius))
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: boxCornerRadius))
         }
-        .padding([.horizontal, .top], 6)
     }
 }
 
-// PermissionCardView shows the call, then Deny and Allow, with Allow
+// ApprovalCard shows the call, then a reply field, Deny, and Allow, with Allow
 // prominent. Return alone does not allow, since the card can arrive while the
 // user is typing a prompt. Text typed in the reply field denies with the reply
-// as the agent's message; Return in the field sends it. On iPhone the buttons
-// lead the row, away from the composer's Stop button beneath its trailing
-// edge.
-struct PermissionCardView: View {
+// as the agent's message; Return in the field sends it.
+private struct ApprovalCard: View {
     let store: Store
     let session: String
     let approval: Approval
@@ -51,30 +37,22 @@ struct PermissionCardView: View {
     private var draft: ApprovalDraft { store.draft(session, approval) }
 
     var body: some View {
-        ApprovalCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Allow \(approval.label)?").font(.headline)
-                call
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("permission-request")
-        } buttons: {
+        VStack(alignment: .leading, spacing: 12) {
+            call
             HStack(spacing: 8) {
-#if os(iOS)
-                buttons
-                replyField
-#else
                 replyField
                 buttons
-#endif
             }
             .disabled(!store.canAnswer(session, approval))
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Approve \(approval.label)")
+        .accessibilityIdentifier("permission-request")
     }
 
     private var replyField: some View {
         TextField(
-            "Tell the agent what to do instead",
+            "Why not? (optional)",
             text: Binding(
                 get: { draft.reply },
                 set: { reply in store.editDraft(session, approval) { $0.reply = reply } })
@@ -95,12 +73,17 @@ struct PermissionCardView: View {
     @ViewBuilder private var buttons: some View {
         Button("Deny") { store.deny(session, approval) }
             .controlSize(cardButtonSize)
+#if os(iOS)
+            .buttonStyle(.glass)
+#endif
         Button("Allow") { store.allow(session, approval) }
             .controlSize(cardButtonSize)
 #if os(macOS)
             .buttonStyle(.borderedProminent)
-            .tint(AdaptiveColor.accent)
+#else
+            .buttonStyle(.glassProminent)
 #endif
+            .tint(AdaptiveColor.accent)
             .disabled(!store.canAllow(session, approval))
     }
 

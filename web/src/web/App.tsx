@@ -4,7 +4,7 @@ import {
   ChevronLeft,
   Ellipsis,
   FolderPlus,
-  GitBranch,
+  Split,
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
@@ -110,7 +110,7 @@ function Branch({ cwd }: { cwd: string }) {
       className={styles.branch}
       title={unmerged > 0 ? `${head}, ${unmergedText(place)}` : head}
     >
-      <GitBranch aria-label="Branch" />
+      <Split aria-label="Branch" />
       <span>{head}</span>
     </p>
   );

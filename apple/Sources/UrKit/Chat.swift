@@ -118,7 +118,8 @@ public struct Chat: Sendable, Equatable {
     var imageLoads: [UUID: AttachTarget] = [:]
     public var isLoadingImages: Bool { !imageLoads.isEmpty }
     public internal(set) var request: ChatRequest?
-    // error is the last request's error, or why images were not attached.
+    // error is the last request's error, why images were not attached, or why
+    // a follow-up wasn't changed.
     public internal(set) var error: String?
     // drafts are the unsent answers to approvals, by approval ID.
     public internal(set) var drafts: [String: ApprovalDraft] = [:]
@@ -131,9 +132,6 @@ public struct Chat: Sendable, Equatable {
     // urd ends the approval or refuses the answer, or the connection drops.
     public internal(set) var answering: [String: ApprovalAnswer] = [:]
     public internal(set) var followUpWork: FollowUpWork?
-    // followUpError is why the last follow-up edit or removal failed, or why
-    // the editor closed.
-    public internal(set) var followUpError: String?
 
     // acting is the IDs of what the user sent and answered: the local ID of
     // the prompt in flight, unless it is queued for later, and the approvals
@@ -173,7 +171,7 @@ public struct Chat: Sendable, Equatable {
     // restore returns the prompt to draft and the images, its text and images
     // ahead of anything typed or attached since.
     mutating func restore(_ prompt: Outgoing, to draft: inout String) {
-        draft = draft.isEmpty ? prompt.text : prompt.text + "\n" + draft
+        draft = [prompt.text, draft].filter { !$0.isEmpty }.joined(separator: "\n")
         images = prompt.images + images
     }
 

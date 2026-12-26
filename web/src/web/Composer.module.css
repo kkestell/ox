@@ -70,6 +70,34 @@
   opacity: var(--opacity-muted);
 }
 
+.stop svg {
+  fill: currentColor;
+}
+
+/* Close by Steer, whose menu it opens. */
+.more {
+  --icon-size: var(--icon-sm);
+  width: var(--icon-sm);
+}
+
+/* As tall as the buttons beside it. */
+.cancel {
+  min-height: var(--icon-button-size);
+  background: transparent;
+}
+
+/* Dimmed, with Unarchive over it all. */
+.archived > :not(.unarchive) {
+  opacity: var(--opacity-muted);
+}
+
+.unarchive {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
 /* As tall as the buttons beside it there. */
 @media (pointer: coarse) {
   .editor {

@@ -181,9 +181,10 @@
   /* Two rows and part of the next, so Send and Stop stay in reach. */
   --previews-max-height: 160px;
   --remove-image-size: 20px;
-  /* Calls waiting for approval and queued prompts take at most this much together,
-     so the composer and Stop stay in reach. */
+  /* Calls waiting for approval take at most this much together, so the composer
+     and Stop stay in reach. */
   --waiting-max-height: 50vh;
+  --queue-max-height: 30vh;
   --usage-bar-width: 48px;
   --usage-bar-height: 4px;
   --composer-line: 1.4em;

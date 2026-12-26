@@ -136,10 +136,21 @@ export type Answer<T> = { value: T } | { error: string };
  * A queued prompt the user is changing. urd has it as it was until they save
  * it, so its turn can begin first.
  */
-export type Edit = Pick<Composed, "text" | "images" | "pending"> & {
+export type Edit = Composed & {
   /** The prompt's ID. */
   prompt: number;
+  /** Set while it is on its way. It cannot change meanwhile. */
+  pending: boolean;
+  /** Whether the user has changed it. */
+  changed: boolean;
 };
+
+/**
+ * How a prompt goes to a session with a turn under way: `send` steers the
+ * turn, `queue` waits for a turn of its own, and `stopAndSend` stops the turn
+ * and begins the next.
+ */
+export type Submit = "send" | "queue" | "stopAndSend";
 
 export type State = Layout &
   Unsent & {
@@ -157,6 +168,13 @@ export type State = Layout &
     offers: ReadonlyMap<AgentId, Offered>;
     /** The queued prompt being changed in each session. */
     editing: ReadonlyMap<SessionId, Edit>;
+    /** The sessions with a prompt on its way. They take one at a time. */
+    sending: ReadonlySet<SessionId>;
+    /**
+     * What went wrong with the last thing the user did in the composer of each
+     * session or draft, by ID.
+     */
+    errors: ReadonlyMap<string, string>;
     dialog: Dialog | null;
     /** The settings while they are open. An alert can show over them. */
     settings: Settings | null;
@@ -167,7 +185,7 @@ function messageOf(error: unknown) {
 }
 
 /** Whether there is nothing in a prompt to send. */
-export function blank({ text, images }: Pick<Composed, "text" | "images">) {
+export function blank({ text, images }: Composed) {
   return text.trim() === "" && images.length === 0;
 }
 
@@ -207,6 +225,8 @@ export class Model {
       answering: new Set(),
       offers: new Map(),
       editing: new Map(),
+      sending: new Set(),
+      errors: new Map(),
       dialog: null,
       settings: null,
       ...parseLayout(host.layout.read()),
@@ -255,6 +275,7 @@ export class Model {
       if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();
     }
+    if (server?.watched) this.recoverEdit(server.watched.id);
     this.reconcile();
   }
 
@@ -743,7 +764,7 @@ export class Model {
     this.host.askToNotify();
     this.hold(id, "starting");
     const { agent, cwd, picks, text, images, mode } = draft;
-    const started = await this.attempt("Can’t Start Session", async () =>
+    const started = await this.attemptIn(id, async () =>
       this.request({
         type: "session.create",
         agent,
@@ -797,49 +818,56 @@ export class Model {
 
   // Sessions
 
-  /**
-   * Changes what is composed for `session`, a listed session, unless it is
-   * being sent.
-   */
-  compose(
-    session: SessionId,
-    change: Partial<Pick<Composed, "text" | "images">>,
-  ) {
-    const listed = this.state.server?.sessions.has(session);
+  /** Changes what is composed for `session`, a listed session. */
+  compose(session: SessionId, change: Partial<Composed>) {
+    if (!this.state.server?.sessions.has(session)) return;
     const composed = this.state.composing.get(session);
-    if (!listed || composed?.pending) return;
     this.putComposed(session, {
       text: "",
       images: [],
       ...composed,
       ...change,
-      pending: false,
     });
   }
 
   /**
-   * Sends what is composed for `session` as a prompt, which starts a turn
-   * or steers the one running, unless it is `queued` for a turn of its own.
-   * It clears once urd takes it, and one refused stays in the composer.
+   * Sends what is composed for `session` as a prompt, unless one is on its
+   * way. The composer clears at once, and gets back one refused.
    */
-  async send(session: SessionId, queued = false) {
+  async send(session: SessionId, submit: Submit = "send") {
     const composed = this.state.composing.get(session);
-    if (!composed || blank(composed) || composed.pending) return;
+    if (!composed || blank(composed) || this.state.sending.has(session)) return;
     this.host.askToNotify();
-    this.putComposed(session, { ...composed, pending: true });
-    const images = await this.attempt("Can’t Send", () =>
-      this.host.encode(composed.images),
-    );
-    const sent =
-      images &&
-      (await this.run("Can’t Send", {
+    this.putComposed(session, null);
+    this.set({ sending: new Set(this.state.sending).add(session) });
+    const sent = await this.attemptIn(session, async () => {
+      const images = await this.host.encode(composed.images);
+      // urd carries out requests in order. A turn that ends before it can be
+      // stopped leaves the prompt to begin the next.
+      if (submit === "stopAndSend") {
+        this.request({ type: "session.cancel", session }).catch(() => {});
+      }
+      return this.request({
         type: "session.prompt",
         session,
         text: composed.text,
         images,
-        queued,
-      }));
-    this.putComposed(session, sent === undefined ? composed : null);
+        queued: submit === "queue",
+      });
+    });
+    const sending = new Set(this.state.sending);
+    sending.delete(session);
+    this.set({ sending });
+    if (sent === undefined) this.restore(session, composed);
+  }
+
+  /** Returns a prompt to the composer, ahead of anything written since. */
+  private restore(session: SessionId, { text, images }: Composed) {
+    const since = this.state.composing.get(session);
+    this.putComposed(session, {
+      text: [text, since?.text].filter(Boolean).join("\n"),
+      images: [...images, ...(since?.images ?? [])],
+    });
   }
 
   /** Keeps what is composed for `session`; nothing for null or an empty prompt. */
@@ -853,7 +881,7 @@ export class Model {
 
   /** Has the user change the queued prompt `id`, with all its images. */
   async editPrompt(session: SessionId, { id: prompt, message }: Prompt) {
-    const images = await this.attempt("Can’t Edit the Prompt", () =>
+    const images = await this.attemptIn(session, () =>
       Promise.all(message.images.map(({ id }) => this.host.image(id))),
     );
     if (images === undefined) return;
@@ -862,23 +890,44 @@ export class Model {
       text: message.text,
       images,
       pending: false,
+      changed: false,
     });
+    this.recoverEdit(session);
   }
 
   /** Changes the edit under way in `session`, unless it is being saved. */
-  revise(session: SessionId, change: Partial<Pick<Edit, "text" | "images">>) {
+  revise(session: SessionId, change: Partial<Composed>) {
     const edit = this.state.editing.get(session);
     if (!edit || edit.pending) return;
-    this.putEdit(session, { ...edit, ...change });
+    this.putEdit(session, { ...edit, ...change, changed: true });
   }
 
-  /** Saves the edit under way in `session`. One refused stays to be copied. */
+  /**
+   * Ends the edit under way in `session`, the watched one, once urd no longer
+   * holds its prompt, as when its turn began. What the user changed goes to
+   * the composer, unless it is on its way.
+   */
+  private recoverEdit(session: SessionId) {
+    const edit = this.state.editing.get(session);
+    const watched = this.state.server?.watched;
+    if (!edit || edit.pending || watched?.id !== session) return;
+    if (watched.waiting.some(({ id }) => id === edit.prompt)) return;
+    this.putEdit(session, null);
+    if (!edit.changed) return;
+    this.restore(session, edit);
+    this.putError(
+      session,
+      "That prompt is no longer queued. Your changes are in the composer.",
+    );
+  }
+
+  /** Saves the edit under way in `session`. One refused stays open. */
   async saveEdit(session: SessionId) {
     const edit = this.state.editing.get(session);
     if (!edit || blank(edit) || edit.pending) return;
     const { prompt, text, images } = edit;
     this.putEdit(session, { ...edit, pending: true });
-    const saved = await this.attempt("Can’t Save the Prompt", async () =>
+    const saved = await this.attemptIn(session, async () =>
       this.request({
         type: "session.editPrompt",
         session,
@@ -888,6 +937,7 @@ export class Model {
       }),
     );
     this.putEdit(session, saved === undefined ? edit : null);
+    this.recoverEdit(session);
   }
 
   /** Leaves the queued prompt being changed in `session` as it was. */
@@ -904,7 +954,7 @@ export class Model {
 
   /** Drops a queued prompt. */
   async removePrompt(session: SessionId, prompt: number) {
-    await this.run("Can’t Remove the Prompt", {
+    await this.runIn(session, {
       type: "session.removePrompt",
       session,
       prompt,
@@ -936,7 +986,7 @@ export class Model {
 
   /** Chooses `value` for a session's `setting`, which its agent applies once idle. */
   async configure(session: SessionId, setting: string, value: string) {
-    await this.run("Can’t Change Settings", {
+    await this.runIn(session, {
       type: "session.configure",
       session,
       setting,
@@ -945,7 +995,7 @@ export class Model {
   }
 
   async setMode(session: SessionId, mode: ApprovalMode) {
-    await this.run("Can’t Change Approvals", {
+    await this.runIn(session, {
       type: "session.mode",
       session,
       mode,
@@ -954,7 +1004,7 @@ export class Model {
 
   /** Runs a call waiting for approval, unless an answer to it is on its way. */
   async allow(session: SessionId, approval: string) {
-    await this.answer(approval, "Can’t Allow the Call", {
+    await this.answer({
       type: "session.allow",
       session,
       approval,
@@ -963,7 +1013,7 @@ export class Model {
 
   /** Refuses a call waiting for approval, unless an answer to it is on its way. */
   async deny(session: SessionId, approval: string, reason: string) {
-    await this.answer(approval, "Can’t Deny the Call", {
+    await this.answer({
       type: "session.deny",
       session,
       approval,
@@ -971,22 +1021,21 @@ export class Model {
     });
   }
 
-  /** Sends one answer to `approval` at a time. */
+  /** Sends one answer to an approval at a time. */
   private async answer(
-    approval: string,
-    title: string,
     command: Extract<Command, { type: "session.allow" | "session.deny" }>,
   ) {
+    const { session, approval } = command;
     if (this.state.answering.has(approval)) return;
     this.set({ answering: new Set(this.state.answering).add(approval) });
-    await this.run(title, command);
+    await this.runIn(session, command);
     const answering = new Set(this.state.answering);
     answering.delete(approval);
     this.set({ answering });
   }
 
   async cancel(session: SessionId) {
-    await this.run("Can’t Stop the Turn", { type: "session.cancel", session });
+    await this.runIn(session, { type: "session.cancel", session });
   }
 
   async archive(session: SessionId) {
@@ -1065,6 +1114,32 @@ export class Model {
       this.set({ dialog: { kind: "alert", title, message: messageOf(error) } });
       return undefined;
     }
+  }
+
+  /** Sends `command`, as `attemptIn` does. */
+  private runIn<T extends Command>(id: string, command: T) {
+    return this.attemptIn(id, () => this.request(command));
+  }
+
+  /**
+   * Does `work` that the user asked for in the composer of session or draft
+   * `id`; on failure shows why there and resolves undefined.
+   */
+  private async attemptIn<T>(id: string, work: () => Promise<T>) {
+    this.putError(id, null);
+    try {
+      return await work();
+    } catch (error) {
+      this.putError(id, messageOf(error));
+      return undefined;
+    }
+  }
+
+  private putError(id: string, message: string | null) {
+    const errors = new Map(this.state.errors);
+    if (message !== null) errors.set(id, message);
+    else if (!errors.delete(id)) return;
+    this.set({ errors });
   }
 
   private setLayout(change: Partial<Layout>) {

@@ -409,7 +409,7 @@ private final class ShownFiles {
         h.store.submit("1", .send)
         try await h.reconnect()
         #expect(h.store.draft("1") == "Go.")
-        #expect(h.store.error("1") == "lost connection to urd")
+        #expect(h.store.error("1") == "The connection to urd closed.")
     }
 
     @Test func aWorkingSessionTakesAPromptThreeWays() async throws {
@@ -441,8 +441,10 @@ private final class ShownFiles {
             ["harness": "ur", "id": "m1", "efforts": [high]], ["harness": "ur", "id": "m2", "efforts": [high]],
         ])
         try await h.open("1")
-        h.store.configure("1", SettingChange(.model, "m2"))
-        #expect(h.store.settingMenus("1")[0].current == "m2")
+        h.store.pickModel("1", harness: "ur", model: "m1")
+        #expect(h.store.chat("1").request == nil, "it is on that one already")
+        h.store.pickModel("1", harness: "ur", model: "m2")
+        #expect(h.store.picking("1")?.model == "m2" && h.store.picking("1")?.enabled == true)
         let asked = try await h.peer.requests(3)
         #expect(asked.map(\.type) == ["configure", "list_models", "configure"])
         #expect(asked[0].fields["value"] as? String == "m2")
@@ -450,7 +452,7 @@ private final class ShownFiles {
         try await h.peer.write([answer(asked[0].id, "accepted"), refuse(asked[2].id, "No such effort.")])
         try await waitUntil { h.store.failure == "Can’t Change Effort: No such effort." }
         try await waitUntil { h.store.canConfigure("1") }
-        h.store.configure("1", SettingChange(.mode, "yolo"))
+        h.store.setApprovals("1", .yolo)
         #expect(try await h.next("set_approval_mode").fields["mode"] as? String == "yolo")
     }
 
@@ -475,6 +477,8 @@ private final class ShownFiles {
         }
         try await h.connect(usage: [usage("x", 60), usage("m", 3600)])
         #expect(h.store.limits("1").map(\.seconds) == [3600])
+        let draft = try await h.draft()
+        #expect(h.store.limits(draft).map(\.seconds) == [3600])
         try await h.peer.write(answer(h.watch, "usage", ["usage": usage("m", 7200)]))
         try await waitUntil { h.store.limits("1").map(\.seconds) == [7200] }
     }
@@ -583,12 +587,26 @@ private final class ShownFiles {
         #expect(save.fields["prompt"] as? Int == 5 && save.fields["text"] as? String == "Later.")
         #expect(save.fields["images"] as? [String] == [one, gif].map { $0.base64EncodedString() })
         try await h.peer.write(refuse(save.id, "Too large."))
-        try await waitUntil { h.store.chat("1").followUpError == "Too large." }
+        try await waitUntil { h.store.error("1") == "Too large." }
         #expect(h.store.followUpEditor("1")?.text == "Later.", "the editor opens again with its changes")
         // The agent takes it meanwhile.
+        h.store.setDraft("1", "Unfinished")
         try await h.change("waiting", ["prompts": []])
         try await waitUntil { h.store.chat("1").followUpWork == nil }
-        #expect(h.store.chat("1").followUpError == "Follow-up is no longer queued; edits weren't sent")
+        #expect(h.store.draft("1") == "Later.\nUnfinished", "the changes return to the composer")
+        #expect(h.store.chat("1").images.map(\.data) == [gif])
+        #expect(h.store.error("1")?.hasPrefix("That prompt is no longer queued.") == true)
+    }
+
+    @Test func anEditOutlastsALookAtAnotherSession() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1, working), sessionFields(2)])
+        try await h.open("1")
+        try await h.change("waiting", ["prompts": [prompt(5, "Then.")]])
+        try await waitUntil { h.store.openLastFollowUp("1") }
+        h.store.editFollowUpText("1", "Later.")
+        try await h.open("2")
+        #expect(h.store.chat("1").followUpWork?.editor?.text == "Later.")
     }
 
     @Test func aFollowUpTooLargeWithTheImagesItKeepsIsNotSent() async throws {
@@ -602,7 +620,7 @@ private final class ShownFiles {
         h.store.beginAttachment("1")(.success([large]))
         try await waitUntil { h.store.canSaveFollowUp("1") }
         h.store.saveFollowUp("1")
-        #expect(h.store.chat("1").followUpError == "images are larger than 10 MiB")
+        #expect(h.store.error("1") == "images are larger than 10 MiB")
         #expect(h.store.followUpEditor("1")?.editable == true)
         h.store.removeFollowUpImage("1", "i")
         h.store.saveFollowUp("1")
@@ -669,7 +687,7 @@ private final class ShownFiles {
         h.store.create(id)
         try await h.next("start_session")
         try await h.reconnect()
-        #expect(h.store.error(id) == "lost connection to urd")
+        #expect(h.store.error(id) == "The connection to urd closed.")
         #expect(h.store.draft(id) == "Go.")
     }
 
@@ -852,15 +870,19 @@ private final class ShownFiles {
         #expect(request.fields["directory"] as? String == "/w")
         let skills = ["echo", "review"].map { ["name": $0, "description": "", "hint": ""] }
         try await h.peer.write(answer(request.id, "skills", ["skills": skills]))
-        try await waitUntil { h.store.skills.count == 2 }
+        try await waitUntil { h.store.offeredSkills("1").count == 2 }
         h.store.setDraft("1", "/ec")
         #expect(h.store.offeredSkills("1").map(\.name) == ["echo"])
         h.store.chooseSkill("1", h.store.offeredSkills("1")[0])
         #expect(h.store.draft("1") == "/echo ")
         h.store.setDraft("1", "")
         h.store.setDraft("1", "/")
-        try await h.next("list_skills")
-        #expect(h.store.skills.isEmpty, "one listed before may be gone")
+        let again = try await h.next("list_skills")
+        #expect(h.store.offeredSkills("1").isEmpty, "one listed before may be gone")
+        try await h.peer.write(refuse(again.id, "No such folder."))
+        try await waitUntil { h.store.skillsFailure("1") == "No such folder." }
+        h.store.setDraft("1", "/ no name")
+        #expect(h.store.skillsFailure("1") == nil)
     }
 
     @Test func theSkillsFollowTheSelectionAndTheDraftsWorkspace() async throws {

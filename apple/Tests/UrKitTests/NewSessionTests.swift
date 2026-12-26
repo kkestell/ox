@@ -29,6 +29,16 @@ private let plain = Model(id: "plain", name: "Plain", efforts: [])
         #expect(offers([], harness: "ur"))
     }
 
+    @Test func aSearchKeepsTheModelsWithEveryWordOfIt() {
+        let groups = modelGroups(
+            [HarnessInfo(id: "claude", name: "Claude Code"), HarnessInfo(id: "ur", name: "Ur")],
+            offers: ["claude": .offered([opus, haiku]), "ur": .offered([plain])], ticked: [])
+        func found(_ search: String) -> [String] { groups.matching(search).flatMap { $0.models.map(\.id) } }
+        #expect(found(" ") == ["opus", "haiku", "plain"])
+        #expect(found("code OP") == ["opus"])
+        #expect(groups.matching("plain").map(\.id) == ["ur"], "a harness without a match goes")
+    }
+
     @Test func aHarnessYetToAnswerHasANoteInPlaceOfModels() {
         let harnesses = [HarnessInfo(id: "claude", name: "Claude Code"), HarnessInfo(id: "ur", name: "Ur")]
         let groups = modelGroups(
