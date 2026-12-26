@@ -305,6 +305,14 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   other.stop();
 });
 
+/** What `page` shows as recorded, without which prompts it saw waiting. */
+function recorded(page: Page) {
+  return (page.watched?.entries ?? []).map((entry) => ({
+    ...entry,
+    prompt: undefined,
+  }));
+}
+
 test("a long conversation opens at its end, and the rest comes when asked for", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");
@@ -324,7 +332,7 @@ test("a long conversation opens at its end, and the rest comes when asked for", 
   await other.until(({ link }) => link === "open");
   other.model.navigate({ kind: "session", id });
   await other.until((state) => state.server?.watched?.id === id);
-  expect(other.watched?.entries).toEqual(page.watched?.entries.slice(1) ?? []);
+  expect(recorded(other)).toEqual(recorded(page).slice(1));
   // Losing the connection, before or after asking, is no failure to tell of.
   const asked = other.model.readEarlier();
   other.drop();
@@ -332,11 +340,16 @@ test("a long conversation opens at its end, and the rest comes when asked for", 
   await other.model.readEarlier();
   expect(other.model.state.dialog).toBeNull();
   expect(other.watched?.entries).toHaveLength(32);
-  // The transcript starts over once connected again.
-  await other.until(({ server }) => server?.resets === 2);
+  // Connected again, it has what it had, and what was said meanwhile.
+  await other.until(({ link }) => link === "connecting");
+  page.model.compose(id, { text: "12" });
+  await page.model.send(id);
+  await other.until(({ server }) => server?.watched?.entries.at(-1)?.id === 35);
+  expect(other.watched?.entries).toHaveLength(35);
+  expect(other.model.state.server?.resets).toBe(1);
   // Asked for twice at once, as scrolling does, it comes once.
   await Promise.all([other.model.readEarlier(), other.model.readEarlier()]);
-  expect(other.watched?.entries).toEqual(page.watched?.entries ?? []);
+  expect(recorded(other)).toEqual(recorded(page));
   await other.model.readEarlier();
   expect(other.model.state.dialog).toBeNull();
   page.stop();

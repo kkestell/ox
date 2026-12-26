@@ -1,9 +1,63 @@
 import SwiftUI
 import UrKit
 
-// ToolRow is a tool call's row: its symbol in its status's color, what the
-// call does and to what, and how it went. A row with more to show ends in a
-// chevron and opens on a click to its bodies.
+// DisclosureRow is a row of the transcript with more to show: a chevron, then
+// its header, which a click opens to its content. One with nothing to open
+// leaves the chevron's place empty, so that headers line up.
+struct DisclosureRow<Header: View, Content: View>: View {
+    let opens: Bool
+    let expanded: Bool
+    let setExpanded: (Bool) -> Void
+    // spoken is the header to VoiceOver, if not what it says.
+    var spoken: String?
+    // indented is whether the content lines up with the text after the
+    // header's icon, rather than taking the row's whole width.
+    var indented = true
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if opens {
+                Button {
+                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Chevron(open: expanded).foregroundStyle(.secondary)
+                        header
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.disclosure)
+                .accessibilityLabel(Text(spoken ?? ""), isEnabled: spoken != nil)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Chevron(open: false).hidden()
+                    header
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if expanded && opens {
+                HStack(alignment: .top, spacing: 6) {
+                    if indented {
+                        Chevron(open: false).hidden()
+                        RowIcon(symbol: "terminal").hidden()
+                    }
+                    content()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // The content shape keeps the selectable text's hit
+                        // region out of the header.
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+    }
+}
+
+// ToolRow is a tool call's row: its symbol, then what the call does and to
+// what, and how it went. A row with more to show opens to its bodies.
 struct ToolRow: View {
     let display: ToolDisplay
     let status: ToolCall.Status
@@ -13,51 +67,27 @@ struct ToolRow: View {
     let setExpanded: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if display.bodies.isEmpty {
-                line.accessibilityElement(children: .combine)
-            } else {
-                Button {
-                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        line
-                        Chevron(open: expanded).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.disclosure)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded {
-                    HStack(alignment: .top, spacing: 6) {
-                        RowIcon(symbol: display.symbol).hidden()
-                        ToolBodies(bodies: display.bodies)
-                    }
-                }
-            }
+        DisclosureRow(
+            opens: !display.bodies.isEmpty, expanded: expanded, setExpanded: setExpanded, indented: false
+        ) {
+            ToolStatusIcon(symbol: display.symbol, status: status, waiting: waiting)
+            line
+        } content: {
+            ToolBodies(bodies: display.bodies)
         }
         .font(.tool)
     }
 
-    private var line: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ToolStatusIcon(symbol: display.symbol, status: status, waiting: waiting)
-            Text(display.verb).fontWeight(.medium).lineLimit(1).layoutPriority(1)
-            if !display.subject.isEmpty {
-                Text(display.subject)
-                    .font(display.isCode ? .toolSummary : .tool)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(display.isCode ? .middle : .tail)
-            }
-            if !display.note.isEmpty {
-                Text(display.note).foregroundStyle(.tertiary).lineLimit(1)
-            }
-            if !detail.isEmpty {
-                Text(detail).foregroundStyle(tint).lineLimit(1)
-            }
+    // line is one text, so that it wraps as one.
+    private var line: Text {
+        var line = Text(display.verb).fontWeight(.medium)
+        if !display.subject.isEmpty {
+            let subject = Text(display.subject).font(display.isCode ? .toolSummary : .tool).foregroundStyle(.secondary)
+            line = Text("\(line) \(subject)")
         }
+        if !display.note.isEmpty { line = Text("\(line) \(Text(display.note).foregroundStyle(.tertiary))") }
+        if !detail.isEmpty { line = Text("\(line) \(Text(detail).foregroundStyle(tint))") }
+        return line
     }
 
     private var detail: String {
@@ -71,7 +101,7 @@ struct ToolRow: View {
     }
 
     private var tint: AnyShapeStyle {
-        if waiting { return AnyShapeStyle(.orange) }
+        if waiting { return AnyShapeStyle(AdaptiveColor.accent) }
         return status == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)
     }
 }
@@ -100,13 +130,13 @@ private struct ToolBody: View {
     var body: some View {
         switch part {
         case .code(let text, let language, let first):
+            let code = text.hasSuffix("\n") ? String(text.dropLast()) : text
             CodeBox {
                 HStack(alignment: .top, spacing: 12) {
                     if let first {
-                        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
-                        LineNumbers(numbers: Array(first..<(first + lines - (text.hasSuffix("\n") ? 1 : 0))))
+                        LineNumbers(numbers: Array(first..<(first + lineCount(code))), beside: code)
                     }
-                    CodeText(code: text.hasSuffix("\n") ? String(text.dropLast()) : text, language: language, font: .smallCode)
+                    CodeText(code: code, language: language, font: .smallCode)
                 }
             }
         case .diff(let lines):
@@ -114,15 +144,16 @@ private struct ToolBody: View {
         case .matches(let path, let matches):
             VStack(alignment: .leading, spacing: 4) {
                 Text(path).font(.smallCode).foregroundStyle(.secondary)
+                let text = matches.map(\.text).joined(separator: "\n")
                 CodeBox {
                     HStack(alignment: .top, spacing: 12) {
-                        LineNumbers(numbers: matches.map(\.line))
-                        Text(verbatim: matches.map(\.text).joined(separator: "\n"))
+                        LineNumbers(numbers: matches.map(\.line), beside: text)
+                        PlainText(text: text)
                     }
                 }
             }
         case .text(let text):
-            CodeBox { Text(verbatim: text).foregroundStyle(.secondary) }
+            CodeBox { PlainText(text: text).foregroundStyle(.secondary) }
         case .image(let id, let name):
             StoredImageView(id: id, label: name)
         case .markdown(let text):
@@ -147,17 +178,36 @@ private struct ToolBody: View {
     }
 }
 
-// LineNumbers are the numbers beside the lines of a box, which selecting the
-// lines leaves out.
+// LineNumbers are the numbers beside the lines of a box.
 private struct LineNumbers: View {
     let numbers: [Int]
+    let beside: String
 
     var body: some View {
-        Text(verbatim: numbers.map(String.init).joined(separator: "\n"))
+        Gutter(labels: numbers.map(String.init), beside: beside).foregroundStyle(.tertiary)
+    }
+}
+
+// Gutter is a label beside each line of a text, which selecting the lines
+// leaves out. It is in the same parts as the text, so the two stay level.
+private struct Gutter: View {
+    let labels: [String]
+    let beside: String
+
+    var body: some View {
+        Stacked(alignment: .trailing, texts: texts)
             .multilineTextAlignment(.trailing)
-            .foregroundStyle(.tertiary)
             .textSelection(.disabled)
             .accessibilityHidden(true)
+    }
+
+    private var texts: [Text] {
+        var rest = labels[...]
+        return drawableParts(beside).map { part in
+            let count = lineCount(part)
+            defer { rest = rest.dropFirst(count) }
+            return Text(verbatim: rest.prefix(count).joined(separator: "\n"))
+        }
     }
 }
 
@@ -197,7 +247,7 @@ struct DiffBox: View {
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
 
-    // Run is consecutive lines of one kind, which one Text lays out.
+    // Run is consecutive lines of one kind.
     private struct Run {
         let kind: DiffLine.Kind
         var lines: [DiffLine]
@@ -220,18 +270,19 @@ struct DiffBox: View {
                 ForEach(Array(hunks.enumerated()), id: \.offset) { index, lines in
                     if index > 0 { Text(verbatim: "⋯").foregroundStyle(.tertiary).padding(.horizontal, 10) }
                     ForEach(Array(runs(lines).enumerated()), id: \.offset) { _, run in
-                        let mark = Text(verbatim: run.lines.map { _ in run.kind.mark }.joined(separator: "\n"))
+                        let text = run.lines.map(\.text).joined(separator: "\n")
                         HStack(alignment: .top, spacing: 8) {
                             if let numberWidth {
                                 // The longest number holds every run's column to
                                 // one width.
                                 Text(verbatim: String(repeating: "0", count: numberWidth)).hidden()
                                     .overlay(alignment: .topTrailing) {
-                                        LineNumbers(numbers: run.lines.compactMap(\.number)).fixedSize()
+                                        LineNumbers(numbers: run.lines.compactMap(\.number), beside: text).fixedSize()
                                     }
                             }
-                            mark.foregroundStyle(.secondary).textSelection(.disabled).accessibilityHidden(true)
-                            Text(verbatim: run.lines.map(\.text).joined(separator: "\n"))
+                            Gutter(labels: run.lines.map { _ in run.kind.mark }, beside: text)
+                                .foregroundStyle(.secondary)
+                            PlainText(text: text)
                                 .foregroundStyle(run.kind == .same ? .secondary : .primary)
                         }
                         .fixedSize()
@@ -309,22 +360,24 @@ struct LimitedScroll<Content: View>: View {
     }
 }
 
-// ToolStatusIcon is a spinner while a tool call runs, an error symbol once it
-// fails, and otherwise its symbol in its status's color.
+// ToolStatusIcon is a spinner while a tool call runs, an alert while it waits
+// for approval, and otherwise its symbol.
 struct ToolStatusIcon: View {
     let symbol: String
     let status: ToolCall.Status
     var waiting = false
+    // marksFailure is whether the symbol alone tells that it failed.
+    var marksFailure = false
 
     var body: some View {
         Group {
             if waiting {
-                RowIcon(symbol: symbol).foregroundStyle(.orange)
+                RowIcon(symbol: "exclamationmark.circle").foregroundStyle(AdaptiveColor.accent)
             } else {
                 switch status {
                 case .running: RowIcon(symbol: symbol).hidden().overlay { ProgressView().controlSize(spinnerSize) }
-                case .done: RowIcon(symbol: symbol).foregroundStyle(.secondary)
-                case .failed: RowIcon(symbol: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                case .failed where marksFailure: RowIcon(symbol: symbol).foregroundStyle(.red)
+                case .done, .failed: RowIcon(symbol: symbol).foregroundStyle(.secondary)
                 case .cancelled: RowIcon(symbol: symbol).foregroundStyle(.tertiary)
                 }
             }

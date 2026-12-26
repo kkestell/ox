@@ -37,7 +37,7 @@ async function prepareTranscript(directory: string) {
   await script(directory, "events", [
     { Usage: { Ok: usage } },
     says(
-      "Check which targets the project requires before suggesting a command.",
+      "Check which targets the project requires before suggesting a command.\n\nThe Makefile lists them.",
       true,
     ),
     { Call: { id, name: "read", arguments: { path: "Makefile" } } },
@@ -166,7 +166,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "06-streaming",
     transcript.getByRole("heading", { name: "Build checks" }),
   );
-  await button("Thinking").click();
+  await button("Reasoning").click();
   await transcript.getByRole("button", { name: "Read Makefile" }).click();
   await capture(
     "07-transcript-details",
@@ -181,9 +181,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await send("Focus on startup failures.", "Steer");
   await capture(
     "09-pending-steer",
-    tab
-      .getByRole("region", { name: "Steers waiting" })
-      .getByText("Focus on startup failures."),
+    transcript.getByText("Focus on startup failures."),
   );
   await pick("Ur", "Fixture");
   await model.click();
@@ -251,7 +249,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   });
   await capture(
     "18-child-report",
-    transcript.getByRole("region", { name: "Message from test-review" }),
+    transcript.getByText("From: test-review", { exact: true }),
   );
   await ready.waitFor();
   await send("wait");
@@ -296,10 +294,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await ready.waitFor();
   await button("test-review").click();
   await ready.waitFor();
-  await capture(
-    "21-child-session",
-    transcript.getByRole("region", { name: /^Message from checks-/ }),
-  );
+  await capture("21-child-session", transcript.getByText(/^From: checks-/));
   // The parent's turn ends with the report of another child, out of view.
   const parent = sidebar.getByRole("button", { name: "Review the test plan" });
   await parent.click();

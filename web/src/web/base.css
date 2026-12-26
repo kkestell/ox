@@ -27,6 +27,10 @@ dialog:modal {
   max-height: calc(var(--visible-height) - var(--space-7));
 }
 
+pre {
+  tab-size: 4;
+}
+
 /* An icon is a block, so the element that holds it alone places it. */
 svg {
   display: block;

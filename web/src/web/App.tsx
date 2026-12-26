@@ -20,7 +20,7 @@ import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
-import { draftTitle, folderName, sessionTitle } from "./groups";
+import { draftTitle, folderName, placeName, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { unmergedText } from "./repositories";
@@ -101,10 +101,18 @@ function Main() {
 }
 
 /**
- * Where the detail's session or checkout is: on a phone its path, and
- * otherwise its branch, and its name if the session moved.
+ * Where the detail's session or checkout is: on a phone `short`, or else its
+ * path, and otherwise its branch, and its name if the session moved.
  */
-function Location({ cwd, moved }: { cwd: string; moved: boolean }) {
+function Location({
+  cwd,
+  moved,
+  short,
+}: {
+  cwd: string;
+  moved: boolean;
+  short?: string;
+}) {
   const place = usePlace(cwd);
   return (
     <div className={styles.location}>
@@ -123,7 +131,7 @@ function Location({ cwd, moved }: { cwd: string; moved: boolean }) {
       )}
       <p className={styles.directory} data-moved={moved} title={cwd}>
         <span className={styles.folder}>in {folderName(cwd)}</span>
-        <bdi className={styles.path}>{cwd}</bdi>
+        <bdi className={styles.path}>{short ?? cwd}</bdi>
       </p>
     </div>
   );
@@ -131,22 +139,31 @@ function Location({ cwd, moved }: { cwd: string; moved: boolean }) {
 
 /** Where session `id` works. */
 function SessionLocation({ id }: { id: SessionId }) {
-  const session = useStore((state) => state.server?.sessions.get(id));
-  if (!session) return null;
+  const sessions = useStore((state) => state.server?.sessions);
+  const session = sessions?.get(id);
+  if (!sessions || !session) return null;
   const { cwd, origin } = session;
-  return <Location cwd={cwd} moved={cwd !== origin} />;
+  const short = placeName(session, sessions);
+  return <Location cwd={cwd} moved={cwd !== origin} short={short} />;
 }
 
-/** Over a session: why its agent ended, if it ended badly. */
+/**
+ * Over a session: why its agent ended, if it ended badly, unless the
+ * transcript ends by saying why its turn failed.
+ */
 function Failure() {
-  const failure = useStore(({ route, server }) =>
-    route.kind === "session" ? server?.sessions.get(route.id)?.failure : null,
-  );
+  const failure = useStore(({ route, server }) => {
+    if (route.kind !== "session" || !server) return null;
+    const { watched } = server;
+    const told =
+      watched?.id === route.id && watched.entries.at(-1)?.kind === "error";
+    return told ? null : server.sessions.get(route.id)?.failure;
+  });
   if (!failure) return null;
   return (
     <p role="status" className={`${styles.status} ${styles.unavailable}`}>
       <TriangleAlert aria-hidden />
-      <span title={failure}>{failure}</span>
+      <span>{failure}</span>
     </p>
   );
 }

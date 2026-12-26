@@ -120,7 +120,7 @@ final class TranscriptTests: UrUITestCase {
         type("draft")
         scrollUp()
         try fixture.stopDaemon()
-        let banner = app.staticTexts["Reconnecting to urd…"]
+        let banner = app.staticTexts["Connecting…"]
         expectExists(banner)
         expect(app.action, "enabled == false")
         try fixture.startDaemon()

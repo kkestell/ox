@@ -38,7 +38,7 @@ function KeptImage({
   );
 }
 
-/** The images of a message, if it has any. */
+/** The images of a message, if it has any, uncropped. */
 export function SentImages({ images }: { images: readonly Image[] }) {
   if (images.length === 0) return null;
   return (

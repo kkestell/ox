@@ -56,18 +56,25 @@ struct BlockView: View {
                 MarkdownView(blocks: blocks).foregroundStyle(.secondary)
             }
         case .table(let rows):
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { r, cells in
-                    GridRow {
-                        ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                            LinkedText(cell).fontWeight(r == 0 ? .semibold : nil)
-                        }
-                    }
-                    if r == 0 { Divider() }
-                }
+            ViewThatFits(in: .horizontal) {
+                table(rows)
+                ScrollView(.horizontal) { table(rows) }
             }
         case .rule:
             Divider()
+        }
+    }
+
+    private func table(_ rows: [[AttributedString]]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, cells in
+                GridRow {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                        CellLayout { LinkedText(cell).fontWeight(r == 0 ? .semibold : nil) }
+                    }
+                }
+                if r == 0 { Divider() }
+            }
         }
     }
 
@@ -76,5 +83,20 @@ struct BlockView: View {
         case .bullet: item.depth % 2 == 0 ? "•" : "◦"
         case .ordinal(let n): "\(n)."
         }
+    }
+}
+
+// CellLayout sizes a table's cell, whose text wraps but no narrower than a few
+// words. That is also its ideal width, by which a table of too many columns to
+// fit is known to need scrolling.
+private struct CellLayout: Layout {
+    private let narrowest: CGFloat = 120
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: max(proposal.width ?? 0, narrowest), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

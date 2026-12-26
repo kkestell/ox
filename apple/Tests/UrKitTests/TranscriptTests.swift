@@ -51,11 +51,11 @@ private func printed(_ call: ToolCall?) -> String? {
             ["Message": message("See.", images: ["i1", "i2"])], ["Message": message(" \n", images: ["i3"])],
         ])
         #expect(transcript.rows.map(\.kind) == [
-            .input([.paragraph(AttributedString("Go."))]),
+            .input("Go."),
             .received(from: "review", text: "Done."),
             .notice("Restarted."),
             .ended(EndedCommand(description: "Build", exit: .code(2), stopped: false, printed: "make: error")),
-            .input([.paragraph(AttributedString("See."))]),
+            .input("See."),
             .inputImages(["i1", "i2"], first: false),
             .inputImages(["i3"], first: true),
         ])
@@ -65,7 +65,7 @@ private func printed(_ call: ToolCall?) -> String? {
     @Test func onlyATurnThatDidNotCompleteShowsItsEnd() {
         let transcript = live(["Completed", "Interrupted", "Truncated", ["Failed": "Rate limit reached"]].map { ["Outcome": $0] })
         #expect(transcript.rows.map(\.kind) == [
-            .error("Interrupted"), .error("Output limit reached"), .error("Rate limit reached"),
+            .notice("Interrupted"), .notice("Output limit reached"), .error("Rate limit reached"),
         ])
         #expect(transcript.failed)
         #expect(!live([["Outcome": ["Failed": "x"]], ["Message": message("Again.")]]).failed)

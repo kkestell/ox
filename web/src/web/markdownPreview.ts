@@ -19,6 +19,12 @@ md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
   return renderer.renderToken(tokens, index, options);
 };
 
+// For text in a button, which can't hold links.
+const label = new MarkdownIt({ html: false });
+label.renderer.rules.image = md.renderer.rules.image;
+label.renderer.rules.link_open = () => "";
+label.renderer.rules.link_close = () => "";
+
 /** HTML for React's `dangerouslySetInnerHTML`, made only by this module. */
 export type Html = { readonly __html: string };
 
@@ -42,6 +48,22 @@ export type Preview = {
  */
 export function renderMarkdown(text: string): Block {
   return { start: 0, html: { __html: md.render(text) } };
+}
+
+/**
+ * Text split for a row that opens: its first line that isn't blank, which the
+ * row shows closed, and what follows it.
+ */
+export function excerptOf(text: string): { first: Html; rest: string } {
+  const lines = text.split("\n");
+  const index = lines.findIndex((line) => line.trim() !== "");
+  return {
+    first: { __html: label.renderInline(lines[index]?.trim() ?? "") },
+    rest: lines
+      .slice(index + 1)
+      .join("\n")
+      .trim(),
+  };
 }
 
 /** `code` highlighted, or null if `language` is unknown. */

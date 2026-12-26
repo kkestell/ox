@@ -86,9 +86,11 @@
   white-space: pre;
 }
 
+/* It scrolls rather than break a word across lines. */
 .markdown table {
   display: block;
   overflow-x: auto;
+  overflow-wrap: normal;
   border-collapse: collapse;
   font-size: var(--text-sm);
 }

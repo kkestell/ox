@@ -9,26 +9,46 @@ struct CodeText: View {
     let language: String?
     var font = Font.code
 
-    @State private var colored: (code: String, text: AttributedString)?
+    @State private var colored: (code: String, parts: [AttributedString])?
 
     var body: some View {
-        // Keep the selectable Text's identity as the code switches between
+        // Keep the selectable Texts' identity as the code switches between
         // plain and highlighted content, rather than replacing a view branch.
-        let text = if let colored, colored.code == code {
-            Text(colored.text)
+        let texts = if let colored, colored.code == code {
+            colored.parts.map { Text($0) }
         } else {
-            Text(verbatim: code)
+            drawableParts(code).map { Text(verbatim: String($0)) }
         }
-        text.font(font)
+        Stacked(texts: texts).font(font)
             .task(id: code) {
-                guard let text = await highlightedText(code, language: language), !Task.isCancelled else { return }
-                colored = (code, text)
+                guard let parts = await highlightedParts(code, language: language), !Task.isCancelled else { return }
+                colored = (code, parts)
             }
     }
 }
 
+// PlainText is text as it is, however large.
+struct PlainText: View {
+    let text: String
+
+    var body: some View { Stacked(texts: drawableParts(text).map { Text(verbatim: String($0)) }) }
+}
+
+// Stacked sets the parts of one text under each other, as if they were one.
+struct Stacked: View {
+    var alignment = HorizontalAlignment.leading
+    let texts: [Text]
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 0) {
+            ForEach(texts.indices, id: \.self) { texts[$0] }
+        }
+    }
+}
+
+// highlightedParts are the drawableParts of code, colored.
 @concurrent
-private func highlightedText(_ code: String, language: String?) async -> AttributedString? {
+private func highlightedParts(_ code: String, language: String?) async -> [AttributedString]? {
     guard let config = language.flatMap(Syntax.configuration(for:)) else { return nil }
     let highlights = await Syntax.highlights(code, config)
     guard !Task.isCancelled, !highlights.isEmpty else { return nil }
@@ -39,7 +59,9 @@ private func highlightedText(_ code: String, language: String?) async -> Attribu
         else { continue }
         text[range].foregroundColor = Color(color)
     }
-    return text
+    return drawableParts(code).compactMap { part in
+        Range(part.startIndex..<part.endIndex, in: text).map { AttributedString(text[$0]) }
+    }
 }
 
 // The code styles set code at the same size on both platforms: 13 points for

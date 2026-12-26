@@ -6,6 +6,10 @@ The project follows the [Microsoft Pragmatic Rust Guidelines](docs/rust/index.md
 
 Ur is an app for running coding agents. One person uses it all day in one browser tab on their own machine, with many agents at once in several projects.
 
+## Two apps, one design
+
+The native app in `apple/` and the web app in `web/` have the same features, layout order, wording and behavior. A change to what the user sees or does lands in both, or the agent tells the user why one goes without. Each app looks like its platform: use its standard controls, fonts, icons, colors and spacing, and never override a SwiftUI default to match the web.
+
 ## Features and other nontrivial work
 
 Use the `ur-feature` skill, in `.ur/skills/ur-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan, and integrate nothing until they say so.

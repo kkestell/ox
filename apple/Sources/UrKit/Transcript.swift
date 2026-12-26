@@ -77,8 +77,8 @@ public struct Row: Sendable, Equatable, Identifiable {
     }
 
     public enum Kind: Sendable, Equatable {
-        /// The user's prompt.
-        case input(MarkdownChunk)
+        /// The user's prompt, as typed.
+        case input(String)
         /// A message from another session, by its name.
         case received(from: String, text: String)
         /// The IDs of a message's images, after its text. `first` marks a message without any.
@@ -129,8 +129,8 @@ public struct Entry: Sendable, Equatable {
                 key: CallKey(work: work, call: id), name: name, arguments: arguments, status: .init(status),
                 result: result.isEmpty ? nil : told)))
         case .outcome(.completed): break
-        case .outcome(.interrupted): add(.error("Interrupted"))
-        case .outcome(.truncated): add(.error("Output limit reached"))
+        case .outcome(.interrupted): add(.notice("Interrupted"))
+        case .outcome(.truncated): add(.notice("Output limit reached"))
         case .outcome(.failed(let reason)): add(.error(reason))
         }
     }
@@ -182,7 +182,7 @@ public func messageRows(_ message: Message) -> [Row.Kind] {
         case .command(let description, let exit, let stopped):
             [.ended(EndedCommand(description: description, exit: exit, stopped: stopped, printed: text))]
         case _ where blank: []
-        case .user: [.input(parseMarkdown(text))]
+        case .user: [.input(text)]
         case .session(let name): [.received(from: name, text: text)]
         case .ur: [.notice(text)]
         }

@@ -1,17 +1,17 @@
 @import "./tokens.css";
 
-.images,
+/* More than fit in a row scroll sideways. */
+.images {
+  display: flex;
+  gap: var(--space-4);
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .previews {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
-}
-
-.images {
-  justify-content: flex-end;
-}
-
-.previews {
   max-height: var(--previews-max-height);
   margin: 0;
   padding: 0;
@@ -19,10 +19,10 @@
   list-style: none;
 }
 
-/* Square whatever the image, so the transcript holds still as it arrives. */
 .sent,
 .preview {
   display: grid;
+  flex: none;
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--color-separator);
@@ -31,12 +31,13 @@
   color: var(--color-label-secondary);
 }
 
-.sent {
-  width: var(--sent-image-size);
-  height: var(--sent-image-size);
+.sent img {
+  max-width: var(--sent-image-max-width);
+  max-height: var(--sent-image-max-height);
 }
 
 .sent svg {
+  margin: var(--space-7);
   width: var(--icon-size);
   height: var(--icon-size);
 }
@@ -74,7 +75,6 @@
   overflow-wrap: anywhere;
 }
 
-.sent img,
 .preview img {
   width: 100%;
   height: 100%;

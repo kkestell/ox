@@ -2,28 +2,37 @@ import {
   Archive,
   ArrowDown,
   Bell,
-  Bot,
   Brain,
   ChevronRight,
   CircleAlert,
-  FilePen,
-  FilePlus,
+  CircleStop,
   FileText,
-  FolderInput,
-  FolderSearch,
+  Folder,
   Globe,
   Image,
   Info,
   List,
   LoaderCircle,
   type LucideIcon,
-  MessageSquare,
-  OctagonX,
+  Mail,
+  MessageSquarePlus,
+  MessageSquareText,
+  Pencil,
   Search,
+  Send,
+  SquarePen,
   SquareTerminal,
+  TriangleAlert,
   Wrench,
 } from "lucide-react";
-import { memo, type ReactNode, useId, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import type { SessionId } from "./session";
 import {
@@ -36,8 +45,9 @@ import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
+import { excerptOf } from "./markdownPreview";
 import { store, useStore, useWaiting } from "./store";
-import { pendingNotices } from "./translate";
+import { waitingRows } from "./translate";
 import { ToolBodies } from "./ToolBodies";
 import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
 import styles from "./Transcript.module.css";
@@ -49,11 +59,14 @@ import { useTranscriptFollow } from "./useTranscriptFollow";
  * transcript can hold the reader's place across it.
  */
 function Disclosure({
+  label,
   summary,
   onToggle,
   children,
 }: {
-  summary: ReactNode;
+  /** Its name, if not what `summary` says. */
+  label?: string;
+  summary: (open: boolean) => ReactNode;
   onToggle: () => void;
   children: ReactNode;
 }) {
@@ -64,6 +77,7 @@ function Disclosure({
       <button
         type="button"
         className={styles.summary}
+        aria-label={label}
         aria-expanded={open}
         aria-controls={body}
         onClick={() => {
@@ -72,7 +86,7 @@ function Disclosure({
         }}
       >
         <ChevronRight aria-hidden className={styles.chevron} />
-        {summary}
+        {summary(open)}
       </button>
       <div id={body} className={styles.body}>
         {open && children}
@@ -83,17 +97,18 @@ function Disclosure({
 
 const toolIcons: Record<ToolIcon, LucideIcon> = {
   read: FileText,
-  write: FilePlus,
-  edit: FilePen,
-  files: FolderSearch,
+  write: SquarePen,
+  edit: Pencil,
+  files: Folder,
   search: Search,
   image: Image,
   web: Globe,
   shell: SquareTerminal,
-  directory: FolderInput,
-  session: Bot,
-  message: MessageSquare,
-  stop: OctagonX,
+  directory: Folder,
+  start: MessageSquarePlus,
+  transcript: MessageSquareText,
+  message: Send,
+  stop: CircleStop,
   archive: Archive,
   list: List,
   notify: Bell,
@@ -159,7 +174,7 @@ function ToolRow({
     );
   }
   return (
-    <Disclosure summary={summary} onToggle={onToggle}>
+    <Disclosure summary={() => summary} onToggle={onToggle}>
       <ToolBodies bodies={view.bodies} />
     </Disclosure>
   );
@@ -197,6 +212,91 @@ function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
   );
 }
 
+/** The agent's thinking, which shows its first line until opened. */
+function Thought({
+  text,
+  streaming,
+  onToggle,
+}: {
+  text: string;
+  streaming: boolean;
+  onToggle: () => void;
+}) {
+  const { first, rest } = useMemo(() => excerptOf(text), [text]);
+  if (rest === "") {
+    return (
+      <div className={styles.plain}>
+        <span className={styles.slot} />
+        <Brain aria-hidden />
+        <Markdown text={text} streaming={streaming} className={styles.quiet} />
+      </div>
+    );
+  }
+  return (
+    <Disclosure
+      label="Reasoning"
+      summary={(open) => (
+        <>
+          <Brain aria-hidden />
+          <span
+            className={open ? styles.line : styles.cut}
+            dangerouslySetInnerHTML={first}
+          />
+        </>
+      )}
+      onToggle={onToggle}
+    >
+      <Markdown text={rest} streaming={streaming} className={styles.quiet} />
+    </Disclosure>
+  );
+}
+
+/** Another session's message, which shows its first line until opened. */
+function Received({
+  from,
+  text,
+  onToggle,
+}: {
+  from: string;
+  text: string;
+  onToggle: () => void;
+}) {
+  const { first, rest } = useMemo(() => excerptOf(text), [text]);
+  const whole = (
+    <Markdown text={text} streaming={false} className={styles.quiet} />
+  );
+  if (rest === "") {
+    return (
+      <div className={styles.plain}>
+        <span className={styles.slot} />
+        <Mail aria-hidden />
+        <div className={styles.line}>
+          <span className={styles.from}>From: {from}</span>
+          {whole}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <Disclosure
+      summary={(open) => (
+        <>
+          <Mail aria-hidden />
+          <span className={styles.line}>
+            <span className={styles.from}>From: {from}</span>
+            {!open && (
+              <span className={styles.cut} dangerouslySetInnerHTML={first} />
+            )}
+          </span>
+        </>
+      )}
+      onToggle={onToggle}
+    >
+      {whole}
+    </Disclosure>
+  );
+}
+
 /**
  * One entry. The transcript reducer keeps an unchanged entry the same
  * object, so a streamed chunk re-renders only the entry it changes, and only
@@ -215,45 +315,29 @@ const Row = memo(function Row({
     case "user":
       return (
         <div className={styles.user}>
-          <SentImages images={entry.images} />
           {entry.text.trim() !== "" && (
             <div className={styles.bubble}>{entry.text}</div>
           )}
+          <SentImages images={entry.images} />
         </div>
       );
     case "message":
       return (
-        <section
-          className={styles.message}
-          aria-label={`Message from ${entry.from}`}
-        >
-          <p className={styles.from}>From {entry.from}</p>
-          <Markdown text={entry.text} streaming={false} />
-        </section>
+        <Received from={entry.from} text={entry.text} onToggle={onDisclosure} />
       );
     case "agent":
       return <Markdown text={entry.text} streaming={streaming} />;
     case "thought":
       return (
-        <Disclosure
-          summary={
-            <>
-              <Brain aria-hidden />
-              <span>Thinking</span>
-            </>
-          }
+        <Thought
+          text={entry.text}
+          streaming={streaming}
           onToggle={onDisclosure}
-        >
-          <Markdown
-            text={entry.text}
-            streaming={streaming}
-            className={styles.thought}
-          />
-        </Disclosure>
+        />
       );
     case "notice":
     case "error": {
-      const Icon = entry.kind === "error" ? CircleAlert : Info;
+      const Icon = entry.kind === "error" ? TriangleAlert : Info;
       return (
         <div
           className={classNames(
@@ -311,8 +395,8 @@ export function Transcript({ session }: { session: SessionId }) {
   const waiting = useWaiting(session);
   const earlier = (all[0]?.id ?? 0) > 0;
   const count = (all.at(-1)?.id ?? -1) + 1;
-  const notices = useMemo(
-    () => pendingNotices(waiting, count).filter(visible),
+  const untaken = useMemo(
+    () => waitingRows(waiting, count).filter(visible),
     [waiting, count],
   );
   const running = useStore(
@@ -320,7 +404,21 @@ export function Transcript({ session }: { session: SessionId }) {
       state.server?.watched?.id === session &&
       state.server.watched.phase === "running",
   );
+  const linked = useStore((state) => state.link === "open");
+  const working =
+    running &&
+    linked &&
+    !all.some((entry) => entry.kind === "tool" && entry.status === "running");
   const follow = useTranscriptFollow(readEarlier);
+  const { jump } = follow;
+  // What the user sends or answers takes them back to the end.
+  const sending = useStore(
+    (state) => state.composing.get(session)?.pending === true,
+  );
+  const answering = useStore((state) => state.answering);
+  useEffect(() => {
+    if (sending || answering.size > 0) jump();
+  }, [sending, answering, jump]);
   const last = entries.at(-1);
   return (
     <div className={styles.frame}>
@@ -332,7 +430,7 @@ export function Transcript({ session }: { session: SessionId }) {
         className={styles.transcript}
       >
         <ol ref={follow.content} className={styles.content}>
-          {entries.concat(notices).map((entry, index) => (
+          {entries.concat(untaken).map((entry, index) => (
             <li
               key={
                 entry.prompt === undefined ? entry.id : `prompt:${entry.prompt}`
@@ -350,6 +448,11 @@ export function Transcript({ session }: { session: SessionId }) {
               />
             </li>
           ))}
+          {working && (
+            <li className={styles.working}>
+              <LoaderCircle role="img" aria-label="Working" className="spin" />
+            </li>
+          )}
         </ol>
         {/* Not a row, so it is never the one held still. */}
         {earlier && (

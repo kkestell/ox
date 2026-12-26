@@ -5,8 +5,10 @@ import {
   type SessionSummary,
   type Snapshot,
 } from "../../src/web/session";
-import { entryOf, pendingNotices } from "../../src/web/translate";
+import { entryOf, waitingRows } from "../../src/web/translate";
 import { receive, type ServerState } from "../../src/web/state";
+import type { Entry } from "../../src/web/entries";
+import type { Message } from "../../src/shared/urd";
 
 const summary = (id: string): SessionSummary => ({
   id,
@@ -62,7 +64,7 @@ test("events before the first snapshot change nothing", () => {
   expect(after([{ type: "workspaces", workspaces: [] }])).toBeNull();
 });
 
-test("a snapshot replaces everything, including the watched session", () => {
+test("a snapshot replaces the listing, keeping a watched session it still lists", () => {
   const state = after([
     snapshot,
     { type: "session.reset", session: watched },
@@ -70,7 +72,9 @@ test("a snapshot replaces everything, including the watched session", () => {
   ]);
   expect(state?.workspaces).toEqual([]);
   expect([...(state?.sessions.keys() ?? [])]).toEqual(["s1", "s2"]);
-  expect(state?.watched).toBeNull();
+  expect(state?.watched).toEqual(watched);
+  const gone = receive(state, { ...snapshot, sessions: [] }, "s1");
+  expect(gone?.watched).toBeNull();
 });
 
 test("usage replaces what the page knew of it", () => {
@@ -114,7 +118,37 @@ test("only the watched session's reset applies", () => {
   expect(after([snapshot, reset], "s1")?.watched).toEqual(watched);
 });
 
-test("each applied reset counts as a new history; appends and snapshots do not", () => {
+test("a reset continues the transcript it joins, and otherwise begins another", () => {
+  const said = (id: number) =>
+    ({ id, kind: "user", text: `${id}`, images: [] }) as const;
+  const reset = (...ids: number[]): SessionEvent => ({
+    type: "session.reset",
+    session: { ...watched, entries: ids.map(said) },
+  });
+  const known = [snapshot, reset(3, 4), snapshot];
+  const shown = (event: SessionEvent) => {
+    const state = after([...known, event]);
+    return [state?.watched?.entries.map(({ id }) => id), state?.resets];
+  };
+  expect(shown(reset(4, 5))).toEqual([[3, 4, 5], 1]);
+  expect(shown(reset(5, 6))).toEqual([[3, 4, 5, 6], 1]);
+  // Some are missing between them, or it starts before what the page has.
+  expect(shown(reset(6, 7))).toEqual([[6, 7], 2]);
+  expect(shown(reset(2, 3))).toEqual([[2, 3], 2]);
+});
+
+test("a reset keeps the rows of what was seen waiting", () => {
+  const said = { id: 0, kind: "user", text: "Go.", images: [] } as const;
+  const reset = (entry: Entry): SessionEvent => ({
+    type: "session.reset",
+    session: { ...watched, entries: [entry] },
+  });
+  const seen = { ...said, prompt: 7 };
+  const state = after([snapshot, reset(seen), snapshot, reset(said)]);
+  expect(state?.watched?.entries).toEqual([seen]);
+});
+
+test("only a session's first reset counts as a new transcript", () => {
   const reset: SessionEvent = { type: "session.reset", session: watched };
   const append: SessionEvent = {
     type: "transcript",
@@ -126,7 +160,7 @@ test("each applied reset counts as a new history; appends and snapshots do not",
   };
   expect(after([snapshot])?.resets).toBe(0);
   expect(after([snapshot, reset, append])?.resets).toBe(1);
-  expect(after([snapshot, reset, append, reset])?.resets).toBe(2);
+  expect(after([snapshot, reset, append, reset])?.resets).toBe(1);
   expect(after([snapshot, reset, snapshot])?.resets).toBe(1);
   expect(after([snapshot, reset], "s2")?.resets).toBe(0);
 });
@@ -220,7 +254,7 @@ test("an event that changes nothing keeps the state's identity", () => {
   expect(same).toBe(state);
 });
 
-test("waiting notices use their transcript rows, without queued prompts or steers", () => {
+test("what waits shows as the transcript rows it becomes, but for queued prompts", () => {
   const command = {
     from: {
       Command: {
@@ -234,29 +268,25 @@ test("waiting notices use their transcript rows, without queued prompts or steer
     images: [],
   };
   const notice = { from: "Ur", text: "Restarted", images: [] } as const;
-  const rows = pendingNotices(
+  const steer = { ...notice, from: "User" } as const;
+  const received = { ...notice, from: { Session: "child" } };
+  const rows = waitingRows(
     [
       { id: 10, queued: false, message: command },
-      { id: 11, queued: false, message: { ...notice, from: "User" } },
-      {
-        id: 12,
-        queued: false,
-        message: { ...notice, from: { Session: "child" } },
-      },
-      { id: 13, queued: true, message: { ...notice, from: "User" } },
+      { id: 11, queued: false, message: steer },
+      { id: 12, queued: false, message: received },
+      { id: 13, queued: true, message: steer },
       { id: 14, queued: false, message: notice },
     ],
     5,
   );
+  const row = (position: number, message: Message, prompt: number) =>
+    entryOf({ position, work: 1, item: { Message: message }, prompt });
   expect(rows).toEqual([
-    {
-      ...entryOf({ position: 5, work: 1, item: { Message: command } }),
-      prompt: 10,
-    },
-    {
-      ...entryOf({ position: 6, work: 1, item: { Message: notice } }),
-      prompt: 14,
-    },
+    row(5, command, 10),
+    row(6, steer, 11),
+    row(7, received, 12),
+    row(8, notice, 14),
   ]);
 });
 

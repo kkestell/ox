@@ -27,6 +27,7 @@ export function useTranscriptFollow(onNearStart: () => void) {
   const apply = useRef<(cause: Cause) => void>(undefined);
   const [show, setShow] = useState(false);
   const disclosed = useCallback(() => apply.current?.("disclosure"), []);
+  const jump = useCallback(() => apply.current?.("jump"), []);
   useLayoutEffect(() => {
     const box = viewport.current;
     const list = content.current;
@@ -94,7 +95,7 @@ export function useTranscriptFollow(onNearStart: () => void) {
     content,
     /** Whether the reader is away from the end. */
     show,
-    jump: () => apply.current?.("jump"),
+    jump,
     disclosed,
   };
 }

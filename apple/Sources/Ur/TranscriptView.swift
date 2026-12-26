@@ -36,6 +36,9 @@ struct DetailView: View {
                     .accessibilityIdentifier("processes")
                     .disabled(session == nil)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    sessionMenu.disabled(session == nil)
+                }
             }
             // The inspector is an inner split beside the transcript, and the
             // detail column's minimum width counts the inspector's width. Its
@@ -61,6 +64,7 @@ struct DetailView: View {
                             ProcessCount(starts: session?.processStarts ?? []) { count in
                                 Button { panel = .processes } label: { ProcessesButtonLabel(count: count) }
                             }
+                            sessionMenu
                         }
                     }
                 }
@@ -76,9 +80,6 @@ struct DetailView: View {
                             .navigationBarTitleDisplayMode(.inline)
                     }
                 }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            ReconnectingLabel(store: store)
         }
         .onChange(of: store.selection) { panel = nil }
 #endif
@@ -100,8 +101,18 @@ struct DetailView: View {
         }
     }
 
+    private var sessionMenu: some View {
+        Menu {
+            SessionActions(store: store, session: session?.id)
+        } label: {
+            Label("Session", systemImage: "ellipsis")
+        }
+        .menuIndicator(.hidden)
+        .help("Session")
+    }
+
     private var changesLabel: some View {
-        Label("Changes", systemImage: "plus.forwardslash.minus")
+        Label("Changes", systemImage: "plusminus")
     }
 
 #if os(macOS)
@@ -120,10 +131,13 @@ struct DetailView: View {
         store.selectedSession.flatMap { store.listing?.sessions[$0] }
     }
 
+    // subtitle is where the session works: its workspace, and its folder if
+    // that is another.
     private var subtitle: String {
         guard let session, let listing = store.listing,
             let workspace = listing.workspace(listing.workspace(of: session))
         else { return "" }
+        if session.directory == workspace.path { return workspace.displayName }
         return "\(workspace.displayName) · \(URL(filePath: session.directory).lastPathComponent)"
     }
 }
@@ -155,6 +169,7 @@ private struct SessionContent: View {
         } else { nil }
         return VStack(spacing: 0) {
             content
+                .safeAreaInset(edge: .top, spacing: 0) { DetailStatus(store: store) }
                 .safeAreaBar(edge: .bottom) {
                     if let session, composing {
                         ComposerView(store: store, session: session.id)
@@ -224,6 +239,31 @@ private struct SessionContent: View {
     }
 }
 
+// DetailStatus is what is wrong with all that shows below it: that the link is
+// down, or else what is wrong with the session's agent.
+private struct DetailStatus: View {
+    let store: Store
+
+    var body: some View {
+        if store.reconnecting {
+            bar(ConnectingLabel())
+        } else if let failure = store.selectedSession.flatMap(store.agentFailure) {
+            bar(Label(failure, systemImage: "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(.red)
+                .textSelection(.enabled))
+        }
+    }
+
+    private func bar(_ status: some View) -> some View {
+        status
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+    }
+}
+
 // DraftView is a new-session draft: an empty transcript that shows the prompt
 // being created, titled New Session, and the composer with the new session's
 // settings, under a row that chooses its workspace. Images dropped
@@ -238,6 +278,7 @@ private struct DraftView: View {
             TranscriptView(
                 transcript: transcript,
                 pending: store.chat(draft.id).pendingPrompt, awaiting: [], acting: store.chat(draft.id).acting)
+                .safeAreaInset(edge: .top, spacing: 0) { DetailStatus(store: store) }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     DraftRows(store: store, draft: draft)
                 }
@@ -439,7 +480,7 @@ struct TranscriptView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .bottom) {
             if follow.rests {
                 Button(action: returnToBottom) {
                     Image(systemName: "arrow.down.circle.fill")
@@ -604,12 +645,10 @@ private struct RowContent: View {
 
     var body: some View {
         switch kind {
-        case .input(let chunk):
-            MarkdownView(blocks: chunk).promptBubble()
+        case .input(let text):
+            PlainText(text: text).promptBubble()
         case .received(let sender, let text):
-            MessageView(
-                icon: RowIcon(symbol: "envelope").foregroundStyle(.secondary), header: "From: \(sender)", text: text,
-                expanded: expanded, setExpanded: setExpanded)
+            MessageView(sender: sender, text: text, expanded: expanded, setExpanded: setExpanded)
         case .inputImages(let ids, _):
             StoredImagesView(ids: ids)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -623,37 +662,13 @@ private struct RowContent: View {
             // Reasoning of one line shows it whole, with nothing to open.
             let reasoning = Excerpt(text)
             let opens = !reasoning.rest.isEmpty
-            let line = HStack(alignment: .firstTextBaseline, spacing: 6) {
+            DisclosureRow(opens: opens, expanded: expanded, setExpanded: setExpanded, spoken: "Reasoning") {
                 RowIcon(symbol: "brain")
                 LinkedText(reasoning.first)
                     .lineLimit(opens && !expanded ? 1 : nil)
                     .truncationMode(.tail)
-                if opens { Chevron(open: expanded) }
-                Spacer(minLength: 0)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                if opens {
-                    Button {
-                        withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
-                    } label: {
-                        line.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.disclosure)
-                    .accessibilityLabel("Reasoning")
-                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                } else {
-                    line.accessibilityElement(children: .combine)
-                }
-                if expanded && opens {
-                    HStack(alignment: .top, spacing: 6) {
-                        RowIcon(symbol: "brain").hidden()
-                        MarkdownView(blocks: parseMarkdown(reasoning.rest))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            // The content shape keeps the selectable text's
-                            // hit region out of the disclosure header.
-                            .contentShape(Rectangle())
-                    }
-                }
+            } content: {
+                MarkdownView(blocks: parseMarkdown(reasoning.rest))
             }
             .foregroundStyle(.secondary)
         case .tool(let call):
@@ -709,7 +724,7 @@ private struct QueuedPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !prompt.text.allSatisfy(\.isWhitespace) { MarkdownView(blocks: parseMarkdown(prompt.text)) }
+            if !prompt.text.allSatisfy(\.isWhitespace) { PlainText(text: prompt.text) }
             if !prompt.images.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(prompt.images.enumerated()), id: \.element.id) { index, attachment in
@@ -733,13 +748,10 @@ private extension View {
     }
 }
 
-// MessageView is a message between sessions, laid out as a tool row: its
-// icon and header, then its text's first line below the header. A message of
-// more than one line has a chevron after its header and opens on a click to
-// its whole text.
-struct MessageView<Icon: View>: View {
-    let icon: Icon
-    let header: String
+// MessageView is a message from another session: who sent it, then its text's
+// first line. One of more than one line opens to its whole text.
+private struct MessageView: View {
+    let sender: String
     let text: String
     let expanded: Bool
     let setExpanded: (Bool) -> Void
@@ -747,46 +759,17 @@ struct MessageView<Icon: View>: View {
     var body: some View {
         let excerpt = Excerpt(text)
         let opens = !excerpt.rest.isEmpty
-        let summary = VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                icon
-                Text(header).fontWeight(.medium)
-                if opens { Chevron(open: expanded).foregroundStyle(.secondary) }
-            }
-            if !expanded {
-                indented(
+        DisclosureRow(opens: opens, expanded: expanded, setExpanded: setExpanded) {
+            RowIcon(symbol: "envelope").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("From: \(sender)").fontWeight(.medium)
+                if !expanded {
                     LinkedText(excerpt.first).lineLimit(opens ? 1 : nil).truncationMode(.tail)
-                        .foregroundStyle(.secondary))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        VStack(alignment: .leading, spacing: 4) {
-            if opens {
-                Button {
-                    withAnimation(.disclosure(opening: !expanded)) { setExpanded(!expanded) }
-                } label: {
-                    summary.contentShape(Rectangle())
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.disclosure)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            } else {
-                summary
             }
-            if expanded && opens {
-                indented(
-                    MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
-                        // The content shape keeps the selectable text's hit
-                        // region out of the disclosure header.
-                        .contentShape(Rectangle()))
-            }
-        }
-    }
-
-    // indented sets content in line with the header, past the icon.
-    private func indented(_ content: some View) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            RowIcon(symbol: "envelope").hidden()
-            content.frame(maxWidth: .infinity, alignment: .leading)
+        } content: {
+            MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
         }
     }
 }
@@ -804,21 +787,9 @@ extension ButtonStyle where Self == DisclosureStyle {
 extension View {
     // promptBubble draws the user's prompt as a filled bubble at the trailing
     // edge.
-    func promptBubble() -> some View { modifier(PromptBubble()) }
-}
-
-private struct PromptBubble: ViewModifier {
-#if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    private var fraction: CGFloat { sizeClass == .compact ? 1 : 0.75 }
-#else
-    private let fraction: CGFloat = 0.75
-#endif
-
-    func body(content: Content) -> some View {
-        BubbleLayout(fraction: fraction) {
-            content
-                .padding(.horizontal, 14)
+    func promptBubble() -> some View {
+        BubbleLayout(fraction: 0.85) {
+            padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(.fill.secondary, in: RoundedRectangle(cornerRadius: 18))
         }

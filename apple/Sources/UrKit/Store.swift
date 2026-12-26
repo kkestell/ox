@@ -811,15 +811,18 @@ public final class Store {
         return usage.first { $0.harness == session.harness && model.hasPrefix($0.models) }?.limits ?? []
     }
 
-    // error is what the composer says is wrong: with the last request, with a
-    // setting its agent refused, or with its agent, which the transcript
-    // already says of one that failed in a turn.
+    // error is what the composer says is wrong: with the last request, or with
+    // a setting its agent refused.
     public func error(_ id: String) -> String? {
         if let error = chat(id).error { return error }
-        guard let session = session(id) else { return nil }
-        if let refused = session.refused { return "Can’t change settings: \(refused)" }
+        return session(id)?.refused.map { "Can’t change settings: \($0)" }
+    }
+
+    // agentFailure is what is wrong with the session's agent, unless the
+    // transcript already says so, of one that failed in a turn.
+    public func agentFailure(_ id: String) -> String? {
         if case .live(id, let live) = transcript, live.failed { return nil }
-        return session.failure
+        return session(id)?.failure
     }
 
     // submit takes the draft out of the composer and sends it as submit

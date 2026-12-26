@@ -1,10 +1,10 @@
 import {
   ChevronRight,
-  FileDiff,
-  FileMinus,
-  FilePen,
-  FilePlus,
+  Diff as DiffIcon,
   LoaderCircle,
+  SquareDot,
+  SquareMinus,
+  SquarePlus,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SessionId } from "./session";
@@ -79,7 +79,7 @@ export function ChangesToggle({ id }: { id: SessionId }) {
       aria-pressed={shown}
       onClick={() => store.togglePanel(id, "changes")}
     >
-      <FileDiff aria-hidden />
+      <DiffIcon aria-hidden />
     </button>
   );
 }
@@ -97,7 +97,7 @@ export function Changes({ path }: { path: string }) {
   if (place) return <CheckoutChanges key={place.checkout.path} place={place} />;
   return surveyed ? (
     <EmptyState
-      icon={FileDiff}
+      icon={DiffIcon}
       title="No Git Repository"
       description={`${path} is not in one.`}
     />
@@ -166,7 +166,7 @@ function Files({
   }
   if ("error" in files) return <p className={styles.note}>{files.error}</p>;
   if (files.value.length === 0) {
-    return <EmptyState icon={FileDiff} title={none} />;
+    return <EmptyState icon={DiffIcon} title={none} />;
   }
   return (
     <ul className={styles.list}>
@@ -183,7 +183,11 @@ function Files({
   );
 }
 
-const icons = { added: FilePlus, deleted: FileMinus, modified: FilePen };
+const icons = {
+  added: SquarePlus,
+  deleted: SquareMinus,
+  modified: SquareDot,
+};
 
 function FileItem({
   checkout,

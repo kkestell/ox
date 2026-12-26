@@ -289,7 +289,8 @@ export class Model {
         ? route.id
         : null;
     if (target !== watching) {
-      this.set({ watching: target, server: { ...server, watched: null } });
+      const watched = server.watched?.id === target ? server.watched : null;
+      this.set({ watching: target, server: { ...server, watched } });
       void this.run("Can’t Show Session", {
         type: "session.watch",
         session: target,

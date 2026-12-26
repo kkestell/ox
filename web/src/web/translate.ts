@@ -113,26 +113,24 @@ function blockText(block: unknown) {
     : JSON.stringify(block, null, 2);
 }
 
-/** While waiting, notifications belong in the transcript, not among the steers. */
-export function isNotification(from: Message["from"]) {
-  return from === "Ur" || (typeof from === "object" && "Command" in from);
-}
-
-/** The provisional tail of a transcript with `count` recorded items in all. */
-export function pendingNotices(waiting: readonly Prompt[], count: number) {
+/**
+ * What the agent takes as soon as it can, as the provisional tail of a
+ * transcript with `count` recorded items in all.
+ */
+export function waitingRows(waiting: readonly Prompt[], count: number) {
   return waiting
-    .filter(({ queued, message }) => !queued && isNotification(message.from))
+    .filter(({ queued }) => !queued)
     .map(({ id, message }, index) => messageOf(count + index, message, id));
 }
 
 /** The message at `id` in its session. */
 function messageOf(id: number, message: Message, prompt?: number): Entry {
   const { from, text, images } = message;
-  if (from === "User") return { id, kind: "user", text, images };
   const identity = prompt === undefined ? { id } : { id, prompt };
+  if (from === "User") return { ...identity, kind: "user", text, images };
   if (from === "Ur") return { ...identity, kind: "notice", text };
   if ("Session" in from) {
-    return { id, kind: "message", from: from.Session, text };
+    return { ...identity, kind: "message", from: from.Session, text };
   }
   const { description, exit, stopped } = from.Command;
   return { ...identity, kind: "ended", description, exit, stopped, text };

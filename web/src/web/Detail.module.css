@@ -27,8 +27,8 @@
   padding: 0 var(--space-6) var(--space-4);
 }
 
-/* What waits above the composer, the user's steers and then the calls
-   waiting for approval: they scroll as one past their height, and shrink
+/* What waits above the composer, the calls waiting for approval and then the
+   queued prompts: they scroll as one past their height, and shrink
    before the composer does, so the composer and Stop stay in reach with any
    number of either. */
 .waiting {

@@ -19,7 +19,6 @@ import {
   settingsOf,
 } from "./offer";
 import { Queue } from "./Queue";
-import { Steers } from "./Steers";
 import { store, useGroups, useStore } from "./store";
 import { Transcript } from "./Transcript";
 import { limitsOf } from "./usage";
@@ -144,7 +143,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
       )}
       <div className={styles.bottom}>
         <div className={styles.waiting}>
-          <Steers session={id} />
           <Approvals session={id} />
           <Queue session={id} />
         </div>

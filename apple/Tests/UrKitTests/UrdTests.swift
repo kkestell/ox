@@ -272,7 +272,7 @@ private final class App {
         try await submit("Now", .stopAndSend)
         try await waitUntil { app.replies.contains("You said: Now") }
         try await app.idle()
-        #expect(app.live?.rows.contains { $0.kind == .error("Interrupted") } == true)
+        #expect(app.live?.rows.contains { $0.kind == .notice("Interrupted") } == true)
         #expect(app.store.followUps(id).isEmpty)
         #expect(!app.replies.contains("You said: Third"), "stopping drops the queue")
     }

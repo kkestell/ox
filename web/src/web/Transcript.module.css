@@ -54,7 +54,12 @@
   color: var(--color-label-secondary);
 }
 
-.earlier svg {
+.working {
+  color: var(--color-label-secondary);
+}
+
+.earlier svg,
+.working svg {
   width: var(--icon-size);
   height: var(--icon-size);
 }
@@ -81,37 +86,29 @@
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-4);
-  max-width: 85%;
-  margin-inline-start: auto;
 }
 
 .bubble {
+  max-width: 85%;
   white-space: pre-wrap;
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--color-bubble);
 }
 
-/* Another session's words: a bubble like the user's, on the other side. */
-.message {
-  width: fit-content;
-  max-width: 85%;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-lg);
-  background: var(--color-bubble);
-}
-
+/* Who sent a message, over it. */
 .from {
-  margin: 0 0 var(--space-2);
-  color: var(--color-label-secondary);
-  font-size: var(--text-sm);
+  display: block;
+  color: var(--color-label);
+  font-weight: var(--weight-semibold);
 }
 
-.thought {
+.quiet {
   color: var(--color-label-secondary);
 }
 
 .notice,
+.plain,
 .tool,
 .summary {
   display: flex;
@@ -121,6 +118,7 @@
 }
 
 .notice svg,
+.plain svg,
 .tool svg,
 .summary svg {
   flex: none;
@@ -172,10 +170,23 @@
   color: var(--color-error);
 }
 
-/* The title and how the call went, wrapped as one text. */
-.toolLine {
+/* A row's text, after its icon. A tool's title and how the call went wrap as
+   one. */
+.line,
+.toolLine,
+.plain > .quiet {
   flex: 1;
   min-width: 0;
+}
+
+/* The first line of what a row opens to. */
+.cut {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .toolTitle {

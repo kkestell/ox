@@ -42,7 +42,7 @@ struct ProcessesView: View {
                     }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        ToolStatusIcon(symbol: "terminal", status: process.status)
+                        ToolStatusIcon(symbol: "terminal", status: process.status, marksFailure: true)
                         Text(process.description).fontWeight(.medium)
                         Spacer(minLength: 0)
                         Chevron(open: open).foregroundStyle(.secondary)

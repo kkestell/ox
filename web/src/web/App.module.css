@@ -184,20 +184,20 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The agent's absence: its reason can be long, and the button must show. */
+/* Why the agent ended, which can be long. */
 .unavailable {
+  width: max-content;
   max-width: 90%;
-  padding-inline-end: var(--space-3);
+  border-radius: var(--radius-lg);
 }
 
 .unavailable span {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .status > svg {
+  flex: none;
   width: var(--icon-slot);
   height: var(--icon-slot);
   color: var(--color-label-secondary);

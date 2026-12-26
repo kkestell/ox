@@ -68,7 +68,6 @@ struct SidebarView: View {
                 .help("Add Workspace")
                 .accessibilityLabel("Add Workspace")
                 .disabled(!store.canAddWorkspace)
-                ReconnectingLabel(store: store)
                 Spacer()
             }
             .padding(10)
@@ -86,7 +85,7 @@ struct SidebarView: View {
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .status) {
-                ReconnectingLabel(store: store)
+                if store.reconnecting { ConnectingLabel() }
             }
         }
 #endif
@@ -177,15 +176,19 @@ struct SidebarView: View {
     }
 }
 
-struct ReconnectingLabel: View {
-    let store: Store
+extension Store {
+    // reconnecting is whether what shows is from before the link went down.
+    var reconnecting: Bool { listing != nil && !link.isUp }
+}
 
+struct ConnectingLabel: View {
     var body: some View {
-        if store.listing != nil, !store.link.isUp {
-            Label("Reconnecting to urd…", systemImage: "bolt.horizontal.circle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text("Connecting…")
         }
+        .font(.callout)
+        .foregroundStyle(.secondary)
     }
 }
 

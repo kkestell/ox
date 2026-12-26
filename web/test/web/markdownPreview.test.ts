@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  excerptOf,
   type Preview,
   preview,
   renderMarkdown,
@@ -131,4 +132,15 @@ test("known languages are highlighted, and others are escaped", () => {
     '<span class="hljs-keyword">const</span>',
   );
   expect(whole("```nope\n<a>\n```")).toContain("&lt;a&gt;");
+});
+
+test("an excerpt's first line renders without links, and the rest follows it", () => {
+  expect(excerptOf("\n  See **the** [notes](https://a.b)\n\n- one\n")).toEqual({
+    first: { __html: "See <strong>the</strong> notes" },
+    rest: "- one",
+  });
+  expect(excerptOf("<b>One</b> line")).toEqual({
+    first: { __html: "&lt;b&gt;One&lt;/b&gt; line" },
+    rest: "",
+  });
 });

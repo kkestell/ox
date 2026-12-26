@@ -15,7 +15,8 @@ export type ToolIcon =
   | "web"
   | "shell"
   | "directory"
-  | "session"
+  | "start"
+  | "transcript"
   | "message"
   | "stop"
   | "archive"
@@ -374,7 +375,7 @@ const createSession: Show = (input, output) => {
   const settings = [...fieldsOf(input.get("settings")).values()];
   const chosen = [text(input, "harness"), ...settings].filter(Boolean);
   return {
-    icon: "session",
+    icon: "start",
     verb: "Start",
     subject: text(input, "name"),
     note: chosen.length === 0 ? "" : `on ${chosen.join(", ")}`,
@@ -419,7 +420,7 @@ const tools = new Map<string, Show>([
   [
     "read_session",
     (input) => ({
-      icon: "session",
+      icon: "transcript",
       verb: "Read session",
       subject: JSON.stringify(input.get("session") ?? ""),
       note: input.has("before") ? "earlier page" : "",

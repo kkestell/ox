@@ -174,13 +174,14 @@
   --empty-state-icon-size: 48px;
   --tool-detail-max-height: 320px;
   --skill-menu-max-height: 280px;
-  --sent-image-size: 160px;
+  --sent-image-max-width: 240px;
+  --sent-image-max-height: 160px;
   --whole-image-max-height: 480px;
   --preview-image-size: 64px;
   /* Two rows and part of the next, so Send and Stop stay in reach. */
   --previews-max-height: 160px;
   --remove-image-size: 20px;
-  /* Steers and calls waiting for approval take at most this much together,
+  /* Calls waiting for approval and queued prompts take at most this much together,
      so the composer and Stop stay in reach. */
   --waiting-max-height: 50vh;
   --usage-bar-width: 48px;

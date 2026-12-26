@@ -1,7 +1,12 @@
 // How the sidebar lays out sessions: grouped by workspace. No DOM here.
 
 import type { Picks } from "./offer";
-import type { AgentId, SessionPhase, SessionSummary } from "./session";
+import type {
+  AgentId,
+  SessionId,
+  SessionPhase,
+  SessionSummary,
+} from "./session";
 import type { ApprovalMode } from "../shared/urd";
 
 /** A session this browser is composing, not yet started. */
@@ -59,6 +64,32 @@ function newestFirst(a: SessionSummary, b: SessionSummary) {
 }
 
 /**
+ * The workspace a session lists in: where its eldest listed ancestor started.
+ * A child is created after its parent, so the chain ends.
+ */
+export function homeOf(
+  session: SessionSummary,
+  listed: ReadonlyMap<SessionId, SessionSummary>,
+) {
+  let top = session;
+  for (;;) {
+    const parent = top.parent === null ? undefined : listed.get(top.parent);
+    if (parent === undefined) return top.origin;
+    top = parent;
+  }
+}
+
+/** Where a session works: its workspace, and its folder if that is another. */
+export function placeName(
+  session: SessionSummary,
+  listed: ReadonlyMap<SessionId, SessionSummary>,
+) {
+  const home = homeOf(session, listed);
+  const names = session.cwd === home ? [home] : [home, session.cwd];
+  return names.map(folderName).join(" · ");
+}
+
+/**
  * One group per added workspace and per other directory a session started in
  * or a draft is in, ordered by name and then path. A child lists beneath its parent,
  * in its parent's group, while both are archived or neither is; otherwise
@@ -93,17 +124,6 @@ export function groups(
     const parent = parentOf(session);
     return parent?.archived === session.archived ? parent : undefined;
   };
-  /**
-   * Where a family lists: its eldest listed ancestor's folder. A child is
-   * created after its parent, so the chain ends.
-   */
-  const home = (session: SessionSummary) => {
-    let top = session;
-    for (let up = parentOf(top); up !== undefined; up = parentOf(top)) {
-      top = up;
-    }
-    return top.origin;
-  };
   const children = Map.groupBy(
     [...listed.values()].filter((session) => above(session) !== undefined),
     (session) => above(session)?.id ?? "",
@@ -116,7 +136,7 @@ export function groups(
     .filter((session) => above(session) === undefined)
     .sort(newestFirst);
   for (const head of heads) {
-    const into = group(home(head));
+    const into = group(homeOf(head, listed));
     (head.archived ? into.archived : into.sessions).push(family(head));
   }
   for (const draft of drafts) group(draft.cwd).drafts.push(draft);

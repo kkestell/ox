@@ -4,6 +4,7 @@ import {
   type Draft,
   draftTitle,
   groups,
+  placeName,
   type SessionNode,
   sessionTitle,
 } from "../../src/web/groups";
@@ -127,4 +128,12 @@ test("a child lists beneath its parent, and archived sessions apart, each family
   ]);
   expect(sessionTitle({ title: "T", label: "Do: x" })).toBe("Do: x");
   expect(sessionTitle({ title: null, label: null })).toBe("Untitled Session");
+});
+
+test("a session's place is its family's workspace, and its folder if that is another", () => {
+  const top = session("top", "/work/app", 1);
+  const child = { ...session("child", "/work/app-fix", 2), parent: "top" };
+  const listed = new Map([top, child].map((each) => [each.id, each]));
+  expect(placeName(top, listed)).toBe("app");
+  expect(placeName(child, listed)).toBe("app · app-fix");
 });

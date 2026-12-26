@@ -29,12 +29,31 @@ export type ServerState = {
   /** The watched session, from its latest reset and the events since. */
   watched: SessionSnapshot | null;
   /**
-   * How many resets this page has applied. A transcript shown under one
-   * count is a different history from one under another, never a
-   * continuation of it, as when a session's history replays.
+   * How many transcripts this page has begun. One shown under one count is
+   * never a continuation of one under another.
    */
   resets: number;
 };
+
+/**
+ * `next`, a session's newest entries, after the earlier ones of `last`, or
+ * null if some between them are missing.
+ */
+function join(last: SessionSnapshot, next: SessionSnapshot) {
+  const first = last.entries[0]?.id ?? 0;
+  const kept = (next.entries[0]?.id ?? 0) - first;
+  if (kept < 0 || kept > last.entries.length) return null;
+  // One that was seen waiting keeps its prompt's identity, and so its row.
+  const entries = next.entries.map((entry, index) => {
+    const prompt = last.entries[kept + index]?.prompt;
+    return prompt === undefined ? entry : { ...entry, prompt };
+  });
+  return {
+    ...next,
+    entries: [...last.entries.slice(0, kept), ...entries],
+    outputs: new Map([...last.outputs, ...next.outputs]),
+  };
+}
 
 /**
  * The state after `message`. `watching` is the session this browser last
@@ -47,6 +66,9 @@ export function receive(
   watching: SessionId | null,
 ): ServerState | null {
   if (message.type === "snapshot") {
+    // Kept across a reconnect, so the reader's place holds until its reset.
+    const last = state?.watched;
+    const listed = message.sessions.find(({ id }) => id === last?.id);
     return {
       agents: message.agents,
       chosen: message.chosen,
@@ -57,7 +79,7 @@ export function receive(
       usage: message.usage,
       repositories: new Map(),
       surveyed: false,
-      watched: null,
+      watched: last && listed ? { ...last, ...listed } : null,
       resets: state?.resets ?? 0,
     };
   }
@@ -84,10 +106,14 @@ export function receive(
           watched?.id === session.id ? { ...watched, ...session } : watched,
       };
     }
-    case "session.reset":
-      return message.session.id === watching
-        ? { ...state, watched: message.session, resets: state.resets + 1 }
-        : state;
+    case "session.reset": {
+      const { session } = message;
+      if (session.id !== watching) return state;
+      const joined = watched?.id === session.id && join(watched, session);
+      return joined
+        ? { ...state, watched: joined }
+        : { ...state, watched: session, resets: state.resets + 1 };
+    }
     case "session.earlier":
       return watched?.id === message.session
         ? {
