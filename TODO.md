@@ -344,8 +344,8 @@ compared, not necessarily the latest versions.
 
 ## Files, Git, and web app navigation
 
-- [ ] Browse a draft’s workspace or a session’s current directory in an
-  expandable, folders-first tree. Insert a file’s relative path into the prompt.
+- [x] Browse a session’s current directory in an expandable, folders-first tree.
+- [ ] Browse a draft’s workspace too. Insert a file’s relative path into the prompt.
   - **Ox 1 Web** `FileTree.tsx` covers the session tree only. Ox 1 `FilesView.swift`
     also handles drafts; Hypercube `docs/interface.md` shows a separate `@`
     completion workflow for inserting paths.
@@ -354,11 +354,11 @@ compared, not necessarily the latest versions.
   and reconnects.
 - [ ] Comment on the lines of a diff, for the prompt.
 - [ ] Mark checkouts with unfinished work in the Mac and iPhone apps' sidebars.
-- [ ] Show change status on the tree's files and enclosing folders.
+- [x] Show change status on the tree's files and enclosing folders.
   - **Ox 1** `git.go` and `changes.go` compute status; Ox 1 Web `files.ts` maps
     changes to the tree. Hypercube `docs/review-changes.md` refreshes at turn
     end, too late for edits during a long turn.
-- [ ] Preview read-only, selectable, syntax-highlighted source and fitted raster
+- [x] Preview read-only, selectable, syntax-highlighted source and fitted raster
   images. Explain unreadable, binary, or oversized files (Ox 1 limits reads to 1 MiB).
   - **Ox 1 Web** `FileViewer.tsx` and `navigation.spec.ts` isolate failures to
     the preview. Use Ox 1 `files.go` for the size and format checks, not the
@@ -370,10 +370,9 @@ compared, not necessarily the latest versions.
   - **Ox 1 Web** `Transcript.tsx` resolves links using `authorBase`; `files.go`
     in Ox 1 checks access separately. Hypercube can open agent-selected paths
     outside the checkout, so its tab policy isn’t an access rule for Ox.
-- [ ] Open files in tabs beside chat. Drag to reorder, move, or split tabs
+- [x] Open files in tabs beside chat. Drag to reorder, move, or split tabs
   horizontally or vertically. Resize nested panes and switch the inspector
-  between Files and Processes. Restore each session’s layout on return and
-  carry a draft’s tabs into its new session.
+  between Files and Processes. Restore each session’s layout on return.
   - **Hypercube** `editor/tab-layout.ts` implements moving tabs and resizing
     splits in TypeScript. Ox 1 Web `layout.spec.ts` covers a single preview;
     see Ox 1 `Store.swift` → `savedPanes` for the draft-to-session handoff.
@@ -384,7 +383,7 @@ compared, not necessarily the latest versions.
     first. Hypercube `app/shortcuts.ts` centralizes desktop actions; borrow
     the focus checks, not bindings the browser already owns.
 - [ ] Cycle tabs in the active pane and close the active file without closing
-  the browser tab.
+  the browser tab. The Mac app does both.
   - **Ox 1** `Commands.swift` targets the active pane. Use Hypercube
     `editor/tab-layout.ts` for selection after close; its Ctrl-Tab shortcut
     switches sessions, not files, and conflicts with browser navigation.

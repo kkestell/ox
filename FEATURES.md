@@ -284,6 +284,31 @@ cannot message each other.
   the open one, and on its side both. Touch and hold a workspace, draft,
   session or process for the menu a right-click opens.
 
+### Files
+
+- Browse the directory a session works in beside its transcript, or on a phone as
+  a page of its own.
+  - The tree has every file but `.git` and `.DS_Store`, ignored ones included.
+    The names of new and changed files have a color, and so do the folders they
+    are in.
+  - Each session remembers which folders are open, until you reload the page or
+    quit the app.
+- View a file as highlighted source or as an image. Ox says why it can't show
+  one, such as text over 1 MiB or an image over 10 MiB. On a phone, a file is a
+  page over the tree.
+- On a desktop, files open in tabs beside the chat's.
+  - Click a file to open it in a tab that the next one replaces, with its name in
+    italics. Double-click the file or its tab, or drag the tab, to keep it.
+  - Drag a tab to reorder it, to move it to another pane, or to a pane's edge to
+    split it. Drag the line between two panes to resize them.
+  - Each session keeps its tabs until you reload the page or quit the app.
+  - In the Mac app, Command-W closes the file in front, and Control-Tab shows the
+    next tab.
+- The tree and open files keep up as agents work in a Git repository. Elsewhere
+  they are read again each time you show them.
+- A session whose chat is behind a file isn't seen: a turn that ends leaves it
+  unread, and an approval notifies you.
+
 ### Git changes
 
 - Read what changed in a session's checkout beside its transcript, or on a phone
@@ -309,9 +334,9 @@ cannot message each other.
   in Applications, and `make install-ios` installs the other on an iPhone paired
   with this Mac. Both need Xcode.
   - They start sessions and drafts, send, steer, queue and stop prompts, answer
-    approvals, and show Git changes, processes and subscription usage. Tool calls
-    open to the same diffs, code, matches, output, images and pages as in the web
-    page.
+    approvals, and show files, Git changes, processes and subscription usage.
+    Tool calls open to the same diffs, code, matches, output, images and pages as
+    in the web page.
   - The Mac app connects to the `oxd` that `make install` runs, and shows the
     code that pairs the iPhone app in its Settings.
   - Their Settings choose the same models as the web page's.
@@ -404,16 +429,10 @@ checklist.
 
 ### Files, Git, and navigation
 
-- Browse a folder tree and insert relative file paths into prompts.
-  - Show modified and untracked files, and refresh the tree as work progresses.
+- Browse the files of a draft's workspace, and insert relative file paths into
+  prompts.
 - Comment on the lines of a diff, for the prompt.
-- Preview syntax-highlighted source and images in a read-only viewer.
-  - Open file paths from tool calls, messages, and Markdown links.
-  - Limit file access to the session, workspace, and associated checkouts.
-- Open files in tabs beside chat.
-  - Drag, reorder, and split tabs horizontally or vertically.
-  - Resize nested panes, switch between Files and Processes, and restore each
-    session's layout.
+- Open file paths from tool calls, messages, and Markdown links in the viewer.
 - Add keyboard shortcuts for sessions, drafts, tabs, interruptions, and approvals.
 
 ### Background work
