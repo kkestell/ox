@@ -230,7 +230,8 @@ cannot message each other.
 ### Transcript and navigation
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
-- Expand reasoning and thinking summaries where the agent provides them.
+- See the first line of reasoning and thinking summaries, where the agent provides
+  them, and expand the rest.
 - See the images of your prompts, and those an agent shows you with `show_image`,
   whole and with a caption. Open one full size in its own tab. Ur keeps a copy, so
   an image stays when its file changes or goes.
@@ -248,7 +249,9 @@ cannot message each other.
   scroll up.
 - Follow live output automatically.
   - Scroll up to pause following, then jump back to the latest entry.
-  - Keep your reading position when expanding entries or revealing older history.
+  - Keep your reading position when expanding entries, revealing older history or
+    reconnecting. Sending a prompt or answering an approval goes back to the end.
+  - A steer waits at the end until the agent takes it.
 - See under the composer how much of the subscription behind the session's model
   is used: Claude Code's, OpenCode Go's, and ChatGPT's.
   - Each limit shows the share used, how that compares with the time gone, and
@@ -392,8 +395,8 @@ checklist.
 
 ### Transcript, usage, and notifications
 
-- Render Markdown in user prompts, highlight TOML, and preview reasoning.
-- Show elapsed turn time and inline pending inputs.
+- Render Markdown in user prompts and highlight TOML.
+- Show elapsed turn time.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage and token counts.
 
