@@ -1,17 +1,9 @@
 @import "./tokens.css";
 
-.app {
+.window {
   position: fixed;
   inset: 0;
   display: flex;
-  flex-direction: column;
-}
-
-.window {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-height: 0;
   background: var(--color-background);
 }
 

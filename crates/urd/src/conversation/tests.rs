@@ -1508,7 +1508,6 @@ fn claude_tells_the_usage_of_its_subscription() {
         harness: "claude".into(),
         models: String::new(),
         limits,
-        resets: None,
     };
     assert_eq!(c.session.usage, [Ok(usage)]);
 

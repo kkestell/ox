@@ -13,9 +13,9 @@ const at = (used: number, left: number) =>
 test("a session shows the subscription that pays for its model", () => {
   const limits = (used: number) => [{ seconds: hour, used, resets: 1 }];
   const usage = [
-    { harness: "claude", models: "", limits: limits(1), resets: null },
-    { harness: "ur", models: "openai/", limits: limits(2), resets: null },
-    { harness: "ur", models: "opencode-go/", limits: limits(3), resets: null },
+    { harness: "claude", models: "", limits: limits(1) },
+    { harness: "ur", models: "openai/", limits: limits(2) },
+    { harness: "ur", models: "opencode-go/", limits: limits(3) },
   ];
   const on = (value: string): Setting[] => [
     { id: "model", name: "Model", value, choices: [] },

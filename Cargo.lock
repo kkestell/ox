@@ -959,12 +959,9 @@ name = "ur-claude"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "jiff",
- "rustls-graviola",
  "serde",
  "serde_json",
  "ur-harness",
- "ureq",
  "uuid",
 ]
 

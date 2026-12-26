@@ -1,7 +1,5 @@
 //! Claude Code's stream-json commands and the conversation changes reported by its output.
 
-mod resets;
-
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
@@ -59,8 +57,6 @@ pub struct Claude {
     /// The model and effort Claude last reported.
     applied: Option<(String, String)>,
     models: Option<Vec<Model>>,
-    /// Whether it runs on a subscription, whose resets the user may have to claim.
-    subscribed: bool,
     interrupt: Option<String>,
     /// ID of the configuration Claude has not answered.
     configure: Option<String>,
@@ -498,14 +494,10 @@ impl Claude {
             "user" if record.get("local_command_run").is_some() => {}
             "rate_limit_event" => {
                 let limits = limits(&record["rate_limit_info"]["unifiedWindows"]);
-                if self.subscribed {
-                    resets::check();
-                }
                 let usage = limits.map(|limits| Usage {
                     harness: ID.into(),
                     models: String::new(),
                     limits,
-                    resets: self.subscribed.then(resets::known).flatten(),
                 });
                 out.changes
                     .push(Change::Usage(usage.map_err(|error| format!("{error:#}"))));
@@ -536,11 +528,6 @@ impl Claude {
                 self.applied = Some(applied(reply)?);
             } else {
                 self.models = Some(models(reply)?);
-                self.subscribed = reply["response"]["account"]["subscriptionType"].is_string();
-                if self.subscribed {
-                    // So that the first reading of the limits can tell of them.
-                    resets::check();
-                }
             }
             if self.applied.is_some() && self.models.is_some() {
                 out.changes.push(Change::Ready(self.settings()));

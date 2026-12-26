@@ -223,25 +223,19 @@ impl Providers {
     /// How much of the subscription with `provider` is used, if it is one.
     pub fn usage(&self, provider: Provider) -> Result<Option<Usage>> {
         let get = |url: String| http::get(&self.client, &url, &self.headers(provider)?);
-        let (limits, resets) = match provider {
+        let limits = match provider {
             Provider::ChatGpt => {
-                let at = |path| self.addresses.chatgpt.clone() + path;
-                (
-                    chatgpt::limits(get(at("/wham/usage"))?)?,
-                    Some(chatgpt::resets(get(at(chatgpt::RESETS)))),
-                )
+                chatgpt::limits(get(self.addresses.chatgpt.clone() + "/wham/usage")?)?
             }
-            Provider::OpenCodeGo => (
-                opencode::limits(get(self.addresses.opencode.clone() + "/v1/usage")?)?,
-                None,
-            ),
+            Provider::OpenCodeGo => {
+                opencode::limits(get(self.addresses.opencode.clone() + "/v1/usage")?)?
+            }
             Provider::OpenRouter => return Ok(None),
         };
         Ok(Some(Usage {
             harness: crate::ID.into(),
             models: format!("{}/", provider.id()),
             limits,
-            resets,
         }))
     }
 }
