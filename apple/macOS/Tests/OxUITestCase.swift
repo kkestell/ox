@@ -44,8 +44,11 @@ class OxUITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
-    func openMenu(of element: XCUIElement) {
+    // choose looks only in the window, as the menu bar can have an item of the
+    // same title.
+    func choose(_ title: String, fromMenuOf element: XCUIElement) {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
+        activate(app.windows.menuItems[title].firstMatch)
     }
 
     // showSidebar does nothing: the sidebar always shows beside the session.

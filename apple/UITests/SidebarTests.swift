@@ -39,8 +39,7 @@ final class SidebarTests: OxUITestCase {
             ]))
         let session = app.session(fixture.sessions[1].id)
         expectExists(session)
-        openMenu(of: session)
-        activate(app.element("Delete Session…"))
+        choose("Delete Session…", fromMenuOf: session)
         let delete = app.buttons["Delete"].firstMatch
         expectExists(delete)
         expectExists(app.text("You can’t undo this. Files in the workspace stay."))
